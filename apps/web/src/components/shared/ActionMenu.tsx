@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, MoreHorizontal } from 'lucide-react';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
-import { armGestureTailGuard } from './Dialog';
+import { armGestureTailGuard, armTouchTailGuard } from './Dialog';
 
 export interface ActionMenuItem {
   id: string;
@@ -69,7 +69,8 @@ export interface ActionMenuProps {
  * edge, and follows the trigger on scroll/resize.
  *
  * What an item opens can draw a button where the item was: the rest of a double
- * click or double tap on an item is swallowed (`armGestureTailGuard`), so it
+ * click or double tap on an item is swallowed (`armGestureTailGuard`), and after
+ * a tap, for half a second, any tap at that place (`armTouchTailGuard`), so it
  * cannot answer a question nobody has read.
  */
 const MENU_GAP_PX = 4;
@@ -79,6 +80,11 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
   const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+
+  // What pressed in the menu last. The click does not say it in every browser.
+  const pressedBy = useRef<string | undefined>(undefined);
+  const notePress = (event: ReactPointerEvent) => { pressedBy.current = event.pointerType || undefined; };
+  const forgetPress = () => { pressedBy.current = undefined; };
 
   const close = useCallback(() => setOpen(false), []);
   const { listRef, onKeyDown: onMenuKeyDown } = useMenuKeyboard(open, close);
@@ -186,7 +192,12 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
       return;
     }
     // A press by mouse or touch; a key reports 0. Before the handler, which may draw at once.
-    if (event.detail > 0) armGestureTailGuard();
+    if (event.detail > 0) {
+      armGestureTailGuard();
+      const by = pressedBy.current ?? (window.matchMedia?.('(pointer: coarse)')?.matches ? 'touch' : 'mouse');
+      if (by !== 'mouse') armTouchTailGuard(event);
+    }
+    forgetPress();
     // Focus the trigger BEFORE the item unmounts and before the handler runs:
     // a dialog opened by `onSelect` captures `document.activeElement` on mount
     // as its restore target, and without this it captured <body> (the
@@ -222,6 +233,9 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           role="menu"
           aria-label={label}
           onKeyDown={handleKeyDown}
+          onPointerDownCapture={notePress}
+          onPointerCancelCapture={forgetPress}
+          onTouchStartCapture={() => { pressedBy.current = 'touch'; }}
           style={menuStyle}
           className="z-50 w-max min-w-44 max-w-[min(28rem,calc(100vw-1rem))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >

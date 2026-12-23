@@ -5912,6 +5912,7 @@
     "notFoundDetail": "Dispositivo não encontrado. Ele pode ter sido excluído ou o link está desatualizado.",
     "remoteToolsPolicy": "Ferramentas remotas desativadas por uma política",
     "remoteToolsPolicyNamed": "Ferramentas remotas desativadas pela política \"{{name}}\"",
-    "actionBusy": "Outra ação ainda está sendo enviada. Tente novamente em instantes."
+    "actionBusy": "Outra ação ainda está sendo enviada. Tente novamente em instantes.",
+    "removalPending": "Este dispositivo já está sendo removido. Use \"Desfazer\" para interromper."
   }
 }

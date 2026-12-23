@@ -122,6 +122,102 @@ export function armGestureTailGuard() {
   disarmActiveGestureTailGuard = disarm;
 }
 
+/* Touch-tail guard (#14902).
+ *
+ * The guard above believes the platform's count of presses. For a finger that
+ * is not enough: Chromium counts a second tap after some 300 ms as a new press,
+ * and iOS Safari is reported to say 1 for every tap. A menu item can open a
+ * question whose confirm button is drawn where the item was, so that tap would
+ * answer a question nobody has read (a reboot, on a phone).
+ *
+ * So for TOUCH_TAIL_MS after an item was chosen by touch or pen, a tap that
+ * starts within TOUCH_TAIL_PX of it does nothing, whatever its count. Here a
+ * fixed time is right: nobody reads a question and answers it in half a second.
+ * A tap elsewhere, a mouse and a key go through at once.
+ *
+ * The whole tap is swallowed, `pointerdown` to `click`, also when the finger is
+ * lifted after the time is over: otherwise its click would count. Nothing but
+ * the mouse events and the click is default-prevented, so a scroll that starts
+ * there still scrolls. It listens on `window`, ahead of everything on the page.
+ */
+const TOUCH_TAIL_MS = 500;
+const TOUCH_TAIL_PX = 24;
+/** From lifting the finger to its click, which some browsers send late. */
+const CLICK_AFTER_LIFT_MS = 400;
+const TOUCH_TAIL_EVENTS = [
+  'pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', ...GUARDED_EVENTS,
+] as const;
+
+let disarmActiveTouchTailGuard: (() => void) | null = null;
+
+/** `at` is where the item was tapped, in client coordinates. */
+export function armTouchTailGuard(at: { clientX: number; clientY: number }) {
+  if (typeof window === 'undefined') return;
+  disarmActiveTouchTailGuard?.();
+  const { clientX, clientY } = at;
+
+  let over = false;
+  /** Of the press under way: is it swallowed? null = its start was not seen. */
+  let swallowing: boolean | null = null;
+  let lifted = false;
+  let timer = window.setTimeout(() => {
+    over = true;
+    // A tap that began in time is swallowed to its end.
+    if (!swallowing) disarm();
+    else if (lifted) endSoon();
+  }, TOUCH_TAIL_MS);
+  /** The finger is up: its click comes now, or not at all. */
+  const endSoon = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(disarm, CLICK_AFTER_LIFT_MS);
+  };
+
+  const disarm = () => {
+    window.clearTimeout(timer);
+    for (const type of TOUCH_TAIL_EVENTS) window.removeEventListener(type, onEvent, true);
+    window.removeEventListener('pagehide', disarm);
+    document.removeEventListener('astro:after-swap', disarm);
+    if (disarmActiveTouchTailGuard === disarm) disarmActiveTouchTailGuard = null;
+  };
+
+  const isNear = (e: Event) => {
+    const point = 'changedTouches' in e ? (e as TouchEvent).changedTouches[0] : (e as MouseEvent);
+    return point !== undefined
+      && Math.abs(point.clientX - clientX) <= TOUCH_TAIL_PX
+      && Math.abs(point.clientY - clientY) <= TOUCH_TAIL_PX;
+  };
+
+  function onEvent(e: Event) {
+    if (e.type === 'pointerdown') {
+      // A new press after the time, or a mouse: neither is the rest of a double tap.
+      if (over || (e as PointerEvent).pointerType === 'mouse') return disarm();
+      swallowing = isNear(e);
+      lifted = false;
+    }
+    // A key or a script presses without a pointer and reports 0.
+    if (e.type === 'click' && (e as MouseEvent).detail === 0 && !swallowing) return;
+    if (!(swallowing ?? isNear(e))) return;
+
+    e.stopImmediatePropagation();
+    if (e instanceof MouseEvent && !e.type.startsWith('pointer')) e.preventDefault();
+    if (e.type === 'click' || e.type === 'pointercancel') {
+      swallowing = null;
+      if (over) disarm();
+    } else if (e.type === 'pointerup') {
+      lifted = true;
+      if (over) endSoon();
+    }
+  }
+
+  // Passive: a touch listener that is not would hold up scrolling.
+  for (const type of TOUCH_TAIL_EVENTS) {
+    window.addEventListener(type, onEvent, { capture: true, passive: type.startsWith('touch') });
+  }
+  window.addEventListener('pagehide', disarm);
+  document.addEventListener('astro:after-swap', disarm);
+  disarmActiveTouchTailGuard = disarm;
+}
+
 /** How long after a COMPLETED click inside the dialog a teardown still counts
  *  as caused by that click. Only decides whether to ARM; the guard's own
  *  lifetime is bounded by the next fresh press, not by this.

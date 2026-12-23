@@ -88,11 +88,12 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   };
   // Devices whose removal waits for Undo or is being sent. A second one would
   // have an Undo of its own, and undoing one would not stop the other.
-  const removing = useRef(new Set<string>());
-  const refuseBusy = (): false => {
-    showToast({ type: "warning", message: t("deviceRecord.actionBusy") });
+  const removing = useRef(new Map<string, "undo" | "sending">());
+  const refuse = (message: string): false => {
+    showToast({ type: "warning", message });
     return false;
   };
+  const refuseBusy = () => refuse(t("deviceRecord.actionBusy"));
   // #3987: Remove has to ask what happens to the agent before it runs.
   // DeviceActions asks in its own dialog and passes the answer down; any
   // caller that fires Remove without an answer gets the page's dialog.
@@ -549,7 +550,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     }
     if (actionInProgress.current) return refuseBusy();
     const removes = action === "decommission" || action === "permanent-delete";
-    if (removes && removing.current.has(device.id)) return refuseBusy();
+    const removal = removes && removing.current.get(device.id);
+    if (removal) return removal === "undo" ? refuse(t("deviceRecord.removalPending")) : refuseBusy();
 
     try {
       markSending(true);
@@ -774,7 +776,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         case "decommission": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let cancelled = false;
-          removing.current.add(device.id);
+          removing.current.set(device.id, "undo");
           showToast({
             type: "undo",
             message: `Removing "${device.hostname}"...`,
@@ -791,6 +793,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           });
           setTimeout(async () => {
             if (cancelled) return;
+            removing.current.set(device.id, "sending");
             try {
               await decommissionDevice(device.id, { uninstallAgent: opts?.uninstallAgent ?? true });
               showToast({
@@ -837,7 +840,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         case "permanent-delete": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let pdCancelled = false;
-          removing.current.add(device.id);
+          removing.current.set(device.id, "undo");
           showToast({
             type: "undo",
             message: `Permanently deleting "${device.hostname}"...`,
@@ -854,6 +857,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           });
           setTimeout(async () => {
             if (pdCancelled) return;
+            removing.current.set(device.id, "sending");
             await runPermanentDelete(device, false);
             removing.current.delete(device.id);
           }, 5000);

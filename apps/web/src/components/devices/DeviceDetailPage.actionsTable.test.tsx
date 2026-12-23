@@ -752,7 +752,7 @@ describe('while a request is on its way', () => {
     await confirmOnce();
     const undo = h.toast.mock.calls[0]![0] as { onUndo: () => void };
     await confirmOnce();
-    expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: BUSY });
+    expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: 'This device is already being removed. Use Undo to stop it.' });
     act(() => undo.onUndo());
     await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
     expect(sent).toEqual([]);
@@ -761,6 +761,22 @@ describe('while a request is on its way', () => {
     await confirmOnce();
     await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
     expect(sent).toEqual([run.sends]);
+  });
+
+  it.each(['Remove', 'Delete permanently'])('%s, confirmed again when Undo is over and the request is on its way, does not speak of Undo', async (label) => {
+    const run = RUNS.find((r) => r.label === label)!;
+    await openPage(run.state ?? 'online');
+    const letGo = holdWrites();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const confirmOnce = async () => { await choose(label); await act(async () => { await run.answer!(); }); };
+    await confirmOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_100); });
+    expect(sent).toHaveLength(1);
+    await confirmOnce();
+    expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: BUSY });
+    vi.useRealTimers();
+    await letGo();
+    expect(sent).toHaveLength(1);
   });
 
   it('a question of the page waits while a script is being sent, without claiming to be running, and can be cancelled', async () => {
