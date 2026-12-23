@@ -114,7 +114,8 @@ describe('SecurityScansPage', () => {
 
   it('Space on the row checkbox selects the row and does not open the detail', async () => {
     window.location.hash = '#threats';
-    fetchWithAuth.mockResolvedValue(makeJsonResponse({ data: [quarantinedThreat] }));
+    // Only an active threat can be ticked.
+    fetchWithAuth.mockResolvedValue(makeJsonResponse({ data: [{ ...quarantinedThreat, status: 'active' }] }));
 
     render(<SecurityScansPage />);
 

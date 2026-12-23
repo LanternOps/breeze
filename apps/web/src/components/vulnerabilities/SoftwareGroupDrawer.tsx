@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { Drawer } from '../shared/Drawer';
+import { EntityLink } from '../shared/EntityLink';
 import '@/lib/i18n';
 import { SeverityBadge } from './SeverityBadge';
 import { KevBadge } from './KevBadge';
@@ -321,7 +322,9 @@ export function SoftwareGroupDrawer({
                             className="h-4 w-4 rounded border disabled:opacity-40"
                           />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium">{d.deviceName}</span>
+                            <span className="flex min-w-0 font-medium">
+                              <EntityLink kind="device" id={d.deviceId} name={d.deviceName} />
+                            </span>
                             <span className="block truncate text-xs text-muted-foreground">{deviceMeta(d)}</span>
                           </span>
                           {d.worstOpenSeverity && <SeverityBadge severity={d.worstOpenSeverity} />}

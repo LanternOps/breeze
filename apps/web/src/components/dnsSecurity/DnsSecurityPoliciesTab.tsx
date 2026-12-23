@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 
 type PolicyType = 'blocklist' | 'allowlist';
@@ -30,7 +31,58 @@ interface Policy {
   categories: string[] | null;
   isActive: boolean;
   syncStatus: string | null;
+  /** The last time a sync succeeded, also when the latest one failed. */
   lastSynced: string | null;
+  /** Why the latest sync failed, in words the server cleared for the tenant. */
+  syncError?: string | null;
+}
+
+/** Whether the policy, as it is now, reached the DNS provider. */
+function PolicySyncState({ policy }: { policy: Policy }) {
+  const { t } = useTranslation('security');
+  const state =
+    policy.syncStatus === 'synced' || policy.syncStatus === 'pending' || policy.syncStatus === 'error'
+      ? policy.syncStatus
+      : 'unknown';
+  const lastSynced = policy.lastSynced
+    ? t('dnsSecurityDnsSecurityPoliciesTab.sync.lastSynced', { time: formatDateTime(policy.lastSynced) })
+    : t('dnsSecurityDnsSecurityPoliciesTab.sync.never');
+  const chip = 'inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium';
+  return (
+    <div
+      className="mt-1 text-xs text-muted-foreground"
+      data-testid={`dns-policy-sync-${policy.id}`}
+      data-sync-state={state}
+    >
+      {state === 'synced' &&
+        (policy.lastSynced
+          ? t('dnsSecurityDnsSecurityPoliciesTab.sync.syncedAt', { time: formatDateTime(policy.lastSynced) })
+          : t('dnsSecurityDnsSecurityPoliciesTab.sync.synced'))}
+      {state === 'unknown' && t('dnsSecurityDnsSecurityPoliciesTab.sync.unknown')}
+      {(state === 'pending' || state === 'error') && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-testid={`dns-policy-sync-chip-${policy.id}`}
+            className={`${chip} ${
+              state === 'error'
+                ? 'border-destructive/30 bg-destructive/15 text-destructive-ink'
+                : 'border-warning/30 bg-warning/15 text-warning-ink'
+            }`}
+          >
+            {state === 'error'
+              ? t('dnsSecurityDnsSecurityPoliciesTab.sync.failed')
+              : t('dnsSecurityDnsSecurityPoliciesTab.sync.pending')}
+          </span>
+          <span>{lastSynced}</span>
+        </div>
+      )}
+      {state === 'error' && policy.syncError && (
+        <p className="mt-1 break-words">
+          {t('dnsSecurityDnsSecurityPoliciesTab.sync.reason', { reason: policy.syncError })}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export default function DnsSecurityPoliciesTab() {
@@ -193,6 +245,7 @@ export default function DnsSecurityPoliciesTab() {
                         count: policy.domains.length,
                       })}
                     </div>
+                    <PolicySyncState policy={policy} />
                   </div>
                   <span className="text-xs text-muted-foreground">
                     {isExpanded
