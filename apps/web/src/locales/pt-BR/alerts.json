@@ -160,6 +160,7 @@
     "ofDevice": "Dispositivo: {{name}}",
     "search": "Pesquisar alertas",
     "searchIs": "Pesquisa: {{text}}",
+    "searchTooLong": "O texto da pesquisa é muito longo. Use no máximo {{max}} caracteres.",
     "fields": {
       "aiNoise": "Ruído sinalizado pela IA"
     },

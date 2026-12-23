@@ -160,6 +160,7 @@
     "ofDevice": "Device: {{name}}",
     "search": "Search alerts",
     "searchIs": "Search: {{text}}",
+    "searchTooLong": "The search text is too long. Use at most {{max}} characters.",
     "fields": {
       "aiNoise": "AI-flagged noise"
     },

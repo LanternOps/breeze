@@ -33,9 +33,6 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 
-// The device filter bar issues its own fetches; stub it out so the page's
-// alert/device fetches are the only traffic under test.
-
 // Pin the org-scope selector so the page doesn't try to read a real store.
 // Fields beyond orgScope/currentOrgId satisfy useOrgScope() (#4147 gate): a
 // non-null currentOrgId alone resolves its `status` to 'resolved' immediately.

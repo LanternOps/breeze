@@ -462,6 +462,19 @@ describe('AlertsPage — a site in the hash (#14520)', () => {
     });
   });
 
+  it('a linked alert is not read before the organization is known, also when the filter cannot be read', async () => {
+    const ALERT = 'c1c1c1c1-0000-4000-8000-000000000001';
+    setOrgStore({ currentOrgId: null, organizationsLoaded: false });
+    setUrl(`/alerts#${ALERT}&status=bogus`);
+    routeFetch(respond(siteBody));
+    render(<AlertsPage />);
+    await screen.findByTestId('alerts-filter-unreadable');
+    const reads = () => fetchMock.mock.calls.filter(([u]) => String(u) === `/alerts/${ALERT}`).length;
+    expect(reads()).toBe(0);
+    act(() => setOrgStore({ currentOrgId: 'org-1', organizationsLoaded: true }));
+    await waitFor(() => expect(reads()).toBe(1));
+  });
+
   it('with no site in the hash, no siteId is sent', async () => {
     setUrl('/alerts#status=active');
     routeFetch(respond(siteBody));

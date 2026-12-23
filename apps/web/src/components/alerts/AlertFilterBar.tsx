@@ -1,6 +1,6 @@
 // The shared filter bar with what the Alerts page brings to it: the alert's own
 // fields, those of the device it is about, and the device groups.
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { DeviceOption, FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { useOrgStore } from '../../stores/orgStore';
@@ -75,6 +75,8 @@ function WithDevices(props: AlertFilterBarProps) {
   // Of one filter: a dialog open when the list goes on to another is gone.
   const [saving, setSaving] = useState<FilterConditionGroup | null>(null);
   if (saving !== null && saving !== part) setSaving(null);
+  const latestFilter = useRef(filter);
+  latestFilter.current = filter;
 
   const describe = useCallback<NonNullable<FilterBarProps['describe']>>(
     (field, condition) => {
@@ -170,8 +172,9 @@ function WithDevices(props: AlertFilterBarProps) {
           onSaved={(group) => {
             setSaving(null);
             setGroupsReloadKey((key) => key + 1);
-            // The same devices by reference: the rest of the filter stays.
-            setFilter(withDevicePart(filter, groupReference(group.id)));
+            // The same devices by reference: the rest of the filter stays. The
+            // answer can come after the list went on to another filter.
+            if (latestFilter.current === filter) setFilter(withDevicePart(filter, groupReference(group.id)));
           }}
         />
       )}

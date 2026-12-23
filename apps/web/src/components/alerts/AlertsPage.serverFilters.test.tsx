@@ -21,13 +21,14 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
+  fetchAndApplyPreferences: vi.fn(async () => h.readPermissions?.()),
 }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
-const h = vi.hoisted(() => ({ granted: null as string[] | null }));
+const h = vi.hoisted(() => ({ granted: null as string[] | null, known: true, readPermissions: null as (() => Promise<void>) | null }));
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => h.granted === null || h.granted.includes(`${r}:${a}`) }),
+  usePermissions: () => ({ permissions: h.known ? [] : undefined, can: (r: string, a: string) => h.known && (h.granted === null || h.granted.includes(`${r}:${a}`)) }),
   hasPermission: () => true,
 }));
 
@@ -99,6 +100,8 @@ beforeEach(() => {
   window.location.hash = '';
   mockCurrentOrgId = null;
   h.granted = null;
+  h.known = true;
+  h.readPermissions = null;
 });
 
 describe('AlertsPage server-side filters (#12324)', () => {
@@ -432,6 +435,12 @@ describe('AlertsPage server-side filters (#12324)', () => {
     expect(screen.queryByRole('button', { name: /bulk actions/i })).toBeNull();
     expect(screen.queryByTestId('alert-list-count')).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Select Noise 0' })).toBeDisabled();
+    const oldRow = within(screen.getByRole('checkbox', { name: 'Select Noise 0' }).closest('tr')!);
+    for (const name of [/^Acknowledge:/, /^Resolve/, /^Suppress:/, /^Dismiss:/]) expect(oldRow.getByRole('button', { name })).toBeDisabled();
+    fireEvent.click(oldRow.getByRole('button', { name: /^Dismiss:/ }));
+    fireEvent.click(oldRow.getByRole('button', { name: /^Acknowledge:/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     openHash('#severity=low');
     await waitFor(() => expect(answers.low).toBeDefined());
     const answer = (title: string) => json({ data: [alertRow(title, title)], pagination: { total: 1 } });
@@ -458,5 +467,43 @@ describe('AlertsPage server-side filters (#12324)', () => {
     await waitFor(() => expect(box()).toBeEnabled());
     expect(box()).not.toBeChecked();
     expect(screen.queryByRole('button', { name: /bulk actions/i })).toBeNull();
+  });
+
+  it('a device link waits for the permissions, and says so when they cannot be read', async () => {
+    h.known = false;
+    window.location.hash = link(HOST);
+    mockApi(() => ({ data: [TARGET], total: 1 }));
+    render(<AlertsPage />);
+    const failed = await screen.findByTestId('alerts-permissions-error');
+    expect(alertsCalls()).toHaveLength(0);
+    h.readPermissions = async () => { h.known = true; };
+    fireEvent.click(within(failed).getByRole('button'));
+    expect(await screen.findByText('Disk almost full')).toBeInTheDocument();
+    expect(alertsCalls().every((p) => p.has('deviceFilter'))).toBe(true);
+  });
+
+  it('what is being typed stays when the permissions arrive', async () => {
+    h.known = false;
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    const { rerender } = render(<AlertsPage />);
+    await screen.findByText('Noise 0');
+    expect(screen.queryByTestId('device-group-menu-button')).toBeNull();
+    const box = screen.getByTestId('alert-filter-search');
+    fireEvent.change(box, { target: { value: 'dis' } });
+    h.known = true;
+    rerender(<AlertsPage />);
+    expect(screen.getByTestId('device-group-menu-button')).toBeInTheDocument();
+    expect(screen.getByTestId('alert-filter-search')).toBe(box);
+    expect(box).toHaveValue('dis');
+  });
+
+  it('a search that is too long says so and is not sent', async () => {
+    window.location.hash = `#q=${'x'.repeat(201)}`;
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    render(<AlertsPage />);
+    expect(await screen.findByTestId('alert-search-too-long')).toHaveTextContent('200');
+    expect(alertsCalls()).toHaveLength(0);
+    openHash('');
+    expect(await screen.findByText('Noise 0')).toBeInTheDocument();
   });
 });

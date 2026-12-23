@@ -160,12 +160,13 @@
     "ofDevice": "Cihaz: {{name}}",
     "search": "Uyarılarda ara",
     "searchIs": "Arama: {{text}}",
+    "searchTooLong": "Arama metni çok uzun. En fazla {{max}} karakter kullanın.",
     "fields": {
       "aiNoise": "Yapay zekânın gürültü olarak işaretledikleri"
     },
     "aiNoiseHidden": "gizli",
     "deviceIs": "Cihaz: {{name}}",
-    "defaultStatus": "Görevden alınan uyarılar gizlidir. Görmek için Duruma göre filtreleyin.",
+    "defaultStatus": "Kapatılan uyarılar gizlidir. Görmek için Duruma göre filtreleyin.",
     "saveAsGroup": "Cihaz koşullarını grup olarak kaydet",
     "saveAsGroupTitle": "Bu filtrenin cihaz koşullarını bir cihaz grubu olarak kaydeder",
     "devicePicker": {

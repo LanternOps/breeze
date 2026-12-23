@@ -9,7 +9,6 @@ import {
   XCircle,
   Bell,
   BellOff,
-  MoreHorizontal,
   Calendar,
   GitBranch,
   Activity,
@@ -464,7 +463,8 @@ export default function AlertList({
                         {formatRelativeTime(alert.triggeredAt)}
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    {/* A press on a button that is disabled just now does not open the row either. */}
+                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         {isSubmitting ? (
                           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -473,13 +473,14 @@ export default function AlertList({
                             {canAck && alert.status === 'active' && (
                               <button
                                 type="button"
+                                disabled={actionsBlocked}
                                 onClick={e => {
                                   e.stopPropagation();
                                   onAcknowledge?.(alert);
                                 }}
                                 title={t('alertList.markAsSeenStopsEscalationButKeeps')}
                                 aria-label={t('alertList.acknowledgeAlert', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                               >
                                 <CheckCircle className="h-3.5 w-3.5" />
                                 {t('alertList.ack')}
@@ -489,19 +490,21 @@ export default function AlertList({
                               <ResolveButton
                                 alertTitle={alert.title}
                                 look="row"
+                                disabled={actionsBlocked}
                                 onResolve={() => onResolve?.(alert)}
                               />
                             )}
                             {canWrite && alert.status !== 'suppressed' && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
                               <button
                                 type="button"
+                                disabled={actionsBlocked}
                                 onClick={e => {
                                   e.stopPropagation();
                                   onSuppress?.(alert);
                                 }}
                                 title={t('alertList.silenceThisAlertStopsNotificationsWithoutResolving')}
                                 aria-label={t('alertList.suppressAlert', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                               >
                                 <BellOff className="h-3.5 w-3.5" />
                                 {t('alertList.suppress')}
@@ -510,13 +513,14 @@ export default function AlertList({
                             {canWrite && alert.status === 'suppressed' && (
                               <button
                                 type="button"
+                                disabled={actionsBlocked}
                                 onClick={e => {
                                   e.stopPropagation();
                                   onUnsuppress?.(alert);
                                 }}
                                 title={t('alertActions.endSuppressionHint')}
                                 aria-label={t('alertActions.endSuppressionFor', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                               >
                                 <Bell className="h-3.5 w-3.5" />
                                 {t('alertActions.endSuppression')}
@@ -525,13 +529,14 @@ export default function AlertList({
                             {canWrite && alert.status !== 'dismissed' && (
                               <button
                                 type="button"
+                                disabled={actionsBlocked}
                                 onClick={e => {
                                   e.stopPropagation();
                                   onDismiss?.(alert);
                                 }}
                                 title={t('alertList.dismissPermanentlyHidesThisAlertForGood')}
                                 aria-label={t('alertList.dismissAlert', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
                               >
                                 <XCircle className="h-3.5 w-3.5" />
                                 {t('alertList.dismiss')}

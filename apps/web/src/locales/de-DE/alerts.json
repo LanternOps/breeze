@@ -160,6 +160,7 @@
     "ofDevice": "Gerät: {{name}}",
     "search": "Warnungen durchsuchen",
     "searchIs": "Suche: {{text}}",
+    "searchTooLong": "Der Suchtext ist zu lang. Verwenden Sie höchstens {{max}} Zeichen.",
     "fields": {
       "aiNoise": "KI-Rauschen"
     },

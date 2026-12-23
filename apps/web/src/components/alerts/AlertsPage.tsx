@@ -15,7 +15,7 @@ import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
 import { CONFIRM_BULK_FROM, severityOrder, type AlertSeverity } from './alertConfig';
 import { ALERTS_LEGACY_KEYS, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, withoutAlertId, withoutSite } from './alertsHash';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgIdParamSwitch } from '@/hooks/useOrgIdParamSwitch';
 import { useOrgScope } from '@/hooks/useOrgScope';
@@ -99,6 +99,8 @@ const NOTIFICATION_STATUSES = ['sent', 'failed', 'pending'] as const;
 // that window (in the All-organizations view, a device's current alert behind
 // newer alerts from other orgs) could never be shown.
 const ALERTS_PAGE_SIZE = 25;
+/** The longest `search` GET /alerts takes. */
+const MAX_SEARCH_LENGTH = 200;
 
 function alertsListParams(filter: FilterConditionGroup | null, search: string, page: number, siteId: string | undefined): string {
   const { status, severity, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
@@ -214,6 +216,19 @@ export default function AlertsPage() {
   const setFilter = useCallback<SetListFilter>((next, opts) => setHashFilter(normalizeAlertFilter(next), opts), [setHashFilter]);
   // Whether a filter on devices may be applied is not known until the permissions are.
   const waitsForPermissions = !permissionsKnown && filter !== null && namesDevice(filter);
+  const permissionsReadable = useRef(permissionsKnown);
+  permissionsReadable.current = permissionsKnown;
+  const [permissionsFailed, setPermissionsFailed] = useState(false);
+  // The shell reads them once for a session; a list that waits for them asks itself.
+  const readPermissions = useCallback(async () => {
+    setPermissionsFailed(false);
+    await fetchAndApplyPreferences();
+    if (!permissionsReadable.current) setPermissionsFailed(true);
+  }, []);
+  useEffect(() => {
+    if (waitsForPermissions) void readPermissions();
+  }, [waitsForPermissions, readPermissions]);
+  const searchTooLong = search.length > MAX_SEARCH_LENGTH;
   const deviceFiltered = devicePartOf(filter) !== null;
   const filterDeviceId = alertConditionsOf(filter).find((c) => c.field === 'deviceId')?.value;
   // A site in the hash holds every read until it resolves under its own
@@ -300,7 +315,8 @@ export default function AlertsPage() {
     setSelectedAlert(null);
   }
   // Nothing is read for a filter that is held, or before the scope is known.
-  const listAllowed = filterHash.ready && !held && !waitsForPermissions && readsAllowed && !orgScopeResolving && !orgIdParamPending;
+  const scopeSettled = readsAllowed && !orgScopeResolving && !orgIdParamPending;
+  const listAllowed = filterHash.ready && !held && !waitsForPermissions && !searchTooLong && scopeSettled;
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');
 
   // Monotonic per-fetch request tokens. Each invocation claims a new id at the
@@ -533,7 +549,7 @@ export default function AlertsPage() {
   // or filtered out) is loaded by id. One the caller cannot read (other org,
   // already purged) just leaves the page on the plain list.
   useEffect(() => {
-    if (!hashAlertId || (loading && !held) || openedHashAlertRef.current === hashAlertId) return;
+    if (!hashAlertId || !scopeSettled || (loading && !held && !searchTooLong) || openedHashAlertRef.current === hashAlertId) return;
     openedHashAlertRef.current = hashAlertId;
     const target = alerts.find((a) => a.id === hashAlertId);
     if (target) {
@@ -574,7 +590,7 @@ export default function AlertsPage() {
       }
     })();
     // handleSelect is recreated every render; the ref guard makes this one-shot per id.
-  }, [hashAlertId, alerts, loading, held]);
+  }, [hashAlertId, alerts, loading, held, searchTooLong, scopeSettled]);
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts(prev => prev.map(a => (a.id === id ? ({ ...a, ...patch } as Alert) : a)));
@@ -738,8 +754,9 @@ export default function AlertsPage() {
         <AlertFilterBar
           state={{ ...filterHash, setFilter, listKey: scopeKey }}
           supports={supports}
-          canReadDevices={canReadDevices}
-          offersDevices={deviceCount > 0 || alerts.some(isDeviceAlert) || (filter !== null && namesDevice(filter))}
+          // Taken as given until they are known, so the bar and what is typed in it stay when they arrive.
+          canReadDevices={canReadDevices || !permissionsKnown}
+          offersDevices={permissionsKnown && (deviceCount > 0 || alerts.some(isDeviceAlert) || (filter !== null && namesDevice(filter)))}
           rowsCurrent={rowsCurrent}
           devices={fleetDeviceOptions.options}
           orgId={currentOrgId ?? undefined}
@@ -750,6 +767,17 @@ export default function AlertsPage() {
       <StateRegion label={t('alertsPage.alerts')}>
         {held ? (
           <UnreadableFilterState onClear={clearFilters} testId="alerts-filter-unreadable" />
+        ) : searchTooLong ? (
+          <p role="alert" data-testid="alert-search-too-long" className="text-sm">
+            {t('alertFilters.searchTooLong', { max: MAX_SEARCH_LENGTH })}
+          </p>
+        ) : waitsForPermissions && permissionsFailed ? (
+          <div role="alert" data-testid="alerts-permissions-error" className="flex items-center gap-3 text-sm">
+            <span>{t('alertsPage.failedToFetchAlerts')}</span>
+            <button type="button" onClick={() => void readPermissions()} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
+              {t('alertsPage.tryAgain')}
+            </button>
+          </div>
         ) : loading || waitsForPermissions ? (
           <div className="flex items-center justify-center py-12">
             <div className="text-center">

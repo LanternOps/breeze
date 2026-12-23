@@ -122,6 +122,18 @@ describe('Save device conditions as group (#14888)', () => {
   });
 });
 
+describe('a save that answers late (#14888)', () => {
+  it('leaves the filter alone that the list went on to', async () => {
+    await open(link(...DEVICE_PART));
+    save();
+    const { onSaved } = dialog();
+    const next = link(SEVERITY);
+    go(next);
+    act(() => onSaved({ id: 'g-new', name: 'New', type: 'dynamic' }));
+    expect(window.location.hash).toBe(next);
+  });
+});
+
 describe('Groups on Alerts (#14888)', () => {
   it('a group takes the place of the device conditions and keeps the rest', async () => {
     await open(link(SEVERITY, onDevice(OS)));
