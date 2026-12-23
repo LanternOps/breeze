@@ -18,7 +18,7 @@ interface Peer {
   agentOn: boolean;
   /** Asked for and not heard: no sound on the device, or a refused play(). A click asks again. */
   failed: boolean;
-  /** When the operator switched the sound on here. Null when it came back by itself. */
+  /** When the operator last clicked here. Null when the sound came back by itself. */
   clickedAt: number | null;
   /** Counts the calls of play(): only the latest one can be refused. */
   plays: number;
@@ -85,7 +85,7 @@ export class RemoteAudio {
     this.chosen = true;
     if (this.peer) {
       this.peer.failed = false;
-      this.peer.clickedAt = this.wanted ? performance.now() : null;
+      this.peer.clickedAt = performance.now();
     }
     this.io.remember(this.wanted);
     this.apply();

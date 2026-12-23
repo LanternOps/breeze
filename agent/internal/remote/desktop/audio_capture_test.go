@@ -276,7 +276,8 @@ func TestCaptureIsUsedOnce(t *testing.T) {
 	}
 }
 
-// Every packet that waits is read at once, not one with each tick.
+// Every packet that waits is read at once, not one with each tick. After the
+// last one the capture waits for the next tick.
 func TestCaptureReadsAllThatWaits(t *testing.T) {
 	d := &fakeDevice{t: t, reads: func(n int) (int, *captureError) {
 		if n < 3 {
@@ -299,7 +300,11 @@ func TestCaptureReadsAllThatWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	await(t, "third frame", got)
+	time.Sleep(20 * time.Millisecond)
 	c.Stop()
+	if d.n > 5 {
+		t.Fatalf("%d reads for three packets", d.n)
+	}
 	if d := frames[2].Sub(frames[0]); d > 100*time.Millisecond {
 		t.Fatalf("three waiting packets took %v", d)
 	}

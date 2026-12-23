@@ -136,6 +136,7 @@ func TestNoFaultOfTheSoundEndsTheSession(t *testing.T) {
 		{"a payload type that is no number", true, true, withCodecs("x 0", pcmu)},
 		{"PCMU under another payload type", true, true, withCodecs("111 100", "a=rtpmap:111 opus/48000/2", "a=rtpmap:100 PCMU/8000")},
 		{"PCMU by its fixed payload type", true, true, withCodecs("0")},
+		{"payload type 0 for another codec", true, false, withCodecs("0", "a=rtpmap:0 strange/8000")},
 		{"refused already", true, false, func(s string) string { return strings.Replace(s, "audio 9 ", "audio 0 ", 1) }},
 		{"port 0 but bundle-only", true, true, func(s string) string {
 			return strings.Replace(strings.Replace(s, "audio 9 ", "audio 0 ", 1), "a=mid:", "a=bundle-only\r\na=mid:", 1)
@@ -190,8 +191,24 @@ func TestNoFaultOfTheSoundEndsTheSession(t *testing.T) {
 	}
 }
 
+// Without a track nothing is captured, and the agent says so when asked.
+func TestTrackOnlyForAgreedSound(t *testing.T) {
+	const offer = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 0\r\na=mid:0\r\na=recvonly\r\n"
+	for _, tc := range []struct {
+		offer      string
+		canCapture bool
+		want       bool
+	}{{offer, true, true}, {offer, false, false}, {strings.Replace(offer, "SAVPF 0", "SAVPF 9", 1), true, false}} {
+		pc := audioAgent(t).peerConn
+		_, track := negotiateAudio(pc, tc.offer, tc.canCapture)
+		if (track != nil) != tc.want || (len(pc.GetSenders()) > 1) != tc.want {
+			t.Errorf("capture %v, offer %q: track %v and %d senders with the picture's, want sound: %v", tc.canCapture, tc.offer, track, len(pc.GetSenders()), tc.want)
+		}
+	}
+}
+
 func TestCleanAudioOffer(t *testing.T) {
-	const head = "v=0\r\na=group:BUNDLE 0 1 2 3\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:0\r\na=rtpmap:96 H264/90000\r\n"
+	const head = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\na=group:BUNDLE 0 1 2 3\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:0\r\na=rtpmap:96 H264/90000\r\n"
 	const good = "m=audio 9 UDP/TLS/RTP/SAVPF 111 0\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=recvonly\r\na=rtpmap:111 opus/48000/2\r\na=fmtp:111 useinbandfec=1\r\na=rtpmap:0 PCMU/8000\r\n"
 	const opus = "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:2\r\na=recvonly\r\na=rtpmap:111 opus/48000/2\r\n"
 	const tail = "m=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\na=mid:3\r\n"
@@ -210,6 +227,10 @@ func TestCleanAudioOffer(t *testing.T) {
 		{"only PCMU stays", head + good + tail, true, head + kept + tail, true},
 		{"nothing can capture", head + good + tail, false, bundle("0 2 3") + refused("1") + tail, false},
 		{"the second section is refused", head + good + opus + tail, true, bundle("0 1 3") + kept + refused("2") + tail, true},
+		{"of two good sections the first is kept", head + good + strings.Replace(good, "mid:1", "mid:2", 1) + tail, true, bundle("0 1 3") + kept + refused("2") + tail, true},
+		{"the name in small letters, with its one channel", head + strings.Replace(good, "PCMU/8000", "pcmu/8000/1", 1) + tail, true, head + kept + tail, true},
+		{"of two payload types the first is kept", head + strings.Replace(good, "SAVPF 111 0", "SAVPF 0 100", 1) + "a=rtpmap:100 PCMU/8000\r\n" + tail, true, head + kept + tail, true},
+		{"an audio section cut short", head + "m=audio 9\r\na=mid:1\r\n" + tail, true, bundle("0 2 3") + refused("1") + tail, false},
 		// pion would not take PCMU from it.
 		{"a second section after a refused one", head + opus + good + tail, true, bundle("0 3") + refused("2") + refused("1") + tail, false},
 	} {

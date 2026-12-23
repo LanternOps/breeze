@@ -85,7 +85,7 @@ func cleanAudioOffer(offer string, accept bool) (cleaned string, agreed bool) {
 // when it has none, is refused already, or does not want to receive.
 func pcmuOnly(section []string) (string, bool) {
 	m := strings.Fields(section[0]) // m=audio <port> <proto> <payload type>...
-	if len(m) < 4 {
+	if len(m) < 3 {
 		return "", false
 	}
 	_, bundleOnly := sdpAttribute(section, "bundle-only")
@@ -157,14 +157,8 @@ func occurs(lines []string, want string) (n int) {
 // dropFromBundle takes refused sections out of the offer's BUNDLE groups. pion
 // then answers them with port 0, and none of them carries the others.
 func dropFromBundle(offer string, mids []string) string {
-	if len(mids) == 0 {
-		return offer
-	}
 	lines := strings.SplitAfter(offer, "\n")
 	for i, line := range lines {
-		if strings.HasPrefix(line, "m=") {
-			break
-		}
 		if !strings.HasPrefix(line, "a=group:BUNDLE") {
 			continue
 		}

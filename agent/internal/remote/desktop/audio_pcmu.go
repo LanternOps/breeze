@@ -103,8 +103,8 @@ func linearToMulaw(sample int16) byte {
 	}
 	magnitude = min(magnitude, clip) + bias
 
-	exp := 7
-	for mask := 0x4000; exp > 0 && magnitude&mask == 0; mask >>= 1 {
+	exp := 7 // of the highest bit; bias is at least 0x80, so there is one
+	for mask := 0x4000; magnitude&mask == 0; mask >>= 1 {
 		exp--
 	}
 	mantissa := (magnitude >> (exp + 3)) & 0x0F

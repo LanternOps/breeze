@@ -422,12 +422,13 @@ describe('createWebRTCSession — the device\'s sound (#12354)', () => {
     ['has no getCapabilities', {}],
     ['has no RTCRtpReceiver', null],
     ['throws', { getCapabilities: () => { throw new Error('no'); } }],
-  ])('offers no audio section when the browser %s', async (_name, receiver) => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  ])('offers no audio section when the browser %s', async (name, receiver) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { kinds, offers } = stubPeer({ receiver, tracks: ['video'] });
     const session = await createWebRTCSession(auth, document.createElement('video'));
     expect(kinds).toEqual(['video']);
     expect(offers).toHaveLength(1);
+    expect(warn).toHaveBeenCalledTimes(name === 'throws' ? 1 : 0);
     session.close();
   });
 

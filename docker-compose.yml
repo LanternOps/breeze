@@ -1550,7 +1550,8 @@ services:
       - --fingerprint
       - --use-auth-secret
       - --relay-threads=4
-      - --user-quota=4
+      # 9 = 3 media sections (picture, sound, data) x 3 transports (UDP, TCP, TLS).
+      - --user-quota=9
       - --total-quota=1000
       # WebRTC
       # desktop/viewer sessions only ever need UDP relay allocations; RFC 6062

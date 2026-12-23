@@ -293,8 +293,9 @@ Spec §5.10, §12 W3. The spec's finding is *inferred* from code reading: the of
 
 **Where the code turned out different:**
 - The hook fires before the attempt is adopted, so the transport hands over a muted element and the component decides.
-- The audio section is optional: when it cannot be created, the session goes on with video only.
-- `bundlePolicy` stays at the browser's default. The browser then gathers one full set of candidates for each section, so three instead of two. `max-bundle` as Chromium writes it works with every pion version the agent was released with. The form with `a=bundle-only` and port 0, which other engines may write, leaves the control channel closed on agents with pion 4.2.9 to 4.2.15.
+- The audio section is optional: when it cannot be created, the session goes on with video only. The viewer adds it only when `RTCRtpReceiver.getCapabilities('audio')` lists PCMU, because released agents end the session for an audio section without it.
+- A browser may refuse `play()` without a click. For sound that comes back by itself the entry is then off and the choice stays, so the next click plays. A click that is refused itself is forgotten.
+- `bundlePolicy` stays at the browser's default. The browser then gathers one full set of candidates for each section, so three instead of two. The shipped relay configurations therefore allow 9 allocations for each user (3 sections, and UDP, TCP and TLS). `max-bundle` as Chromium writes it works with every pion version the agent was released with. The form with `a=bundle-only` and port 0, which other engines may write, leaves the control channel closed on agents with pion 4.2.9 to 4.2.15.
 
 - [x] **Step 1: Write the failing tests.**
   - `offer has a recvonly audio m-line after video`: parse the offer SDP from the mocked pc; the first `m=` is `video`, and an `m=audio` with `a=recvonly` follows.
@@ -319,11 +320,14 @@ Spec §5.10, §12 W3. The spec's finding is *inferred* from code reading: the of
 
 ### Task 1b: the agent's side
 
-**Files:** `audio_pcmu.go` (conversion), `session_audio.go` (track, capture lifetime, `audio_status`), `audio.go`, `audio_windows.go`, `audio_other.go`, `session_webrtc.go`, all in `agent/internal/remote/desktop/`.
+**Files:** `audio_pcmu.go` (conversion), `audio_offer.go` (offer and track), `audio_capture.go` (order of the capture's steps), `session_audio.go` (frames, `audio_status`), `audio.go`, `audio_windows.go`, `audio_other.go`, `session_webrtc.go`, all in `agent/internal/remote/desktop/`.
 
 - [x] Pitch: the conversion to 8 kHz mono keeps the fraction, for all device rates from 8 to 192 kHz, and silence takes the same path as sound.
-- [x] The track exists only where sound can be captured (`audioCaptureSupported`). Elsewhere the agent answers the audio section as inactive, because pion answers `sendonly` even without a track.
-- [x] No playback device, or a capture that ends: `{"type":"audio_status","available":false}` when sound is on or switched on. The viewer switches the entry off, keeps the remembered choice and shows a short notice.
+- [x] The track exists only where sound can be captured (`audioCaptureSupported`). Elsewhere the agent refuses the audio section, because pion answers `sendonly` even without a track.
+- [x] No fault of the audio section ends the session (`audio_offer.go`): the agent takes PCMU from the first audio section and refuses every other one before pion reads the offer.
+- [x] The RTP time goes on while nothing is sent. Measured in Chromium: without it, a pause of 1 to 1.5 seconds delays the sound by up to 0.9 seconds, for more than 20 seconds.
+- [x] The whole life of the Windows capture is on one goroutine and one thread (`audio_capture.go`, tested with a fake device on every platform).
+- [x] No playback device, or a capture that ends: `{"type":"audio_status","available":false}` when sound is on or switched on. The viewer switches the entry off and shows a short notice. It forgets the remembered choice when this answers a click, and keeps it otherwise.
 
 **Rollback:** revert. Old agents never relied on an audio m-line, and an older viewer ignores `audio_status`. Full release.
 

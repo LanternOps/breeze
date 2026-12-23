@@ -160,13 +160,15 @@ The bitrate ramps up when conditions are good and drops when congestion is detec
 
 In a remote desktop session on a Windows device you can listen to the sound the device plays. The sound comes from the device's default audio output, over the same WebRTC connection as the picture.
 
-- **Windows devices only.** For macOS and Linux devices there is no **Remote audio** entry.
+- **Windows devices only.** For macOS and Linux devices there is no **Remote audio** entry. With an agent from before this change the entry can be there, but it stays silent.
 - **Off at the start of a session.** You switch it on under **More options** > **Remote audio**, and off again in the same place.
-- **Remembered per device** on your own computer. If sound was on, it comes back by itself the next time you connect to that device, and after a reconnect.
+- **Remembered per device** on your own computer. If sound was on, it comes back by itself the next time you connect to that device, and after a reconnect. A browser may need a click before it plays sound: then the entry is off, and one click on it switches the sound on.
 - **WebRTC sessions only.** The WebSocket and VNC transports carry no sound, so the entry is not shown there.
 - **Telephone quality** (8 kHz, mono). It is good enough to hear alerts and speech, not to judge music or stereo sound.
 
-If the Windows device has no sound output, for example a server without a playback device, the entry switches itself off again and the viewer says "This device has no sound output that can be heard here." The same happens when the sound output is removed during a session, for example a headset that is unplugged. Reconnect to hear the output Windows uses then.
+If the Windows device has no sound output, for example a server without a playback device, the entry switches itself off again and the viewer says "This device has no sound output that can be heard here." After you switched the sound on yourself, the viewer then forgets that choice, so the message does not come back with the next connection. The entry also switches itself off when the sound output is removed during a session, for example a headset that is unplugged. Reconnect to hear the output Windows uses then.
+
+When the default output of the device changes during a session, for example because a headset is plugged in, you go on hearing the old output. Reconnect to hear the new one.
 
 ### Secure Desktop Capture
 

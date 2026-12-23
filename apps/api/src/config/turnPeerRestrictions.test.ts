@@ -203,7 +203,7 @@ describe.each(SOURCES)('coturn peer restrictions ($name)', (src) => {
   });
 
   it('keeps per-user and total allocation quotas', () => {
-    expect(src.options.some((o) => o.startsWith('user-quota='))).toBe(true);
+    expect(userQuotas(src)).toHaveLength(1);
     expect(src.options.some((o) => o.startsWith('total-quota='))).toBe(true);
   });
 
@@ -222,6 +222,25 @@ describe.each(SOURCES)('coturn peer restrictions ($name)', (src) => {
 
   it("warns against denying the relay's own public address", () => {
     expect(src.text).toMatch(/own public (IP|address)/i);
+  });
+});
+
+// A browser opens one relay allocation for each media section (picture, sound,
+// data) and each transport (UDP, TCP, TLS), before it knows which it needs. All
+// of them have the same TURN username. With a lower limit the relay refuses
+// some, and a session can lack its spare path.
+const ALLOCATIONS_OF_ONE_VIEWER = 3 * 3;
+
+function userQuotas(src: Source): number[] {
+  return src.options.filter((o) => o.startsWith('user-quota=')).map((o) => Number(o.slice('user-quota='.length)));
+}
+
+describe('coturn allocations per user', () => {
+  it('are enough for one viewer, and the same in every shipped config', () => {
+    const quotas = SOURCES.map((src) => [src.name, ...userQuotas(src)]);
+    const [, value] = quotas[0]!;
+    expect(value).toBeGreaterThanOrEqual(ALLOCATIONS_OF_ONE_VIEWER);
+    expect(quotas).toEqual(SOURCES.map((src) => [src.name, value]));
   });
 });
 
