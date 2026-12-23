@@ -58,13 +58,17 @@ export default function OrgSwitcherPane({
     switch (dest) {
       case 'devices': {
         if (!summary.devices) return null;
-        const { total, offline } = summary.devices;
-        const offlineText = t('layout.org.pane.offlineCount', { count: offline });
+        const { total, online, offline } = summary.devices;
+        // Devices in maintenance, quarantined, updating or pending are neither online nor offline.
+        const noneOnline = total > 0 && online === 0;
+        const offlineText = noneOnline
+          ? t('layout.org.pane.noneOnline')
+          : t('layout.org.pane.offlineCount', { count: offline });
         return {
           text: `${total} · ${offlineText}`,
           node: (
             <>
-              {total} · <span className={offline > 0 ? 'text-warning-strong' : undefined}>{offlineText}</span>
+              {total} · <span className={noneOnline || offline > 0 ? 'text-warning-strong' : undefined}>{offlineText}</span>
             </>
           ),
         };

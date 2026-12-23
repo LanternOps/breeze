@@ -46,11 +46,7 @@
     },
     "devices": {
       "noneEnrolled": "Ancora nessun dispositivo registrato in {{orgName}}",
-      "addDevice": "Aggiungi dispositivo",
-      "status": {
-        "online": "Online",
-        "offline": "Offline"
-      }
+      "addDevice": "Aggiungi dispositivo"
     },
     "overview": {
       "tiles": {
@@ -76,8 +72,12 @@
       "criticalAlerts": {
         "title": "Avvisi critici aperti",
         "empty": "Nessun avviso critico aperto.",
+        "mismatch_one": "Il riepilogo conta {{count}} avviso critico aperto, ma l’elenco è arrivato vuoto. Nel frattempo gli avvisi sono cambiati.",
+        "mismatch_other": "Il riepilogo conta {{count}} avvisi critici aperti, ma l’elenco è arrivato vuoto. Nel frattempo gli avvisi sono cambiati.",
+        "more_one": "{{shown}} di {{count}} avviso visualizzato.",
+        "more_other": "{{shown}} di {{count}} avvisi visualizzati.",
         "failed": "Impossibile verificare gli avvisi critici aperti.",
-        "viewAll": "Visualizza tutti gli avvisi"
+        "viewAll": "Visualizza tutti gli avvisi critici"
       },
       "lastActivity": "Ultima attività {{date}}",
       "noSummary": "I totali di riepilogo non sono al momento disponibili.",
@@ -101,6 +101,8 @@
     },
     "archived": {
       "banner": "Questa organizzazione è archiviata ed è di sola lettura. Ripristinala per apportare modifiche.",
+      "restored": "{{orgName}} è stata ripristinata.",
+      "restoreNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{orgName}} è stata ripristinata. La scheda viene riletta.",
       "restoreError": "Impossibile ripristinare questa organizzazione."
     },
     "lifecycle": {
@@ -119,8 +121,12 @@
       "empty": "Nessun report o esecuzione di report trovato.",
       "definitionsTitle": "Definizioni dei report",
       "definitionsEmpty": "Nessuna definizione di report.",
+      "definitionsMore_one": "{{shown}} di {{count}} definizione di report visualizzata.",
+      "definitionsMore_other": "{{shown}} di {{count}} definizioni di report visualizzate.",
       "runsTitle": "Esecuzioni recenti",
       "runsEmpty": "Nessuna esecuzione di report.",
+      "runsMore_one": "Esecuzioni più recenti: {{shown}} di {{count}}.",
+      "runsMore_other": "Esecuzioni più recenti: {{shown}} di {{count}}.",
       "lastGenerated": "Generato l'ultima volta il {{date}}",
       "neverGenerated": "Mai generato",
       "rowCount_one": "{{count}} riga",
@@ -571,7 +577,35 @@
       "replace": "Sostituisci",
       "download": "Scarica",
       "delete": "Elimina",
+      "deleteTitle": "Eliminare il documento?",
       "deleteConfirm": "Eliminare \"{{title}}\"? Questo rimuove il file e tutte le versioni precedenti. L'operazione non può essere annullata.",
+      "portal": {
+        "showTitle": "Mostrare questo documento nel portale?",
+        "showMessage": "“{{title}}” sarà visibile a {{orgName}}: le persone con accesso al portale possono aprirlo finché i documenti sono attivati nel portale.",
+        "showConfirm": "Mostra nel portale",
+        "shown": "“{{title}}” ora è visibile a {{orgName}} nel portale.",
+        "hideTitle": "Nascondere questo documento dal portale?",
+        "hideMessage": "“{{title}}” non sarà più visibile a {{orgName}} nel portale. Resta in questa raccolta.",
+        "hideNewestMessage": "Questa versione di “{{title}}” verrà nascosta dal portale. {{orgName}} vedrà lì una versione precedente: {{files}}.",
+        "hideConfirm": "Nascondi dal portale",
+        "hidden": "“{{title}}” non è più visibile a {{orgName}} nel portale.",
+        "hiddenOne": "Questa versione di “{{title}}” ora è nascosta nel portale.",
+        "hideStopped": "Non tutte le versioni sono state nascoste: {{reason}}. Ancora contrassegnate come visibili nel portale: {{files}}.",
+        "hideNotKnown": "Non è arrivata alcuna risposta, quindi non si sa se {{file}} è nascosto, e non è stato inviato altro. Ancora contrassegnati come visibili nel portale: {{files}}. L’elenco viene riletto."
+      },
+      "earlier": {
+        "loading": "Lettura delle versioni precedenti…",
+        "visible": "Versioni precedenti contrassegnate come visibili nel portale:",
+        "hideToo": "Nascondi anche le versioni precedenti",
+        "visibleDelete": "Versioni precedenti contrassegnate come visibili nel portale che vengono eliminate insieme:",
+        "failedHide": "Non è stato possibile leggere le versioni precedenti. Se una di esse è contrassegnata come visibile, {{orgName}} la vedrà nel portale quando questa sarà nascosta.",
+        "failedDelete": "Non è stato possibile leggere le versioni precedenti. Vengono eliminate insieme a questa."
+      },
+      "notKnown": {
+        "show": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” ora è visibile nel portale. L’elenco viene riletto.",
+        "hide": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è nascosto dal portale. L’elenco viene riletto.",
+        "delete": "Non è arrivata alcuna risposta, quindi non si sa se “{{title}}” è stato eliminato. L’elenco viene riletto."
+      },
       "edit": "Modifica",
       "save": "Salva",
       "cancel": "Annulla",
@@ -582,6 +616,9 @@
         "description": "Descrizione",
         "category": "Categoria",
         "portalVisible": "Visibile nel portale clienti",
+        "portalNowVisible": "Questo documento è diventato visibile nel portale mentre questo modulo era aperto. Non è stato ancora caricato nulla. Controlla la casella qui sopra e premi di nuovo Sostituisci.",
+        "portalNowHidden": "Questo documento è stato nascosto dal portale mentre questo modulo era aperto. Non è stato ancora caricato nulla. Controlla la casella qui sopra e premi di nuovo Sostituisci.",
+        "portalNotRead": "Non è stato possibile controllare se questo documento è ora visibile nel portale. Non è stato caricato nulla. Riprova.",
         "file": "Allegato",
         "fileHint": "PDF, JPEG, PNG o WebP, fino a 10 MB.",
         "replaceHint": "La versione attuale viene conservata nella cronologia e il nuovo file diventa quella corrente."
@@ -624,7 +661,6 @@
       "toast": {
         "uploaded": "Documento caricato",
         "replaced": "Nuova versione caricata",
-        "updated": "Documento aggiornato",
         "deleted": "Documento eliminato"
       }
     }

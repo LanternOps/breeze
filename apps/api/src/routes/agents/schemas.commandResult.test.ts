@@ -6,6 +6,7 @@ import {
   commandResultResultByteLength,
   MAX_COMMAND_RESULT_BYTES,
   AGENT_COMMAND_ERROR_CODES,
+  isAgentCommandErrorCode,
 } from './schemas';
 
 // The Go mirror of the cap. Relative to this file's directory.
@@ -194,6 +195,13 @@ describe('command_result `errorCode` (#4026)', () => {
       validResult({ status: 'failed', error: 'path does not exist: /x', errorCode: 'path_not_found' }),
     );
     expect(parsed.errorCode).toBe('path_not_found');
+  });
+
+  it('carries the guarded-network refusal codes', () => {
+    for (const code of ['network_mismatch', 'network_changed']) {
+      expect(commandResultSchema.parse(validResult({ status: 'failed', error: 'refused', errorCode: code })).errorCode).toBe(code);
+      expect(isAgentCommandErrorCode(code)).toBe(true);
+    }
   });
 
   it('accepts a code this API does not know yet rather than rejecting the result', () => {

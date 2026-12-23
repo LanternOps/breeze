@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
+	"github.com/breeze-rmm/agent/internal/netbind"
 	"golang.org/x/net/dns/dnsmessage"
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
@@ -90,7 +91,7 @@ func (n *NativeIO) dialer(ctx context.Context, route networkcontext.RouteSelecti
 	if source.Is6() && source.IsLinkLocalUnicast() {
 		zone = strconv.FormatUint(uint64(index), 10)
 	}
-	dialer := &net.Dialer{Control: bindInterface(index, source.Is6())}
+	dialer := &net.Dialer{Control: netbind.Control(index, source.Is6())}
 	if udp {
 		dialer.LocalAddr = &net.UDPAddr{IP: net.IP(source.AsSlice()), Zone: zone}
 	} else {

@@ -12,6 +12,8 @@ export type AuditLogEntry = {
   action: string;
   resource: string;
   resourceType: string;
+  /** Sent by the search answer only. */
+  resourceId?: string;
   details: string;
   ipAddress: string;
   userAgent: string;
@@ -19,6 +21,8 @@ export type AuditLogEntry = {
   result?: AuditActionResult;
   sessionId: string;
   user: {
+    /** Sent by the search answer only. */
+    id?: string;
     name: string;
     email: string;
     role: string;

@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Unterstützung",
     "connect": "Verbinden"
   },
+  "imapMailbox": {
+    "title": "IMAP-Postfächer",
+    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. Diese Version importiert keine E-Mails.",
+    "unavailable": "Der Serverbetreiber hat die IMAP-Einrichtung deaktiviert.",
+    "loadFailed": "IMAP-Postfächer konnten nicht geladen werden.",
+    "verified": "Verbindung geprüft",
+    "add": "IMAP-Postfach hinzufügen",
+    "edit": "Verbindung bearbeiten",
+    "address": "Postfachadresse",
+    "host": "IMAP-Hostname",
+    "username": "IMAP-Benutzername",
+    "password": "IMAP-App-Passwort",
+    "folder": "IMAP-Ordner",
+    "save": "Prüfen und speichern",
+    "cancel": "Abbrechen",
+    "saved": "IMAP-Verbindung geprüft und gespeichert.",
+    "saveFailed": "Die IMAP-Verbindung konnte nicht gespeichert werden.",
+    "disable": "Postfach deaktivieren",
+    "disableDescription": "Das gespeicherte App-Passwort wird entfernt. Um die Verbindung wiederherzustellen, müssen Sie es erneut eingeben.",
+    "disabled": "Postfach deaktiviert",
+    "disableFailed": "Das IMAP-Postfach konnte nicht deaktiviert werden."
+  },
   "gmailMailbox": {
     "title": "Google Workspace-Support-Postfach",
     "description": "Verbinden Sie ein Google Workspace-Postfach, damit Kunden-E-Mails zu Tickets werden. Es wird die domänenweite Delegierung verwendet, daher sind keine MX- oder Weiterleitungsänderungen und keine OAuth-Weiterleitung nötig.",
@@ -8277,7 +8299,9 @@
     "unknownSite": "Standort nicht verfügbar",
     "empty": "Noch keine Kontakte. Legen Sie einen an oder importieren Sie eine CSV-Datei aus Ihrem bisherigen Werkzeug.",
     "loading": "Kontakte werden geladen…",
+    "deleteTitle": "Kontakt löschen?",
     "confirmDelete": "{{name}} löschen? Das lässt sich nicht rückgängig machen.",
+    "deleteNotKnown": "Es kam keine Antwort. Daher ist nicht bekannt, ob {{name}} gelöscht wurde. Die Liste wird neu gelesen.",
     "actions": {
       "add": "Kontakt hinzufügen",
       "import": "CSV importieren",
