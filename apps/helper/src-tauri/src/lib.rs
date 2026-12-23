@@ -848,9 +848,7 @@ fn hide_window(app: tauri::AppHandle, window: tauri::WebviewWindow) {
 /// The tray/menu path to hide the main window (not a Tauri command).
 fn hide_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
-        if let Err(e) = window.hide() {
-            eprintln!("[helper] Failed to hide window: {}", e);
-        }
+        main_window::hide_to_tray(&window);
     }
 }
 
@@ -2320,9 +2318,7 @@ pub fn run() {
             window.on_window_event(move |event| match event {
                 tauri::WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    if let Err(e) = close_window.hide() {
-                        eprintln!("[helper] Failed to hide window on close: {}", e);
-                    }
+                    main_window::hide_to_tray(&close_window);
                 }
                 // Shown or brought forward: refresh the unread badge (W08,
                 // debounced in `requests_unread`).
