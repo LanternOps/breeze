@@ -29,6 +29,7 @@ import {
 import { formatMoney, formatDate } from '../billing/invoiceTypes';
 import { usePermissions } from '../../lib/permissions';
 import ContractAgreementsSection from './ContractAgreementsSection';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
 import CurrencyBlockerList from './CurrencyBlockerList';
 import DeleteDraftContract from './DeleteDraftContract';
 import GenerateInvoiceConfirm from './GenerateInvoiceConfirm';
@@ -48,6 +49,8 @@ interface Props {
   onChanged: () => void;
   /** A new value reads the list of signed agreements again (one was recorded from the header). */
   agreementsVersion?: number;
+  /** The view that the list opens on: "pending" after sending one. */
+  agreementsView?: StatusView;
 }
 
 // Which lifecycle transitions are offered for each status (mirrors the API's
@@ -107,7 +110,7 @@ function blockersFrom(err: unknown): CurrencyBlockers | null {
 
 type GenerateAnswer = { data?: { generated?: boolean; emailSent?: boolean; skipped?: string; invoiceId?: string; priceBookGaps?: PriceBookGap[]; uncoveredDevices?: UncoveredDevices | null; overages?: OverageSummary[] } };
 
-export default function ContractDetail({ detail, onChanged, agreementsVersion = 0 }: Props) {
+export default function ContractDetail({ detail, onChanged, agreementsVersion = 0, agreementsView }: Props) {
   const { t, i18n } = useTranslation('billing');
   const { can } = usePermissions();
   const { contract, lines, periods } = detail;
@@ -521,7 +524,7 @@ export default function ContractDetail({ detail, onChanged, agreementsVersion = 
             </table>
           </div>
 
-          <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} />
+          <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} view={agreementsView} />
           <ContractDeliverablesSection
             key={adoptedTick}
             contractId={contract.id}

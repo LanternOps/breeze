@@ -125,6 +125,8 @@ export default function ContractWorkspace({ contractId }: Props) {
   const [sendOpen, setSendOpen] = useState(false);
   // Bumped after a recording or a sending, so that the pill and the section read again.
   const [recordedTick, setRecordedTick] = useState(0);
+  // A request that was just sent stands under "Awaiting signature", a recorded one under "Signed".
+  const [agreementsView, setAgreementsView] = useState<'signed' | 'pending'>('signed');
   useEffect(() => {
     if (isNew || !contractId) return;
     let cancelled = false;
@@ -186,7 +188,8 @@ export default function ContractWorkspace({ contractId }: Props) {
   const { contract } = detail;
   // An agreement was recorded or sent, or no answer came: both dialogs close, and the
   // contract and its agreements are read again, so the page shows what is true.
-  const readAgreementsAgain = () => {
+  const readAgreementsAgain = (view: 'signed' | 'pending') => {
+    setAgreementsView(view);
     setRecordOpen(false);
     setSendOpen(false);
     setRecordedTick((n) => n + 1);
@@ -277,8 +280,8 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setRecordOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onRecorded={readAgreementsAgain}
-          onResultUnknown={readAgreementsAgain}
+          onRecorded={() => readAgreementsAgain('signed')}
+          onResultUnknown={() => readAgreementsAgain('signed')}
         />
       )}
       {canSendAgreement && (
@@ -287,13 +290,13 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setSendOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onSent={readAgreementsAgain}
+          onSent={() => readAgreementsAgain('pending')}
         />
       )}
       {showEditor ? (
-        <ContractEditor detail={detail} agreementsVersion={recordedTick} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
+        <ContractEditor detail={detail} agreementsVersion={recordedTick} agreementsView={agreementsView} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
       ) : (
-        <ContractDetail detail={detail} agreementsVersion={recordedTick} onChanged={() => void load()} />
+        <ContractDetail detail={detail} agreementsVersion={recordedTick} agreementsView={agreementsView} onChanged={() => void load()} />
       )}
     </div>
   );

@@ -47,6 +47,7 @@ import { LINE_TYPE_LABELS, AUTO_QTY_TYPES, ALLOWANCE_TYPES, SITE_SCOPED_TYPES, H
 import DeviceCoverageNotice from './DeviceCoverageNotice';
 import RelatedContractsNotice, { ActivateOverlapConfirm, overlappingSiblings } from './RelatedContractsNotice';
 import ContractAgreementsSection from './ContractAgreementsSection';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
 import ContractDeliverablesSection from './ContractDeliverablesSection';
 import DeleteDraftContract from './DeleteDraftContract';
 import { LineGroup, LineSite } from './contractLinks';
@@ -217,9 +218,11 @@ interface Props {
   onChanged?: () => void;
   /** A new value reads the list of signed agreements again (one was recorded from the header). */
   agreementsVersion?: number;
+  /** The view that the list opens on: "pending" after sending one. */
+  agreementsView?: StatusView;
 }
 
-export default function ContractEditor({ detail, presetOrgId, onChanged, autopayEnabled = false, agreementsVersion = 0 }: Props) {
+export default function ContractEditor({ detail, presetOrgId, onChanged, autopayEnabled = false, agreementsVersion = 0, agreementsView }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -2059,7 +2062,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
               deliverables owed under it (and the #9309 "Paused until the
               contract is activated" note) must render in the editor too. The
               create form has no contract id to attach deliverables to yet. */}
-          {contract && <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} />}
+          {contract && <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} view={agreementsView} />}
           {contract && (
             <ContractDeliverablesSection
               key={adoptedTick}

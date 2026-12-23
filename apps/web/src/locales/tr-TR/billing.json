@@ -773,8 +773,9 @@
       "oneOrganization": "Tek kuruluş",
       "archiveConfirm": {
         "title": "Bu anlaşma şablonu arşivlensin mi?",
-        "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Onu zaten içeren teklifler çalışmaya devam eder. Breeze şu anda arşivlenmiş bir şablonu geri getiremez.",
+        "message": "“{{name}}” artık tekliflere eklenemez ve imzaya gönderilemez. Daha önce gönderilmiş teklifler ve imza istekleri onu korur. Taslak bir teklifte anlaşma bloğu artık düzenlenemez. Breeze şu anda arşivlenmiş bir şablonu geri getiremez.",
         "usageReading": "Bu şablonu nelerin kullandığı denetleniyor…",
+        "usageNotCounted": "İmza bekleyen anlaşma istekleri sayılmaz.",
         "usageUnknown": "Bu şablonun nerede kullanıldığı denetlenemedi.",
         "confirm": "Şablonu arşivle"
       },
@@ -937,6 +938,12 @@
       "createError": "Taslak oluşturulamadı.",
       "updateError": "Anlaşma güncellenemedi.",
       "sendError": "Anlaşma gönderilemedi.",
+      "check": {
+        "sent": "Anlaşma imzaya gönderildi. E-postanın alıcılara ulaşıp ulaşmadığı bilinmiyor.",
+        "stillDraft": "Yanıt gelmedi ve anlaşma hâlâ taslak. Yeniden gönderebilirsiniz: aynı istek olarak kalır.",
+        "unknown": "Anlaşmanın gönderilip gönderilmediği bilinmiyor. Başka bir şey yapmadan önce yeniden denetleyin. Yeniden göndermek aynı isteği ilgilendirir; istek yalnızca bir kez gönderilir.",
+        "again": "Yeniden denetle"
+      },
       "discardError": "Taslak silinemedi; hâlâ İmza bekleyen altında listeleniyor, oradan silebilirsiniz.",
       "sent_one": "Anlaşma {{count}} alıcıya gönderildi",
       "sent_other": "Anlaşma {{count}} alıcıya gönderildi",

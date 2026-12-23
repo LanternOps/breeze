@@ -773,8 +773,9 @@
       "oneOrganization": "Una organizzazione",
       "archiveConfirm": {
         "title": "Archiviare questo modello di accordo?",
-        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi che lo contengono già continuano a funzionare. Al momento Breeze non può ripristinare un modello archiviato.",
+        "message": "“{{name}}” non può più essere aggiunto ai preventivi né inviato per la firma. I preventivi e le richieste di firma già inviati lo conservano. In una bozza di preventivo il suo blocco accordo non può più essere modificato. Al momento Breeze non può ripristinare un modello archiviato.",
         "usageReading": "Verifica di cosa usa questo modello…",
+        "usageNotCounted": "Le richieste di accordo in attesa di firma non sono conteggiate.",
         "usageUnknown": "Impossibile verificare dove viene usato questo modello.",
         "confirm": "Archivia modello"
       },
@@ -937,6 +938,12 @@
       "createError": "Impossibile creare la bozza.",
       "updateError": "Impossibile aggiornare l’accordo.",
       "sendError": "Impossibile inviare l’accordo.",
+      "check": {
+        "sent": "L'accordo è stato inviato per la firma. Non si sa se l'email sia arrivata ai destinatari.",
+        "stillDraft": "Non è arrivata alcuna risposta e l'accordo è ancora una bozza. Puoi inviarlo di nuovo: resta la stessa richiesta.",
+        "unknown": "Non si sa se l'accordo sia stato inviato. Verifica di nuovo prima di fare altro. Un nuovo invio riguarda la stessa richiesta, che parte una sola volta.",
+        "again": "Verifica di nuovo"
+      },
       "discardError": "Impossibile eliminare la bozza: è ancora elencata in In attesa di firma, dove puoi eliminarla.",
       "sent_one": "Accordo inviato a {{count}} destinatario",
       "sent_other": "Accordo inviato a {{count}} destinatari",

@@ -773,8 +773,9 @@
       "oneOrganization": "One organization",
       "archiveConfirm": {
         "title": "Archive this agreement template?",
-        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes that already carry it keep working. Breeze cannot bring an archived template back today.",
+        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes and signature requests already sent keep it. In a draft quote its agreement block can no longer be edited. Breeze cannot bring an archived template back today.",
         "usageReading": "Checking what uses this template…",
+        "usageNotCounted": "Agreement requests that are waiting for a signature are not counted.",
         "usageUnknown": "We couldn't check what this template is used by.",
         "confirm": "Archive template"
       },
@@ -937,6 +938,12 @@
       "createError": "Couldn’t create the draft.",
       "updateError": "Couldn’t update the agreement.",
       "sendError": "Couldn’t send the agreement.",
+      "check": {
+        "sent": "The agreement was sent for signature. We don't know whether the email reached the recipients.",
+        "stillDraft": "No answer came, and the agreement is still a draft. You can send it again: it stays the same request.",
+        "unknown": "It is not known whether the agreement was sent. Check again before you do anything else. Sending again concerns the same request, which goes out only once.",
+        "again": "Check again"
+      },
       "discardError": "Couldn’t discard the draft — it is still listed under Awaiting signature, where you can delete it.",
       "sent_one": "Agreement sent to {{count}} recipient",
       "sent_other": "Agreement sent to {{count}} recipients",

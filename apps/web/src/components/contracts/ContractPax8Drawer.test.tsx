@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
@@ -117,6 +117,20 @@ describe('ContractPax8Drawer beyond the first page', () => {
     expect(screen.getByTestId('contract-pax8-meta-sub-1')).toBeInTheDocument();
     fireEvent.click(within(failed).getByRole('button'));
     expect(await screen.findByTestId('contract-pax8-meta-sub-101')).toBeInTheDocument();
+  });
+
+  it('drops a late answer for the organization before', async () => {
+    let late: (r: Response) => void = () => {};
+    fetchWithAuth.mockImplementation((url: string) => (url.includes('orgId=org-1')
+      ? new Promise<Response>((r) => { late = r; })
+      : Promise.resolve(ok([{ ...baseSub, id: 'sub-2', orgId: 'org-2', productName: 'Of Globex' }]))));
+    const props = { open: true, integrationId: 'int-1', onClose: vi.fn(), onLinked: vi.fn() };
+    const { rerender } = render(<ContractPax8Drawer {...props} orgId="org-1" />);
+    rerender(<ContractPax8Drawer {...props} orgId="org-2" />);
+    await screen.findByText('Of Globex');
+    await act(async () => { late(ok([baseSub])); });
+    expect(screen.getByText('Of Globex')).toBeInTheDocument();
+    expect(screen.queryByText('Microsoft 365 E3')).toBeNull();
   });
 
   it('shows no count when everything fits', async () => {

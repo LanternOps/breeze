@@ -306,6 +306,23 @@ describe('AgreementRequestsTable', () => {
       expect(api.remindAgreementRequest.mock.calls).toEqual([['r1']]);
     });
 
+    it('reminds the request that the question named, also when the list was read again in another order', async () => {
+      const r2 = row({ id: 'r2', label: 'Second', recipients: ['b@acme.test'] });
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [row(), r2] }));
+      api.remindAgreementRequest.mockResolvedValue(resp({ data: { request: r2, emailed: true, recipients: ['b@acme.test'] } }));
+      const { rerender } = render(<AgreementRequestsTable bucket="pending" orgNames={{}} reloadKey={0} />);
+      fireEvent.click(await screen.findByTestId('agreement-request-remind-r2'));
+      api.listAgreementRequests.mockResolvedValue(resp({ data: [row({ id: 'r3' }), r2, row()] }));
+      rerender(<AgreementRequestsTable bucket="pending" orgNames={{}} reloadKey={1} />);
+      await screen.findByTestId('agreement-request-remind-r3');
+      const question = screen.getByTestId('agreement-request-remind-question');
+      expect(question).toHaveTextContent('b@acme.test');
+      expect(question).not.toHaveTextContent('a@acme.test');
+      fireEvent.click(screen.getByTestId('agreement-request-remind-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      expect(api.remindAgreementRequest.mock.calls).toEqual([['r2']]);
+    });
+
     it('closes the question when the request is no longer one that can be reminded', async () => {
       const { rerender } = render(<AgreementRequestsTable bucket="pending" orgNames={{}} reloadKey={0} />);
       fireEvent.click(await screen.findByTestId('agreement-request-remind-r1'));

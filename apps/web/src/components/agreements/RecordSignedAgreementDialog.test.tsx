@@ -303,4 +303,26 @@ describe('RecordSignedAgreementDialog', () => {
     expect(screen.queryByTestId('agreements-record-var-custom.po')).toBeNull();
     expect(screen.getByTestId('agreements-record-submit')).toBeEnabled();
   });
+
+  it('shows no contract of the organization before while those of the new one are read', async () => {
+    fetchWithAuth.mockResolvedValue(resp({ data: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] }));
+    let answer: (r: Response) => void = () => {};
+    contractsApi.listContracts.mockImplementation((q: { orgId?: string }) => (q.orgId === 'org-1'
+      ? Promise.resolve(resp({ data: [{ id: 'ct-1', name: 'Acme MSA' }] }))
+      : new Promise<Response>((r) => { answer = r; })));
+    render(<RecordSignedAgreementDialog open onClose={vi.fn()} onRecorded={vi.fn()} onResultUnknown={vi.fn()} />);
+    const org = await screen.findByTestId('agreements-record-org');
+    await screen.findByRole('option', { name: 'Globex' });
+    fireEvent.change(org, { target: { value: 'org-1' } });
+    await screen.findByRole('option', { name: 'Acme MSA' });
+    fireEvent.change(org, { target: { value: 'org-2' } });
+    expect(screen.queryByRole('option', { name: 'Acme MSA' })).toBeNull();
+    const picker = screen.getByTestId('agreements-record-contract');
+    expect(picker).toHaveTextContent(/loading/i);
+    expect(picker).toBeDisabled();
+    answer(resp({ data: [{ id: 'ct-2', name: 'Globex MSA' }] }));
+    expect(await screen.findByRole('option', { name: 'Globex MSA' })).toBeInTheDocument();
+    expect(picker).toBeEnabled();
+    expect(picker).not.toHaveTextContent(/loading/i);
+  });
 });

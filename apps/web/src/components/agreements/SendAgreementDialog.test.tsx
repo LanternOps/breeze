@@ -31,6 +31,7 @@ const api = vi.hoisted(() => ({
   deleteAgreementRequest: vi.fn(),
   previewAgreementRequest: vi.fn(),
   sendAgreementRequest: vi.fn(),
+  getAgreementRequest: vi.fn(),
 }));
 vi.mock('../../lib/api/agreementRequests', async (importOriginal) => {
   const orig = await importOriginal<typeof import('../../lib/api/agreementRequests')>();
@@ -416,6 +417,75 @@ describe('SendAgreementDialog', () => {
       expect(api.updateAgreementRequest).toHaveBeenCalledTimes(1);
     });
 
+    describe('to sending', () => {
+      const lost = async () => {
+        api.sendAgreementRequest.mockRejectedValue(new TypeError('Failed to fetch'));
+        const fns = renderDialog();
+        await toPreview();
+        fireEvent.click(screen.getByTestId('agreements-send-submit'));
+        await unknown();
+        await waitFor(() => expect(api.getAgreementRequest).toHaveBeenCalledTimes(1));
+        expect(api.getAgreementRequest).toHaveBeenCalledWith('r-1');
+        return fns;
+      };
+
+      it.each(['sent', 'viewed', 'signed'])('reads that request and leaves for the list when the server says %s', async (status) => {
+        api.getAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1', status } }));
+        const { onSent } = await lost();
+        await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+        expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringMatching(/was sent/i) }));
+        expect(api.sendAgreementRequest).toHaveBeenCalledTimes(1);
+        expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
+      });
+
+      it('says that it is still a draft, and another press sends the same request', async () => {
+        api.getAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1', status: 'draft' } }));
+        const { onSent } = await lost();
+        expect(await screen.findByTestId('agreements-send-still-draft')).toHaveTextContent(/still .* draft/i);
+        expect(onSent).not.toHaveBeenCalled();
+        api.sendAgreementRequest.mockResolvedValue(resp({ data: sendResult() }));
+        await waitFor(() => expect(screen.getByTestId('agreements-send-submit')).toBeEnabled());
+        fireEvent.click(screen.getByTestId('agreements-send-submit'));
+        await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+        expect(api.sendAgreementRequest.mock.calls).toEqual([['r-1'], ['r-1']]);
+        expect(api.createAgreementRequest).toHaveBeenCalledTimes(1);
+      });
+
+      it('keeps the same draft when that read fails too, and checks again on request', async () => {
+        api.getAgreementRequest.mockRejectedValue(new TypeError('Failed to fetch'));
+        const { onSent } = await lost();
+        expect(await screen.findByTestId('agreements-send-unknown')).toHaveTextContent(/not known whether .* sent/i);
+        expect(onSent).not.toHaveBeenCalled();
+        api.getAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1', status: 'sent' } }));
+        fireEvent.click(await screen.findByTestId('agreements-send-check'));
+        await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+        expect(api.getAgreementRequest.mock.calls).toEqual([['r-1'], ['r-1']]);
+        expect(api.sendAgreementRequest).toHaveBeenCalledTimes(1);
+      });
+
+      it('closes without deleting while the result is not known', async () => {
+        api.getAgreementRequest.mockResolvedValue(resp({ error: 'boom' }, 500));
+        const { onSent, onClose } = await lost();
+        await screen.findByTestId('agreements-send-unknown');
+        fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+        await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+        expect(onClose).not.toHaveBeenCalled();
+        expect(api.deleteAgreementRequest).not.toHaveBeenCalled();
+      });
+
+      it('reads the request again when the server refuses a second send of it', async () => {
+        api.getAgreementRequest.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+        const { onSent } = await lost();
+        await screen.findByTestId('agreements-send-unknown');
+        api.sendAgreementRequest.mockResolvedValue(resp({ error: 'This agreement request was already sent', code: 'INVALID_STATE' }, 409));
+        api.getAgreementRequest.mockResolvedValue(resp({ data: { id: 'r-1', status: 'sent' } }));
+        await waitFor(() => expect(screen.getByTestId('agreements-send-submit')).toBeEnabled());
+        fireEvent.click(screen.getByTestId('agreements-send-submit'));
+        await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+        expect(api.sendAgreementRequest.mock.calls).toEqual([['r-1'], ['r-1']]);
+      });
+    });
+
     it('to discarding the draft: leaves for the list, which shows whether it is still there', async () => {
       const { onSent, onClose } = renderDialog();
       await fillAndCreate();
@@ -506,5 +576,27 @@ describe('SendAgreementDialog', () => {
     await screen.findByTestId('agreements-send-preview-error');
     expect(err).toHaveBeenCalled();
     err.mockRestore();
+  });
+
+  it('shows no contract of the organization before while those of the new one are read', async () => {
+    fetchWithAuth.mockResolvedValue(resp({ data: [{ id: 'org-1', name: 'Acme' }, { id: 'org-2', name: 'Globex' }] }));
+    let answer: (r: Response) => void = () => {};
+    contractsApi.listContracts.mockImplementation((q: { orgId?: string }) => (q.orgId === 'org-1'
+      ? Promise.resolve(resp({ data: [{ id: 'ct-1', name: 'Acme MSA' }] }))
+      : new Promise<Response>((r) => { answer = r; })));
+    render(<SendAgreementDialog open onClose={vi.fn()} onSent={vi.fn()} />);
+    const org = await screen.findByTestId('agreements-send-org');
+    await screen.findByRole('option', { name: 'Globex' });
+    fireEvent.change(org, { target: { value: 'org-1' } });
+    await screen.findByRole('option', { name: 'Acme MSA' });
+    fireEvent.change(org, { target: { value: 'org-2' } });
+    expect(screen.queryByRole('option', { name: 'Acme MSA' })).toBeNull();
+    const picker = screen.getByTestId('agreements-send-contract');
+    expect(picker).toHaveTextContent(/loading/i);
+    expect(picker).toBeDisabled();
+    answer(resp({ data: [{ id: 'ct-2', name: 'Globex MSA' }] }));
+    expect(await screen.findByRole('option', { name: 'Globex MSA' })).toBeInTheDocument();
+    expect(picker).toBeEnabled();
+    expect(picker).not.toHaveTextContent(/loading/i);
   });
 });

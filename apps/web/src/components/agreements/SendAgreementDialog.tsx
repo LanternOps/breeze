@@ -21,9 +21,11 @@ import {
   deleteAgreementRequest,
   previewAgreementRequest,
   sendAgreementRequest,
+  getAgreementRequest,
   AGREEMENT_EMAIL_REASONS,
   type AgreementEmailReason,
   type AgreementRequestPreview,
+  type AgreementRequestRow,
   type SendAgreementRequestResult,
 } from '../../lib/api/agreementRequests';
 import SendAgreementPreview from './SendAgreementPreview';
@@ -73,7 +75,7 @@ interface Props {
   lockedOrgId?: string;
   /** Contract embed / contract workspace: the contract is fixed. */
   lockedContractId?: string;
-  /** Sent, or no answer came to creating, sending or discarding: the page closes
+  /** Sent, or no answer came to creating or discarding: the page closes
    *  the dialog and reads its list of requests, which shows what is true. */
   onSent: () => void;
 }
@@ -92,6 +94,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const [orgsFailed, setOrgsFailed] = useState(false);
   const [contractFailed, setContractFailed] = useState(false);
   const [contractsFailed, setContractsFailed] = useState(false);
+  const [contractsLoading, setContractsLoading] = useState(false);
   const [pickedOrgId, setPickedOrgId] = useState('');
   const [contractOrgId, setContractOrgId] = useState('');
   const [lockedContractName, setLockedContractName] = useState('');
@@ -113,6 +116,10 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  /** After a send without an answer: what the server said about this request when
+   *  it was read again. The draft id stays, so that another press of Send can only
+   *  concern the same request, which the server sends once. */
+  const [sendCheck, setSendCheck] = useState<'draft' | 'unknown' | null>(null);
 
   // The address last auto-filled from the org's billing contact, so a later org
   // change can replace it without ever clobbering something the tech typed.
@@ -136,7 +143,7 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     setRecipientsText(''); setCover(''); setExpiry(''); setLabel(''); setTouched(false);
     setDraftId(null); setPreview(null); setPreviewLoading(false); setPreviewError(null); setValues({});
     setLockedContractName(''); setOrgsFailed(false); setContractFailed(false); setContractsFailed(false);
-    setBusy(false);
+    setBusy(false); setSendCheck(null);
     prefilled.current = '';
   }, [open, lockedContractId]);
 
@@ -194,17 +201,23 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   }, [open, lockedContractId]);
 
   useEffect(() => {
-    if (!open || !orgId || lockedContractId) { setContracts([]); return; }
+    // Those of the organization before must not be offered while the new ones are read.
+    setContracts([]);
+    setContractsFailed(false);
+    const reading = Boolean(open && orgId && !lockedContractId);
+    setContractsLoading(reading);
+    if (!reading) return;
     let cancelled = false;
     void (async () => {
       try {
         const list = await listAllContracts(orgId);
         if (cancelled) return;
-        setContractsFailed(false);
         setContracts(list);
       } catch (err) {
         if ((err as { status?: number }).status === 401) return UNAUTHORIZED();
-        if (!cancelled) { setContracts([]); setContractsFailed(true); }
+        if (!cancelled) setContractsFailed(true);
+      } finally {
+        if (!cancelled) setContractsLoading(false);
       }
     })();
     return () => { cancelled = true; };
@@ -372,6 +385,33 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
     }
   };
 
+  /** Reads this one request after a send whose result is not known. */
+  const checkSent = async (id: string) => {
+    let request: Pick<AgreementRequestRow, 'status'> | undefined;
+    try {
+      const res = await getAgreementRequest(id);
+      if (res.status === 401) return UNAUTHORIZED();
+      if (res.ok) request = ((await res.json().catch(() => null)) as { data?: AgreementRequestRow } | null)?.data;
+    } catch (err) {
+      console.error('[SendAgreementDialog] reading the request again failed', err);
+    }
+    if (!request?.status) { setSendCheck('unknown'); return; }
+    if (request.status === 'draft') { setSendCheck('draft'); return; }
+    setDraftId(null);
+    showToast({ type: 'warning', message: t('agreements.send.check.sent') });
+    onSent();
+  };
+
+  const checkAgain = async () => {
+    if (!draftId || busy) return;
+    setBusy(true);
+    try {
+      await checkSent(draftId);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const send = async () => {
     if (!draftId || busy || !preview || preview.unresolved.length > 0) return;
     setBusy(true);
@@ -398,12 +438,10 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
       }
       onSent();
     } catch (err) {
-      if (fail(err, t('agreements.send.sendError'))) {
-        // It may have been sent: neither send it again nor delete it, but show the
-        // list, which says what became of it.
-        setDraftId(null);
-        onSent();
-      }
+      // It may have been sent: keep the draft and ask the server what became of it.
+      // The same when it refuses a second press, because the first one had worked.
+      const unknown = fail(err, t('agreements.send.sendError'));
+      if (unknown || (sendCheck && err instanceof ActionError && err.status === 409)) await checkSent(draftId);
     } finally {
       setBusy(false);
     }
@@ -412,6 +450,8 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
   /** Close; a draft that was created but never sent is deleted first. */
   const close = async () => {
     if (busy) return;
+    // It may have been sent, so it is not deleted; the list shows what it is.
+    if (sendCheck === 'unknown') { setDraftId(null); onSent(); return; }
     if (draftId) {
       setBusy(true);
       try {
@@ -425,7 +465,8 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
         });
       } catch (err) {
         // 404 = already deleted elsewhere; closing wanted exactly that.
-        if (!(err instanceof ActionError && err.status === 404) && fail(err, t('agreements.send.discardError'))) {
+        // After an unanswered send a refusal may mean that it went out after all: show the list.
+        if (!(err instanceof ActionError && err.status === 404) && (fail(err, t('agreements.send.discardError')) || sendCheck)) {
           setDraftId(null);
           onSent();
           return;
@@ -512,11 +553,11 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
               <select
                 value={lockedContractId ?? contractId}
                 onChange={(e) => setContractId(e.target.value)}
-                disabled={busy || Boolean(lockedContractId)}
+                disabled={busy || contractsLoading || Boolean(lockedContractId)}
                 data-testid="agreements-send-contract"
                 className={inputCls}
               >
-                <option value="">{t('agreements.recordSigned.contractNone')}</option>
+                <option value="">{contractsLoading ? t('common:states.loading') : t('agreements.recordSigned.contractNone')}</option>
                 {lockedContractId && <option value={lockedContractId}>{lockedContractName || lockedContractId}</option>}
                 {contracts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
@@ -639,6 +680,27 @@ export default function SendAgreementDialog({ open, onClose, lockedOrgId, locked
               onUpdate={() => void updatePreview()}
               busy={busy}
             />
+          </div>
+        )}
+
+        {sendCheck && (
+          <div
+            role="status"
+            className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm"
+            data-testid={sendCheck === 'draft' ? 'agreements-send-still-draft' : 'agreements-send-unknown'}
+          >
+            <p>{sendCheck === 'draft' ? t('agreements.send.check.stillDraft') : t('agreements.send.check.unknown')}</p>
+            {sendCheck === 'unknown' && (
+              <button
+                type="button"
+                onClick={() => void checkAgain()}
+                disabled={busy}
+                data-testid="agreements-send-check"
+                className="mt-2 rounded-md border bg-background px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+              >
+                {t('agreements.send.check.again')}
+              </button>
+            )}
           </div>
         )}
 

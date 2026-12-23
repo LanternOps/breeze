@@ -773,8 +773,9 @@
       "oneOrganization": "Eine Organisation",
       "archiveConfirm": {
         "title": "Diese Vereinbarungsvorlage archivieren?",
-        "message": "„{{name}}“ kann nicht mehr in Angebote eingefügt oder zur Unterschrift gesendet werden. Angebote, die sie bereits enthalten, funktionieren weiter. Breeze kann eine archivierte Vorlage derzeit nicht zurückholen.",
+        "message": "„{{name}}“ kann nicht mehr in Angebote eingefügt oder zur Unterschrift gesendet werden. Bereits gesendete Angebote und Unterschriftsanfragen behalten sie. In einem Angebotsentwurf kann ihr Vereinbarungsblock nicht mehr bearbeitet werden. Breeze kann eine archivierte Vorlage derzeit nicht zurückholen.",
         "usageReading": "Es wird geprüft, was diese Vorlage verwendet …",
+        "usageNotCounted": "Vereinbarungsanfragen, die auf eine Unterschrift warten, sind nicht mitgezählt.",
         "usageUnknown": "Es konnte nicht geprüft werden, wo diese Vorlage verwendet wird.",
         "confirm": "Vorlage archivieren"
       },
@@ -937,6 +938,12 @@
       "createError": "Der Entwurf konnte nicht erstellt werden.",
       "updateError": "Die Vereinbarung konnte nicht aktualisiert werden.",
       "sendError": "Die Vereinbarung konnte nicht gesendet werden.",
+      "check": {
+        "sent": "Die Vereinbarung wurde zur Unterschrift gesendet. Ob die E-Mail die Empfänger erreicht hat, ist nicht bekannt.",
+        "stillDraft": "Es kam keine Antwort, und die Vereinbarung ist noch ein Entwurf. Sie können sie erneut senden: Es bleibt dieselbe Anfrage.",
+        "unknown": "Es ist nicht bekannt, ob die Vereinbarung gesendet wurde. Prüfen Sie es erneut, bevor Sie etwas anderes tun. Ein erneutes Senden betrifft dieselbe Anfrage, die nur einmal hinausgeht.",
+        "again": "Erneut prüfen"
+      },
       "discardError": "Der Entwurf konnte nicht verworfen werden – er steht weiterhin unter „Wartet auf Unterschrift“, wo Sie ihn löschen können.",
       "sent_one": "Vereinbarung an {{count}} Empfänger gesendet",
       "sent_other": "Vereinbarung an {{count}} Empfänger gesendet",

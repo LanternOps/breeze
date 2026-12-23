@@ -59,6 +59,9 @@ export default function ArchiveTemplateDialog({ template, onClose, onConfirm, ch
       dialogTestId="agreement-template-archive-confirm-dialog"
     >
       <p className="text-sm font-medium" aria-live="polite" data-testid="agreement-template-archive-usage">{usedBy}</p>
+      {typeof usage === 'object' && (
+        <p className="text-sm text-muted-foreground">{t('agreements.templateEditor.archiveConfirm.usageNotCounted')}</p>
+      )}
       {children}
     </ConfirmDialog>
   );

@@ -157,6 +157,85 @@ describe('AgreementTemplateEditor', () => {
     expect(await screen.findByTestId('template-version-publish')).toBeEnabled();
   });
 
+  describe('a read that is answered late', () => {
+    const v2 = { ...draftVersion, id: 'ver-2', versionNumber: 2, bodyHtml: '<p>Text of v2</p>' };
+    /** Stale page, and a Retry whose answer is still on its way. */
+    const retrying = async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      await screen.findByTestId('template-body-editor');
+      api.uploadTemplateVersion.mockResolvedValue(resp({ data: { ...draftVersion, id: 'ver-0' } }));
+      api.getContractTemplate.mockResolvedValue(resp({}, 500));
+      fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [new File(['x'], 'a.pdf', { type: 'application/pdf' })] } });
+      const stale = await screen.findByTestId('agreement-template-stale');
+      await waitFor(() => expect(screen.getByTestId('template-save-draft-btn')).toBeEnabled());
+      let late: (r: Response) => void = () => {};
+      api.getContractTemplate.mockImplementationOnce(() => new Promise<Response>((r) => { late = r; }));
+      fireEvent.click(within(stale).getByRole('button', { name: 'Retry' }));
+      return async (template: unknown) => { await act(async () => { late(resp({ data: template })); }); };
+    };
+    const editor = () => screen.getByTestId('template-body-editor');
+    const type = (value: string) => fireEvent.change(editor(), { target: { value } });
+
+    it('does not put the old text over a text that was saved meanwhile, nor offer the old version', async () => {
+      const answerLate = await retrying();
+      type('<p>Text of v2</p>');
+      api.createTemplateVersion.mockResolvedValue(resp({ data: v2 }));
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ versions: [v2, draftVersion] }) }));
+      fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+      await waitFor(() => expect(screen.getAllByTestId('template-version-row')).toHaveLength(2));
+      await answerLate(activeTemplate());
+      expect(editor()).toHaveValue('<p>Text of v2</p>');
+      expect(screen.getAllByTestId('template-version-row')).toHaveLength(2);
+    });
+
+    it('does not put the old text over it while the save is still running', async () => {
+      const answerLate = await retrying();
+      type('<p>Text of v2</p>');
+      let saved: (r: Response) => void = () => {};
+      api.createTemplateVersion.mockImplementation(() => new Promise<Response>((r) => { saved = r; }));
+      api.getContractTemplate.mockResolvedValue(resp({}, 500));
+      fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+      await answerLate(activeTemplate());
+      await act(async () => { saved(resp({ data: v2 })); });
+      expect(editor()).toHaveValue('<p>Text of v2</p>');
+      // Version 1 is not what the editor shows, so it must not be offered.
+      await waitFor(() => expect(screen.getByTestId('template-save-draft-btn')).toBeEnabled());
+      expect(screen.getByTestId('agreement-template-stale')).toBeInTheDocument();
+      expect(screen.getByTestId('template-version-publish')).toBeDisabled();
+    });
+
+    it('does not replace a text that was typed in meanwhile, also when it reads as before', async () => {
+      const answerLate = await retrying();
+      type('<p>Other</p>');
+      type(draftVersion.bodyHtml);
+      await answerLate(activeTemplate({ versions: [v2, draftVersion] }));
+      expect(editor()).toHaveValue(draftVersion.bodyHtml);
+    });
+
+    it('reads again when a change was refused that had overtaken the read', async () => {
+      const answerLate = await retrying();
+      type('<p>Typed</p>');
+      api.createTemplateVersion.mockResolvedValue(resp({ error: 'Refused' }, 422));
+      api.getContractTemplate.mockResolvedValue(resp({ data: activeTemplate({ versions: [v2, draftVersion] }) }));
+      fireEvent.click(screen.getByTestId('template-save-draft-btn'));
+      await waitFor(() => expect(screen.getAllByTestId('template-version-row')).toHaveLength(2));
+      expect(screen.queryByTestId('agreement-template-stale')).toBeNull();
+      await answerLate(activeTemplate());
+      expect(screen.getAllByTestId('template-version-row')).toHaveLength(2);
+      expect(editor()).toHaveValue('<p>Typed</p>');
+    });
+  });
+
+  it('shows the text of the template on the page, never what was typed for the one before', async () => {
+    const other = activeTemplate({ id: 'tpl-2', name: 'Other', versions: [{ ...draftVersion, id: 'o1', templateId: 'tpl-2', bodyHtml: '<p>Other template</p>' }] });
+    api.getContractTemplate.mockImplementation(async (id: string) => resp({ data: id === 'tpl-2' ? other : activeTemplate() }));
+    const { rerender } = render(<AgreementTemplateEditor templateId="tpl-1" />);
+    fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed for the first</p>' } });
+    rerender(<AgreementTemplateEditor templateId="tpl-2" />);
+    await screen.findByRole('heading', { name: 'Other' });
+    expect(screen.getByTestId('template-body-editor')).toHaveValue('<p>Other template</p>');
+  });
+
   it('says in the archive dialog that unsaved text will be lost, and does not ask again', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     vi.mocked(navigateTo).mockImplementation((async () => {
@@ -366,7 +445,7 @@ describe('AgreementTemplateEditor', () => {
     const dialog = await screen.findByTestId('agreement-template-archive-confirm-dialog');
     await waitFor(() => expect(dialog).toHaveTextContent('3 quotes'));
     expect(dialog).toHaveTextContent('7');
-    expect(dialog).toHaveTextContent(/keep working/i);
+    expect(dialog).toHaveTextContent(/already sent keep it/i);
   });
   // Regression: `?? 0` in the confirm message used to turn "usage unknown" into
   // a confident "0 quotes · 0 signed agreements" about a template that may be
@@ -380,7 +459,7 @@ describe('AgreementTemplateEditor', () => {
     expect(dialog).not.toHaveTextContent(/0 quotes/i);
     await waitFor(() => expect(dialog).toHaveTextContent(/couldn.t check what this template is used by/i));
     // The warning half of the sentence must survive the fallback.
-    expect(dialog).toHaveTextContent(/keep working/i);
+    expect(dialog).toHaveTextContent(/already sent keep it/i);
   });
 
   // #7151: the header (back link, title, status, usage, and version/archive/
@@ -448,6 +527,31 @@ describe('AgreementTemplateEditor', () => {
       fireEvent.change(await screen.findByTestId('template-body-editor'), { target: { value: '<p>Typed</p>' } });
       fireEvent.click(screen.getByTestId('template-add-version-btn'));
       expect(await screen.findByTestId('template-new-version-question')).toHaveTextContent(/unsaved text .* lost/i);
+    });
+
+    it('keeps the unsaved text at "Cancel" and empties the editor at "yes"', async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      const editor = await screen.findByTestId('template-body-editor');
+      fireEvent.change(editor, { target: { value: '<p>Typed</p>' } });
+      fireEvent.click(screen.getByTestId('template-add-version-btn'));
+      await screen.findByTestId('template-new-version-question');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      expect(editor).toHaveValue('<p>Typed</p>');
+      fireEvent.click(screen.getByTestId('template-add-version-btn'));
+      fireEvent.click(await screen.findByTestId('template-new-version-confirm'));
+      expect(editor).toHaveValue('');
+      expect(screen.getByTestId('template-body-source')).toHaveTextContent(/empty text/i);
+      expect(screen.queryByTestId('template-new-version-question')).toBeNull();
+    });
+
+    it('says it also when the text changed while the question was open', async () => {
+      render(<AgreementTemplateEditor templateId="tpl-1" />);
+      const editor = await screen.findByTestId('template-body-editor');
+      fireEvent.click(screen.getByTestId('template-add-version-btn'));
+      const question = await screen.findByTestId('template-new-version-question');
+      expect(question).not.toHaveTextContent(/unsaved/i);
+      fireEvent.change(editor, { target: { value: '<p>Typed</p>' } });
+      expect(question).toHaveTextContent(/unsaved text .* lost/i);
     });
 
     it('says above the editor which version the text comes from', async () => {

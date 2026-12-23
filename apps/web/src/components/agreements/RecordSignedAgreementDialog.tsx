@@ -85,6 +85,7 @@ export default function RecordSignedAgreementDialog({
   const [orgsFailed, setOrgsFailed] = useState(false);
   const [contractFailed, setContractFailed] = useState(false);
   const [contractsFailed, setContractsFailed] = useState(false);
+  const [contractsLoading, setContractsLoading] = useState(false);
   const [pickedOrgId, setPickedOrgId] = useState('');
   // Contract-only embed: the org comes from the contract itself.
   const [contractOrgId, setContractOrgId] = useState('');
@@ -180,19 +181,25 @@ export default function RecordSignedAgreementDialog({
 
   // Optional contract picker for the chosen org.
   useEffect(() => {
-    if (!open || !orgId || lockedContractId) { setContracts([]); return; }
+    // Those of the organization before must not be offered while the new ones are read.
+    setContracts([]);
+    setContractsFailed(false);
+    const reading = Boolean(open && orgId && !lockedContractId);
+    setContractsLoading(reading);
+    if (!reading) return;
     let cancelled = false;
     void (async () => {
       try {
         const list = await listAllContracts(orgId);
         if (cancelled) return;
-        setContractsFailed(false);
         setContracts(list);
       } catch (err) {
         if ((err as { status?: number }).status === 401) return UNAUTHORIZED();
         // A failed load must not read as "this org has no contracts". Not
         // blocking: an unlinked signed agreement can be linked later.
-        if (!cancelled) { setContracts([]); setContractsFailed(true); }
+        if (!cancelled) setContractsFailed(true);
+      } finally {
+        if (!cancelled) setContractsLoading(false);
       }
     })();
     return () => { cancelled = true; };
@@ -390,11 +397,11 @@ export default function RecordSignedAgreementDialog({
             <select
               value={lockedContractId ?? contractId}
               onChange={(e) => setContractId(e.target.value)}
-              disabled={submitting || Boolean(lockedContractId)}
+              disabled={submitting || contractsLoading || Boolean(lockedContractId)}
               data-testid="agreements-record-contract"
               className={inputCls}
             >
-              <option value="">{t('agreements.recordSigned.contractNone')}</option>
+              <option value="">{contractsLoading ? t('common:states.loading') : t('agreements.recordSigned.contractNone')}</option>
               {lockedContractId && <option value={lockedContractId}>{lockedContractName || lockedContractId}</option>}
               {contracts.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>

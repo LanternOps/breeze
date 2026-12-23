@@ -773,8 +773,9 @@
       "oneOrganization": "Une organisation",
       "archiveConfirm": {
         "title": "Archiver ce modèle d'entente ?",
-        "message": "« {{name}} » ne peut plus être ajouté aux devis ni envoyé pour signature. Les devis qui le contiennent déjà continuent de fonctionner. Pour le moment, Breeze ne peut pas rétablir un modèle archivé.",
+        "message": "« {{name}} » ne peut plus être ajouté aux devis ni envoyé pour signature. Les devis et les demandes de signature déjà envoyés le conservent. Dans un devis à l'état de brouillon, son bloc d'entente ne peut plus être modifié. Pour le moment, Breeze ne peut pas rétablir un modèle archivé.",
         "usageReading": "Vérification de l'utilisation de ce modèle…",
+        "usageNotCounted": "Les demandes d'entente en attente de signature ne sont pas comptées.",
         "usageUnknown": "Impossible de vérifier où ce modèle est utilisé.",
         "confirm": "Archiver le modèle"
       },
@@ -937,6 +938,12 @@
       "createError": "Impossible de créer le brouillon.",
       "updateError": "Impossible de mettre à jour la convention.",
       "sendError": "Impossible d’envoyer la convention.",
+      "check": {
+        "sent": "L'entente a été envoyée pour signature. On ne sait pas si le courriel est parvenu aux destinataires.",
+        "stillDraft": "Aucune réponse n'est arrivée et l'entente est encore un brouillon. Vous pouvez l'envoyer de nouveau : il s'agit de la même demande.",
+        "unknown": "On ne sait pas si l'entente a été envoyée. Vérifiez de nouveau avant de faire autre chose. Un nouvel envoi concerne la même demande, qui ne part qu'une seule fois.",
+        "again": "Vérifier de nouveau"
+      },
       "discardError": "Impossible de supprimer le brouillon; il figure toujours sous En attente de signature, où vous pouvez le supprimer.",
       "sent_one": "Convention envoyée à {{count}} destinataire",
       "sent_other": "Convention envoyée à {{count}} destinataires",

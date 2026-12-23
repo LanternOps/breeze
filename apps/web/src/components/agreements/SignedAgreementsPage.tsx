@@ -23,7 +23,7 @@ import RecordSignedAgreementDialog from './RecordSignedAgreementDialog';
 import SendAgreementDialog from './SendAgreementDialog';
 import AgreementRequestsTable from './AgreementRequestsTable';
 
-type StatusView = 'pending' | 'signed' | 'closed';
+export type StatusView = 'pending' | 'signed' | 'closed';
 const STATUS_VIEWS: readonly StatusView[] = ['pending', 'signed', 'closed'];
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -81,6 +81,8 @@ export interface SignedAgreementsPageProps {
   lockedContractId?: string;
   /** Start with the "Unlinked only" chip on. Default false (W03 scope decision 2). */
   defaultUnlinkedOnly?: boolean;
+  /** The view to open on. Default: signed. */
+  defaultStatus?: StatusView;
 }
 
 /**
@@ -94,6 +96,7 @@ export default function SignedAgreementsPage({
   lockedOrgId,
   lockedContractId,
   defaultUnlinkedOnly = false,
+  defaultStatus = 'signed',
 }: SignedAgreementsPageProps = {}) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
@@ -117,7 +120,7 @@ export default function SignedAgreementsPage({
   // `#status=pending|closed` (omitted for the default signed view), combined
   // with `unlinked=1`, which only applies to the signed view. Embeds keep the
   // chip state local for the same two-lists-fight-over-the-hash reason.
-  const [status, setStatus] = useHashState<StatusView>('signed', (h) => {
+  const [status, setStatus] = useHashState<StatusView>(defaultStatus, (h) => {
     if (locked) return undefined;
     const v = new URLSearchParams(h).get('status');
     return STATUS_VIEWS.includes(v as StatusView) ? (v as StatusView) : undefined;

@@ -100,16 +100,31 @@ function TemplateEditorBody({ templateId }: Props) {
   // block Publish (which would publish the OLD stored draft while silently
   // destroying the typed buffer).
   const lastLoaded = useRef('');
+  // Only the answer to the newest read counts, and none that a change (a save, a
+  // publish, an upload) has overtaken: it would bring back the versions from before.
+  const loadSeqRef = useRef(0);
+  const readingRef = useRef(false);
+  // Counts what the person does to the text: a read that started before it may
+  // renew the versions, but not the text.
+  const editsRef = useRef(0);
+  const editBody = (next: string | ((cur: string) => string)) => {
+    editsRef.current += 1;
+    setBody(next);
+  };
 
   // The editor stays on the page while the template is read again, and an earlier
   // error stays until a read succeeds: until then the versions may be old.
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+    const edits = editsRef.current;
+    readingRef.current = true;
     try {
       setLoading(true);
       const res = await getContractTemplate(templateId);
       if (res.status === 401) return UNAUTHORIZED();
       if (!res.ok) throw new Error(stableT('contracts.templateEditor.loadError'));
       const payload = (await res.json().catch(() => null)) as { data: ContractTemplateDetail } | null;
+      if (seq !== loadSeqRef.current) return;
       if (!payload) throw new Error(stableT('contracts.templateEditor.loadError'));
       setError(undefined);
       setDetail(payload.data);
@@ -126,11 +141,16 @@ function TemplateEditorBody({ templateId }: Props) {
       // `lastLoaded.current` directly would read the already-updated `seed`.
       const previouslyLoaded = lastLoaded.current;
       lastLoaded.current = seed;
-      setBody((cur) => (cur === previouslyLoaded ? seed : cur));
+      const untouched = edits === editsRef.current;
+      setBody((cur) => (untouched && cur === previouslyLoaded ? seed : cur));
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : stableT('contracts.templateEditor.loadError'));
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        readingRef.current = false;
+        setLoading(false);
+      }
     }
   }, [templateId, stableT]);
 
@@ -177,15 +197,18 @@ function TemplateEditorBody({ templateId }: Props) {
   const [startedEmpty, setStartedEmpty] = useState(false);
   const busyRef = useRef(false);
   /** Runs one change at a time (a second press before the page draws sends
-   *  nothing). Without an answer it says so and reads the template again. */
+   *  nothing). Without an answer it says so and reads the template again. A read
+   *  that is still running is dropped, and made good when the change is refused. */
   const change = async (failed: string, run: () => Promise<void>) => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    const overtaken = readingRef.current;
+    loadSeqRef.current += 1;
     try {
       await run();
     } catch (err) {
-      if (reportActionError(err, failed)) await load();
+      if (reportActionError(err, failed) || overtaken) await load();
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -226,7 +249,7 @@ function TemplateEditorBody({ templateId }: Props) {
   // "New version" empties the editor. It always says so first: the text on the
   // screen leaves it, and what was not saved is lost.
   const confirmNewVersion = () => {
-    setBody('');
+    editBody('');
     setStartedEmpty(true);
     setNewVersionConfirmOpen(false);
   };
@@ -258,7 +281,7 @@ function TemplateEditorBody({ templateId }: Props) {
   const insertVariable = (name: string) => {
     // RichTextEditor is controlled via value/onChange with no cursor API, so a
     // chip appends the token as a new paragraph; the author moves it as needed.
-    setBody((prev) => `${prev}<p>{{${name}}}</p>`);
+    editBody((prev) => `${prev}<p>{{${name}}}</p>`);
   };
 
   const saveDraft = async () => {
@@ -536,7 +559,7 @@ function TemplateEditorBody({ templateId }: Props) {
           ) : (
             <RichTextEditor
               value={body}
-              onChange={setBody}
+              onChange={editBody}
               ariaLabel={t('contracts.templateEditor.bodyAria')}
               testId="template-body-editor"
             />

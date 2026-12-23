@@ -773,8 +773,9 @@
       "oneOrganization": "Una organización",
       "archiveConfirm": {
         "title": "¿Archivar esta plantilla de acuerdo?",
-        "message": "«{{name}}» ya no se puede agregar a cotizaciones ni enviar para firma. Las cotizaciones que ya la incluyen siguen funcionando. Por ahora Breeze no puede recuperar una plantilla archivada.",
+        "message": "«{{name}}» ya no se puede agregar a cotizaciones ni enviar para firma. Las cotizaciones y solicitudes de firma ya enviadas la conservan. En una cotización en borrador, su bloque de acuerdo ya no se puede editar. Por ahora Breeze no puede recuperar una plantilla archivada.",
         "usageReading": "Comprobando qué usa esta plantilla…",
+        "usageNotCounted": "No se cuentan las solicitudes de acuerdo que esperan una firma.",
         "usageUnknown": "No se pudo comprobar dónde se usa esta plantilla.",
         "confirm": "Archivar plantilla"
       },
@@ -937,6 +938,12 @@
       "createError": "No se pudo crear el borrador.",
       "updateError": "No se pudo actualizar el acuerdo.",
       "sendError": "No se pudo enviar el acuerdo.",
+      "check": {
+        "sent": "El acuerdo se envió para firma. No se sabe si el correo electrónico llegó a los destinatarios.",
+        "stillDraft": "No llegó ninguna respuesta y el acuerdo sigue siendo un borrador. Puedes enviarlo de nuevo: es la misma solicitud.",
+        "unknown": "No se sabe si el acuerdo se envió. Vuelve a comprobarlo antes de hacer otra cosa. Enviarlo de nuevo afecta a la misma solicitud, que solo sale una vez.",
+        "again": "Comprobar de nuevo"
+      },
       "discardError": "No se pudo descartar el borrador; sigue en la lista de Pendiente de firma, donde puedes eliminarlo.",
       "sent_one": "Acuerdo enviado a {{count}} destinatario",
       "sent_other": "Acuerdo enviado a {{count}} destinatarios",

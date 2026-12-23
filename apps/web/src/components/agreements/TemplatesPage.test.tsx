@@ -228,6 +228,37 @@ describe('TemplatesPage — agreement template library', () => {
       expect(api.archiveContractTemplate).not.toHaveBeenCalled();
     });
 
+    it('says what becomes of a draft quote, and that the count leaves out waiting requests', async () => {
+      render(<TemplatesPage />);
+      const question = await ask();
+      await waitFor(() => expect(question).toHaveTextContent('3 quotes'));
+      expect(question).toHaveTextContent(/already sent keep it/i);
+      expect(question).toHaveTextContent(/draft quote .* can no longer be edited/i);
+      expect(question).not.toHaveTextContent(/keep working/i);
+      expect(question).toHaveTextContent(/requests .* waiting for a signature are not counted/i);
+    });
+
+    it('never shows the use of the template that was asked about before', async () => {
+      const answers: Record<string, (r: Response) => void> = {};
+      api.getTemplateUsage.mockImplementation((id: string) => new Promise<Response>((r) => { answers[id] = r; }));
+      render(<TemplatesPage />);
+      await ask(0);
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      const question = await ask(1);
+      const confirm = screen.getByTestId('agreement-template-archive-confirm');
+      // The answer for the first template comes only now.
+      await act(async () => { answers[PARTNER_TEMPLATE.id]!(resp({ data: { quoteCount: 41, signedCount: 42 } })); });
+      expect(question).not.toHaveTextContent('41 quotes');
+      expect(confirm).toHaveAttribute('aria-disabled', 'true');
+      await act(async () => { answers[ORG_TEMPLATE.id]!(resp({ data: { quoteCount: 1, signedCount: 2 } })); });
+      expect(question).toHaveTextContent('1 quotes');
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      // The first one again: what was read for the second one must not stand there.
+      const again = await ask(0);
+      expect(again).not.toHaveTextContent('1 quotes');
+      expect(screen.getByTestId('agreement-template-archive-confirm')).toHaveAttribute('aria-disabled', 'true');
+    });
+
     it('says that the use could not be read, never "0 quotes"', async () => {
       api.getTemplateUsage.mockResolvedValue(resp({}, 500));
       render(<TemplatesPage />);

@@ -773,8 +773,9 @@
       "oneOrganization": "Uma organização",
       "archiveConfirm": {
         "title": "Arquivar este modelo de acordo?",
-        "message": "“{{name}}” não pode mais ser adicionado a orçamentos nem enviado para assinatura. Os orçamentos que já o contêm continuam funcionando. No momento, o Breeze não consegue recuperar um modelo arquivado.",
+        "message": "“{{name}}” não pode mais ser adicionado a orçamentos nem enviado para assinatura. Os orçamentos e as solicitações de assinatura já enviados o mantêm. Em um orçamento em rascunho, o bloco de acordo dele não pode mais ser editado. No momento, o Breeze não consegue recuperar um modelo arquivado.",
         "usageReading": "Verificando o que usa este modelo…",
+        "usageNotCounted": "As solicitações de acordo que aguardam assinatura não são contadas.",
         "usageUnknown": "Não foi possível verificar onde este modelo é usado.",
         "confirm": "Arquivar modelo"
       },
@@ -937,6 +938,12 @@
       "createError": "Não foi possível criar o rascunho.",
       "updateError": "Não foi possível atualizar o acordo.",
       "sendError": "Não foi possível enviar o acordo.",
+      "check": {
+        "sent": "O acordo foi enviado para assinatura. Não se sabe se o e-mail chegou aos destinatários.",
+        "stillDraft": "Nenhuma resposta chegou e o acordo ainda é um rascunho. Você pode enviá-lo de novo: continua sendo a mesma solicitação.",
+        "unknown": "Não se sabe se o acordo foi enviado. Verifique de novo antes de fazer outra coisa. Enviar de novo diz respeito à mesma solicitação, que sai apenas uma vez.",
+        "again": "Verificar de novo"
+      },
       "discardError": "Não foi possível descartar o rascunho; ele continua listado em Aguardando assinatura, onde você pode excluí-lo.",
       "sent_one": "Acordo enviado a {{count}} destinatário",
       "sent_other": "Acordo enviado a {{count}} destinatários",
