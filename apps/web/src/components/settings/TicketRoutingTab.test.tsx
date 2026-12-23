@@ -637,4 +637,18 @@ describe('TicketRoutingTab — a rule whose category is switched off', () => {
     expect(screen.getByTestId('routing-rule-category-a2')).toHaveTextContent('Unavailable category');
     expect(screen.queryByTestId('routing-rule-category-a3')).not.toBeInTheDocument();
   });
+
+  it('names it in the result of a test as well', async () => {
+    withCategories(() => Promise.resolve(res({ data: [OFF] })));
+    const base = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: { method?: string }) =>
+      url === '/ticket-routing-rules/test'
+        ? Promise.resolve(res({ data: { ruleId: 'a1', ruleName: 'Rule a1', applied: { categoryId: 'c-off' }, skipped: [] } }))
+        : base(url, init));
+    render(<TicketRoutingTab />);
+    const panel = await screen.findByTestId('routing-test-panel');
+    fireEvent.change(within(panel).getByTestId('routing-test-subject'), { target: { value: 'Paper jam' } });
+    fireEvent.click(within(panel).getByTestId('routing-test-run'));
+    expect(await within(panel).findByTestId('routing-test-applied')).toHaveTextContent('Printers');
+  });
 });

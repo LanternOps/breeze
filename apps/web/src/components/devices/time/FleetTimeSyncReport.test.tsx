@@ -343,4 +343,12 @@ describe('By domain', () => {
     fireEvent.change(screen.getByTestId('time-filter-org'), { target: { value: '' } });
     await waitFor(() => expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('domain='));
   });
+
+  it('leaves out a domain that is longer than the API takes', async () => {
+    window.location.hash = `domain=${'a'.repeat(256)}`;
+    render(<FleetTimeSyncReport />);
+    await screen.findByTestId('time-row-Member');
+    expect(String(m.fetch.mock.calls.at(-1)![0])).not.toContain('domain=');
+    expect(screen.queryByTestId('time-filter-domain')).toBeNull();
+  });
 });

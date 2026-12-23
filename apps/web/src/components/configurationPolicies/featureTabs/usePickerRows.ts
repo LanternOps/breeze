@@ -34,7 +34,7 @@ export function withParams(url: string, params: Record<string, string>): string 
   return `${path}?${all}`;
 }
 
-const isPartial = (list: Rows) =>
+const hasMore = (list: Rows) =>
   list.pages > 0 && !list.ended && list.total !== null && list.received < list.total;
 
 /**
@@ -102,8 +102,8 @@ export function usePickerRows(url: string | null, { all, pageBy }: { all: boolea
 
   // Until the effect has run, the rows are still those of the earlier url.
   const list = state.url === url ? state : unread(url);
-  const partial = isPartial(list);
-  const readsOn = all && partial && !list.error && list.received < PICKER_ROW_LIMIT;
+  const more = hasMore(list);
+  const readsOn = all && more && !list.error && list.received < PICKER_ROW_LIMIT;
 
   useEffect(() => {
     if (readsOn && !list.reading) void read(list);
@@ -117,8 +117,13 @@ export function usePickerRows(url: string | null, { all, pageBy }: { all: boolea
     loading: list.pages === 0 && list.reading,
     /** A request is open, or the next one is about to start. */
     reading: list.reading || readsOn,
-    /** The server has more rows than were read. */
-    partial,
+    /** Another page can be read. */
+    more,
+    /**
+     * Rows of the server are missing here. Also true at the end of the list when
+     * it moved between two pages, so that one row came twice and another not at all.
+     */
+    partial: list.pages > 0 && list.total !== null && list.rows.length < list.total,
     /** Reads the next page, or the one that failed. */
     readMore: () => {
       if (!list.reading) void read(list);

@@ -97,7 +97,7 @@ export default function InlineEntityPicker({
     ? options
     : options.filter((o) => [o.name, o.id, o.extra].some((text) => text?.toLowerCase().includes(q)));
   // Rows are still missing that could change what is shown.
-  const readingOn = !serverSearch && (base.reading || (base.partial && !walk));
+  const readingOn = !serverSearch && (base.reading || (base.more && !walk));
 
   const rowsRef = useRef<HTMLDivElement>(null);
   // Set by "Show more": the row that takes focus once it is there, for the button may be gone.
@@ -108,8 +108,11 @@ export default function InlineEntityPicker({
     focusRow.current = null;
     const active = document.activeElement;
     if (active && active !== document.body && !active.hasAttribute("data-picker-more")) return;
-    rowsRef.current?.querySelectorAll<HTMLElement>("[data-picker-row]")[index]?.focus();
-  }, [list.reading, options]);
+    const next = list.error
+      ? ref.current?.querySelector<HTMLElement>('[data-testid="inline-entity-picker-error-retry"]')
+      : rowsRef.current?.querySelectorAll<HTMLElement>("[data-picker-row]")[index];
+    next?.focus();
+  }, [list.reading, list.error, options]);
 
   const height = compact ? "h-8" : "h-9";
   const textSize = compact ? "text-xs" : "text-sm";
@@ -276,7 +279,7 @@ export default function InlineEntityPicker({
           {!loading && !readingOn && list.partial && (
             <div className="flex items-center justify-between gap-2 border-t px-2 py-1.5 text-xs text-muted-foreground">
               <p data-testid="inline-entity-picker-partial">{partialText()}</p>
-              {serverSearch && !list.error && (
+              {serverSearch && list.more && !list.error && (
                 <button
                   type="button"
                   data-testid="inline-entity-picker-more"

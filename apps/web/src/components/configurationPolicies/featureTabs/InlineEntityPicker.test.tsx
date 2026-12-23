@@ -131,7 +131,24 @@ describe('InlineEntityPicker with the search of the server', () => {
     expect(urls().at(-1)).toBe('/scripts?limit=200&search=Alpha&page=2');
     expect(screen.queryByTestId('inline-entity-picker-partial')).toBeNull();
     // The button that had focus is gone: focus goes to the first new row.
-    expect(next).toHaveFocus();
+    await waitFor(() => expect(next).toHaveFocus());
+  });
+
+  it('keeps the rows and moves focus to Retry when "Show more" fails; Retry reads that page', async () => {
+    let broken = true;
+    listRoute(rowsOf(140, 'Alpha'), (url) => broken && url.includes('page=2'));
+    mount();
+    fireEvent.click(trigger());
+    await screen.findByText('Alpha 1');
+    screen.getByTestId('inline-entity-picker-more').focus();
+    fireEvent.click(screen.getByTestId('inline-entity-picker-more'));
+    const retry = await screen.findByTestId('inline-entity-picker-error-retry');
+    await waitFor(() => expect(retry).toHaveFocus());
+    expect(screen.getByText('Alpha 100')).toBeInTheDocument();
+    broken = false;
+    fireEvent.click(retry);
+    expect(await screen.findByText('Alpha 140')).toBeInTheDocument();
+    expect(urls().filter((url) => url === '/scripts?limit=200')).toHaveLength(1);
   });
 
   it('keeps focus in the search while the results change', async () => {
@@ -239,6 +256,16 @@ describe('InlineEntityPicker for a route without a search', () => {
     type('zulu');
     expect(screen.queryByText('No matches')).toBeNull();
     expect(screen.getByTestId('inline-entity-picker-error')).toBeInTheDocument();
+  });
+
+  it('says that a row is missing when the list moved between two pages', async () => {
+    const rows = rowsOf(150, 'Mail');
+    m.fetchWithAuth.mockImplementation(async (url: string) =>
+      json({ data: url.includes('page=2') ? rows.slice(99, 149) : rows.slice(0, 100), pagination: { total: 150 } }));
+    mount();
+    fireEvent.click(trigger());
+    expect(await screen.findByTestId('inline-entity-picker-partial')).toHaveTextContent('149 of 150');
+    expect(urls()).toHaveLength(2);
   });
 
   it('stops at a limit and names it', async () => {

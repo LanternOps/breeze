@@ -240,22 +240,26 @@ export default function ScriptAuthoringPage() {
   const [partnerStepUpOpen, setPartnerStepUpOpen] = useState(false);
   const [partnerCode, setPartnerCode] = useState('');
 
+  // An answer for the organization chosen before must not fill the form of the current one.
+  const orgReadSeq = useRef(0);
   const loadOrg = useCallback(async () => {
+    const seq = ++orgReadSeq.current;
     if (!orgId) return;
     try {
       const res = await fetchWithAuth('/ai/script-policy');
-      if (!res.ok) {
+      const body = res.ok ? ((await res.json()) as OrgGetResponse) : null;
+      if (seq !== orgReadSeq.current) return;
+      if (!body) {
         setError(stableT('scriptAuthoringPage.loadFailed'));
         return;
       }
-      const body = (await res.json()) as OrgGetResponse;
       setOrgPolicy(body.policy);
       setEffective(body.effective);
       setPartnerCeilingPresent(body.partnerCeilingPresent);
       setLaneState(body.laneState);
       setOrgDraft(orgDraftFromPolicy(body.policy, body.effective));
     } catch {
-      setError(stableT('scriptAuthoringPage.loadFailed'));
+      if (seq === orgReadSeq.current) setError(stableT('scriptAuthoringPage.loadFailed'));
     }
   }, [orgId, stableT]);
 
@@ -287,11 +291,13 @@ export default function ScriptAuthoringPage() {
     setPartnerReading(false);
   }, []);
 
+  const loadSeq = useRef(0);
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
     await Promise.all([loadOrg(), loadPartner()]);
-    setLoading(false);
+    if (seq === loadSeq.current) setLoading(false);
   }, [loadOrg, loadPartner]);
 
   useEffect(() => {

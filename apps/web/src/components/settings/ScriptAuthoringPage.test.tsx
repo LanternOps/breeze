@@ -494,6 +494,24 @@ describe('ScriptAuthoringPage', () => {
     });
   });
 
+  it('drops an answer for the organization chosen before', async () => {
+    mockRoutes({ partner: partnerGetBody(true) });
+    const base = fetchWithAuth.getMockImplementation()!;
+    let answerFirst!: () => void;
+    let reads = 0;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (url !== '/ai/script-policy' || ++reads > 1) return base(url, init);
+      return new Promise((resolve) => { answerFirst = () => resolve(jsonRes({ error: 'boom' }, 500)); });
+    });
+    const { findByTestId, queryByTestId, rerender } = renderPage();
+    await waitFor(() => expect(reads).toBe(1));
+    orgScopeState.orgId = 'org-2';
+    rerender(<ScriptAuthoringPage />);
+    expect(await findByTestId('script-max-per-hour')).toBeInTheDocument();
+    await act(async () => answerFirst());
+    expect(queryByTestId('script-authoring-error')).toBeNull();
+  });
+
   it('replaces both reviewer model fields with the script_reviewer pointer', async () => {
     mockRoutes({ partner: partnerGetBody(true) });
     const { getByTestId, queryByTestId, findAllByTestId } = renderPage();
