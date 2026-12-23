@@ -465,6 +465,13 @@ func parseICEServers(raw []ICEServerConfig) []webrtc.ICEServer {
 	return servers
 }
 
+// ownDisplayCapturer marks a capturer that grabs only its own display and can
+// run beside a second capturer, so a screenshot of another display gets its
+// own capture. The cgo Windows capturer must not: its state is global.
+type ownDisplayCapturer interface {
+	capturesOwnDisplayOnly()
+}
+
 // CaptureScreenshot captures a single frame from the active session's capturer.
 // This allows AI tools (take_screenshot, computer_action) to reuse the existing
 // DXGI/ScreenCaptureKit capturer instead of creating a new one, which would
@@ -478,9 +485,12 @@ func (m *SessionManager) CaptureScreenshot(displayIndex int) (*image.RGBA, int, 
 		s.mu.RLock()
 		active := s.isActive
 		idx := s.displayIndex
-		// A capturer that reports an origin grabs only its own monitor, so it
-		// cannot stand in for another one.
+		// A capturer that grabs only its own monitor cannot stand in for
+		// another one.
 		_, ownMonitorOnly := s.capturer.(CaptureOriginReporter)
+		if _, ok := s.capturer.(ownDisplayCapturer); ok {
+			ownMonitorOnly = true
+		}
 		s.mu.RUnlock()
 		if !active {
 			continue

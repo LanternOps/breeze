@@ -142,15 +142,56 @@ func validateComputerActionInput(text, key string, modifiers []string) (string, 
 
 // Test seams.
 var (
-	newInputHandler = desktop.NewInputHandler
-	screenOrigin    = desktop.GetScreenOrigin
+	newInputHandler  = desktop.NewInputHandler
+	screenOrigin     = desktop.GetScreenOrigin
+	findScreenOrigin = desktop.FindScreenOrigin
+	onSecureDesktop  = desktop.OnSecureInputDesktop
+	inputOS          = runtime.GOOS
 )
 
+// isPointerAction reports whether action uses x and y.
+func isPointerAction(action string) bool {
+	switch action {
+	case "left_click", "right_click", "middle_click", "double_click", "mouse_move", "scroll":
+		return true
+	}
+	return false
+}
+
+// windowsPointerTarget moves x and y from the screenshot of the given display
+// to the virtual screen. It adds the origin itself because the Windows handler
+// applies SetDisplayOffset only to viewer events (HandleEvent), not to the
+// Send* calls used here (#15100). Without an origin a display other than 0 is
+// refused: the input would land on the wrong display.
+//
+// On a secure desktop x and y already are the position: the picture is taken
+// from the primary display's origin whatever display was asked for.
+func windowsPointerTarget(monitor, x, y int) (int, int, error) {
+	if onSecureDesktop() {
+		return x, y, nil
+	}
+	originX, originY, err := findScreenOrigin(monitor)
+	if err != nil {
+		if monitor != 0 {
+			return 0, 0, fmt.Errorf("cannot read the position of display %d, no input was sent: %w", monitor, err)
+		}
+		slog.Warn("cannot read the position of display 0, using 0,0", "error", err.Error())
+	}
+	return x + originX, y + originY, nil
+}
+
 func executeInputAction(monitor int, action string, x, y int, text, key string, modifiers []string, scrollDelta int) error {
+	if inputOS == "windows" && isPointerAction(action) {
+		var err error
+		if x, y, err = windowsPointerTarget(monitor, x, y); err != nil {
+			return err
+		}
+	}
+
 	input := newInputHandler("user_session")
 	// x and y are relative to the screenshot, which on Linux shows only the
 	// selected monitor (#13052).
-	if runtime.GOOS == "linux" {
+	if inputOS == "linux" {
 		input.SetDisplayOffset(screenOrigin(monitor))
 	}
 
