@@ -1,13 +1,16 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
+import { applyLocale } from '../../lib/i18n';
 
 let canManageBilling = true;
 // #8133: time_entries:write gates the Delete action separately from billing.
 let canWriteTime = true;
 vi.mock('../../lib/permissions', () => ({
-  usePermissions: () => ({ can: (_r: string, action: string) => (action === 'write' ? canWriteTime : canManageBilling) }),
+  usePermissions: () => ({ can: (r: string, action: string) => (r === '*' ? canApprove : action === 'write' ? canWriteTime : canManageBilling) }),
 }));
-beforeEach(() => { canManageBilling = true; canWriteTime = true; });
+// The API's rule for approving and for changing approved entries.
+let canApprove = true;
+beforeEach(() => { canManageBilling = true; canWriteTime = true; canApprove = true; });
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => {
   const state = { user: { id: 'u-me' }, tokens: null };
@@ -946,5 +949,130 @@ describe('Log time from the timesheet (F2)', () => {
     render(<TimesheetPage />);
     await screen.findByTestId('timesheet-day-2026-06-22');
     expect(screen.queryByTestId('timesheet-log-time')).toBeNull();
+  });
+});
+
+describe('the timesheet for an approver', () => {
+  const full = {
+    a: { ...entry, id: 'a', orgId: 'org-1', orgName: 'Contoso', ticketSubject: 'Printer down' },
+    running: { ...entry, id: 'run', endedAt: null, durationMinutes: 0 },
+    done: { ...entry, id: 'done', isApproved: true },
+    standalone: { ...entry, id: 'solo', ticketId: null, ticketNumber: null, ticketSubject: null, orgId: null, orgName: null, description: 'admin work' },
+    next: { ...entry, id: 'next', startedAt: '2026-06-09T09:00:00Z' },
+  };
+  let bulkAnswer: () => Promise<Response>;
+  beforeEach(() => {
+    showToast.mockReset();
+    bulkAnswer = async () => jsonRes({ updated: 1, skipped: 0, skippedReasons: {}, total: 1 });
+    fetchWithAuth.mockImplementation(async (url: string) => {
+      if (url === '/time-entries/bulk-approve') return bulkAnswer();
+      if (url.startsWith('/time-entries/timesheet')) {
+        return jsonRes({ ...week, days: [
+          { ...week.days[0], entries: [full.a, full.running, full.done, full.standalone] },
+          { ...week.days[1], entries: [full.next] },
+          ...week.days.slice(2),
+        ] });
+      }
+      if (url.startsWith('/users')) return jsonRes([]);
+      return jsonRes({});
+    });
+  });
+  const ticked = () => ['a', 'run', 'done', 'solo', 'next'].filter((id) => (screen.getByTestId(`timesheet-select-${id}`) as HTMLInputElement).checked);
+
+  it('names the ticket (number and subject, a link) and its organization (F3)', async () => {
+    render(<TimesheetPage />);
+    const row = await screen.findByTestId('timesheet-entry-a');
+    const ticket = within(row).getByTestId('ticket-record-link');
+    expect(ticket).toHaveTextContent('T-2026-0042 Printer down');
+    expect(ticket).toHaveAttribute('href', '/tickets/tk-1');
+    expect(within(row).getByTestId('org-record-link')).toHaveTextContent('Contoso');
+    const solo = screen.getByTestId('timesheet-entry-solo');
+    expect(within(solo).queryByTestId('ticket-record-link')).toBeNull();
+    expect(within(solo).queryByTestId('org-record-link')).toBeNull();
+  });
+
+  it('Select all of a day and of the week take only what can be approved (F5)', async () => {
+    render(<TimesheetPage />);
+    const day = await screen.findByTestId('timesheet-select-day-2026-06-08') as HTMLInputElement;
+    fireEvent.click(day);
+    expect(ticked()).toEqual(['a', 'solo']);
+    expect(day.checked).toBe(true);
+    const all = screen.getByTestId('timesheet-select-week') as HTMLInputElement;
+    expect(all.checked).toBe(false);
+    expect(all.indeterminate).toBe(true);
+    fireEvent.click(all);
+    expect(ticked()).toEqual(['a', 'solo', 'next']);
+    fireEvent.click(day);
+    expect(ticked()).toEqual(['next']);
+    fireEvent.click(all);
+    fireEvent.click(all);
+    expect(ticked()).toEqual([]);
+    // A day without anything to approve offers no box.
+    expect(screen.queryByTestId('timesheet-select-day-2026-06-10')).toBeNull();
+    fireEvent.click(all);
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
+    await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => u === '/time-entries/bulk-approve')).toBe(true));
+    expect(JSON.parse(fetchWithAuth.mock.calls.find(([u]) => u === '/time-entries/bulk-approve')![1].body)).toEqual({ ids: ['a', 'solo', 'next'], approve: true });
+  });
+
+  it('a person who cannot approve gets no Select all, and Edit only where Save works (F5, F6)', async () => {
+    canApprove = false;
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-edit-a')).toBeInTheDocument();
+    expect(screen.getByTestId('timesheet-edit-a')).toBeEnabled();
+    expect(screen.getByTestId('timesheet-edit-done')).toBeDisabled();
+    expect(screen.getByTestId('timesheet-edit-done')).toHaveAttribute('title', 'Approved entries can only be changed by an admin.');
+    expect(screen.queryByTestId('timesheet-select-week')).toBeNull();
+    expect(screen.queryByTestId('timesheet-select-day-2026-06-08')).toBeNull();
+  });
+
+  it('an approver may edit an approved entry (F6)', async () => {
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-edit-done')).toBeEnabled();
+  });
+
+  it('explains skipped entries in words, and a grey box says why (F7)', async () => {
+    bulkAnswer = async () => jsonRes({ updated: 1, skipped: 4, skippedReasons: { ENTRY_RUNNING: 2, ENTRY_NOT_FOUND: 1, SOMETHING_NEW: 1 }, total: 5 });
+    render(<TimesheetPage />);
+    const grey = await screen.findByTestId('timesheet-select-run');
+    expect(grey).toBeDisabled();
+    expect(grey).toHaveAttribute('title', 'This timer is still running. Stop it to approve the entry.');
+    fireEvent.click(screen.getByTestId('timesheet-select-a'));
+    fireEvent.click(screen.getByTestId('timesheet-approve-selected'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: '1 updated, 4 skipped (2 are still running, 1 no longer exists, 1 could not be changed)',
+    }));
+  });
+
+  it('two quick presses send one approval; no answer is not a failure and the week is read again', async () => {
+    bulkAnswer = async () => { throw new TypeError('Failed to fetch'); };
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-select-a'));
+    const reads = () => fetchWithAuth.mock.calls.filter(([u]) => (u as string).startsWith('/time-entries/timesheet')).length;
+    const before = reads();
+    act(() => { const b = screen.getByTestId('timesheet-approve-selected'); b.click(); b.click(); });
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(fetchWithAuth.mock.calls.filter(([u]) => u === '/time-entries/bulk-approve')).toHaveLength(1);
+  });
+
+  it('labels name the entry, never its id (F8)', async () => {
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-select-a')).toHaveAccessibleName('Select entry T-2026-0042, patching, 1h 30m');
+    expect(screen.getByTestId('timesheet-edit-solo')).toHaveAccessibleName('Edit entry admin work, 1h 30m');
+    expect(screen.getByTestId('timesheet-delete-a')).toHaveAccessibleName('Delete entry T-2026-0042, patching, 1h 30m');
+    expect(screen.getByTestId('timesheet-select-run')).toHaveAccessibleName('Select entry T-2026-0042, patching, running');
+  });
+
+  it('writes dates in the language chosen in Breeze (F8)', async () => {
+    await act(async () => { await applyLocale('de-DE'); });
+    try {
+      render(<TimesheetPage />);
+      expect(await screen.findByTestId('timesheet-week-label')).toHaveTextContent('8. Juni 2026');
+      expect(await screen.findByTestId('timesheet-day-2026-06-10')).toHaveTextContent('Mi., 10. Juni');
+    } finally {
+      await act(async () => { await applyLocale('en'); });
+    }
   });
 });
