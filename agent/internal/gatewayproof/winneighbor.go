@@ -135,6 +135,11 @@ func await(ctx context.Context, call func() (neighborResult, error)) (neighborRe
 	}
 	done := make(chan outcome, 1)
 	go func() {
+		defer func() { // a panic here has no other way out than ending the agent
+			if p := recover(); p != nil {
+				done <- outcome{err: fmt.Errorf("neighbor call panicked: %T", p)}
+			}
+		}()
 		res, err := call()
 		done <- outcome{res, err}
 	}()

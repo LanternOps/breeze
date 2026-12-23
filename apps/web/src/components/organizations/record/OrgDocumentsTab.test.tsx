@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const showToast = vi.hoisted(() => vi.fn());
@@ -7,6 +7,13 @@ vi.mock('@/components/shared/Toast', () => ({ showToast }));
 // The record's own fetcher must be the ONLY door out of this tab.
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/auth', () => ({ fetchWithAuth }));
+
+// The tab and its question each listen.
+const scopeListeners = vi.hoisted(() => new Set<() => void>());
+vi.mock('@/hooks/useScopeChange', async () => {
+  const { useEffect } = await import('react');
+  return { useScopeChange: (fn: () => void) => useEffect(() => { scopeListeners.add(fn); return () => { scopeListeners.delete(fn); }; }) };
+});
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -30,7 +37,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
 let orgFetch: ReturnType<typeof vi.fn>;
-const renderTab = () => render(<OrgDocumentsTab orgId={ORG} orgFetch={orgFetch as unknown as OrgFetch} />);
+const renderTab = () => render(<OrgDocumentsTab orgId={ORG} orgName="Acme Dental" orgFetch={orgFetch as unknown as OrgFetch} />);
 const pdf = () => new File([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])], 'runbook.pdf', { type: 'application/pdf' });
 
 describe('OrgDocumentsTab (#5573 W03)', () => {
@@ -149,36 +156,322 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
     })));
   });
 
-  it('toggling the portal switch PATCHes portalVisible', async () => {
-    renderTab();
-    await screen.findByTestId('org-documents-table');
-    orgFetch.mockResolvedValueOnce(json({ data: doc({ portalVisible: true }) }));
-    await userEvent.click(screen.getByTestId('org-document-portal-d1'));
-    await waitFor(() => {
-      const call = orgFetch.mock.calls.find((c) => c[1]?.method === 'PATCH');
-      expect(call).toBeDefined();
-      expect(JSON.parse(String(call![1].body))).toEqual({ portalVisible: true });
+  describe('questions before a change', () => {
+    const sent = (method: string) => orgFetch.mock.calls.filter((c) => c[1]?.method === method);
+    const listReads = () => orgFetch.mock.calls.filter((c) => !c[1]?.method && String(c[0]).startsWith(`/orgs/${ORG}/documents?`)).length;
+
+    it.each([
+      ['showing', false, 'orgRecord.documents.portal.showMessage'],
+      ['hiding', true, 'orgRecord.documents.portal.hideMessage'],
+    ])('%s a document in the portal asks first and names the document and the organization', async (_what, visible, message) => {
+      orgFetch.mockImplementation(async (path: string) => (path.includes('/documents?') ? json({ data: [doc({ portalVisible: visible })] }) : json({ data: doc() })));
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      const question = await screen.findByTestId('org-document-portal-question');
+      expect(question).toHaveTextContent(message);
+      expect(question).toHaveTextContent('"title":"Firewall baseline"');
+      expect(question).toHaveTextContent('"orgName":"Acme Dental"');
+      expect(sent('PATCH')).toHaveLength(0);
+      const box = screen.getByTestId<HTMLInputElement>('org-document-portal-d1');
+      expect(box.checked).toBe(visible);
+      await userEvent.dblClick(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(sent('PATCH')).toHaveLength(1));
+      expect(sent('PATCH')[0]![0]).toBe(`/orgs/${ORG}/documents/d1`);
+      expect(JSON.parse(String(sent('PATCH')[0]![1].body))).toEqual({ portalVisible: !visible });
+      await waitFor(() => expect(screen.queryByTestId('org-document-portal-question')).toBeNull());
+    });
+
+    it('sends what the question said, also when the list was read again meanwhile', async () => {
+      let visible = false;
+      orgFetch.mockImplementation(async (path: string) => (path.includes('/documents?') ? json({ data: [doc({ portalVisible: visible })] }) : json({ data: doc() })));
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      await screen.findByTestId('org-document-portal-question');
+      visible = true;
+      fireEvent.click(screen.getByTestId('org-documents-show-superseded'));
+      await waitFor(() => expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(true));
+      await userEvent.click(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(sent('PATCH')).toHaveLength(1));
+      expect(JSON.parse(String(sent('PATCH')[0]![1].body))).toEqual({ portalVisible: true });
+    });
+
+    it('a refused change leaves the checkbox and shows the message of the server', async () => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      orgFetch.mockResolvedValueOnce(json({ error: 'Not allowed here' }, 403));
+      await userEvent.click(await screen.findByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Not allowed here' })));
+      expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(false);
+    });
+
+    it.each([
+      ['org-document-portal-d1', 'org-document-portal-confirm', 'PATCH'],
+      ['org-document-delete-d1', 'org-document-delete-confirm', 'DELETE'],
+    ])('%s: without an answer it says that the result is not known, reads again and does not repeat', async (open, confirm, method) => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId(open));
+      await screen.findByTestId(confirm);
+      const before = listReads();
+      orgFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await userEvent.click(screen.getByTestId(confirm));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('notKnown') })));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(listReads()).toBeGreaterThan(before));
+      expect(sent(method)).toHaveLength(1);
+    });
+
+    it('delete asks in the shared question, does nothing when it is dismissed and sends one DELETE when confirmed', async () => {
+      const browserQuestion = vi.spyOn(window, 'confirm');
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-delete-d1'));
+      expect(await screen.findByTestId('org-document-delete-question')).toHaveTextContent('Firewall baseline');
+      expect(browserQuestion).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByTestId('org-document-delete-confirm'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('org-document-delete-question')).toBeNull());
+      expect(sent('DELETE')).toHaveLength(0);
+      await userEvent.click(screen.getByTestId('org-document-delete-d1'));
+      orgFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+      await userEvent.dblClick(await screen.findByTestId('org-document-delete-confirm'));
+      await waitFor(() => expect(sent('DELETE').map((c) => c[0])).toEqual([`/orgs/${ORG}/documents/d1`]));
+      browserQuestion.mockRestore();
+    });
+
+    it('a change of the organization at the top closes an open question and an open form', async () => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-documents-upload-open'));
+      await userEvent.click(screen.getByTestId('org-document-delete-d1'));
+      await screen.findByTestId('org-document-delete-question');
+      act(() => [...scopeListeners].forEach((fn) => fn()));
+      await waitFor(() => expect(screen.queryByTestId('org-document-delete-question')).toBeNull());
+      expect(screen.queryByTestId('org-document-form')).toBeNull();
+      expect(sent('DELETE')).toHaveLength(0);
     });
   });
 
-  it('delete asks for confirmation first and does nothing when declined', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    renderTab();
-    await screen.findByTestId('org-documents-table');
-    await userEvent.click(screen.getByTestId('org-document-delete-d1'));
-    expect(confirmSpy).toHaveBeenCalled();
-    expect(orgFetch.mock.calls.some((c) => c[1]?.method === 'DELETE')).toBe(false);
-    confirmSpy.mockRestore();
+  describe('the portal box of a replacement', () => {
+    let row: ReturnType<typeof doc>;
+    const replaceCalls = () => orgFetch.mock.calls.filter((c) => String(c[0]).endsWith('/replace'));
+    const sentBox = () => (replaceCalls().at(-1)![1].body as FormData).get('portalVisible');
+    beforeEach(() => {
+      row = doc({ portalVisible: true });
+      orgFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+        if (init?.method === 'PATCH') row = doc({ ...JSON.parse(String(init.body)) });
+        return path.includes('/documents?') ? json({ data: [row] }) : json({ data: row });
+      });
+    });
+    const openReplace = async () => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-replace-d1'));
+    };
+    const sendReplace = async () => {
+      await userEvent.upload(screen.getByTestId('org-document-file'), pdf());
+      await userEvent.click(screen.getByTestId('org-document-submit'));
+    };
+    const hideRow = async () => {
+      await userEvent.click(screen.getByTestId('org-document-portal-d1'));
+      await userEvent.click(await screen.findByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(screen.getByTestId<HTMLInputElement>('org-document-portal-d1').checked).toBe(false));
+    };
+
+    it('does not show a document again that was hidden while the form was open', async () => {
+      await openReplace();
+      await hideRow();
+      expect(screen.getByTestId<HTMLInputElement>('org-document-portal-visible').checked).toBe(false);
+      await sendReplace();
+      await waitFor(() => expect(replaceCalls()).toHaveLength(1));
+      expect(sentBox()).toBeNull();
+    });
+
+    it('sends the box when the person changed it in the form', async () => {
+      await openReplace();
+      await userEvent.click(screen.getByTestId('org-document-portal-visible'));
+      await sendReplace();
+      await waitFor(() => expect(replaceCalls()).toHaveLength(1));
+      expect(sentBox()).toBe('false');
+    });
+
+    it('does not send a box that was set back to what the document has', async () => {
+      await openReplace();
+      await userEvent.click(screen.getByTestId('org-document-portal-visible'));
+      await userEvent.click(screen.getByTestId('org-document-portal-visible'));
+      await sendReplace();
+      await waitFor(() => expect(replaceCalls()).toHaveLength(1));
+      expect(sentBox()).toBeNull();
+    });
+
+    it('says so before it sends when the box was changed and the document changed meanwhile', async () => {
+      row = doc({ portalVisible: false });
+      await openReplace();
+      await userEvent.click(screen.getByTestId('org-document-portal-visible'));
+      // Somebody else shows and the page has not read it: the form asks the server.
+      row = doc({ portalVisible: true });
+      await sendReplace();
+      expect(await screen.findByTestId('org-document-portal-changed')).toHaveTextContent('orgRecord.documents.form.portalNowVisible');
+      expect(replaceCalls()).toHaveLength(0);
+      await userEvent.click(screen.getByTestId('org-document-submit'));
+      await waitFor(() => expect(replaceCalls()).toHaveLength(1));
+      expect(sentBox()).toBe('true');
+    });
+
+    it('sends nothing when the organization at the top changes while it reads', async () => {
+      await openReplace();
+      await userEvent.click(screen.getByTestId('org-document-portal-visible'));
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const serve = orgFetch.getMockImplementation() as (path: string, init?: RequestInit) => Promise<Response>;
+      orgFetch.mockImplementation(async (path: string, init?: RequestInit) => { await held; return serve(path, init); });
+      await sendReplace();
+      act(() => [...scopeListeners].forEach((fn) => fn()));
+      await act(async () => { release(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(replaceCalls()).toHaveLength(0);
+    });
+
+    it('sends nothing when it cannot read whether the document changed', async () => {
+      await openReplace();
+      await userEvent.click(screen.getByTestId('org-document-portal-visible'));
+      orgFetch.mockImplementation(async () => json({ error: 'Database is busy' }, 500));
+      await sendReplace();
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+      expect(replaceCalls()).toHaveLength(0);
+      expect(screen.getByTestId('org-document-form')).toBeInTheDocument();
+    });
   });
 
-  it('delete sends DELETE once confirmed', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  describe('a document with earlier versions', () => {
+    // d1 replaced v2, which replaced v1. The portal shows a visible version whose successor is not visible.
+    let store: Record<string, ReturnType<typeof doc>>;
+    let onPatch: (id: string) => Response | Promise<Response> | undefined;
+    let versionsFail: boolean;
+    const patches = () => orgFetch.mock.calls.filter((c) => c[1]?.method === 'PATCH').map((c) => String(c[0]).split('/').at(-1));
+    const setUp = (v2: boolean, v1: boolean) => {
+      store = {
+        d1: doc({ portalVisible: true, supersedesDocumentId: 'v2', originalFilename: 'fw-3.pdf' }),
+        v2: doc({ id: 'v2', portalVisible: v2, supersedesDocumentId: 'v1', supersededByDocumentId: 'd1', originalFilename: 'fw-2.pdf', createdAt: '2026-09-02T12:00:00.000Z' }),
+        v1: doc({ id: 'v1', portalVisible: v1, supersededByDocumentId: 'v2', originalFilename: 'fw-1.pdf', createdAt: '2026-08-02T12:00:00.000Z' }),
+        other: doc({ id: 'other', portalVisible: true, originalFilename: 'other.pdf' }),
+      };
+    };
+    /** What `documentsReadModel.ts` lists. */
+    const portal = () => Object.values(store).filter((d) => d.portalVisible && !Object.values(store).some((s) => s.supersedesDocumentId === d.id && s.portalVisible)).map((d) => d.id);
+    let seen: string[][];
+
+    beforeEach(() => {
+      setUp(true, true);
+      versionsFail = false;
+      onPatch = () => undefined;
+      seen = [];
+      orgFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+        const id = path.split('/').at(-1)!;
+        if (init?.method === 'PATCH') {
+          const own = await onPatch(id);
+          if (own) return own;
+          store[id] = { ...store[id]!, ...JSON.parse(String(init.body)) };
+          seen.push(portal());
+          return json({ data: store[id] });
+        }
+        if (init?.method === 'DELETE') return new Response(null, { status: 204 });
+        if (path.includes('includeSuperseded=true')) return versionsFail ? json({ error: 'no' }, 500) : json({ data: Object.values(store) });
+        return json({ data: [store.d1, store.other] });
+      });
+    });
+
+    const askHide = async () => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-portal-d1'));
+      const question = await screen.findByTestId('org-document-portal-question');
+      await waitFor(() => expect(screen.getByTestId('org-document-portal-confirm')).not.toHaveAttribute('aria-disabled', 'true'));
+      return question;
+    };
+
+    it('names the visible earlier versions and hides them first, oldest first, so none of them shows in between', async () => {
+      const question = await askHide();
+      const list = within(question).getByTestId('org-document-earlier-visible');
+      expect(list).toHaveTextContent('fw-2.pdf');
+      expect(list).toHaveTextContent('fw-1.pdf');
+      expect(list).toHaveTextContent('2026');
+      expect(list).not.toHaveTextContent('other.pdf');
+      expect(screen.getByTestId('org-document-hide-earlier')).toBeChecked();
+      await userEvent.dblClick(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(patches()).toEqual(['v1', 'v2', 'd1']));
+      // The customer sees the newest one until the end, then none of the three.
+      expect(seen).toEqual([['d1', 'other'], ['d1', 'other'], ['other']]);
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+    });
+
+    it('without the tick it says which version the customer will see, and hides the document alone', async () => {
+      const question = await askHide();
+      await userEvent.click(screen.getByTestId('org-document-hide-earlier'));
+      expect(question).toHaveTextContent('orgRecord.documents.portal.hideNewestMessage');
+      expect(question).toHaveTextContent(/hideNewestMessage[^}]*fw-2\.pdf/);
+      expect(question).not.toHaveTextContent(/hideNewestMessage[^}]*fw-1\.pdf/);
+      await userEvent.click(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(patches()).toEqual(['d1']));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('hiddenOne') })));
+    });
+
+    it('offers nothing when no earlier version is marked visible', async () => {
+      setUp(false, false);
+      const question = await askHide();
+      expect(question).toHaveTextContent('orgRecord.documents.portal.hideMessage');
+      expect(screen.queryByTestId('org-document-hide-earlier')).toBeNull();
+    });
+
+    it('stops at a failure and says which ones are still marked visible', async () => {
+      onPatch = (id) => (id === 'v2' ? json({ error: 'Not allowed here' }, 403) : undefined);
+      await askHide();
+      await userEvent.click(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+      expect(patches()).toEqual(['v1', 'v2']);
+      const { type, message } = showToast.mock.calls[0]![0];
+      expect(type).toBe('error');
+      expect(message).toContain('orgRecord.documents.portal.hideStopped');
+      expect(message).toContain('Not allowed here');
+      expect(message).toContain('fw-2.pdf');
+      expect(message).toContain('fw-3.pdf');
+      expect(message).not.toContain('fw-1.pdf');
+    });
+
+    it('stops when an answer does not come, and names the one it is about apart', async () => {
+      onPatch = (id) => (id === 'v1' ? Promise.reject(new TypeError('Failed to fetch')) : undefined);
+      await askHide();
+      await userEvent.click(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+      expect(patches()).toEqual(['v1']);
+      const { type, message } = showToast.mock.calls[0]![0];
+      expect(type).toBe('warning');
+      expect(message).toMatch(/portal\.hideNotKnown.*"file":"fw-1\.pdf[^"]*"/);
+      expect(message).toMatch(/"files":"[^"]*fw-2\.pdf[^"]*fw-3\.pdf/);
+    });
+
+    it('says so when the versions cannot be read', async () => {
+      versionsFail = true;
+      const question = await askHide();
+      expect(within(question).getByTestId('org-document-versions-failed')).toHaveTextContent('orgRecord.documents.earlier.failedHide');
+      expect(screen.queryByTestId('org-document-hide-earlier')).toBeNull();
+      await userEvent.click(screen.getByTestId('org-document-portal-confirm'));
+      await waitFor(() => expect(patches()).toEqual(['d1']));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('hiddenOne') })));
+    });
+
+    it('the delete question names the visible earlier versions, which go with it in one request', async () => {
+      renderTab();
+      await userEvent.click(await screen.findByTestId('org-document-delete-d1'));
+      const question = await screen.findByTestId('org-document-delete-question');
+      expect(await within(question).findByTestId('org-document-earlier-visible')).toHaveTextContent('fw-2.pdf');
+      expect(question).toHaveTextContent('orgRecord.documents.earlier.visibleDelete');
+      expect(screen.queryByTestId('org-document-hide-earlier')).toBeNull();
+      await userEvent.click(screen.getByTestId('org-document-delete-confirm'));
+      await waitFor(() => expect(orgFetch.mock.calls.filter((c) => c[1]?.method === 'DELETE')).toHaveLength(1));
+      expect(patches()).toEqual([]);
+    });
+  });
+
+  it.each(['org-document-portal-d1', 'org-document-delete-d1'])('%s: the question gives the file name and the category', async (open) => {
     renderTab();
-    await screen.findByTestId('org-documents-table');
-    orgFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    await userEvent.click(screen.getByTestId('org-document-delete-d1'));
-    await waitFor(() => expect(orgFetch.mock.calls.some((c) => c[1]?.method === 'DELETE')).toBe(true));
-    confirmSpy.mockRestore();
+    await userEvent.click(await screen.findByTestId(open));
+    const line = await screen.findByTestId('org-document-question-file');
+    expect(line).toHaveTextContent('fw.pdf');
+    expect(line).toHaveTextContent('orgRecord.documents.category.baseline');
   });
 
   it('downloads through orgFetch as a blob — the content path is never a plain link', async () => {

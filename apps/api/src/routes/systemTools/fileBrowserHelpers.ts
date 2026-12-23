@@ -215,6 +215,10 @@ const AGENT_ERROR_CODE_KIND: Record<AgentCommandErrorCode, AgentRefusalKind> = {
   isolation_stale_generation: ERROR_CODES.AGENT_COMMAND_REJECTED,
   isolation_invalid_spec: ERROR_CODES.AGENT_COMMAND_REJECTED,
   isolation_busy: ERROR_CODES.AGENT_COMMAND_REJECTED,
+  // The network guard codes (#12369) only ever ride guarded network results,
+  // never a file-browser command; they are refusals if one ever did.
+  network_mismatch: ERROR_CODES.AGENT_COMMAND_REJECTED,
+  network_changed: ERROR_CODES.AGENT_COMMAND_REJECTED,
   // Rides only backup verification results (#11813), never a file-browser
   // command; a refusal if one ever did.
   verification_queue_expired: ERROR_CODES.AGENT_COMMAND_REJECTED,
