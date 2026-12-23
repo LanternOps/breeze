@@ -28,8 +28,17 @@ func recoverLinks(t *testing.T, attested bool, targets map[string]string, juncti
 	return recoverLinksFrom(t, attested, targets, junctions, func(p providers.BackupProvider) providers.BackupProvider { return p }, entries...)
 }
 
-// recoverLinksFrom is recoverLinks with a provider around the store.
+// recoverLinksFrom is recoverLinks with a provider around the store. All
+// folders belong to the system: owners are in carrier_owner_test.go.
 func recoverLinksFrom(t *testing.T, attested bool, targets map[string]string, junctions []backup.SnapshotJunction, around func(providers.BackupProvider) providers.BackupProvider, entries ...linkFile) *RecoveryResult {
+	t.Helper()
+	orig := pathOwner
+	pathOwner = func(string) (string, []string, error) { return systemOwner, nil, nil }
+	defer func() { pathOwner = orig }()
+	return recoverLinksOwned(t, attested, targets, junctions, around, entries...)
+}
+
+func recoverLinksOwned(t *testing.T, attested bool, targets map[string]string, junctions []backup.SnapshotJunction, around func(providers.BackupProvider) providers.BackupProvider, entries ...linkFile) *RecoveryResult {
 	t.Helper()
 	const id = "snap-links"
 	fx := &recoveryFixture{baseDir: t.TempDir(), snapshotID: id}

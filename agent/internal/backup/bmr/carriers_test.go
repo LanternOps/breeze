@@ -102,6 +102,9 @@ func raiseOne(t *testing.T, l recordedLink) *carrier {
 	r.carriers[r.key(l.dest)] = c
 	r.standing[r.key(l.dest)] = linkDestination(l.dest, l.target)
 	r.each = func(visit func(recordedLink) error) error { return visit(l) }
+	if err := r.judgeLinks(nil); err != nil {
+		t.Fatal(err)
+	}
 	r.raise(0)
 	return c
 }

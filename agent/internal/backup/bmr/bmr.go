@@ -1708,8 +1708,19 @@ func restoreContentlessEntry(targetPath string, file manifestFile) error {
 		if mkErr := mkdirAllFn(targetPath, 0o750); mkErr != nil {
 			return mkErr
 		}
+		f, err := openNoLink(targetPath, os.O_RDONLY|noBlock)
+		if errors.Is(err, errTargetReplaced) {
+			return nil // The folder behind a link keeps its mode.
+		}
+		// A folder in use, or without the right to read it, does not open.
+		// Its mode is set by name.
+		chmod := func(mode os.FileMode) error { return chmodFile(targetPath, mode) }
+		if err == nil {
+			defer func() { _ = f.Close() }() // Read-only.
+			chmod = func(mode os.FileMode) error { return chmodRestored(f, targetPath, mode) }
+		}
 		if file.ModeBits != 0 {
-			if err := chmodFile(targetPath, os.FileMode(file.ModeBits)&^os.ModeSetuid); err != nil {
+			if err := chmod(os.FileMode(file.ModeBits) &^ os.ModeSetuid); err != nil {
 				return err
 			}
 		}

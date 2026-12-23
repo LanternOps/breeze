@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +24,8 @@ import (
 // machine changes the result.
 //
 // A link gives way to an ordinary folder only if it can never carry: it
-// loops, leads to a file, or cannot be put at its path. If only its folder
+// loops, leads to a file, cannot be put at its path, or is not the system's
+// and leads to what is not its owner's (carrier_owner.go). If only its folder
 // is missing and cannot be created, a volume may be away. Then the link
 // stays, and its content fails and is reported. A folder in its place would
 // hide what the volume holds.
@@ -32,7 +34,7 @@ type carrier struct {
 	// spelling is the path of the link as the content below it spells it.
 	spelling string
 	state    carrierState
-	never    bool // it loops or leads to a file
+	never    bool // it loops, or leads to a file or through a link that carries nothing
 }
 
 type carrierState byte
@@ -45,8 +47,9 @@ const (
 
 // entries yields the files to recover, without the links left out. A link
 // that only the target volume can decide about comes last, when its content
-// is in place. The others keep their turn: content recorded under another
-// name can lead through them.
+// is in place, and so does one that may not carry content (lateLink): content
+// can be recorded under another name of its path. The others keep their turn:
+// such content can lead through them.
 func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 	return func(yield func(manifestFile) bool) {
 		if r == nil {
@@ -57,9 +60,10 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 			}
 			return
 		}
-		var undecided []int
+		var undecided, later []int
 		offer := func(i int) bool {
 			f := files[i]
+			r.uses(f)
 			if f.Kind == "symlink" {
 				certain, possible := r.lookup(f)
 				if possible {
@@ -81,7 +85,13 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 		var byLayer [][]int
 		links := make([][]int, 1)
 		depth := r.depths()
+		late := r.findLateLinks(files)
+		defer r.putBack()
 		for i, f := range files {
+			if late[i] != nil {
+				later = append(later, i)
+				continue
+			}
 			layer, link := depth(f)
 			for len(links) <= layer {
 				links, byLayer = append(links, nil), append(byLayer, nil)
@@ -98,8 +108,10 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 		if len(r.carriers) > 0 {
 			for layer := 0; ; layer++ {
 				last := r.raise(layer)
+				r.placeLateLinks()
 				if layer < len(links) {
 					for _, i := range links[layer] {
+						r.uses(files[i])
 						_, rt, _ := r.place(files[i])
 						if r.carriers[r.key(rt.path)].state == gaveWay {
 							r.leftOutFiles++
@@ -120,12 +132,22 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 				}
 			}
 		}
+		for _, i := range slices.Concat(undecided, later) {
+			r.uses(files[i])
+		}
 		for _, i := range undecided {
 			if r.leftOut(files[i]) || r.keepsContent(files[i]) {
 				r.leftOutFiles++
 				continue
 			}
 			if !yield(files[i]) {
+				return
+			}
+		}
+		for _, i := range later {
+			if r.keepsContent(files[i]) || r.givesWay(late[i], files[i]) {
+				r.leftOutFiles++
+			} else if !yield(files[i]) {
 				return
 			}
 		}
@@ -168,13 +190,22 @@ func (r *recoveryLinks) raise(layer int) (last bool) {
 	last = true
 	r.pending = nil
 	var standing []*carrier
-	for _, c := range r.carriers {
+	for _, k := range slices.Sorted(maps.Keys(r.carriers)) {
+		c := r.carriers[k]
 		switch n := r.depth(c.dest); {
 		case n > layer:
 			last = false
 		case n < layer:
 		case r.refused(c.dest):
 			c.state = carries // The link and its content are refused in their turn.
+		case !r.mayCarry(&c.recordedLink):
+			// Like the link, the folder takes the place of a file.
+			if info, err := os.Lstat(c.dest); err == nil && info.Mode().IsRegular() {
+				if _, restored := r.restoredAt(c.dest); !restored {
+					_ = os.Remove(c.dest)
+				}
+			}
+			r.giveWay(c)
 		case r.create(&c.recordedLink) != nil:
 			r.giveWay(c)
 		case !c.meetsContent():
@@ -283,6 +314,12 @@ func (r *recoveryLinks) giveWay(c *carrier) {
 		// If it cannot be removed, the content is refused or fails there.
 		_ = os.Remove(c.dest)
 	}
+	// The folder stands from now on: the same link, recorded under another
+	// name, must not come back in its place.
+	if mkdirAllFn(c.dest, 0o750) == nil {
+		r.lastFolder = "" // Paths can lead elsewhere now.
+		r.keep(c.dest)
+	}
 }
 
 // leadsToFolder reports whether the link leads to a folder, and creates the
@@ -290,6 +327,10 @@ func (r *recoveryLinks) giveWay(c *carrier) {
 // lead to one.
 func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 	place, followErr := follow(c.dest, r.putLinkAt)
+	if errors.Is(followErr, errUsersLink) {
+		c.never = true
+		return false
+	}
 	info, err := statFn(c.dest)
 	if err != nil && followErr == nil {
 		// Windows opens no folder through a link of the wrong kind.
@@ -381,18 +422,23 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 	if l == nil {
 		return nil
 	}
-	if info, err := os.Lstat(l.dest); err == nil {
-		if l.stands(info) {
-			return nil // Put there since.
+	info, err := os.Lstat(l.dest)
+	stands := err == nil && l.stands(info)
+	switch {
+	case err == nil && !stands && l.junction != nil && r.carriers[r.key(l.dest)] == nil:
+		return nil // The installer replaces nothing (securefs.InstallJunction).
+	case !r.mayCarry(l):
+		if err == nil && !isLink(l.dest, info) {
+			return nil // It stands there instead of the link.
 		}
-		if l.junction != nil && r.carriers[r.key(l.dest)] == nil {
-			return nil // The installer replaces nothing (securefs.InstallJunction).
-		}
+		return errUsersLink
+	case stands:
+		return nil // Put there since.
 	}
 	if r.refused(l.dest) {
 		return fmt.Errorf("the link at %s is refused", l.dest)
 	}
-	err := mkdirAllFn(filepath.Dir(place), 0o750)
+	err = mkdirAllFn(filepath.Dir(place), 0o750)
 	if err == nil {
 		err = r.create(l)
 	}
@@ -407,7 +453,8 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 }
 
 // findPending lists the recorded links that are not in place yet, by the
-// place where each really belongs.
+// place where each really belongs. It also lists those this recovery put in
+// place that are not the system's: they are still to be judged.
 func (r *recoveryLinks) findPending() {
 	r.pending = map[string]*recordedLink{}
 	folders := map[string]string{}
@@ -422,7 +469,7 @@ func (r *recoveryLinks) findPending() {
 				return nil // A file belongs there, or can.
 			}
 		}
-		if info, err := os.Lstat(l.dest); err == nil && l.stands(info) {
+		if info, err := os.Lstat(l.dest); err == nil && l.stands(info) && r.madeBy[r.key(l.dest)] == nil {
 			return nil
 		}
 		parent := filepath.Dir(filepath.Clean(l.dest))

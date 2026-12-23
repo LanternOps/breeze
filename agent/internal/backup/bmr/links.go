@@ -29,6 +29,17 @@ type recoveryLinks struct {
 	each func(visit func(l recordedLink) error) error
 	// carriers holds the links that carry the content below them.
 	carriers map[string]*carrier
+	// madeBy holds who else than the system can have made a link, and
+	// verdicts whether a link may carry content (carrier_owner.go).
+	madeBy   map[string][]string
+	verdicts map[string]bool
+	// late holds the links that come last, lateAt the same by where they
+	// belong, aside what stood there (late_links.go). usedParent is the folder
+	// uses was asked for last, and usedFolder where it is.
+	late                   []*lateLink
+	lateAt                 map[string][]*lateLink
+	aside                  []setAside
+	usedParent, usedFolder string
 	// pending holds the links not in place yet, by where they belong. nil
 	// means unknown (findPending).
 	pending map[string]*recordedLink
@@ -164,7 +175,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	}); err != nil {
 		return nil, err
 	}
-	return r, nil
+	return r, r.judgeLinks(manifest.Files)
 }
 
 // restored takes note of an entry that is in place now. A link can have stood
@@ -180,15 +191,20 @@ func (r *recoveryLinks) restored(f manifestFile, dest string) {
 		return
 	}
 	if _, ok := r.linkNames[strings.ToLower(filepath.Base(dest))]; ok {
-		place, ok := r.realPlace(dest)
-		if !ok {
-			return
-		}
-		if first, taken := r.kept[place]; !taken {
-			r.kept[place] = dest
-		} else if first != dest && !slices.Contains(r.keptToo[place], dest) {
-			r.keptToo[place] = append(r.keptToo[place], dest)
-		}
+		r.keep(dest)
+	}
+}
+
+// keep takes note that what stands at dest is not to be replaced by a link.
+func (r *recoveryLinks) keep(dest string) {
+	place, ok := r.realPlace(dest)
+	if !ok {
+		return
+	}
+	if first, taken := r.kept[place]; !taken {
+		r.kept[place] = dest
+	} else if first != dest && !slices.Contains(r.keptToo[place], dest) {
+		r.keptToo[place] = append(r.keptToo[place], dest)
 	}
 }
 
