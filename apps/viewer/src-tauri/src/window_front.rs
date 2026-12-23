@@ -26,8 +26,9 @@ impl FrontWindow for tauri::WebviewWindow {
 /// not minimized is never restored, so a maximized or full screen session keeps
 /// its state.
 ///
-/// A failed restore is logged and the focus still runs. The result is that of
-/// the focus, for the caller to report.
+/// A failed restore is logged and the focus is still asked for. The result is
+/// that of the request, for the caller to report. `Ok` does not promise the
+/// focus: tao or the window system can still leave it out.
 ///
 /// Call it on the main thread and with no state lock held: like `set_focus()`,
 /// a restore can re-enter Tauri command handlers that need those locks.
