@@ -37,6 +37,7 @@ export function TargetSection({
   readOnly = false,
   needsChoice,
   onConfirm,
+  onReadFailedChange,
 }: {
   triggers: FlowFormTrigger[];
   target: FlowFormTarget;
@@ -47,6 +48,8 @@ export function TargetSection({
   /** A device action was just added to a flow that had none: the default target must be chosen, not assumed. */
   needsChoice: boolean;
   onConfirm: () => void;
+  /** See `DeviceTargetSelector`. */
+  onReadFailedChange?: (failed: boolean) => void;
 }) {
   const { t } = useTranslation('flows');
   const { t: tc } = useTranslation('common');
@@ -148,6 +151,7 @@ export function TargetSection({
           orgId={partnerWide ? undefined : orgId}
           groupOwnerScope={partnerWide ? 'partner' : 'organization'}
           onUnavailableGroupsChange={setUnavailableGroupIds}
+          onReadFailedChange={onReadFailedChange}
           executionTarget
         />
       )}

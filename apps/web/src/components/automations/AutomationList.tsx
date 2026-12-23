@@ -16,7 +16,8 @@ import {
   Calendar,
   MoreHorizontal,
   ArrowRightLeft,
-  Bot
+  Bot,
+  Loader2
 } from 'lucide-react';
 import type { FlowConversionFidelity, FlowConversionFinding, FlowConversionState } from '@breeze/shared';
 import { cn } from '@/lib/utils';
@@ -74,6 +75,8 @@ type AutomationListProps = {
   onEdit?: (automation: Automation) => void;
   onDelete?: (automation: Automation) => void;
   onRun?: (automation: Automation) => void;
+  /** The jobs that are being started now, by id. */
+  running?: ReadonlySet<string>;
   onToggle?: (automation: Automation, enabled: boolean) => void;
   onViewHistory?: (automation: Automation) => void;
   pageSize?: number;
@@ -131,6 +134,7 @@ export default function AutomationList({
   onEdit,
   onDelete,
   onRun,
+  running,
   onToggle,
   onViewHistory,
   pageSize = 10,
@@ -396,12 +400,13 @@ export default function AutomationList({
                         <button
                           type="button"
                           onClick={() => onRun?.(automation)}
-                          disabled={!automation.enabled || locked}
+                          disabled={!automation.enabled || locked || running?.has(automation.id)}
+                          aria-busy={running?.has(automation.id) || undefined}
                           className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-                          title={locked ? lockedHint : t('automationList.actions.runNow')}
+                          title={locked ? lockedHint : running?.has(automation.id) ? t('automationsPage.run.starting') : t('automationList.actions.runNow')}
                           data-testid={`automation-run-${automation.id}`}
                         >
-                          <Play className="h-4 w-4" />
+                          {running?.has(automation.id) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                         </button>
                         <button
                           type="button"

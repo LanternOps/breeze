@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
-import { ScriptBundleImportModal } from './ScriptBundleImport';
+import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
@@ -242,5 +242,54 @@ describe('ScriptBundleImportModal import button pluralization (sweep paper cut #
     fireEvent.change(screen.getByTestId('bundle-import-file-input'), { target: { files: [file] } });
     await screen.findByTestId('bundle-import-mode');
     expect(screen.getByTestId('bundle-import-submit')).toHaveTextContent('Import 2 scripts');
+  });
+});
+
+describe('ScriptBundleExportModal: the list of scripts', () => {
+  const rows = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ id: `s${from + i}`, name: `Script ${from + i}`, language: 'bash' }));
+  /** Answers page `n` with `pages[n - 1]`; a number is a failed page. */
+  const serve = (pages: Array<unknown[] | number>, total: number) =>
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const page = pages[Number(new URLSearchParams(String(input).split('?')[1]).get('page')) - 1] ?? [];
+      return typeof page === 'number' ? jsonResponse({}, false, page) : jsonResponse({ data: page, pagination: { total } });
+    });
+  const show = () => render(<ScriptBundleExportModal isOpen onClose={vi.fn()} />);
+  beforeEach(() => fetchWithAuthMock.mockReset());
+
+  it.each([
+    ['the first page', [500]],
+    ['a later page', [rows(1, 100), 500]],
+  ])('%s failed: an error with Retry, no part of the list and no "none"', async (_case, pages) => {
+    serve(pages, 150);
+    show();
+    expect(await screen.findByTestId('bundle-export-error')).toHaveTextContent('The scripts could not be loaded');
+    expect(screen.queryByText('Script 1')).toBeNull();
+    expect(screen.queryByText('No scripts available to export.')).toBeNull();
+    expect(screen.queryByTestId('bundle-export-select-all')).toBeNull();
+
+    serve([rows(1, 100), rows(101, 50)], 150);
+    fireEvent.click(screen.getByTestId('bundle-export-error-retry'));
+    expect(await screen.findByText('Script 150')).toBeInTheDocument();
+    expect(screen.queryByTestId('bundle-export-incomplete')).toBeNull();
+  });
+
+  it('an answer without a list is a failure, not "none"', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({}));
+    show();
+    expect(await screen.findByTestId('bundle-export-error')).toBeInTheDocument();
+  });
+
+  it('says so when the server counts more scripts than it sent', async () => {
+    serve([rows(1, 40)], 60);
+    show();
+    expect(await screen.findByTestId('bundle-export-incomplete')).toHaveTextContent('it shows 40 scripts, and there are more');
+    expect(screen.getByText('Script 40')).toBeInTheDocument();
+  });
+
+  it('an empty library says that', async () => {
+    serve([[]], 0);
+    show();
+    expect(await screen.findByText('No scripts available to export.')).toBeInTheDocument();
   });
 });

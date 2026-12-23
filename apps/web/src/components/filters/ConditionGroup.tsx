@@ -1,5 +1,5 @@
 import { Plus, Trash2, ChevronDown, ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
 import { ConditionRow } from './ConditionRow';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +18,8 @@ interface ConditionGroupProps {
   stacked?: boolean;
   /** This group's own place in the filter. */
   path?: number[];
+  /** The page's own editor for a condition; see `ConditionRow`. */
+  conditionEditor?: ComponentProps<typeof ConditionRow>['conditionEditor'];
 }
 
 function isConditionGroup(item: FilterCondition | FilterConditionGroup): item is FilterConditionGroup {
@@ -48,7 +50,8 @@ export function ConditionGroup({
   createCondition = createEmptyCondition,
   fieldsAt,
   stacked = false,
-  path = []
+  path = [],
+  conditionEditor
 }: ConditionGroupProps) {
   const { t } = useTranslation('common');
   const [isCollapsed, setIsCollapsed] = useState(false);
@@ -177,6 +180,7 @@ export function ConditionGroup({
                     fieldsAt={fieldsAt}
                     stacked={stacked}
                     path={[...path, index]}
+                    conditionEditor={conditionEditor}
                   />
                 ) : (
                   <ConditionRow
@@ -186,6 +190,7 @@ export function ConditionGroup({
                     filterFields={fieldsAt?.([...path, index], condition) ?? filterFields}
                     canRemove={value.conditions.length > 1}
                     stacked={stacked}
+                    conditionEditor={conditionEditor}
                   />
                 )}
               </div>

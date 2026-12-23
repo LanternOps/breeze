@@ -22,6 +22,7 @@ import MoveDeviceOrgDialog from "./MoveDeviceOrgDialog";
 import { isInMaintenance } from "../../lib/maintenanceResource";
 import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { parseWakeAvailability } from "./deviceRowTransform";
+import { hasNoDefaultTool } from "../remote/connectMenuModel";
 import type { DeviceActionOptions } from "./DeviceActions";
 import { restartBitLockerOptions } from "./restartBitLockerChoice";
 import { fetchWithAuth } from "../../stores/auth";
@@ -78,7 +79,22 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // the header shows "—" instead of a stale or defaulted 0.0% (#9026).
   const [metricsSampledAt, setMetricsSampledAt] = useState<string | null>(null);
   const [status, setStatus] = useState<RecordStatus>("loading");
-  const [actionInProgress, setActionInProgress] = useState(false);
+  // A ref, not state: it holds from the first press, before anything is redrawn.
+  const actionInProgress = useRef(false);
+  // The same, drawn: the page's own questions wait with it.
+  const [sending, setSending] = useState(false);
+  const markSending = (on: boolean) => {
+    actionInProgress.current = on;
+    setSending(on);
+  };
+  // Devices whose removal waits for Undo or is being sent. A second one would
+  // have an Undo of its own, and undoing one would not stop the other.
+  const removing = useRef(new Map<string, "undo" | "sending">());
+  const refuse = (message: string): false => {
+    showToast({ type: "warning", message });
+    return false;
+  };
+  const refuseBusy = () => refuse(t("deviceRecord.actionBusy"));
   // #3987: Remove has to ask what happens to the agent before it runs.
   // DeviceActions asks in its own dialog and passes the answer down; any
   // caller that fires Remove without an answer gets the page's dialog.
@@ -99,6 +115,19 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
   const [moveOrgDialogOpen, setMoveOrgDialogOpen] = useState(false);
+  // A question still open when the page shows another device was about the one
+  // before: it closes unanswered, before anything is drawn (#14902).
+  const [askingFor, setAskingFor] = useState(deviceId);
+  if (askingFor !== deviceId) {
+    setAskingFor(deviceId);
+    setPendingRemove(null);
+    setPendingPermanentDelete(null);
+    setForceDelete(null);
+    setChangeSiteOpen(false);
+    setScriptPickerOpen(false);
+    setMaintenanceDialogOpen(false);
+    setMoveOrgDialogOpen(false);
+  }
 
   // Track every in-flight wake watcher so that navigating away aborts the
   // long-running poll loop. Without this, watchWakeOutcome keeps polling
@@ -119,8 +148,18 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // Each fetch takes a number; only the newest may apply its result, so two
   // refreshes in a row cannot land out of order and put older data back.
   const fetchSeq = useRef(0);
-  const currentDeviceId = useRef(deviceId);
+  const currentDeviceId = useRef<string | null>(deviceId);
   currentDeviceId.current = deviceId;
+  // No device once the person has gone to another page: an answer that comes
+  // late must not take them away from there or write into its address.
+  useEffect(() => {
+    currentDeviceId.current = deviceId;
+    return () => {
+      currentDeviceId.current = null;
+    };
+  }, [deviceId]);
+  // The id in the address may be written in capitals.
+  const isShown = (shown: Device) => currentDeviceId.current?.toLowerCase() === shown.id.toLowerCase();
 
   // `silent` refetches in place: no loading state, and when it fails without an
   // answer the device stays on screen (the edit itself was saved) with a warning
@@ -237,6 +276,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         remoteAccessProviders: Array.isArray(data.remoteAccessProviders) ? data.remoteAccessProviders : [],
         remoteAccessDefaultProviderId:
           typeof data.remoteAccessDefaultProviderId === "string" ? data.remoteAccessDefaultProviderId : null,
+        noDefaultRemoteTool: hasNoDefaultTool(data),
         // Link-group membership (#2138/#2308). Carried through so the detail
         // page can hide the Linked Profiles tab on an unlinked device (#2865)
         // without a second fetch — the detail endpoint already returns both
@@ -469,15 +509,17 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         type: "success",
         message: `${device.hostname} has been permanently deleted`,
       });
-      void navigateTo("/devices");
+      if (isShown(device)) void navigateTo("/devices");
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      // "Delete anyway?" is asked only on the page of the device it is about;
+      // elsewhere the refusal, which nothing has shown yet, is a message.
       const state = uninstallNotConfirmedState(err);
-      if (state) {
+      if (state && isShown(device)) {
         setForceDelete({ device, state });
         return;
       }
-      if (!(err instanceof ActionError)) {
+      if (state || !(err instanceof ActionError)) {
         showToast({
           type: "error",
           message: `Failed to delete ${device.hostname}`,
@@ -492,9 +534,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     // #3987: RemoveDeviceDialog's agent answer, present only for Remove;
     // #13204: the restart confirm's BitLocker answer, only for a restart.
     opts?: DeviceActionOptions,
-  ) => {
-    if (actionInProgress) return;
-
+  ): Promise<void | false> => {
     // Gate/execute split, mirroring DevicesPage. A `decommission` that carries
     // no agent answer has not been through a dialog yet — open one and come
     // back through here with `opts` set. Keying on the ABSENCE of `opts` (not on
@@ -510,9 +550,13 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       setPendingPermanentDelete(device);
       return;
     }
+    if (actionInProgress.current) return refuseBusy();
+    const removes = action === "decommission" || action === "permanent-delete";
+    const removal = removes && removing.current.get(device.id);
+    if (removal) return removal === "undo" ? refuse(t("deviceRecord.removalPending")) : refuseBusy();
 
     try {
-      setActionInProgress(true);
+      markSending(true);
 
       switch (action) {
         case "reboot":
@@ -734,12 +778,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         case "decommission": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let cancelled = false;
+          removing.current.set(device.id, "undo");
           showToast({
             type: "undo",
             message: `Removing "${device.hostname}"...`,
             duration: 5000,
             onUndo: () => {
               cancelled = true;
+              removing.current.delete(device.id);
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.decommissionCancelled"),
@@ -749,13 +795,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           });
           setTimeout(async () => {
             if (cancelled) return;
+            removing.current.set(device.id, "sending");
             try {
               await decommissionDevice(device.id, { uninstallAgent: opts?.uninstallAgent ?? true });
               showToast({
                 type: "success",
                 message: `${device.hostname} has been removed`,
               });
-              void navigateTo("/devices");
+              if (isShown(device)) void navigateTo("/devices");
             } catch (err) {
               showToast({
                 type: "error",
@@ -764,6 +811,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
                     ? err.message
                     : `Failed to remove ${device.hostname}`,
               });
+            } finally {
+              removing.current.delete(device.id);
             }
           }, 5000);
           return;
@@ -793,12 +842,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         case "permanent-delete": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let pdCancelled = false;
+          removing.current.set(device.id, "undo");
           showToast({
             type: "undo",
             message: `Permanently deleting "${device.hostname}"...`,
             duration: 5000,
             onUndo: () => {
               pdCancelled = true;
+              removing.current.delete(device.id);
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.permanentDeleteCancelled"),
@@ -808,7 +859,9 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           });
           setTimeout(async () => {
             if (pdCancelled) return;
+            removing.current.set(device.id, "sending");
             await runPermanentDelete(device, false);
+            removing.current.delete(device.id);
           }, 5000);
           return;
         }
@@ -825,7 +878,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             : `Failed to ${action} ${device.hostname}`,
       });
     } finally {
-      setActionInProgress(false);
+      markSending(false);
     }
   };
 
@@ -835,10 +888,10 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     parameters?: Record<string, unknown>,
     targetSessionId?: number,
   ) => {
-    if (actionInProgress || !device) return;
+    if (!device) return;
 
     try {
-      setActionInProgress(true);
+      markSending(true);
       const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId);
       const target = result.targets.find(candidate => candidate.requestedDeviceId === device.id);
       if (target?.admission === "admitted") {
@@ -851,7 +904,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         // happened to trigger the run from (often Overview). Same page, so a
         // direct hash write is enough — DeviceDetails' useHashState picks up
         // the resulting hashchange (the CLAUDE.md tab-state convention).
-        window.location.hash = deviceScriptsHash(target.executionId);
+        if (isShown(device)) window.location.hash = deviceScriptsHash(target.executionId);
       } else {
         showToast({
           type: "error",
@@ -867,7 +920,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             : t("deviceDetailPage.failedToQueueScript"),
       });
     } finally {
-      setActionInProgress(false);
+      markSending(false);
     }
   };
 
@@ -936,6 +989,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             setPendingRemove(null);
             void handleAction("decommission", target, choice);
           }}
+          confirmDisabled={sending}
           confirmTestId="detail-remove-confirm"
         />
       )}
@@ -974,6 +1028,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           })}
           confirmLabel={t("deviceActions.confirm.permanentDelete.confirm")}
           variant="destructive"
+          confirmDisabled={sending}
           confirmTestId="detail-permanent-delete-confirm"
         />
       )}
@@ -1018,7 +1073,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       <ScriptPickerModal
         isOpen={scriptPickerOpen}
         onClose={() => setScriptPickerOpen(false)}
-        onSelect={handleScriptSelect}
+        onSelect={(...choice) => (actionInProgress.current ? refuseBusy() : handleScriptSelect(...choice))}
         deviceHostname={device.hostname}
         deviceOs={device.os}
         deviceId={device.id}

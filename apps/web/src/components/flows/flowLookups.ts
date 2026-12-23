@@ -3,8 +3,10 @@ import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllScripts } from '../../lib/scriptsFetch';
 import { registerLogoutHook } from '../../stores/logoutHooks';
 
-export interface ScriptRow { id: string; name: string }
-export interface ChannelRow { id: string; name: string; type: string }
+export interface ScriptRow { id: string; name: string; orgId?: string | null }
+export interface ChannelRow { id: string; name: string; type: string; orgId?: string | null }
+/** Whose entries: one organization, null for every organization, undefined for the one the header shows. */
+export type FlowLookupOrg = string | null | undefined;
 export type FlowLookupKind = 'scripts' | 'channels';
 
 interface Rows { scripts: ScriptRow[]; channels: ChannelRow[] }
@@ -22,10 +24,10 @@ export class FlowLookupError extends Error {
 
 const valid = <T extends { id: string; name: string }>(rows: T[]) => rows.filter((r) => typeof r?.id === 'string' && typeof r.name === 'string');
 
-async function fetchChannels(): Promise<ChannelRow[]> {
+async function fetchChannels(orgId: FlowLookupOrg): Promise<ChannelRow[]> {
   const out: ChannelRow[] = [];
   for (let page = 1; page <= MAX_PAGES; page++) {
-    const res = await fetchWithAuth(`/alerts/channels?limit=${PAGE_SIZE}&page=${page}`);
+    const res = await fetchWithAuth(`/alerts/channels?limit=${PAGE_SIZE}&page=${page}`, { orgIdOverride: orgId });
     if (!res.ok) throw new FlowLookupError('/alerts/channels', res.status);
     const body = (await res.json()) as Record<string, unknown>;
     const key = ['data', 'channels'].find((k) => Array.isArray(body[k]));
@@ -39,30 +41,37 @@ async function fetchChannels(): Promise<ChannelRow[]> {
   return out;
 }
 
-async function fetchScripts(): Promise<ScriptRow[]> {
+async function fetchScripts(orgId: FlowLookupOrg): Promise<ScriptRow[]> {
   try {
     // Built-in scripts are valid step targets, so they must resolve to names too.
-    return valid((await fetchAllScripts<ScriptRow>({ includeSystem: true })).data);
+    return valid((await fetchAllScripts<ScriptRow>({ includeSystem: true, fetcher: (url) => fetchWithAuth(url, { orgIdOverride: orgId }) })).data);
   } catch (err) {
     throw typeof (err as Response)?.status === 'number' ? new FlowLookupError('/scripts', (err as Response).status) : err; // fetchAllScripts throws the failed Response
   }
 }
 
-const loaders: { [K in FlowLookupKind]: () => Promise<Rows[K]> } = { scripts: fetchScripts, channels: fetchChannels };
-const entries = new Map<FlowLookupKind, { at: number; promise: Promise<unknown> }>();
+const loaders: { [K in FlowLookupKind]: (orgId: FlowLookupOrg) => Promise<Rows[K]> } = { scripts: fetchScripts, channels: fetchChannels };
+const entries = new Map<string, { at: number; promise: Promise<unknown> }>();
 
-/** One shared, deduplicated list per kind. A failure is not cached, so the next caller retries. */
-export function loadFlowLookup<K extends FlowLookupKind>(kind: K): Promise<Rows[K]> {
-  const hit = entries.get(kind);
+/** One shared, deduplicated list per kind and organization. A failure is not cached, so the next caller retries. */
+export function loadFlowLookup<K extends FlowLookupKind>(kind: K, orgId?: FlowLookupOrg): Promise<Rows[K]> {
+  const key = `${kind}:${orgId === undefined ? 'header' : orgId ?? 'all'}`;
+  const hit = entries.get(key);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.promise as Promise<Rows[K]>;
-  const promise = loaders[kind]();
+  const promise = loaders[kind](orgId);
+  void promise.then((rows) => { for (const row of rows) if (row.orgId) owners.set(row.id, row.orgId); }, () => undefined);
   const entry = { at: Date.now(), promise };
-  entries.set(kind, entry);
+  entries.set(key, entry);
   promise.catch(() => {
-    if (entries.get(kind) === entry) entries.delete(kind);
+    if (entries.get(key) === entry) entries.delete(key);
   });
   return promise;
 }
+
+/** The organization of each listed script and channel. Only ids: kept when the lists are read again. */
+const owners = new Map<string, string>();
+/** The organization a script or channel belongs to, when a list said so. */
+export const flowLookupOwner = (id: string): string | undefined => owners.get(id);
 
 export function resetFlowLookups(): void {
   entries.clear();
@@ -89,13 +98,16 @@ export interface FlowLookupState<K extends FlowLookupKind> {
   loaded: boolean;
 }
 
+const NO_ROWS: never[] = [];
+const none = <K extends FlowLookupKind>(): FlowLookupState<K> => ({ rows: NO_ROWS as unknown as Rows[K], failed: false, loaded: false });
+
 /**
  * Subscribes to a shared lookup. Loads on mount and again when the tab regains focus;
  * the TTL keeps that from refetching every time. A failed refresh keeps the last rows.
- * `onError` must be a stable reference.
+ * `onError` must be a stable reference. Rows of another `orgId` than the current one are never answered.
  */
-export function useFlowLookup<K extends FlowLookupKind>(kind: K, enabled: boolean, onError: (reason: unknown) => void): FlowLookupState<K> {
-  const [state, setState] = useState<FlowLookupState<K>>({ rows: [] as unknown as Rows[K], failed: false, loaded: false });
+export function useFlowLookup<K extends FlowLookupKind>(kind: K, enabled: boolean, onError: (reason: unknown) => void, orgId?: FlowLookupOrg): FlowLookupState<K> {
+  const [state, setState] = useState<FlowLookupState<K> & { orgId: FlowLookupOrg }>({ ...none<K>(), orgId });
 
   useEffect(() => {
     if (!enabled) return;
@@ -103,12 +115,12 @@ export function useFlowLookup<K extends FlowLookupKind>(kind: K, enabled: boolea
     let latest = 0; // a slow earlier load must not overwrite a newer one
     const load = () => {
       const mine = ++latest;
-      return loadFlowLookup(kind).then(
-        (rows) => { if (!cancelled && mine === latest) setState({ rows, failed: false, loaded: true }); },
+      return loadFlowLookup(kind, orgId).then(
+        (rows) => { if (!cancelled && mine === latest) setState({ rows, failed: false, loaded: true, orgId }); },
         (reason) => {
           if (cancelled || mine !== latest) return;
           onError(reason);
-          setState((s) => (s.loaded ? s : { ...s, failed: true }));
+          setState((s) => (s.loaded && s.orgId === orgId ? s : { ...none<K>(), failed: true, orgId }));
         },
       );
     };
@@ -119,7 +131,7 @@ export function useFlowLookup<K extends FlowLookupKind>(kind: K, enabled: boolea
       cancelled = true;
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [kind, enabled, onError]);
+  }, [kind, enabled, onError, orgId]);
 
-  return state;
+  return state.orgId === orgId ? state : none<K>();
 }

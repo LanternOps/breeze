@@ -198,6 +198,8 @@
     "offline": "Çevrimdışı",
     "pending": "Beklemede",
     "unknown": "Bilinmiyor",
+    "resultUnknown": "Yanıt gelmediği için sonuç bilinmiyor. Sayfa yeniden okunuyor: yeniden denemeden önce kontrol edin.",
+    "missingFields": "Hâlâ gerekli: {{fields}}",
     "processing": "İşleniyor…",
     "copied": "Kopyalandı",
     "resolving": "Çözülüyor…"
@@ -1767,13 +1769,9 @@
         },
         "consentSuccess": "Microsoft 365 bağlantısı başarıyla oluşturuldu",
         "errors": {
-          "fetchConnections": "Bağlantılar getirilemedi",
           "loadConnections": "Bağlantılar yüklenemedi",
-          "fetchConfigs": "Yapılandırmalar getirilemedi",
           "loadConfigs": "Yapılandırmalar yüklenemedi",
-          "fetchJobs": "İşler getirilemedi",
           "loadJobs": "İşler yüklenemedi",
-          "fetchItems": "Öğeler getirilemedi",
           "loadItems": "Öğeler yüklenemedi"
         },
         "tabs": {
@@ -1786,7 +1784,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Bulut yedekleme verileri yükleniyor...",
         "alphaDisclaimer": "Buluttan buluta yedekleme erken erişim aşamasındadır. Bağlantı kurulumu değerlendirme için kullanılabilir ancak senkronizasyon ve geri yükleme işleri henüz uygulanmamıştır.",
         "consentFailed": "M365 onayı başarısız oldu: {{error}}",
         "title": "Buluttan Buluta Yedekleme",
@@ -1811,10 +1808,60 @@
           "connections": "Henüz yapılandırılmış bağlantı yok. Başlamak için \"Bağlantı Ekle\"yi tıklayın.",
           "configs": "Henüz yedekleme yapılandırması yok. Önce bir bağlantı ekleyin, ardından yedeklemeleri yapılandırın.",
           "jobs": "Henüz hiçbir senkronizasyon işi çalıştırılmadı.",
-          "items": "Hiçbir öğe bulunamadı. Yedekleme öğelerini doldurmak için bir senkronizasyon çalıştırın."
+          "items": "Öğe bulunamadı. Bir bulut yedeklemesi çalıştıktan sonra öğeler burada görünür."
+        },
+        "jobsLimit": "Bu liste en fazla en yeni {{limit}} işi gösterir. Daha eskileri olabilir.",
+        "jobNames": {
+          "connection": "Bağlantı: {{name}}",
+          "connectionUnread": "Bağlantı {{id}}: adı bilinmiyor",
+          "configUnread": "Yapılandırma {{id}}: adı okunamadı",
+          "configNotListed": "Yapılandırma {{id}}: yapılandırma listesinde yok"
+        },
+        "jobReasons": {
+          "none": "Neden bildirilmedi",
+          "syncNotImplemented": "Senkronizasyon henüz kullanılamadığı için hiçbir şey yedeklenmedi.",
+          "restoreNotImplemented": "Geri yükleme henüz kullanılamadığı için hiçbir şey geri yüklenmedi."
         },
         "syncNotImplemented": "Senkronizasyon işleri henüz uygulanmadı",
+        "connectionActions": {
+          "sync": "Senkronize et",
+          "syncName": "{{name}} bağlantısını senkronize et",
+          "test": "Sına",
+          "testName": "{{name}} bağlantısını sına",
+          "testFailed": "\"{{name}}\" bağlantısı sınanamadı",
+          "testUnknown": "\"{{name}}\" sınaması için yanıt gelmedi. Sonuç bilinmiyor.",
+          "testNoMessage": "Sunucu bir ileti göndermedi.",
+          "resultFailed": "Sınama başarısız oldu: {{message}}",
+          "triedToken": "Breeze, Microsoft’tan geçerli bir erişim belirteci olup olmadığını veya yenisini alıp alamadığını denetledi. Hiçbir posta kutusu veya dosya okunmadı.",
+          "triedStatus": "Breeze yalnızca kayıtlı duruma baktı. Sağlayıcıya bağlanmadı ve kimlik bilgilerini denemedi.",
+          "checkedAt": "Denetlendi: {{time}}",
+          "removeName": "{{name}} bağlantısını kaldır",
+          "removeTitle": "\"{{name}}\" bağlantısı kaldırılsın mı?",
+          "removeMessage": "Breeze bağlantıyı iptal edildi olarak işaretler. Bağlantı bu listede kalır. Breeze sağlayıcıdaki erişimi geri almaz. Kaldırma işlemi geri alınamaz: yeniden kullanmak için bağlantıyı tekrar eklemeniz gerekir.",
+          "uses": "Bu yapılandırmalar onu kullanıyor. Değiştirilmez ve silinmezler: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin:",
+          "usesNone": "Hiçbir yapılandırma onu kullanmıyor.",
+          "usesLoading": "Onu kullanan yapılandırmalar okunuyor…",
+          "usesUnknown": "Yapılandırmalar okunamadığı için hangilerinin onu kullandığı bilinmiyor. Hiçbiri değiştirilmez veya silinmez: etkin olan etkin kalır. Onları \"{{tab}}\" altında kapatın veya silin.",
+          "removed": "\"{{name}}\" bağlantısı iptal edildi olarak işaretlendi",
+          "removeFailed": "\"{{name}}\" bağlantısı kaldırılamadı",
+          "removeUnknown": "\"{{name}}\" için yanıt gelmedi. Bağlantının kaldırılıp kaldırılmadığı bilinmiyor; liste yeniden okunuyor."
+        },
         "targetUsersCount": "{{count}} kullanıcı(lar)",
+        "targetUsersUnreadable": "Gösterilemiyor",
+        "configActions": {
+          "new": "Yeni yapılandırma",
+          "needsConnection": "Önce bir bağlantı ekleyin: yapılandırma için iptal edilmemiş bir bağlantı gerekir.",
+          "connectionsUnread": "Bağlantılar okunamadığı için şu anda yapılandırma oluşturulamıyor.",
+          "connectionRemoved": "Bağlantısı \"{{name}}\" kaldırıldı.",
+          "switchOffRemoved": "Yapılandırmayı kapatın veya silin.",
+          "editName": "{{name}} yapılandırmasını düzenle",
+          "deleteName": "{{name}} yapılandırmasını sil",
+          "deleteTitle": "\"{{name}}\" yapılandırması silinsin mi?",
+          "deleteMessage": "Yapılandırma silinir ve geri getirilemez. Zaten işleri veya yedeklenmiş öğeleri varsa sunucu reddeder ve hiçbir şey silinmez.",
+          "deleted": "\"{{name}}\" yapılandırması silindi",
+          "deleteFailed": "\"{{name}}\" yapılandırması silinemedi",
+          "deleteUnknown": "\"{{name}}\" için yanıt gelmedi. Yapılandırmanın silinip silinmediği bilinmiyor; liste yeniden okunuyor."
+        },
         "searchItemsPlaceholder": "Öğeleri ara...",
         "filters": {
           "allTypes": "Tüm türler"
@@ -1826,15 +1873,83 @@
           "contact": "İletişim",
           "chat": "Sohbet"
         },
-        "filterByUserEmail": "Kullanıcı e-postasına göre filtrele",
-        "restoreSelected": "Seçileni Geri Yükle"
+        "filterByUserEmail": "Kullanıcının tam e-posta adresi",
+        "browseItems": "Öğelere göz at",
+        "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz.",
+        "olderRows": "Bu satırlar önceki bir aramaya ait."
+      },
+      "configForm": {
+        "editTitle": "\"{{name}}\" yapılandırmasını düzenle",
+        "connection": "Bağlantı",
+        "unknownConnection": "Bağlantı listesinde yok ({{id}})",
+        "unreadConnection": "{{id}} (bağlantılar okunmadığı için adı bilinmiyor)",
+        "choose": "Seçin…",
+        "notSet": "Ayarlanmadı",
+        "storedOption": "{{value}} (kayıtlı değer, listede yok)",
+        "storedOptionUnread": "{{value}} (kayıtlı değer)",
+        "scope": "Neler yedeklenecek",
+        "scopes": {
+          "mail": "Postalar",
+          "calendar": "Takvim",
+          "contacts": "Kişiler",
+          "gcalendar": "Google Takvim",
+          "gcontacts": "Google Kişiler"
+        },
+        "parts": {
+          "targetUsers": "Kullanıcılar",
+          "schedule": "Zamanlama",
+          "retention": "Saklama"
+        },
+        "usersHint": "Her satıra bir tam e-posta adresi.",
+        "activeAtOnce": "Yeni bir yapılandırma oluşturulduğu anda etkin olur.",
+        "storage": "Depolama",
+        "storageUnread": "Depolama listesi okunamadı.",
+        "storedKept": "Kayıtlı seçim korunur.",
+        "frequencies": {
+          "hourly": "Saatlik",
+          "daily": "Günlük",
+          "weekly": "Haftalık"
+        },
+        "time": "Saat (UTC)",
+        "day": "Gün",
+        "weekdays": {
+          "0": "Pazar",
+          "1": "Pazartesi",
+          "2": "Salı",
+          "3": "Çarşamba",
+          "4": "Perşembe",
+          "5": "Cuma",
+          "6": "Cumartesi"
+        },
+        "keepDays": "Saklanacak gün sayısı",
+        "keepVersions": "Saklanacak sürüm sayısı",
+        "keptValue": "Form kayıtlı değeri gösteremiyor. Kaydettiğinizde korunur:",
+        "setNew": "Yeni değer ayarla",
+        "keepStored": "Kayıtlı değeri koru",
+        "problems": {
+          "name": "En fazla 200 karakterlik bir ad girin.",
+          "connectionId": "Bir bağlantı seçin.",
+          "backupScope": "Neyin yedekleneceğini seçin.",
+          "targetUsers": "\"{{value}}\" tam bir e-posta adresi değil.",
+          "noUsers": "En az bir adres girin.",
+          "frequency": "Ne sıklıkta çalışacağını seçin.",
+          "time": "Bir saat girin.",
+          "dayOfWeek": "Bir gün seçin.",
+          "retention": "Saklanacak günleri veya sürümleri girin.",
+          "wholeNumber": "1 ile {{max}} arasında bir tam sayı girin veya boş bırakın."
+        },
+        "saved": "\"{{name}}\" yapılandırması kaydedildi",
+        "saveFailed": "\"{{name}}\" yapılandırması kaydedilemedi",
+        "saveUnknown": "\"{{name}}\" için yanıt gelmedi. Yapılandırmanın kaydedilip kaydedilmediği bilinmiyor.",
+        "checkFirst": "Bunun kaydedilip kaydedilmediği bilinmiyor. Yeniden kaydetmeden önce formu kapatıp listeye bakın."
       },
       "C2CConnectionWizard": {
         "errors": {
           "generateConsentUrl": "İzin URL'si oluşturulamadı",
           "noConsentUrl": "İzin URL'si döndürülmedi",
           "initiateConsentFlow": "İzin akışı başlatılamadı",
-          "saveConnection": "Bağlantı kaydedilemedi"
+          "saveConnection": "Bağlantı kaydedilemedi",
+          "saveUnknown": "Yanıt gelmedi. Bağlantının kaydedilip kaydedilmediği bilinmiyor. Yeniden kaydetmeden önce listeye bakın."
         },
         "steps": {
           "provider": "Sağlayıcı",
@@ -1869,6 +1984,7 @@
         "useOwnAppRegistration": "Veya kendi uygulama kaydınızı kullanın",
         "switchToManual": "Manuel kimlik bilgisi girişine geç",
         "switchToGrantAccess": "Tek tıkla Erişim Verme moduna geçin (önerilir)",
+        "platformCheckFailed": "Microsoft 365’e tek tıkla erişimin kullanılabilir olup olmadığı denetlenemedi.",
         "enterCredentials": "{{provider}} uygulama kimlik bilgilerinizi girin.",
         "tenantId": "Kiracı Kimliği",
         "clientId": "Müşteri Kimliği",
@@ -1891,17 +2007,11 @@
         "saveConnection": "Bağlantıyı Kaydet"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
-          "loadBackupItems": "Yedekleme öğeleri yüklenemedi",
-          "loadRestoreTargets": "Geri yükleme hedefleri yüklenemedi",
-          "startRestore": "Geri yükleme başlatılamadı"
+          "loadBackupItems": "Yedekleme öğeleri yüklenemedi"
         },
-        "title": "Bulut Öğelerini Geri Yükle",
-        "description": "Yedeklenen öğeleri şimdi arayın; geri yükleme uygulaması henüz uygulanmadı.",
+        "title": "Bulut öğelerine göz at",
+        "description": "Geri yükleme henüz kullanılamıyor. Yedeklenen öğeleri arayabilir ve görüntüleyebilirsiniz.",
         "searchItems": "Öğeleri ara",
         "searchPlaceholder": "Konuyu veya dosya adını arayın",
         "allTypes": "Tüm türler",
@@ -1912,35 +2022,20 @@
           "contact": "İletişim",
           "chat_message": "Sohbet"
         },
-        "filterByUserEmail": "Kullanıcı e-postasına göre filtrele",
         "reset": "Sıfırla",
         "selectItems": "Öğeleri seçin",
-        "resultCount": "{{count}} sonuçlar, {{selected}} seçildi",
-        "resultCount_one": "{{count}} sonuç, {{selected}} seçildi",
-        "resultCount_other": "{{count}} sonuçlar, {{selected}} seçildi",
-        "restoreSetReady": "Geri yükleme seti hazır",
+        "shownOfTotal": "{{total}} öğeden {{shown}} tanesi gösteriliyor, {{selected}} seçili",
+        "shownTotalUnknown": "{{shown}} öğe gösteriliyor, {{selected}} seçili. Daha fazlası olabilir.",
         "table": {
           "item": "Öğe",
           "path": "Yol",
           "size": "Boyut",
           "date": "Tarih"
         },
-        "loadingItems": "Öğeler yükleniyor...",
         "emptySearch": "Mevcut aramayla eşleşen hiçbir yedek öğe yok.",
         "untitledItem": "Başlıksız öğe",
-        "restoreTarget": "Hedefi geri yükle",
-        "restoreOriginalTenant": "Orijinal kiracıya geri yükleme",
-        "restoreOriginalDescription": "Öğeleri orijinal olarak koruyan kaynak bağlantısını kullanın.",
-        "restoreAnotherConnection": "Başka bir bağlantıya geri yükleyin",
-        "restoreAnotherDescription": "Seçilen öğeleri farklı bir etkin bulut hedefine yönlendirin.",
-        "targetConnection": "Hedef bağlantı",
-        "selectConnection": "Bir bağlantı seçin",
         "selectedItems": "Seçilen öğeler",
-        "originalConnection": "Orijinal bağlantı",
-        "selectTarget": "Bir hedef seçin",
-        "noUser": "Kullanıcı yok",
-        "restoreDisabled": "Buluttan buluta geri yükleme işlemi uygulanana kadar geri yükleme gönderimi devre dışı bırakılır.",
-        "restoreComingSoon": "Geri yükleme çok yakında"
+        "noUser": "Kullanıcı yok"
       }
     },
     "time": {
@@ -1978,6 +2073,14 @@
           "entryUpdated": "Giriş güncellendi",
           "entryDeleted": "Giriş silindi"
         },
+        "skipped": {
+          "running_one": "{{count}} giriş hâlâ çalışıyor",
+          "running_other": "{{count}} giriş hâlâ çalışıyor",
+          "notFound_one": "{{count}} giriş artık yok",
+          "notFound_other": "{{count}} giriş artık yok",
+          "other_one": "{{count}} giriş değiştirilemedi",
+          "other_other": "{{count}} giriş değiştirilemedi"
+        },
         "title": "Zaman Çizelgesi",
         "selectTechnician": "Teknisyeni seçin",
         "myTimesheet": "Zaman çizelgem",
@@ -1993,16 +2096,20 @@
         "noEntries": "Giriş yok",
         "billable": "Faturalandırılabilir",
         "rate": "Oranı",
-        "selectEntry": "Girişi seçin {{id}}",
+        "selectEntry": "Girişi seçin: {{entry}}",
+        "selectDay": "{{day}} gününün tümünü seç",
+        "selectWeek": "Haftanın onaylanabilecek tüm girişlerini seç",
+        "selectRunning": "Bu zamanlayıcı hâlâ çalışıyor. Girişi onaylamak için durdurun.",
+        "tooManySelected": "Tek seferde en fazla {{max}} giriş değiştirilebilir.",
         "noDescription": "Açıklama yok",
         "approved": "Onaylandı",
         "nonBillable": "faturalandırılamaz",
         "running": "çalışıyor",
-        "editEntry": "Girişi düzenle {{id}}",
+        "editEntry": "Girişi düzenle: {{entry}}",
         "total": "Toplam: {{duration}}",
         "billableTotal": "Faturalandırılabilir: {{duration}}",
         "billedVsWorked": "{{worked}} sa çalışıldı · {{billed}} sa faturalandı",
-        "deleteEntry": "Girişi sil {{id}}",
+        "deleteEntry": "Girişi sil: {{entry}}",
         "deleteConfirmTitle": "Zaman girişi silinsin mi?",
         "deleteConfirmMessage": "Bu işlem {{ticket}} biletindeki {{duration}} girişini kalıcı olarak kaldırır. Geri alınamaz.",
         "deleteConfirmMessageNoTicket": "Bu işlem {{duration}} girişini kalıcı olarak kaldırır. Geri alınamaz.",
@@ -3068,6 +3175,10 @@
     "overriding": "{{source}} değerini geçersiz kılıyor",
     "overridingWithValue": "{{source}} değerini geçersiz kılıyor ({{value}})"
   },
+  "newRecordOrg": {
+    "elsewhere": "Üst bilgide başka bir seçim görünse de bu, {{organization}} için kaydedilir. Değiştirmek için burada başka bir kuruluş seçin.",
+    "listsFailed": "Bu formun sunduğu her şey {{organization}} için okunamadı, bu nedenle şu anda kaydedilemiyor."
+  },
   "fixMemoryPage": {
     "title": "Düzeltme belleği",
     "subtitle": "Ekibinizin uyguladığı düzeltmeler ve bunların gerçekten ne sıklıkla kalıcı olduğu.",
@@ -3287,6 +3398,7 @@
     "openInAdvanced": "Gelişmiş bölümünde aç",
     "notApplied": "{{field}}: henüz değer yok",
     "unknownField": "Bilinmeyen alan: {{field}}",
+    "noValue": "Bu koşulun değeri yok",
     "refused": "Burada kullanılamaz:",
     "announce": {
       "added": "Filtre eklendi: {{filter}}",
@@ -3296,7 +3408,11 @@
     "unreadable": {
       "title": "Bu bağlantının filtresi burada uygulanamıyor",
       "description": "Filtrenin dışarıda bıraktığı satırları görmemeniz için hiçbir şey yüklenmedi. Listeyi yüklemek için filtreyi temizleyin veya yeni bir filtre belirleyin.",
-      "chip": "Filtre okunamıyor"
+      "chip": "Filtre okunamıyor",
+      "notice": "Bu filtrenin okunamayan bölümleri var. Siz değiştirene veya temizleyene kadar hiçbir şey yüklenmez veya kaydedilmez.",
+      "missing": "Okunamadı:",
+      "condition": "Bir koşul",
+      "group": "Bir koşul grubu"
     }
   },
   "recordPage": {

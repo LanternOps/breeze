@@ -2013,7 +2013,12 @@ function entrySelection() {
     // decorations (additive, Phase 1b pattern)
     ticketNumber: tickets.internalNumber,
     ticketSubject: tickets.subject,
-    userName: users.name
+    userName: users.name,
+    // The entry's organization by name. Correlated like workType, so it keeps
+    // the row count and is read in the caller's own RLS context.
+    orgName: sql<string | null>`(
+      SELECT ${organizations.name} FROM ${organizations} WHERE ${organizations.id} = ${timeEntries.orgId}
+    )`
   };
 }
 

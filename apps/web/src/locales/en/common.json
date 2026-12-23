@@ -198,6 +198,8 @@
     "offline": "Offline",
     "pending": "Pending",
     "unknown": "Unknown",
+    "resultUnknown": "No answer came back, so the result is not known. The page is being read again: check it before you try again.",
+    "missingFields": "Still needed: {{fields}}",
     "processing": "Processing…",
     "copied": "Copied",
     "resolving": "Resolving…"
@@ -1767,13 +1769,9 @@
         },
         "consentSuccess": "Microsoft 365 connection created successfully",
         "errors": {
-          "fetchConnections": "Failed to fetch connections",
           "loadConnections": "Failed to load connections",
-          "fetchConfigs": "Failed to fetch configs",
           "loadConfigs": "Failed to load configs",
-          "fetchJobs": "Failed to fetch jobs",
           "loadJobs": "Failed to load jobs",
-          "fetchItems": "Failed to fetch items",
           "loadItems": "Failed to load items"
         },
         "tabs": {
@@ -1786,7 +1784,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Loading cloud backup data...",
         "alphaDisclaimer": "Cloud-to-cloud backup is in early access. Connection setup is available for evaluation, but sync and restore jobs are not yet implemented.",
         "consentFailed": "M365 consent failed: {{error}}",
         "title": "Cloud-to-Cloud Backup",
@@ -1811,10 +1808,60 @@
           "connections": "No connections configured yet. Click \"Add Connection\" to get started.",
           "configs": "No backup configs yet. Add a connection first, then configure backups.",
           "jobs": "No sync jobs have run yet.",
-          "items": "No items found. Run a sync to populate backup items."
+          "items": "No items found. Items appear here once a cloud backup has run."
+        },
+        "jobsLimit": "This list shows at most the newest {{limit}} jobs. There can be older ones.",
+        "jobNames": {
+          "connection": "Connection: {{name}}",
+          "connectionUnread": "Connection {{id}}: its name is not known",
+          "configUnread": "Configuration {{id}}: its name could not be read",
+          "configNotListed": "Configuration {{id}}: it is not in the list of configurations"
+        },
+        "jobReasons": {
+          "none": "No reason was reported",
+          "syncNotImplemented": "Sync is not available yet, so nothing was backed up.",
+          "restoreNotImplemented": "Restore is not available yet, so nothing was restored."
         },
         "syncNotImplemented": "Sync jobs are not yet implemented",
+        "connectionActions": {
+          "sync": "Sync",
+          "syncName": "Sync {{name}}",
+          "test": "Test",
+          "testName": "Test {{name}}",
+          "testFailed": "The connection \"{{name}}\" could not be tested",
+          "testUnknown": "No answer came for the test of \"{{name}}\". The result is not known.",
+          "testNoMessage": "The server gave no message.",
+          "resultFailed": "The test failed: {{message}}",
+          "triedToken": "Breeze checked whether it has a valid access token from Microsoft or can get a new one. It read no mailbox and no file.",
+          "triedStatus": "Breeze looked only at the stored status. It did not contact the provider and did not try the credentials.",
+          "checkedAt": "Checked: {{time}}",
+          "removeName": "Remove {{name}}",
+          "removeTitle": "Remove the connection \"{{name}}\"?",
+          "removeMessage": "Breeze marks the connection as revoked. It stays in this list. Breeze does not withdraw the access at the provider. A removal cannot be undone: to use it again, you have to add the connection again.",
+          "uses": "These configurations use it. They are not changed and not deleted: an active one stays active. Switch them off or delete them under \"{{tab}}\":",
+          "usesNone": "No configuration uses it.",
+          "usesLoading": "Reading which configurations use it…",
+          "usesUnknown": "Which configurations use it is not known, because the configurations could not be read. None is changed or deleted: an active one stays active. Switch them off or delete them under \"{{tab}}\".",
+          "removed": "The connection \"{{name}}\" is marked as revoked",
+          "removeFailed": "The connection \"{{name}}\" could not be removed",
+          "removeUnknown": "No answer came for \"{{name}}\". Whether the connection was removed is not known; the list is read again."
+        },
         "targetUsersCount": "{{count}} user(s)",
+        "targetUsersUnreadable": "Cannot be shown",
+        "configActions": {
+          "new": "New configuration",
+          "needsConnection": "Add a connection first: a configuration needs one that is not revoked.",
+          "connectionsUnread": "The connections could not be read, so no configuration can be created now.",
+          "connectionRemoved": "Its connection \"{{name}}\" was removed.",
+          "switchOffRemoved": "Switch the configuration off or delete it.",
+          "editName": "Edit {{name}}",
+          "deleteName": "Delete {{name}}",
+          "deleteTitle": "Delete the configuration \"{{name}}\"?",
+          "deleteMessage": "The configuration is deleted and cannot be brought back. If it already has jobs or backed-up items, the server refuses and nothing is deleted.",
+          "deleted": "The configuration \"{{name}}\" was deleted",
+          "deleteFailed": "The configuration \"{{name}}\" could not be deleted",
+          "deleteUnknown": "No answer came for \"{{name}}\". Whether the configuration was deleted is not known; the list is read again."
+        },
         "searchItemsPlaceholder": "Search items...",
         "filters": {
           "allTypes": "All types"
@@ -1826,15 +1873,83 @@
           "contact": "Contact",
           "chat": "Chat"
         },
-        "filterByUserEmail": "Filter by user email",
-        "restoreSelected": "Restore Selected"
+        "filterByUserEmail": "Whole email address of the user",
+        "browseItems": "Browse items",
+        "userFilterHint": "The user filter finds only the whole address, not a part of it.",
+        "olderRows": "These rows are from an earlier search."
+      },
+      "configForm": {
+        "editTitle": "Edit the configuration \"{{name}}\"",
+        "connection": "Connection",
+        "unknownConnection": "Not in the list of connections ({{id}})",
+        "unreadConnection": "{{id}} (the connections were not read, so its name is not known)",
+        "choose": "Choose…",
+        "notSet": "Not set",
+        "storedOption": "{{value}} (stored value, not in the list)",
+        "storedOptionUnread": "{{value}} (stored value)",
+        "scope": "What to back up",
+        "scopes": {
+          "mail": "Mail",
+          "calendar": "Calendar",
+          "contacts": "Contacts",
+          "gcalendar": "Google Calendar",
+          "gcontacts": "Google Contacts"
+        },
+        "parts": {
+          "targetUsers": "Users",
+          "schedule": "Schedule",
+          "retention": "Retention"
+        },
+        "usersHint": "One whole email address per line.",
+        "activeAtOnce": "A new configuration is active as soon as it is created.",
+        "storage": "Storage",
+        "storageUnread": "The list of storage could not be read.",
+        "storedKept": "The stored choice is kept.",
+        "frequencies": {
+          "hourly": "Hourly",
+          "daily": "Daily",
+          "weekly": "Weekly"
+        },
+        "time": "Time (UTC)",
+        "day": "Day",
+        "weekdays": {
+          "0": "Sunday",
+          "1": "Monday",
+          "2": "Tuesday",
+          "3": "Wednesday",
+          "4": "Thursday",
+          "5": "Friday",
+          "6": "Saturday"
+        },
+        "keepDays": "Days to keep",
+        "keepVersions": "Versions to keep",
+        "keptValue": "The form cannot show the stored value. It is kept when you save:",
+        "setNew": "Set a new value",
+        "keepStored": "Keep the stored value",
+        "problems": {
+          "name": "Enter a name of at most 200 characters.",
+          "connectionId": "Choose a connection.",
+          "backupScope": "Choose what to back up.",
+          "targetUsers": "\"{{value}}\" is not a whole email address.",
+          "noUsers": "Enter at least one address.",
+          "frequency": "Choose how often it runs.",
+          "time": "Enter a time.",
+          "dayOfWeek": "Choose a day.",
+          "retention": "Enter the days or the versions to keep.",
+          "wholeNumber": "Enter a whole number from 1 to {{max}}, or leave it empty."
+        },
+        "saved": "The configuration \"{{name}}\" was saved",
+        "saveFailed": "The configuration \"{{name}}\" could not be saved",
+        "saveUnknown": "No answer came for \"{{name}}\". Whether the configuration was saved is not known.",
+        "checkFirst": "It is not known whether this was saved. Close the form and look at the list before you save again."
       },
       "C2CConnectionWizard": {
         "errors": {
           "generateConsentUrl": "Failed to generate consent URL",
           "noConsentUrl": "No consent URL returned",
           "initiateConsentFlow": "Failed to initiate consent flow",
-          "saveConnection": "Failed to save connection"
+          "saveConnection": "Failed to save connection",
+          "saveUnknown": "No answer came. Whether the connection was saved is not known. Look at the list before you save again."
         },
         "steps": {
           "provider": "Provider",
@@ -1869,6 +1984,7 @@
         "useOwnAppRegistration": "Or use your own app registration",
         "switchToManual": "Switch to manual credential entry",
         "switchToGrantAccess": "Switch to one-click Grant Access (recommended)",
+        "platformCheckFailed": "It could not be checked whether one-click access to Microsoft 365 is available.",
         "enterCredentials": "Enter your {{provider}} app credentials.",
         "tenantId": "Tenant ID",
         "clientId": "Client ID",
@@ -1891,17 +2007,11 @@
         "saveConnection": "Save Connection"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
-          "loadBackupItems": "Failed to load backup items",
-          "loadRestoreTargets": "Failed to load restore targets",
-          "startRestore": "Failed to start restore"
+          "loadBackupItems": "Failed to load backup items"
         },
-        "title": "Restore Cloud Items",
-        "description": "Search backed-up items now; restore execution is not yet implemented.",
+        "title": "Browse cloud items",
+        "description": "Restore is not available yet. You can search and look at the backed-up items.",
         "searchItems": "Search items",
         "searchPlaceholder": "Search subject or file name",
         "allTypes": "All types",
@@ -1912,35 +2022,20 @@
           "contact": "Contact",
           "chat_message": "Chat"
         },
-        "filterByUserEmail": "Filter by user email",
         "reset": "Reset",
         "selectItems": "Select items",
-        "resultCount": "{{count}} results, {{selected}} selected",
-        "resultCount_one": "{{count}} result, {{selected}} selected",
-        "resultCount_other": "{{count}} results, {{selected}} selected",
-        "restoreSetReady": "Restore set ready",
+        "shownOfTotal": "{{shown}} of {{total}} items shown, {{selected}} selected",
+        "shownTotalUnknown": "{{shown}} items shown, {{selected}} selected. There can be more.",
         "table": {
           "item": "Item",
           "path": "Path",
           "size": "Size",
           "date": "Date"
         },
-        "loadingItems": "Loading items...",
         "emptySearch": "No backup items matched the current search.",
         "untitledItem": "Untitled item",
-        "restoreTarget": "Restore target",
-        "restoreOriginalTenant": "Restore to original tenant",
-        "restoreOriginalDescription": "Use the source connection that originally protected the items.",
-        "restoreAnotherConnection": "Restore to another connection",
-        "restoreAnotherDescription": "Redirect the selected items into a different active cloud target.",
-        "targetConnection": "Target connection",
-        "selectConnection": "Select a connection",
         "selectedItems": "Selected items",
-        "originalConnection": "Original connection",
-        "selectTarget": "Select a target",
-        "noUser": "No user",
-        "restoreDisabled": "Restore submission is disabled until cloud-to-cloud restore execution is implemented.",
-        "restoreComingSoon": "Restore coming soon"
+        "noUser": "No user"
       }
     },
     "time": {
@@ -1978,6 +2073,14 @@
           "entryUpdated": "Entry updated",
           "entryDeleted": "Entry deleted"
         },
+        "skipped": {
+          "running_one": "{{count}} is still running",
+          "running_other": "{{count}} are still running",
+          "notFound_one": "{{count}} no longer exists",
+          "notFound_other": "{{count}} no longer exist",
+          "other_one": "{{count}} could not be changed",
+          "other_other": "{{count}} could not be changed"
+        },
         "title": "Timesheet",
         "selectTechnician": "Select technician",
         "myTimesheet": "My timesheet",
@@ -1993,16 +2096,20 @@
         "noEntries": "No entries",
         "billable": "Billable",
         "rate": "Rate",
-        "selectEntry": "Select entry {{id}}",
+        "selectEntry": "Select entry {{entry}}",
+        "selectDay": "Select all of {{day}}",
+        "selectWeek": "Select all entries of the week that can be approved",
+        "selectRunning": "This timer is still running. Stop it to approve the entry.",
+        "tooManySelected": "At most {{max}} entries can be changed at once.",
         "noDescription": "No description",
         "approved": "Approved",
         "nonBillable": "non-billable",
         "running": "running",
-        "editEntry": "Edit entry {{id}}",
+        "editEntry": "Edit entry {{entry}}",
         "total": "Total: {{duration}}",
         "billableTotal": "Billable: {{duration}}",
         "billedVsWorked": "{{worked}} h worked · {{billed}} h billed",
-        "deleteEntry": "Delete entry {{id}}",
+        "deleteEntry": "Delete entry {{entry}}",
         "deleteConfirmTitle": "Delete time entry?",
         "deleteConfirmMessage": "This permanently removes the {{duration}} entry on ticket {{ticket}}. It can't be undone.",
         "deleteConfirmMessageNoTicket": "This permanently removes the {{duration}} entry. It can't be undone.",
@@ -3071,6 +3178,10 @@
   "inheritChoice": {
     "inherit": "Inherit — {{value}} ({{source}})"
   },
+  "newRecordOrg": {
+    "elsewhere": "This is saved for {{organization}}, also while the header shows something else. To change that, choose another organization here.",
+    "listsFailed": "Not everything this form offers could be read for {{organization}}, so it cannot be saved now."
+  },
   "fixMemoryPage": {
     "title": "Fix memory",
     "subtitle": "Fixes your team has run, and how often they actually stayed fixed.",
@@ -3287,6 +3398,7 @@
     "openInAdvanced": "Open in Advanced",
     "notApplied": "{{field}}: no value yet",
     "unknownField": "Unknown field: {{field}}",
+    "noValue": "This condition has no value",
     "refused": "Not available here:",
     "announce": {
       "added": "Filter added: {{filter}}",
@@ -3296,7 +3408,11 @@
     "unreadable": {
       "title": "This link's filter cannot be applied here",
       "description": "Nothing was loaded, so you don't see rows the filter leaves out. Clear it to load the list, or set a new filter.",
-      "chip": "Filter cannot be read"
+      "chip": "Filter cannot be read",
+      "notice": "This filter has parts that cannot be read. Nothing is loaded or saved until you change it or clear it.",
+      "missing": "Could not be read:",
+      "condition": "A condition",
+      "group": "A group of conditions"
     }
   },
   "recordPage": {

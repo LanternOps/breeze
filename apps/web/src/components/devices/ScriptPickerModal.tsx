@@ -43,7 +43,8 @@ export type Script = {
 type ScriptPickerModalProps = {
   isOpen: boolean;
   onClose: () => void;
-  onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => void;
+  /** `false`: the choice was not taken and the caller has said why; the picker then stays open. */
+  onSelect: (script: Script, runAs: ScriptRunAsSelection, parameters?: Record<string, unknown>, targetSessionId?: number) => unknown;
   deviceHostname?: string;
   deviceOs?: OSType | OSType[];
   // Single-device context only: enables the RDS session-target dropdown for
@@ -241,7 +242,7 @@ export default function ScriptPickerModal({
       // Only a session the operator could see here: the list-step dropdown
       // shows for an explicit "Logged-in user" alone, so a session left over
       // from another script's parameter step must not ride along.
-      onSelect(script, runAs, undefined, runAsChoice === 'user' ? sessionFor(runAs) : undefined);
+      if (onSelect(script, runAs, undefined, runAsChoice === 'user' ? sessionFor(runAs) : undefined) === false) return;
       onClose();
       return;
     }
@@ -309,7 +310,7 @@ export default function ScriptPickerModal({
       setParamError(error);
       return;
     }
-    onSelect(selectedScript, paramRunAs, paramValues, sessionFor(paramRunAs));
+    if (onSelect(selectedScript, paramRunAs, paramValues, sessionFor(paramRunAs)) === false) return;
     onClose();
   };
 

@@ -25,6 +25,7 @@ func TestComputerActionScrollKeepsDeltaSign(t *testing.T) {
 	prevInput, prevOrigin := newInputHandler, screenOrigin
 	t.Cleanup(func() { newInputHandler, screenOrigin = prevInput, prevOrigin })
 	screenOrigin = func(int) (int, int) { return 0, 0 }
+	stubFrameSizes(t, fixedSize(1920, 1080), fixedSize(1920, 1080))
 
 	for _, delta := range []int{3, -3} {
 		rec := &scrollRecorder{}

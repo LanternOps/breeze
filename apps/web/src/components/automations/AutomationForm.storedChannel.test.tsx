@@ -6,7 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: {} }),
+  useAuthStore: Object.assign((selector: (s: unknown) => unknown) => selector({ user: {} }), { getState: () => ({ user: {} }) }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const state = { currentOrgId: 'org-1', allOrgs: false, error: null, organizationsLoaded: true, organizations: [] };

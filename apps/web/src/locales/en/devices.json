@@ -1324,13 +1324,7 @@
     "storageHistoryLink": "Storage history"
   },
   "deviceFilterToolbar": {
-    "searchDevices": "Search devices",
-    "quickFilters": "Quick filters",
-    "scrollChipsLeft": "Scroll filters left",
-    "scrollChipsRight": "Scroll filters right",
-    "addFilter": "Add filter",
-    "advanced": "Advanced",
-    "clear": "Clear"
+    "searchDevices": "Search devices"
   },
   "deviceFilters": {
     "status": "Status",
@@ -2956,10 +2950,7 @@
     }
   },
   "filterAddDropdown": {
-    "addFilter": "Add filter",
     "newGroup": "New group…",
-    "noMatchingFields": "No matching fields",
-    "searchPlaceholder": "Search fields...",
     "categories": {
       "core": "Core",
       "os": "OS",
@@ -3046,192 +3037,12 @@
       }
     }
   },
-  "filterChipBar": {
-    "advanced": "Advanced",
-    "chip": "Chip",
-    "chipMode": "Chip mode",
-    "chipModeDisabled": "Disabled — current filter has nested groups",
-    "clearAll": "Clear all",
-    "removeField": "Remove {{field}}",
-    "showShortcuts": "Show filter shortcuts",
-    "unknownField": "unknown: {{field}}",
-    "notApplied": "{{field}}: pick a value",
-    "notAppliedHint": "Not applied to the list until it has a value.",
-    "fields": {
-      "hostname": "Hostname",
-      "displayName": "Display Name",
-      "status": "Status",
-      "agentVersion": "Agent Version",
-      "enrolledAt": "Enrolled At",
-      "lastSeenAt": "Last Seen At",
-      "tags": "Tags",
-      "deviceRole": "Device Role",
-      "lastUser": "Last User",
-      "isHeadless": "Headless",
-      "uptimeSeconds": "Uptime (seconds)",
-      "watchdogStatus": "Watchdog Status",
-      "quarantinedAt": "Quarantined At",
-      "osType": "OS Type",
-      "osVersion": "OS Version",
-      "osBuild": "OS Build",
-      "architecture": "Architecture",
-      "lastSeenIp": "Last Seen IP",
-      "orgId": "Organization",
-      "siteId": "Site",
-      "groupId": "Device Group",
-      "daysSinceLastSeen": "Days Since Last Seen",
-      "daysSinceEnrolled": "Days Since Enrolled",
-      "patches": {
-        "pending": "Needs Patches"
-      },
-      "alerts": {
-        "critical": "Critical Alert Active"
-      },
-      "system": {
-        "rebootRequired": "Reboot Required"
-      },
-      "hardware": {
-        "manufacturer": "Manufacturer",
-        "model": "Model",
-        "serialNumber": "Serial Number",
-        "cpuModel": "CPU Model",
-        "cpuCores": "CPU Cores",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Disk Size (GB)",
-        "gpuModel": "GPU Model",
-        "health": "Hardware Health"
-      },
-      "network": {
-        "ipAddress": "IP Address",
-        "publicIp": "Public IP",
-        "macAddress": "MAC Address"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "Disk %"
-      },
-      "software": {
-        "installed": "Software installed",
-        "notInstalled": "Missing Software",
-        "version": "Software Version",
-        "vendor": "Software Vendor"
-      },
-      "logShippingFailing": "Log Shipping Failing",
-      "hasBrokenInstall": "App Missing After Update",
-      "networkIsolation": {
-        "active": "Isolated"
-      },
-      "helperVersion": "Assist version",
-      "deviceFunction": "Device Function",
-      "hostsWorkloads": "Hosts Workloads",
-      "workloadRuntimes": "Workload Runtimes",
-      "warranty": {
-        "status": "Warranty Status"
-      }
-    }
-  },
-  "filterHelpPopover": {
-    "ariaLabel": "Filter keyboard shortcuts",
-    "closeHelp": "Close help",
-    "shortcuts": {
-      "close": "Close",
-      "focus": "Focus",
-      "help": "Help",
-      "navigate": "Navigate",
-      "save": "Save"
-    },
-    "title": "Filter shortcuts"
-  },
   "filterPreviewFooter": {
     "awaitingValue": "Pick a value to see matching devices",
     "counting": "…counting",
     "matches_one": "~{{count}} device matches",
     "matches_other": "~{{count}} devices match",
     "unavailable": "preview unavailable"
-  },
-  "filterSentenceBuilder": {
-    "addCondition": "Add condition",
-    "addGroup": "Add group",
-    "matchAllOf": "match all of",
-    "matchAnyOf": "match any of",
-    "noConditions": "No conditions yet.",
-    "removeCondition": "Remove condition",
-    "removeGroup": "Remove group",
-    "reset": "Reset",
-    "fields": {
-      "hostname": "Hostname",
-      "displayName": "Display Name",
-      "status": "Status",
-      "agentVersion": "Agent Version",
-      "enrolledAt": "Enrolled At",
-      "lastSeenAt": "Last Seen At",
-      "tags": "Tags",
-      "deviceRole": "Device Role",
-      "lastUser": "Last User",
-      "isHeadless": "Headless",
-      "uptimeSeconds": "Uptime (seconds)",
-      "watchdogStatus": "Watchdog Status",
-      "quarantinedAt": "Quarantined At",
-      "osType": "OS Type",
-      "osVersion": "OS Version",
-      "osBuild": "OS Build",
-      "architecture": "Architecture",
-      "lastSeenIp": "Last Seen IP",
-      "orgId": "Organization",
-      "siteId": "Site",
-      "groupId": "Device Group",
-      "daysSinceLastSeen": "Days Since Last Seen",
-      "daysSinceEnrolled": "Days Since Enrolled",
-      "patches": {
-        "pending": "Needs Patches"
-      },
-      "alerts": {
-        "critical": "Critical Alert Active"
-      },
-      "system": {
-        "rebootRequired": "Reboot Required"
-      },
-      "hardware": {
-        "manufacturer": "Manufacturer",
-        "model": "Model",
-        "serialNumber": "Serial Number",
-        "cpuModel": "CPU Model",
-        "cpuCores": "CPU Cores",
-        "ramTotalMb": "RAM (MB)",
-        "diskTotalGb": "Disk Size (GB)",
-        "gpuModel": "GPU Model",
-        "health": "Hardware Health"
-      },
-      "network": {
-        "ipAddress": "IP Address",
-        "publicIp": "Public IP",
-        "macAddress": "MAC Address"
-      },
-      "metrics": {
-        "cpuPercent": "CPU %",
-        "ramPercent": "RAM %",
-        "diskPercent": "Disk %"
-      },
-      "software": {
-        "installed": "Software installed",
-        "notInstalled": "Missing Software",
-        "version": "Software Version",
-        "vendor": "Software Vendor"
-      },
-      "logShippingFailing": "Log Shipping Failing",
-      "hasBrokenInstall": "App Missing After Update",
-      "networkIsolation": {
-        "active": "Isolated"
-      },
-      "helperVersion": "Assist version",
-      "deviceFunction": "Device Function",
-      "hostsWorkloads": "Hosts Workloads",
-      "workloadRuntimes": "Workload Runtimes",
-      "warranty": {
-        "status": "Warranty Status"
-      }
-    }
   },
   "filterValueEditor": {
     "deviceGroups": "Device groups",
@@ -3882,7 +3693,6 @@
     "title": "Top processes"
   },
   "quickAddChips": {
-    "ariaLabel": "Quick-add filters",
     "chips": {
       "critical": "Critical",
       "logShippingFailing": "Log Shipping Failing",
@@ -3894,8 +3704,7 @@
       "rebootNeeded": "Reboot Needed",
       "servers": "Servers",
       "untagged": "Untagged"
-    },
-    "label": "Quick filters"
+    }
   },
   "queuedActions": {
     "title": "Queued actions",
@@ -5672,6 +5481,7 @@
     "saveAsGroupTitle": "Save the current filter as a device group",
     "buildFilterFirst": "Build a filter first",
     "listShowsGroup": "The list shows a group. To start a new group from it, edit the group's rule first.",
+    "waitForList": "Wait until the list shows this filter, then save it to a group.",
     "notSaved": {
       "search": "Search text",
       "vpn": "VPN filter",
@@ -5909,6 +5719,10 @@
     "agent": "Agent",
     "forbidden": "You do not have access to this device.",
     "errorTitle": "This device could not be loaded",
-    "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date."
+    "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date.",
+    "remoteToolsPolicy": "Remote tools disabled by policy",
+    "remoteToolsPolicyNamed": "Remote tools disabled by policy \"{{name}}\"",
+    "actionBusy": "Another action is still being sent. Try again in a moment.",
+    "removalPending": "This device is already being removed. Use Undo to stop it."
   }
 }

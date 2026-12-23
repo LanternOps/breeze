@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InvoiceActions from './InvoiceActions';
@@ -71,7 +71,105 @@ describe('InvoiceActions — issue flows', () => {
     expect(screen.queryByTestId('invoice-no-visible-hint')).not.toBeInTheDocument();
   });
 
-  it('plain Issue POSTs /issue directly (no confirm) and triggers onChanged', async () => {
+  describe('plain Issue asks first', () => {
+    const issues = () => fetchMock.mock.calls.filter((c) => String(c[0]).endsWith('/issue')).map((c) => c[0]);
+    const other = () => { const d = detail([visibleLine], { billToName: 'Globex' }); d.invoice.id = 'inv-2'; return d; };
+
+    it('says what becomes of the invoice, and sends nothing before the answer', async () => {
+      render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      const question = await screen.findByTestId('invoice-issue-question');
+      expect(question).toHaveTextContent('Acme');
+      expect(question).toHaveTextContent('$100.00');
+      expect(question).toHaveTextContent(/invoice number/i);
+      expect(question).toHaveTextContent(/no longer be edited/i);
+      expect(question).toHaveTextContent(/does not email the invoice/i);
+      // Issuing queues the notice of an automatic payment, which is a mail.
+      expect(question).toHaveTextContent(/automatic payment .* notice/i);
+      expect(issues()).toEqual([]);
+    });
+
+    describe('names the total that issuing gives', () => {
+      const taxable = { ...visibleLine, taxable: true };
+      const hidden = { ...taxable, id: 'line-2', customerVisible: false, lineTotal: '900.00' };
+      const withRate = (lines: InvoiceDetail['lines'], effectiveTaxRate?: string | null): InvoiceDetail => ({ ...detail(lines), effectiveTaxRate });
+      const issueText = async (d: InvoiceDetail) => {
+        render(<InvoiceActions detail={d} variant="header" />);
+        fireEvent.click(screen.getByTestId('invoice-issue'));
+        return screen.findByTestId('invoice-issue-question');
+      };
+      const sendText = async (d: InvoiceDetail) => {
+        render(<InvoiceActions detail={d} variant="header" />);
+        fireEvent.click(screen.getByTestId('invoice-issue-send'));
+        await screen.findByTestId('invoice-issue-send-confirm');
+        return screen.getByRole('dialog');
+      };
+
+      it.each([['Issue', issueText], ['Issue & send', sendText]])('%s: with the rate that applies now, not the one of the last edit', async (_n, open) => {
+        const dialog = await open(withRate([taxable, hidden], '0.07500'));
+        expect(dialog).toHaveTextContent('$107.50');
+        expect(dialog).not.toHaveTextContent('$100.00');
+        expect(dialog).not.toHaveTextContent(/before tax/i);
+      });
+
+      it.each([['Issue', issueText], ['Issue & send', sendText]])('%s: says that tax is worked out later when the rate is not known', async (_n, open) => {
+        const dialog = await open(withRate([taxable], null));
+        expect(dialog).toHaveTextContent(/\$100\.00 before tax/i);
+        expect(dialog).toHaveTextContent(/any tax is worked out when the invoice is issued/i);
+      });
+
+      it('needs no rate when no line is taxed', async () => {
+        const question = await issueText(withRate([visibleLine], null));
+        expect(question).toHaveTextContent('$100.00');
+        expect(question).not.toHaveTextContent(/tax is worked out/i);
+      });
+    });
+
+    it('sends one request for two quick presses', async () => {
+      render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      const confirm = await screen.findByTestId('invoice-issue-confirm');
+      act(() => { confirm.click(); confirm.click(); });
+      await waitFor(() => expect(showToast).toHaveBeenCalled());
+      expect(issues()).toEqual(['/invoices/inv-1/issue']);
+    });
+
+    it('closes when another invoice comes on the page, or when it was issued meanwhile', async () => {
+      const view = render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      await screen.findByTestId('invoice-issue-question');
+      view.rerender(<InvoiceActions detail={other()} variant="header" />);
+      expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
+      view.rerender(<InvoiceActions detail={detail([visibleLine], { status: 'sent', invoiceNumber: 'INV-1' })} variant="header" />);
+      expect(screen.queryByTestId('invoice-issue-question')).toBeNull();
+      expect(issues()).toEqual([]);
+    });
+
+    it('is refused when the page became old while the question was open', async () => {
+      const view = render(<InvoiceActions detail={detail([visibleLine])} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      await screen.findByTestId('invoice-issue-question');
+      view.rerender(<InvoiceActions detail={detail([visibleLine])} variant="header" stale />);
+      fireEvent.click(screen.getByTestId('invoice-issue-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+      expect(issues()).toEqual([]);
+    });
+
+    it('says that the result is not known when no answer came, and reads again once', async () => {
+      const onChanged = vi.fn();
+      fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<InvoiceActions detail={detail([visibleLine])} onChanged={onChanged} variant="header" />);
+      fireEvent.click(screen.getByTestId('invoice-issue'));
+      fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(onChanged).toHaveBeenCalledTimes(1);
+      expect(onChanged).toHaveBeenCalledWith(undefined);
+      expect(issues()).toHaveLength(1);
+    });
+  });
+
+  it('plain Issue POSTs /issue and triggers onChanged', async () => {
     const onChanged = vi.fn();
     fetchMock.mockImplementation(async (input: string, opts?: RequestInit) => {
       if (input === '/invoices/inv-1/issue' && opts?.method === 'POST') return json({ data: { id: 'inv-1', status: 'sent' } });
@@ -79,6 +177,7 @@ describe('InvoiceActions — issue flows', () => {
     });
     render(<InvoiceActions detail={detail([visibleLine])} onChanged={onChanged} variant="header" />);
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(fetchMock).toHaveBeenCalledWith('/invoices/inv-1/issue', { method: 'POST' });
     // Plain Issue never hits /send.
@@ -243,6 +342,7 @@ describe('InvoiceActions — issue flows', () => {
     render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
 
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
 
     // In flight: button is disabled AND relabelled so it never reads as a stuck "Issue".
     await waitFor(() => expect(screen.getByTestId('invoice-issue')).toHaveTextContent('Issuing…'));
@@ -258,6 +358,7 @@ describe('InvoiceActions — issue flows', () => {
     fetchMock.mockResolvedValue(json({ data: {} }));
     render(<InvoiceActions detail={detail([visibleLine])} onChanged={onChanged} variant="header" />);
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith('done'));
     expect(screen.getByTestId('invoice-issue')).toBeDisabled();
     answer();
@@ -355,6 +456,7 @@ describe('InvoiceActions issue refusal for held time (#8196)', () => {
     });
     render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error',
       message: expect.stringMatching(/awaiting customer approval/),
@@ -371,6 +473,7 @@ describe('InvoiceActions issue refusal for held time (#8196)', () => {
     });
     render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'error',
       message: expect.stringMatching(/held for this organization's block hours/),

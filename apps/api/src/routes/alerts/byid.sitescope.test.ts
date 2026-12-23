@@ -20,6 +20,8 @@ const { authRef, grantedRef, state, tables, dbMock } = vi.hoisted(() => {
     alertNotifications: { id: 'alertNotifications.id', alertId: 'alertNotifications.alertId', channelId: 'alertNotifications.channelId', status: 'alertNotifications.status', sentAt: 'alertNotifications.sentAt', errorMessage: 'alertNotifications.errorMessage', createdAt: 'alertNotifications.createdAt' },
     notificationChannels: { id: 'notificationChannels.id', name: 'notificationChannels.name', type: 'notificationChannels.type' },
     users: { id: 'users.id', name: 'users.name' },
+    organizations: { id: 'organizations.id', name: 'organizations.name' },
+    sites: { id: 'sites.id', name: 'sites.name', orgId: 'sites.orgId' },
   };
 
   type Predicate = { op: string; col?: unknown; val?: unknown; vals?: unknown[]; args?: Predicate[] } | undefined;
@@ -37,6 +39,8 @@ const { authRef, grantedRef, state, tables, dbMock } = vi.hoisted(() => {
     alerts: [] as Array<Record<string, any>>,
     devices: [] as Array<Record<string, any>>,
     users: [] as Array<Record<string, any>>,
+    organizations: [] as Array<Record<string, any>>,
+    sites: [] as Array<Record<string, any>>,
   };
 
   class SelectQuery {
@@ -54,6 +58,8 @@ const { authRef, grantedRef, state, tables, dbMock } = vi.hoisted(() => {
       if (this.table === tables.alerts) source = state.alerts;
       else if (this.table === tables.devices) source = state.devices;
       else if (this.table === tables.users) source = state.users;
+      else if (this.table === tables.organizations) source = state.organizations;
+      else if (this.table === tables.sites) source = state.sites;
       else source = [];
       const filtered = source.filter((row) => evalPredicate(row, this.predicate));
       if (!this.projection) return filtered;
@@ -152,7 +158,7 @@ vi.mock('../../db/schema', () => ({
   alertRules: tables.alertRules, alertTemplates: {}, alerts: tables.alerts,
   notificationChannels: tables.notificationChannels,
   alertNotifications: tables.alertNotifications, devices: tables.devices, tickets: {}, ticketAlertLinks: {},
-  organizations: {}, partners: {}, escalationPolicies: {}, users: tables.users,
+  organizations: tables.organizations, sites: tables.sites, partners: {}, escalationPolicies: {}, users: tables.users,
 }));
 vi.mock('../../services/alertCooldown', () => ({
   setCooldown: vi.fn(),
@@ -214,6 +220,8 @@ function resetState() {
     { id: DEVICE_B, siteId: SITE_B, orgId: ORG },
   ];
   state.users = [{ id: ACK_USER, name: 'Breeze Admin' }];
+  state.organizations = [{ id: ORG, name: 'Acme' }, { id: 'org-2', name: 'Globex' }];
+  state.sites = [{ id: SITE_A, name: 'Main office', orgId: ORG }, { id: SITE_B, name: 'Warehouse', orgId: ORG }];
   state.alerts = [
     { id: ALERT_A, orgId: ORG, deviceId: DEVICE_A, status: 'active', ruleId: null, title: 'A' },
     { id: ALERT_B, orgId: ORG, deviceId: DEVICE_B, status: 'active', ruleId: null, title: 'B' },
@@ -285,6 +293,35 @@ describe('alert by-id site-axis scope (T9, #1051)', () => {
     it('200 on an out-of-site alert for an unrestricted user (no regression)', async () => {
       const res = await makeApp().request(`/alerts/${ALERT_B}`);
       expect(res.status).toBe(200);
+    });
+
+    it('names the organization and the site of the alert', async () => {
+      restrictToSiteA();
+      const res = await makeApp().request(`/alerts/${ALERT_A}`);
+      expect(await res.json()).toMatchObject({ orgId: ORG, orgName: 'Acme', siteId: SITE_A, siteName: 'Main office' });
+    });
+
+    it('a site-owned alert names its own site, not the one its device is in now', async () => {
+      state.alerts[0]!.topologySiteId = SITE_B;
+      const res = await makeApp().request(`/alerts/${ALERT_A}`);
+      expect(await res.json()).toMatchObject({ siteId: SITE_B, siteName: 'Warehouse' });
+    });
+
+    it('an alert without a site has an organization name and no site', async () => {
+      const res = await makeApp().request(`/alerts/${ALERT_ORGWIDE}`);
+      expect(await res.json()).toMatchObject({ orgName: 'Acme', siteId: null, siteName: null });
+    });
+
+    it.each([
+      ['a site the caller may not see', () => restrictToSiteA(), 'Warehouse'],
+      ['an organization the caller may not see', () => {
+        authRef.current = { ...authRef.current, canAccessOrg: () => false } as typeof authRef.current;
+      }, 'Acme'],
+    ])('an alert of %s is not found, and its names are not in the answer', async (_what, arrange, name) => {
+      arrange();
+      const res = await makeApp().request(`/alerts/${ALERT_B}`);
+      expect(res.status).toBe(404);
+      expect(await res.text()).not.toContain(name);
     });
   });
 
