@@ -209,10 +209,13 @@ describe('PolicyStateActions (plan W03c F3)', () => {
     cleanup();
     const second = renderActions({ status: 'archived' });
     expect(screen.queryAllByTestId('config-policy-activate')).toHaveLength(1);
-    choose('config-policy-restore');
+    fireEvent.click(screen.getByTestId('config-policy-record-more'));
+    const restore = screen.getByRole('menuitem', { name: 'Restore' });
+    expect(restore).toHaveAccessibleDescription('Restores the policy as Inactive.');
+    fireEvent.click(restore);
     await waitFor(() => expect(second.onChanged).toHaveBeenCalledWith('inactive'));
     expect(patchBodies().at(-1)!.body).toEqual({ status: 'inactive' });
-    // The menu has no place for a hint: the result says which state it is in.
+    // The result says it once more.
     expect(showToast).toHaveBeenLastCalledWith({ type: 'success', message: 'Policy restored as Inactive' });
   });
 

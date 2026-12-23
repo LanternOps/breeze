@@ -82,7 +82,8 @@
     "deleteConfirmTitle": "Eliminare questa bozza?",
     "deleteConfirmMessage": "La bozza viene rimossa definitivamente. L'operazione non può essere annullata.",
     "deleteHasHistory": "Questo flusso è stato abilitato o spostato da un'attività, quindi non può più essere eliminato. Disattivalo invece.",
-    "deleteHasHistoryLink": "Apri l'attività"
+    "deleteHasHistoryLink": "Apri l'attività",
+    "deleteVersionConflict": "Qualcuno ha modificato questo flusso nel frattempo, quindi non è stato eliminato. È stato ricaricato: controllalo ed eliminalo di nuovo se lo vuoi ancora."
   },
   "flowRecord": {
     "object": "flusso",
@@ -205,7 +206,6 @@
     "eventScope": "I flussi a evento reagiscono agli eventi della piattaforma qualunque ne sia la causa, comprese le azioni di persone, di altri flussi o di automazioni. Controlla il filtro del trigger prima di abilitare.",
     "missingPermissions": "Ti mancano permessi necessari ai passaggi di questo flusso:",
     "eventNotDurable": "La consegna degli eventi non è durevole su questo server, quindi al momento i flussi a evento non possono essere abilitati.",
-    "forEachConcurrency": "I passaggi ripetuti per ogni elemento elaborano un elemento alla volta.",
     "confirm": "Abilita flusso",
     "tier3Heading": "Passaggi che richiedono approvazione",
     "noTier3": "Nessun passaggio di questo flusso richiede approvazione.",

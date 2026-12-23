@@ -82,7 +82,8 @@
     "deleteConfirmTitle": "Supprimer ce brouillon ?",
     "deleteConfirmMessage": "Le brouillon est supprimé définitivement. Cette action est irréversible.",
     "deleteHasHistory": "Ce flux a été activé ou déplacé depuis une tâche, il ne peut donc plus être supprimé. Désactivez-le à la place.",
-    "deleteHasHistoryLink": "Ouvrir la tâche"
+    "deleteHasHistoryLink": "Ouvrir la tâche",
+    "deleteVersionConflict": "Quelqu’un a modifié ce flux entre-temps ; il n’a donc pas été supprimé. Il a été rechargé : examinez-le et supprimez-le de nouveau si vous le souhaitez toujours."
   },
   "flowRecord": {
     "object": "flux",
@@ -205,7 +206,6 @@
     "eventScope": "Les flux par événement réagissent aux événements de la plateforme, quelle qu'en soit la cause : actions de personnes, d'autres flux ou d'automatisations. Vérifiez le filtre du déclencheur avant d'activer.",
     "missingPermissions": "Il vous manque des autorisations dont les étapes de ce flux ont besoin :",
     "eventNotDurable": "La remise des événements n'est pas durable sur ce serveur : les flux par événement ne peuvent pas être activés pour le moment.",
-    "forEachConcurrency": "Les étapes répétées pour chaque élément traitent un élément à la fois.",
     "confirm": "Activer le flux",
     "tier3Heading": "Étapes qui nécessitent une approbation",
     "noTier3": "Aucune étape de ce flux ne nécessite d’approbation.",

@@ -82,7 +82,8 @@
     "deleteConfirmTitle": "Bu taslak silinsin mi?",
     "deleteConfirmMessage": "Taslak kalıcı olarak kaldırılır. Bu işlem geri alınamaz.",
     "deleteHasHistory": "Bu akış etkinleştirildi veya bir işten taşındı, bu nedenle artık silinemez. Bunun yerine devre dışı bırakın.",
-    "deleteHasHistoryLink": "İşi aç"
+    "deleteHasHistoryLink": "İşi aç",
+    "deleteVersionConflict": "Bu akış bu arada değiştirildi, bu nedenle silinmedi. Yeniden yüklendi: inceleyin ve hâlâ istiyorsanız tekrar silin."
   },
   "flowRecord": {
     "object": "akış",
@@ -205,7 +206,6 @@
     "eventScope": "Olay akışları, nedeni ne olursa olsun platform olaylarına tepki verir; buna kişilerin, diğer akışların veya otomasyonların eylemleri de dahildir. Etkinleştirmeden önce tetikleyici filtresini kontrol edin.",
     "missingPermissions": "Bu akışın adımlarının gerektirdiği bazı izinlere sahip değilsiniz:",
     "eventNotDurable": "Bu sunucuda olay teslimi kalıcı değil, bu nedenle olay akışları şu anda etkinleştirilemez.",
-    "forEachConcurrency": "Her öğe için tekrarlanan adımlar öğeleri tek tek işler.",
     "confirm": "Akışı etkinleştir",
     "tier3Heading": "Onay gerektiren adımlar",
     "noTier3": "Bu akıştaki hiçbir adım onay gerektirmiyor.",

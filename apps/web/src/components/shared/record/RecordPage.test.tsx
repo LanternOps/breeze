@@ -1,8 +1,10 @@
 const setPageContext = vi.hoisted(() => vi.fn());
 vi.mock('@/stores/aiStore', () => ({ useAiStore: (select: (s: unknown) => unknown) => select({ setPageContext }) }));
+import type { JSX } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RecordPage } from './RecordPage';
+import { useRecordSource } from './useRecordSource';
 import type { RecordContext, RecordPageBase, RecordSource, RecordTabsContent } from './types';
 
 const perms = vi.hoisted(() => ({ current: [] as Array<{ resource: string; action: string }> | undefined }));
@@ -67,10 +69,11 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('RecordPage: states of its own read', () => {
-  it('loading is a busy region with no title, and the record replaces it', async () => {
+  it('loading is a busy region headed by the kind of record, and the record replaces it', async () => {
     const read = deferred<Thing>();
     render(page(() => read.promise));
     expect(screen.getByTestId('thing-loading')).toHaveAttribute('aria-busy', 'true');
+    expect(title()).toBe('Thing');
     await act(async () => read.resolve(thing('a')));
     expect(title()).toBe('Thing a');
     expect(screen.queryByTestId('thing-loading')).toBeNull();
@@ -97,13 +100,86 @@ describe('RecordPage: states of its own read', () => {
     expect(screen.getByTestId('thing-not-found')).toHaveTextContent('It may have been deleted');
   });
 
-  it('403 shows access denied and no Retry', async () => {
+  it.each([
+    ['refused', { kind: 'forbidden' }, 'thing-forbidden'],
+    ['failed', { kind: 'error' }, 'thing-error'],
+    ['timed out', { kind: 'timeout' }, 'thing-error'],
+    ['not found', { kind: 'notFound' }, 'thing-not-found'],
+  ])('a read that was %s keeps the one first-level heading it had while loading', async (_name, failure, testId) => {
+    const read = deferred<Thing>();
+    render(page(() => read.promise));
+    const heading = screen.getByRole('heading', { level: 1 });
+    await act(async () => read.reject(failure));
+    expect(screen.getByTestId(testId)).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 1 })).toEqual([heading]);
+    expect(heading).toHaveTextContent('Thing');
+  });
+
+  it('a card has the heading beside it, unless it brings its own', async () => {
+    const card = (answer: object) => page(() => Promise.reject({ kind: 'notFound' }), { notFoundDetail: async () => answer as never });
+    const view = render(card({ card: <p data-testid="card" /> }));
+    await screen.findByTestId('card');
+    expect(title()).toBe('Thing');
+    view.unmount();
+    render(card({ card: <h1 data-testid="card">Own</h1>, hasHeading: true }));
+    await screen.findByTestId('card');
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(title()).toBe('Own');
+  });
+
+  it('after Retry, focus goes to what the state says and not to the heading that only names the kind', async () => {
+    const load = vi.fn<Load>().mockRejectedValueOnce({ kind: 'error' }).mockImplementationOnce(async () => {
+      await new Promise((done) => setTimeout(done, 5));
+      throw { kind: 'notFound' };
+    });
+    render(page(load));
+    const retry = await screen.findByTestId('thing-error-action');
+    retry.focus();
+    fireEvent.click(retry);
+    await screen.findByTestId('thing-not-found');
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2 })).toHaveFocus());
+  });
+
+  it('a card in place of not found goes with a reload, and is not drawn again before the page is asked again', async () => {
+    const drawn: string[] = [];
+    const Card = ({ name }: { name: string }) => {
+      drawn.push(name);
+      return <p data-testid={`card-${name}`} />;
+    };
+    let reload!: () => void;
+    const second = deferred<{ card: JSX.Element }>();
+    const notFoundDetail = vi.fn().mockResolvedValueOnce({ card: <Card name="first" /> }).mockReturnValueOnce(second.promise);
+    const Controlled = () => {
+      const source = useRecordSource<Thing>('a', async () => {
+        await new Promise((done) => setTimeout(done, 5));
+        throw { kind: 'notFound' };
+      });
+      reload = () => void source.reload();
+      return <RecordPage<Thing> {...base()} {...source} notFoundDetail={notFoundDetail} />;
+    };
+    render(<Controlled />);
+    await screen.findByTestId('card-first');
+    drawn.length = 0;
+    await act(async () => reload());
+    await waitFor(() => expect(notFoundDetail).toHaveBeenCalledTimes(2));
+    expect(drawn).toEqual([]);
+    await act(async () => second.resolve({ card: <Card name="second" /> }));
+    expect(screen.getByTestId('card-second')).toBeInTheDocument();
+  });
+
+  it('403 shows access denied, and Retry beside the way to the list reads again', async () => {
     const notFoundDetail = vi.fn(async () => null);
-    render(page(() => Promise.reject({ kind: 'forbidden' }), { notFoundDetail, copy: { forbidden: 'Not this thing' } }));
+    const load = vi.fn<Load>().mockRejectedValueOnce({ kind: 'forbidden' }).mockResolvedValueOnce(thing('a'));
+    render(page(load, { notFoundDetail, copy: { forbidden: 'Not this thing' } }));
     expect(await screen.findByTestId('thing-forbidden')).toHaveTextContent('Not this thing');
     expect(screen.getByTestId('thing-forbidden-action')).toHaveAttribute('href', '/things');
-    expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('thing-not-found')).toBeNull();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(title()).toBe('Thing a'));
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
     expect(notFoundDetail).not.toHaveBeenCalled();
   });
 
@@ -170,7 +246,7 @@ describe('RecordPage: states of its own read', () => {
     const view = render(at('a'));
     await waitFor(() => expect(title()).toBe('Thing a'));
     view.rerender(at('b'));
-    expect(title()).toBeNull();
+    expect(title()).toBe('Thing');
     await waitFor(() => expect(title()).toBe('Thing b'));
     expect(seen.filter(([asked, drawn]) => asked !== drawn)).toEqual([]);
   });
@@ -209,7 +285,7 @@ describe('RecordPage: reload and setRecord', () => {
     const load = vi.fn<Load>().mockResolvedValueOnce(thing('a')).mockRejectedValueOnce({ kind });
     await open(load);
     await act(() => ctx.reload({ silent: true }));
-    expect(title()).toBeNull();
+    expect(title()).toBe('Thing');
     expect(screen.getByTestId(kind === 'forbidden' ? 'thing-forbidden' : 'thing-not-found')).toBeInTheDocument();
   });
 
