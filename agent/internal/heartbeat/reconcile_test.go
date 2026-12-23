@@ -234,6 +234,50 @@ func TestNoSecondHelloUnderAnotherSession(t *testing.T) {
 	}
 }
 
+// Who waits for the store on a connection stops when that is over, also if the
+// store never recovers: an agent that reconnects often must not collect them.
+func TestWaitForTheStoreEndsWithItsConnection(t *testing.T) {
+	api := newFakeAPI(t, false, restStatus(403, `{}`))
+	api.capabilities = []string{websocket.CommandReconcileCapability}
+	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
+	p.reconciles.lookEvery = 5 * time.Millisecond
+	p.store.degraded.Store(true)
+	p.store.hook(func(call, _ string) error {
+		if call == "Recover" {
+			return errors.New("no space left on device")
+		}
+		return nil
+	}, nil)
+	ws := newDeliveryClient(p.Heartbeat, api.URL)
+	waiting, over := make(chan struct{}), make(chan struct{})
+	first := true
+	ws.OnReconcileOffered = func(conn *websocket.ReconcileConn) { // on the read pump
+		if !first {
+			return
+		}
+		first = false
+		go func() {
+			defer close(over)
+			close(waiting)
+			p.helloOnceRecovered(conn)
+		}()
+	}
+	go ws.Start()
+	t.Cleanup(ws.Stop)
+	<-waiting
+	select {
+	case <-over:
+		t.Fatal("it stopped waiting on a connection that is up")
+	case <-time.After(50 * time.Millisecond):
+	}
+	ws.ForceReconnect()
+	select {
+	case <-over:
+	case <-time.After(30 * time.Second):
+		t.Fatal("it still waits on a connection that is over")
+	}
+}
+
 // A disk that does not answer holds up one try, however often the agent connects.
 func TestTriesOfAHangingDiskDoNotPileUp(t *testing.T) {
 	release := make(chan struct{})

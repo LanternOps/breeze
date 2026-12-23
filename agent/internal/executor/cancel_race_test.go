@@ -4,6 +4,11 @@ package executor
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -56,6 +61,58 @@ func TestCancelOfAScriptThatJustEndedTellsTheSameStoryAsItsResult(t *testing.T) 
 			}
 			t.Logf("%d ended by themselves, %d stopped", ended, stopped)
 		})
+	}
+}
+
+// A script killed at its timeout can have a child in a session of its own, which the
+// kill does not reach and which holds the output open. A cancel in that time did
+// not stop the script: the timeout did.
+func TestCancelWhileTheOutputOfATimedOutScriptIsHeld(t *testing.T) {
+	skipWithoutBash(t)
+	if _, err := exec.LookPath("perl"); err != nil {
+		t.Skip("needs perl to start a session")
+	}
+	pidFile := t.TempDir() + "/pid"
+	e := newTestExecutor()
+	done := make(chan *ScriptResult, 1)
+	go func() {
+		r, _ := e.Execute(ScriptExecution{ID: "late", ScriptType: ScriptTypeBash, Timeout: 3, Script: fmt.Sprintf(
+			`perl -e 'use POSIX; POSIX::setsid() > 0 or die; open(F, ">", $ARGV[0]); print F $$; close F; exec "sleep", "60"' %q &
+for _ in $(seq 1 600); do sleep 0.1; done
+`, pidFile)})
+		done <- r
+	}()
+	waitForNonEmptyFile(t, pidFile)
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := strconv.Atoi(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	r := waitForRunning(t, e, "late")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, kill, _, _ := r.killOutcome(); kill != notKilled {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the script was not killed at its timeout")
+		}
+	}
+	select {
+	case res := <-done:
+		t.Fatalf("setup: the run ended before the cancel: %+v", res)
+	default:
+	}
+	outcome, err := e.Cancel("late", "cc", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := <-done
+	if outcome != CancelNotFound || res.Cancelled || res.CancelledByCommandID != "" || !strings.Contains(res.Error, "timed out") {
+		t.Fatalf("the cancel answers %q, the result is %+v", outcome, res)
 	}
 }
 
