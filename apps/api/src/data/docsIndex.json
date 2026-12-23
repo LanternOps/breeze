@@ -4016,6 +4016,7 @@
       "Inbound email-to-ticket (Mailgun)",
       "Mailgun setup",
       "Ticket Mailbox (M365 email-to-ticket)",
+      "Ticket Mailbox (self-hosted IMAP)",
       "Ticket import migration windows",
       "Customer Microsoft 365 Graph-read consent (optional)",
       "API-side tenant sync",
@@ -4252,6 +4253,11 @@
         "heading": "Ticket Mailbox (M365 email-to-ticket)",
         "anchor": "ticket-mailbox-m365-email-to-ticket",
         "text": "These enable partners to connect a Microsoft 365 shared support mailbox so customer email becomes tickets and replies are sent from that mailbox. This is a **separate** Azure app registration from the Cloud-to-Cloud Backup app above, and an alternative to the Mailgun inbound path above — it needs no MX records or DNS changes.\n\n| Variable | Default | Description |\n|---|---|---|\n| `TICKET_MAILBOX_M365_CLIENT_ID` | — | Azure AD app (client) ID for the **Breeze Ticketing** app. When set with the secret, the Microsoft 365 mailbox card appears under Settings → Ticketing → Inbound Email, and its Application Access Policy PowerShell snippet is filled in with this id at runtime (it is the app's public client id, not a secret). |\n| `TICKET_MAILBOX_M365_CLIENT_SECRET` | — | Client secret for the Breeze Ticketing Azure app. |\n\n  Optional and independent of C2C backup. Register a **multi-tenant** app with Microsoft Graph **application** permissions `Mail.ReadWrite` and `Mail.Send`, plus the **delegated** permission `Directory.Read.All`, and add the redirect URI `<PUBLIC_APP_URL>/api/v1/tickets/mailbox/callback`. The Microsoft 365 mailbox card shows the exact value to register. The API builds it from `PUBLIC_URL`, then `PUBLIC_APP_URL`, then `DASHBOARD_URL`; the stock `docker-compose.yml` passes only `PUBLIC_APP_URL` to the API, so on a standard install it comes from `PUBLIC_APP_URL`. Open Breeze at that same scheme and host when you connect: the consent flow is bound to a browser cookie, and a different host drops it. `Directory.Read.All` lets Breeze confirm that the person completing consent is a Global Administrator or Privileged Role Administrator by reading their directory roles from Microsoft Graph when the ID token carries no `wids` claim; without it, consent in those tenants fails with *insufficient role* (the API logs `[ticketMailbox] consent admin-role check failed` with the failing check). When unset, the Microsoft 365 mailbox card is hidden and the connect routes return `400` -- nothing else is affected. See [Email-to-Ticket → Microsoft 365 support mailbox](/features/ticketing/#connecting-a-microsoft-365-support-mailbox)."
+      },
+      {
+        "heading": "Ticket Mailbox (self-hosted IMAP)",
+        "anchor": "ticket-mailbox-self-hosted-imap",
+        "text": "| Variable | Default | Description |\n|---|---|---|\n| `TICKET_MAILBOX_IMAP_ALLOWED_HOSTS` | — | Comma-separated exact IMAP server DNS names, without schemes, ports, IP addresses, or wildcards. An empty list disables IMAP setup. Breeze connects using implicit TLS on port 993 and verifies the server certificate. Hosted deployments ignore this setting. |\n\nSet `APP_ENCRYPTION_KEY_ID` to the active application encryption key ID as well, so Breeze can encrypt the mailbox app password before saving it. In **Settings → Ticketing → Inbound email**, a mailbox administrator with MFA can verify and save the connection. Connection setup alone does not import mail."
       },
       {
         "heading": "Ticket import migration windows",
