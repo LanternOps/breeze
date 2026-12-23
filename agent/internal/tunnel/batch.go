@@ -102,7 +102,7 @@ func (b *pieceBuffer) next(stop <-chan struct{}) []byte {
 		}
 		ended := b.ended
 		b.mu.Unlock()
-		if size == 0 && ended {
+		if ended { // and empty, or it had gone out just now
 			return nil
 		}
 		if size > 0 && timer == nil {

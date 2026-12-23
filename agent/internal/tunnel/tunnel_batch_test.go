@@ -183,6 +183,16 @@ func TestEnoughDataGoesOutWithoutWaiting(t *testing.T) {
 	}
 }
 
+func TestNothingGoesOutAfterTheTunnelWasClosed(t *testing.T) {
+	b := newPieceBuffer()
+	stop := make(chan struct{})
+	b.add(make([]byte, sendAtOnce), stop)
+	close(stop)
+	if piece := b.next(stop); piece != nil {
+		t.Fatalf("a piece of %d bytes after the close", len(piece))
+	}
+}
+
 // The wait counts from the first byte: data that keeps trickling in does not put
 // it off.
 func TestTricklingDataDoesNotPutOffThePiece(t *testing.T) {
