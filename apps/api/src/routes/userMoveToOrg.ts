@@ -11,8 +11,8 @@
  * The pre-checks write nothing. The transaction (`services/userMoveToOrg.ts`)
  * locks both people's memberships, then both `users` rows, re-checks the
  * refusals and the step-up, and swaps the membership. Sign-out, OAuth sweep,
- * remote-session teardown, the ticket-assignee re-check and the audit rows
- * run after commit.
+ * remote-session teardown, the audit rows and then the ticket-assignee
+ * re-check run after commit.
  *
  * Audit (D7): `user.move_to_org.source` on the partner axis with the
  * partner-internal details, `user.move_to_org.target` on the target org with
@@ -241,8 +241,9 @@ userMoveToOrgRoutes.post(
         'the permissions-epoch recheck remains the only cutoff.'
       );
     }
-    await revalidateMovedUserTickets(userId, { partnerId, orgId, actorId: auth.user.id });
 
+    // The audit rows go out before the ticket loop below: a process that stops
+    // in the loop must not leave a saved move unaudited.
     const common = {
       moveId,
       orgId,
@@ -293,6 +294,8 @@ userMoveToOrgRoutes.post(
         result: 'success',
       });
     }
+
+    await revalidateMovedUserTickets(userId, { partnerId, orgId, actorId: auth.user.id });
 
     return c.json({ userId, orgId, roleId, siteIds: moved.siteIds });
   }

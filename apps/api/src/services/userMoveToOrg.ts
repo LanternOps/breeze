@@ -378,36 +378,39 @@ export async function moveUserToOrgInTransaction(tx: Tx, input: MoveToOrgInput):
  * After commit: clear the moved person's assignment on each open ticket of the
  * partner, outside the target org, that they can no longer work (F19c), as org
  * merge and device move-org do. `revalidateTicketAssignee` keeps an assignment
- * that is still eligible. Best effort: a failure is logged and the move stands.
- * Returns how many tickets were re-checked.
+ * that is still eligible. Each ticket gets its own top-level transaction, so
+ * one ticket's locks are gone before the next is touched. Best effort: a
+ * failure is logged and the move stands. Returns how many tickets were
+ * re-checked.
  */
 export async function revalidateMovedUserTickets(
   userId: string,
   input: { partnerId: string; orgId: string; actorId: string },
 ): Promise<number> {
   try {
-    return await runOutsideDbContext(() => withSystemDbAccessContext(async () => {
-      const assigned = await db
-        .select({ id: tickets.id })
-        .from(tickets)
-        .where(and(
-          eq(tickets.assignedTo, userId),
-          ne(tickets.orgId, input.orgId),
-          notInArray(tickets.status, ['resolved', 'closed']),
-          inArray(
-            tickets.orgId,
-            db.select({ id: organizations.id }).from(organizations).where(eq(organizations.partnerId, input.partnerId)),
-          ),
-        ));
-      for (const ticket of assigned) {
-        try {
-          await db.transaction((tx) => revalidateTicketAssignee(ticket.id, { kind: 'user', userId: input.actorId }, tx));
-        } catch (err) {
-          console.error(`[users] Ticket assignee re-check failed after a move, ticket ${ticket.id}:`, err);
-        }
+    const assigned = await runOutsideDbContext(() => withSystemDbAccessContext(() => db
+      .select({ id: tickets.id })
+      .from(tickets)
+      .where(and(
+        eq(tickets.assignedTo, userId),
+        ne(tickets.orgId, input.orgId),
+        notInArray(tickets.status, ['resolved', 'closed']),
+        inArray(
+          tickets.orgId,
+          db.select({ id: organizations.id }).from(organizations).where(eq(organizations.partnerId, input.partnerId)),
+        ),
+      ))
+      .orderBy(asc(tickets.id))));
+    for (const ticket of assigned) {
+      try {
+        // The system context opens the transaction; `db` inside it is that transaction.
+        await runOutsideDbContext(() => withSystemDbAccessContext(() =>
+          revalidateTicketAssignee(ticket.id, { kind: 'user', userId: input.actorId })));
+      } catch (err) {
+        console.error(`[users] Ticket assignee re-check failed after a move, ticket ${ticket.id}:`, err);
       }
-      return assigned.length;
-    }));
+    }
+    return assigned.length;
   } catch (err) {
     console.error(`[users] Ticket assignee re-check failed after a move, user ${userId}:`, err);
     return 0;

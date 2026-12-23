@@ -397,6 +397,9 @@ describe('POST /users/:id/move-to-org success (D6 after commit, D7)', () => {
     expect(m.runPostCommitCleanup.mock.invocationCallOrder[0]).toBeGreaterThan(committed);
     expect(m.terminateUserRemoteSessions).toHaveBeenCalledWith(USER_ID);
     expect(m.revalidateMovedUserTickets).toHaveBeenCalledWith(USER_ID, { partnerId: PARTNER_ID, orgId: ORG_ID, actorId: CALLER_ID });
+    // The success rows are handed over before the ticket loop starts.
+    const lastAudit = Math.max(...m.createAuditLogAsync.mock.invocationCallOrder);
+    expect(m.revalidateMovedUserTickets.mock.invocationCallOrder[0]).toBeGreaterThan(lastAudit);
   });
 
   it('writes the source row on the partner axis and the target row on the org, sharing moveId', async () => {

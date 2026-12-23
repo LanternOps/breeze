@@ -8,13 +8,19 @@
  *     the partner and on no other partner's org, an org service-principal key
  *     left live and listed, the audit rows on their axes, and the caller
  *     still holding a full-access membership;
- *   - the grant is single use and bound to the role;
+ *   - the grant is bound to the role and gone after the move, and a grant
+ *     consumed elsewhere while the move waits gets 403 with nothing written;
  *   - refusals write nothing and record one partner-axis refused row, except
  *     the grant-less first request of a step-up flow;
- *   - the locked re-check: a target re-roled while the move waits on the
- *     target's membership row gets 409 and nothing is written;
- *   - lock order: A moving B while B moves A, and a move racing a D4 invite of
- *     the same person, end with one outcome and no 500.
+ *   - the locked re-check: a target re-roled or added to an org, a caller who
+ *     loses full access and an org that stops being active, each while the
+ *     move waits on the row being changed, get 409 and nothing is written;
+ *   - lock order: A moving B while B moves A, a move racing a D4 invite of the
+ *     same person, and a move against a removal, org-access update, role change
+ *     and admin MFA reset of either person, end with one outcome per request,
+ *     no deadlock and no 500;
+ *   - after commit: the audit rows are saved while the ticket re-check is still
+ *     running, and each ticket is re-checked in its own transaction.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
@@ -31,12 +37,20 @@ import {
   refreshTokenFamilies,
   servicePrincipals,
   ssoProviders,
+  tickets,
   users,
 } from '../../db/schema';
 import { userMoveToOrgRoutes } from '../../routes/userMoveToOrg';
 import { orgUserRoutes } from '../../routes/orgUsers';
+import { userRoutes } from '../../routes/users';
 import { createAccessToken, type TokenPayload } from '../../services/jwt';
-import { mintStepUpGrant, userMoveOrgResourceDigest } from '../../services/mfaStepUpGrant';
+import {
+  consumeStepUpGrant,
+  mintStepUpGrant,
+  userMoveOrgResourceDigest,
+  validateStepUpGrant,
+  type StepUpGrantBinding,
+} from '../../services/mfaStepUpGrant';
 import {
   assignUserToPartner,
   createOrganization,
@@ -62,6 +76,7 @@ beforeEach(() => { twoFa.on = true; });
 
 const app = new Hono();
 app.route('/users', userMoveToOrgRoutes);
+app.route('/users', userRoutes);
 app.route('/orgs', orgUserRoutes);
 
 interface Session { userId: string; sid: string; token: string }
@@ -83,17 +98,33 @@ function call(session: Session, method: string, path: string, body?: unknown) {
   });
 }
 
-async function grantFor(session: Session, resource: { userId: string; orgId: string; roleId: string; siteIds?: string[] | null }) {
-  const grant = await mintStepUpGrant({
+interface MoveResource { userId: string; orgId: string; roleId: string; siteIds?: string[] | null }
+
+function bindingFor(session: Session, resource: MoveResource): StepUpGrantBinding {
+  return {
     userId: session.userId, operation: 'user_move_org', authEpoch: 1, mfaEpoch: 1, sid: session.sid,
     resourceDigest: userMoveOrgResourceDigest(resource),
-  });
+  };
+}
+
+async function grantFor(session: Session, resource: MoveResource) {
+  const grant = await mintStepUpGrant(bindingFor(session, resource));
   if (!grant) throw new Error('grant mint failed (Redis?)');
   return grant;
 }
 
 async function fixture() {
-  const env = await setupTestEnvironment({ scope: 'partner', sessionWithSecondFactor: true });
+  // Explicit permissions, not the default wildcard: the rank check lets nobody
+  // but a system caller manage a holder of `*`, and the concurrency tests need
+  // two admins who can act on each other.
+  const env = await setupTestEnvironment({
+    scope: 'partner', sessionWithSecondFactor: true,
+    rolePermissions: [
+      { resource: 'users', action: 'read' }, { resource: 'users', action: 'write' },
+      { resource: 'users', action: 'invite' }, { resource: 'users', action: 'delete' },
+      { resource: 'devices', action: 'read' },
+    ],
+  });
   const partnerId = env.partner.id;
   const orgA = env.organization;
   const orgB = await createOrganization({ partnerId });
@@ -103,6 +134,7 @@ async function fixture() {
 
   const technician = await createRole({ scope: 'partner', partnerId, name: `Technician ${suffix}` });
   await grantRolePermissions(technician.id, [{ resource: 'devices', action: 'read' }]);
+  const otherRole = await createRole({ scope: 'partner', partnerId, name: `Other ${suffix}` });
   const orgRole = await createRole({ scope: 'organization', isSystem: true, name: `Org Template ${suffix}` });
   await grantRolePermissions(orgRole.id, [{ resource: 'devices', action: 'read' }]);
   const orgRole2 = await createRole({ scope: 'organization', isSystem: true, name: `Org Template 2 ${suffix}` });
@@ -113,7 +145,7 @@ async function fixture() {
   await getTestDb().update(partnerUsers).set({ orgIds: [orgA.id, orgB.id] }).where(eq(partnerUsers.userId, target.id));
 
   const caller = await sessionFor(env.user, partnerId, env.role.id);
-  return { env, partnerId, orgA, orgB, foreignOrg, otherPartner, technician, orgRole, orgRole2, target, caller, suffix };
+  return { env, partnerId, orgA, orgB, foreignOrg, otherPartner, technician, otherRole, orgRole, orgRole2, target, caller, suffix };
 }
 
 type Fx = Awaited<ReturnType<typeof fixture>>;
@@ -223,7 +255,7 @@ describe('POST /users/:id/move-to-org: a valid move', () => {
     expect(await auditRows('api_key.revoke', foreignKey.id, false)).toEqual([]);
   });
 
-  it('stores a site restriction, and the grant is single use', async () => {
+  it('stores a site restriction, and the grant is gone after the move', async () => {
     const fx = await fixture();
     const body = { orgId: fx.orgA.id, roleId: fx.orgRole.id, siteIds: [fx.env.site.id] };
     const stepUpGrant = await grantFor(fx.caller, { userId: fx.target.id, ...body });
@@ -231,8 +263,8 @@ describe('POST /users/:id/move-to-org: a valid move', () => {
     expect(first.status).toBe(200);
     expect((await snapshot(fx.target.id)).orgs[0]?.siteIds).toEqual([fx.env.site.id]);
 
-    // Replaying the grant gets nowhere: the person is no longer on the team, and
-    // the grant is gone.
+    expect(await validateStepUpGrant(stepUpGrant, bindingFor(fx.caller, { userId: fx.target.id, ...body }))).toBe(false);
+    // A replay stops earlier: the person is no longer on the team.
     const replay = await call(fx.caller, 'POST', `/users/${fx.target.id}/move-to-org`, { ...body, stepUpGrant });
     expect(replay.status).toBe(404);
   });
@@ -267,6 +299,41 @@ describe('POST /users/:id/move-to-org: refusals write nothing', () => {
     expect(refused).toMatchObject({ orgId: null, partnerId: fx.partnerId });
     expect(refused!.details).toMatchObject({ code: 'step_up_refused', phase: 'precheck', orgId: fx.orgA.id });
     await expectUnchanged(fx, before);
+  });
+
+  it.each([
+    {
+      refusal: '3: a platform administrator', status: 403, code: 'USER_MOVE_PLATFORM_ADMIN', reason: 'platform_admin',
+      arrange: (fx: Fx) => getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, fx.target.id)),
+    },
+    {
+      refusal: '4: a second partner membership', status: 409, code: 'USER_MOVE_OTHER_PARTNER', reason: 'other_partner',
+      arrange: async (fx: Fx) => {
+        const role = await createRole({ scope: 'partner', partnerId: fx.otherPartner.id, name: `Elsewhere ${fx.suffix}` });
+        await assignUserToPartner(fx.target.id, fx.otherPartner.id, role.id, 'none');
+      },
+    },
+    {
+      refusal: '5: an account homed under another partner', status: 409, code: 'USER_MOVE_PARTNER_MISMATCH', reason: 'partner_mismatch',
+      arrange: (fx: Fx) => getTestDb().update(users).set({ partnerId: fx.otherPartner.id }).where(eq(users.id, fx.target.id)),
+    },
+    {
+      refusal: '8: an account that is not active', status: 409, code: 'USER_MOVE_NOT_ACTIVE', reason: 'not_active',
+      arrange: (fx: Fx) => getTestDb().update(users).set({ status: 'disabled' }).where(eq(users.id, fx.target.id)),
+    },
+  ].map((c) => [c.refusal, c] as const))('refusal %s', async (_name, { arrange, status, code, reason }) => {
+    const fx = await fixture();
+    await addFamily(fx.target.id);
+    await addKey(fx.target.id, fx.orgA.id);
+    await arrange(fx);
+    const before = await snapshot(fx.target.id);
+    const res = await moveWithGrant(fx, { orgId: fx.orgA.id, roleId: fx.orgRole.id });
+    expect(res.status).toBe(status);
+    const body = await res.json() as Record<string, unknown>;
+    expect(body.code).toBe(code);
+    expect(JSON.stringify(body)).not.toContain(fx.otherPartner.id);
+    await expectUnchanged(fx, before);
+    expect((await auditRows('user.move_to_org.refused', fx.target.id))[0]!.details).toMatchObject({ code: reason, phase: 'precheck' });
   });
 
   it('refusal 7: lists the active partner service principals the person owns', async () => {
@@ -356,61 +423,177 @@ describe('POST /users/:id/move-to-org: concurrency', () => {
     throw new Error('the move never waited on the held lock');
   }
 
+  type WriterTx = postgres.TransactionSql;
+
+  /**
+   * Holds a row lock, starts a request that has to wait for it, then commits
+   * `change` and returns the request's answer: `change` lands after the
+   * pre-checks and before the locked re-check.
+   */
+  async function changeWhileWaiting(opts: {
+    hold: (tx: WriterTx) => Promise<unknown>;
+    change: (tx: WriterTx) => Promise<unknown>;
+    request: () => Promise<Response>;
+  }): Promise<Response> {
+    const pid = (await writer<{ pid: number }[]>`SELECT pg_backend_pid()::int AS pid`)[0]!.pid;
+    let request!: Promise<Response>;
+    await writer.begin(async (tx) => {
+      await opts.hold(tx);
+      request = opts.request();
+      // A failure below must not leave the request's own rejection unhandled.
+      request.catch(() => undefined);
+      await blockedBy(pid);
+      await opts.change(tx);
+    });
+    return request;
+  }
+
   it('a target re-roled while the move waits on their membership gets 409, nothing written', async () => {
     const fx = await fixture();
     const before = await snapshot(fx.target.id);
-    const otherRole = await createRole({ scope: 'partner', partnerId: fx.partnerId, name: `Other ${fx.suffix}` });
-    const pid = (await writer<{ pid: number }[]>`SELECT pg_backend_pid()::int AS pid`)[0]!.pid;
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => { release = resolve; });
-    let locked!: () => void;
-    const lockHeld = new Promise<void>((resolve) => { locked = resolve; });
-    const reRole = writer.begin(async (tx) => {
-      await tx`SELECT 1 FROM partner_users WHERE user_id = ${fx.target.id} FOR UPDATE`;
-      locked();
-      await released;
-      await tx`UPDATE partner_users SET role_id = ${otherRole.id} WHERE user_id = ${fx.target.id}`;
+    const res = await changeWhileWaiting({
+      hold: (tx) => tx`SELECT 1 FROM partner_users WHERE user_id = ${fx.target.id} FOR UPDATE`,
+      change: (tx) => tx`UPDATE partner_users SET role_id = ${fx.otherRole.id} WHERE user_id = ${fx.target.id}`,
+      request: () => moveWithGrant(fx, { orgId: fx.orgA.id, roleId: fx.orgRole.id }),
     });
-    await lockHeld;
-    const request = moveWithGrant(fx, { orgId: fx.orgA.id, roleId: fx.orgRole.id });
-    try {
-      await blockedBy(pid);
-    } finally {
-      release();
-    }
-    await reRole;
-    const res = await request;
     expect(res.status).toBe(409);
     const after = await snapshot(fx.target.id);
     expect(after.orgs).toEqual([]);
-    expect(after.partner[0]?.roleId).toBe(otherRole.id);
+    expect(after.partner[0]?.roleId).toBe(fx.otherRole.id);
     // The re-role's own trigger touches the users row; the move did not.
     expect(after.account).toMatchObject({ orgId: before.account!.orgId, authEpoch: before.account!.authEpoch });
     expect(after.families).toEqual(before.families);
     expect((await auditRows('user.move_to_org.refused', fx.target.id))[0]!.details).toMatchObject({ code: 'changed', phase: 'locked' });
   });
 
-  it.each([false, true])('A moves B while B moves A (A sorts first: %s): one outcome, no 500', async (aFirst) => {
+  it.each([
+    {
+      // Only the second assertMoveTargetEligible call sees this one.
+      name: 'the person is added to an org', code: 'USER_MOVE_HAS_ORG_MEMBERSHIP', reason: 'organization_member', joinsOrgB: true,
+      hold: (fx: Fx) => (tx: WriterTx) => tx`SELECT 1 FROM partner_users WHERE user_id = ${fx.target.id} FOR UPDATE`,
+      change: (fx: Fx) => (tx: WriterTx) => tx`
+        INSERT INTO organization_users (org_id, user_id, role_id) VALUES (${fx.orgB.id}, ${fx.target.id}, ${fx.orgRole.id})`,
+    },
+    {
+      name: 'the caller loses full access', code: 'CONFLICT', reason: 'changed', joinsOrgB: false,
+      hold: (fx: Fx) => (tx: WriterTx) => tx`SELECT 1 FROM partner_users WHERE user_id = ${fx.caller.userId} FOR UPDATE`,
+      change: (fx: Fx) => (tx: WriterTx) => tx`
+        UPDATE partner_users SET org_access = 'selected', org_ids = ARRAY[${fx.orgA.id}]::uuid[] WHERE user_id = ${fx.caller.userId}`,
+    },
+    {
+      name: 'the org stops being active', code: 'CONFLICT', reason: 'org_unavailable', joinsOrgB: false,
+      hold: (fx: Fx) => (tx: WriterTx) => tx`SELECT 1 FROM organizations WHERE id = ${fx.orgA.id} FOR NO KEY UPDATE`,
+      change: (fx: Fx) => (tx: WriterTx) => tx`UPDATE organizations SET status = 'suspended' WHERE id = ${fx.orgA.id}`,
+    },
+  ].map((c) => [c.name, c] as const))('%s while the move waits: 409 from the locked re-check, nothing written', async (_name, { hold, change, code, reason, joinsOrgB }) => {
+    const fx = await fixture();
+    await addFamily(fx.target.id);
+    await addKey(fx.target.id, fx.orgA.id);
+    const before = await snapshot(fx.target.id);
+    const res = await changeWhileWaiting({
+      hold: hold(fx),
+      change: change(fx),
+      request: () => moveWithGrant(fx, { orgId: fx.orgA.id, roleId: fx.orgRole.id }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code });
+    const after = await snapshot(fx.target.id);
+    expect(after.orgs.map((m) => m.orgId)).toEqual(joinsOrgB ? [fx.orgB.id] : []);
+    expect(after.partner).toEqual(before.partner);
+    expect(after.account).toMatchObject({ orgId: before.account!.orgId, authEpoch: before.account!.authEpoch });
+    expect(after.families).toEqual(before.families);
+    expect(after.keys).toEqual(before.keys);
+    expect((await auditRows('user.move_to_org.refused', fx.target.id))[0]!.details).toMatchObject({ code: reason, phase: 'locked' });
+  });
+
+  it('the grant is consumed elsewhere while the move waits: 403, nothing written', async () => {
+    const fx = await fixture();
+    await addFamily(fx.target.id);
+    await addKey(fx.target.id, fx.orgA.id);
+    const before = await snapshot(fx.target.id);
+    const body = { orgId: fx.orgA.id, roleId: fx.orgRole.id };
+    const resource = { userId: fx.target.id, ...body };
+    const stepUpGrant = await grantFor(fx.caller, resource);
+    const res = await changeWhileWaiting({
+      hold: (tx) => tx`SELECT 1 FROM partner_users WHERE user_id = ${fx.target.id} FOR UPDATE`,
+      // The move validated the grant in its pre-checks; the racing consume wins it.
+      change: async () => expect(await consumeStepUpGrant(stepUpGrant, bindingFor(fx.caller, resource))).toBe(true),
+      request: async () => call(fx.caller, 'POST', `/users/${fx.target.id}/move-to-org`, { ...body, stepUpGrant }),
+    });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: 'STEP_UP_REQUIRED' });
+    expect(await snapshot(fx.target.id)).toEqual(before);
+    expect((await auditRows('user.move_to_org.refused', fx.target.id))[0]!.details).toMatchObject({ code: 'step_up_refused', phase: 'locked' });
+  });
+
+  /** Waits until `count` backends of this database wait on a lock. */
+  async function lockWaiters(count: number) {
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline) {
+      const rows = await getTestDb().execute<{ waiting: number }>(sql`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'
+      `);
+      if ((rows[0]?.waiting ?? 0) >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`never saw ${count} requests waiting on a lock`);
+  }
+
+  /**
+   * Holds a row, starts `first` and then `next` so both queue on locks in that
+   * order, releases the row and returns both answers. Fails if either request
+   * lost a deadlock: the move retries one, so its status alone would not show it.
+   */
+  async function queueBoth(
+    hold: (tx: WriterTx) => Promise<unknown>,
+    first: () => Promise<Response>,
+    next: () => Promise<Response>,
+  ): Promise<[Response, Response]> {
+    const warn = vi.spyOn(console, 'warn');
+    try {
+      const started: Array<Promise<Response>> = [];
+      await writer.begin(async (tx) => {
+        await hold(tx);
+        for (const start of [first, next]) {
+          const request = start();
+          request.catch(() => undefined);
+          started.push(request);
+          await lockWaiters(started.length);
+        }
+      });
+      const answers = await Promise.all(started) as [Response, Response];
+      expect(warn.mock.calls.filter(([line]) => String(line).includes('transient lock error'))).toEqual([]);
+      return answers;
+    } finally {
+      warn.mockRestore();
+    }
+  }
+
+  // The lower-id membership is held, so both moves queue on it. A move that
+  // always locked its target first, or always its caller, would already hold
+  // the other row and close the cycle in one of the two starting orders.
+  it.each([true, false])('A moves B while B moves A (the move of the lower id starts first: %s): one moves, no deadlock', async (lowerFirst) => {
     const fx = await fixture();
     const peer = await createUser({ partnerId: fx.partnerId, orgId: null, email: `peer-${fx.suffix}@example.test` });
     await assignUserToPartner(peer.id, fx.partnerId, fx.env.role.id, 'all');
     const peerSession = await sessionFor(peer, fx.partnerId, fx.env.role.id);
-    const [a, b] = (fx.env.user.id < peer.id) === aFirst
-      ? [{ session: fx.caller, id: fx.env.user.id }, { session: peerSession, id: peer.id }]
-      : [{ session: peerSession, id: peer.id }, { session: fx.caller, id: fx.env.user.id }];
+    const [lower, higher] = [fx.caller, peerSession].sort((a, b) => (a.userId < b.userId ? -1 : 1)) as [Session, Session];
     const body = { orgId: fx.orgA.id, roleId: fx.orgRole.id };
-    const [ab, ba] = await Promise.all([
-      moveWithGrant(fx, body, a.session, b.id),
-      moveWithGrant(fx, body, b.session, a.id),
-    ]);
-    const statuses = [ab.status, ba.status];
-    expect(statuses).not.toContain(500);
-    expect(statuses.filter((s) => s === 200).length).toBeLessThanOrEqual(1);
-    const moved = await getTestDb().select().from(organizationUsers).where(inArray(organizationUsers.userId, [a.id, b.id]));
-    expect(moved.length).toBe(statuses.filter((s) => s === 200).length);
-    // Whoever was not moved still holds their partner membership.
-    const remaining = await getTestDb().select().from(partnerUsers).where(inArray(partnerUsers.userId, [a.id, b.id]));
-    expect(remaining.length).toBe(2 - moved.length);
+    const moveLower = () => moveWithGrant(fx, body, higher, lower.userId);
+    const moveHigher = () => moveWithGrant(fx, body, lower, higher.userId);
+    const [winner, loser] = await queueBoth(
+      (tx) => tx`SELECT 1 FROM partner_users WHERE user_id = ${lower.userId} FOR UPDATE`,
+      ...(lowerFirst ? [moveLower, moveHigher] as const : [moveHigher, moveLower] as const),
+    );
+    // The loser's caller is no longer on the team.
+    expect([winner.status, loser.status]).toEqual([200, 409]);
+    const ids = [lower.userId, higher.userId];
+    const movedId = lowerFirst ? lower.userId : higher.userId;
+    const moved = await getTestDb().select().from(organizationUsers).where(inArray(organizationUsers.userId, ids));
+    expect(moved.map((m) => m.userId)).toEqual([movedId]);
+    const remaining = await getTestDb().select().from(partnerUsers).where(inArray(partnerUsers.userId, ids));
+    expect(remaining.map((m) => m.userId)).toEqual(ids.filter((id) => id !== movedId));
   });
 
   it('a move racing a D4 invite of the same person: at most one org membership, no 500', async () => {
@@ -424,5 +607,74 @@ describe('POST /users/:id/move-to-org: concurrency', () => {
     expect(['PARTNER_MEMBER_USE_MOVE', 'MEMBER_OF_ANOTHER_ORG']).toContain(((await inviteRes.json()) as { code: string }).code);
     const orgs = (await snapshot(fx.target.id)).orgs;
     expect(orgs.map((m) => m.orgId)).toEqual([fx.orgA.id]);
+  });
+
+  const RIVALS = {
+    removal: (admin: Session, _fx: Fx, id: string) => call(admin, 'DELETE', `/users/${id}`),
+    'org-access update': (admin: Session, _fx: Fx, id: string) => call(admin, 'POST', `/users/${id}/org-access`, { orgAccess: 'none' }),
+    'role change': (admin: Session, fx: Fx, id: string) => call(admin, 'POST', `/users/${id}/role`, { roleId: fx.otherRole.id }),
+    'MFA reset': (admin: Session, _fx: Fx, id: string) => call(admin, 'POST', `/users/${id}/mfa/reset`),
+  };
+  // Statuses when the rival commits first; when the move does, it answers 200.
+  const RIVAL_FIRST = {
+    target: { removal: 409, 'org-access update': 200, 'role change': 409, 'MFA reset': 200 },
+    caller: { removal: 409, 'org-access update': 409, 'role change': 409, 'MFA reset': 403 },
+  };
+  const LOCK_ORDER_CASES = (['target', 'caller'] as const).flatMap((subject) =>
+    (Object.keys(RIVALS) as Array<keyof typeof RIVALS>).flatMap((rival) =>
+      [true, false].map((moveFirst) => [rival, subject, moveFirst] as const)));
+
+  // The subject's `users` row is held, so the first request stops there with
+  // its membership locks taken and the second queues behind it. A writer that
+  // took `users` before memberships would close the cycle on release.
+  it.each(LOCK_ORDER_CASES)('a move against a %s of the %s (move first: %s): no deadlock', async (rival, subject, moveFirst) => {
+    const fx = await fixture();
+    const second = await createUser({ partnerId: fx.partnerId, orgId: null, email: `admin2-${fx.suffix}@example.test` });
+    await assignUserToPartner(second.id, fx.partnerId, fx.env.role.id, 'all');
+    const admin = await sessionFor(second, fx.partnerId, fx.env.role.id);
+    const subjectId = subject === 'target' ? fx.target.id : fx.caller.userId;
+    if (rival === 'MFA reset') await getTestDb().update(users).set({ mfaEnabled: true }).where(eq(users.id, subjectId));
+
+    const move = () => moveWithGrant(fx, { orgId: fx.orgA.id, roleId: fx.orgRole.id });
+    const other = async () => RIVALS[rival](admin, fx, subjectId);
+    const answers = await queueBoth(
+      (tx) => tx`SELECT 1 FROM users WHERE id = ${subjectId} FOR UPDATE`,
+      ...(moveFirst ? [move, other] as const : [other, move] as const),
+    );
+    const [moveRes, rivalRes] = moveFirst ? answers : [answers[1], answers[0]];
+    // Once moved, the person is no longer on the team for the rival to act on.
+    expect({ move: moveRes.status, rival: rivalRes.status }).toEqual({
+      move: moveFirst ? 200 : RIVAL_FIRST[subject][rival],
+      rival: moveFirst && subject === 'target' ? 404 : 200,
+    });
+    const after = await snapshot(fx.target.id);
+    expect(after.orgs.map((m) => m.orgId)).toEqual(moveRes.status === 200 ? [fx.orgA.id] : []);
+    const removed = subject === 'target' && rival === 'removal' && !moveFirst;
+    expect(after.partner).toHaveLength(moveRes.status === 200 || removed ? 0 : 1);
+  });
+
+  it('saves the audit rows before the ticket re-check, and re-checks each ticket in its own transaction', async () => {
+    const fx = await fixture();
+    const rows = await getTestDb().insert(tickets).values([1, 2].map((n) => ({
+      orgId: fx.orgB.id, partnerId: fx.partnerId, ticketNumber: `MOVE-${n}-${fx.suffix}`,
+      subject: `Assigned ${n}`, source: 'manual' as const, assignedTo: fx.target.id,
+    }))).returning({ id: tickets.id });
+    const [firstId, secondId] = rows.map((r) => r.id).sort() as [string, string];
+    const assignee = async (id: string) =>
+      (await getTestDb().select({ assignedTo: tickets.assignedTo }).from(tickets).where(eq(tickets.id, id)))[0]!.assignedTo;
+
+    const res = await changeWhileWaiting({
+      hold: (tx) => tx`SELECT 1 FROM tickets WHERE id = ${secondId} FOR UPDATE`,
+      // The loop is stopped on the second ticket here.
+      change: async () => {
+        await auditRows('user.move_to_org.source', fx.target.id);
+        await auditRows('user.move_to_org.target', fx.target.id);
+        expect(await assignee(firstId)).toBeNull();
+        expect(await assignee(secondId)).toBe(fx.target.id);
+      },
+      request: () => moveWithGrant(fx, { orgId: fx.orgA.id, roleId: fx.orgRole.id }),
+    });
+    expect(res.status).toBe(200);
+    expect(await assignee(secondId)).toBeNull();
   });
 });
