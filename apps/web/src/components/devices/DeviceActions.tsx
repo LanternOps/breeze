@@ -160,7 +160,7 @@ export interface DeviceActionOptions extends RestartBitLockerOptions {
   confirmed?: boolean;
 }
 
-type DeviceActionsProps = {
+export type DeviceActionsProps = {
   device: Device;
   /** Resolves to `false` when the action was not started and the page has said why:
    *  the question it was confirmed in then stays open. */

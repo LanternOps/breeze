@@ -908,3 +908,25 @@ describe('ScriptPickerModal saved Run As (#13076)', () => {
     expect(onSelect.mock.calls[0][1]).toBe('user');
   });
 });
+
+describe('ScriptPickerModal: a choice that is not taken', () => {
+  it('stays open, with what was typed, when onSelect returns false', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: SCRIPTS_DATA }));
+    const onClose = vi.fn();
+    const onSelect = vi.fn((): void | false => false);
+    render(<ScriptPickerModal isOpen onClose={onClose} onSelect={onSelect} deviceHostname="h" deviceOs="linux" />);
+    fireEvent.click(await screen.findByText('No Params'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('With Params'));
+    await screen.findByRole('button', { name: /^Run/ });
+    fireEvent.change(screen.getAllByRole('textbox')[0]!, { target: { value: 'typed' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('textbox')[0]).toHaveValue('typed');
+    onSelect.mockReturnValue(undefined);
+    fireEvent.click(screen.getByRole('button', { name: /^Run/ }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

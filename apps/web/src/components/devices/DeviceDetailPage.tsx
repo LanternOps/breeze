@@ -86,6 +86,13 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     actionInProgress.current = on;
     setSending(on);
   };
+  // Devices whose removal waits for Undo or is being sent. A second one would
+  // have an Undo of its own, and undoing one would not stop the other.
+  const removing = useRef(new Set<string>());
+  const refuseBusy = (): false => {
+    showToast({ type: "warning", message: t("deviceRecord.actionBusy") });
+    return false;
+  };
   // #3987: Remove has to ask what happens to the agent before it runs.
   // DeviceActions asks in its own dialog and passes the answer down; any
   // caller that fires Remove without an answer gets the page's dialog.
@@ -149,7 +156,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       currentDeviceId.current = null;
     };
   }, [deviceId]);
-  const isShown = (shown: Device) => currentDeviceId.current === shown.id;
+  // The id in the address may be written in capitals.
+  const isShown = (shown: Device) => currentDeviceId.current?.toLowerCase() === shown.id.toLowerCase();
 
   // `silent` refetches in place: no loading state, and when it fails without an
   // answer the device stays on screen (the edit itself was saved) with a warning
@@ -539,10 +547,9 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       setPendingPermanentDelete(device);
       return;
     }
-    if (actionInProgress.current) {
-      showToast({ type: "warning", message: t("deviceRecord.actionBusy") });
-      return false;
-    }
+    if (actionInProgress.current) return refuseBusy();
+    const removes = action === "decommission" || action === "permanent-delete";
+    if (removes && removing.current.has(device.id)) return refuseBusy();
 
     try {
       markSending(true);
@@ -767,12 +774,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         case "decommission": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let cancelled = false;
+          removing.current.add(device.id);
           showToast({
             type: "undo",
             message: `Removing "${device.hostname}"...`,
             duration: 5000,
             onUndo: () => {
               cancelled = true;
+              removing.current.delete(device.id);
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.decommissionCancelled"),
@@ -797,6 +806,8 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
                     ? err.message
                     : `Failed to remove ${device.hostname}`,
               });
+            } finally {
+              removing.current.delete(device.id);
             }
           }, 5000);
           return;
@@ -826,12 +837,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         case "permanent-delete": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let pdCancelled = false;
+          removing.current.add(device.id);
           showToast({
             type: "undo",
             message: `Permanently deleting "${device.hostname}"...`,
             duration: 5000,
             onUndo: () => {
               pdCancelled = true;
+              removing.current.delete(device.id);
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.permanentDeleteCancelled"),
@@ -842,6 +855,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           setTimeout(async () => {
             if (pdCancelled) return;
             await runPermanentDelete(device, false);
+            removing.current.delete(device.id);
           }, 5000);
           return;
         }
@@ -869,10 +883,6 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     targetSessionId?: number,
   ) => {
     if (!device) return;
-    if (actionInProgress.current) {
-      showToast({ type: "warning", message: t("deviceRecord.actionBusy") });
-      return;
-    }
 
     try {
       markSending(true);
@@ -973,7 +983,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             setPendingRemove(null);
             void handleAction("decommission", target, choice);
           }}
-          isLoading={sending}
+          confirmDisabled={sending}
           confirmTestId="detail-remove-confirm"
         />
       )}
@@ -1012,7 +1022,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           })}
           confirmLabel={t("deviceActions.confirm.permanentDelete.confirm")}
           variant="destructive"
-          isLoading={sending}
+          confirmDisabled={sending}
           confirmTestId="detail-permanent-delete-confirm"
         />
       )}
@@ -1057,7 +1067,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       <ScriptPickerModal
         isOpen={scriptPickerOpen}
         onClose={() => setScriptPickerOpen(false)}
-        onSelect={handleScriptSelect}
+        onSelect={(...choice) => (actionInProgress.current ? refuseBusy() : handleScriptSelect(...choice))}
         deviceHostname={device.hostname}
         deviceOs={device.os}
         deviceId={device.id}

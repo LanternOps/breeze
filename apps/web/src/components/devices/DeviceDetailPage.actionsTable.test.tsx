@@ -70,12 +70,11 @@ vi.mock('./MoveDeviceOrgDialog', () => ({
 vi.mock('./ScriptPickerModal', () => ({
   default: ({ isOpen, onClose, onSelect, deviceHostname }: {
     isOpen: boolean; deviceHostname: string; onClose: () => void;
-    onSelect: (script: { id: string; name: string }, runAs: 'system') => void;
+    onSelect: (script: { id: string; name: string }, runAs: 'system') => void | false;
   }) => isOpen ? (
     <div role="dialog">
       Pick a script for {deviceHostname}
-      <button type="button" onClick={() => void onSelect({ id: 'script-1', name: 'Cleanup' }, 'system')}>Choose Cleanup</button>
-      <button type="button" onClick={onClose}>Close scripts</button>
+      <button type="button" onClick={() => { if (onSelect({ id: 'script-1', name: 'Cleanup' }, 'system') !== false) onClose(); }}>Choose Cleanup</button>
     </div>
   ) : null,
 }));
@@ -142,7 +141,7 @@ function serve(state: StateId, os: 'windows' | 'macos' = 'windows') {
     if (url.endsWith('/assist-recipients')) return Response.json({ available: false, reason: 'no_recipient', recipients: [] });
     if (/^\/devices\/[^/]+$/.test(url)) {
       return Response.json({
-        id, hostname: HOSTNAMES[id], osType: os, osVersion: '11', orgId: 'org-1', orgName: 'Org One', siteId: 'site-1',
+        id: id.toLowerCase(), hostname: HOSTNAMES[id.toLowerCase()], osType: os, osVersion: '11', orgId: 'org-1', orgName: 'Org One', siteId: 'site-1',
         siteName: 'HQ', agentVersion: '0.140.0', wakeAvailability: { show: true, mode: 'always', state: 'ready' }, ...STATE_FIELDS[state],
       });
     }
@@ -731,6 +730,55 @@ describe('while a request is on its way', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it('a script chosen while another action is being sent keeps the picker open and says why', async () => {
+    h.script = true;
+    await openPage('online');
+    fireEvent.click(screen.getByRole('button', { name: 'Open scripts' }));
+    const letGo = holdWrites();
+    await choose('Refresh');
+    press('Choose Cleanup')();
+    await settle();
+    expect(screen.getByRole('dialog')).toHaveTextContent('Pick a script for alpha-01');
+    expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: BUSY });
+    expect(sent.map(({ path }) => path)).toEqual([`/devices/${ID}/commands`]);
+    await letGo();
+  });
+
+  it.each(['Remove', 'Delete permanently'])('%s, confirmed again while Undo is shown, does not start a second time; after Undo it can', async (label) => {
+    const run = RUNS.find((r) => r.label === label)!;
+    await openPage(run.state ?? 'online');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const confirmOnce = async () => { await choose(label); await act(async () => { await run.answer!(); }); };
+    await confirmOnce();
+    const undo = h.toast.mock.calls[0]![0] as { onUndo: () => void };
+    await confirmOnce();
+    expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: BUSY });
+    act(() => undo.onUndo());
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(sent).toEqual([]);
+    const open = screen.queryByRole('dialog');
+    if (open) fireEvent.click(within(open).getByRole('button', { name: 'Cancel' }));
+    await confirmOnce();
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(sent).toEqual([run.sends]);
+  });
+
+  it('a question of the page waits while a script is being sent, without claiming to be running, and can be cancelled', async () => {
+    h.script = true;
+    await openPage('decommissioned');
+    const letGo = holdWrites();
+    fireEvent.click(screen.getByRole('button', { name: 'Open scripts' }));
+    press('Choose Cleanup')();
+    await settle();
+    await choose('Delete permanently');
+    const confirm = screen.getByTestId('detail-permanent-delete-confirm');
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    expect(confirm).not.toHaveTextContent('Processing');
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await letGo();
+  });
+
   it.each([
     { label: 'Reboot', state: 'online' as const },
     { label: 'Remove', state: 'online' as const },
@@ -743,7 +791,6 @@ describe('while a request is on its way', () => {
     const letGo = holdWrites();
     fireEvent.click(screen.getByRole('button', { name: 'Open scripts' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Choose Cleanup' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Close scripts' }));
     await settle();
     expect(sent).toHaveLength(1);
     await choose(label);
@@ -812,6 +859,16 @@ describe('an answer that comes after the person has gone on', () => {
     await letGo();
     expect(h.toast).toHaveBeenCalledWith({ type: 'success', message: 'Script "Cleanup" queued for alpha-01' });
     expect(window.location.hash).toBe('');
+  });
+
+  it('the id in the address may be written in capitals: it is the same device', async () => {
+    serve('online');
+    render(<DeviceDetailPage deviceId={ID.toUpperCase()} />);
+    await screen.findByTestId('device-header-actions');
+    await settle();
+    await choose('Run script');
+    press('Choose Cleanup')();
+    await waitFor(() => expect(window.location.hash).toBe('#scripts/e1'));
   });
 
   it('a refused permanent delete is not asked again over another device: it says that it failed', async () => {

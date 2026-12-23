@@ -43,7 +43,7 @@ import { formatPercent } from "@/lib/i18n/format";
 import { formatUptime } from "../../lib/utils";
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
-import DeviceActions, { type DeviceActionOptions } from "./DeviceActions";
+import DeviceActions, { type DeviceActionsProps } from "./DeviceActions";
 import DeviceInfoTab from "./DeviceInfoTab";
 import DeviceHardwareInventory from "./DeviceHardwareInventory";
 import DeviceSoftwareInventory from "./DeviceSoftwareInventory";
@@ -167,7 +167,7 @@ type DeviceDetailsProps = {
   device: Device;
   timezone?: string;
   /** Passed straight to DeviceActions, whose confirms may add their answers (`opts`). */
-  onAction?: (action: string, device: Device, opts?: DeviceActionOptions) => void;
+  onAction?: DeviceActionsProps["onAction"];
   /**
    * Timestamp of the newest CPU/RAM sample behind `device.cpuPercent` /
    * `ramPercent`; `null` = the device has no sample in the last 24h. Omitted =
