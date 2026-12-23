@@ -24,6 +24,7 @@ import {
 } from './desktopWs';
 import { handleTunnelDataFromAgent, isTunnelOwnedByAgent, registerTunnelOwnership } from './tunnelWs';
 import {
+  endTunnelWithoutViewer,
   noteTunnelAgentDisconnected,
   noteTunnelAgentReconnected,
   releaseTunnelRelayState,
@@ -189,7 +190,7 @@ import {
   loadTrustState,
   partnerIdForDevice,
 } from '../services/partnerTrust';
-import { checkAgentWsMessageBudget, checkAgentWsTunnelBudget, readTunnelFrame } from '../services/agentWsMessageBudget';
+import { checkAgentWsMessageBudget, checkAgentWsTunnelBudget, readTunnelFrame, rememberTunnelOverLimit } from '../services/agentWsMessageBudget';
 import { teardownDisconnectedTunnels } from '../services/remoteSessionTeardown';
 import {
   agentIceCandidateMessageSchema,
@@ -327,6 +328,8 @@ const TUNNEL_OVER_BUDGET_REASON =
  * teardown, which closes the viewer and the agent's side, does not write its own.
  */
 async function endTunnelOverBudget(tunnelId: string, authenticatedDeviceId: string): Promise<void> {
+  rememberTunnelOverLimit(tunnelId);
+  if (await endTunnelWithoutViewer(tunnelId, TUNNEL_OVER_BUDGET_REASON)) return;
   try {
     await updateTunnelSessionForAuthenticatedDevice(tunnelId, authenticatedDeviceId, {
       status: 'disconnected',

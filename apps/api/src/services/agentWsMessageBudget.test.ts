@@ -305,7 +305,6 @@ describe('checkAgentWsTunnelBudget', () => {
 
   it('gives each tunnel of an agent its own lane', async () => {
     process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '2';
-    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND = '0';
     const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
     const socket = {};
     expect([1, 2, 3].map(() => check(socket, 'a', frame(TUNNEL_A), true, 0))).toEqual(['allow', 'allow', 'end']);
@@ -317,7 +316,6 @@ describe('checkAgentWsTunnelBudget', () => {
     ['ended in any other way', false],
   ])('late frames of a tunnel that %s do not count for 10 s, then they do', async (_name, overLimit) => {
     process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '1000';
-    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND = '0';
     const { checkAgentWsTunnelBudget: check, checkAgentWsMessageBudget } = await import('./agentWsMessageBudget');
     const socket = {};
     const before = overLimit ? 1001 : 1;
@@ -365,25 +363,68 @@ describe('checkAgentWsTunnelBudget', () => {
 
   it('ends the tunnel again on a new socket of the agent, as its data still has the gap', async () => {
     process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '1';
-    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const { checkAgentWsTunnelBudget: check, rememberTunnelOverLimit } = await import('./agentWsMessageBudget');
     const first = {};
     const second = {};
     check(first, 'a', frame(TUNNEL_A), true, 0);
     expect(check(first, 'a', frame(TUNNEL_A), true, 0)).toBe('end');
+    // Not from the verdict alone: the caller has yet to check the credential.
+    expect(check({}, 'a', frame(TUNNEL_A), true, 1)).toBe('allow');
+    rememberTunnelOverLimit(TUNNEL_A);
     expect(check(second, 'a', frame(TUNNEL_A), true, 1)).toBe('end');
     expect(check(second, 'a', frame(TUNNEL_A), true, 1)).toBe('late');
     expect(check(second, 'a', frame(TUNNEL_B), true, 1)).toBe('allow');
   });
 
   it('remembers the newest 1,000 tunnels that were ended', async () => {
-    process.env.AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY = '1';
-    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
-    for (let i = 0; i <= 1_000; i += 1) {
-      const socket = {};
-      check(socket, 'a', frame(`t-${i}`), true, 0);
-      check(socket, 'a', frame(`t-${i}`), true, 0);
-    }
+    const { checkAgentWsTunnelBudget: check, rememberTunnelOverLimit } = await import('./agentWsMessageBudget');
+    for (let i = 0; i <= 1_000; i += 1) rememberTunnelOverLimit(`t-${i}`);
     expect(['t-0', 't-1', 't-1000'].map((id) => check({}, 'a', frame(id), true, 0))).toEqual(['allow', 'end', 'end']);
+  });
+
+  it.each([
+    ['messages', 77, 10_000],
+    ['bytes', 1024 * 512, 128],
+  ])('gives all tunnels of a connection together twice one lane, in %s', async (_name, bytes, lane) => {
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const socket = {};
+    const send = (id: string, n: number, now: number) => {
+      const verdicts = new Set<string>();
+      for (let i = 0; i < n; i += 1) verdicts.add(check(socket, 'a', frame(id, bytes), true, now));
+      return [...verdicts];
+    };
+    expect(send(TUNNEL_A, lane, 0)).toEqual(['allow']);
+    expect(send(TUNNEL_B, lane - 1, 0)).toEqual(['allow']);
+    expect(send('third', 1, 0)).toEqual(['allow']); // the last that fits
+    expect(send('third', 1, 0)).toEqual(['end']);
+    // The total refills like two lanes, so the two go on, each at its full rate.
+    const perSecond = lane === 10_000 ? 4_000 : 64;
+    for (const now of [1000, 2000, 3000]) {
+      expect(send(TUNNEL_A, perSecond, now)).toEqual(['allow']);
+      expect(send(TUNNEL_B, perSecond, now)).toEqual(['allow']);
+    }
+    expect(send('fourth', 1, 3000)).toEqual(['end']); // and no faster than two
+    // Another connection has a total of its own.
+    expect(check({}, 'a', frame('fifth', bytes), true, 3000)).toBe('allow');
+  });
+
+  it.each(['0', '-5', 'many', '0.5', ''])('takes the defaults for the value "%s"', async (value) => {
+    for (const name of ['MESSAGE_BUDGET_CAPACITY', 'MESSAGE_BUDGET_REFILL_PER_SECOND', 'BYTE_BUDGET_CAPACITY', 'BYTE_BUDGET_REFILL_PER_SECOND']) {
+      process.env[`AGENT_WS_TUNNEL_${name}`] = value;
+    }
+    const { checkAgentWsTunnelBudget: check } = await import('./agentWsMessageBudget');
+    const burst = (id: string, bytes: number) => {
+      const socket = {};
+      const allowed = (now: number, atMost: number) => {
+        let n = 0;
+        while (n < atMost && check(socket, 'a', frame(id, bytes), true, now) === 'allow') n += 1;
+        return n;
+      };
+      const full = bytes === 77 ? 10_000 : 128;
+      return [allowed(0, full), allowed(1000, Infinity)];
+    };
+    expect(burst(TUNNEL_A, 77)).toEqual([10_000, 4_000]);
+    expect(burst(TUNNEL_B, 1024 * 512)).toEqual([128, 64]);
   });
 
   it('ends the tunnel for a frame larger than the server takes, instead of leaving it out', async () => {
