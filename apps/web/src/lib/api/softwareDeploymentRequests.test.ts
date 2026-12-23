@@ -85,6 +85,14 @@ describe('list and detail', () => {
     expect(out.pagination.total).toBe(1);
   });
 
+  it('list sends the filters it is given', async () => {
+    auth.fetchWithAuth.mockResolvedValue(res(true, { data: [], pagination: { page: 2, limit: 20, total: 0 } }));
+    await listFleetRequests(2, 20, { status: 'failed', createdFrom: '2026-07-20T07:00:00.000Z' });
+    expect(auth.fetchWithAuth.mock.calls[0][0]).toBe(
+      '/software/deployment-requests?page=2&limit=20&status=failed&createdFrom=2026-07-20T07%3A00%3A00.000Z',
+    );
+  });
+
   it('list throws on a 200 with no list', async () => {
     auth.fetchWithAuth.mockResolvedValue(res(true, {}));
     await expect(listFleetRequests(1, 20)).rejects.toThrow(/malformed/);
