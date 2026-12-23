@@ -47,7 +47,7 @@ const TEMPLATE = {
 function renderDialog(props: Partial<React.ComponentProps<typeof RecordSignedAgreementDialog>> = {}) {
   const onRecorded = vi.fn();
   render(
-    <RecordSignedAgreementDialog open onClose={vi.fn()} lockedOrgId="org-1" onRecorded={onRecorded} {...props} />,
+    <RecordSignedAgreementDialog open onClose={vi.fn()} lockedOrgId="org-1" onRecorded={onRecorded} onResultUnknown={vi.fn()} {...props} />,
   );
   return { onRecorded };
 }
