@@ -141,6 +141,9 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
               remoteAccessPolicy={device.remoteAccessPolicy}
               isHeadless={device.isHeadless}
               helperLifecycleMode={device.helperLifecycleMode}
+              remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
+              noDefaultTool={device.noDefaultRemoteTool}
+              standalone
             />
           )}
         </div>

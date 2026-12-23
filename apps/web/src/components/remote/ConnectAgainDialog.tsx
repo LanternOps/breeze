@@ -7,6 +7,7 @@ import { deviceLiveSessionReason } from '../devices/list/deviceActions';
 import { Dialog } from '../shared/Dialog';
 import { ReadRegion } from '../shared/states';
 import ConnectDesktopButton from './ConnectDesktopButton';
+import { hasNoDefaultTool } from './connectMenuModel';
 import { RemoteDeviceLine } from './RemoteDeviceLine';
 import { useRemoteDevice, type RemoteDevice } from './useRemoteDevice';
 import type { RemoteSession, SessionType } from './SessionHistory';
@@ -118,6 +119,7 @@ function ConnectTo({ device, type, onPreparingChange }: {
           helperLifecycleMode={device.helperLifecycleMode}
           remoteAccessProviders={device.remoteAccessProviders}
           remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
+          noDefaultTool={hasNoDefaultTool(device)}
           onPreparingChange={onPreparingChange}
           // Its messages open below the button; in here they would lie on the button that closes the dialog.
           className="[&>.absolute]:static [&>.absolute]:w-full"

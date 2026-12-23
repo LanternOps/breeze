@@ -53,6 +53,7 @@
       "providerUnavailable": "That remote tool is no longer available for this device. Refresh and try again."
     },
     "fallback": {
+      "openInBrowser": "Open in browser",
       "linuxLimitation": "The Linux viewer cannot yet open a remote desktop on a device whose agent runs as a service, which includes every Windows device.",
       "linuxFirstRun": "On Linux, make the download executable (chmod +x) and run it once. That registers the viewer, so sessions open automatically from then on.",
       "linuxFuse": "If it exits without opening a window, it needs FUSE 2: install libfuse2t64 (Debian 13 / Ubuntu 24.04+) or libfuse2 on older releases, or run it with --appimage-extract-and-run.",
@@ -115,6 +116,9 @@
     },
     "opensNewWindow": "(opens in a new window)",
     "split": {
+      "connectInBrowser": "Connect in the browser",
+      "openInBrowser": "Open in browser",
+      "openInBrowserUnsupported": "This browser can't show the remote desktop.",
       "builtInViewer": "Built-in viewer",
       "connectWith": "Connect with {{name}}",
       "connectWithBuiltIn": "Connect with the built-in viewer",

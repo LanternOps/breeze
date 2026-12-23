@@ -555,6 +555,8 @@ function DeviceRecordActions({
     desktopAccess: device.desktopAccess,
     remoteAccessPolicy: device.remoteAccessPolicy,
     helperLifecycleMode: device.helperLifecycleMode,
+    remoteAccessDefaultProviderId: device.remoteAccessDefaultProviderId,
+    noDefaultTool: device.noDefaultRemoteTool,
   };
   const wakeButton = wake && (
     <button
@@ -643,7 +645,6 @@ function DeviceRecordActions({
         <ConnectDesktopButton
           {...connect}
           remoteAccessProviders={device.remoteAccessProviders}
-          remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
         />
         {remoteTools && (
           <button

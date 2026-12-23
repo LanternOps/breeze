@@ -22,6 +22,7 @@ import MoveDeviceOrgDialog from "./MoveDeviceOrgDialog";
 import { isInMaintenance } from "../../lib/maintenanceResource";
 import type { Device, DeviceStatus, OSType } from "./deviceTypes";
 import { parseWakeAvailability } from "./deviceRowTransform";
+import { hasNoDefaultTool } from "../remote/connectMenuModel";
 import type { DeviceActionOptions } from "./DeviceActions";
 import { restartBitLockerOptions } from "./restartBitLockerChoice";
 import { fetchWithAuth } from "../../stores/auth";
@@ -275,6 +276,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         remoteAccessProviders: Array.isArray(data.remoteAccessProviders) ? data.remoteAccessProviders : [],
         remoteAccessDefaultProviderId:
           typeof data.remoteAccessDefaultProviderId === "string" ? data.remoteAccessDefaultProviderId : null,
+        noDefaultRemoteTool: hasNoDefaultTool(data),
         // Link-group membership (#2138/#2308). Carried through so the detail
         // page can hide the Linked Profiles tab on an unlinked device (#2865)
         // without a second fetch — the detail endpoint already returns both

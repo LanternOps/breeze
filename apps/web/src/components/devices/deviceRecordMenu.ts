@@ -29,7 +29,12 @@ const TEST_IDS: Partial<Record<DeviceRegistryActionId, string>> = {
 };
 
 /** What the page knows better than the registry: the words and state of a live control. */
-export type MenuItemOverride = Pick<ActionMenuItem, "label" | "hint" | "onSelect"> & { reason?: string; testId?: string };
+export type MenuItemOverride = Pick<ActionMenuItem, "label" | "hint" | "onSelect"> & {
+  reason?: string;
+  testId?: string;
+  /** Items that belong to this one and stand right after it. */
+  more?: ActionMenuItem[];
+};
 
 /**
  * The registry's entries as items of the shared menu: a disabled one says why
@@ -46,11 +51,11 @@ export function deviceMenuItems(
     return (tone === "destructive" ? 100 : 0) + (at < 0 ? order.length : at);
   };
   const sorted = [...entries].sort((a, b) => rank(a) - rank(b));
-  return sorted.map((entry, index): ActionMenuItem => {
+  return sorted.flatMap((entry, index): ActionMenuItem[] => {
     const own = overrides[entry.id];
     const reason = own ? own.reason : entry.disabledReason;
     const destructive = entry.tone === "destructive";
-    return {
+    return [{
       id: entry.id,
       label: own?.label ?? entry.label,
       description: reason,
@@ -61,6 +66,6 @@ export function deviceMenuItems(
       testId: own?.testId ?? TEST_IDS[entry.id],
       dataAttributes: { "data-device-action": entry.id },
       onSelect: own?.onSelect ?? (() => onSelect(entry.id)),
-    };
+    }, ...(own?.more ?? [])];
   });
 }

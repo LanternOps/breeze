@@ -31,6 +31,7 @@ import RemoteTerminal from './RemoteTerminal';
 import FileManager from './FileManager';
 import { RemoteDeviceLine } from './RemoteDeviceLine';
 import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
+import { hasNoDefaultTool } from './connectMenuModel';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
 import { showToast } from '@/components/shared/Toast';
 import { getInitialFilePath } from './filePathUtils';
@@ -80,6 +81,8 @@ type DeviceApiResponse = {
   // #10922 — the Connect button's tool menu.
   remoteAccessProviders?: RemoteToolOption[];
   remoteAccessDefaultProviderId?: string | null;
+  hasRemoteAccessLauncher?: boolean;
+  remoteAccessLaunchSkipReason?: string | null;
 };
 
 type ApiProcess = {
@@ -388,9 +391,10 @@ export default function RemoteToolsPage({
   const [desktopAccess, setDesktopAccess] = useState<DesktopAccessState | null>(null);
   const [remoteAccessPolicy, setRemoteAccessPolicy] = useState<RemoteAccessPolicy | null>(null);
   const [helperLifecycleMode, setHelperLifecycleMode] = useState<'always-on' | 'on-demand' | null>(null);
-  const [remoteTools, setRemoteTools] = useState<{ providers: RemoteToolOption[]; defaultProviderId: string | null }>({
+  const [remoteTools, setRemoteTools] = useState<{ providers: RemoteToolOption[]; defaultProviderId: string | null; noDefaultTool: boolean }>({
     providers: [],
     defaultProviderId: null,
+    noDefaultTool: false,
   });
 
   // Process state
@@ -517,6 +521,7 @@ export default function RemoteToolsPage({
       setRemoteTools({
         providers: Array.isArray(data.remoteAccessProviders) ? data.remoteAccessProviders : [],
         defaultProviderId: data.remoteAccessDefaultProviderId ?? null,
+        noDefaultTool: hasNoDefaultTool(data),
       });
     } catch (error) {
       console.error('Failed to load device info:', error);
@@ -1104,6 +1109,7 @@ export default function RemoteToolsPage({
             helperLifecycleMode={helperLifecycleMode}
             remoteAccessProviders={remoteTools.providers}
             remoteAccessDefaultProviderId={remoteTools.defaultProviderId}
+            noDefaultTool={remoteTools.noDefaultTool}
           />
           {shouldShowClose && (
             <button
