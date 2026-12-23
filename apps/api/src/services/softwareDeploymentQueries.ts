@@ -433,15 +433,18 @@ export async function getSoftwareDeploymentSummary(params: DeploymentReadScope):
 /**
  * Load one deployment parent under the strict site-scope predicate. Null when
  * it does not exist, belongs to another org, or is outside the caller's sites
- * — every deployment-parent route treats all three as 404.
+ * — every deployment-parent route treats all three as 404. `lock` also takes the
+ * row FOR NO KEY UPDATE until the caller's transaction ends, and returns it as
+ * it is once the lock is held.
  */
 export async function loadScopedSoftwareDeployment(params: {
   permissions: UserPermissions | undefined;
   orgId: string;
   deploymentId: string;
+  lock?: boolean;
 }): Promise<typeof softwareDeployments.$inferSelect | null> {
-  const { permissions, orgId, deploymentId: id } = params;
-  const [deployment] = await db.select().from(softwareDeployments)
+  const { permissions, orgId, deploymentId: id, lock = false } = params;
+  const query = db.select().from(softwareDeployments)
     .where(and(
       eq(softwareDeployments.id, id),
       eq(softwareDeployments.orgId, orgId),
@@ -450,6 +453,7 @@ export async function loadScopedSoftwareDeployment(params: {
         permissions,
       ),
     ));
+  const [deployment] = await (lock ? query.for('no key update') : query);
   return deployment ?? null;
 }
 
