@@ -924,9 +924,9 @@ func (c *Client) readPump() error {
 	reconcile := &ReconcileConn{client: c, conn: conn, session: session, ended: make(chan struct{})}
 	defer close(reconcile.ended)
 
-	conn.SetReadDeadline(time.Now().Add(c.pongWait))
+	_ = conn.SetReadDeadline(time.Now().Add(c.pongWait))
 	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(c.pongWait))
+		_ = conn.SetReadDeadline(time.Now().Add(c.pongWait))
 		return nil
 	})
 
