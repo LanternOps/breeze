@@ -882,10 +882,7 @@
   },
   "deviceDetailPage": {
     "movedToOrg": "{{hostname}} foi movido para {{orgName}}",
-    "failedToFetchDevice": "Falha ao buscar o dispositivo",
     "refreshAfterEditFailed": "Salvo, mas não foi possível atualizar esta página. Recarregue para ver a alteração em todos os lugares.",
-    "online": "online",
-    "offline": "offline",
     "rebootToSafeMode": "Reiniciar no modo de segurança",
     "takenOutOf": "retirado do",
     "putInto": "colocado em",
@@ -893,9 +890,7 @@
     "decommissionCancelled": "Remoção cancelada",
     "permanentDeleteCancelled": "Exclusão permanente cancelada",
     "failedToQueueScript": "Falha ao colocar o script na fila",
-    "loadingDevice": "Carregando dispositivo...",
     "backToDevices": "Voltar para dispositivos",
-    "goBack": "Voltar",
     "devices": "Dispositivos",
     "devicesCrumbOtherOrg": "Abre a aba Dispositivos de {{deviceOrg}}; sua organização de trabalho continua sendo {{workingOrg}}",
     "devicesCrumbOtherOrgUnnamed": "Abre a aba Dispositivos de {{deviceOrg}}; sua organização de trabalho não muda",
@@ -975,12 +970,9 @@
     "restartSourceOemUpdates": "Solicitado por uma execução de atualizações do fabricante",
     "restartSourceManual": "Solicitado por um técnico",
     "restartSourceUnknown": "Reinicialização agendada",
-    "agentV": "Agente v",
     "uptime": "Tempo ativo",
     "lastSeen": "Visto por último",
     "loggedInUser": "Usuário conectado",
-    "rail": "rail",
-    "strip": "strip",
     "networkAsset": "Ativo de rede",
     "networkAssets": "Ativos de rede",
     "operatorTasks": "Tarefas de IA",
@@ -4955,7 +4947,9 @@
         "retractPartial": "Mensagem retirada, mas {{count}} dispositivos não puderam ser atualizados.",
         "retractFailed": "Não foi possível retirar a mensagem.",
         "resendSuccess": "Mensagem reenviada. Dispositivos: {{count}}.",
-        "resendFailed": "Não foi possível reenviar a mensagem."
+        "resendFailed": "Não foi possível reenviar a mensagem.",
+        "retractWaiting": "Retirada enviada. Dispositivos que ainda não responderam: {{waiting}}.",
+        "retractWaitingPartial": "Retirada enviada. Dispositivos que ainda não responderam: {{waiting}}. Dispositivos que não puderam ser atualizados: {{failed}}."
       },
       "resendErrors": {
         "retracted": "Esta mensagem foi retirada e não pode ser reenviada.",
@@ -4963,6 +4957,14 @@
         "in_progress": "Já há um envio em andamento para esta mensagem.",
         "idempotency_conflict": "Este reenvio já foi enviado com detalhes diferentes.",
         "nothing_to_resend": "Não há dispositivos com falha ou expirados para reenviar."
+      },
+      "badgeRetractRequested": "Retirada solicitada",
+      "retractStates": {
+        "open": "Retirada não confirmada",
+        "waiting": "Retirada enviada, ainda sem resposta",
+        "failed": "Falha na retirada",
+        "unknown": "Retirada enviada, resposta desconhecida",
+        "failedHint": "O dispositivo não removeu a mensagem. Ela ainda pode estar na tela."
       }
     }
   },

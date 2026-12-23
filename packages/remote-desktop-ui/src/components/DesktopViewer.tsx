@@ -1189,6 +1189,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     reliableInput.detach();
     webrtcRef.current = sessionWrapper;
     setWebrtcEpoch((e) => e + 1);
+    // A new session starts on display 0, and its own channel fills the picker (#15083).
+    setMonitors([]);
+    setActiveMonitor(0);
 
     // Reduce input lag under loss: coalesce mouse moves, avoid unbounded buffering.
     try {
@@ -2027,18 +2030,21 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
 	      syncInputCaps();
 	      ch.send(JSON.stringify({ type: 'input_capabilities' }));
 	    };
+    // This listener outlives its session until React runs the cleanup below; the
+    // display picker must not take a late message from the old channel (#15083).
+    const isCurrentChannel = () => webrtcRef.current?.controlChannel === ch;
     const onMessage = (e: MessageEvent) => {
       try {
         const msg = JSON.parse(e.data);
         switch (msg.type) {
           case 'monitors':
-            if (Array.isArray(msg.monitors)) setMonitors(msg.monitors);
+            if (Array.isArray(msg.monitors) && isCurrentChannel()) setMonitors(msg.monitors);
             break;
           case 'sessions':
             if (Array.isArray(msg.sessions)) setSessions(msg.sessions);
             break;
           case 'monitor_switched':
-            setActiveMonitor(msg.index ?? 0);
+            if (isCurrentChannel()) setActiveMonitor(msg.index ?? 0);
             // Carries the new geometry epoch (and reset epoch) for input.
             reliableInput.onControlMessage(msg);
             // A resolution change holds pointer input until the new size

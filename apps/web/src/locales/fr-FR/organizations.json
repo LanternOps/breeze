@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Organisation",
     "header": {
       "type": {
         "customer": "Client",
@@ -27,7 +26,6 @@
       "workHere": "Travailler dans cette organisation",
       "workHereToast": "Basculé vers {{orgName}}",
       "settings": "Paramètres",
-      "more": "Plus d'actions",
       "archive": "Archiver",
       "merge": "Fusionner",
       "restore": "Restaurer",
@@ -46,32 +44,12 @@
       "trust": "Centre de confiance",
       "activity": "Activité"
     },
-    "comingSoon": {
-      "title": "Bientôt disponible",
-      "description": "Cet onglet sera ajouté lors de la prochaine mise à jour de la fiche organisation."
-    },
     "devices": {
-      "loadError": "Impossible de charger les appareils de cette organisation.",
-      "searchPlaceholder": "Rechercher des appareils",
-      "searchLabel": "Rechercher des appareils par nom d'hôte",
-      "statusFilterLabel": "Filtrer par statut",
-      "siteFilterLabel": "Filtrer par site",
       "noneEnrolled": "Aucun appareil enrôlé dans {{orgName}} pour l'instant",
       "addDevice": "Ajouter un appareil",
-      "noMatches": "Aucun appareil ne correspond",
-      "clearFilters": "Effacer les filtres",
-      "capNotice": "Affichage des {{limit}} premiers appareils",
-      "openInDevices": "Ouvrir dans Appareils",
-      "allStatuses": "Tous les statuts",
-      "allSites": "Tous les sites",
       "status": {
         "online": "En ligne",
-        "offline": "Hors ligne",
-        "maintenance": "Maintenance",
-        "decommissioned": "Retiré",
-        "quarantined": "En quarantaine",
-        "updating": "Mise à jour",
-        "pending": "En attente"
+        "offline": "Hors ligne"
       }
     },
     "overview": {
@@ -87,9 +65,7 @@
         "invoicesOverdue_other": "{{count}} en retard",
         "invoicesNothingDue": "Rien à payer",
         "contacts": "Contacts",
-        "portalUsers": "Utilisateurs du portail",
-        "sites": "Sites",
-        "lastActivity": "Dernière activité"
+        "portalUsers": "Utilisateurs du portail"
       },
       "activity": {
         "title": "Activité récente",
@@ -155,16 +131,9 @@
       "description": "Les fiches organisation sont une vue au niveau du partenaire. Votre connexion est limitée à une seule organisation, il n'y a donc rien à changer ici.",
       "action": "Aller au tableau de bord"
     },
-    "notFound": {
-      "title": "Organisation introuvable",
-      "description": "Cette organisation n'existe pas, ou vous n'y avez plus accès.",
-      "action": "Retour aux organisations"
-    },
     "error": {
-      "title": "Impossible de charger cette organisation",
-      "description": "Une erreur s'est produite lors de la récupération de la fiche. Vérifiez votre connexion et réessayez."
+      "title": "Impossible de charger cette organisation"
     },
-    "loading": "Chargement de l'organisation…",
     "tickets": {
       "tabs": {
         "open": "Ouverts",

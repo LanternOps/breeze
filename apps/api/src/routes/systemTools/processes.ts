@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { authMiddleware, requireScope } from '../../middleware/auth';
 import { executeCommand, CommandTypes } from '../../services/commandQueue';
-import { createAuditLog } from '../../services/auditService';
 import { getTrustedClientIpOrUndefined } from '../../services/clientIp';
+import { auditWriteOutcome, executeWrite } from './deviceWrite';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED, getPagination } from './helpers';
 import { deviceIdParamSchema, pidParamSchema, paginationQuerySchema } from './schemas';
 import {
@@ -136,12 +136,15 @@ processesRoutes.post(
       return c.json({ error: 'Device not found or access denied' }, 404);
     }
 
-    const result = await executeCommand(deviceId, CommandTypes.KILL_PROCESS, {
+    const result = await executeWrite(deviceId, CommandTypes.KILL_PROCESS, {
       pid,
       force
     }, { userId: auth.user?.id, timeoutMs: 15000 });
+    const failure = isCommandFailure(result)
+      ? buildCommandFailureResponse(result, 'Failed to kill process', { mutating: true })
+      : null;
 
-    await createAuditLog({
+    await auditWriteOutcome({
       orgId: device.orgId,
       actorId: auth.user.id,
       actorEmail: auth.user.email,
@@ -152,17 +155,15 @@ processesRoutes.post(
       details: {
         pid,
         force,
-        result: result.status
+        result: result.status,
+        unverified: failure?.body.unverified
       },
       ipAddress: getTrustedClientIpOrUndefined(c),
-      result: isCommandFailure(result) ? 'failure' : 'success',
+      result: failure ? 'failure' : 'success',
       errorMessage: auditErrorMessage(result)
     });
 
-    if (isCommandFailure(result)) {
-      const failure = buildCommandFailureResponse(result, 'Failed to kill process', { mutating: true });
-      return c.json(failure.body, failure.status);
-    }
+    if (failure) return c.json(failure.body, failure.status);
 
     try {
       const data = JSON.parse(result.stdout || '{}');
