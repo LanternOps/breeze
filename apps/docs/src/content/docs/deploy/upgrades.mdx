@@ -776,6 +776,21 @@ Before upgrading a proxy-fronted deployment to **v0.103.0 or later**, verify tha
 
 ## Version-specific notes
 
+### Unreleased: agents record commands before running them; new command index
+
+No setting to change. These agent changes apply once an agent is updated, also with [command reconcile](/deploy/command-reconcile/) off, which is the default:
+
+- The agent records a command on the device's disk before it runs it, so the same command delivered again, also after an agent restart, is not run again. A command that was running when the agent stopped is reported as interrupted. Terminal and other live session traffic is not recorded.
+- A command result is kept on disk until the server confirms it has it, for up to 7 days (at most 256 results or 64 MiB; beyond that, output and older results are dropped).
+- If the agent cannot record a command, for example because the disk is full or failing, it still runs it, possibly after a delay of up to about 10 seconds. It refuses the command (`acceptance_not_recorded`) only where the server offers command reconcile. A server that does not offer it never causes a refusal, except on a connection on which its welcome message never reaches the agent.
+
+For this feature, the server upgrade also adds a nullable column to `device_commands` (no action needed) and one index, in `2027-02-28-170000-device-commands-latest-wins-idx.sql`:
+
+| Change | Required action |
+|---|---|
+| The index is built with `CREATE INDEX CONCURRENTLY`. Command inserts and updates continue, but the build waits for transactions that are already open, and the new API does not start until it has finished. | Do not upgrade while a `pg_dump` or another long transaction is running. |
+| If the build is interrupted, the next start stops with `idx_device_commands_latest_wins build left an INVALID index`. | Run `DROP INDEX CONCURRENTLY public.idx_device_commands_latest_wins;`, then start the API again. |
+
 ### Unreleased: old Microsoft sign-in columns removed from portal logins
 
 **Take a database backup before you upgrade.** One migration, `2027-02-28-120000-portal-users-drop-entra-columns.sql`, permanently drops the `entra_oid` and `entra_tenant_id` columns from `portal_users`. Portal and Office add-in sign-in have used the `portal_user_identities` table since v0.128.0, and v0.131.0 stopped using the old columns (see [v0.131.0](#v01310--customer-portal-microsoft-sign-in-links-move-to-their-own-table)).
