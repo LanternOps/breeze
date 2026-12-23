@@ -56,6 +56,8 @@ import {
   DEFAULT_ROUTES, DOWNGRADE_POLICY, GRANT_VNC, GRANT_WEBRTC, SESSION_ENDED, VNC_EXCHANGE, desktopAccess, sessionRow, type Reply,
 } from '../__tests__/viewerApi';
 import { keyboardModeSupport } from '../keyboardMode';
+import { en } from '../strings/en';
+import { ENGLISH, type ViewerStringKey } from '../strings/types';
 import { capabilitiesFor } from '../transports/types';
 import { ClipboardChip } from './ClipboardChip';
 import CredentialsPromptModal from './CredentialsPromptModal';
@@ -272,7 +274,7 @@ const toolbarScenarios: Record<string, Scenario> = {
   },
   'Ctrl+Alt+Del was sent': async () => {
     const before = await toolbar();
-    await click(screen.getByText('Security screen'));
+    await click(screen.getByText(en.actionSecurityScreen));
     return added(before);
   },
   'fullscreen': async () => {
@@ -328,7 +330,7 @@ const notice = (cause: (s: Awaited<ReturnType<typeof desktop>>) => Promise<unkno
   return added(s.before);
 };
 const openMore = async (testId: string) => {
-  if (!screen.queryByTestId(testId)) await click(screen.getByTitle('More options'));
+  if (!screen.queryByTestId(testId)) await click(screen.getByTitle(en.moreOptions));
   await click(screen.getByTestId(testId));
 };
 const hasNotice = () => document.querySelector('span[title]') !== null;
@@ -337,10 +339,10 @@ const sendClipboard = async () => {
   await click(screen.getByTestId('clipboard-send-remote'));
   await until(hasNotice);
 };
-const paste = async () => { await click(screen.getByText('Paste Text')); await wait(600); };
+const paste = async () => { await click(screen.getByText(en.pasteText)); await wait(600); };
 const releaseStuckKeys = async () => {
-  await click(screen.getByTitle('More options'));
-  await click(screen.getByText('Release stuck keys'));
+  await click(screen.getByTitle(en.moreOptions));
+  await click(screen.getByText(en.releaseStuckKeys));
 };
 const pressKey = (s: { video(): HTMLElement }) => act(async () => { fireEvent.keyDown(s.video(), { key: 'a', code: 'KeyA' }); });
 const CLIPBOARD_STATUS = { type: 'status', hostToViewer: true, viewerToHost: true, chunked: true, maxTextBytes: 10, maxImageBytes: 10 };
@@ -372,7 +374,7 @@ const noticeScenarios: Record<string, Scenario> = {
   }, { readPasteText: async () => 'hello' }),
   'paste under way': notice(async (s) => {
     await typesText(s.peers[0]);
-    await click(screen.getByText('Paste Text'));
+    await click(screen.getByText(en.pasteText));
   }, { readPasteText: async () => 'x'.repeat(5000) }),
   'clipboard: empty': notice(sendClipboard),
   'clipboard: remote copy failed': notice(async (s) => {
@@ -404,7 +406,7 @@ const noticeScenarios: Record<string, Scenario> = {
     }
     await act(async () => { s.peers[0].clipboard.receive({ ...CLIPBOARD_STATUS, viewerToHost: false }); });
     await act(async () => { read(null); });
-    await until(() => document.querySelector('span[title*="disabled by policy"]') !== null);
+    await until(() => document.querySelector(`span[title*="${en.clipboardFailureDisabled}"]`) !== null);
     return added(s.before);
   },
   'Ctrl+V: the clipboard cannot be read': pasteFails(null),
@@ -495,7 +497,7 @@ const noticeScenarios: Record<string, Scenario> = {
     await renderViewer(DesktopViewer, { connection: { ...authorized(), osType: 'windows' }, host: fakeHost({ media: { attach: () => noop } }).host });
     await connected(peers[0]);
     const before = texts();
-    await click(screen.getByText('Paste Text'));
+    await click(screen.getByText(en.pasteText));
     return added(before);
   },
 };
@@ -547,7 +549,7 @@ const sessionScenarios: Record<string, Scenario> = {
     const s = await desktop();
     await typesText(s.peers[0]);
     await openMore('toggle-stats-overlay');
-    if (!screen.queryByTestId('toggle-view-only')) await click(screen.getByTitle('More options'));
+    if (!screen.queryByTestId('toggle-view-only')) await click(screen.getByTitle(en.moreOptions));
     await click(screen.getByTestId('toggle-view-only'));
     return texts();
   },
@@ -606,7 +608,7 @@ const sessionScenarios: Record<string, Scenario> = {
     const before = texts();
     let refuse!: (v: null) => void;
     mocks.connectWebRTC.mockReturnValue(new Promise((r) => { refuse = r; }));
-    await act(async () => { fireEvent.change(screen.getByLabelText('Session'), { target: { value: '3' } }); });
+    await act(async () => { fireEvent.change(screen.getByLabelText(en.session), { target: { value: '3' } }); });
     const during = added(before);
     await act(async () => { refuse(null); });
     return during;
@@ -635,7 +637,7 @@ const sessionScenarios: Record<string, Scenario> = {
 };
 const openStats = () => openMore('toggle-stats-overlay');
 async function switchTo(name: 'WebRTC' | 'VNC') {
-  await click(screen.getByTitle('Switch transport'));
+  await click(screen.getByTitle(en.switchTransport));
   const options = screen.getAllByText(name);
   await click(options[options.length - 1]);
   await wait();
@@ -981,6 +983,64 @@ it('host.strings overrides one key and leaves the rest English', async () => {
   const { before } = await desktop('windows', { strings: { moreOptions: 'Weitere Optionen' } });
   expect(before).toContain('button[title]: Weitere Optionen');
   expect(before).toEqual(english.map((line) => line.replace('More options', 'Weitere Optionen')));
+});
+
+// ── No text beside the catalog ───────────────────────────────────────
+// The same scenarios with a key in place of every text: what is still a word
+// then is written in the code, not in the catalog.
+
+/** `⟦key⟧`, then the placeholders. Ends like the English text, which decides whether a full stop is added. */
+const keyInstead = (key: string, text: string) =>
+  `⟦${key}⟧${(text.match(/\{\w+\}/g) ?? []).join(' ')}${/[.!?…]$/.test(text) ? '.' : ''}`;
+
+/** What the API, the agent, the device or this file says, and names that are the same in every language. */
+const NOT_OURS = [
+  // Protocol, codec and network names.
+  /\b(WebRTC|VNC|WebSocket \(JPEG\)|WS|H264|FFmpeg|host|udp|relay|ftp:)(?!\w)/g,
+  // The key of a shortcut.
+  /\b[VFR]\b/g,
+  // Names and paths.
+  /\b(PC-1|Left|olive|max)\b|\/pictures\/shot\.png/g,
+  // Reasons of the API, the agent, the device and the program around the viewer.
+  /\bE_[A-Z]+ \d+|disk full|too many attempts/g,
+];
+const wordsBesideTheCatalog = (line: string) => {
+  const text = line.replace(/^(onError|[\w-]+(\[[\w-]+\])?): /, '').replace(/⟦\w+⟧/g, ' ')
+    .replace(String((DOWNGRADE_POLICY.body as { error: string }).error), ' ');
+  return NOT_OURS.reduce((left, known) => left.replace(known, ' '), text);
+};
+
+/** Keys that no scenario of this pass shows. */
+const NEVER_SEEN: Partial<Record<ViewerStringKey, string>> = {
+  shortcutOnMac: 'its test loads the toolbar anew, with a catalog of its own; the snapshot shows the text',
+  physicalKeysNotConnected: 'the control is not there before a connection',
+  physicalKeysNotOnVnc: 'the control is not there on VNC',
+  switchRestored: 'the message is set while the session is up, and only the error card shows it',
+  switchNotRestored: 'the message is set while the viewer reconnects, and only the error card shows it',
+};
+
+describe('a key in place of every text', () => {
+  const texts = { ...en };
+  const seen = new Set<string>();
+  const use = (catalog: Record<string, string>) => {
+    Object.assign(en, catalog);
+    Object.assign(ENGLISH, catalog);
+  };
+  beforeEach(() => use(Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, keyInstead(key, text)]))));
+  afterEach(() => use(texts));
+
+  const all = Object.values(SCENARIOS).flatMap((scenarios) => Object.entries(scenarios));
+  it.each(all)('%s', async (_name, run) => {
+    const lines = await run();
+    for (const line of lines) for (const [, key] of line.matchAll(/⟦(\w+)⟧/g)) seen.add(key);
+    expect(lines.filter((line) => /\{\w+\}/.test(line)), 'a placeholder without a value').toEqual([]);
+    expect(lines.filter((line) => /\p{L}/u.test(wordsBesideTheCatalog(line))), 'a text that is not in the catalog').toEqual([]);
+  });
+
+  // Needs the scenarios above, so it fails when it runs alone.
+  it('shows every text of the catalog', () => {
+    expect(Object.keys(texts).filter((key) => !seen.has(key)).sort()).toEqual(Object.keys(NEVER_SEEN).sort());
+  });
 });
 
 // Last: it loads the modules anew, and whatever loads after that has classes of

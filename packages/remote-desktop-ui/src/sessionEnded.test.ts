@@ -9,7 +9,6 @@ import {
   nextAnswerPollInterval,
   parseRetryAfterMs,
   SessionEndedError,
-  SESSION_ENDED_DEFAULT_MESSAGE,
   AgentSessionError,
   type AuthenticatedConnectionParams,
 } from './webrtc';
@@ -225,7 +224,7 @@ describe('createWebRTCSession — session-ended (401) handling', () => {
 
     const error = await createWebRTCSession(baseParams, videoEl).catch((err) => err);
     expect(error).toBeInstanceOf(SessionEndedError);
-    expect(error.message).toBe(SESSION_ENDED_DEFAULT_MESSAGE);
+    expect(error.message).toBe('This remote session has ended.');
     expect(offers).toBe(0);
     expect(createOffer).not.toHaveBeenCalled();
   });
@@ -282,7 +281,7 @@ describe('createWebRTCSession — session-ended (401) handling', () => {
 
     const error = await createWebRTCSession(baseParams, videoEl).catch((err) => err);
     expect(error).toBeInstanceOf(SessionEndedError);
-    expect(error.message).toBe(SESSION_ENDED_DEFAULT_MESSAGE);
+    expect(error.message).toBe('This remote session has ended.');
   });
 
   it('throws SessionEndedError when the answer poll returns 401', async () => {

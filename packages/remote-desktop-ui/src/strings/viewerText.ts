@@ -1,0 +1,28 @@
+import { ENGLISH, type ViewerStrings } from './types';
+
+/** A text whose catalog is only known where it is shown. */
+export type ViewerText = (strings: ViewerStrings) => string;
+
+/**
+ * An error that can reach the operator. A string is shown as it is: the text of
+ * the API or the agent. `message` is English in both cases, for the log.
+ */
+export class ViewerTextError extends Error {
+  readonly text: string | ViewerText;
+
+  constructor(text: string | ViewerText) {
+    super(resolveText(text, ENGLISH));
+    this.name = 'ViewerTextError';
+    this.text = text;
+  }
+}
+
+export function resolveText(text: string | ViewerText, strings: ViewerStrings): string {
+  return typeof text === 'string' ? text : text(strings);
+}
+
+/** What to show for something that was thrown. */
+export function errorText(err: unknown, strings: ViewerStrings): string {
+  if (err instanceof ViewerTextError) return resolveText(err.text, strings);
+  return err instanceof Error ? err.message : String(err);
+}
