@@ -173,7 +173,11 @@ describe('the other commands of the heartbeat', () => {
 
   describe('when the older one itself is held', () => {
     const saved = { ...typeHolds };
-    beforeEach(() => { registerTypeHold('set_auto_update', async ({ payload }) => (payload as { n: string }).n === 'older'); });
+    beforeEach(() => {
+      for (const type of ['set_auto_update', 'peripheral_policy_sync']) {
+        registerTypeHold(type, async ({ payload }) => (payload as { n: string }).n === 'older');
+      }
+    });
     afterEach(() => { __resetTypeHoldsForTests(); Object.assign(typeHolds, saved); });
 
     it('the newer one waits with it, and a restart does not wait for either', async () => {
@@ -181,6 +185,13 @@ describe('the other commands of the heartbeat', () => {
       await insert('set_auto_update', 'newer');
       await insert('reboot', 'reboot');
       expect(await heartbeat()).toEqual(['reboot']);
+    });
+
+    it('so does a newer one of the other type of its group', async () => {
+      await insert('peripheral_policy_sync', 'older');
+      await insert('peripheral_policy_sync_v2', 'newer');
+      await insert('set_auto_update', 'other group');
+      expect(await heartbeat()).toEqual(['other group']);
     });
   });
 
@@ -193,7 +204,12 @@ describe('the other commands of the heartbeat', () => {
   });
 });
 
-describe('claims at the same moment', () => {
+describe.each(['off', 'on'])('claims at the same moment, switch %s', (stage) => {
+  beforeEach(() => { vi.stubEnv('COMMAND_RECONCILE', stage); });
+
+  const open: Array<() => Promise<void>> = [];
+  afterEach(async () => { for (const commit of open.splice(0)) await commit(); }); // a failed test must not keep its locks
+
   /** Runs `claim` and keeps its transaction open until `commit`. */
   async function uncommitted<T>(claim: () => Promise<T>) {
     let commit!: () => void;
@@ -201,7 +217,9 @@ describe('claims at the same moment', () => {
     let done!: (value: T) => void;
     const claimed = new Promise<T>((resolve) => { done = resolve; });
     const ended = withSystemDbAccessContext(async () => { done(await claim()); await gate; });
-    return { claimed: await Promise.race([claimed, ended.then(() => { throw new Error('ended early'); })]) as T, commit: async () => { commit(); await ended; } };
+    const handle = { commit: async () => { commit(); await ended; } };
+    open.push(handle.commit);
+    return { ...handle, claimed: await Promise.race([claimed, ended.then((): never => { throw new Error('ended early'); })]) };
   }
 
   it('a heartbeat while the push of the older one has not committed its claim takes neither', async () => {

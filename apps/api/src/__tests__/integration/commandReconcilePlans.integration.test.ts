@@ -223,12 +223,12 @@ describe('the look for an older command that waits or is on its way', () => {
     ['refresh_inventory', 'pending', 0],
     ['set_log_level', 'sent', 2],
     ['set_log_level', 'pending', 2],
-  ] as const)('%s behind an older %s one: its caller looks %i times in a wait of five seconds', async (type, status, looks) => {
+  ] as const)('%s behind an older %s one: its caller looks %i times in a wait of six seconds', async (type, status, looks) => {
     await getTestDb().insert(deviceCommands).values({
       deviceId: device.deviceId, type, payload: {}, status, createdAt: new Date(Date.now() - 60_000), ...(status === 'sent' ? { executedAt: new Date() } : {}),
     });
     sent.length = 0;
-    await withSystemDbAccessContext(() => executeCommand(device.deviceId, type, {}, { timeoutMs: 5_000 }));
+    await withSystemDbAccessContext(() => executeCommand(device.deviceId, type, {}, { timeoutMs: 5_900 }));
     expect(sent.filter(({ query }) => query.startsWith(LOOK))).toHaveLength(looks);
   });
 });
