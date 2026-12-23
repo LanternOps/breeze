@@ -467,7 +467,6 @@
     "alerts": "Alertas",
     "alert": "alerta",
     "dismissedAlertsAreHiddenForGoodWarranty": "Os alertas dispensados ficam ocultos permanentemente. O vencimento da garantia não gerará outro alerta para a mesma data final; outros alertas ainda poderão ser disparados se suas condições ocorrerem novamente.",
-    "cancel": "Cancelar",
     "allClear": "Tudo em ordem",
     "noActiveAlertsYourFleetIsHealthy": "Nenhum alerta ativo. Sua frota está saudável.",
     "noDevicesTitle": "Nenhum dispositivo ainda",
@@ -485,7 +484,7 @@
     "alertResolved": "Alerta resolvido",
     "alertSuppressed": "\"{{title}}\" suprimido",
     "failedToSuppressAlert": "Falha ao suprimir alerta",
-    "failedToRestoreAlert": "Não foi possível restaurar o alerta. Ele continua suprimido.",
+    "failedToRestoreAlert": "Não foi possível confirmar o fim da supressão. Não se sabe se o alerta ainda está suprimido.",
     "failedBulkAction": "Falha ao {{action}} alertas",
     "skippedCount": "{{count}} ignorados",
     "failedCount": "{{count}} falharam",
@@ -493,9 +492,8 @@
     "alertsBulkActioned": "{{count}} alerta {{action}}{{extras}}",
     "bulkAction": {
       "dismiss": "Dispensar permanentemente",
-      "suppress": "Suprimir",
       "resolve": "Resolver",
-      "update": "Atualizar"
+      "acknowledge": "Reconhecer"
     },
     "alertCountQuestion": "{{count}} alerta?",
     "alertsBulkActioned_one": "{{count}} alerta {{action}}{{extras}}",
@@ -509,6 +507,10 @@
       "dismissed": "dispensado"
     },
     "bulkConfirmQuestion": "{{action}} {{count}} alerta?",
+    "bulkLeftOut": "{{count}} alerta fica de fora: mudou ou saiu da lista desde a pergunta.",
+    "bulkLeftOut_one": "{{count}} alerta fica de fora: mudou ou saiu da lista desde a pergunta.",
+    "bulkLeftOut_other": "{{count}} alertas ficam de fora: mudaram ou saíram da lista desde a pergunta.",
+    "bulkNoneLeft": "Nenhum destes alertas continua como estava no momento da pergunta. Não há nada a confirmar.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerta?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
     "subtitle": "Monitore alertas em seus dispositivos. Os limites ficam em <monitors>Monitores</monitors>; implante-os nos clientes com <policies>Políticas de configuração</policies>."
@@ -638,6 +640,7 @@
     "acknowledgeGroup": "Reconhecer grupo",
     "resolveGroup": "Resolver grupo",
     "resolveQuestion": "Resolver este grupo?",
+    "unknownOrganization": "Organização desconhecida",
     "resolveMessage_one": "Isto resolve {{count}} alerta do grupo “{{title}}”.",
     "resolveMessage_other": "Isto resolve {{count}} alertas do grupo “{{title}}”.",
     "markWrongGroup": "Marcar grupo como incorreto",
@@ -1061,15 +1064,17 @@
     "suppress": "Suprimir"
   },
   "alertActions": {
-    "resolveOptions": "Mais opções: {{title}}",
-    "resolveWithNote": "Resolver com uma nota",
-    "noteFor": "O que resolveu “{{title}}”? A nota fica guardada com o alerta.",
+    "resolveTitle": "Resolver este alerta?",
+    "resolveMessage": "Um alerta resolvido não pode ser reaberto. A nota fica guardada com o alerta.",
+    "resolvedStaysResolved": "Alertas resolvidos não podem ser reabertos.",
     "resolutionNote": "Nota de resolução (opcional)",
     "endSuppression": "Encerrar supressão",
     "endSuppressionFor": "Encerrar supressão: {{title}}",
-    "endSuppressionHint": "Tornar este alerta ativo novamente",
+    "endSuppressionHint": "Encerrar a supressão; o alerta fica aberto novamente",
     "suppressionEnded": "“{{title}}” não está mais suprimido",
+    "suppressionEndedStatus": "“{{title}}” não está mais suprimido. Status: {{status}}",
     "suppressedUntil": "Suprimido até {{date}}",
+    "suppressionPassed": "A supressão terminou em {{date}}",
     "suppressedForever": "Suprimido sem data de término",
     "dismissTitle": "Dispensar este alerta permanentemente?",
     "dismissed": "“{{title}}” dispensado",

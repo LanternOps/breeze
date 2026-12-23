@@ -127,7 +127,6 @@ type AlertListProps = {
   onSelect?: (alert: Alert) => void;
   onAcknowledge?: (alert: Alert) => void;
   onResolve?: (alert: Alert) => void;
-  onResolveWithNote?: (alert: Alert) => void;
   onSuppress?: (alert: Alert) => void;
   onUnsuppress?: (alert: Alert) => void;
   onDismiss?: (alert: Alert) => void;
@@ -172,7 +171,6 @@ export default function AlertList({
   onSelect,
   onAcknowledge,
   onResolve,
-  onResolveWithNote,
   onSuppress,
   onUnsuppress,
   onDismiss,
@@ -826,7 +824,6 @@ export default function AlertList({
                                 alertTitle={alert.title}
                                 look="row"
                                 onResolve={() => onResolve?.(alert)}
-                                onResolveWithNote={() => onResolveWithNote?.(alert)}
                               />
                             )}
                             {canWrite && alert.status !== 'suppressed' && alert.status !== 'resolved' && alert.status !== 'dismissed' && (

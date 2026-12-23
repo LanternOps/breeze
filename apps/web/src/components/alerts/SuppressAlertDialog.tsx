@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { Dialog } from '../shared/Dialog';
@@ -22,6 +22,9 @@ type SuppressAlertDialogProps = {
   alertTitle?: string;
   /** Number of alerts being suppressed; drives the bulk copy. Defaults to 1. */
   count?: number;
+  /** Said under the question, e.g. that some alerts are left out. */
+  notice?: ReactNode;
+  disabled?: boolean;
   onCancel: () => void;
   /**
    * Receives the resolved absolute, strictly-future suppression deadline, or
@@ -30,7 +33,7 @@ type SuppressAlertDialogProps = {
   onConfirm: (until: Date | null) => void;
 };
 
-export default function SuppressAlertDialog({ alertTitle, count = 1, onCancel, onConfirm }: SuppressAlertDialogProps) {
+export default function SuppressAlertDialog({ alertTitle, count = 1, notice, disabled = false, onCancel, onConfirm }: SuppressAlertDialogProps) {
   const { t } = useTranslation('alerts');
   const [choice, setChoice] = useState<Choice>('24h');
 
@@ -51,6 +54,7 @@ export default function SuppressAlertDialog({ alertTitle, count = 1, onCancel, o
         {count > 1
           ? t('suppressAlertDialog.bulkQuestion', { count })
           : t('suppressAlertDialog.question', { title: alertTitle })}
+        {notice}
       </p>
 
       <fieldset className="mt-4 space-y-2" data-testid="suppress-duration-options">
@@ -96,7 +100,8 @@ export default function SuppressAlertDialog({ alertTitle, count = 1, onCancel, o
         <button
           type="button"
           onClick={confirm}
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90"
+          disabled={disabled}
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           data-testid="suppress-confirm"
         >
           {t('suppressAlertDialog.suppress')}

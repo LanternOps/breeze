@@ -467,7 +467,6 @@
     "alerts": "Avvisi",
     "alert": "avviso",
     "dismissedAlertsAreHiddenForGoodWarranty": "Gli avvisi ignorati vengono nascosti definitivamente. La scadenza della garanzia non genererà un nuovo avviso per la stessa data di fine; altri avvisi possono comunque attivarsi di nuovo se la relativa condizione si ripresenta.",
-    "cancel": "Annulla",
     "allClear": "Tutto regolare",
     "noActiveAlertsYourFleetIsHealthy": "Nessun avviso attivo. La flotta è operativa.",
     "noDevicesTitle": "Nessun dispositivo ancora",
@@ -485,7 +484,7 @@
     "alertResolved": "Avviso risolto",
     "alertSuppressed": "\"{{title}}\" soppresso",
     "failedToSuppressAlert": "Impossibile sopprimere l'avviso",
-    "failedToRestoreAlert": "Impossibile ripristinare l'avviso. È ancora soppresso.",
+    "failedToRestoreAlert": "Impossibile confermare la fine della soppressione. Non è noto se l'avviso sia ancora soppresso.",
     "failedBulkAction": "Impossibile {{action}} gli avvisi",
     "skippedCount": "{{count}} ignorati",
     "failedCount": "{{count}} non riusciti",
@@ -493,9 +492,8 @@
     "alertsBulkActioned": "{{count}} avviso {{action}}{{extras}}",
     "bulkAction": {
       "dismiss": "Ignora definitivamente",
-      "suppress": "Sopprimi",
       "resolve": "Risolvi",
-      "update": "Aggiorna"
+      "acknowledge": "Conferma"
     },
     "alertCountQuestion": "{{count}} avviso?",
     "alertsBulkActioned_one": "{{count}} avviso {{action}}{{extras}}",
@@ -509,6 +507,10 @@
       "dismissed": "ignorato"
     },
     "bulkConfirmQuestion": "{{action}} {{count}} avviso?",
+    "bulkLeftOut": "{{count}} avviso viene escluso: è cambiato o non è più nell'elenco da quando è stata posta la domanda.",
+    "bulkLeftOut_one": "{{count}} avviso viene escluso: è cambiato o non è più nell'elenco da quando è stata posta la domanda.",
+    "bulkLeftOut_other": "{{count}} avvisi vengono esclusi: sono cambiati o non sono più nell'elenco da quando è stata posta la domanda.",
+    "bulkNoneLeft": "Nessuno di questi avvisi è rimasto com'era al momento della domanda. Non c'è nulla da confermare.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} avviso?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} avvisi?",
     "subtitle": "Monitora gli avvisi su tutti i dispositivi. Le soglie si definiscono in <monitors>Monitor</monitors>; distribuiscile ai clienti con <policies>Criteri di configurazione</policies>."
@@ -638,6 +640,7 @@
     "acknowledgeGroup": "Conferma gruppo",
     "resolveGroup": "Risolvi gruppo",
     "resolveQuestion": "Risolvere questo gruppo?",
+    "unknownOrganization": "Organizzazione sconosciuta",
     "resolveMessage_one": "Questo risolve {{count}} avviso del gruppo “{{title}}”.",
     "resolveMessage_other": "Questo risolve {{count}} avvisi del gruppo “{{title}}”.",
     "markWrongGroup": "Segna gruppo errato",
@@ -1061,15 +1064,17 @@
     "suppress": "Sopprimi"
   },
   "alertActions": {
-    "resolveOptions": "Altre opzioni: {{title}}",
-    "resolveWithNote": "Risolvi con una nota",
-    "noteFor": "Che cosa ha risolto “{{title}}”? La nota resta con l'avviso.",
+    "resolveTitle": "Risolvere questo avviso?",
+    "resolveMessage": "Un avviso risolto non può essere riaperto. La nota resta con l'avviso.",
+    "resolvedStaysResolved": "Gli avvisi risolti non possono essere riaperti.",
     "resolutionNote": "Nota di risoluzione (facoltativa)",
     "endSuppression": "Termina soppressione",
     "endSuppressionFor": "Termina soppressione: {{title}}",
-    "endSuppressionHint": "Rendi di nuovo attivo questo avviso",
+    "endSuppressionHint": "Termina la soppressione; l'avviso è di nuovo aperto",
     "suppressionEnded": "“{{title}}” non è più soppresso",
+    "suppressionEndedStatus": "“{{title}}” non è più soppresso. Stato: {{status}}",
     "suppressedUntil": "Soppresso fino al {{date}}",
+    "suppressionPassed": "La soppressione è terminata il {{date}}",
     "suppressedForever": "Soppresso senza data di fine",
     "dismissTitle": "Ignorare definitivamente questo avviso?",
     "dismissed": "“{{title}}” ignorato",

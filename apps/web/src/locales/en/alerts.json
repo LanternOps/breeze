@@ -467,7 +467,6 @@
     "alerts": "Alerts",
     "alert": "alert",
     "dismissedAlertsAreHiddenForGoodWarranty": "Dismissed alerts are hidden for good. Warranty expiry won't re-alert for the same end date; other alerts can still fire fresh if their condition recurs.",
-    "cancel": "Cancel",
     "allClear": "All clear",
     "noActiveAlertsYourFleetIsHealthy": "No active alerts. Your fleet is healthy.",
     "noDevicesTitle": "No devices reporting yet",
@@ -485,7 +484,7 @@
     "alertResolved": "Alert marked as resolved",
     "alertSuppressed": "\"{{title}}\" suppressed",
     "failedToSuppressAlert": "Couldn't suppress the alert",
-    "failedToRestoreAlert": "Couldn't restore the alert. It is still suppressed.",
+    "failedToRestoreAlert": "Couldn't confirm that the suppression ended. It is not known whether the alert is still suppressed.",
     "failedBulkAction": "Failed to {{action}} alerts",
     "skippedCount": "{{count}} skipped",
     "failedCount": "{{count}} failed",
@@ -493,9 +492,8 @@
     "alertsBulkActioned": "{{count}} alert {{action}}{{extras}}",
     "bulkAction": {
       "dismiss": "Permanently dismiss",
-      "suppress": "Suppress",
       "resolve": "Resolve",
-      "update": "Update"
+      "acknowledge": "Acknowledge"
     },
     "alertCountQuestion": "{{count}} alert?",
     "alertsBulkActioned_one": "{{count}} alert {{action}}{{extras}}",
@@ -509,6 +507,10 @@
       "dismissed": "dismissed"
     },
     "bulkConfirmQuestion": "{{action}} {{count}} alert?",
+    "bulkLeftOut": "{{count}} alert is left out: it changed or left the list since you were asked.",
+    "bulkLeftOut_one": "{{count}} alert is left out: it changed or left the list since you were asked.",
+    "bulkLeftOut_other": "{{count}} alerts are left out: they changed or left the list since you were asked.",
+    "bulkNoneLeft": "None of these alerts is as it was when you were asked. There is nothing to confirm.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alert?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alerts?",
     "subtitle": "Monitor alerts across your devices. Thresholds live in <monitors>Monitors</monitors>; deploy them to clients with <policies>Configuration Policies</policies>."
@@ -638,6 +640,7 @@
     "acknowledgeGroup": "Acknowledge group",
     "resolveGroup": "Resolve group",
     "resolveQuestion": "Resolve this group?",
+    "unknownOrganization": "Unknown organization",
     "resolveMessage_one": "This resolves {{count}} alert of the group “{{title}}”.",
     "resolveMessage_other": "This resolves {{count}} alerts of the group “{{title}}”.",
     "markWrongGroup": "Mark wrong group",
@@ -1061,15 +1064,17 @@
     "suppress": "Suppress"
   },
   "alertActions": {
-    "resolveOptions": "More options: {{title}}",
-    "resolveWithNote": "Resolve with a note",
-    "noteFor": "What fixed “{{title}}”? The note stays with the alert.",
+    "resolveTitle": "Resolve this alert?",
+    "resolveMessage": "A resolved alert can't be opened again. A note stays with it.",
+    "resolvedStaysResolved": "Resolved alerts can't be opened again.",
     "resolutionNote": "Resolution note (optional)",
     "endSuppression": "End suppression",
     "endSuppressionFor": "End suppression: {{title}}",
-    "endSuppressionHint": "Make this alert active again",
+    "endSuppressionHint": "End the suppression; the alert is open again",
     "suppressionEnded": "“{{title}}” is no longer suppressed",
+    "suppressionEndedStatus": "“{{title}}” is no longer suppressed. Status: {{status}}",
     "suppressedUntil": "Suppressed until {{date}}",
+    "suppressionPassed": "The suppression ended on {{date}}",
     "suppressedForever": "Suppressed with no end date",
     "dismissTitle": "Dismiss this alert permanently?",
     "dismissed": "“{{title}}” dismissed",

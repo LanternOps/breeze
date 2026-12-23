@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import userEvent from '@testing-library/user-event';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -86,17 +87,49 @@ describe('AlertsPage: one set of actions', () => {
     await waitFor(() => expect(within(drawer).getByRole('button', { name: 'Suppress' })).toBeInTheDocument());
   });
 
-  it('Resolve in a row and in the drawer is one press, with a note as an extra choice', async () => {
+  it('Resolve in a row and in the drawer asks first, in the same dialog', async () => {
+    const user = userEvent.setup();
     render(<AlertsPage />);
     fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    const dialog = await screen.findByRole('dialog', { name: 'Resolve this alert?' });
+    expect(dialog).toHaveTextContent('Alert 1');
+    expect(posts()).toHaveLength(0);
+    expect(within(dialog).getByTestId('alert-resolve-note')).toHaveFocus();
+    await user.keyboard('{Enter}');
     await waitFor(() => expect(posts().map(([u, i]) => [u, i?.body])).toEqual([[`/alerts/${make(1).id}/resolve`, '{"note":""}']]));
+
     fireEvent.click(await rowEl(2));
-    const drawer = await screen.findByRole('dialog');
-    fireEvent.click(within(drawer).getByTestId('alert-resolve-options'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Resolve with a note' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Resolve' }));
+    expect(posts()).toHaveLength(1);
     fireEvent.change(await screen.findByTestId('alert-resolve-note'), { target: { value: 'done' } });
-    fireEvent.click(screen.getByTestId('alert-resolve-note-confirm'));
+    fireEvent.click(screen.getByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(posts()[1]?.[1]?.body).toBe('{"note":"done"}'));
+    expect(posts()[1]?.[0]).toBe(`/alerts/${make(2).id}/resolve`);
+    expect(screen.queryByRole('button', { name: /more options/i })).toBeNull();
+  });
+
+  it('Escape closes the question and leaves the drawer', async () => {
+    const user = userEvent.setup();
+    render(<AlertsPage />);
+    fireEvent.click(await rowEl(1));
+    const drawer = await screen.findByRole('dialog', { name: /Alert 1/ });
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Resolve' }));
+    await screen.findByTestId('alert-resolve-note');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('alert-resolve-note')).toBeNull());
+    expect(drawer).toBeInTheDocument();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a refused Resolve keeps the dialog and the note for another try', async () => {
+    onPost = () => json({ error: 'Not now' }, 403);
+    render(<AlertsPage />);
+    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.change(await screen.findByTestId('alert-resolve-note'), { target: { value: 'long story' } });
+    fireEvent.click(screen.getByTestId('alert-resolve-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Not now' })));
+    expect(screen.getByTestId('alert-resolve-note')).toHaveValue('long story');
+    expect(screen.getByTestId('alert-resolve-confirm')).toBeEnabled();
   });
 
   it('a resolve that finishes after another alert was opened does not close that drawer', async () => {
@@ -104,6 +137,7 @@ describe('AlertsPage: one set of actions', () => {
     onPost = () => new Promise<Response>((r) => { answer = r; });
     render(<AlertsPage />);
     fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     fireEvent.click(await rowEl(2));
     const drawer = await screen.findByRole('dialog', { name: /Alert 2/ });
     await act(async () => { answer(json({})); });

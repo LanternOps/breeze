@@ -467,7 +467,6 @@
     "alerts": "Warnungen",
     "alert": "Alarm",
     "dismissedAlertsAreHiddenForGoodWarranty": "Verworfene Warnungen werden endgültig ausgeblendet. Bei Ablauf der Garantie wird für dasselbe Enddatum keine erneute Benachrichtigung angezeigt. Andere Warnungen können weiterhin ausgelöst werden, wenn ihr Zustand erneut auftritt.",
-    "cancel": "Abbrechen",
     "allClear": "Alles klar",
     "noActiveAlertsYourFleetIsHealthy": "Keine aktiven Warnungen. Ihre Flotte ist gesund.",
     "noDevicesTitle": "Noch keine Geräte vorhanden",
@@ -485,7 +484,7 @@
     "alertResolved": "Warnung behoben",
     "alertSuppressed": "„{{title}}“ unterdrückt",
     "failedToSuppressAlert": "Warnung konnte nicht unterdrückt werden",
-    "failedToRestoreAlert": "Der Alarm konnte nicht wiederhergestellt werden. Er ist weiterhin unterdrückt.",
+    "failedToRestoreAlert": "Das Ende der Unterdrückung konnte nicht bestätigt werden. Es ist nicht bekannt, ob der Alarm noch unterdrückt ist.",
     "failedBulkAction": "{{action}} Warnungen konnten nicht erstellt werden",
     "skippedCount": "{{count}} übersprungen",
     "failedCount": "{{count}} fehlgeschlagen",
@@ -493,9 +492,8 @@
     "alertsBulkActioned": "{{count}} Alarm {{action}}{{extras}}",
     "bulkAction": {
       "dismiss": "Endgültig ausblenden",
-      "suppress": "Unterdrücken",
       "resolve": "Lösen",
-      "update": "Aktualisieren"
+      "acknowledge": "Bestätigen"
     },
     "alertCountQuestion": "{{count}} Alarm?",
     "alertsBulkActioned_one": "{{count}} Alarm {{action}}{{extras}}",
@@ -509,6 +507,10 @@
       "dismissed": "ausgeblendet"
     },
     "bulkConfirmQuestion": "{{action}} {{count}} Alarm?",
+    "bulkLeftOut": "{{count}} Alarm wird ausgelassen: Er hat sich seit der Rückfrage geändert oder ist nicht mehr in der Liste.",
+    "bulkLeftOut_one": "{{count}} Alarm wird ausgelassen: Er hat sich seit der Rückfrage geändert oder ist nicht mehr in der Liste.",
+    "bulkLeftOut_other": "{{count}} Alarme werden ausgelassen: Sie haben sich seit der Rückfrage geändert oder sind nicht mehr in der Liste.",
+    "bulkNoneLeft": "Keiner dieser Alarme ist noch so wie bei der Rückfrage. Es gibt nichts zu bestätigen.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} Alarm?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} Warnungen?",
     "subtitle": "Überwachen Sie Warnungen auf Ihren Geräten. Schwellenwerte werden unter <monitors>Monitore</monitors> festgelegt und über <policies>Konfigurationsrichtlinien</policies> an Kunden ausgerollt."
@@ -638,6 +640,7 @@
     "acknowledgeGroup": "Gruppe bestätigen",
     "resolveGroup": "Gruppe auflösen",
     "resolveQuestion": "Diese Gruppe lösen?",
+    "unknownOrganization": "Unbekannte Organisation",
     "resolveMessage_one": "Damit wird {{count}} Alarm der Gruppe „{{title}}“ gelöst.",
     "resolveMessage_other": "Damit werden {{count}} Alarme der Gruppe „{{title}}“ gelöst.",
     "markWrongGroup": "Falsche Gruppe markieren",
@@ -1061,15 +1064,17 @@
     "suppress": "Unterdrücken"
   },
   "alertActions": {
-    "resolveOptions": "Weitere Optionen: {{title}}",
-    "resolveWithNote": "Mit Notiz lösen",
-    "noteFor": "Wie wurde „{{title}}“ gelöst? Die Notiz bleibt beim Alarm.",
+    "resolveTitle": "Diesen Alarm lösen?",
+    "resolveMessage": "Ein gelöster Alarm kann nicht wieder geöffnet werden. Eine Notiz bleibt beim Alarm.",
+    "resolvedStaysResolved": "Gelöste Alarme können nicht wieder geöffnet werden.",
     "resolutionNote": "Lösungsnotiz (optional)",
     "endSuppression": "Unterdrückung beenden",
     "endSuppressionFor": "Unterdrückung beenden: {{title}}",
-    "endSuppressionHint": "Diesen Alarm wieder aktiv machen",
+    "endSuppressionHint": "Unterdrückung beenden; der Alarm ist dann wieder offen",
     "suppressionEnded": "„{{title}}“ wird nicht mehr unterdrückt",
+    "suppressionEndedStatus": "„{{title}}“ wird nicht mehr unterdrückt. Status: {{status}}",
     "suppressedUntil": "Unterdrückt bis {{date}}",
+    "suppressionPassed": "Die Unterdrückung endete am {{date}}",
     "suppressedForever": "Ohne Enddatum unterdrückt",
     "dismissTitle": "Diesen Alarm endgültig ausblenden?",
     "dismissed": "„{{title}}“ ausgeblendet",

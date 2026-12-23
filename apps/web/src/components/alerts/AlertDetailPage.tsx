@@ -498,8 +498,7 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                 alertTitle={alert.title}
                 look="bar"
                 disabled={actionInProgress}
-                onResolve={() => void actions.resolve(alert)}
-                onResolveWithNote={() => actions.requestResolveNote(alert)}
+                onResolve={() => actions.requestResolve(alert)}
               />
             )}
           </div>

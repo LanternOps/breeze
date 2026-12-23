@@ -77,7 +77,6 @@ type AlertDetailsProps = {
   onClose: () => void;
   onAcknowledge?: (alert: Alert) => void;
   onResolve?: (alert: Alert) => void;
-  onResolveWithNote?: (alert: Alert) => void;
   onSuppress?: (alert: Alert) => void;
   onUnsuppress?: (alert: Alert) => void;
   onDismiss?: (alert: Alert) => void;
@@ -107,7 +106,6 @@ export default function AlertDetails({
   onClose,
   onAcknowledge,
   onResolve,
-  onResolveWithNote,
   onSuppress,
   onUnsuppress,
   onDismiss,
@@ -421,7 +419,7 @@ export default function AlertDetails({
               data-testid="alert-view-ticket"
             >
               <Ticket className="mr-1.5 inline-block h-4 w-4" />
-              {t('alertDetails.viewTicket', { ticket: openLinkedTicket.internalNumber ?? '' })}
+              {t('alertDetails.viewTicket', { ticket: openLinkedTicket.internalNumber ?? openLinkedTicket.subject })}
             </a>
           )}
           {canCreateTicket && !openLinkedTicket && (
@@ -496,7 +494,6 @@ export default function AlertDetails({
               look="bar"
               disabled={submitting}
               onResolve={() => onResolve?.(alert)}
-              onResolveWithNote={() => onResolveWithNote?.(alert)}
             />
           )}
         </div>

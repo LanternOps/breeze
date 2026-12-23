@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2 } from "lucide-react";
+import { AlertTriangle, Bell, BellOff, Calendar, CheckCircle, Loader2, XCircle } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { fetchWithAuth } from "../../stores/auth";
 import HashLink from "../shared/HashLink";
@@ -8,6 +8,7 @@ import "../../lib/i18n";
 import { usePermissions } from "../../lib/permissions";
 import { useAlertActions } from "../alerts/useAlertActions";
 import AlertActionDialogs from "../alerts/AlertActionDialogs";
+import AlertSuppressedUntil from "../alerts/AlertSuppressedUntil";
 import ResolveButton from "../alerts/ResolveButton";
 
 type AlertItem = {
@@ -20,6 +21,7 @@ type AlertItem = {
   status?: string;
   createdAt?: string;
   timestamp?: string;
+  suppressedUntil?: string | null;
 };
 
 type DeviceAlertHistoryProps = {
@@ -132,6 +134,34 @@ export default function DeviceAlertHistory({
   useEffect(() => {
     fetchAlerts();
   }, [fetchAlerts]);
+
+  // This route does not carry the end of a suppression; the alerts list does.
+  // One more read, only when a suppressed alert is shown. Without an answer the
+  // row makes no claim about the end.
+  const canReadAlerts = can("alerts", "read");
+  const hasSuppressed = alerts.some((a) => a.status === "suppressed" && a.suppressedUntil === undefined);
+  const [suppressionEnds, setSuppressionEnds] = useState<ReadonlyMap<string, string | null>>(new Map());
+  useEffect(() => {
+    if (!hasSuppressed || !canReadAlerts) return;
+    let current = true;
+    void (async () => {
+      try {
+        const response = await fetchWithAuth(
+          `/alerts?${new URLSearchParams({ deviceId, status: "suppressed", limit: "100" })}`,
+        );
+        if (!response.ok) throw new Error(`suppressed alerts: ${response.status}`);
+        const rows: { id: string; suppressedUntil?: string | null }[] = (await response.json())?.data ?? [];
+        if (current) setSuppressionEnds(new Map(rows.flatMap((r) => (r.suppressedUntil === undefined ? [] : [[r.id, r.suppressedUntil] as const]))));
+      } catch (err) {
+        console.error("[device-alerts] reading the ends of suppressions failed", err);
+        if (current) setSuppressionEnds(new Map());
+      }
+    })();
+    return () => {
+      current = false;
+    };
+    // `alerts`: a re-read of the rows reads the ends again.
+  }, [alerts, canReadAlerts, deviceId, hasSuppressed]);
 
   const patchAlert = useCallback((id: string, patch: Record<string, unknown>) => {
     setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
@@ -297,6 +327,13 @@ export default function DeviceAlertHistory({
                         effectiveTimezone,
                       )}
                     </p>
+                    {alertId && (
+                      <AlertSuppressedUntil
+                        status={status}
+                        suppressedUntil={alert.suppressedUntil === undefined ? suppressionEnds.get(alertId) : alert.suppressedUntil}
+                        className="mt-1"
+                      />
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     {status && (
@@ -337,8 +374,7 @@ export default function DeviceAlertHistory({
                             alertTitle={title}
                             look="row"
                             testId={`device-alert-resolve-${actionable.id}`}
-                            onResolve={() => void actions.resolve(actionable)}
-                            onResolveWithNote={() => actions.requestResolveNote(actionable)}
+                            onResolve={() => actions.requestResolve(actionable)}
                           />
                         )}
                         {canWrite && showSuppress && (
@@ -364,6 +400,19 @@ export default function DeviceAlertHistory({
                           >
                             <Bell className="h-3.5 w-3.5" />
                             {ta("alertActions.endSuppression")}
+                          </button>
+                        )}
+                        {canWrite && status !== "dismissed" && (
+                          <button
+                            type="button"
+                            data-testid={`device-alert-dismiss-${actionable.id}`}
+                            onClick={() => actions.requestDismiss(actionable)}
+                            title={ta("alertDetails.dismissPermanentlyHidesThisAlertForGood")}
+                            aria-label={ta("alertList.dismissAlert", { title })}
+                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            {ta("alertList.dismiss")}
                           </button>
                         )}
                       </>

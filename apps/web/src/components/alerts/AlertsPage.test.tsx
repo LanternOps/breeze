@@ -942,9 +942,9 @@ describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: /dismiss/i }));
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-confirm')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('apply-device-filter'));
-    expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-confirm')).not.toBeInTheDocument();
     await screen.findByTestId('alert-device-filter-error');
     expect(screen.queryByText(activeAlert.title)).not.toBeInTheDocument();
     expect(screen.queryByText('Organization alert')).not.toBeInTheDocument();

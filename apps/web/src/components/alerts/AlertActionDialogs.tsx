@@ -11,14 +11,14 @@ type AlertActionDialogsProps<A extends ActionableAlert> = {
     AlertActions<A>,
     | 'suppressTarget' | 'cancelSuppress' | 'confirmSuppress'
     | 'dismissTarget' | 'cancelDismiss' | 'confirmDismiss'
-    | 'resolveNoteTarget' | 'cancelResolveNote' | 'resolve'
+    | 'resolveTarget' | 'cancelResolve' | 'resolve' | 'submittingIds'
   >;
 };
 
 /** The questions `useAlertActions` asks, the same on every page that acts on one alert. */
 export default function AlertActionDialogs<A extends ActionableAlert>({ actions }: AlertActionDialogsProps<A>) {
   const { t } = useTranslation('alerts');
-  const { suppressTarget, dismissTarget, resolveNoteTarget } = actions;
+  const { suppressTarget, dismissTarget, resolveTarget } = actions;
   return (
     <>
       {suppressTarget && (
@@ -44,20 +44,22 @@ export default function AlertActionDialogs<A extends ActionableAlert>({ actions 
           confirmTestId="alert-dismiss-confirm"
         />
       )}
-      {resolveNoteTarget && (
-        <ResolveNoteDialog
-          key={resolveNoteTarget.id}
-          title={resolveNoteTarget.title}
-          onCancel={actions.cancelResolveNote}
-          onConfirm={(note) => void actions.resolve(resolveNoteTarget, note)}
+      {resolveTarget && (
+        <ResolveDialog
+          key={resolveTarget.id}
+          title={resolveTarget.title}
+          submitting={actions.submittingIds.has(resolveTarget.id)}
+          onCancel={actions.cancelResolve}
+          onConfirm={(note) => void actions.resolve(resolveTarget, note)}
         />
       )}
     </>
   );
 }
 
-function ResolveNoteDialog({ title, onCancel, onConfirm }: {
+function ResolveDialog({ title, submitting, onCancel, onConfirm }: {
   title: string;
+  submitting: boolean;
   onCancel: () => void;
   onConfirm: (note: string) => void;
 }) {
@@ -67,37 +69,47 @@ function ResolveNoteDialog({ title, onCancel, onConfirm }: {
     <Dialog
       open
       onClose={onCancel}
-      title={t('alertActions.resolveWithNote')}
-      labelledBy="resolve-note-title"
+      title={t('alertActions.resolveTitle')}
+      labelledBy="resolve-alert-title"
       maxWidth="md"
       className="p-6"
       dismissOnBackdrop={note.trim() === ''}
     >
-      <h2 id="resolve-note-title" className="text-lg font-semibold">{t('alertActions.resolveWithNote')}</h2>
-      <p className="mt-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">{t('alertActions.noteFor', { title })}</p>
-      <label htmlFor="alert-resolve-note" className="mt-4 block text-sm font-medium">{t('alertActions.resolutionNote')}</label>
-      <textarea
-        id="alert-resolve-note"
-        data-testid="alert-resolve-note"
-        autoFocus
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        rows={3}
-        className="mt-1 w-full resize-y rounded-md border bg-background px-3 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-      />
-      <div className="mt-5 flex justify-end gap-3">
-        <button type="button" onClick={onCancel} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
-          {t('common:actions.cancel')}
-        </button>
-        <button
-          type="button"
-          onClick={() => onConfirm(note.trim())}
-          data-testid="alert-resolve-note-confirm"
-          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          {t('alertList.resolve')}
-        </button>
-      </div>
+      {/* One line and a form, so that Enter sends. */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!submitting) onConfirm(note.trim());
+        }}
+      >
+        <h2 id="resolve-alert-title" className="text-lg font-semibold">{t('alertActions.resolveTitle')}</h2>
+        <p className="mt-1 text-sm font-medium [overflow-wrap:anywhere]">{title}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t('alertActions.resolveMessage')}</p>
+        <label htmlFor="alert-resolve-note" className="mt-4 block text-sm font-medium">{t('alertActions.resolutionNote')}</label>
+        <input
+          type="text"
+          id="alert-resolve-note"
+          data-testid="alert-resolve-note"
+          autoFocus
+          autoComplete="off"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          className="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+        />
+        <div className="mt-5 flex justify-end gap-3">
+          <button type="button" onClick={onCancel} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+            {t('common:actions.cancel')}
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            data-testid="alert-resolve-confirm"
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {submitting ? t('common:states.processing') : t('alertList.resolve')}
+          </button>
+        </div>
+      </form>
     </Dialog>
   );
 }

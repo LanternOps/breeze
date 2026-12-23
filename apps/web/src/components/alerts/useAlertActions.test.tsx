@@ -109,7 +109,24 @@ describe('useAlertActions: end a suppression', () => {
     expect(fetchWithAuth).toHaveBeenCalledWith('/alerts/a-1/unsuppress', expect.objectContaining({ method: 'POST' }));
     expect(bodyOf(0)).toEqual({});
     expect(host.patchAlert).toHaveBeenCalledWith('a-1', { status: 'acknowledged', suppressedUntil: null });
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: '“CPU high” is no longer suppressed. Status: Acknowledged' }));
+  });
+
+  it.each([
+    ['no answer', () => fetchWithAuth.mockRejectedValue(new TypeError('offline'))],
+    ['an answer without a reason', () => fetchWithAuth.mockResolvedValue({ ok: false, status: 502, json: async () => { throw new SyntaxError('html'); } })],
+  ])('Undo with %s does not claim that the alert is still suppressed, and reads it again', async (_what, fail) => {
+    fetchWithAuth.mockResolvedValue(json({ status: 'suppressed' }));
+    const { host, hook } = setup();
+    await act(async () => { await hook.result.current.confirmSuppress(A, null); });
+    fail();
+    host.refresh.mockClear();
+    await act(async () => { showToast.mock.calls[0]![0].onUndo(); });
+    const said = showToast.mock.calls.at(-1)![0];
+    expect(said).toEqual(expect.objectContaining({ type: 'error', message: expect.stringContaining('not known') }));
+    expect(said.message).not.toMatch(/it is still suppressed/i);
+    expect(host.refresh).toHaveBeenCalledTimes(1);
+    expect(host.onConflict).toHaveBeenCalledWith(A);
   });
 
   it('a 409 shows no new status and reads the list again', async () => {
@@ -163,6 +180,15 @@ describe('useAlertActions: one press, one request', () => {
     expect(host.patchAlert).toHaveBeenCalledTimes(1);
     await act(async () => { second.resolve(json({})); });
     expect(host.patchAlert).toHaveBeenLastCalledWith('b-1', expect.objectContaining({ status: 'resolved' }));
+  });
+
+  it('another action that finishes does not close the Resolve question', async () => {
+    const answer = deferred<unknown>();
+    fetchWithAuth.mockReturnValue(answer.promise);
+    const { hook } = setup();
+    act(() => { void hook.result.current.acknowledge(A); hook.result.current.requestResolve(A); });
+    await act(async () => { answer.resolve(json({ status: 'acknowledged' })); });
+    expect(hook.result.current.resolveTarget).toEqual(A);
   });
 
   it('resolve sends an empty note unless one was given', async () => {

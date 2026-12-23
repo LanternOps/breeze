@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { cn } from '@/lib/utils';
-import { runAction, handleActionError } from '../../lib/runAction';
+import { ActionError, runAction, handleActionError } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import AlertSubjectChip from './AlertSubjectChip';
 import { CONFIRM_BULK_FROM, isOpenTicketStatus } from './alertConfig';
@@ -201,6 +201,12 @@ export default function CorrelatedAlertGroups() {
     void fetchGroups();
   }, [alertCorrelationDisabled, fetchGroups, mlFlags.loaded]);
 
+  /** 404 and 409: the group is gone or changed, so what is on screen is old. */
+  const handleRefusal = (err: unknown, fallback: string) => {
+    handleActionError(err, fallback);
+    if (err instanceof ActionError && (err.status === 404 || err.status === 409)) void fetchGroups({ background: true });
+  };
+
   const toggleGroup = (groupId: string) => {
     setExpandedGroups(prev => {
       const next = new Set(prev);
@@ -222,7 +228,7 @@ export default function CorrelatedAlertGroups() {
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
     } catch (err) {
-      handleActionError(err, t('correlatedAlertGroups.actions.acknowledgeFailed'));
+      handleRefusal(err, t('correlatedAlertGroups.actions.acknowledgeFailed'));
       return;
     }
     await fetchGroups({ background: true });
@@ -251,7 +257,7 @@ export default function CorrelatedAlertGroups() {
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
     } catch (err) {
-      handleActionError(err, t('correlatedAlertGroups.actions.resolveFailed'));
+      handleRefusal(err, t('correlatedAlertGroups.actions.resolveFailed'));
       return;
     }
     await fetchGroups({ background: true });
@@ -276,7 +282,7 @@ export default function CorrelatedAlertGroups() {
       setRcaByGroup((prev) => ({ ...prev, [group.id]: rca }));
       setExpandedGroups((prev) => new Set(prev).add(group.id));
     } catch (err) {
-      handleActionError(err, t('correlatedAlertGroups.actions.explainFailed'));
+      handleRefusal(err, t('correlatedAlertGroups.actions.explainFailed'));
     }
   });
 
@@ -303,7 +309,7 @@ export default function CorrelatedAlertGroups() {
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
     } catch (err) {
-      handleActionError(err, t('correlatedAlertGroups.actions.rcaFeedbackFailed'));
+      handleRefusal(err, t('correlatedAlertGroups.actions.rcaFeedbackFailed'));
     }
   });
 
@@ -351,7 +357,7 @@ export default function CorrelatedAlertGroups() {
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
     } catch (err) {
-      handleActionError(err, t('correlatedAlertGroups.actions.correlationFeedbackFailed'));
+      handleRefusal(err, t('correlatedAlertGroups.actions.correlationFeedbackFailed'));
       return;
     }
     setRecorded((prev) => ({ ...prev, [group.id]: [...new Set([...(prev[group.id] ?? []), outcome])] }));
@@ -399,7 +405,15 @@ export default function CorrelatedAlertGroups() {
     );
   }
 
-  const showOrg = scope.status === 'resolved' && scope.scope === 'all';
+  // The server answers with every group the person may see, whatever the header
+  // says, so a group names its organization unless that is the selected one.
+  const orgNameOf = (group: AlertGroup) => {
+    if (!group.orgId || group.orgId === scope.orgId) return null;
+    return orgNames.get(group.orgId) ?? t('correlatedAlertGroups.unknownOrganization');
+  };
+  // The question names it whenever there is more than one it could be.
+  const resolveTargetOrg = resolveTarget && (orgNameOf(resolveTarget.group)
+    ?? (orgNames.size > 1 ? orgNames.get(resolveTarget.group.orgId ?? '') : null));
   const atLimit = groups.length >= GROUP_LIMIT;
   const tileScope = atLimit && (
     <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.tileScope', { limit: GROUP_LIMIT })}</p>
@@ -469,7 +483,7 @@ export default function CorrelatedAlertGroups() {
               const groupRca = rcaByGroup[group.id];
               const isBusy = runningKeys.has(group.id);
               const isExplaining = runningKeys.has(`explain:${group.id}`);
-              const orgName = showOrg && group.orgId ? orgNames.get(group.orgId) : undefined;
+              const orgName = orgNameOf(group);
               return (
                 <section key={group.id}>
                   <div className="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-start lg:justify-between">
@@ -545,15 +559,17 @@ export default function CorrelatedAlertGroups() {
                         {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle className="h-3.5 w-3.5" />}
                         {t('correlatedAlertGroups.acknowledgeGroup')}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => requestResolveGroup(group)}
-                        disabled={isBusy || isExplaining}
-                        className="inline-flex h-8 items-center gap-2 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                      >
-                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
-                        {t('correlatedAlertGroups.resolveGroup')}
-                      </button>
+                      {unfinishedAlerts(group).length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => requestResolveGroup(group)}
+                          disabled={isBusy || isExplaining}
+                          className="inline-flex h-8 items-center gap-2 rounded-md border border-destructive/40 px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                        >
+                          {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
+                          {t('correlatedAlertGroups.resolveGroup')}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void sendCorrelationFeedback(group, 'correlation.split')}
@@ -806,7 +822,16 @@ export default function CorrelatedAlertGroups() {
             void resolveGroup(resolveTarget.group, resolveTarget.count);
           }}
           title={t('correlatedAlertGroups.resolveQuestion')}
-          message={t('correlatedAlertGroups.resolveMessage', { count: resolveTarget.count, title: resolveTarget.group.rootCause.title })}
+          message={(
+            <>
+              {t('correlatedAlertGroups.resolveMessage', { count: resolveTarget.count, title: resolveTarget.group.rootCause.title })}
+              {resolveTargetOrg && (
+                <span className="mt-1 block font-medium text-foreground">
+                  {t('common:labels.organization')}: {resolveTargetOrg}
+                </span>
+              )}
+            </>
+          )}
           confirmLabel={t('correlatedAlertGroups.resolveGroup')}
           confirmTestId="group-resolve-confirm"
         />

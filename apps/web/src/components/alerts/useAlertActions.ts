@@ -29,7 +29,9 @@ type ActionRequest = {
   action: AlertAction;
   body?: Record<string, unknown>;
   errorFallback: string;
-  successMessage?: string;
+  successMessage?: string | ((answer: AlertAnswer) => string);
+  /** A refusal of any kind leaves it unknown what the alert is now: read it again. */
+  rereadWhenRefused?: boolean;
   patch: (answer: AlertAnswer) => Record<string, unknown> | null;
 };
 
@@ -57,7 +59,12 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
   const [submittingIds, setSubmittingIds] = useState<ReadonlySet<string>>(NO_IDS);
   const [suppressTarget, setSuppressTarget] = useState<A | null>(null);
   const [dismissTarget, setDismissTarget] = useState<A | null>(null);
-  const [resolveNoteTarget, setResolveNoteTarget] = useState<A | null>(null);
+  const [resolveTarget, setResolveTarget] = useState<A | null>(null);
+
+  /** Close the Resolve question, unless it is about another alert by now. */
+  const closeResolve = useCallback((alert: A) => {
+    setResolveTarget((open) => (open?.id === alert.id ? null : open));
+  }, []);
 
   /** Resolves true once the server accepted the action. */
   const send = useCallback(async (alert: A, request: ActionRequest): Promise<boolean> => {
@@ -85,7 +92,10 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
       // 409, or 400 for a status that no longer allows the action: someone else
       // changed the alert first. Read the current state rather than keep offering
       // a finished action.
-      if (err instanceof ActionError && (err.status === 409 || err.status === 400)) {
+      const status = err instanceof ActionError ? err.status : 0;
+      const changed = status === 409 || status === 400;
+      if (changed && request.action === 'resolve') closeResolve(alert);
+      if (changed || (request.rereadWhenRefused && status !== 401)) {
         host.current.onConflict?.(alert);
         host.current.refresh();
       }
@@ -94,19 +104,20 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
       inFlight.current.delete(alert.id);
       setSubmittingIds(new Set(inFlight.current));
     }
+    if (request.action === 'resolve') closeResolve(alert);
     // Outside the try: the action was accepted, so nothing below may report it as failed.
     const patch = request.patch(answer);
     if (patch) host.current.patchAlert(alert.id, patch);
     host.current.onSettled?.(request.action, alert);
     host.current.refresh();
     return true;
-  }, []);
+  }, [closeResolve]);
 
   /** Close an open question, e.g. when the host now shows another organization. */
   const cancelQuestions = useCallback(() => {
     setSuppressTarget(null);
     setDismissTarget(null);
-    setResolveNoteTarget(null);
+    setResolveTarget(null);
   }, []);
 
   const acknowledge = useCallback((alert: A) => send(alert, {
@@ -116,9 +127,11 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
     patch: () => ({ status: 'acknowledged', acknowledgedAt: new Date().toISOString() }),
   }), [send, t]);
 
-  /** One press resolves; the note is optional and comes from "Resolve with a note". */
+  /**
+   * The answer to the Resolve question. The question stays open until the server
+   * accepted, so that a refusal does not cost the note.
+   */
   const resolve = useCallback((alert: A, note = '') => {
-    setResolveNoteTarget(null);
     return send(alert, {
       action: 'resolve',
       // Always a JSON body: the validator refuses an empty one (#9622).
@@ -132,11 +145,12 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
   // The Undo toast and "End suppression" differ only in what they know: Undo
   // has the status from before and sends it, the action has not and lets the
   // server choose (#8966).
-  const endSuppression = useCallback((alert: A, body: Record<string, unknown>, successMessage?: string) => send(alert, {
+  const endSuppression = useCallback((alert: A, body: Record<string, unknown>, successMessage?: ActionRequest['successMessage']) => send(alert, {
     action: 'unsuppress',
     body,
     errorFallback: t('alertsPage.failedToRestoreAlert'),
     successMessage,
+    rereadWhenRefused: true,
     patch: (answer) => {
       const status = answer?.status ?? body.restoreStatus;
       // No status in the answer: the refresh that follows shows it.
@@ -145,7 +159,17 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
   }), [send, t]);
 
   const unsuppress = useCallback(
-    (alert: A) => endSuppression(alert, {}, t('alertActions.suppressionEnded', { title: alert.title })),
+    // An alert that was once acknowledged comes back as acknowledged, not as
+    // active, so the message says what the server answered.
+    (alert: A) => endSuppression(alert, {}, (answer) => {
+      const status = answer?.status;
+      return status
+        ? t('alertActions.suppressionEndedStatus', {
+          title: alert.title,
+          status: t(/* i18n-dynamic */ `alertDetails.status.${status}`, { defaultValue: status }),
+        })
+        : t('alertActions.suppressionEnded', { title: alert.title });
+    }),
     [endSuppression, t],
   );
 
@@ -201,9 +225,9 @@ export function useAlertActions<A extends ActionableAlert>(options: UseAlertActi
     requestDismiss: useCallback((alert: A) => setDismissTarget(alert), []),
     cancelDismiss: useCallback(() => setDismissTarget(null), []),
     confirmDismiss,
-    resolveNoteTarget,
-    requestResolveNote: useCallback((alert: A) => setResolveNoteTarget(alert), []),
-    cancelResolveNote: useCallback(() => setResolveNoteTarget(null), []),
+    resolveTarget,
+    requestResolve: useCallback((alert: A) => setResolveTarget(alert), []),
+    cancelResolve: useCallback(() => setResolveTarget(null), []),
   };
 }
 

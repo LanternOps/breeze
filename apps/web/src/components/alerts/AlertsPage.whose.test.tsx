@@ -31,6 +31,7 @@ const make = (n: number) => ({
 });
 const HISTORY = [{ id: 'n1', channelName: 'Ops mail', channelType: 'email', status: 'sent', sentAt: '2026-08-24T16:01:00Z' }];
 
+let rows: (ReturnType<typeof make> & Record<string, unknown>)[];
 let detail: (id: string) => Response | Promise<Response>;
 let bulk: () => Response | Promise<Response>;
 const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -39,7 +40,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   h.org = { currentOrgId: null, allOrgs: true };
   window.location.hash = '';
-  const rows = [make(1), make(2), make(3)];
+  rows = [make(1), make(2), make(3)];
   detail = (id) => json({ ...rows.find((r) => r.id === id), notifications: HISTORY });
   bulk = () => json({ updated: 3, skipped: 0, failed: 0 });
   fetchMock.mockImplementation(async (input, init) => {
@@ -137,22 +138,29 @@ describe('the selection of a bulk action', () => {
   it('a refused bulk action keeps it, an accepted one ends it', async () => {
     bulk = () => json({ error: 'Not allowed' }, 403);
     await pick('Resolve');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByTestId('bulk-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Not allowed' })));
     expect(selected()).toEqual([1, 2, 3]);
 
     bulk = () => json({ updated: 3, skipped: 0, failed: 0 });
     fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resolve' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    fireEvent.click(await screen.findByTestId('bulk-confirm'));
     await waitFor(() => expect(selected()).toEqual([]));
+  });
+
+  it('the alerts that failed stay selected', async () => {
+    bulk = () => json({ updated: 2, skipped: 0, failed: 1, failedIds: [make(2).id] });
+    await pick('Resolve');
+    fireEvent.click(screen.getByTestId('bulk-confirm'));
+    await waitFor(() => expect(selected()).toEqual([2]));
   });
 
   it('two quick presses on Confirm send one request', async () => {
     let answer!: (r: Response) => void;
     bulk = () => new Promise<Response>((r) => { answer = r; });
     await pick('Resolve');
-    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    const confirm = screen.getByTestId('bulk-confirm');
     act(() => { confirm.click(); confirm.click(); });
     await waitFor(() => expect(posts()).toHaveLength(1));
     await act(async () => answer(json({ updated: 3 })));
@@ -177,7 +185,7 @@ describe('a request that is still running when the filter changes', () => {
     for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole('checkbox', { name: `Select Alert ${n}` }));
     fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Resolve' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    fireEvent.click(await screen.findByTestId('bulk-confirm'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     await changeStatusFilter();
     const before = listReads().length;
@@ -191,6 +199,7 @@ describe('a request that is still running when the filter changes', () => {
     bulk = () => new Promise((r) => { answer = r; });
     render(<AlertsPage />);
     fireEvent.click(within(await rowEl(1)).getByRole('button', { name: /^Resolve: Alert 1$/ }));
+    fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const base = fetchMock.getMockImplementation()!;
     const reads: Array<(r: Response) => void> = [];
@@ -211,5 +220,68 @@ describe('a request that is still running when the filter changes', () => {
     view.rerender(<AlertsPage />);
     await rowEl(1);
     expect(screen.queryByTestId('suppress-confirm')).toBeNull();
+  });
+});
+
+describe('the question of a bulk action', () => {
+  const ids = (...n: number[]) => n.map((i) => make(i).id);
+  const ask = async (action: string) => {
+    render(<AlertsPage />);
+    await rowEl(1);
+    for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole('checkbox', { name: `Select Alert ${n}` }));
+    fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: action }));
+    return screen.findByRole('dialog');
+  };
+  /** Something else reads the list again behind the question. */
+  const readAgain = async (next: typeof rows) => {
+    rows = next;
+    await act(async () => { release(json({ status: 'acknowledged' })); });
+  };
+  let release!: (r: Response) => void;
+  const bulkBodies = () => posts().filter(([u]) => u === '/alerts/bulk').map(([, i]) => JSON.parse(String(i!.body)));
+  /** An action on Alert 1 that is still running when the question is asked. */
+  const askWhileRunning = async (action: string) => {
+    render(<AlertsPage />);
+    const first = await rowEl(1);
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) =>
+      String(input).endsWith('/acknowledge') ? new Promise<Response>((r) => { release = r; }) : base(input, init));
+    fireEvent.click(within(first).getByRole('button', { name: /^Acknowledge: Alert 1$/ }));
+    for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole('checkbox', { name: `Select Alert ${n}` }));
+    fireEvent.click(screen.getByRole('button', { name: /bulk actions/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: action }));
+    return screen.findByRole('dialog');
+  };
+
+  it.each([['Resolve'], ['Dismiss permanently'], ['Acknowledge']])('%s asks in a dialog with the page behind it out of reach', async (action) => {
+    const dialog = await ask(action);
+    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog).toHaveTextContent('3 alerts');
+    fireEvent.click(screen.getByTestId('bulk-confirm'));
+    await waitFor(() => expect(bulkBodies()).toHaveLength(1));
+    expect(bulkBodies()[0].alertIds).toEqual(ids(1, 2, 3));
+  });
+
+  it.each([['Dismiss permanently', 'bulk-confirm'], ['Resolve', 'bulk-confirm'], ['Suppress', 'suppress-confirm']])(
+    '%s leaves out an alert that has another status or is gone since the question, and says so', async (action, confirm) => {
+      const dialog = await askWhileRunning(action);
+      await readAgain([{ ...make(1), status: 'acknowledged' }, make(2)]);
+      await waitFor(() => expect(dialog).toHaveTextContent('2 alerts are left out'));
+      // One alert is left; the Suppress question then names it.
+      expect(dialog).toHaveTextContent(action === 'Suppress' ? '“Alert 2”' : '1 alert?');
+      fireEvent.click(screen.getByTestId(confirm));
+      await waitFor(() => expect(bulkBodies()).toHaveLength(1));
+      expect(bulkBodies()[0].alertIds).toEqual(ids(2));
+    });
+
+  it.each([['Dismiss permanently', 'bulk-confirm'], ['Suppress', 'suppress-confirm']])('%s: when none is left there is nothing to confirm', async (action, confirm) => {
+    const dialog = await askWhileRunning(action);
+    await readAgain([1, 2, 3].map((n) => ({ ...make(n), status: 'resolved' })));
+    await waitFor(() => expect(dialog).toHaveTextContent('None of these alerts is as it was'));
+    fireEvent.click(screen.getByTestId(confirm));
+    const button = screen.getByTestId(confirm);
+    expect(button.hasAttribute('disabled') || button.getAttribute('aria-disabled') === 'true').toBe(true);
+    expect(bulkBodies()).toHaveLength(0);
   });
 });

@@ -5,7 +5,7 @@ import { CheckCircle, Settings2, HardDriveDownload } from 'lucide-react';
 import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { DEFAULT_ALERT_LIST_QUERY, type Alert, type AlertListQuery, type AlertListServerMode } from './AlertList';
 import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
-import SuppressAlertDialog from './SuppressAlertDialog';
+import BulkActionDialog from './BulkActionDialog';
 import { PageHeader } from '../shared/PageHeader';
 import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
@@ -223,10 +223,8 @@ export default function AlertsPage() {
   const [scopeAlertTotal, setScopeAlertTotal] = useState<number | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState('');
 
+  // The open question of a bulk action, with the alerts as they were when asked.
   const [pendingBulk, setPendingBulk] = useState<{ action: string; alerts: Alert[] } | null>(null);
-  // Bulk suppress needs a duration picker (the endpoint requires `until`), so it
-  // can't go through the simple Confirm bar like bulk ack/resolve.
-  const [bulkSuppressTarget, setBulkSuppressTarget] = useState<Alert[] | null>(null);
   // Phase 2 wave P2-1 (alert verdicts), Task 15. SSR-safe hash adoption +
   // hashchange subscription live in the hook (#2421); the write happens in
   // handleHideAiNoiseChange below, per CLAUDE.md's URL-state rule.
@@ -550,7 +548,6 @@ export default function AlertsPage() {
   const listViewKey = JSON.stringify([listQuery, deviceFilterParam, hideAiNoise, scopeKey]);
   useEffect(() => {
     setPendingBulk(null);
-    setBulkSuppressTarget(null);
   }, [listViewKey]);
 
   const actionsBlocked = listRefreshing || listFailed;
@@ -693,6 +690,8 @@ export default function AlertsPage() {
     // The ref stops the second of two quick presses, which runs before a render.
     if (actionsBlocked || selectedAlerts.length === 0 || bulkInFlight.current) return;
     bulkInFlight.current = true;
+    // Answered. Until the request is, the Confirm of a next question waits.
+    setPendingBulk(null);
     setBulkSubmitting(true);
     try {
       // The bulk endpoint returns HTTP 200 with per-alert counts even when
@@ -743,19 +742,13 @@ export default function AlertsPage() {
     } finally {
       bulkInFlight.current = false;
       setBulkSubmitting(false);
-      // Only the question this request answered, not one opened since.
-      setPendingBulk((open) => (open?.alerts === selectedAlerts ? null : open));
-      setBulkSuppressTarget((open) => (open === selectedAlerts ? null : open));
     }
   };
 
   const handleBulkAction = async (action: string, selectedAlerts: Alert[]) => {
     if (actionsBlocked || selectedAlerts.length === 0 || selectedAlerts.some(a => !alerts.some(row => row.id === a.id))) return;
-    if (action === 'suppress') {
-      // Open the duration picker; executeBulkAction fires on confirm with `until`.
-      setPendingBulk(null);
-      setBulkSuppressTarget(selectedAlerts);
-    } else if (action === 'dismiss' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
+    if (action === 'suppress' || action === 'dismiss' || selectedAlerts.length >= CONFIRM_BULK_FROM) {
+      // Suppress always asks for how long.
       // Dismiss is permanent (there is no un-dismiss), so it ALWAYS confirms —
       // even for a single alert. Ack/resolve only confirm for larger batches.
       setPendingBulk({ action, alerts: selectedAlerts });
@@ -867,46 +860,6 @@ export default function AlertsPage() {
           </button>
         </div>
       )}
-      {/* Bulk action confirmation bar */}
-      {pendingBulk && (
-        <div className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
-          <span className="text-sm font-medium">
-            {t('alertsPage.bulkConfirmQuestion', {
-              action: pendingBulk.action === 'dismiss'
-                ? t('alertsPage.bulkAction.dismiss')
-                : pendingBulk.action === 'suppress'
-                  ? t('alertsPage.bulkAction.suppress')
-                  : pendingBulk.action === 'resolve'
-                    ? t('alertsPage.bulkAction.resolve')
-                    : t('alertsPage.bulkAction.update'),
-              count: pendingBulk.alerts.length,
-            })}
-            {pendingBulk.action === 'dismiss' && (
-              <span className="ml-1 font-normal text-muted-foreground">
-                {t('alertsPage.dismissedAlertsAreHiddenForGoodWarranty')}
-              </span>
-            )}
-          </span>
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              type="button"
-              onClick={() => setPendingBulk(null)}
-              className="h-8 rounded-md border px-3 text-sm font-medium hover:bg-muted"
-            >
-              {t('alertsPage.cancel')}
-            </button>
-            <button
-              type="button"
-              onClick={() => executeBulkAction(pendingBulk.action, pendingBulk.alerts)}
-              disabled={bulkSubmitting || actionsBlocked}
-              className="h-8 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-            >
-              {bulkSubmitting ? t('common:states.processing') : t('common:actions.confirm')}
-            </button>
-          </div>
-        </div>
-      )}
-
       {showEmptyState && deviceStatus === 'success' && deviceCount === 0 ? (
         // No devices are enrolled yet, so "all clear" would be a false health
         // signal. Point the user at enrolling their first device instead.
@@ -967,8 +920,7 @@ export default function AlertsPage() {
           alerts={alerts}
           onSelect={handleSelect}
           onAcknowledge={alert => void actions.acknowledge(alert)}
-          onResolve={alert => void actions.resolve(alert)}
-          onResolveWithNote={actions.requestResolveNote}
+          onResolve={actions.requestResolve}
           onSuppress={actions.requestSuppress}
           onUnsuppress={alert => void actions.unsuppress(alert)}
           onDismiss={actions.requestDismiss}
@@ -1003,8 +955,7 @@ export default function AlertsPage() {
           isOpen={true}
           onClose={handleCloseDetail}
           onAcknowledge={alert => void actions.acknowledge(alert)}
-          onResolve={alert => void actions.resolve(alert)}
-          onResolveWithNote={actions.requestResolveNote}
+          onResolve={actions.requestResolve}
           onSuppress={actions.requestSuppress}
           onUnsuppress={alert => void actions.unsuppress(alert)}
           onDismiss={actions.requestDismiss}
@@ -1014,12 +965,14 @@ export default function AlertsPage() {
 
       <AlertActionDialogs actions={actions} />
 
-      {bulkSuppressTarget && (
-        <SuppressAlertDialog
-          alertTitle={bulkSuppressTarget[0]?.title}
-          count={bulkSuppressTarget.length}
-          onCancel={() => setBulkSuppressTarget(null)}
-          onConfirm={(until) => void executeBulkAction('suppress', bulkSuppressTarget, until)}
+      {pendingBulk && (
+        <BulkActionDialog
+          action={pendingBulk.action}
+          asked={pendingBulk.alerts}
+          listed={alerts}
+          disabled={bulkSubmitting || actionsBlocked}
+          onCancel={() => setPendingBulk(null)}
+          onConfirm={(unchanged, until) => void executeBulkAction(pendingBulk.action, unchanged, until)}
         />
       )}
     </div>

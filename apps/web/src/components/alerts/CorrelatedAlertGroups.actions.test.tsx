@@ -85,6 +85,28 @@ describe('Resolve group', () => {
     expect(postsTo('/resolve')).toHaveLength(0);
   });
 
+  it('resolves the group that the question named, also when the list was read again meanwhile', async () => {
+    groups = [groups[0]!, makeGroup('g3', [member('c1'), member('c2'), member('c3')], 'org-b')];
+    render(<CorrelatedAlertGroups />);
+    press(await section('Alert c1'), /Resolve group/);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Alert c1');
+    groups = [makeGroup('g4', [member('d1'), member('d2'), member('d3')]), groups[1]!, groups[0]!];
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh', hidden: true }));
+    await section('Alert d1');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Alert c1');
+    fireEvent.click(screen.getByTestId('group-resolve-confirm'));
+    await waitFor(() => expect(postsTo('/resolve')).toHaveLength(1));
+    expect(postsTo('/resolve')[0]![0]).toBe('/alerts/correlations/g3/resolve');
+  });
+
+  it('is not offered when every alert of the group is finished', async () => {
+    groups = [makeGroup('g1', [member('a1', 'resolved'), member('a2', 'dismissed')])];
+    render(<CorrelatedAlertGroups />);
+    const g1 = await section('Alert a1');
+    expect(within(g1).queryByRole('button', { name: /Resolve group/ })).toBeNull();
+    expect(within(g1).getByRole('button', { name: /Acknowledge group/ })).toBeInTheDocument();
+  });
+
   it('does not ask below three alerts, the rule of the list', async () => {
     render(<CorrelatedAlertGroups />);
     press(await section('Alert b1'), /Resolve group/);
@@ -166,6 +188,37 @@ describe('after an action', () => {
     expect(within(await section('Alert b1')).queryByText(text)).toBeNull();
   });
 
+  it.each([[/Acknowledge group/], [/Resolve group/], [/Mark wrong group/], [/Dismiss grouping/]])(
+    'the groups are read again when %s is refused because the group changed or is gone', async (name) => {
+      for (const status of [404, 409]) {
+        post = () => json({ error: 'Changed' }, status);
+        const view = render(<CorrelatedAlertGroups />);
+        const g2 = await section('Alert b1');
+        const before = listReads;
+        press(g2, name);
+        await waitFor(() => expect(listReads).toBe(before + 1));
+        view.unmount();
+      }
+    });
+
+  it('an older read of the groups never replaces a newer one', async () => {
+    render(<CorrelatedAlertGroups />);
+    await section('Alert a1');
+    const reads: Array<(r: Response) => void> = [];
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      url === '/alerts/correlations' ? new Promise<Response>((r) => { reads.push(r); }) : base(url, init));
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    fireEvent.click(refresh);
+    fireEvent.click(refresh);
+    expect(reads).toHaveLength(2);
+    await act(async () => reads[1]!(json({ groups: [makeGroup('new', [member('new'), member('n2')])] })));
+    await section('Alert new');
+    await act(async () => reads[0]!(json({ groups: [makeGroup('old', [member('old'), member('o2')])] })));
+    expect(screen.queryByText('Alert old')).toBeNull();
+    expect(screen.getAllByText('Alert new').length).toBeGreaterThan(0);
+  });
+
   it('a refused feedback records nothing on the page', async () => {
     post = () => json({ error: 'No' }, 403);
     render(<CorrelatedAlertGroups />);
@@ -182,11 +235,28 @@ describe('whose group, and the way to its devices', () => {
     expect(within(await section('Alert b1')).getByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/org-b');
   });
 
-  it('does not repeat the organization when one is selected', async () => {
+  it('with one organization selected names the groups of the others, and only those', async () => {
     useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false });
     render(<CorrelatedAlertGroups />);
     await section('Alert a1');
     expect(screen.queryByRole('link', { name: 'Acme' })).toBeNull();
+    expect(within(await section('Alert b1')).getByRole('link', { name: 'Globex' })).toHaveAttribute('href', '/organizations/org-b');
+  });
+
+  it('a group of an organization without a known name says so', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false, organizations: [{ id: 'org-a', name: 'Acme' }] as never });
+    render(<CorrelatedAlertGroups />);
+    expect(await section('Alert b1')).toHaveTextContent('Unknown organization');
+    expect(await section('Alert a1')).not.toHaveTextContent('Unknown organization');
+  });
+
+  it.each([[true], [false]])('the question names the organization when the person can see more than one (%s)', async (several) => {
+    useOrgStore.setState({ currentOrgId: 'org-a', allOrgs: false, ...(several ? {} : { organizations: [{ id: 'org-a', name: 'Acme' }] as never }) });
+    render(<CorrelatedAlertGroups />);
+    press(await section('Alert a1'), /Resolve group/);
+    const dialog = await screen.findByRole('dialog');
+    if (several) expect(dialog).toHaveTextContent('Acme');
+    else expect(dialog).not.toHaveTextContent('Acme');
   });
 
   it('links the device of the group and of each alert, and the link does not toggle the group', async () => {

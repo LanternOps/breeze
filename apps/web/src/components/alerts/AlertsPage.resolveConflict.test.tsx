@@ -87,11 +87,12 @@ const activeAlert = {
   triggeredAt: new Date().toISOString()
 };
 
-/** Opens the drawer from the row and presses its Resolve (one press, no question). */
+/** Opens the drawer from the row, presses its Resolve and confirms the question. */
 async function openDetailAndSubmitResolve() {
   fireEvent.click(await screen.findByTestId(`alert-row-${ALERT_ID}`));
   const dialog = await screen.findByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: /^Resolve$/i }));
+  fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
   return dialog;
 }
 
@@ -180,7 +181,9 @@ describe('AlertsPage — resolve compare-and-swap (#4094)', () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
     expect(getListCalls()).toBe(1); // only the mount-time list fetch
-    expect(screen.getByRole('dialog')).toBeInTheDocument(); // panel stays open
+    // The panel stays open, and so does the question with its note.
+    expect(screen.getByRole('dialog', { name: /High CPU on SRV-01/ })).toBeInTheDocument();
+    expect(screen.getByTestId('alert-resolve-confirm')).toBeEnabled();
   });
 });
 

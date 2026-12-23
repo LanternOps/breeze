@@ -89,6 +89,12 @@ describe('AlertDetailPage: the same actions as in the list', () => {
     expect(btn('End suppression')).not.toBeNull();
   });
 
+  it('says that a suppression whose end has passed is over', async () => {
+    stored = { ...ALERT, status: 'suppressed', suppressedUntil: '2020-05-06T07:08:00Z' };
+    await open();
+    expect(screen.getByTestId('alert-suppressed-until')).toHaveTextContent(/^The suppression ended on .*2020/);
+  });
+
   it('says until when an alert is suppressed', async () => {
     stored = { ...ALERT, status: 'suppressed', suppressedUntil: '2030-05-06T07:08:00Z' };
     await open();
@@ -129,13 +135,13 @@ describe('AlertDetailPage: the same actions as in the list', () => {
     expect(screen.queryByText('Dismissed')).toBeNull();
   });
 
-  it('Resolve is one press; a note is an extra choice beside it', async () => {
+  it('Resolve names the alert and asks; the note is optional', async () => {
     await open();
-    fireEvent.click(screen.getByTestId('alert-resolve-options'));
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Resolve with a note' }));
+    fireEvent.click(btn('Resolve')!);
+    expect(await screen.findByRole('dialog', { name: 'Resolve this alert?' })).toHaveTextContent('CPU high');
     fireEvent.change(await screen.findByTestId('alert-resolve-note'), { target: { value: 'replaced the fan' } });
     expect(posts()).toHaveLength(0);
-    fireEvent.click(screen.getByTestId('alert-resolve-note-confirm'));
+    fireEvent.click(screen.getByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     expect(JSON.parse((posts()[0]![1] as RequestInit).body as string)).toEqual({ note: 'replaced the fan' });
   });
@@ -146,6 +152,7 @@ describe('AlertDetailPage: the same actions as in the list', () => {
     const view = render(<AlertDetailPage alertId="a-1" />);
     await screen.findByRole('heading', { name: 'CPU high' });
     fireEvent.click(btn('Resolve')!);
+    fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     fetchWithAuth.mockImplementation(async (url: string) =>
       json(url === '/alerts/b-1' ? { ...ALERT, id: 'b-1', title: 'Disk full' } : url === '/alerts/a-1' ? { ...ALERT, status: 'resolved' } : { data: [] }));
     view.rerender(<AlertDetailPage alertId="b-1" />);
