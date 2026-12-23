@@ -23,7 +23,9 @@ Not asked for: the log message is now "helper panic caught outside the main goro
 | Windows cross vet, macOS cross vet | clean |
 | `golangci-lint` (new issues, changed trees; `userhelper` also for Windows) | 0 issues |
 
-The race run came before the last merge of main, which changed no agent files. API contract tests and `pnpm pre-pr` were not repeated in round 2, and no new reviewer subagent was run. No call was refused.
+All checks above were repeated after merging main with its agent change #15085; the comparison with unchanged main was made just before that merge. API contract tests and `pnpm pre-pr` were not repeated in round 2, and no new reviewer subagent was run. No call was refused.
+
+This branch has more than one commit: main moved after the first push, so the new tip was merged in rather than force-pushed. Against the PR branch it still differs only by this file. The `@strix-security review` comment was posted twice for the same reason; the second one is for the final commit.
 
 ## Decisions for the owner
 
