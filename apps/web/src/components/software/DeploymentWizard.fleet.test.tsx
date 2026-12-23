@@ -36,6 +36,8 @@ vi.mock('../filters/DeviceTargetSelector', () => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../shared/EntityLink', () => ({ EntityLink: ({ name }: { name: string }) => <span>{name}</span> }));
 
+import { showToast } from '../shared/Toast';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import DeploymentWizard from './DeploymentWizard';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -115,13 +117,14 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.getByRole('button', { name: 'Next' })).not.toBeDisabled();
   });
 
-  it('offers no maintenance option and shows the preview per organization', async () => {
+  it('disables the maintenance option with the reason and shows the preview per organization', async () => {
     render(<DeploymentWizard />);
     await toTargets();
     fireEvent.click(screen.getByTestId('pick-groups'));
     next();
-    expect(screen.queryByText('Next Maintenance Window')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getByRole('radio', { name: /Maintenance window/ })).toBeDisabled();
+    expect(screen.getByTestId('deployment-window-status')).toHaveTextContent('A maintenance window belongs to one organization.');
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/maintenance'))).toBe(false);
     next();
     expect(await screen.findByTestId('deployment-fleet-preview-org-o1')).toHaveTextContent('Acme');
     expect(screen.getByTestId('deployment-fleet-preview-org-o2')).toHaveTextContent('Globex');
@@ -138,6 +141,28 @@ describe('DeploymentWizard fleet mode', () => {
     await toReview();
     expect(await screen.findByTestId('deployment-fleet-preview-error')).toHaveTextContent('900');
     expect(screen.getByTestId('deployment-create-button')).toBeDisabled();
+  });
+
+  it.each([
+    ['immediate', null, 'Fleet deployment started in 1 organization'],
+    ['scheduled', '2099-05-04T03:00', `Fleet deployment created in 1 organization. It starts at ${formatDateTime(new Date('2099-05-04T03:00'))}.`],
+  ])('an %s deployment says what happened after Create', async (_name, time, message) => {
+    h.create.mockResolvedValue(res({
+      requestId: REQUEST_ID, warnings: [],
+      organizations: [{ orgId: 'o1', orgName: 'Acme', outcome: 'created', deploymentIds: ['d1'], deviceCount: 2 }],
+    }, 201));
+    render(<DeploymentWizard />);
+    await toTargets();
+    fireEvent.click(screen.getByTestId('pick-groups'));
+    next();
+    if (time) {
+      fireEvent.click(screen.getByRole('radio', { name: /Schedule/ }));
+      fireEvent.change(document.querySelector('input[type="datetime-local"]')!, { target: { value: time } });
+    }
+    next();
+    await screen.findByTestId('deployment-fleet-preview-org-o1');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message, type: 'success' })));
   });
 
   it('submits with one request id, kept across a retry of the organizations not created', async () => {
