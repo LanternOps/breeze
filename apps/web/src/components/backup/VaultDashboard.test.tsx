@@ -105,6 +105,16 @@ describe('VaultDashboard', () => {
       expect(screen.queryByText('abcdef12')).toBeNull();
     });
 
+    it('does not claim 0 snapshots or 0 B: the API sends no snapshot count, and an unsynced size is unknown (F9)', async () => {
+      setup([row({ lastSyncStatus: null, syncSizeBytes: null })]);
+      render(<VaultDashboard />);
+      await screen.findByText('ACME-FILESRV');
+      expect(screen.queryByRole('columnheader', { name: 'Snapshots' })).toBeNull();
+      expect(screen.queryByText('0 B')).toBeNull();
+      expect(screen.getByTestId('vault-size')).toHaveTextContent('--');
+      expect(screen.getByTestId('vault-total-size')).toHaveTextContent('--');
+    });
+
     it('deactivate PATCHes isActive:false (not active)', async () => {
       setup([row()]);
       render(<VaultDashboard />);

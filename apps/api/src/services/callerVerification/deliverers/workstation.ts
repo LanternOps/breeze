@@ -183,7 +183,8 @@ export async function deliverWorkstation(verificationId: string): Promise<void> 
     return;
   }
   // The verification may have ended while the command was being sent: whoever ended it found no pending command to
-  // withdraw, so it is withdrawn here. The verification is locked first, so one that ends just after this finds it.
+  // withdraw, so it is withdrawn here. The verification is locked first, so one that is cancelled just after this
+  // finds it. The next claim looks at the verification again (`partitionClaimable`).
   const ended = await system(async () => {
     const [verification] = await db.select({ status: v.status }).from(v).where(eq(v.id, verificationId)).limit(1).for('update');
     await releaseClaimedCommandDelivery(row.commandId, claim.executedAt);

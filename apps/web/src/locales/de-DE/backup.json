@@ -190,16 +190,43 @@
     "offlineSkipped_one": "{{count}} Offline-Gerät wird übersprungen.",
     "offlineSkipped_other": "{{count}} Offline-Geräte werden übersprungen.",
     "cancel": "Abbrechen",
-    "runBackups": "Führen Sie Backups durch"
+    "runBackups": "Führen Sie Backups durch",
+    "overdueUnknown": "Breeze konnte nicht prüfen, welche Geräte überfällig sind. Das heißt nicht, dass nichts überfällig ist.",
+    "attentionUnknown": "Breeze konnte nicht nach Backup-Problemen suchen. Das heißt nicht, dass es keine gibt.",
+    "attentionPartial": "Einige Prüfungen waren nicht möglich. Es kann mehr Probleme geben, als diese Liste zeigt.",
+    "run": {
+      "startFailed": "Die Backups konnten nicht gestartet werden. Versuchen Sie es erneut.",
+      "started": "{{count}} Backup-Jobs gestartet.",
+      "started_one": "{{count}} Backup-Job gestartet.",
+      "started_other": "{{count}} Backup-Jobs gestartet.",
+      "noneStarted": "Es wurde kein Backup-Job gestartet.",
+      "notStartedHeading": "Nicht gestartet:",
+      "group": "{{reason}}: {{count}}",
+      "more": "und {{count}} weitere",
+      "reason": {
+        "offline": "Gerät offline",
+        "already_running": "Es läuft bereits ein Backup",
+        "broken_profile": "Das Backup-Profil hat keine verwendbare Datenquelle",
+        "no_config": "Es ist kein Backup-Ziel festgelegt",
+        "create_failed": "Breeze konnte den Job nicht anlegen",
+        "dispatch_failed": "Der Job konnte nicht an das Gerät gesendet werden",
+        "request_failed": "Die Anfrage ist fehlgeschlagen",
+        "seed_not_due": "Der nächste Teil des ersten Backups ist noch nicht fällig"
+      },
+      "leftOutHeading": "Ausgelassen:",
+      "overdueNotStarted": "{{count}} überfällige Geräte wurden nicht gestartet.",
+      "overdueNotStarted_one": "{{count}} überfälliges Gerät wurde nicht gestartet.",
+      "overdueNotStarted_other": "{{count}} überfällige Geräte wurden nicht gestartet.",
+      "overdueNotListed": "{{count}} davon stehen nicht in der Liste auf dieser Seite. Deren Backup können Sie auf der Geräteseite starten."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "avgReadiness": "Durchschnittliche Bereitschaft",
     "highReadiness": "Hohe Bereitschaft",
     "lowReadiness": "Geringe Bereitschaft",
     "recentFailures": "Aktuelle Fehler",
-    "failedVerificationChecksAcrossAllDevices": "Verifizierungsprüfungen auf allen Geräten fehlgeschlagen.",
+    "failedVerificationChecksAcrossAllDevices": "Fehlgeschlagene Prüfungen, die noch keine spätere bestandene Prüfung desselben Backups oder eines neueren Backups derselben Daten ersetzt hat.",
     "noFailedVerificationsAllChecksPassing": "Keine fehlgeschlagenen Verifizierungen. Alle Prüfungen wurden bestanden.",
     "device": "Gerät",
     "type": "Typ",
@@ -214,11 +241,13 @@
     "estRpo": "Schätzung: RPO",
     "riskFactors": "Risikofaktoren",
     "reason": "Grund",
-    "noDevicesScoredYet": "Für kein Gerät liegt bereits ein Bereitschaftswert vor."
+    "noDevicesScoredYet": "Für kein Gerät liegt bereits ein Bereitschaftswert vor.",
+    "neverVerified": "Es wurde noch kein Backup geprüft. Daher ist nicht bekannt, ob sich diese Backups wiederherstellen lassen.",
+    "healthUnknown": "Breeze konnte den Prüfstatus nicht ermitteln. Die Werte hier können zu niedrig sein.",
+    "failuresShown": "{{shown}} von {{total}} fehlgeschlagenen Prüfungen werden angezeigt, neueste zuerst."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Verifizierungsdaten werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "recoveryReadiness": "Wiederherstellungsbereitschaft",
     "score0100": "Punktzahl (0-100)",
     "estRtoMin": "Schätzung: RTO (Min.)",
@@ -240,7 +269,9 @@
     "filesOk": "Dateien OK",
     "filesFailed": "Dateien fehlgeschlagen",
     "size": "Größe",
-    "simulated": "simuliert"
+    "simulated": "simuliert",
+    "historyNotRead": "Der Prüfverlauf konnte nicht gelesen werden",
+    "readinessNotRead": "Die Wiederherstellungsbereitschaft konnte nicht gelesen werden"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Sicherungsdaten werden geladen...",
@@ -468,7 +499,15 @@
     "tde": "TDE",
     "enabled": "Aktiviert",
     "off": "Aus",
-    "backupNow": "Jetzt sichern"
+    "backupNow": "Jetzt sichern",
+    "discoveryFailed": "Die SQL Server-Erkennung ist fehlgeschlagen. Versuchen Sie es erneut.",
+    "discoveryUnreadable": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis des Geräts nicht lesen. Die Liste wurde nicht aktualisiert.",
+    "discoveryNotStored": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis nicht speichern. Die Liste wurde nicht aktualisiert.",
+    "discoveryNothingFound": "Die Erkennung ist abgeschlossen und hat auf diesem Gerät keine SQL Server-Instanzen gefunden.",
+    "discoveryFound": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
+    "discoveryFound_one": "Erkennung abgeschlossen: {{count}} SQL Server-Instanz gefunden.",
+    "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
+    "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",
@@ -573,7 +612,6 @@
     "failedToLoadBootableRecoveryMedia": "Bootfähiges Wiederherstellungsmedium konnte nicht geladen werden",
     "failedToLoadSnapshots": "Snapshots konnten nicht geladen werden",
     "failedToLoadRecoveryTokens": "Wiederherstellungstoken konnten nicht geladen werden",
-    "failedToRefreshRecoveryArtifacts": "Wiederherstellungsartefakte konnten nicht aktualisiert werden",
     "failedToCreateRecoveryToken": "Wiederherstellungstoken konnte nicht erstellt werden",
     "failedToLoadToken": "Das Laden des Tokens ist fehlgeschlagen",
     "failedToRefreshToken": "Das Token konnte nicht aktualisiert werden",
@@ -590,7 +628,11 @@
     "copyCommand": "Befehl kopieren",
     "noRecoveryTokensFound": "Keine Wiederherstellungstoken gefunden",
     "tokensLoadedCount_one": "{{count}} Token geladen",
-    "tokensLoadedCount_other": "{{count}} Token geladen"
+    "tokensLoadedCount_other": "{{count}} Token geladen",
+    "tokensShownOfTotal": "{{shown}} von {{total}} Token geladen",
+    "listIsCut": "Diese Liste ist nicht vollständig. Suche und Filter erfassen nur die bisher geladenen Token.",
+    "loadMoreTokens": "Weitere Token laden",
+    "failedToLoadMoreTokens": "Weitere Wiederherstellungstoken konnten nicht geladen werden"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Wiederherstellungsoptionen werden geladen...",
@@ -688,7 +730,9 @@
     "cancelRestore": "Wiederherstellung abbrechen",
     "cancellingRestore": "Wird abgebrochen...",
     "restoreCancelled": "Wiederherstellung abgebrochen.",
-    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden."
+    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden.",
+    "historyLoadFailed": "Der Wiederherstellungsverlauf konnte nicht gelesen werden. Breeze kann daher nicht sagen, welche Wiederherstellungen gelaufen sind.",
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
   },
   "sLAConfigDialog": {
     "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
@@ -709,7 +753,9 @@
     "active": "Aktiv",
     "enableSlaMonitoring": "Aktivieren Sie die SLA-Überwachung",
     "cancel": "Abbrechen",
-    "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus."
+    "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus.",
+    "deviceGroupsFailed": "Die Gerätegruppen konnten nicht geladen werden.",
+    "deviceGroupsLoading": "Gerätegruppen werden geladen..."
   },
   "sLADashboard": {
     "rpoBreach": "RPO-Verstoß",
@@ -743,7 +789,11 @@
     "noSlaConfiguredPrompt": "Keine SLA konfiguriert. Fügen Sie eine SLA-Konfiguration hinzu, um die Backup-Compliance zu messen.",
     "noTargetedConfigsPrompt": "Keine aktive SLA-Konfiguration zielt auf ein Gerät oder eine Gruppe ab, daher wird nichts gemessen.",
     "unscopedConfigsWarning": "{{count}} SLA-Konfiguration(en) zielen auf keine Geräte oder Gruppen. Sie werden nicht gemessen und fließen nicht in die Compliance ein. Bearbeiten Sie sie, um einen Geltungsbereich festzulegen.",
-    "noTargets": "Keine Ziele"
+    "noTargets": "Keine Ziele",
+    "figuresFailed": "Die SLA-Werte konnten nicht geladen werden.",
+    "configsFailed": "Die SLA-Konfigurationen konnten nicht geladen werden.",
+    "eventsFailed": "Die Verletzungsereignisse konnten nicht geladen werden.",
+    "updateFailed": "Die SLA-Konfiguration konnte nicht geändert werden. Versuchen Sie es erneut."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",
@@ -804,7 +854,8 @@
     "name": "Name",
     "size2": "Größe",
     "modified": "Geändert",
-    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist."
+    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist.",
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Überprüfen und bestätigen",
@@ -828,7 +879,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Konfigurieren Sie Ressourcen für die virtuelle Maschine. Vorab aus dem Backup-Hardwareprofil ausgefüllt.",
     "memoryMb": "Arbeitsspeicher (MB)",
     "cpuCount": "CPU-Anzahl",
-    "diskGb": "Festplatte (GB)"
+    "diskGb": "Festplatte (GB)",
+    "configureResourcesForTheVirtualMachine": "Konfigurieren Sie die Ressourcen der virtuellen Maschine.",
+    "readingHardware": "Die Hardware des gesicherten Computers wird gelesen …",
+    "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
@@ -885,7 +939,9 @@
     "rebuildErrorHostNotFound": "Der ausgewählte Rebuild-Host existiert nicht mehr. Wählen Sie einen anderen Host.",
     "enterAVmNameToContinue": "Geben Sie einen VM-Namen ein, um fortzufahren.",
     "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
-    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot."
+    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot.",
+    "snapshotsLoadFailed": "Die Snapshots konnten nicht geladen werden.",
+    "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde."
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -914,7 +970,6 @@
     "type": "Typ",
     "status": "Status",
     "lastSync": "Letzte Synchronisierung",
-    "snapshots": "Snapshots",
     "size": "Größe",
     "actions": "Aktionen",
     "sync": "Synchronisieren",
@@ -1197,7 +1252,9 @@
       "rebooted": "Neu gestartet",
       "checked_in": "Angemeldet",
       "completed": "Abgeschlossen"
-    }
+    },
+    "fileIndexFailed": "Der Dateiindex für diesen Snapshot konnte nicht erstellt werden. Dateien, die in früheren Sicherungen liegen, können ohne ihn nicht wiederhergestellt werden.",
+    "fileIndexNotMade": "Für diesen Snapshot wurde noch kein geprüfter Dateiindex erstellt. Breeze fordert ihn an, wenn der Computer vom Wiederherstellungsmedium startet."
   },
   "backupHealth": {
     "title": "Backup-Zustand",

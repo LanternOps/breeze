@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 const {
@@ -84,6 +84,12 @@ vi.mock('./agentOsFloorCommands', async (importOriginal) => ({
 // The isolation upgrade floor (its own suite) reads tables this file does not
 // mock; the update_agent cases below are about the OS floor only.
 vi.mock('./networkIsolation/upgradeFloor', () => ({ isolationUpgradeFloorRefusal: async () => null }));
+// A caller verification's own state is read in callerVerification/commandEligibility.ts
+// (proven on Postgres in callerVerificationWorkstation.integration.test.ts).
+const { withLiveVerificationMock } = vi.hoisted(() => ({ withLiveVerificationMock: vi.fn() }));
+vi.mock('./callerVerification/commandEligibility', () => ({
+  commandsWithLiveVerification: (...a: unknown[]) => withLiveVerificationMock(...(a as [])),
+}));
 // #13202 — these cases set their own BitLocker-suspend minimum, so they do not
 // move with the shipped one.
 const bitlockerMin = vi.hoisted(() => ({ value: '0.140.0' as string | null }));
@@ -723,13 +729,45 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       expect(off.held).toEqual([{ id: 'c1', reason: 'held_feature_disabled' }]);
       expect(off.claimable.map((x) => x.id)).toEqual(['c2']);
       expect(off.cancelled).toEqual([]);
+      expect(withLiveVerificationMock).not.toHaveBeenCalled();
       process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED = 'true';
+      withLiveVerificationMock.mockResolvedValue(new Set(['c1']));
       const on = await partitionClaimable(tx(), device, [row({ type: 'caller_verify' })]);
       expect(on.claimable.map((x) => x.id)).toEqual(['c1']);
       expect(on.held).toEqual([]);
     } finally {
       delete process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED;
     }
+  });
+
+  describe('a caller_verify row and its verification', () => {
+    beforeEach(() => { process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED = 'true'; });
+    afterEach(() => { delete process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED; });
+    const batch = () => [row({ id: 'v1', type: 'caller_verify' }), row({ id: 'c2' }), row({ id: 'v3', type: 'caller_verify' })];
+
+    it('asks once for all of the batch, and cancels the one whose verification has ended', async () => {
+      withLiveVerificationMock.mockResolvedValue(new Set(['v3']));
+      const r = await partitionClaimable(tx(), device, batch());
+      expect(withLiveVerificationMock.mock.calls.map(([, ids]) => ids)).toEqual([['v1', 'v3']]);
+      expect(r.claimable.map((x) => x.id)).toEqual(['c2', 'v3']);
+      expect(r.cancelled).toEqual([{ id: 'v1', reason: 'caller_verification_ended' }]);
+    });
+
+    it('asks nothing for a batch without one', async () => {
+      await partitionClaimable(tx(), device, [row({ id: 'c2' })]);
+      expect(withLiveVerificationMock).not.toHaveBeenCalled();
+    });
+
+    it('holds them, and delivers the rest, when it cannot be read', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      withLiveVerificationMock.mockRejectedValue(new Error('read failed'));
+      const r = await partitionClaimable(tx(), device, batch());
+      expect(withLiveVerificationMock).toHaveBeenCalledTimes(1);
+      expect(r.claimable.map((x) => x.id)).toEqual(['c2']);
+      expect(r.held).toEqual(['v1', 'v3'].map((id) => ({ id, reason: 'eligibility_check_failed' })));
+      expect(r.cancelled).toEqual([]);
+      error.mockRestore();
+    });
   });
 
   it('#12493: an object-form cancel without recordReasonOnOwner keeps the generic owner reason', async () => {
