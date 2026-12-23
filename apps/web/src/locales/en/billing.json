@@ -135,6 +135,7 @@
           "cancel": "Contract cancelled"
         },
         "invoiceGenerated": "Invoice generated",
+        "notEmailed": "The invoice was made, but issuing or emailing it failed. Check it on the next page.",
         "flaggedOverage": "{{count}} line(s) are over their included quantity and were not billed: {{names}}",
         "uncoveredDevices": "Invoice generated, but {{count}} device(s) are not billed by any line on this contract: {{breakdown}}",
         "priceBookGaps": "{{count}} catalog line(s) billed at the contract snapshot — no {{currency}} price in the catalog: {{lines}}",
@@ -154,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Delete draft contract",
-        "message": "This permanently deletes the draft contract. This cannot be undone.",
+        "message": "This permanently deletes the draft contract “{{name}}”. This cannot be undone.",
         "confirm": "Delete draft"
+      },
+      "generateConfirm": {
+        "title": "Generate an invoice now?",
+        "draft": "This makes a draft invoice for “{{name}}” for the period {{start}} – {{end}}. Nothing is sent to the customer.",
+        "issue": "This makes an invoice for “{{name}}” for the period {{start}} – {{end}}, issues it and emails it to the customer. Without a billing contact, or when email is not set up, it is issued but not emailed. With automatic payment the customer gets the payment notice instead.",
+        "notDue": "“{{name}}” is next billed on {{date}}. No invoice is made before that day.",
+        "renewal": "“{{name}}” reached its end date, {{date}}, and is waiting for its renewal. No invoice is made until it is renewed.",
+        "expires": "“{{name}}” reached its end date, {{date}}, so no period is left to bill. No invoice is made, and this marks the contract as expired.",
+        "noLines": "“{{name}}” has no lines to bill, so no invoice is made.",
+        "unknown": "Generate the due invoice for “{{name}}”? The page does not show a next billing date for it.",
+        "confirm": "Generate invoice"
       },
       "documents": {
         "title": "Signed agreements",
@@ -178,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Enter the number of months",
-        "enterRenewalTermBeforeSaving": "Enter a renewal term (months) before saving.",
         "enterContractName": "Enter a contract name.",
         "enterStartDate": "Enter a start date.",
         "renewalTermRange": "Enter a renewal term between 1 and 120 months.",
@@ -415,7 +426,8 @@
       "relink": "Re-link",
       "link": "Link",
       "errors": {
-        "loadSubscriptions": "Could not load Pax8 subscriptions for this organization."
+        "loadSubscriptions": "Could not load Pax8 subscriptions for this organization.",
+        "loadMore": "The next subscriptions could not be loaded."
       }
     },
     "tabs": {
@@ -474,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "These billing periods have no reachable invoice. Resolve them before restamping:",
         "ORPHANED_CONTRACT_SOURCE": "These contract-sourced invoice lines cannot be attributed to a contract. Resolve them before restamping:",
         "BROKEN_CONTRACT_LINEAGE": "The invoice lineage check failed for these invoices. Resolve them before restamping:"
+      },
+      "blockerRow": {
+        "createdOn": "Created {{date}}",
+        "notDescribed": "A record that cannot be shown here"
       },
       "toast": {
         "changed": "Contract currency changed to {{currency}}."
@@ -568,8 +584,9 @@
       "loadError": "Failed to load the template",
       "newVersion": "New version",
       "newVersionConfirm": {
-        "title": "Discard unsaved changes?",
-        "message": "Starting a new version will clear the editor. Your unsaved edits to this draft will be lost.",
+        "title": "Start a new version?",
+        "message": "The new version starts with an empty text. Saved versions stay in the list. To start from the text on the screen instead, cancel and edit it: each save makes a new version.",
+        "unsaved": "The unsaved text in the editor will be lost.",
         "confirm": "Start new version"
       },
       "uploadPdf": "Upload PDF",
@@ -588,6 +605,12 @@
       "publishDirtyHint": "Save your draft before publishing",
       "body": "Body",
       "bodyAria": "Agreement template body",
+      "bodySource": {
+        "version": "This started from the text of version {{number}}. Saving makes a new version from it.",
+        "new": "This is a new text. Saving makes a new version from it.",
+        "empty": "The editor holds an empty text. Write here and save to make a new version."
+      },
+      "previewExamples": "The names, dates and amounts in this preview are examples. A quote fills in its own.",
       "preview": "Preview",
       "edit": "Edit",
       "saveDraft": "Save draft",
@@ -703,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Agreement templates",
-      "signed": "Signed agreements"
+      "signed": "Signed agreements",
+      "label": "Agreement views"
     },
     "signedPage": {
       "title": "Signed agreements",
@@ -746,11 +770,25 @@
       "usage": "Used on {{quotes}} quotes · {{signed}} signed agreements",
       "usageUnavailable": "Usage unavailable",
       "backToTemplates": "Back to agreement templates",
+      "oneOrganization": "One organization",
       "archiveConfirm": {
         "title": "Archive this agreement template?",
-        "message": "Used on {{quotes}} quotes · {{signed}} signed agreements. Quotes already pinned to it keep working, but no new agreement sections can be added.",
-        "messageUnknownUsage": "We couldn't check what this template is used by. Quotes already pinned to it keep working, but no new agreement sections can be added.",
+        "message": "“{{name}}” can no longer be added to quotes or sent for signature. Quotes and signature requests already sent keep it. In a draft quote its agreement block can no longer be edited. Breeze cannot bring an archived template back today.",
+        "usageReading": "Checking what uses this template…",
+        "usageNotCounted": "Agreement requests that are waiting for a signature are not counted.",
+        "usageUnknown": "We couldn't check what this template is used by.",
         "confirm": "Archive template"
+      },
+      "publishConfirm": {
+        "title": "Publish this version?",
+        "first": "“{{name}}” can then be added to quotes, and new quotes get version {{number}}. A published version can no longer be changed.",
+        "replaces": "New quotes that use “{{name}}” get version {{number}} instead of version {{current}}. Quotes that already carry the template keep the version they have. A published version can no longer be changed.",
+        "older": "Version {{number}} of “{{name}}” is older than the version in use: new quotes go on using version {{current}}. A published version can no longer be changed."
+      },
+      "details": {
+        "title": "Name and description",
+        "success": "Template details saved",
+        "error": "Failed to save the template details"
       }
     },
     "contractPill": {
@@ -777,6 +815,7 @@
       "signerEmail": "Their email (optional)",
       "signedAt": "Date signed",
       "file": "Signed copy (optional)",
+      "signedCopy": "Signed copy",
       "fileHelp": "PDF, PNG or JPEG, up to 10 MB. With a signed copy attached, that file is what gets filed.",
       "fileTooLarge": "That file is larger than 10 MB.",
       "fileWrongType": "Attach a PDF, PNG or JPEG file.",
@@ -839,11 +878,16 @@
       },
       "deleteDraft": {
         "label": "Delete draft",
+        "confirmTitle": "Delete this draft?",
+        "confirmMessage": "The agreement request for “{{name}}” is deleted. It was not sent. This cannot be undone.",
         "success": "Draft deleted.",
         "error": "Couldn’t delete the draft."
       },
       "remind": {
         "label": "Remind",
+        "confirmTitle": "Send a reminder?",
+        "confirmMessage": "These people are emailed now, with a link to sign “{{name}}”:",
+        "confirm": "Send reminder",
         "success_one": "Reminder sent to {{count}} recipient",
         "success_other": "Reminder sent to {{count}} recipients",
         "error": "Couldn’t send the reminder.",
@@ -894,6 +938,12 @@
       "createError": "Couldn’t create the draft.",
       "updateError": "Couldn’t update the agreement.",
       "sendError": "Couldn’t send the agreement.",
+      "check": {
+        "sent": "The agreement was sent for signature. We don't know whether the email reached the recipients.",
+        "stillDraft": "No answer came, and the agreement is still a draft. You can send it again: it stays the same request.",
+        "unknown": "It is not known whether the agreement was sent. Check again before you do anything else. Sending again concerns the same request, which goes out only once.",
+        "again": "Check again"
+      },
       "discardError": "Couldn’t discard the draft — it is still listed under Awaiting signature, where you can delete it.",
       "sent_one": "Agreement sent to {{count}} recipient",
       "sent_other": "Agreement sent to {{count}} recipients",
@@ -2138,6 +2188,13 @@
       "message": "This issues the invoice and emails it to {{customer}} for {{amount}}. This can't be undone.",
       "title": "Issue and send this invoice?"
     },
+    "issueConfirm": {
+      "title": "Issue this invoice?",
+      "message": "The invoice for {{customer}} ({{amount}}) gets its invoice number and can no longer be edited, except for its due date. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. After this it can only be voided.",
+      "beforeTax": "{{amount}} before tax",
+      "taxAtIssue": "Any tax is worked out when the invoice is issued.",
+      "confirm": "Issue invoice"
+    },
     "issueSendError": "Invoice issued, but sending failed.",
     "issueSentSuccess": "Invoice issued and sent",
     "issueSuccess": "Invoice issued",
@@ -2396,6 +2453,12 @@
     "bulkDelete": {
       "message": "Delete {{count}} selected invoice(s)? Only DRAFT invoices will be deleted; this cannot be undone.",
       "title": "Delete draft invoices"
+    },
+    "bulkIssue": {
+      "title": "Issue the selected invoices?",
+      "message_one": "{{count}} invoice is selected. A draft gets its invoice number and can no longer be edited, except for its due date. After this it can only be voided. This does not email the invoice, but a customer on automatic payment gets the notice of the coming charge. An invoice that is not a draft, or a draft that cannot be issued, is skipped.",
+      "message_other": "{{count}} invoices are selected. Each draft gets its invoice number and can no longer be edited, except for its due date. After this they can only be voided. This does not email the invoices, but customers on automatic payment get the notice of the coming charge. Invoices that are not drafts, and drafts that cannot be issued, are skipped.",
+      "confirm": "Issue invoices"
     },
     "bulkVoid": {
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
@@ -2853,6 +2916,14 @@
     "chargeDate": "Charge on or around {{date}}",
     "excludeInvoice": "Exclude this invoice from automatic payments",
     "excludeRefusedProcessing": "This invoice's payment is already processing and can't be stopped. You can exclude the invoice once the payment completes or fails.",
+    "excludeBlocked": {
+      "permission": "You don't have permission to change this.",
+      "closed": "This can't be changed: the invoice is no longer open.",
+      "processing": "This can't be changed while a payment is being processed.",
+      "unapplied": "This can't be changed: a payment was taken but is not applied to the invoice yet.",
+      "pending": "This can't be changed until the earlier change is finished.",
+      "other": "This cannot be changed now."
+    },
     "excludeContract": "Exclude invoices containing this contract",
     "failed": "Could not update automatic payment. Please try again.",
     "states": {

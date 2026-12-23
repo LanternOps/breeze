@@ -198,6 +198,8 @@
     "offline": "Offline",
     "pending": "Pending",
     "unknown": "Unknown",
+    "resultUnknown": "No answer came back, so the result is not known. The page is being read again: check it before you try again.",
+    "missingFields": "Still needed: {{fields}}",
     "processing": "Processing…",
     "copied": "Copied",
     "resolving": "Resolving…"

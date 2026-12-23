@@ -48,6 +48,9 @@ vi.mock('../../middleware/auth', () => ({
   requireScope: () => async (_c: any, next: any) => next(),
   requirePermission: () => async (_c: any, next: any) => next(),
 }));
+vi.mock('../../services/contractRecordNames', () => ({
+  withOverageInvoiceNames: vi.fn(async (_id: string, items: any[]) => items.map((r) => ({ ...r, overageInvoiceNumber: 'INV-9' }))),
+}));
 vi.mock('../../services/contractHourPeriodsRead', () => ({ listContractHourPeriods: vi.fn() }));
 
 import { contractRoutes } from './index';
@@ -64,7 +67,7 @@ describe('GET /:id/hour-periods (#4547 W03)', () => {
     const cursor = '2026-08-01|22222222-2222-4222-8222-222222222222';
     const res = await contractRoutes.request(`/${CONTRACT_ID}/hour-periods?limit=5&cursor=${encodeURIComponent(cursor)}`);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ data: { items: [{ id: 'hp1' }], nextCursor: null } });
+    expect(await res.json()).toEqual({ data: { items: [{ id: 'hp1', overageInvoiceNumber: 'INV-9' }], nextCursor: null } });
     expect(listContractHourPeriods).toHaveBeenCalledWith(CONTRACT_ID, { limit: 5, cursor }, expect.objectContaining({ userId: 'u1' }));
   });
 

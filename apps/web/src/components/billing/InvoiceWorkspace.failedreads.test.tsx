@@ -144,6 +144,7 @@ describe('InvoiceWorkspace — the re-read after an action fails', () => {
     await screen.findByTestId('invoice-editor');
     server.detailRead = async () => json(null, 500);
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     expect(await screen.findByTestId('invoice-stale')).toHaveTextContent('Your change went through');
   });
 
@@ -154,6 +155,7 @@ describe('InvoiceWorkspace — the re-read after an action fails', () => {
     server.detailRead = async () => json(null, 500);
     server.mutation = async () => json({ error: 'nope' }, 409);
     fireEvent.click(screen.getByTestId('invoice-issue'));
+    fireEvent.click(await screen.findByTestId('invoice-issue-confirm'));
     const notice = await screen.findByTestId('invoice-stale');
     expect(notice).not.toHaveTextContent('went through');
     expect(notice).toHaveTextContent('may be old');
