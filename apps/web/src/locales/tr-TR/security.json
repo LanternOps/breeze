@@ -898,7 +898,7 @@
     "failedToLoadUserRiskEvaluation": "Kullanıcı risk değerlendirmesi yüklenemedi",
     "failedToLoadUserRiskScores": "Kullanıcı risk puanları yüklenemedi",
     "falsePositive": "Yanlış pozitif",
-    "falsePositiveLabelSaved": "Yanlış pozitif etiketi kaydedildi",
+    "falsePositiveLabelSaved": "{{name}} için yanlış pozitif etiketi kaydedildi",
     "labels": "Etiketler",
     "loadingEvidence": "Kanıt yükleniyor",
     "noRecentEvidenceFoundForThisScore": "Bu puan için yeni bir kanıt bulunamadı.",
@@ -916,7 +916,7 @@
     "topDrivers": "En iyi sürücüler",
     "trainingCompletion": "Eğitimin tamamlanması",
     "truePositive": "Gerçek pozitif",
-    "truePositiveLabelSaved": "Gerçek pozitif etiketi kaydedildi",
+    "truePositiveLabelSaved": "{{name}} için gerçek pozitif etiketi kaydedildi",
     "userRisk": "Kullanıcı Riski",
     "userRiskScoringIsDisabledForThis": "Bu kuruluş için kullanıcı risk puanlaması devre dışı bırakıldı.",
     "factors": {

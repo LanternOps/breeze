@@ -898,7 +898,7 @@
     "failedToLoadUserRiskEvaluation": "Die Risikobewertung des Benutzers konnte nicht geladen werden",
     "failedToLoadUserRiskScores": "Benutzerrisikobewertungen konnten nicht geladen werden",
     "falsePositive": "Falsch positiv",
-    "falsePositiveLabelSaved": "Falsch-positives Etikett gespeichert",
+    "falsePositiveLabelSaved": "Label „Falsch positiv“ für {{name}} gespeichert",
     "labels": "Etiketten",
     "loadingEvidence": "Beweise werden geladen",
     "noRecentEvidenceFoundForThisScore": "Für diese Bewertung wurden keine neueren Beweise gefunden.",
@@ -916,7 +916,7 @@
     "topDrivers": "Top-Fahrer",
     "trainingCompletion": "Abschluss der Ausbildung",
     "truePositive": "Wirklich positiv",
-    "truePositiveLabelSaved": "Echt-Positiv-Label gespeichert",
+    "truePositiveLabelSaved": "Label „Echt positiv“ für {{name}} gespeichert",
     "userRisk": "Benutzerrisiko",
     "userRiskScoringIsDisabledForThis": "Die Benutzerrisikobewertung ist für diese Organisation deaktiviert.",
     "factors": {

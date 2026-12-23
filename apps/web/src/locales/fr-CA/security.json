@@ -898,7 +898,7 @@
     "failedToLoadUserRiskEvaluation": "Impossible de charger l’évaluation des risques utilisateur",
     "failedToLoadUserRiskScores": "Impossible de charger les scores de risque utilisateur",
     "falsePositive": "Faux positif",
-    "falsePositiveLabelSaved": "Fausse étiquette positive enregistrée",
+    "falsePositiveLabelSaved": "Étiquette « faux positif » enregistrée pour {{name}}",
     "labels": "Libellés",
     "loadingEvidence": "Preuves de chargement",
     "noRecentEvidenceFoundForThisScore": "Aucune preuve récente n’a été trouvée pour ce score.",
@@ -916,7 +916,7 @@
     "topDrivers": "Meilleurs pilotes",
     "trainingCompletion": "Fin de formation",
     "truePositive": "Vrai positif",
-    "truePositiveLabelSaved": "Étiquette vraiment positive enregistrée",
+    "truePositiveLabelSaved": "Étiquette « vrai positif » enregistrée pour {{name}}",
     "userRisk": "Risque utilisateur",
     "userRiskScoringIsDisabledForThis": "Le score de risque utilisateur est désactivé pour cette organisation.",
     "factors": {

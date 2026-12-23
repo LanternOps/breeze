@@ -898,7 +898,7 @@
     "failedToLoadUserRiskEvaluation": "Falha ao carregar avaliação de risco do usuário",
     "failedToLoadUserRiskScores": "Falha ao carregar pontuações de risco do usuário",
     "falsePositive": "Falso positivo",
-    "falsePositiveLabelSaved": "Rótulo de falso positivo salvo",
+    "falsePositiveLabelSaved": "Rótulo de falso positivo salvo para {{name}}",
     "labels": "Rótulos",
     "loadingEvidence": "Carregando evidências",
     "noRecentEvidenceFoundForThisScore": "Nenhuma evidência recente encontrada para esta pontuação.",
@@ -916,7 +916,7 @@
     "topDrivers": "Principais fatores",
     "trainingCompletion": "Conclusão do treinamento",
     "truePositive": "Verdadeiro positivo",
-    "truePositiveLabelSaved": "Rótulo de verdadeiro positivo salvo",
+    "truePositiveLabelSaved": "Rótulo de verdadeiro positivo salvo para {{name}}",
     "userRisk": "Risco do usuário",
     "userRiskScoringIsDisabledForThis": "A pontuação de risco do usuário está desabilitada para esta organização.",
     "factors": {

@@ -898,7 +898,7 @@
     "failedToLoadUserRiskEvaluation": "Failed to load user risk evaluation",
     "failedToLoadUserRiskScores": "Failed to load user risk scores",
     "falsePositive": "False positive",
-    "falsePositiveLabelSaved": "False positive label saved",
+    "falsePositiveLabelSaved": "False positive label saved for {{name}}",
     "labels": "Labels",
     "loadingEvidence": "Loading evidence",
     "noRecentEvidenceFoundForThisScore": "No recent evidence found for this score.",
@@ -916,7 +916,7 @@
     "topDrivers": "Top drivers",
     "trainingCompletion": "Training completion",
     "truePositive": "True positive",
-    "truePositiveLabelSaved": "True positive label saved",
+    "truePositiveLabelSaved": "True positive label saved for {{name}}",
     "userRisk": "User Risk",
     "userRiskScoringIsDisabledForThis": "User risk scoring is disabled for this organization.",
     "factors": {

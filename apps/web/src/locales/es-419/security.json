@@ -898,7 +898,7 @@
     "failedToLoadUserRiskEvaluation": "No se pudo cargar la evaluación de riesgos del usuario",
     "failedToLoadUserRiskScores": "No se pudieron cargar las puntuaciones de riesgo del usuario",
     "falsePositive": "falso positivo",
-    "falsePositiveLabelSaved": "Etiqueta de falso positivo guardada",
+    "falsePositiveLabelSaved": "Etiqueta de falso positivo guardada para {{name}}",
     "labels": "Etiquetas",
     "loadingEvidence": "Cargando evidencia",
     "noRecentEvidenceFoundForThisScore": "No se ha encontrado evidencia reciente para esta puntuación.",
@@ -916,7 +916,7 @@
     "topDrivers": "Mejores conductores",
     "trainingCompletion": "Finalización de la formación",
     "truePositive": "Verdadero positivo",
-    "truePositiveLabelSaved": "Etiqueta positiva verdadera guardada",
+    "truePositiveLabelSaved": "Etiqueta de verdadero positivo guardada para {{name}}",
     "userRisk": "Riesgo del usuario",
     "userRiskScoringIsDisabledForThis": "La puntuación de riesgo del usuario está deshabilitada para esta organización.",
     "factors": {

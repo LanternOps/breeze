@@ -898,7 +898,7 @@
     "failedToLoadUserRiskEvaluation": "Impossibile caricare la valutazione del rischio utente",
     "failedToLoadUserRiskScores": "Impossibile caricare i punteggi di rischio utente",
     "falsePositive": "Falso positivo",
-    "falsePositiveLabelSaved": "Etichetta falso positivo salvata",
+    "falsePositiveLabelSaved": "Etichetta falso positivo salvata per {{name}}",
     "labels": "Etichette",
     "loadingEvidence": "Caricamento evidenze",
     "noRecentEvidenceFoundForThisScore": "Nessuna evidenza recente trovata per questo punteggio.",
@@ -916,7 +916,7 @@
     "topDrivers": "Driver principali",
     "trainingCompletion": "Completamento formazione",
     "truePositive": "Vero positivo",
-    "truePositiveLabelSaved": "Etichetta vero positivo salvata",
+    "truePositiveLabelSaved": "Etichetta vero positivo salvata per {{name}}",
     "userRisk": "Rischio utente",
     "userRiskScoringIsDisabledForThis": "Il calcolo del rischio utente è disabilitato per questa organizzazione.",
     "factors": {
