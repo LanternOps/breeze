@@ -29,6 +29,7 @@ import { useFeaturesStore } from '../../stores/featuresStore';
 import { useAiStore } from '../../stores/aiStore';
 import { getJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
+import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
 import { hasPermission } from '../../lib/permissions';
 import { searchSettingsCatalog } from '../../lib/settingsSearch';
 import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
@@ -364,6 +365,7 @@ export default function CommandPalette() {
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const permissions = useAuthStore((s) => s.user?.permissions);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
+  const fullPartnerAccess = useFullPartnerAccess();
   // #11803: the palette searches every customer the user can access. The
   // customer selected in the header only ranks its matches first (preferOrgId),
   // on every page, including catalog routes where fetchWithAuth injects no
@@ -685,7 +687,7 @@ export default function CommandPalette() {
     const resultOrgs = new Set(results.map((r) => r.orgId).filter((id): id is string => typeof id === 'string'));
     // The organization record's tabs this user would see there (#14527), from
     // the record's own registry and gate, minus Overview: the result opens it.
-    const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode).filter((tab) => tab !== 'overview');
+    const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode, fullPartnerAccess).filter((tab) => tab !== 'overview');
     const showOrgLabels = !narrowed && (customerCount > 1 || resultOrgs.size > 1);
 
     // Tickets are offered only while the nav offers Tickets (#12752).
@@ -748,7 +750,7 @@ export default function CommandPalette() {
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
     return grouped;
-  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, gateCtx, t]);
+  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, fullPartnerAccess, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
     const builtSections: Section[] = [];

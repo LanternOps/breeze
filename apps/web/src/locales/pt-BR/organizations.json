@@ -42,7 +42,47 @@
       "service": "Serviço",
       "documents": "Documentos",
       "trust": "Central de Confiança",
+      "users": "Usuários",
       "activity": "Atividade"
+    },
+    "users": {
+      "loadError": "Não foi possível carregar os usuários da organização",
+      "rolesError": "Não foi possível carregar as funções da organização. Feche esta janela e abra-a novamente.",
+      "empty": {
+        "title": "Nenhum usuário ainda",
+        "description": "Ninguém entra por {{orgName}} ainda. Convide a primeira pessoa."
+      },
+      "invite": {
+        "title": "Convidar usuário para {{orgName}}",
+        "description": "A pessoa entrará no Breeze somente por esta organização."
+      },
+      "changeRole": {
+        "title": "Alterar função",
+        "description": "Escolha a nova função de {{name}}. Ao salvar, todas as sessões dessa pessoa são encerradas."
+      },
+      "remove": {
+        "message": "{{person}} perde o acesso a {{orgName}} e todas as suas sessões são encerradas. Você pode enviar outro convite depois."
+      },
+      "resetMfa": {
+        "message": "Isso remove todos os segundos fatores de {{person}}. Todas as sessões são encerradas, o login passa a exigir apenas a senha e a configuração da MFA será solicitada novamente."
+      },
+      "refusals": {
+        "partnerMember": "Esta pessoa faz parte da sua equipe, e um membro da equipe não pode ser também membro de uma organização. Para convidá-la aqui, remova-a antes da equipe em Configurações > Usuários.",
+        "otherOrgMember": "Esta pessoa já é membro de outra das suas organizações. Uma conta só pode pertencer a uma organização: remova-a de lá primeiro ou convide outro endereço de e-mail.",
+        "alreadyMember": "Esta pessoa já é membro desta organização.",
+        "outsideAccess": "Esta pessoa também tem acesso fora desta organização, por exemplo na sua equipe ou em outra organização. A alteração afeta a conta inteira, por isso não pode ser feita aqui. Entre em contato com o suporte.",
+        "mfaRequired": "Esta ação requer autenticação multifator. Faça login novamente.",
+        "fullAccessRequired": "Somente membros do parceiro com acesso a todas as organizações podem gerenciar estes usuários. Seu acesso pode ter mudado.",
+        "accessChanged": "Seu próprio acesso mudou durante a operação, por isso nada foi salvo. Tente novamente.",
+        "memberChanged": "Este usuário mudou durante a operação, por isso nada foi salvo. Confira a lista e tente novamente.",
+        "inviteChanged": "Esta conta mudou enquanto o convite era processado. Tente novamente.",
+        "roleUnavailable": "Esta função não pode ser usada nesta organização. Escolha outra.",
+        "roleAboveYours": "Esta função tem permissões que a sua não tem, por isso você não pode atribuí-la nem gerenciar quem a possui.",
+        "memberGone": "Este usuário não é mais membro desta organização.",
+        "orgUnavailable": "Esta organização não pode ser gerenciada no momento. Ela pode ter sido suspensa ou arquivada.",
+        "mfaNotEnrolled": "Este usuário não tem MFA para redefinir.",
+        "notInvited": "Este usuário já aceitou o convite."
+      }
     },
     "devices": {
       "noneEnrolled": "Ainda não há dispositivos registrados em {{orgName}}",
