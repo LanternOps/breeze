@@ -1299,7 +1299,7 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 				continue
 			}
 
-			conn.SetWriteDeadline(time.Now().Add(binaryWriteWait(frame)))
+			_ = conn.SetWriteDeadline(time.Now().Add(binaryWriteWait(frame)))
 			if err := conn.WriteMessage(websocket.BinaryMessage, frame); err != nil {
 				log.Warn("binary write error", "error", err.Error())
 				return
