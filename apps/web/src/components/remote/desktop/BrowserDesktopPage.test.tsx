@@ -247,6 +247,17 @@ describe('before a session', () => {
     screen.getByTestId('browser-desktop-unofficial-notice');
   });
 
+  it('does not fetch the installer because its link has the focus', async () => {
+    vi.stubGlobal('navigator', Object.create(navigator, {
+      userAgent: { value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      platform: { value: 'Win32' },
+    }));
+    mocks.runMediaPreflight.mockResolvedValue({ ok: false, reason: 'no-h264' });
+    await open();
+    expect(screen.getByTestId('browser-desktop-download-viewer')).toHaveFocus();
+    expect(screen.getByTestId('browser-desktop-download-viewer')).toHaveAttribute('data-astro-prefetch', 'false');
+  });
+
   it('Copy link copies the address, which has no secret in it', async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }));

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const source = readFileSync(join(import.meta.dirname, '[deviceId].astro'), 'utf8');
+const source = readFileSync(resolve(import.meta.dirname, '../../../pages/remote/desktop/[deviceId].astro'), 'utf8');
 
 /** The page can control a device, so it loads its own island and nothing else (spec §5.6). */
 describe('/remote/desktop/[deviceId] loads only what it needs', () => {

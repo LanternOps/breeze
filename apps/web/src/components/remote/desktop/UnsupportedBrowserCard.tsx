@@ -45,8 +45,9 @@ export function UnsupportedBrowserCard({ deviceId, variant }: { deviceId: string
       settle={variant === 'decode' || variant === 'present'}
       actions={(
         <>
+          {/* The card focuses this link, and Astro would fetch the installer for that alone. */}
           {viewer && (
-            <a href={viewer.url} download data-testid="browser-desktop-download-viewer" data-main-action className={PRIMARY}>
+            <a href={viewer.url} download data-astro-prefetch="false" data-testid="browser-desktop-download-viewer" data-main-action className={PRIMARY}>
               {t('browserDesktop.actions.downloadViewer')}
             </a>
           )}
