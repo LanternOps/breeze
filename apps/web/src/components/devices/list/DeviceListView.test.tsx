@@ -39,6 +39,7 @@ vi.mock('../DeviceFilterToolbar', () => ({
     onListFiltersChange,
     hiddenFields,
     unreadable,
+    presetChip,
   }: {
     value: FilterConditionGroup | null;
     onChange: (next: FilterConditionGroup | null) => void;
@@ -46,6 +47,7 @@ vi.mock('../DeviceFilterToolbar', () => ({
     onListFiltersChange: (next: { search: string }) => void;
     hiddenFields?: readonly string[];
     unreadable?: boolean;
+    presetChip?: { label: string; testId?: string };
   }) => (
     <div
       data-testid="toolbar-stub"
@@ -54,6 +56,7 @@ vi.mock('../DeviceFilterToolbar', () => ({
       data-unreadable={String(unreadable === true)}
       data-hidden-fields={(hiddenFields ?? []).join(',')}
     >
+      {presetChip && <span data-testid={presetChip.testId}>{presetChip.label}</span>}
       <button type="button" data-testid="toolbar-online" onClick={() => onChange(ONLINE)}>
         online
       </button>

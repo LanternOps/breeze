@@ -111,8 +111,9 @@ function ScopedVendorUpdatesView({ context }: { context: DeviceListContext }) {
     const onHashChange = () => {
       if (adopt()) setLinkKey((key) => key + 1);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    // In the capture phase: before the list reads a hash whose state is not its filter yet.
+    window.addEventListener('hashchange', onHashChange, true);
+    return () => window.removeEventListener('hashchange', onHashChange, true);
   }, []);
 
   // --- Refresh trigger

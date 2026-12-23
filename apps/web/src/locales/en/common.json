@@ -3384,6 +3384,7 @@
     "openInAdvanced": "Open in Advanced",
     "notApplied": "{{field}}: no value yet",
     "unknownField": "Unknown field: {{field}}",
+    "noValue": "This condition has no value",
     "refused": "Not available here:",
     "announce": {
       "added": "Filter added: {{filter}}",
@@ -3393,7 +3394,11 @@
     "unreadable": {
       "title": "This link's filter cannot be applied here",
       "description": "Nothing was loaded, so you don't see rows the filter leaves out. Clear it to load the list, or set a new filter.",
-      "chip": "Filter cannot be read"
+      "chip": "Filter cannot be read",
+      "notice": "This filter has parts that cannot be read. Nothing is loaded or saved until you change it or clear it.",
+      "missing": "Could not be read:",
+      "condition": "A condition",
+      "group": "A group of conditions"
     }
   },
   "recordPage": {

@@ -17,6 +17,8 @@ export interface RemoteDevice {
   helperLifecycleMode?: 'always-on' | 'on-demand' | null;
   remoteAccessProviders?: RemoteToolOption[];
   remoteAccessDefaultProviderId?: string | null;
+  hasRemoteAccessLauncher?: boolean;
+  remoteAccessLaunchSkipReason?: string | null;
 }
 
 /** The device a remote page or dialog is about. A null id reads nothing. */

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { asList } from '@/lib/asList';
+import { hasNoDefaultTool } from '../remote/connectMenuModel';
 import { selectIdleSession, type ActiveSession } from '../devices/DeviceUserIdleStat';
 
 /** The GET /devices/:id fields this panel reads (PUBLIC_DEVICE_FIELDS). */
@@ -20,6 +21,10 @@ export interface EndpointDevice {
   isHeadless: boolean;
   remoteAccessPolicy: RemoteAccessPolicy | null;
   helperLifecycleMode: 'always-on' | 'on-demand' | null;
+  /** The tool Connect launches (null: the built-in viewer). */
+  remoteAccessDefaultProviderId?: string | null;
+  /** The API says that no default tool is set up (`hasNoDefaultTool`). */
+  noDefaultRemoteTool?: boolean;
 }
 
 export type ActiveAlert = { id: string; title: string; severity: string };
@@ -58,6 +63,8 @@ function toDevice(raw: Record<string, unknown>): EndpointDevice | null {
     isHeadless: raw.isHeadless === true,
     remoteAccessPolicy: (raw.remoteAccessPolicy as RemoteAccessPolicy | null | undefined) ?? null,
     helperLifecycleMode: mode === 'always-on' || mode === 'on-demand' ? mode : null,
+    remoteAccessDefaultProviderId: str(raw.remoteAccessDefaultProviderId),
+    noDefaultRemoteTool: hasNoDefaultTool(raw),
   };
 }
 

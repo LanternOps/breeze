@@ -2,6 +2,7 @@
 // group means: an OR group stays OR when a chip is edited or removed, and a
 // condition added to one narrows it instead of joining it.
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import { conditionIsComplete } from '../../../lib/filterConditionCompleteness';
 import type { FilterSupport, FilterSupports, QuickFilter } from './types';
 
 type Entry = FilterCondition | FilterConditionGroup;
@@ -28,10 +29,10 @@ function andEntries(group: FilterConditionGroup | null): Entry[] {
 const isChoiceOf = (entry: Entry, field: string): entry is FilterCondition =>
   !isGroup(entry) && entry.field === field && (entry.operator === 'equals' || entry.operator === 'in');
 
-/** The values chosen for `field` with `equals` or `in` that every row must match. */
+/** The values chosen for `field` with `equals` or `in` that every row must match; a choice without one is not counted. */
 function chosenValues(group: FilterConditionGroup | null, field: string): unknown[] {
   return andEntries(group).flatMap((entry) => {
-    if (!isChoiceOf(entry, field)) return [];
+    if (!isChoiceOf(entry, field) || !conditionIsComplete(entry)) return [];
     if (entry.operator === 'equals') return [entry.value];
     return Array.isArray(entry.value) ? entry.value : [];
   });
@@ -40,12 +41,15 @@ function chosenValues(group: FilterConditionGroup | null, field: string): unknow
 /**
  * Replaces the choice on `field` with `values`, in the place of the first one
  * it replaces. One value keeps the operator it was chosen with: a field may take only a list.
+ * With no values the choice goes, but one without a value stays: it holds the list, and only an
+ * edit of it may let it go. `keepBlank` keeps it beside new values too: they are not chosen for it.
  */
 function setChosenValues(
   group: FilterConditionGroup | null,
   field: string,
   values: unknown[],
   operatorForOne: 'equals' | 'in' = 'equals',
+  keepBlank = values.length === 0,
 ): FilterConditionGroup | null {
   const merged =
     values.length === 0
@@ -54,6 +58,7 @@ function setChosenValues(
   let placed = false;
   const next = andEntries(group).flatMap((entry): Entry[] => {
     if (!isChoiceOf(entry, field)) return [entry];
+    if (keepBlank && !conditionIsComplete(entry)) return [entry];
     if (!merged || placed) return [];
     placed = true;
     return [merged];
@@ -73,11 +78,14 @@ export function holds(group: FilterConditionGroup | null, condition: FilterCondi
   return andEntries(group).some((entry) => !isGroup(entry) && sameCondition(entry, condition));
 }
 
-/** Sets `condition`, or takes it out. A choice (`equals`, `in`) replaces the field's earlier one. */
-export function withCondition(group: FilterConditionGroup | null, condition: FilterCondition, on = true): FilterConditionGroup | null {
+/**
+ * Sets `condition`, or takes it out. A choice (`equals`, `in`) replaces the field's earlier one,
+ * except, with `keepBlank`, one that has no value yet.
+ */
+export function withCondition(group: FilterConditionGroup | null, condition: FilterCondition, on = true, keepBlank = !on): FilterConditionGroup | null {
   if (condition.operator === 'equals' || condition.operator === 'in') {
     const values = condition.operator === 'in' && Array.isArray(condition.value) ? condition.value : [condition.value];
-    return setChosenValues(group, condition.field, on ? values : [], condition.operator);
+    return setChosenValues(group, condition.field, on ? values : [], condition.operator, keepBlank);
   }
   const rest = andEntries(group).filter((entry) => isGroup(entry) || !sameCondition(entry, condition));
   return orNull('AND', on ? [...rest, condition] : rest);
@@ -99,28 +107,27 @@ export function replaceAt(group: FilterConditionGroup, path: readonly number[], 
   };
 }
 
-const isBlank = (value: unknown): boolean =>
-  value === '' || value === null || value === undefined || (Array.isArray(value) && value.length === 0);
-
 /**
  * Two choices on one field under AND match nothing (a row has one status), so
  * they become one `in`. Only for a field `mergeable` says takes `in`; an OR
- * group and a nested one keep their meaning.
+ * group and a nested one keep their meaning. A field with a choice that has no
+ * value yet is left alone: merging would drop that choice, and the hold it puts on the list.
  */
 export function mergeChoices(group: FilterConditionGroup | null, mergeable: (field: string) => boolean): FilterConditionGroup | null {
   if (!group || group.operator !== 'AND') return group;
   const counts = new Map<string, number>();
+  const waiting = new Set<string>();
   for (const entry of group.conditions) {
-    if (!isGroup(entry) && isChoiceOf(entry, entry.field) && !isBlank(entry.value)) {
-      counts.set(entry.field, (counts.get(entry.field) ?? 0) + 1);
-    }
+    if (isGroup(entry) || !isChoiceOf(entry, entry.field)) continue;
+    if (conditionIsComplete(entry)) counts.set(entry.field, (counts.get(entry.field) ?? 0) + 1);
+    else waiting.add(entry.field);
   }
   let merged: FilterConditionGroup | null = group;
   for (const [field, count] of counts) {
-    if (count < 2 || !mergeable(field)) continue;
+    if (count < 2 || waiting.has(field) || !mergeable(field)) continue;
     const values: unknown[] = [];
     for (const value of chosenValues(merged, field)) {
-      if (!isBlank(value) && !values.some((v) => sameValue(v, value))) values.push(value);
+      if (!values.some((v) => sameValue(v, value))) values.push(value);
     }
     merged = setChosenValues(merged, field, values);
   }
@@ -158,7 +165,9 @@ export function toggleQuickFilter(
         (!chip.requires?.length && !other.requires?.length && other.condition.field === chip.condition.field)),
   );
   const cleared = rivals.reduce((g, other) => without(g, conditionsOf(other)), group);
-  return dropOrphans(group, conditionsOf(chip).reduce((g, c) => withCondition(g, c), cleared), chips);
+  // The click chooses a value for the chip's own field. One it only requires keeps a condition that waits for a value.
+  const next = conditionsOf(chip).reduce((g, c) => withCondition(g, c, true, c.field !== chip.condition.field), cleared);
+  return dropOrphans(group, next, chips);
 }
 
 /**

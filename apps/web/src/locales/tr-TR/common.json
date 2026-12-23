@@ -3384,6 +3384,7 @@
     "openInAdvanced": "Gelişmiş bölümünde aç",
     "notApplied": "{{field}}: henüz değer yok",
     "unknownField": "Bilinmeyen alan: {{field}}",
+    "noValue": "Bu koşulun değeri yok",
     "refused": "Burada kullanılamaz:",
     "announce": {
       "added": "Filtre eklendi: {{filter}}",
@@ -3393,7 +3394,11 @@
     "unreadable": {
       "title": "Bu bağlantının filtresi burada uygulanamıyor",
       "description": "Filtrenin dışarıda bıraktığı satırları görmemeniz için hiçbir şey yüklenmedi. Listeyi yüklemek için filtreyi temizleyin veya yeni bir filtre belirleyin.",
-      "chip": "Filtre okunamıyor"
+      "chip": "Filtre okunamıyor",
+      "notice": "Bu filtrenin okunamayan bölümleri var. Siz değiştirene veya temizleyene kadar hiçbir şey yüklenmez veya kaydedilmez.",
+      "missing": "Okunamadı:",
+      "condition": "Bir koşul",
+      "group": "Bir koşul grubu"
     }
   },
   "recordPage": {
