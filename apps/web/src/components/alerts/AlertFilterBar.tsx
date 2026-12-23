@@ -209,7 +209,6 @@ export function AlertFilterBar({ state, supports, canReadDevices, offersDevices,
           mode="create"
           initialFilter={saving}
           notSaved={notSaved()}
-          sites={sites}
           onClose={() => setSaving(null)}
           onSaved={(group) => {
             setSaving(null);
