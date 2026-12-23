@@ -270,9 +270,12 @@ describe('the severity strip (#14888)', () => {
     expect(filterNow()!.conditions).toEqual([HOST]);
   });
 
-  it('is not pressed for a filter that shows other alerts than it counts', async () => {
+  it.each([
+    ['any status', [severityIs('critical')]],
+    ['two severities', [{ field: 'severity', operator: 'in', value: ['critical', 'high'] }, OPEN_STATUS]],
+  ])('is not pressed for a filter that shows other alerts than it counts: %s', async (_name, conditions) => {
     mockApi(() => ({ data: NOISE, total: 60 }));
-    window.location.hash = link(severityIs('critical'));
+    window.location.hash = link(...conditions);
     render(<AlertsPage />);
     await screen.findByText('Noise 0');
     expect(strip('critical')).toHaveAttribute('aria-pressed', 'false');

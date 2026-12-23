@@ -361,6 +361,7 @@ export default function AlertsPage() {
         setSiteRefused(refusal);
         setAlerts([]);
         setListTotal(0);
+        setLoadedView(null);
         return;
       }
       if (!response.ok) {

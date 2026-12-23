@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { FilterCondition } from '@breeze/shared';
 import { holds, mergeChoices, toggleQuickFilter, withCondition } from './filterGroup';
 import { CLOSED, OPEN, PRINTER, and } from './testHost';
 import type { QuickFilter } from './types';
@@ -52,7 +53,7 @@ describe('a choice without a value', () => {
 describe('a field on which a row can hold several values', () => {
   const severalOf = (field: string) => field !== 'team';
   const A = { field: 'team', operator: 'equals', value: 'a' } as const;
-  const B = { field: 'team', operator: 'in', value: ['b'] } as const;
+  const B: FilterCondition = { field: 'team', operator: 'in', value: ['b'] };
   const C = { field: 'team', operator: 'equals', value: 'c' } as const;
   const inC: QuickFilter = { id: 'c', label: 'C', condition: C };
   const inA: QuickFilter = { id: 'a', label: 'A', condition: A };

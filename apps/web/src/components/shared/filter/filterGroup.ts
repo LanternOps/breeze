@@ -73,7 +73,7 @@ function setChosenValues(
   return orNull('AND', next);
 }
 
-const isChoice = (condition: FilterCondition): boolean => condition.operator === 'equals' || condition.operator === 'in';
+const isChoice = (condition: FilterCondition): condition is FilterCondition & { operator: 'equals' | 'in' } => condition.operator === 'equals' || condition.operator === 'in';
 
 /** Whether every row the filter leaves meets `condition`. */
 export function holds(group: FilterConditionGroup | null, condition: FilterCondition, holdsOne: HoldsOne): boolean {
@@ -145,7 +145,7 @@ export function mergeChoices(
   let merged: FilterConditionGroup | null = next;
   for (const field of fields) {
     const own = choices.filter((c) => c.field === field);
-    if (own.length < 2 || !own.every(conditionIsComplete) || !mergeable(field)) continue;
+    if (own.length < 2 || !own.every((c) => conditionIsComplete(c)) || !mergeable(field)) continue;
     const values: unknown[] = [];
     for (const value of chosenValues(merged, field)) {
       if (!values.some((v) => sameValue(v, value))) values.push(value);

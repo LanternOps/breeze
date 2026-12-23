@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { FilterConditionGroup } from '@breeze/shared';
+import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { PageFilterFieldsContext } from './pageFilterFields';
 import { V2_FILTER_FIELDS } from './filterFields';
@@ -93,7 +93,7 @@ describe('a group condition in Advanced', () => {
 
 describe('a rule with two groups', () => {
   const A = { field: 'groupId', operator: 'equals', value: 'g-ok' } as const;
-  const B = { field: 'groupId', operator: 'in', value: ['g-bad'] } as const;
+  const B: FilterCondition = { field: 'groupId', operator: 'in', value: ['g-bad'] };
 
   it('stays as it is, in value and in order, when a quick filter is pressed and pressed again', () => {
     render(<Host initial={and(A, windows, B)} />);
