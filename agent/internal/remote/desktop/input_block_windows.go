@@ -39,8 +39,9 @@ type windowsInputThreadOS struct {
 
 func (o *windowsInputThreadOS) OnMainThread() bool { return inputThreadID() == mainThreadID }
 
-func (o *windowsInputThreadOS) NormalDesktop() bool {
-	return strings.EqualFold(getCurrentInputDesktopName(), "Default")
+func (o *windowsInputThreadOS) NormalDesktop() (normal, known bool) {
+	name := getCurrentInputDesktopName()
+	return strings.EqualFold(name, "Default"), name != ""
 }
 
 func (o *windowsInputThreadOS) BlockInput(on bool) bool {

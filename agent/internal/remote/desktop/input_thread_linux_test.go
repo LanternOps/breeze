@@ -28,10 +28,21 @@ type fakeWindows struct {
 	deaf     bool         // the owner's BlockInput(FALSE) fails
 	refuse   bool         // BlockInput(TRUE) fails
 	badSAS   int          // software Ctrl+Alt+Del while blocked
+	releases []int        // len(arrived) at each BlockInput(FALSE)
 
-	hang   atomic.Pointer[chan struct{}] // SendInput waits for it to close
-	inHang atomic.Int32
-	delay  time.Duration // per SendInput
+	hang      atomic.Pointer[chan struct{}] // SendInput waits for it to close
+	hangSync  atomic.Pointer[chan struct{}] // the switch of the desktop does
+	hangBlock atomic.Pointer[chan struct{}] // BlockInput(TRUE) does, before it returns
+	inHang    atomic.Int32
+	delay     time.Duration // per SendInput
+}
+
+func (f *fakeWindows) waitFor(p *atomic.Pointer[chan struct{}]) {
+	if ch := p.Load(); ch != nil {
+		f.inHang.Add(1)
+		<-*ch
+		f.inHang.Add(-1)
+	}
 }
 
 func newFakeWindows() *fakeWindows {
@@ -52,11 +63,17 @@ func (f *fakeWindows) blockedLocked() bool {
 }
 
 func (f *fakeWindows) blockInput(on bool) bool {
+	if on {
+		defer f.waitFor(&f.hangBlock) // after the unlock below
+	}
 	tid := syscall.Gettid()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.threads[tid] = true
 	blocked := f.blockedLocked()
+	if !on {
+		f.releases = append(f.releases, len(f.arrived))
+	}
 	if on {
 		if blocked || f.refuse {
 			return false
@@ -72,11 +89,7 @@ func (f *fakeWindows) blockInput(on bool) bool {
 }
 
 func (f *fakeWindows) sendInput(what string) {
-	if ch := f.hang.Load(); ch != nil {
-		f.inHang.Add(1)
-		<-*ch
-		f.inHang.Add(-1)
-	}
+	f.waitFor(&f.hang)
 	if f.delay > 0 {
 		time.Sleep(f.delay)
 	}
@@ -143,15 +156,16 @@ type fakeInputOS struct {
 }
 
 func (o *fakeInputOS) OnMainThread() bool {
-	return o.mainOnce != nil && o.mainOnce.CompareAndSwap(true, false)
+	return syscall.Gettid() == os.Getpid() || o.mainOnce != nil && o.mainOnce.CompareAndSwap(true, false)
 }
 func (o *fakeInputOS) SyncDesktop(bool) {
+	o.f.waitFor(&o.f.hangSync)
 	o.f.set(func() { o.f.attached[syscall.Gettid()] = o.f.desktop })
 }
-func (o *fakeInputOS) NormalDesktop() bool {
+func (o *fakeInputOS) NormalDesktop() (normal, known bool) {
 	o.f.mu.Lock()
 	defer o.f.mu.Unlock()
-	return o.f.desktop == "Default"
+	return o.f.desktop == "Default", o.f.desktop != ""
 }
 func (o *fakeInputOS) BlockInput(on bool) bool { return o.f.blockInput(on) }
 
@@ -282,11 +296,13 @@ func (l *inputLab) want(what string, got, want bool) {
 	}
 }
 
-func (l *inputLab) hangInjection() (release func()) {
+func (l *inputLab) hangInjection() (release func()) { return l.hangAt(&l.win.hang) }
+
+func (l *inputLab) hangAt(p *atomic.Pointer[chan struct{}]) (release func()) {
 	ch := make(chan struct{})
-	l.win.hang.Store(&ch)
+	p.Store(&ch)
 	release = sync.OnceFunc(func() {
-		l.win.hang.CompareAndSwap(&ch, nil)
+		p.CompareAndSwap(&ch, nil)
 		close(ch)
 	})
 	l.t.Cleanup(release)
@@ -399,31 +415,29 @@ func TestReleaseWorksFromEveryCaller(t *testing.T) {
 
 func TestReleaseGoesAheadOfQueuedInput(t *testing.T) {
 	timing := testInputTiming
-	timing.answer, timing.inject = 5*time.Second, 20*time.Second
-	l := newInputLab(t, timing)
-	s := l.session("a")
-	s.block(true)
-	letGo := l.hangInjection()
-	var wg sync.WaitGroup
-	h := &threadInputHandler{thread: l.thread, inner: &fakeInjector{f: l.win}}
-	var done atomic.Int32
-	for range 60 {
-		wg.Go(func() { _ = h.HandleEvent(InputEvent{Type: "key_down", Key: "q"}); done.Add(1) })
-	}
-	l.eventually("the first injection runs", func() bool { return l.win.inHang.Load() == 1 })
-	time.Sleep(20 * time.Millisecond) // the others queue up
-	l.win.delay = 5 * time.Millisecond
-	released := make(chan int32, 1)
-	go func() { s.block(false); released <- done.Load() }()
-	time.Sleep(20 * time.Millisecond) // and the release
-	letGo()
-	if n := <-released; n > 10 {
-		t.Errorf("%d of 60 injections ran before the release", n)
-	}
-	l.want("local input works", l.win.localInputWorks(), true)
-	wg.Wait()
-	if n := done.Load(); n != 60 {
-		t.Errorf("%d injections ran, want 60", n)
+	timing.answer, timing.inject, timing.check = 5*time.Second, 20*time.Second, time.Hour
+	for range 8 { // a random order would pass one round in two
+		l := newInputLab(t, timing)
+		s := l.session("a")
+		s.block(true)
+		letGo := l.hangInjection()
+		h := &threadInputHandler{thread: l.thread, inner: &fakeInjector{f: l.win}}
+		var wg sync.WaitGroup
+		for range 60 {
+			wg.Go(func() { _ = h.HandleEvent(InputEvent{Type: "key_down", Key: "q"}) })
+		}
+		l.eventually("the first injection runs", func() bool { return l.win.inHang.Load() == 1 })
+		wg.Go(func() { s.block(false) })
+		time.Sleep(50 * time.Millisecond) // the release and the others queue up
+		letGo()
+		wg.Wait()
+		if n := l.win.releases[0]; n != 1 {
+			t.Errorf("%d of 60 injections ran before the release, want the one that was running", n)
+		}
+		if n := len(l.win.arrived); n != 60 {
+			t.Errorf("%d injections arrived, want 60", n)
+		}
+		l.want("local input works", l.win.localInputWorks(), true)
 	}
 }
 
@@ -677,6 +691,118 @@ func TestCtrlAltDelWithoutADesktopChangeKeepsThePause(t *testing.T) {
 	if paused := time.Since(sent); paused < testInputTiming.sas {
 		t.Errorf("blocked again after %v, want at least %v", paused, testInputTiming.sas)
 	}
+}
+
+func TestDesktopChangeEndsThePauseEarly(t *testing.T) {
+	timing := testInputTiming
+	timing.sas = time.Hour
+	l := newInputLab(t, timing)
+	s := l.session("a")
+	s.block(true)
+	s.handleControlMessage([]byte(`{"type":"send_sas"}`))
+	time.Sleep(20 * timing.check) // the security screen is seen
+	l.win.switchDesktop("Default")
+	l.eventually("blocked again", l.blocked)
+}
+
+func TestPauseHoldsWhenItMeetsACheck(t *testing.T) {
+	l := newInputLab(t, testInputTiming)
+	s := l.session("a")
+	s.block(true)
+	letGo := l.hangAt(&l.win.hangBlock)
+	l.eventually("a check runs", func() bool { return l.win.inHang.Load() == 1 })
+	s.sasHandler = func() error {
+		for end := time.Now().Add(20 * testInputTiming.check); time.Now().Before(end); time.Sleep(time.Millisecond) {
+			if !l.win.localInputWorks() {
+				t.Fatal("blocked while Ctrl+Alt+Del is sent")
+			}
+		}
+		return nil
+	}
+	time.AfterFunc(20*time.Millisecond, letGo)
+	s.handleControlMessage([]byte(`{"type":"send_sas"}`))
+	l.eventually("blocked again", l.blocked)
+}
+
+func TestInputHeldUpByTheDesktopSwitchRunsOnce(t *testing.T) {
+	l := newInputLab(t, testInputTiming)
+	s := l.session("a")
+	letGo := l.hangAt(&l.win.hangSync)
+	done := make(chan error, 1)
+	go func() { done <- s.inputHandler.HandleEvent(InputEvent{Type: "key_down", Key: "shift"}) }()
+	l.eventually("the switch hangs", func() bool { return l.win.inHang.Load() == 1 })
+	l.win.hangSync.Store(nil) // only this one hangs
+	if err := <-done; err != nil {
+		t.Errorf("key_down = %v", err)
+	}
+	letGo()
+	l.eventually("the given-up thread ends", func() bool {
+		l.thread.mu.Lock()
+		defer l.thread.mu.Unlock()
+		return l.thread.lingering == 0
+	})
+	l.win.set(func() {
+		if len(l.win.arrived) != 1 {
+			t.Errorf("arrived %v, want one key_down", l.win.arrived)
+		}
+	})
+}
+
+// A block that was answered with an error does not come into effect later, also
+// when no further thread can be started.
+func TestLateBlockDoesNotCount(t *testing.T) {
+	for name, at := range map[string]func(*fakeWindows) *atomic.Pointer[chan struct{}]{
+		"desktop switch": func(f *fakeWindows) *atomic.Pointer[chan struct{}] { return &f.hangSync },
+		"BlockInput":     func(f *fakeWindows) *atomic.Pointer[chan struct{}] { return &f.hangBlock },
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newInputLab(t, testInputTiming)
+			l.thread.lingering = maxLingeringInputThreads
+			s := l.session("a")
+			letGo := l.hangAt(at(l.win))
+			s.block(true)
+			l.want("ok", s.last()["ok"].(bool), false)
+			letGo()
+			l.eventually("the block is confirmed as off", func() bool { return !l.mgr.IsEngaged() })
+			time.Sleep(20 * testInputTiming.check)
+			l.want("wanted by the thread", l.thread.On(), false)
+			l.want("local input works", l.win.localInputWorks(), true)
+		})
+	}
+}
+
+func TestOneReleaseGivesUpFewThreads(t *testing.T) {
+	timing := testInputTiming
+	timing.check = time.Hour
+	l := newInputLab(t, timing)
+	if err := l.thread.Block(); err != nil {
+		t.Fatal(err)
+	}
+	l.win.set(func() { l.win.deaf = true })
+	if err := l.thread.Unblock(); err == nil {
+		t.Error("an unconfirmed release was reported as done")
+	}
+	l.win.set(func() {
+		if n := len(l.win.threads); n > maxReplacements+1 {
+			t.Errorf("%d threads used, want at most %d", n, maxReplacements+1)
+		}
+	})
+}
+
+func TestUnreadableDesktop(t *testing.T) {
+	l := newInputLab(t, testInputTiming)
+	s := l.session("a")
+	l.win.switchDesktop("")
+	s.block(true)
+	l.want("ok", s.last()["ok"].(bool), false)
+	l.want("viewer shows the block", s.shows(true)(), false)
+	l.win.switchDesktop("Default")
+	s.block(true)
+	l.want("viewer shows the block", s.shows(true)(), true)
+	l.win.switchDesktop("")
+	l.eventually("lifted", l.win.localInputWorks)
+	l.win.switchDesktop("Default")
+	l.eventually("blocked again", l.blocked)
 }
 
 func TestCtrlAltDelNeedsAConfirmedRelease(t *testing.T) {

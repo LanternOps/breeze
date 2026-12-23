@@ -29,9 +29,11 @@ func (t *inputThread) Block() error {
 	var err error
 	for range 2 { // the second time on a new thread
 		w := t.current()
-		err = w.runUrgent(t.timing.answer, (*inputWorker).setBlock)
+		request := t.nextRequest()
+		err = w.runUrgent(t.timing.answer, func(w *inputWorker) error { return w.setBlock(request) })
 		switch {
 		case errors.Is(err, errInputThreadNoAnswer):
+			t.nextRequest() // the late one must not count
 			if !t.retire(w, err) {
 				return err
 			}
@@ -42,13 +44,23 @@ func (t *inputThread) Block() error {
 	return err
 }
 
-func (w *inputWorker) setBlock() error {
+func (t *inputThread) nextRequest() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.block.request++
+	return t.block.request
+}
+
+func (w *inputWorker) setBlock(request uint64) error {
 	w.os.SyncDesktop(true)
-	normal := w.os.NormalDesktop()
+	normal, known := w.os.NormalDesktop()
+	if !known {
+		return errDesktopUnknown
+	}
 
 	t := w.t
 	t.mu.Lock()
-	if t.cur != w {
+	if t.cur != w || t.block.request != request {
 		t.mu.Unlock()
 		return errInputThreadRetired
 	}
@@ -69,8 +81,8 @@ func (w *inputWorker) setBlock() error {
 
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.cur != w {
-		return errInputThreadRetired
+	if t.cur != w || t.block.request != request {
+		return errInputThreadRetired // lifted stays false, so a release follows
 	}
 	if !set && wasLifted {
 		t.block.lifted = true
@@ -87,6 +99,7 @@ func (t *inputThread) Unblock() error {
 	defer t.opMu.Unlock()
 	t.mu.Lock()
 	t.block.on, t.block.paused = false, false
+	t.block.request++
 	t.mu.Unlock()
 	return t.lift()
 }
@@ -125,7 +138,7 @@ func (t *inputThread) On() bool { return t.blockOn() }
 // new thread confirms that. Caller holds opMu, and the block is off or paused.
 func (t *inputThread) lift() error {
 	deadline := time.Now().Add(t.timing.answer + t.timing.settle)
-	replaced := false
+	replaced := 0
 	for {
 		t.mu.Lock()
 		lifted := t.block.lifted
@@ -144,13 +157,13 @@ func (t *inputThread) lift() error {
 		case err == nil:
 			return nil
 		case errors.Is(err, errInputThreadRetired):
-			replaced = true
+			replaced++
 		case errors.Is(err, errInputThreadNoAnswer) || holds:
-			if !t.retire(w, err) {
+			if replaced >= maxReplacements || !t.retire(w, err) {
 				return err
 			}
-			replaced = true
-		case !replaced:
+			replaced++
+		case replaced == 0:
 			return err // not this thread's block, so its end would lift nothing
 		}
 		if !time.Now().Before(deadline) {
@@ -187,11 +200,11 @@ func (w *inputWorker) release() error {
 
 // checkBlock runs regularly while the block is on. On the normal desktop it
 // sets the block, which does nothing while it is still on; on any other
-// desktop it lifts it.
+// desktop, and when it cannot read which one it is, it lifts it.
 func (w *inputWorker) checkBlock() {
 	t := w.t
 	w.os.SyncDesktop(true)
-	normal := w.os.NormalDesktop()
+	normal, _ := w.os.NormalDesktop()
 
 	t.mu.Lock()
 	b := &t.block
@@ -211,7 +224,7 @@ func (w *inputWorker) checkBlock() {
 		}
 		return
 	}
-	if b.paused && time.Now().Before(b.notBefore) {
+	if time.Now().Before(b.notBefore) {
 		t.mu.Unlock()
 		return
 	}
@@ -234,7 +247,9 @@ func (w *inputWorker) checkBlock() {
 		if set {
 			slog.Info("Local input blocked again on the normal desktop")
 		}
-		b.paused, b.refused = false, 0
+		// A pause for Ctrl+Alt+Del may have begun during the call; its release
+		// comes next.
+		b.paused, b.refused = b.paused && time.Now().Before(b.notBefore), 0
 		return
 	}
 	b.lifted = true

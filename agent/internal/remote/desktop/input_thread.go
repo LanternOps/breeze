@@ -49,6 +49,9 @@ type inputBlockState struct {
 	// seen.
 	notBefore time.Time
 	refused   int // checks in a row that could not set a lifted block again
+	// request numbers the calls that switch the block on or off. One that ran
+	// out of time must not take effect later.
+	request uint64
 }
 
 // inputThreadOS is what the thread asks of Windows. Every call is made on the
@@ -61,8 +64,8 @@ type inputThreadOS interface {
 	// force it may skip a check made a moment ago.
 	SyncDesktop(force bool)
 	// NormalDesktop reports whether the input desktop is the user's own one.
-	// False also when it cannot be read.
-	NormalDesktop() bool
+	// known is false when it cannot be read.
+	NormalDesktop() (normal, known bool)
 	// BlockInput is user32!BlockInput.
 	BlockInput(on bool) bool
 }
@@ -92,13 +95,16 @@ const (
 	// maxBlockRefusals is how many checks in a row may fail to set a lifted
 	// block again before it counts as lost.
 	maxBlockRefusals = 5
-	inputSettleStep  = 10 * time.Millisecond
+	// maxReplacements is how many threads one release may give up.
+	maxReplacements = 2
+	inputSettleStep = 10 * time.Millisecond
 )
 
 var (
 	errInputThreadLost     = errors.New("the input thread did not come back from this input")
 	errInputThreadNoAnswer = errors.New("the input thread did not answer")
 	errInputThreadRetired  = errors.New("the input thread was replaced")
+	errDesktopUnknown      = errors.New("the current input desktop cannot be read")
 	errBlockRefused        = errors.New("Windows did not block local input")
 	errBlockNotOurs        = errors.New("local input is blocked by something else")
 	errReleaseUnconfirmed  = errors.New("the release of local input was not confirmed")
@@ -123,9 +129,16 @@ type inputWorker struct {
 }
 
 type inputThreadJob struct {
-	run  func(w *inputWorker) error
-	done chan error // buffered(1)
+	run   func(w *inputWorker) error
+	done  chan error   // buffered(1)
+	state atomic.Int32 // jobWaiting until the injection itself starts
 }
+
+const (
+	jobWaiting int32 = iota
+	jobStarted
+	jobDropped // the caller takes it to another thread
+)
 
 func (t *inputThread) startWorkerLocked() *inputWorker {
 	w := &inputWorker{
@@ -266,22 +279,28 @@ func (t *inputThread) blockOn() bool {
 }
 
 // inject runs fn on the thread, attached to the current input desktop, and
-// returns its error. Jobs of one caller run in call order.
+// returns its error. Jobs of one caller run in call order. fn runs at most
+// once: a job whose thread is given up first goes to the new thread.
 func (t *inputThread) inject(fn func() error) error {
-	j := &inputThreadJob{done: make(chan error, 1), run: func(w *inputWorker) error {
-		w.os.SyncDesktop(false)
-		return fn()
-	}}
 	ticker := time.NewTicker(max(t.timing.inject/4, time.Millisecond))
 	defer ticker.Stop()
 	for {
+		j := &inputThreadJob{done: make(chan error, 1)}
+		j.run = func(w *inputWorker) error {
+			w.os.SyncDesktop(false)
+			if w.retired() || !j.state.CompareAndSwap(jobWaiting, jobStarted) {
+				return errInputThreadRetired
+			}
+			return fn()
+		}
 		if err := t.injectOn(t.current(), j, ticker.C); !errors.Is(err, errInputThreadRetired) {
 			return err
 		}
 	}
 }
 
-// injectOn returns errInputThreadRetired when w was given up before it ran j.
+// injectOn returns errInputThreadRetired when w was given up before it ran j,
+// and never will.
 func (t *inputThread) injectOn(w *inputWorker, j *inputThreadJob, tick <-chan time.Time) error {
 	for sent := false; !sent; {
 		select {
@@ -303,8 +322,11 @@ func (t *inputThread) injectOn(w *inputWorker, j *inputThreadJob, tick <-chan ti
 			case err := <-j.done:
 				return err
 			case <-time.After(t.timing.settle):
-				return errInputThreadLost
 			}
+			if j.state.CompareAndSwap(jobWaiting, jobDropped) {
+				return errInputThreadRetired
+			}
+			return errInputThreadLost
 		case <-tick:
 			t.retireIfStuck(w)
 		}
