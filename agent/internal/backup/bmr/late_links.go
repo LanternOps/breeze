@@ -1,12 +1,11 @@
 package bmr
 
 import (
-	"errors"
-	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
@@ -24,7 +23,7 @@ type lateLink struct {
 	used bool
 }
 
-// setAside is something that stood at the place of a late link.
+// setAside is another link that stood at the place of a late link.
 type setAside struct{ place, aside string }
 
 // findLateLinks finds the late links by their index in files. It runs before
@@ -76,11 +75,10 @@ func (r *recoveryLinks) findLateLinks(files []manifestFile) map[int]*lateLink {
 }
 
 // placeLateLinks finds where the late links really belong. Call it again when
-// links changed. Another link in such a place would carry content as well,
-// and an empty folder refuse a file. The recorded link would replace both, so
-// they are set aside. A link that may carry content, or stood there as
-// recorded, stays: this is only another name of it. So does everything behind
-// a link that is not decided yet.
+// links changed. Another link in such a place would carry content as well, and
+// the recorded link would replace it, so it is set aside. A link that may
+// carry content, or stood there as recorded, stays: this is only another name
+// of it. So does everything behind a link that is not decided yet.
 func (r *recoveryLinks) placeLateLinks() {
 	if len(r.late) == 0 {
 		return
@@ -99,7 +97,7 @@ func (r *recoveryLinks) placeLateLinks() {
 		k := r.key(longNames(place))
 		r.lateAt[k] = append(r.lateAt[k], l)
 		info, err := os.Lstat(place)
-		if err != nil || !isLink(place, info) && (!info.IsDir() || !isEmptyFolder(place)) || r.refused(l.dest) {
+		if err != nil || !isLink(place, info) || r.refused(l.dest) {
 			continue
 		}
 		if undecided[parent] || l.standsAt(place) || r.carriers[k] != nil && r.carriers[k].state != gaveWay {
@@ -151,10 +149,12 @@ func (r *recoveryLinks) uses(f manifestFile) {
 	if !ok || rt.mapped {
 		return
 	}
-	mark := func(place string) {
-		for _, l := range r.lateAt[r.key(longNames(place))] {
+	mark := func(place string) (known bool) {
+		at := r.lateAt[r.key(longNames(place))]
+		for _, l := range at {
 			l.used = true
 		}
+		return len(at) > 0
 	}
 	dest := filepath.Clean(rt.path)
 	if parent := filepath.Dir(dest); parent != r.usedParent || r.usedFolder == "" {
@@ -164,11 +164,17 @@ func (r *recoveryLinks) uses(f manifestFile) {
 			mark(folder)
 		}
 	}
-	switch f.Kind { // For a file see keepsContent.
-	case "dir":
-		mark(filepath.Join(r.usedFolder, filepath.Base(dest)))
-	case "symlink":
+	name := filepath.Base(dest)
+	place := filepath.Join(r.usedFolder, name)
+	switch _, named := r.linkNames[strings.ToLower(name)]; {
+	case f.Kind == "symlink":
 		r.usedFolder = "" // Paths can lead elsewhere after it.
+	case named && mark(place) && f.Kind != "dir":
+		// The link would replace an empty folder, so the file does. A folder
+		// with content cannot be removed, and refuses the file.
+		if info, err := os.Lstat(place); err == nil && info.IsDir() {
+			_ = os.Remove(place)
+		}
 	}
 }
 
@@ -194,22 +200,11 @@ func (r *recoveryLinks) putBack() {
 		if _, statErr := os.Lstat(a.place); os.IsNotExist(statErr) {
 			err = os.Rename(a.aside, a.place)
 		} else {
-			err = os.Remove(a.aside) // A link or an empty folder.
+			err = os.Remove(a.aside)
 		}
 		if err != nil {
 			slog.Warn("bmr: could not put back or remove what stood at the place of a link", "place", a.place, "aside", a.aside, "error", err.Error())
 		}
 	}
 	r.aside = nil
-}
-
-// isEmptyFolder reports whether the folder at path is known to be empty.
-func isEmptyFolder(path string) bool {
-	folder, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = folder.Close() }() // Read-only.
-	names, err := folder.Readdirnames(1)
-	return len(names) == 0 && errors.Is(err, io.EOF)
 }

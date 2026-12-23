@@ -512,6 +512,29 @@ func TestRecoveryLinks_ALateLinkGivesWayToContentThatFails(t *testing.T) {
 	})
 }
 
+// An empty folder where a link comes late takes the content as it is.
+func TestRecoveryLinks_ALateLinkMeetsAnEmptyFolder(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		link, system, entries := lateLinkMachine(t)
+		if err := os.Mkdir(link, 0o711); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.Lstat(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res := recoverOwned(t, attested, order(entries)...); res.Status != "completed" || !strings.Contains(linkNotes(res), link) {
+			t.Fatalf("%+v", res)
+		}
+		after, err := os.Lstat(link)
+		if err != nil || !os.SameFile(before, after) || before.Mode() != after.Mode() {
+			t.Fatalf("%v %v, before %v", after, err, before)
+		}
+		wantFile(t, filepath.Join(link, "x"), "x")
+		wantNothingIn(t, system)
+	})
+}
+
 // A recovery that stops early leaves what stood at the place of a late link.
 func TestRecoveryLinks_AStoppedRecoveryPutsBackWhatStoodThere(t *testing.T) {
 	for _, stood := range []string{"another link", "an empty folder"} {
