@@ -18,7 +18,8 @@ import (
 // This prevents T-SQL injection via crafted identifiers.
 func validateSQLIdentifier(name string) error {
 	for _, r := range name {
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || r == ' ') {
+		allowed := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' || r == ' '
+		if !allowed {
 			return fmt.Errorf("invalid character %q in SQL identifier %q", r, name)
 		}
 	}

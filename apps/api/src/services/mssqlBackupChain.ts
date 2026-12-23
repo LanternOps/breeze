@@ -186,7 +186,7 @@ const newestOf = (fulls: FullBackup[]): FullBackup | undefined =>
 function currentFull(fulls: FullBackup[], candidate: FullBackup | undefined, last: Differential): FullBackup | undefined {
   if (!candidate || last.base === null || isOlder(last.time, candidate.time)) return candidate;
   if (candidate.position === last.base) return candidate;
-  return fulls.findLast((full) => full.position === last.base) ?? candidate;
+  return fulls.filter((full) => full.position === last.base).at(-1) ?? candidate;
 }
 
 const MISMATCH = { health: 'broken', continuity: 'database_backup_lsn_mismatch' };
