@@ -2372,7 +2372,9 @@ export default function DesktopViewer({ connection, host, onDisconnect, onError:
     // Not delivered, but not a fault either: no "connection down" notice.
     if (suppressedByViewOnly(event, viewOnlyRef.current)) return false;
     if (inputBlocked()) return false;
-    const send = getInputSender();
+    // A WebSocket that has closed takes nothing, also before its close is reported.
+    const closed = transportRef.current === 'websocket' && wsRef.current?.inputChannel.readyState === 'closed';
+    const send = closed ? null : getInputSender();
     if (!send) {
       // Pointer motion is disposable; a dropped click or keystroke is not, and
       // the operator should know it went nowhere.
