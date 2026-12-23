@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 import * as Sentry from '@sentry/astro';
 import { DesktopViewer, type AuthenticatedConnectionParams, type ConnectionInput, type EndedReason } from '@breeze/remote-desktop-ui';
 import '@/lib/i18n';
-import { createBrowserHost, type BrowserHost } from '@/lib/remoteDesktop/browserHost';
+import { LATE_CLAIM_MS, createBrowserHost, type BrowserHost } from '@/lib/remoteDesktop/browserHost';
 import { createLaunchDeps } from '@/lib/remoteDesktop/launchDeps';
-import { createLaunchController, warnNotEnded, type LaunchController } from '@/lib/remoteDesktop/launchTransaction';
+import { createLaunchController, warnNotEnded } from '@/lib/remoteDesktop/launchTransaction';
 import { runMediaPreflight } from '@/lib/remoteDesktop/mediaPreflight';
 import { parseBrowserDesktopFragment } from '@/lib/remoteDesktopUrls';
 import { recordDeliberateActivity } from '@/lib/sessionActivity';
@@ -25,25 +25,23 @@ type View =
   | { kind: 'connected'; host: BrowserHost; connection: Extract<ConnectionInput, { kind: 'authorized' }>; problem: boolean }
   | ({ kind: 'ended' } & Ended);
 
-/** One click on Connect: its host, its launch, and who has to end the session. */
+/** One click on Connect: its host, and who has to end the session. */
 interface Run {
   host: BrowserHost;
-  launch: LaunchController;
   /** `launching`: the launch ends it. `live`: the component does. `over`: it was ended. */
   phase: 'launching' | 'live' | 'over';
-  /** The component reported an error and has not connected since. */
+  overAt: number;
+  /** The component lost the session or could not set it up, and has not connected since. */
   failed: boolean;
   pageTitle: string;
 }
 
+/** What the server takes as a device id. It answers anything else like a device that is not online. */
+const DEVICE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 function viewOfEnd(event: EndedReason): View {
   if (event.kind !== 'media') return { kind: 'ended', reason: event.kind };
   return event.detail === 'stall' ? { kind: 'ended', reason: 'stall' } : { kind: 'unsupported', variant: event.detail };
-}
-
-/** Ends a session that no component ever took over. The viewer token still works after a sign-out. */
-function endUnused({ sessionId, accessToken }: AuthenticatedConnectionParams): void {
-  createLaunchDeps().endWithViewerToken(sessionId, accessToken).catch(warnNotEnded);
 }
 
 export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
@@ -51,6 +49,18 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
   const { enabled, loaded } = useBrowserDesktopGate();
   const [current, setView] = useState<View>({ kind: 'checking' });
   const run = useRef<Run | null>(null);
+  // One for the page: a launch waits for the create request of an abandoned
+  // one. Overtaken by it, the new session would be the one the server ends.
+  const [{ launch, endUnused }] = useState(() => {
+    const deps = createLaunchDeps();
+    return {
+      launch: createLaunchController(deps),
+      /** Ends a session that no component took over. The viewer token still works after a sign-out. */
+      endUnused: ({ sessionId, accessToken }: AuthenticatedConnectionParams) => {
+        deps.endWithViewerToken(sessionId, accessToken).catch(warnNotEnded);
+      },
+    };
+  });
 
   // No recording of a page that shows someone's screen.
   useEffect(() => { void Sentry.getReplay?.()?.stop(); }, []);
@@ -71,10 +81,16 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
   /** The one way to end a run. Drawing `next` unmounts the component, which ends its session, once. */
   const finish = useCallback((ending: Run, next: View) => {
     if (ending.phase === 'over') return;
-    if (ending.phase === 'launching') ending.launch.abort();
+    if (ending.phase === 'launching') launch.abort();
     ending.phase = 'over';
+    ending.overAt = Date.now();
     document.title = ending.pageTitle;
     setView(next);
+  }, [launch]);
+
+  const setFailed = useCallback((of: Run, failed: boolean) => {
+    of.failed = failed;
+    setView((shown) => (shown.kind === 'connected' && shown.problem !== failed ? { ...shown, problem: failed } : shown));
   }, []);
 
   // Leaving within the site: the router swaps the document without `pagehide`.
@@ -92,27 +108,30 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
     run.current = null;
     if (!active) return;
     // While live, the component's own unmount ends the session.
-    if (active.phase === 'launching') active.launch.abort();
+    if (active.phase === 'launching') launch.abort();
     active.phase = 'over';
     active.host.dispose();
-  }, []);
+  }, [launch]);
 
   const connect = async () => {
     // Set before the first await, so a second click finds it.
     if (run.current && run.current.phase !== 'over') return;
     run.current?.host.dispose();
+    run.current = null;
+    if (!DEVICE_ID.test(deviceId)) {
+      setView({ kind: 'ended', reason: 'failed', failure: { kind: 'failed', step: 'create', reason: 'refused', code: 'NOT_FOUND' } });
+      return;
+    }
 
     const host = createBrowserHost({ deviceId });
-    const started: Run = {
-      host, launch: createLaunchController(createLaunchDeps()), phase: 'launching', failed: false, pageTitle: document.title,
-    };
+    const started: Run = { host, phase: 'launching', overAt: 0, failed: false, pageTitle: document.title };
     run.current = started;
 
     // At once: a sign-out before the component is up would be lost otherwise.
     host.lifecycle!.subscribe((event) => {
       if (started.phase === 'over') {
-        // The server ended this session for the new one before that tab could say so.
-        if (event.kind === 'replaced') setView((shown) => (shown.kind === 'ended' && shown.reason === 'lost' ? viewOfEnd(event) : shown));
+        // The server ended this session for the new one before that tab could say so. A later claim is no reason.
+        if (event.kind === 'replaced' && Date.now() - started.overAt <= LATE_CLAIM_MS) setView((shown) => (shown.kind === 'ended' && shown.reason === 'lost' ? viewOfEnd(event) : shown));
         return;
       }
       finish(started, viewOfEnd(event));
@@ -121,14 +140,20 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
     host.onWindowClosing(async () => {
       if (started.phase === 'launching') finish(started, { kind: 'ended', reason: 'operator' });
     });
-    const { registerSession } = host;
+    const { registerSession, unregisterSession } = host;
     host.registerSession = (sessionId) => {
-      started.failed = false;
+      setFailed(started, false);
       registerSession(sessionId);
+    };
+    host.unregisterSession = (during) => {
+      // Not by the operator and not by leaving: the component gave the session
+      // up, and for a reconnect that ran out of time it reports no error.
+      if (!during) setFailed(started, true);
+      unregisterSession(during);
     };
 
     setView({ kind: 'connecting' });
-    const outcome = await started.launch.connect({ deviceId });
+    const outcome = await launch.connect({ deviceId });
 
     if (started.phase === 'over') {
       // The launch was already through, so its abort did nothing.
@@ -159,10 +184,7 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
   const onDisconnect = useCallback(() => {
     finishCurrent({ kind: 'ended', reason: run.current?.failed ? 'lost' : 'operator' });
   }, [finishCurrent]);
-  const onError = useCallback(() => {
-    if (run.current) run.current.failed = true;
-    setView((shown) => (shown.kind === 'connected' ? { ...shown, problem: true } : shown));
-  }, []);
+  const onError = useCallback(() => { if (run.current) setFailed(run.current, true); }, [setFailed]);
 
   const view: View = !loaded ? { kind: 'checking' } : enabled ? current : { kind: 'disabled' };
 

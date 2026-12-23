@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runLogoutHooks } from '@/stores/logoutHooks';
 import { useAuthStore, type User } from '@/stores/auth';
 import { useFeaturesStore } from '@/stores/featuresStore';
+import { LATE_CLAIM_MS } from '@/lib/remoteDesktop/browserHost';
 import { SHARED_ACTIVITY_KEY } from '@/lib/sessionActivity';
 import ToastContainer from '@/components/shared/Toast';
 import en from '@/locales/en/remote.json';
@@ -448,6 +449,53 @@ describe('no session stays behind', () => {
   });
 });
 
+describe('an abandoned launch', () => {
+  // The server ends the older session of a device when a new one is created, so
+  // an abandoned create that arrives last would end the one in use.
+  it('is through before the next one creates its session', async () => {
+    const first = held();
+    replies.create = first.reply;
+    await openReady();
+    await click('browser-desktop-connect');
+    await settle();
+    await click('browser-desktop-cancel');
+    replies.create = () => json({ id: 's2' }, 201);
+    await settle();
+    await click('browser-desktop-connect-again');
+    expect(count('create')).toBe(1);
+    await first.send(json({ id: 's1' }, 201));
+    screen.getByTestId('browser-desktop-connected');
+    expect(count('create')).toBe(2);
+    expect(calls.filter(({ step }) => step.endsWith('end')).map(({ url }) => url)).toEqual([expect.stringContaining('/s1/end')]);
+    expect(mocks.connectWebRTC.mock.calls[0]![0]).toMatchObject({ sessionId: 's2' });
+  });
+});
+
+describe('a connection that is lost for good', () => {
+  it('is announced, and reads as lost when its card is closed', async () => {
+    await openConnected();
+    mocks.connectWebRTC.mockRejectedValue(new Error('RAW PROSE'));
+    act(() => { webrtc.at(-1)!.onDisconnected(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(40_000); });
+    expect(screen.getByRole('status')).toHaveTextContent(text.connected.problem);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await flush();
+    expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'lost');
+    expect(ends()).toBe(1);
+  });
+
+  it('stays the reason when another tab opens the device much later', async () => {
+    mocks.connectWebRTC.mockRejectedValueOnce(new Error('RAW PROSE'));
+    await openReady();
+    await click('browser-desktop-connect');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await flush();
+    await act(async () => { await vi.advanceTimersByTimeAsync(LATE_CLAIM_MS + 1_000); });
+    act(() => { otherTab(); });
+    expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'lost');
+  });
+});
+
 describe('an error the component recovered from', () => {
   it('is not the reason shown when the operator ends the session later', async () => {
     mocks.connectWebRTC.mockRejectedValueOnce(new Error('RAW PROSE'));
@@ -458,6 +506,7 @@ describe('an error the component recovered from', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     await act(async () => { webrtc.at(-1)!.onConnected(); });
     await flush();
+    expect(screen.getByRole('status')).not.toHaveTextContent(text.connected.problem);
     act(() => { webrtc.at(-1)!.onDisconnected(); });
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -498,6 +547,14 @@ describe('a failed launch', () => {
     expect(document.body.innerHTML).not.toMatch(/PROSE|BRAND_NEW_CODE|TRUST_RESTRICTED/);
     expect(count('exchange')).toBeLessThanOrEqual(1);
     expect(ends()).toBe(step === 'create' ? 0 : 1);
+  });
+
+  it('an address without a real device id asks for nothing and does not blame the device', async () => {
+    render(<BrowserDesktopPage deviceId="11111111-2222" />);
+    await flush();
+    await click('browser-desktop-connect');
+    expect(screen.getByTestId('browser-desktop-ended')).toHaveTextContent(text.failed.noAccess);
+    expect(count('create')).toBe(0);
   });
 
   it('an answer that comes too late reads as one', async () => {
@@ -627,6 +684,19 @@ describe('keyboard and screen reader', () => {
 
 describe('idle sign-out', () => {
   const recorded = () => localStorage.getItem(SHARED_ACTIVITY_KEY);
+
+  it('a key the person presses on this page is recorded for every tab, until the page goes', async () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    const { unmount } = await openConnected();
+    // A test cannot make a trusted event, so it calls the page's listener with one.
+    const listeners = add.mock.calls.filter(([type, , options]) => type === 'keydown' && (options as { passive?: boolean })?.passive);
+    localStorage.removeItem(SHARED_ACTIVITY_KEY);
+    for (const [, listener] of listeners) (listener as (event: unknown) => void)({ type: 'keydown', isTrusted: true });
+    expect(recorded()).toBe(String(Date.now()));
+    unmount();
+    expect(remove.mock.calls.filter(([type, listener]) => type === 'keydown' && listener === listeners[0]![1])).toHaveLength(1);
+  });
 
   it('input of the person counts for every tab; what a script or the session does never counts', async () => {
     await openConnected();
