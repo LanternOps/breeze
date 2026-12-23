@@ -1461,6 +1461,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 		fileCount = len(files)
 	} else {
 		stream.walk = newWalkSink(stream.workspace.Dir, stream.budget)
+		stream.walk.options.read = stream.readDir
 		stream.walk.scanned = phases.countFiles("scanning")
 		if vssSession != nil {
 			stream.shadows = vssSession.ShadowPaths
@@ -2909,7 +2910,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			}
 			if errors.Is(err, seedinventory.ErrVolumeChanged) {
 				report(fmt.Errorf("unverified root %s: %w", cleanRoot, err))
-				if err = unknown(cleanRoot); err != nil {
+				if err = rec.seed.volumeGap(livePathForVSS(cleanRoot, rec.shadows)); err != nil {
 					return skips, err
 				}
 				volumeGap = true

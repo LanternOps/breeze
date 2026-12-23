@@ -186,10 +186,10 @@ func TestLifecycleCommandsNeitherWaitForTheDiskNorAreRefused(t *testing.T) {
 					p.stall(t)
 				}
 				answered := make(chan websocket.CommandResult, 1)
-				go func() {
+				p.background(func() {
 					answered <- p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: typ,
 						Payload: map[string]any{"executionId": uuid.NewString()}, AgentSession: p.commandJournal.Session(), Reconcile: websocket.KnownReconcileOffer(true)})
-				}()
+				})
 				select {
 				case res := <-answered:
 					if res.Status != "completed" {
@@ -248,10 +248,10 @@ func TestWhoWaitsForAStuckDisk(t *testing.T) {
 		}
 		must := uuid.NewString()
 		done := make(chan struct{})
-		go func() {
+		p.background(func() {
 			defer close(done)
 			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: must, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
-		}()
+		})
 		time.Sleep(p.commandJournal.store.wait + 200*time.Millisecond)
 		p.wantRuns(t, must, 0)
 		release()
