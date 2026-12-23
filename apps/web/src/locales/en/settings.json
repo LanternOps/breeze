@@ -8368,7 +8368,9 @@
     "unknownSite": "Site unavailable",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
     "loading": "Loading contacts…",
+    "deleteTitle": "Delete contact?",
     "confirmDelete": "Delete {{name}}? This cannot be undone.",
+    "deleteNotKnown": "No answer came back, so it is not known whether {{name}} was deleted. The list is being read again.",
     "actions": {
       "add": "Add contact",
       "import": "Import CSV",

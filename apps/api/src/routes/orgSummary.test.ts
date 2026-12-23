@@ -49,6 +49,7 @@ import {
   contacts,
   portalUsers,
   auditLogs,
+  deviceStatusEnum,
 } from '../db/schema';
 
 const ORG_ID = '11111111-1111-1111-1111-111111111111';
@@ -207,11 +208,35 @@ describe('GET /orgs/organizations/:id/summary', () => {
     expect(where.params).toContain('decommissioned');
   });
 
+  // The Overview named every device that was not online "Offline", while the
+  // Devices tab tells the states apart.
+  it('counts every device status under its own name, and the counts add up to the total', async () => {
+    const statuses = deviceStatusEnum.enumValues.filter((status) => status !== 'decommissioned');
+    const row = Object.fromEntries(statuses.map((status, i) => [status, String(i + 1)]));
+    const total = statuses.reduce((sum, _status, i) => sum + i + 1, 0);
+    setupDb(
+      new Map<unknown, unknown[]>([
+        [organizations, [{ id: ORG_ID, currencyCode: 'USD' }]],
+        [devices, [{ ...row, total: String(total) }]],
+      ]),
+    );
+    const res = await buildApp({ grants: WILDCARD_GRANTS }).request(`/orgs/organizations/${ORG_ID}/summary`);
+    const { total: sent, ...states } = (await res.json()).devices as Record<string, number>;
+    expect(Object.keys(states).sort()).toEqual([...statuses].sort());
+    expect(sent).toBe(total);
+    expect(Object.values(states).reduce((sum, n) => sum + n, 0)).toBe(total);
+
+    const fields = vi.mocked(db.select).mock.calls.map(([f]) => f as unknown as Record<string, SQL>).find((f) => f && 'offline' in f)!;
+    for (const status of statuses) {
+      expect(new PgDialect().sqlToQuery(fields[status]!).sql).toContain(`"devices"."status" = '${status}'`);
+    }
+  });
+
   it('returns every section for a wildcard-permission partner', async () => {
     setupDb(
       new Map<unknown, unknown[]>([
         [organizations, [{ id: ORG_ID, currencyCode: 'USD' }]],
-        [devices, [{ total: '5', online: '3', offline: '2' }]],
+        [devices, [{ total: '7', online: '3', offline: '2', maintenance: '1', quarantined: '0', updating: '0', pending: '1' }]],
         [alerts, [{ open: '2', critical: '1', high: '1' }]],
         [tickets, [{ open: '4', awaitingCustomer: '1' }]],
         [contracts, [{ active: '1', nextRenewalAt: '2026-12-01' }]],
@@ -231,7 +256,7 @@ describe('GET /orgs/organizations/:id/summary', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.orgId).toBe(ORG_ID);
-    expect(body.devices).toEqual({ total: 5, online: 3, offline: 2 });
+    expect(body.devices).toEqual({ total: 7, online: 3, offline: 2, maintenance: 1, quarantined: 0, updating: 0, pending: 1 });
     expect(body.alerts).toEqual({ open: 2, critical: 1, high: 1 });
     expect(body.tickets).toEqual({ open: 4, awaitingCustomer: 1 });
     expect(body.contracts).toEqual({ active: 1, nextRenewalAt: new Date('2026-12-01').toISOString() });
@@ -286,7 +311,7 @@ describe('GET /orgs/organizations/:id/summary', () => {
     expect(body).not.toHaveProperty('invoices');
     expect(body).not.toHaveProperty('lastActivityAt');
     expect(body.sites).toEqual({ count: 1 });
-    expect(body.devices).toEqual({ total: 1, online: 1, offline: 0 });
+    expect(body.devices).toMatchObject({ total: 1, online: 1, offline: 0 });
     expect(body.contacts).toEqual({ count: 0, primary: null });
   });
 

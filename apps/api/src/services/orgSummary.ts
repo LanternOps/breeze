@@ -38,7 +38,16 @@ import { PG_UUID_REGEX } from '../utils/uuid';
 
 export interface OrgSummary {
   orgId: string;
-  devices?: { total: number; online: number; offline: number };
+  /** Each state under its own name; without the removed devices they add up to `total`. */
+  devices?: {
+    total: number;
+    online: number;
+    offline: number;
+    maintenance?: number;
+    quarantined?: number;
+    updating?: number;
+    pending?: number;
+  };
   alerts?: { open: number; critical: number; high: number };
   tickets?: { open: number; awaitingCustomer: number };
   contracts?: { active: number; nextRenewalAt: string | null };
@@ -126,7 +135,11 @@ export async function buildOrgSummary(id: string, can: GrantCheck): Promise<OrgS
       .select({
         total: sql<string>`count(*)`,
         online: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'online')`,
-        offline: sql<string>`count(*) FILTER (WHERE ${devices.status} <> 'online')`,
+        offline: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'offline')`,
+        maintenance: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'maintenance')`,
+        quarantined: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'quarantined')`,
+        updating: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'updating')`,
+        pending: sql<string>`count(*) FILTER (WHERE ${devices.status} = 'pending')`,
       })
       .from(devices)
       // Removed (decommissioned) devices are excluded from EVERY count here,
@@ -134,13 +147,17 @@ export async function buildOrgSummary(id: string, can: GrantCheck): Promise<OrgS
       // `GET /devices`, which drops decommissioned rows by default — with the
       // exclusion applied only to `offline`, the Overview tile reported a
       // higher total than the tab it sits next to ("Devices 6" vs 5 rows).
-      // Filtering in the WHERE keeps `total`, `online` and `offline` on one
+      // Filtering in the WHERE keeps `total` and the count of each state on one
       // population, so the tile's "N of M online" sub-label stays coherent.
       .where(and(eq(devices.orgId, id), ne(devices.status, 'decommissioned')));
     summary.devices = {
       total: toCount(row?.total),
       online: toCount(row?.online),
       offline: toCount(row?.offline),
+      maintenance: toCount(row?.maintenance),
+      quarantined: toCount(row?.quarantined),
+      updating: toCount(row?.updating),
+      pending: toCount(row?.pending),
     };
   }
 

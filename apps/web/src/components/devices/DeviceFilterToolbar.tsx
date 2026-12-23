@@ -236,7 +236,6 @@ export function DeviceFilterToolbar({
           initialFilter={groupDialog.initialFilter}
           notSaved={groupDialog.notSaved}
           ownerOrgId={listOrgId ?? undefined}
-          sites={sites}
           onClose={() => setGroupDialog(null)}
           onSaved={handleGroupSaved}
         />

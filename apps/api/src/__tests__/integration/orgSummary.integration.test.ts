@@ -59,6 +59,18 @@ describe('GET /orgs/organizations/:id/summary', () => {
           architecture: 'x86_64',
           agentVersion: '0.99.0',
         },
+        // One of every other state; the removed one is in no count.
+        ...(['maintenance', 'quarantined', 'updating', 'pending', 'decommissioned'] as const).map((status) => ({
+          orgId: organization.id,
+          siteId: site.id,
+          agentId: `agent-${status}-${suffix}`,
+          hostname: `${status}-01`,
+          status,
+          osType: 'linux' as const,
+          osVersion: '22.04',
+          architecture: 'x86_64',
+          agentVersion: '0.99.0',
+        })),
       ]);
       // Pull back the online device row (by agentId, unique) to attach the
       // alert to it — org-scoped so this can't collide with another test's rows.
@@ -197,7 +209,7 @@ describe('GET /orgs/organizations/:id/summary', () => {
     const body = await res.json();
 
     expect(body.orgId).toBe(organization.id);
-    expect(body.devices).toEqual({ total: 2, online: 1, offline: 1 });
+    expect(body.devices).toEqual({ total: 6, online: 1, offline: 1, maintenance: 1, quarantined: 1, updating: 1, pending: 1 });
     expect(body.alerts).toEqual({ open: 1, critical: 1, high: 0 });
     expect(body.tickets).toEqual({ open: 1, awaitingCustomer: 0 });
     expect(body.sites.count).toBeGreaterThanOrEqual(1);
