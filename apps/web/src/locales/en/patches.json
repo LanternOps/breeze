@@ -446,7 +446,8 @@
       "approveUnknown": "Approval status unknown — the server response could not be read. Refresh to confirm which patches were approved.",
       "approveAbortedWithFailures": "{{message}} ({{count}} patches were also rejected by the server before this.)",
       "checkRingLinks": "Failed to check which policies use this ring — nothing was deleted",
-      "declineResult": "Declined: {{declined}}. Failed: {{failed}}."
+      "declineResult": "Declined: {{declined}}. Failed: {{failed}}.",
+      "declineStopped": "Declined: {{declined}}. Failed: {{failed}}. Not sent: {{notSent}}. Stopped because the server did not answer several times in a row."
     },
     "toast": {
       "ringSaved": "Update ring saved",

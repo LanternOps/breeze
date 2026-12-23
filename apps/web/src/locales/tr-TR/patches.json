@@ -446,7 +446,8 @@
       "approveUnknown": "Onay durumu bilinmiyor — sunucu yanıtı okunamadı. Hangi yamaların onaylandığını onaylamak için yenileyin.",
       "approveAbortedWithFailures": "{{message}} ({{count}} yamaları da bundan önce sunucu tarafından reddedilmişti.)",
       "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
-      "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}."
+      "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}.",
+      "declineStopped": "Reddedilen: {{declined}}. Başarısız: {{failed}}. Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",

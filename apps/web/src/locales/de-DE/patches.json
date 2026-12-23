@@ -446,7 +446,8 @@
       "approveUnknown": "Freigabestatus unbekannt — die Serverantwort konnte nicht gelesen werden. Aktualisieren Sie, um zu prüfen, welche Patches freigegeben wurden.",
       "approveAbortedWithFailures": "{{message}} ({{count}} Patches wurden zuvor außerdem vom Server abgelehnt.)",
       "checkRingLinks": "Richtlinien, die diesen Ring verwenden, konnten nicht geprüft werden – es wurde nichts gelöscht",
-      "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}."
+      "declineResult": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}.",
+      "declineStopped": "Abgelehnt: {{declined}}. Fehlgeschlagen: {{failed}}. Nicht gesendet: {{notSent}}. Abgebrochen, weil der Server mehrmals in Folge nicht geantwortet hat."
     },
     "toast": {
       "ringSaved": "Updatering gespeichert",

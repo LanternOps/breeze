@@ -446,7 +446,8 @@
       "approveUnknown": "Stato di approvazione sconosciuto: non è stato possibile leggere la risposta del server. Aggiorna per verificare quali patch sono state approvate.",
       "approveAbortedWithFailures": "{{message}} (Il server aveva inoltre rifiutato {{count}} patch in precedenza.)",
       "checkRingLinks": "Impossibile verificare quali criteri usano questo anello; non è stato eliminato nulla",
-      "declineResult": "Rifiutate: {{declined}}. Non riuscite: {{failed}}."
+      "declineResult": "Rifiutate: {{declined}}. Non riuscite: {{failed}}.",
+      "declineStopped": "Rifiutate: {{declined}}. Non riuscite: {{failed}}. Non inviate: {{notSent}}. Operazione interrotta perché il server non ha risposto più volte di seguito."
     },
     "toast": {
       "ringSaved": "Anello di aggiornamento salvato",

@@ -446,7 +446,8 @@
       "approveUnknown": "État d'approbation inconnu — la réponse du serveur n'a pas pu être lue. Actualisez pour confirmer quels correctifs ont été approuvés.",
       "approveAbortedWithFailures": "{{message}} ({{count}} correctifs avaient également été refusés par le serveur auparavant.)",
       "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau; rien n’a été supprimé",
-      "declineResult": "Refusés : {{declined}}. Échecs : {{failed}}."
+      "declineResult": "Refusés : {{declined}}. Échecs : {{failed}}.",
+      "declineStopped": "Refusés : {{declined}}. Échecs : {{failed}}. Non envoyés : {{notSent}}. Arrêt, car le serveur n’a pas répondu plusieurs fois de suite."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",

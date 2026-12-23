@@ -446,7 +446,8 @@
       "approveUnknown": "Status de aprovação desconhecido — não foi possível ler a resposta do servidor. Atualize para confirmar quais patches foram aprovados.",
       "approveAbortedWithFailures": "{{message}} (O servidor também rejeitou {{count}} patches antes disso.)",
       "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído",
-      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}."
+      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}.",
+      "declineStopped": "Recusados: {{declined}}. Com falha: {{failed}}. Não enviados: {{notSent}}. Interrompido porque o servidor não respondeu várias vezes seguidas."
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",

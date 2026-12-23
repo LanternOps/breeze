@@ -116,6 +116,8 @@ const PATCH_FETCH_MAX_PAGES = 25;
 // keeps any single request short enough to finish well inside an edge-proxy
 // timeout, and gives each batch its own audit entry.
 const BULK_APPROVE_BATCH_SIZE = 200;
+/** A bulk decline stops after this many requests in a row without an answer. */
+const MAX_UNANSWERED_DECLINES = 3;
 
 interface LinkedPolicy { id: string; name: string; orgId: string | null }
 
@@ -631,7 +633,14 @@ export default function PatchesPage() {
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
+    // Requests in a row that got no answer (network, timeout). A refusal is an
+    // answer. After a few of them the server is out of reach, and each further
+    // one would only wait for its timeout.
+    let unanswered = 0;
+    let sent = 0;
     for (const id of patchIds) {
+      if (unanswered >= MAX_UNANSWERED_DECLINES) break;
+      sent += 1;
       let response: Response;
       try {
         // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
@@ -645,8 +654,10 @@ export default function PatchesPage() {
         // One lost request must not keep the rest from being sent.
         console.error(`[patches] declining ${id} failed`, err);
         failed.push(id);
+        unanswered += 1;
         continue;
       }
+      unanswered = 0;
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
         if (response.status === 403 && deniedReason === undefined) {
@@ -660,14 +671,17 @@ export default function PatchesPage() {
       const answer = await response.json().catch(() => null) as { success?: unknown } | null;
       if (answer?.success === false) failed.push(id);
     }
-    const declined = patchIds.filter(id => !failed.includes(id));
+    const declined = patchIds.slice(0, sent).filter(id => !failed.includes(id));
+    const notSent = patchIds.length - sent;
     setPatches(prev =>
       prev.map(patch =>
         declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
       )
     );
     if (failed.length > 0) {
-      const counts = t('patchesPage.errors.declineResult', { declined: declined.length, failed: failed.length });
+      const counts = notSent > 0
+        ? t('patchesPage.errors.declineStopped', { declined: declined.length, failed: failed.length, notSent })
+        : t('patchesPage.errors.declineResult', { declined: declined.length, failed: failed.length });
       throw new Error(deniedReason === undefined ? counts : `${counts} ${deniedReason}`);
     }
   };

@@ -44,14 +44,17 @@ const PATCHES = [
 const RING = { id: 'ring-1', name: 'Pilot', ringOrder: 0, deferralDays: 0, enabled: true, deviceCount: 4 };
 
 type Decline = (id: string) => Response | Promise<Response>;
-function serve(decline: Decline = (id) => json({ id, status: 'declined' })) {
+function serve(
+  decline: Decline = (id) => json({ id, status: 'declined' }),
+  patches: unknown[] = PATCHES,
+) {
   let rings = [RING];
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     if (url === '/update-rings') return json({ data: rings });
     if (url === '/update-rings/ring-1/linked-policies') return json({ linkedPolicies: [] });
     if (url === '/update-rings/ring-1' && init?.method === 'DELETE') { rings = []; return json({ success: true }); }
-    if (url.startsWith('/patches?') || url.startsWith('/update-rings/ring-1/patches')) return json({ data: PATCHES });
+    if (url.startsWith('/patches?') || url.startsWith('/update-rings/ring-1/patches')) return json({ data: patches });
     if (url.startsWith('/patches/compliance')) return json({ data: { totalDevices: 0, compliantDevices: 0, devices: [] } });
     const declined = /^\/patches\/([^/]+)\/decline$/.exec(url);
     if (declined) return decline(declined[1]!);
@@ -272,5 +275,29 @@ describe('Decline for ticked patches', () => {
     await waitFor(() => expect(screen.queryByTestId('confirm-bulk-decline')).toBeNull());
     expect(declines()).toHaveLength(1);
     expect(screen.queryByText(/Failed:/)).toBeNull();
+  });
+
+  const lost = () => Promise.reject(new Error('offline'));
+  const MANY = ['p-1', 'p-2', 'p-3', 'p-4', 'p-5', 'p-6'].map((id) => row(id, `Update ${id}`, 'pending'));
+  async function declineMany(decline: Decline) {
+    serve(decline, MANY);
+    render(<PatchesPage />);
+    await screen.findAllByText('Update p-1');
+    fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+  }
+
+  it('stops after three requests in a row without an answer, and counts the ones that were not sent', async () => {
+    await declineMany((id) => (id === 'p-1' ? json({ id, status: 'declined' }) : lost()));
+    expect(await screen.findByText(/^Declined: 1\. Failed: 3\. Not sent: 2\./)).toBeInTheDocument();
+    expect(declines().map(([id]) => id)).toEqual(['p-1', 'p-2', 'p-3', 'p-4']);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('does not stop for refusals, nor for lost requests that are not in a row', async () => {
+    await declineMany((id) => (id === 'p-3' ? json({}, 500) : id === 'p-6' ? json({ error: 'No' }, 403) : lost()));
+    expect(await screen.findByText('Declined: 0. Failed: 6. No')).toBeInTheDocument();
+    expect(declines()).toHaveLength(6);
   });
 });
