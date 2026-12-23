@@ -3008,6 +3008,36 @@ describe('software routes', () => {
     });
   });
 
+  describe('GET /software/deployments filters', () => {
+    it.each([
+      ['status', 'status=done'],
+      ['kind of schedule', 'scheduleType=manual'],
+      ['start', 'createdFrom=2026-03-01'],
+      ['end', 'createdBefore=yesterday'],
+    ])('refuses an unknown %s instead of ignoring it', async (_name, query) => {
+      const res = await app.request(`/software/deployments?${query}`, { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(400);
+      expect(db.select).not.toHaveBeenCalled();
+    });
+
+    it('accepts the known values together', async () => {
+      const query = 'scheduleType=maintenance&createdFrom=2026-03-01T05:00:00.000Z&createdBefore=2026-03-02T05:00:00.000Z';
+      const res = await app.request(`/software/deployments?${query}`, { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+    });
+  });
+
+  describe('GET /software/catalog filters', () => {
+    it.each(['source=chocolatey', 'integrationsOnly=maybe', 'includeCategories=1', 'category='])(
+      'refuses %s',
+      async (query) => {
+        const res = await app.request(`/software/catalog?${query}`, { headers: { Authorization: 'Bearer token' } });
+        expect(res.status).toBe(400);
+        expect(db.select).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('GET /software/deployments/summary', () => {
     it('is served by the summary route, not captured as :id (which would 400 on uuid validation)', async () => {
       vi.mocked(db.select).mockReturnValueOnce(selectResult([]));

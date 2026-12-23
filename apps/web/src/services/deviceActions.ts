@@ -3,6 +3,7 @@ import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '../lib/apiError';
+import { UnknownOutcomeError, isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
@@ -411,6 +412,7 @@ export async function sendBulkCommand(
 
 export type ScriptRunAsOverride = 'system' | 'user';
 
+/** Rejects with `UnknownOutcomeError` when no answer says whether the script was queued. */
 export async function executeScript(
   scriptId: string,
   deviceIds: string[],
@@ -423,16 +425,26 @@ export async function executeScript(
   if (runAs) body.runAs = runAs;
   if (targetSessionId != null) body.targetSessionId = targetSessionId;
 
-  const response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
-    method: 'POST',
-    body: JSON.stringify(body)
-  });
-
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to execute script'));
+  const notKnown = () => new UnknownOutcomeError(i18n.t('devices:devicesPage.toasts.scriptOutcomeNotKnown'));
+  let response: Response;
+  try {
+    response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+  } catch (err) {
+    // The session could not be renewed: the script was not asked for.
+    if (err instanceof Error && err.name.startsWith('Auth')) throw err;
+    console.warn('[deviceActions] no answer to a script run', err);
+    throw notKnown();
   }
 
-  return await response.json() as ScriptAdmissionResult;
+  const answer = await response.json().catch(() => null) as
+    (Partial<ScriptAdmissionResult> & { code?: string }) | null;
+  if (isUnknownOutcome(response.status, answer?.code, answer)) throw notKnown();
+  if (!response.ok) throw new Error(extractApiError(answer, 'Failed to execute script'));
+  if (!Array.isArray(answer?.targets)) throw notKnown();
+  return answer as ScriptAdmissionResult;
 }
 
 export interface RemoveDeviceOptions {
