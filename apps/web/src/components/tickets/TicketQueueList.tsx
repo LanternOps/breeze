@@ -24,6 +24,8 @@ interface Props {
   /** Bulk selection (UI brief §6). Checkboxes render only when onToggleSelect is provided. */
   bulkSelectedIds?: Set<string>;
   onToggleSelect?: (id: string) => void;
+  /** Why no row can be ticked now: the boxes are off and say it. */
+  selectionOff?: string;
   /** Suppresses the per-row org name — for a host that already pins one org
    *  (the organization record's Tickets tab), where every row would otherwise
    *  repeat the same name the page's own header already shows. */
@@ -155,7 +157,7 @@ function OwnerBadge({ ticket, t }: { ticket: TicketSummary; t: TFunction }) {
   );
 }
 
-function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, hideOrg = false, hostHandlesArrowKeys = false }: Props) {
+function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, config = null, onClearFilters, onClearUnreadReplies, bulkSelectedIds, onToggleSelect, selectionOff, hideOrg = false, hostHandlesArrowKeys = false }: Props) {
   const { t } = useTranslation('tickets');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const anyBulkSelected = (bulkSelectedIds?.size ?? 0) > 0;
@@ -242,10 +244,11 @@ function TicketQueueList({ tickets, selectedId, onSelect, onRowFocus, loading, c
               checked={bulkSelectedIds?.has(ticket.id) ?? false}
               onChange={() => onToggleSelect(ticket.id)}
               onClick={(e) => e.stopPropagation()}
-              title={t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
+              disabled={selectionOff !== undefined}
+              title={selectionOff ?? t('ticketQueueList.selectTicket', { ticket: ticket.internalNumber ?? ticket.subject })}
               data-testid={`ticket-select-${ticket.id}`}
               className={cn(
-                'absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary transition-opacity',
+                'absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 cursor-pointer accent-primary transition-opacity disabled:cursor-not-allowed',
                 anyBulkSelected || bulkSelectedIds?.has(ticket.id)
                   ? 'opacity-100'
                   : 'opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100'

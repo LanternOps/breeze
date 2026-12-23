@@ -18,6 +18,8 @@ interface Props {
   shown: number;
   /** A bulk request runs. */
   running: boolean;
+  /** The rows are not yet those of the page and filters chosen. */
+  loading: boolean;
   assignees: Array<{ id: string; name: string | null; email: string }> | null;
   config: TicketConfig | null;
   bulkAssignee: string;
@@ -36,10 +38,10 @@ function statusLabel(config: TicketConfig | null, status: TicketStatus, t: Retur
 }
 
 /** Slide-up bar at the bottom of the queue while rows are selected (brief §6). */
-export default function TicketBulkBar({ count, offPage, shown, running, assignees, config, bulkAssignee, bulkStatus, onBulkAssignee, onBulkStatus, onSelectAll, onApply, onDelete, onClear }: Props) {
+export default function TicketBulkBar({ count, offPage, shown, running, loading, assignees, config, bulkAssignee, bulkStatus, onBulkAssignee, onBulkStatus, onSelectAll, onApply, onDelete, onClear }: Props) {
   const { t } = useTranslation('tickets');
   const tooMany = count > MAX_BULK_TICKETS ? t('ticketsPage.bulk.tooMany', { max: MAX_BULK_TICKETS }) : undefined;
-  const blocked = running ? t('ticketsPage.bulk.running') : tooMany;
+  const blocked = running ? t('ticketsPage.bulk.running') : loading ? t('ticketsPage.bulk.loading') : tooMany;
   const applyProblem = blocked ?? (!bulkAssignee && !bulkStatus ? t('ticketsPage.bulk.chooseFirst') : undefined);
   return (
     // Reuses the global fade-up keyframes (translate-y + fade) at 180ms ease-out.
@@ -56,8 +58,10 @@ export default function TicketBulkBar({ count, offPage, shown, running, assignee
           type="button"
           // Union, not replace: selections on other pages and tabs must survive.
           onClick={onSelectAll}
+          disabled={loading}
+          title={loading ? t('ticketsPage.bulk.loading') : undefined}
           data-testid="tickets-bulk-select-all"
-          className="text-sm text-primary-ink hover:underline"
+          className="text-sm text-primary-ink hover:underline disabled:cursor-not-allowed disabled:opacity-50"
         >
           {t('ticketsPage.selectAll', { count: shown })}
         </button>

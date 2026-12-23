@@ -227,6 +227,116 @@ describe('selection over pages (F6, F12, F14)', () => {
     expect(screen.getByTestId('tickets-bulk-delete')).toBeDisabled();
   });
 
+  it('while the rows are those of another page, nothing can be selected and no bulk action starts', async () => {
+    render(<TicketsPage />);
+    fireEvent.click(await listed(3));
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    let release!: () => void;
+    gate = (url) => (url.includes('page=2&') ? new Promise<void>((r) => { release = r; }) : undefined);
+    resetTypingCadence();
+    fireEvent.keyDown(document.body, { key: 'j' });
+    fireEvent.click(screen.getByTestId('tickets-pager-next'));
+    // The rows of page 1 are still there.
+    const offs = ['tickets-select-all-header', 'tickets-bulk-select-all', 'tickets-bulk-apply', 'tickets-bulk-delete', 'ticket-select-tk-1'];
+    for (const id of offs) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.getByTestId(id)).toHaveAttribute('title', 'The list is still loading.');
+    }
+    resetTypingCadence();
+    fireEvent.keyDown(document.body, { key: 'x' });
+    expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('1 selected');
+    await act(async () => { release(); });
+    await listed(101);
+    for (const id of offs.slice(0, 4)) expect(screen.getByTestId(id)).toBeEnabled();
+    selectAll();
+    expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('101 selected');
+  });
+
+  it.each([
+    ['a filter', () => fireEvent.change(screen.getByTestId('tickets-filter-priority'), { target: { value: 'high' } })],
+    ['the sort', () => fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } })],
+    ['a queue tab', () => fireEvent.click(screen.getByTestId('tickets-tab-mine'))],
+    // Also before the debounced read starts.
+    ['the search', () => fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'printer' } })],
+  ])('nothing can be selected while %s loads', async (_name, change) => {
+    render(<TicketsPage />);
+    await listed(1);
+    let release!: () => void;
+    gate = () => new Promise<void>((r) => { release = r; });
+    change();
+    expect(screen.getByTestId('tickets-select-all-header')).toBeDisabled();
+    expect(screen.getByTestId('ticket-select-tk-1')).toBeDisabled();
+    await waitFor(() => expect(release).toBeDefined());
+    await act(async () => { release(); });
+    await waitFor(() => expect(screen.getByTestId('tickets-select-all-header')).toBeEnabled());
+  });
+
+  it('a live update of the same page leaves the boxes on', async () => {
+    render(<TicketsPage />);
+    await listed(1);
+    fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
+    await screen.findByTestId('ticket-workbench-mock');
+    gate = () => new Promise<void>(() => {});
+    act(() => workbench!.onChanged!());
+    await waitFor(() => expect(listUrls()).toHaveLength(2));
+    expect(screen.getByTestId('ticket-select-tk-1')).toBeEnabled();
+  });
+
+  it('Delete names how many are not on this page, and deletes what it named, not the present selection', async () => {
+    total = 120;
+    render(<TicketsPage />);
+    fireEvent.click(await listed(1));
+    fireEvent.click(await listed(2));
+    fireEvent.click(screen.getByTestId('tickets-pager-next'));
+    fireEvent.click(await listed(101));
+    fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
+    const dialog = await screen.findByTestId('tickets-bulk-delete-dialog');
+    expect(dialog).toHaveTextContent('Delete 3 tickets?');
+    expect(dialog).toHaveTextContent('2 of them are not on this page.');
+    fireEvent.click(await listed(102));
+    fireEvent.click(await listed(101));
+    fireEvent.click(screen.getByTestId('tickets-bulk-delete-confirm'));
+    await waitFor(() => expect(bulkBodies()).toEqual([{ ticketIds: ['tk-1', 'tk-2', 'tk-101'], action: 'delete' }]));
+  });
+
+  it('sends 100 tickets, and nothing for 101', async () => {
+    total = 120;
+    render(<TicketsPage />);
+    await listed(1);
+    selectAll();
+    fireEvent.click(screen.getByTestId('tickets-pager-next'));
+    fireEvent.click(await listed(101));
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
+    expect(screen.queryByTestId('tickets-bulk-delete-dialog')).toBeNull();
+    expect(bulkBodies()).toEqual([]);
+    fireEvent.click(await listed(101));
+    fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
+    expect(await screen.findByTestId('tickets-bulk-delete-dialog')).toHaveTextContent('100 of them are not on this page.');
+    fireEvent.click(screen.getByTestId('tickets-bulk-delete-confirm'));
+    await waitFor(() => expect(bulkBodies()).toHaveLength(1));
+    expect(bulkBodies()[0].ticketIds).toHaveLength(100);
+  });
+
+  it.each(['ticket-list-show-merged', 'ticket-list-imported-only', 'ticket-list-wants-person', 'ticket-filter-unread-replies', 'ticket-filter-waiting-for-technician'])(
+    'the filter %s clears the selection, like every other filter', async (testId) => {
+      render(<TicketsPage />);
+      fireEvent.click(await listed(1));
+      fireEvent.click(screen.getByTestId(testId));
+      await waitFor(() => expect(screen.queryByTestId('tickets-bulk-bar')).toBeNull());
+    });
+
+  it('the sort, the page size and a tab keep the selection', async () => {
+    render(<TicketsPage />);
+    fireEvent.click(await listed(1));
+    fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } });
+    fireEvent.change(screen.getByTestId('tickets-pager-size'), { target: { value: '25' } });
+    fireEvent.click(screen.getByTestId('tickets-tab-mine'));
+    await waitFor(() => expect(lastParams().get('assignee')).toBe('me'));
+    expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('1 selected');
+  });
+
   it('closing asks when tickets have open checklist steps, also those on another page', async () => {
     total = 120;
     rowOf = (n) => ticket(n, { checklist: n === 1 ? { done: 1, total: 3 } : n === 2 ? { done: 2, total: 2 } : null });
@@ -240,6 +350,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     const dialog = await screen.findByTestId('tickets-bulk-close-dialog');
     expect(dialog).toHaveTextContent('Close 3 tickets?');
     expect(dialog).toHaveTextContent('1 of them has open checklist steps.');
+    expect(dialog).toHaveTextContent('2 of them are not on this page.');
     expect(bulkBodies()).toEqual([]);
     fireEvent.click(screen.getByTestId('tickets-bulk-close-confirm'));
     await waitFor(() => expect(bulkBodies()).toEqual([{ ticketIds: ['tk-1', 'tk-2', 'tk-101'], action: 'status', status: 'closed' }]));

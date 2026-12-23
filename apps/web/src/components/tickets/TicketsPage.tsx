@@ -343,6 +343,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // The query the rows in `tickets` were fetched for (null until the first load).
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const listIsCurrent = ticketQuery !== null && loadedQuery === ticketQuery;
+  // The rows are those of the page, tab, filters, search and sort on screen; a
+  // search still being typed is not. Only then can they be ticked or acted on.
+  const canSelect = listIsCurrent && search === debouncedSearch;
   // What the page reads as of the latest render. The debounced reconcile and
   // the post-mutation refreshes call a fetcher captured earlier; one whose view
   // the page has since left (the unfiltered list after a site arrived, the old
@@ -587,7 +590,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     setBulkSelectedIds(new Set());
     setBulkAssignee('');
     setBulkStatus('');
-  }, [search, priorityFilter, categoryFilter, assigneeFilter, typeFilter, siteFilter]);
+  }, [search, priorityFilter, categoryFilter, assigneeFilter, typeFilter, siteFilter, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician]);
 
   const heldMatchesFocus = heldTicket !== null && focusKey !== null
     && (heldTicket.internalNumber === focusKey || heldTicket.id === focusKey);
@@ -814,21 +817,22 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   }, [patchTicketRow, scheduleReconcile, inFocus, t]);
 
   const toggleBulkSelect = useCallback((id: string) => {
+    if (!canSelect) return;
     setBulkSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }, []);
+  }, [canSelect]);
 
   // `x`: the keyboard path to bulk selection (row checkboxes are pointer-only).
   const toggleActiveBulk = useCallback(() => {
-    if (!activeTicket) return;
+    if (!activeTicket || !canSelect) return;
     const count = bulkSelectedIds.size + (bulkSelectedIds.has(activeTicket.id) ? -1 : 1);
     toggleBulkSelect(activeTicket.id);
     setAnnouncement(t('ticketsPage.selectedCount', { count }));
-  }, [activeTicket, bulkSelectedIds, toggleBulkSelect, t]);
+  }, [activeTicket, bulkSelectedIds, toggleBulkSelect, canSelect, t]);
 
   const clearBulkSelection = useCallback(() => {
     setBulkSelectedIds(new Set());
@@ -878,9 +882,15 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     }
   }, [refreshNow, t]);
 
+  /** The tickets a bulk action would change now; null when it may not start. */
+  const bulkTargets = (): string[] | null => {
+    const ids = Array.from(bulkSelectedIds);
+    return canSelect && ids.length > 0 && ids.length <= MAX_BULK_TICKETS ? ids : null;
+  };
+
   const applyBulk = () => {
-    const ticketIds = Array.from(bulkSelectedIds);
-    if (ticketIds.length === 0 || ticketIds.length > MAX_BULK_TICKETS || (!bulkAssignee && !bulkStatus)) return;
+    const ticketIds = bulkTargets();
+    if (!ticketIds || (!bulkAssignee && !bulkStatus)) return;
     const body: BulkBody = bulkStatus
       ? { ticketIds, action: 'status', status: bulkStatus }
       : { ticketIds, action: 'assign', assigneeId: bulkAssignee === 'unassign' ? null : bulkAssignee };
@@ -981,8 +991,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     ? ticketDisplayNumber(focused)
     : null;
 
-  const selectShown = () => setBulkSelectedIds((prev) => new Set([...prev, ...tickets.map((tk) => tk.id)]));
+  const selectShown = () => canSelect && setBulkSelectedIds((prev) => new Set([...prev, ...tickets.map((tk) => tk.id)]));
   const selectedHere = tickets.filter((tk) => bulkSelectedIds.has(tk.id)).length;
+  const selectionOff = canSelect ? undefined : t('ticketsPage.bulk.loading');
+  /** For a question: how many of its tickets the person cannot see on the page. */
+  const notOnPage = (ids: string[] | undefined): string => {
+    const count = ids?.filter((id) => !tickets.some((tk) => tk.id === id)).length ?? 0;
+    return count > 0 ? ` ${t('ticketsPage.someNotOnPage', { count })}` : '';
+  };
   const pager = (
     <ListPager
       page={page}
@@ -1146,8 +1162,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               <button
                 type="button"
                 onClick={selectShown}
+                disabled={!canSelect}
+                title={selectionOff}
                 data-testid="tickets-select-all-header"
-                className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                className="text-xs text-muted-foreground hover:text-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {t('ticketsPage.selectAll', { count: tickets.length })}
               </button>
@@ -1183,15 +1201,18 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                   onClearUnreadReplies={unreadReplies ? () => writeHash({ unreadReplies: false }) : undefined}
                   bulkSelectedIds={bulkSelectedIds}
                   onToggleSelect={toggleBulkSelect}
+                  selectionOff={selectionOff}
                   hostHandlesArrowKeys
                 />
               </div>
               {bulkSelectedIds.size > 0 && (
                 <TicketBulkBar
                   count={bulkSelectedIds.size}
-                  offPage={bulkSelectedIds.size - selectedHere}
+                  // Not known while the rows are another page's.
+                  offPage={canSelect ? bulkSelectedIds.size - selectedHere : 0}
                   shown={tickets.length}
                   running={bulkBusy}
+                  loading={!canSelect}
                   assignees={assignees}
                   config={config}
                   bulkAssignee={bulkAssignee}
@@ -1200,7 +1221,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                   onBulkStatus={(value) => { setBulkStatus(value); if (value) setBulkAssignee(''); }}
                   onSelectAll={selectShown}
                   onApply={applyBulk}
-                  onDelete={canManage ? () => setBulkDeleteIds(Array.from(bulkSelectedIds)) : undefined}
+                  onDelete={canManage ? () => setBulkDeleteIds(bulkTargets()) : undefined}
                   onClear={clearBulkSelection}
                 />
               )}
@@ -1302,7 +1323,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         onClose={() => setBulkClose(null)}
         onConfirm={() => { if (bulkClose) void sendBulk(bulkClose.body); setBulkClose(null); }}
         title={t('ticketsPage.bulkCloseDialog.title', { count: bulkClose?.body.ticketIds.length ?? 0 })}
-        message={t('ticketsPage.bulkCloseDialog.message', { count: bulkClose?.withOpenSteps ?? 0 })}
+        message={t('ticketsPage.bulkCloseDialog.message', { count: bulkClose?.withOpenSteps ?? 0 }) + notOnPage(bulkClose?.body.ticketIds)}
         confirmLabel={t('ticketsPage.bulkCloseDialog.confirm')}
         variant="warning"
         dialogTestId="tickets-bulk-close-dialog"
@@ -1313,8 +1334,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         onClose={() => setBulkDeleteIds(null)}
         onConfirm={() => { if (bulkDeleteIds) void sendBulk({ ticketIds: bulkDeleteIds, action: 'delete' }); setBulkDeleteIds(null); }}
         title={t('ticketsPage.bulkDeleteDialog.title', { count: bulkDeleteIds?.length ?? 0 })}
-        message={t('ticketsPage.bulkDeleteDialog.message')}
+        message={t('ticketsPage.bulkDeleteDialog.message') + notOnPage(bulkDeleteIds ?? undefined)}
         confirmLabel={t('ticketsPage.bulkDeleteDialog.confirm')}
+        dialogTestId="tickets-bulk-delete-dialog"
         confirmTestId="tickets-bulk-delete-confirm"
       />
     </div>
