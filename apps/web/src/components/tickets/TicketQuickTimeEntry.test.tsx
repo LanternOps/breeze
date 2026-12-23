@@ -179,6 +179,7 @@ describe('Log time: when the entry stands, in the zone of the person', () => {
   it.each([
     ['0026-12-20', 'Choose a day from Jun 10, 2025 up to today.'],
     ['2025-06-09', 'Choose a day from Jun 10, 2025 up to today.'],
+    ['', 'Choose the day the work was done.'],
     ['2026-06-11', 'The day cannot be in the future.'],
   ])('refuses %s beside the field, before Save as well', (day, message) => {
     at('UTC', '2026-06-10T12:00:00Z');
@@ -232,6 +233,82 @@ describe('Log time: when the entry stands, in the zone of the person', () => {
     type('start', '23:30');
     expect(screen.getByTestId(`${P}-listed-day`)).toHaveTextContent('Jun 9, 2026');
     expect(screen.getByTestId(`${P}-end-day`)).toHaveTextContent('The entry ends on Jun 9, 2026.');
+  });
+
+  it('emptying part of the start keeps the field as it is; leaving it empty goes back to the proposed start', () => {
+    at('UTC', '2026-06-20T18:00:00Z');
+    form();
+    type('day', '2026-06-08');
+    type('minutes', '30');
+    type('start', '15:45');
+    // A browser reports a half-typed time as empty.
+    type('start', '');
+    expect(value('start')).toBe('');
+    type('start', '15:30');
+    expect(screen.getByTestId(`${P}-span`)).toHaveTextContent(/3:30\sPM to 4:00\sPM/);
+    type('start', '');
+    fireEvent.blur(screen.getByTestId(`${P}-start`));
+    expect(value('start')).toBe('12:00');
+  });
+
+  it('a start that the clock change skips is shown as the time that is saved', () => {
+    at('Europe/Berlin', '2026-04-10T10:00:00Z');
+    form();
+    type('day', '2026-03-29');
+    type('minutes', '30');
+    type('start', '02:30');
+    fireEvent.blur(screen.getByTestId(`${P}-start`));
+    expect(value('start')).toBe('03:30');
+    expect(screen.getByTestId(`${P}-span`)).toHaveTextContent(/3:30\sAM to 4:00\sAM/);
+  });
+
+  it('today picked by hand, saved after midnight: shows the time first, then saves it', async () => {
+    at('UTC', '2026-06-10T23:50:00Z');
+    form();
+    type('day', '2026-06-09');
+    type('start', '08:00');
+    type('day', '2026-06-10');
+    type('minutes', '15');
+    vi.setSystemTime(new Date('2026-06-11T00:00:10Z'));
+    save();
+    expect(posts()).toHaveLength(0);
+    expect(value('start')).toBe('12:00');
+    expect(screen.getByTestId(`${P}-span`)).toHaveTextContent(/12:00\sPM to 12:15\sPM/);
+    save();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent().startedAt).toBe('2026-06-10T12:00:00.000Z');
+  });
+
+  it('a Save refused because the day became too old says so at once', () => {
+    at('UTC', '2026-06-10T23:59:50Z');
+    form();
+    save();
+    type('minutes', '15');
+    type('day', '2025-06-10');
+    expect(problem('day')).toBeNull();
+    vi.setSystemTime(new Date('2026-06-11T00:00:05Z'));
+    save();
+    expect(posts()).toHaveLength(0);
+    expect(problem('day')).toBe('Choose a day from Jun 11, 2025 up to today.');
+  });
+
+  it('the notes on the time are read out, and a day being typed again is not judged', () => {
+    at('America/Los_Angeles', '2026-06-20T18:00:00Z');
+    form();
+    type('day', '2026-06-08');
+    type('minutes', '60');
+    type('start', '23:30');
+    for (const note of ['span', 'listed-day', 'invoice-day', 'end-day']) {
+      expect(screen.getByTestId(`${P}-${note}`).closest('[role="status"]')).not.toBeNull();
+    }
+    const day = screen.getByTestId(`${P}-day`);
+    fireEvent.blur(day);
+    fireEvent.focus(day);
+    type('day', '0002-06-08');
+    expect(problem('day')).toBeNull();
+    expect(day).not.toHaveAttribute('aria-describedby');
+    fireEvent.blur(day);
+    expect(problem('day')).not.toBeNull();
   });
 
   it('a chosen start must not make the entry end in the future', () => {

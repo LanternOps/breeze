@@ -5,6 +5,7 @@ import { entrySpan, localDayOf, longestEntryOf, timesheetDayOf, timesheetWeekOf 
 // timesheet's day are the same. Expectations are stated as rules, never as hours.
 const ZONES = [
   ['UTC', 0], ['America/Denver', 420], ['Pacific/Auckland', -780], ['Pacific/Kiritimati', -840], ['Pacific/Pago_Pago', 660],
+  ['Asia/Kathmandu', -345], ['America/St_Johns', 210],
 ] as const;
 const DAY_MS = 86_400_000;
 /** Every day of two years: each zone's clock changes and both year ends. */

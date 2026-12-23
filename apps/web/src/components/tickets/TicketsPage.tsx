@@ -828,7 +828,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   // `x`: the keyboard path to bulk selection (row checkboxes are pointer-only).
   const toggleActiveBulk = useCallback(() => {
-    if (!activeTicket || !canSelect) return;
+    if (!activeTicket) return;
+    if (!canSelect) { setAnnouncement(t('ticketsPage.bulk.loading')); return; }
     const count = bulkSelectedIds.size + (bulkSelectedIds.has(activeTicket.id) ? -1 : 1);
     toggleBulkSelect(activeTicket.id);
     setAnnouncement(t('ticketsPage.selectedCount', { count }));
@@ -997,6 +998,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   /** For a question: how many of its tickets the person cannot see on the page. */
   const notOnPage = (ids: string[] | undefined): string => {
     const count = ids?.filter((id) => !tickets.some((tk) => tk.id === id)).length ?? 0;
+    if (count === 1 && ids?.length === 1) return ` ${t('ticketsPage.itNotOnPage')}`;
     return count > 0 ? ` ${t('ticketsPage.someNotOnPage', { count })}` : '';
   };
   const pager = (

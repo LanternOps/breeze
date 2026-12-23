@@ -462,6 +462,7 @@
     "notOnThisPage_other": "{{count}} nicht auf dieser Seite",
     "someNotOnPage_one": "{{count}} davon ist nicht auf dieser Seite.",
     "someNotOnPage_other": "{{count}} davon sind nicht auf dieser Seite.",
+    "itNotOnPage": "Es ist nicht auf dieser Seite.",
     "selectedCount": "{{count}} ausgewählt",
     "selectedCount_one": "{{count}} ausgewählt",
     "selectedCount_other": "{{count}} ausgewählt",

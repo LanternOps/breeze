@@ -245,6 +245,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     resetTypingCadence();
     fireEvent.keyDown(document.body, { key: 'x' });
     expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('1 selected');
+    expect(screen.getByTestId('tickets-queue-announcer')).toHaveTextContent('The list is still loading.');
     await act(async () => { release(); });
     await listed(101);
     for (const id of offs.slice(0, 4)) expect(screen.getByTestId(id)).toBeEnabled();
@@ -297,6 +298,18 @@ describe('selection over pages (F6, F12, F14)', () => {
     fireEvent.click(await listed(101));
     fireEvent.click(screen.getByTestId('tickets-bulk-delete-confirm'));
     await waitFor(() => expect(bulkBodies()).toEqual([{ ticketIds: ['tk-1', 'tk-2', 'tk-101'], action: 'delete' }]));
+  });
+
+  it('a question about one ticket that is on another page says so', async () => {
+    total = 120;
+    render(<TicketsPage />);
+    fireEvent.click(await listed(1));
+    fireEvent.click(screen.getByTestId('tickets-pager-next'));
+    await listed(101);
+    fireEvent.click(screen.getByTestId('tickets-bulk-delete'));
+    const dialog = await screen.findByTestId('tickets-bulk-delete-dialog');
+    expect(dialog).toHaveTextContent('Delete 1 ticket?');
+    expect(dialog).toHaveTextContent('It is not on this page.');
   });
 
   it('sends 100 tickets, and nothing for 101', async () => {

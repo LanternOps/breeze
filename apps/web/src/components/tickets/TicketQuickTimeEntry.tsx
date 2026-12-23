@@ -67,7 +67,8 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   const ticketId = fixedTicketId ?? chosen?.id;
   // null = today, whatever day that is when Save is pressed.
   const [pickedDay, setPickedDay] = useState<string | null>(null);
-  // null = the start `entrySpan` proposes for an earlier day.
+  // null = the start `entrySpan` proposes for an earlier day. A browser reports
+  // a half-typed time as '': kept while typing, or it would lose the rest.
   const [chosenStart, setChosenStart] = useState<string | null>(null);
   const [minutes, setMinutes] = useState('');
   const [description, setDescription] = useState('');
@@ -157,7 +158,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
       : day > today ? t('ticketTimeBilling.dayInFuture')
       : null;
     const isEarlier = !dayProblem && day < today;
-    const startTime = isEarlier ? chosenStart : null;
+    const startTime = isEarlier ? chosenStart || null : null;
     // Said at once: it is wrong as typed, not merely missing.
     const lengthProblem = minutesMissing ? null
       : mins > MAX_MINUTES ? t('ticketTimeBilling.minutesTooMany')
@@ -170,7 +171,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   const { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem } = planAt(new Date());
   const showDayProblem = (asked || dayLeft) && dayProblem;
   const minutesProblem = lengthProblem ?? (asked && minutesMissing ? t('ticketTimeBilling.minutesMissing') : null);
-  const startShown = isEarlier ? startTime ?? clockTimeOf(entrySpan(day, lengthProblem || minutesMissing ? 1 : mins).start) : '';
+  const startShown = isEarlier ? chosenStart ?? clockTimeOf(entrySpan(day, lengthProblem || minutesMissing ? 1 : mins).start) : '';
   // The timesheet goes by the UTC day of the start, invoices by that of the
   // end. Where one is not the chosen day (today, or a chosen start), say so.
   const settled = startProblem ? null : span;
@@ -182,6 +183,10 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     if (sending.current) return;
     setAsked(true);
     const plan = planAt(new Date());
+    redraw();
+    // Midnight has made a picked today an earlier day: its time was not shown
+    // yet. Show it now; the next press saves it.
+    if (plan.isEarlier !== isEarlier) return;
     if (!ticketId || !plan.span || plan.startProblem) return;
     const { start, end } = plan.span;
     // Blank stays blank: omit hourlyRate so the server's org/category default
@@ -266,26 +271,21 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
           value={day}
           min={earliest}
           max={today}
-          onChange={(e) => setPickedDay(e.target.value)}
+          onChange={(e) => {
+            setPickedDay(e.target.value);
+            // Today has no start to choose: one set for another day must not wait hidden.
+            if (e.target.value === today) setChosenStart(null);
+          }}
+          onFocus={() => setDayLeft(false)}
           onBlur={() => setDayLeft(true)}
           aria-invalid={showDayProblem ? true : undefined}
-          aria-describedby={showDayProblem ? id('day-problem') : id('day-words')}
+          aria-describedby={showDayProblem ? id('day-problem') : dayProblem ? undefined : id('day-words')}
           className="w-full rounded-md border bg-background px-2 py-1 text-xs text-foreground"
           data-testid={id('day')}
         />
       </label>
       {showDayProblem && <Problem id={id('day-problem')}>{showDayProblem}</Problem>}
       {!dayProblem && <p id={id('day-words')} className="text-xs text-foreground" data-testid={id('day-words')}>{writeDay(day, 'full')}</p>}
-      {listedDay !== day && (
-        <p className="text-xs text-muted-foreground" data-testid={id('listed-day')}>
-          {t('ticketTimeBilling.timesheetDay', { day: writeDay(listedDay) })}
-        </p>
-      )}
-      {invoiceDay !== day && (
-        <p className="text-xs text-muted-foreground" data-testid={id('invoice-day')}>
-          {t('ticketTimeBilling.invoiceDay', { day: writeDay(invoiceDay) })}
-        </p>
-      )}
       <input
         type="number"
         min={1}
@@ -306,26 +306,40 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
           <input
             type="time"
             value={startShown}
-            // Emptied: back to the proposed start.
-            onChange={(e) => setChosenStart(e.target.value || null)}
+            onChange={(e) => setChosenStart(e.target.value)}
+            // Left empty: back to the proposed start. Skipped by a clock change: the time it becomes.
+            onBlur={() => { if (chosenStart !== null) setChosenStart(chosenStart ? clockTimeOf(entrySpan(day, 1, undefined, chosenStart).start) : null); }}
             aria-invalid={startProblem ? true : undefined}
-            aria-describedby={startProblem ? id('start-problem') : settled ? id('span') : undefined}
+            aria-describedby={startProblem ? id('start-problem') : id('notes')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs text-foreground"
             data-testid={id('start')}
           />
         </label>
       )}
       {startProblem && <Problem id={id('start-problem')}>{startProblem}</Problem>}
-      {isEarlier && settled && (
-        <p id={id('span')} className="text-xs text-foreground" data-testid={id('span')}>
-          {t('ticketTimeBilling.savedSpan', { start: formatTime(settled.start, { timeStyle: 'short' }), end: formatTime(settled.end, { timeStyle: 'short' }) })}
-        </p>
-      )}
-      {isEarlier && endDay !== day && (
-        <p className="text-xs text-muted-foreground" data-testid={id('end-day')}>
-          {t('ticketTimeBilling.endDay', { day: writeDay(endDay) })}
-        </p>
-      )}
+      {/* Always there, so that a screen reader hears what appears in it. */}
+      <div id={id('notes')} role="status" className="space-y-1.5">
+        {isEarlier && settled && (
+          <p className="text-xs text-foreground" data-testid={id('span')}>
+            {t('ticketTimeBilling.savedSpan', { start: formatTime(settled.start, { timeStyle: 'short' }), end: formatTime(settled.end, { timeStyle: 'short' }) })}
+          </p>
+        )}
+        {isEarlier && endDay !== day && (
+          <p className="text-xs text-muted-foreground" data-testid={id('end-day')}>
+            {t('ticketTimeBilling.endDay', { day: writeDay(endDay) })}
+          </p>
+        )}
+        {listedDay !== day && (
+          <p className="text-xs text-muted-foreground" data-testid={id('listed-day')}>
+            {t('ticketTimeBilling.timesheetDay', { day: writeDay(listedDay) })}
+          </p>
+        )}
+        {invoiceDay !== day && (
+          <p className="text-xs text-muted-foreground" data-testid={id('invoice-day')}>
+            {t('ticketTimeBilling.invoiceDay', { day: writeDay(invoiceDay) })}
+          </p>
+        )}
+      </div>
       <input
         type="text"
         value={description}
