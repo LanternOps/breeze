@@ -660,6 +660,11 @@
       }
     }
   },
+  "orgRecordPage": {
+    "object": "kuruluş",
+    "breadcrumb": "Kuruluşlar",
+    "forbidden": "Bu kuruluşa erişiminiz yok."
+  },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} kuruluş)",
     "partnerOption_one": "{{id}}… ({{count}} kuruluş)",
@@ -706,7 +711,8 @@
       "openTicketsSub": "{{count}} SLA ihlali",
       "pending": "Kuruluşlar denetleniyor…",
       "partial": "Bazı kuruluşlar denetlenemedi.",
-      "unlinked": "Bağlı olmayan"
+      "unlinked": "Bağlı olmayan",
+      "partialMark": "+ işaretli sayılara bunlar dahil değildir."
     },
     "chips": {
       "noSite": "Site yok",
@@ -735,7 +741,7 @@
     "repair": {
       "sites": "{{orgName}} için Siteler sekmesini aç",
       "devices": "{{orgName}} için Cihazlar sekmesini aç",
-      "policies": "Yapılandırma politikalarını aç",
+      "policies": "{{orgName}} yapılandırma politikalarını aç",
       "contacts": "{{orgName}} için Kişiler sekmesini aç",
       "settings": "{{orgName}} ayarlarını aç",
       "billing": "{{orgName}} için Faturalandırma sekmesini aç",
@@ -800,7 +806,8 @@
     "empty": {
       "title": "Henüz kuruluş yok",
       "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin.",
-      "noMatches": "Aramanızla veya filtrenizle eşleşen kuruluş yok."
+      "noMatches": "Aramanızla veya filtrenizle eşleşen kuruluş yok.",
+      "noCheckedMatches": "Denetlenen kuruluşların hiçbiri eşleşmiyor."
     },
     "archived": {
       "loading": "Arşivlenen kuruluşlar yükleniyor…",
@@ -831,6 +838,20 @@
       "saveOrder": "Kuruluş sırası kaydedilemedi",
       "saveOrganization": "Kuruluş kaydedilemedi",
       "readiness": "Bazı kuruluşların hesap hazırlığı denetlenemedi."
+    },
+    "unchecked": {
+      "title_one": "{{count}} kuruluş denetlenemedi",
+      "title_other": "{{count}} kuruluş denetlenemedi",
+      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar."
+    },
+    "mergeNotice": {
+      "dismiss": "Kapat",
+      "unknown": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin ilerlemesi okunamadı. Birleştirme sürüyor; ne zaman bittiğini görmek için yeniden denetleyin.",
+      "running": "{{loser}} hâlâ {{survivor}} ile birleştiriliyor.",
+      "done": "{{loser}}, {{survivor}} ile birleştirildi.",
+      "failed": "{{loser}}, {{survivor}} ile birleştirilmedi.",
+      "check": "Yeniden denetle",
+      "notFound": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin sonucu bilinmiyor: sunucuda artık kaydı yok. Aşağıdaki kuruluş listesini denetleyin."
     }
   },
   "shared": {

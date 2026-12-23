@@ -113,7 +113,7 @@
       "noReasonGiven": "No se da ninguna razón",
       "review": "Revisar",
       "pagination": {
-        "showing": "Mostrando {{from}}–{{to}}",
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
         "previous": "Anterior",
         "next": "Siguiente"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "¿Eliminar \"{{name}}\" del catálogo?",
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "generic": "Se produjo un error",
         "queueTestStatus": "No se pudo poner en cola la prueba ({{status}})",
         "queueTest": "No se pudo hacer la prueba de cola",
         "deleteEntry": "No se pudo eliminar la entrada",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "No se pudo cargar el catálogo",
-        "generic": "Ocurrió un error",
         "createEntry": "No se pudo crear el proveedor",
         "createRevision": "No se pudo crear la revisión",
         "activate": "No se pudo activar la revisión",
         "setStatus": "No se pudo actualizar el estado",
-        "verify": "La solicitud de verificación falló"
+        "verify": "La solicitud de verificación falló",
+        "loadModels": "No se pudieron cargar los modelos que se pueden asignar"
       },
       "notice": {
         "entryCreated": "Proveedor \"{{name}}\" creado.",
@@ -506,7 +505,8 @@
         "submit": "Crear revisión",
         "cancel": "Cancelar",
         "errors": {
-          "noModelsMapped": "Asigne al menos un modelo antes de crear una revisión."
+          "noModelsMapped": "Asigne al menos un modelo antes de crear una revisión.",
+          "priceMissing": "Ingrese cada precio como un número entero de centavos. Escriba 0 solo si el modelo no cuesta nada."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Cargando variantes de prompt…",
         "empty": "No hay variantes de prompt registradas.",
         "error": "No se pudo cargar el informe de variantes de prompt."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "No se pudieron cargar más socios"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "Se suspendió {{domain}}",
+      "unsuspended": "Se levantó la suspensión de {{domain}}",
+      "forceReleased": "Se liberó {{domain}} de forma forzada",
+      "suspendConfirm": {
+        "title": "¿Suspender {{domain}}?",
+        "message": "El correo que {{partner}} envía desde {{domain}} queda retenido a partir de ahora y no sale. Podrá volver a salir cuando levante la suspensión del dominio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "¿Liberar {{domain}} de forma forzada?",
+        "message": "Breeze renuncia a {{domain}} y se elimina la fila de {{partner}}. Esta acción no se puede deshacer.",
+        "confirm": "Forzar liberación"
       }
     }
   },
@@ -1557,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "Recopilación de garantía de HP",
         "description": "Recopila los detalles de garantía de HP del dispositivo."
-      },
-      "remote_multi_monitor": {
-        "name": "Selector de pantalla (visor)",
-        "description": "Elija qué pantalla ver en el visor de escritorio remoto."
       }
     }
   },

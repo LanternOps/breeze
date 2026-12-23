@@ -1808,7 +1808,11 @@
         "title": "Nuovo preventivo",
         "titleOptional": "Titolo (facoltativo)",
         "titlePlaceholder": "es. Rinnovo rete ufficio",
-        "working": "Elaborazione…"
+        "working": "Elaborazione…",
+        "sourceSearch": "Cerca numero, titolo o cliente…",
+        "sourceSearching": "Ricerca in corso…",
+        "sourceNoMatch": "Nessun preventivo corrispondente.",
+        "sourceFailed": "Impossibile cercare i preventivi."
       },
       "deposit": {
         "deposit": "Acconto",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Cerca organizzazioni…",
       "noResults": "Nessuna organizzazione corrispondente.",
       "capNote": "Vengono mostrate le prime {{count}} corrispondenze — continua a digitare per restringere."
+    },
+    "listFooter": {
+      "shown": "{{shown}} di {{total}} visualizzati",
+      "shownOnly": "{{shown}} visualizzati",
+      "loadMore": "Carica altri",
+      "loadingMore": "Caricamento…",
+      "moreFailed": "Impossibile caricarne altri. I dati qui sopra restano corretti.",
+      "retry": "Riprova"
+    },
+    "totals": {
+      "failed": "Impossibile caricare il totale."
     }
   },
   "bulk": {
@@ -2754,6 +2769,7 @@
       "summaryIncluded": "Incluso",
       "summaryNotBilled": "Non fatturato"
     },
+    "workTypesMissing": "Impossibile caricare i tipi di lavoro, quindi le loro colonne mancano in questa tabella.",
     "archiveTitle": "Archiviare il profilo di fatturazione?",
     "archiveConfirm": "\"{{name}}\" viene tolto dall’elenco e non può più essere scelto.",
     "archiveUnused": "Nessuna organizzazione lo usa.",
@@ -2778,7 +2794,6 @@
     "error": "Impossibile completare questa azione. Riprova.",
     "saved": "Pagamento automatico aggiornato",
     "save": "Salva",
-    "invalid": "Inserisci da 0 a 60 giorni interi e un importo massimo positivo con un codice valuta di tre lettere.",
     "offset-days": "Giorni dall’emissione",
     "offset-rule": "Confronto con la data di scadenza",
     "cap-enabled": "Limite di pagamento automatico",
@@ -3001,6 +3016,12 @@
       "title": "I pagamenti automatici non sono abilitati per il tuo account",
       "hint": "I pagamenti automatici non sono ancora stati attivati. Chiedi al tuo amministratore Breeze di abilitarli, poi torna qui per richiedere l'adesione ai tuoi clienti."
     },
+    "invalidOffsetDays": "Inserisci un numero intero di giorni da 0 a 60 oppure lascia vuoto per ereditare.",
+    "invalidCapAmount": "Inserisci un importo maggiore di zero, con al massimo due decimali.",
+    "invalidCapCurrency": "Inserisci un codice valuta di tre lettere.",
+    "invalidCardFee": "Inserisci punti base interi da 0 a 300 oppure lascia vuoto per ereditare.",
+    "invalidAchFee": "Inserisci un importo da 0.00 a 25.00 con due decimali oppure lascia vuoto per ereditare.",
+    "invalidAttestation": "Seleziona entrambe le dichiarazioni oppure nessuna.",
     "listUnread": "Non è stato possibile leggere l'elenco.",
     "listStale": "Non è stato possibile rileggere l'elenco. Gli stati qui sotto potrebbero non essere aggiornati.",
     "sendNowConfirm": {

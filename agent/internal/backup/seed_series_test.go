@@ -22,12 +22,15 @@ import (
 type seriesServer struct {
 	limits                    manifestLimits
 	seedNow                   func() time.Time
-	mountStat                 func(string) (os.FileInfo, error)
+	mountStat, nameStat       func(string) (os.FileInfo, error)
 	root, stage, base         string
 	defaultState              bool
 	autoEnabled               bool
+	overlap                   bool // selected folders overlap, so names repeat
+	behindLink                bool // a selected item lies behind a link, which ordinary backups hold too
 	extraRoots                []string
 	excludes                  []string
+	vss                       *fakeVSSProvider // nil reads the live volume
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -219,6 +222,9 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 		m.config.JobID = brokeredOtherJob
 	}
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)
+	if s.vss != nil {
+		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
+	}
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
@@ -226,7 +232,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat, nameStat: s.nameStat})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}
@@ -294,7 +300,7 @@ func (s *seriesServer) promote(t *testing.T, j *BackupJob) *Snapshot {
 	seen := map[string]bool{}
 	var size int64
 	for _, f := range wire.Files {
-		if seen[f.SourcePath] {
+		if seen[f.SourcePath] && !s.overlap {
 			t.Fatalf("duplicate %q", f.SourcePath)
 		}
 		seen[f.SourcePath] = true

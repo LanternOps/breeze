@@ -113,7 +113,7 @@
       "noReasonGiven": "Nenhum motivo informado",
       "review": "Revisar",
       "pagination": {
-        "showing": "Mostrando {{from}}–{{to}}",
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
         "previous": "Anterior",
         "next": "Próximo"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "Excluir \"{{name}}\" do catálogo?",
       "errors": {
         "load": "Falha ao carregar catálogo",
-        "generic": "Ocorreu um erro",
         "queueTestStatus": "Falha ao enfileirar teste ({{status}})",
         "queueTest": "Falha ao enfileirar teste",
         "deleteEntry": "Falha ao excluir entrada",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Falha ao carregar o catálogo",
-        "generic": "Ocorreu um erro",
         "createEntry": "Falha ao criar o provedor",
         "createRevision": "Falha ao criar a revisão",
         "activate": "Falha ao ativar a revisão",
         "setStatus": "Falha ao atualizar o status",
-        "verify": "A solicitação de verificação falhou"
+        "verify": "A solicitação de verificação falhou",
+        "loadModels": "Não foi possível carregar os modelos que podem ser mapeados"
       },
       "notice": {
         "entryCreated": "Provedor \"{{name}}\" criado.",
@@ -506,7 +505,8 @@
         "submit": "Criar revisão",
         "cancel": "Cancelar",
         "errors": {
-          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão."
+          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão.",
+          "priceMissing": "Informe cada preço como um número inteiro de centavos. Digite 0 somente se o modelo não custar nada."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Carregando variantes de prompt…",
         "empty": "Nenhuma variante de prompt registrada.",
         "error": "Não foi possível carregar o relatório de variantes de prompt."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Não foi possível carregar mais parceiros"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} foi suspenso",
+      "unsuspended": "A suspensão de {{domain}} foi removida",
+      "forceReleased": "{{domain}} foi liberado à força",
+      "suspendConfirm": {
+        "title": "Suspender {{domain}}?",
+        "message": "Os e-mails que {{partner}} envia de {{domain}} ficam retidos a partir de agora e não são enviados. Poderão ser enviados novamente depois que você remover a suspensão do domínio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "Forçar a liberação de {{domain}}?",
+        "message": "O Breeze abre mão de {{domain}} e a linha de {{partner}} é removida. Isso não pode ser desfeito.",
+        "confirm": "Forçar liberação"
       }
     }
   },
@@ -1557,10 +1575,6 @@
       "hp_warranty_collection": {
         "name": "Coleta de garantia da HP",
         "description": "Coleta os detalhes de garantia da HP do dispositivo."
-      },
-      "remote_multi_monitor": {
-        "name": "Seletor de tela (visualizador)",
-        "description": "Escolha qual tela exibir no visualizador de área de trabalho remota."
       }
     }
   },

@@ -18,9 +18,23 @@ vi.mock('@/components/wisp/WispTalkButton', () => ({
     <div data-testid="wisp-talk-button-mock" data-kind={kind} data-id={id} data-org={orgId ?? ''} data-label={label} />
   ),
 }));
-import OrgRecordHeader from './OrgRecordHeader';
+import { useTranslation } from 'react-i18next';
+import { RecordHeader } from '@/components/shared/record';
+import { usePermissions } from '@/lib/permissions';
+import { orgHeader, OrgMoreMenuKeys, type OrgHeaderOptions } from './OrgRecordHeader';
 import { installAstroClientRouterStandIn } from '../../../__tests__/astroClientRouterStandIn';
 import type { OrgRecordOrg, OrgSummary } from './orgRecordFetch';
+
+/** The organization's header as the record page draws it. */
+function OrgRecordHeader({ org, ...options }: { org: OrgRecordOrg } & Omit<OrgHeaderOptions, 'can'>) {
+  const { t } = useTranslation('organizations');
+  const { can } = usePermissions();
+  return (
+    <OrgMoreMenuKeys>
+      <RecordHeader kind="org" id={org.id} record={org} spec={orgHeader(t, org, { ...options, can })} can={can} testId="org-record" />
+    </OrgMoreMenuKeys>
+  );
+}
 
 const ORG: OrgRecordOrg = {
   id: 'org-1',
@@ -45,7 +59,6 @@ function renderHeader(props: Partial<React.ComponentProps<typeof OrgRecordHeader
       archived={false}
       mismatchedScopeOrgName={null}
       onWorkHere={vi.fn()}
-      onOpenSettings={vi.fn()}
       onArchive={vi.fn()}
       onMerge={vi.fn()}
       {...props}
@@ -364,5 +377,56 @@ describe('OrgRecordHeader - Send message is gated on endpoint_messages:send', ()
       await user.keyboard('{Escape}');
       expect(screen.queryByRole('menu')).toBeNull();
     });
+  });
+});
+
+describe('OrgRecordHeader - on the shared record layout', () => {
+  it('Work in this org is the one filled button, and the last one before More', () => {
+    granted.clear();
+    granted.add('endpoint_messages:send');
+    renderHeader({ onSendMessage: vi.fn() });
+    const controls = [...screen.getByTestId('org-record-actions').querySelectorAll('button, a')];
+    expect(controls.filter((el) => /(^| )bg-primary( |$)/.test(el.className))).toEqual([screen.getByTestId('org-record-work-here')]);
+    expect(controls.slice(-2)).toEqual([screen.getByTestId('org-record-work-here'), screen.getByTestId('org-record-more')]);
+    granted.clear();
+  });
+
+  it('Archive and Merge are under More; Merge is drawn as destructive after a separator, Archive is not', async () => {
+    const user = userEvent.setup();
+    renderHeader();
+    expect(screen.queryByTestId('org-record-archive')).toBeNull();
+    await user.click(screen.getByTestId('org-record-more'));
+    const archive = screen.getByTestId('org-record-archive');
+    const merge = screen.getByTestId('org-record-merge');
+    expect(archive.className).not.toContain('text-destructive');
+    expect(merge.className).toContain('text-destructive');
+    expect(merge.previousElementSibling).toHaveAttribute('role', 'separator');
+    expect(archive.previousElementSibling).toBeNull();
+  });
+
+  it.each([['org-record-archive', 'onArchive'], ['org-record-merge', 'onMerge']] as const)(
+    '%s opens its own dialog, and the layout asks nothing before it',
+    async (testId, handler) => {
+      const user = userEvent.setup();
+      const run = vi.fn();
+      renderHeader({ [handler]: run });
+      await user.click(screen.getByTestId('org-record-more'));
+      await user.click(screen.getByTestId(testId));
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('org-record-confirm-dialog')).toBeNull();
+    },
+  );
+
+  it('Settings is a link, so it opens in a new tab too', () => {
+    renderHeader();
+    const settings = screen.getByTestId('org-record-settings');
+    expect(settings.tagName).toBe('A');
+    expect(settings).toHaveAttribute('href', '/settings/organizations/org-1');
+  });
+
+  it('does not link the organization to itself, and says only once where the header works', () => {
+    renderHeader({ mismatchedScopeOrgName: 'Beta Legal' });
+    expect(screen.queryByTestId('org-record-org-link')).toBeNull();
+    expect(screen.queryByTestId('org-record-scope-line')).toBeNull();
   });
 });

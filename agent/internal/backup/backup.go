@@ -587,7 +587,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			}
 		}
 	}
-	backupPaths := append([]string(nil), m.config.Paths...)
+	backupPaths, _ := walkRoots(m.config.Paths, nil)
 	log.Info("backup run starting",
 		"jobId", job.ID,
 		"paths", strings.Join(backupPaths, string(os.PathListSeparator)),
@@ -988,8 +988,8 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			job.Status = jobStatusCompleted
 			if existing.CoverageKind == selectionComplete && job.SeedResult != nil {
 				job.ErrorCount = job.SeedResult.adoptErrors
-				if root := job.SeedResult.adoptEmptyRoot; root != "" {
-					appendWarning(job, emptyRootWarning(root))
+				for _, warning := range job.SeedResult.adoptKept {
+					appendWarning(job, warning)
 				}
 				if job.SeedResult.adoptPartial {
 					job.Status = jobStatusPartial
@@ -1214,9 +1214,8 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	// published separately (see publishSystemState) rather than appended to
 	// backupPaths, so there is never an entry in backupPaths for the VSS
 	// rewrite below to protect. Kept as a named constant purely so
-	// rewritePathsForVSS/reportableLiveReads (D8/D12's VSS machinery, out of
-	// scope for this change) keep their existing "no staging dir" signature
-	// unchanged.
+	// reportableLiveReads (D8/D12's VSS machinery) keeps its existing "no
+	// staging dir" signature unchanged.
 	var systemStateStagingDir string
 	systemStateStagingIdx := noStagingIdx
 	if m.config.SystemStateEnabled {
@@ -1342,7 +1341,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	if vssSession != nil {
 		sourceLiveness = newShadowRootLiveness(vssSession.ShadowPaths)
 		var unmappedIdx []int
-		backupPaths, unmappedIdx = rewritePathsForVSS(backupPaths, vssSession.ShadowPaths, systemStateStagingIdx)
+		backupPaths, unmappedIdx = walkRoots(m.config.Paths, vssSession.ShadowPaths)
 
 		journalDirsForExclude = withJournalShadows(journalDirsForExclude, vssSession.ShadowPaths)
 		if liveReads := reportableLiveReads(backupPaths, unmappedIdx, systemStateStagingIdx); len(liveReads) > 0 {
@@ -1391,6 +1390,12 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			phases.start("inventorying")
 		}
 		stream.seed = newSeedCheckpoint(stream.workspace.Dir, stream.budget, m.config.Paths, excludes)
+		if stream.base != nil {
+			stream.seed.names = stream.base.names
+		}
+		if seed.AutoSlice && stream.base != nil {
+			stream.seed.changedRoots = stream.base.metadata.BackupIdentity != m.runBackupIdentity()
+		}
 		if !seed.AutoSlice && stream.base != nil && stream.seed.exclude != nil {
 			stream.base.excluded = stream.seed.excluded
 		}
@@ -1802,6 +1807,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	// (skips dedupe) instead of silently building a reference index off an
 	// unintended run shape.
 	var prevSnapshot *Snapshot
+	var retryNames *autoSelection
 	incrementalDedupeActive := !m.config.SystemStateEnabled || len(m.config.Paths) > 0
 	if incrementalDedupeActive {
 		if m.config.BaseSnapshotID != nil {
@@ -1814,7 +1820,10 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 			if stream != nil {
 				prev, reason = stream.previous()
 			} else {
-				prev, reason = fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
+				if declined {
+					retryNames = m.retrySelection(runCtx)
+				}
+				prev, reason = retryNames.fetchServerOwnedBase(runCtx, m.config.Provider, *m.config.BaseSnapshotID, runIdentity, m.config.BaseAttestation)
 			}
 			if prev == nil && isBaseAttestationFallback(reason) {
 				// The run still completes, as a full one; say why.
@@ -1904,6 +1913,7 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 		func(o *createSnapshotOptions) {
 			o.phases = &phases
 			o.uploadedBytes = job.UploadedBytes
+			o.names = retryNames
 		},
 		withRunIdentity(runIdentity), withUploadStagingDir(scratch), withJunctions(reparseSkipped.junctions),
 		// Mid-pass warnings (the window forecast, #11014) land on the job as
@@ -2090,18 +2100,18 @@ func (m *BackupManager) runPassAttempt(runCtx context.Context, excludes []string
 	// failures in a large run still completes, preserving the deliberate
 	// partial-success design above.
 	protected := job.BytesBackedUp
-	var emptyRoot string
+	var kept []string
 	if stream != nil && stream.seed != nil && stream.seed.reconcile != nil && snapshot.CoverageKind != "" {
 		protected = stream.seed.reconcile.protected
-		emptyRoot = stream.seed.reconcile.emptyRoot
+		if snapshot.CoverageKind == selectionComplete {
+			kept = stream.seed.reconcile.keptWarnings()
+		}
 	}
 	job.Status = classifyCompletionStatus(protected, scanned, job.ErrorCount, fileCount+scanCount)
-	if emptyRoot != "" && snapshot.CoverageKind == selectionComplete {
+	for _, warning := range kept {
 		job.Status = jobStatusPartial
 		// Other scan errors may have filled the bounded detail sample.
-		if warning := emptyRootWarning(emptyRoot); !strings.Contains(job.Warning, warning) {
-			appendWarning(job, warning)
-		}
+		appendWarningOnce(job, warning)
 	}
 	job.Error = scanErr
 	if stream != nil && scanCount > 0 && len(stream.directErrors) == scanCount {
@@ -2293,6 +2303,12 @@ func warnJournalUnusable(job *BackupJob, err error, onFull func()) {
 	}
 	log.Warn("checkpoint journal could not be restarted, proceeding without resume support", "error", err.Error())
 	appendWarning(job, warnJournalCheckpointingDisabled+": the checkpoint journal could not be created, often because the disk is full; this run started a new snapshot and cannot resume if interrupted")
+}
+
+func appendWarningOnce(job *BackupJob, fragment string) {
+	if !strings.Contains(job.Warning, fragment) {
+		appendWarning(job, fragment)
+	}
 }
 
 func appendWarning(job *BackupJob, fragment string) {
@@ -2554,7 +2570,8 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 			return err
 		}
 	}
-	roots, _ := rewritePathsForVSS(m.config.Paths, req.shadows, noStagingIdx)
+	roots, _ := walkRoots(m.config.Paths, req.shadows)
+	liveRoots, _ := walkRoots(m.config.Paths, nil)
 	for i, root := range roots {
 		if root != "" {
 			roots[i] = cleanBackupRoot(root)
@@ -2585,7 +2602,7 @@ func (m *BackupManager) collectInventory(req *inventoryRequest) error {
 		FreeSpaceForTest: seedParentFreeSpace,
 		JoinRoots:        joinRoots,
 		Dir:              dir.Name(), StateRoot: dir, LayoutFingerprint: req.layout, FilterFingerprint: filter,
-		Roots: roots, LiveRoots: m.config.Paths, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
+		Roots: roots, LiveRoots: liveRoots, StateDirs: dirs, Exclude: newExcludeMatcher(excludes).matches,
 		Coverage: req.coverage, Progress: req.progress, EnterWalk: m.enterBackupWalk,
 		Skip: func(path string, info os.FileInfo) bool {
 			if info.Mode()&os.ModeSymlink != 0 {
@@ -2612,7 +2629,8 @@ func (m *BackupManager) collectBackupFiles(inventory ...*inventoryRequest) ([]ba
 		}
 		return nil, m.collectInventory(inventory[0])
 	}
-	return m.collectBackupFilesFromPaths(context.Background(), m.config.Paths, newExcludeMatcher(m.config.Excludes), nil)
+	roots, _ := walkRoots(m.config.Paths, nil)
+	return m.collectBackupFilesFromPaths(context.Background(), roots, newExcludeMatcher(m.config.Excludes), nil)
 }
 
 // isWithinDir reports whether path IS dir, or lies somewhere inside it.
@@ -2798,6 +2816,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 	var rec *streamRun
 	var trial bool
 	var checks map[int]seedinventory.RootIdentity
+	var replaced replacedRoots
 	var emptyDirs *extsort.Sorter
 	empty := map[int]bool{}
 	add := sink.add
@@ -2819,8 +2838,12 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				if err != nil {
 					return skips, err
 				}
+				replaced, err = r.findReplacedRoots(ctx, paths, checks)
+				if err != nil {
+					return skips, err
+				}
 			}
-			skipped = func(name string) error { return r.seed.protectPath(livePathForVSS(name, r.shadows)) }
+			skipped = func(name string) error { return r.seed.protectPath(livePathForVSS(name, r.shadows), true) }
 			unknown = func(name string) error { return r.seed.unknownPath(livePathForVSS(name, r.shadows)) }
 		}
 		if r.shadows != nil {
@@ -2878,6 +2901,12 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 					directoryLink = err == nil && info.IsDir()
 				}
 			}
+			if err == nil && checks[idx].File && !info.IsDir() && info.Mode()&os.ModeIrregular != 0 {
+				// The walk captures a junction itself, as on an ordinary run.
+				if target, e := os.Stat(cleanRoot); e == nil && target.IsDir() {
+					info, directoryLink = target, true
+				}
+			}
 			if errors.Is(err, seedinventory.ErrVolumeChanged) {
 				report(fmt.Errorf("unverified root %s: %w", cleanRoot, err))
 				if err = unknown(cleanRoot); err != nil {
@@ -2886,9 +2915,20 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				volumeGap = true
 			}
 		}
-		if err != nil {
-			if err := unknown(cleanRoot); err != nil {
+		if replaced.kept[idx] || errors.Is(err, seedinventory.ErrNotDirectory) {
+			if err := rec.keepReplacedRoot(idx); err != nil {
 				return skips, err
+			}
+			continue
+		}
+		if err == nil && (directoryLink || !info.IsDir()) && replaced.leaf(cleanRoot) {
+			continue // reported with the folder below it whose content is kept
+		}
+		if err != nil {
+			if !replaced.gone[idx] {
+				if err := unknown(cleanRoot); err != nil {
+					return skips, err
+				}
 			}
 			report(fmt.Errorf("failed to stat backup path %s: %w", cleanRoot, err))
 			continue
@@ -2991,7 +3031,7 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 				return errBackupStopped
 			}
 			if rec != nil && !trial && walkErr == nil && path == cleanRoot {
-				if directoryLink && entry.Type()&os.ModeSymlink == 0 || !directoryLink && !entry.IsDir() {
+				if directoryLink && entry.Type()&(os.ModeSymlink|os.ModeIrregular) == 0 || !directoryLink && !entry.IsDir() {
 					walkErr = errors.New("root changed kind during walk")
 				}
 			}
@@ -3107,6 +3147,9 @@ func (m *BackupManager) walkWithPermissions(ctx context.Context, paths []string,
 			}
 			delete(empty, idx)
 			countChild(path, 1)
+			if replaced.leaf(path) {
+				return nil // the content of that selected folder is kept instead
+			}
 			snapshotPath := filepath.ToSlash(filepath.Join(rootLabel, relPath))
 			info, err := entry.Info() // Lstat semantics: never follows the link
 			if err != nil {
@@ -3238,7 +3281,7 @@ func extractVolumes(paths []string) []string {
 	seen := make(map[string]struct{})
 	var volumes []string
 	for _, p := range paths {
-		vol := filepath.VolumeName(p)
+		vol := volumeName(p)
 		if vol == "" {
 			continue
 		}
@@ -3338,7 +3381,7 @@ func reportableLiveReads(paths []string, unmapped []int, stagingIdx int) []strin
 // ("C:..."), the only shape VSS can snapshot and therefore the only shape
 // whose absence from the shadow map is worth reporting.
 func isLocalVolumePath(p string) bool {
-	vol := filepath.VolumeName(p)
+	vol := volumeName(p)
 	return len(vol) == 2 && vol[1] == ':'
 }
 
@@ -3399,7 +3442,7 @@ func rewritePathsForVSS(paths []string, shadowPaths map[string]string, stagingId
 	rewritten := make([]string, len(paths))
 	var unmapped []int
 	for i, p := range paths {
-		vol := filepath.VolumeName(p)
+		vol := volumeName(p)
 		shadow, ok := shadowRootForVolume(shadowPaths, vol)
 		// A drive-relative path (`C:foo`, relative to C:'s current
 		// directory) has no separator after the volume; appending it to the

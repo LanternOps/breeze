@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Falha ao buscar monitores",
-          "generic": "Ocorreu um erro",
           "triggerCheck": "Falha ao acionar verificação"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "Ping ICMP",
           "tcpPort": "Porta TCP"
         },
-        "notConverted": "Não convertido"
+        "notConverted": "Não convertido",
+        "regionLabel": "Resultados das verificações de rede"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} verificação de rede precisa de revisão.",
@@ -1197,7 +1197,8 @@
           "companyLinksUnverified": "Confirme os vínculos de empresas desta instância do PSA.",
           "invalidConfig": "As configurações salvas dos chamados de alertas não são válidas. Revise-as e salve novamente.",
           "unsupportedProvider": "Os chamados de alertas não estão disponíveis para este provedor de PSA.",
-          "credentialsUnusable": "As credenciais desta conexão estão incompletas ou ilegíveis. Edite a conexão e insira-as novamente."
+          "credentialsUnusable": "As credenciais desta conexão estão incompletas ou ilegíveis. Edite a conexão e insira-as novamente.",
+          "connectionPaused": "Esta conexão está pausada, portanto nenhum novo ticket de alerta é criado. Retome a conexão para voltar a criá-los."
         },
         "fields": {
           "enabled": "Ativar chamados de alertas",
@@ -1373,7 +1374,9 @@
         "title": "Conexões PSA",
         "allOrgs": "Todas as orgs",
         "partnerWideTitle": "Conexão de nível de parceiro — compartilhada por todas as organizações",
-        "partnerWideLocked": "Conexão de nível de parceiro — alterá-la requer acesso completo às organizações do parceiro"
+        "partnerWideLocked": "Conexão de nível de parceiro — alterá-la requer acesso completo às organizações do parceiro",
+        "pauseHelp": "Pausar interrompe novos tickets de alerta. Os tickets já existentes continuam sendo atualizados e fechados, e o teste e a importação de empresas continuam funcionando. Ao retomar, os alertas da pausa recebem seus tickets se ainda estiverem abertos e não forem mais antigos que o período retroativo das configurações de tickets de alerta.",
+        "pauseHelpNoTickets": "Estas conexões não criam tickets de alerta, portanto pausar não interrompe nada. O teste e a importação de empresas continuam funcionando."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1416,7 +1419,8 @@
           "successTitle": "Conexão bem-sucedida",
           "testing": "Testando {{name}}",
           "title": "Resultado do teste de conexão",
-          "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão."
+          "verifyHelp": "Verifique o endereço do servidor, as credenciais e as permissões de API desta conexão.",
+          "ticketsNotResumed": "As credenciais funcionam, mas os tickets de alerta continuam pausados. Teste a conexão novamente para retomá-los."
         },
         "title": "Integrações PSA"
       },
@@ -1438,7 +1442,8 @@
         "searchPlaceholder": "Pesquisar tickets",
         "ticketCount": "{{filtered}} de {{total}} tickets",
         "title": "Tickets de alertas",
-        "unlinked": "Não vinculado"
+        "unlinked": "Não vinculado",
+        "loadFailed": "Não foi possível carregar os tickets de alerta"
       },
       "PsaAlertTicketingActivity": {
         "title": "Atividade dos tickets",
@@ -2041,7 +2046,6 @@
         },
         "oidList": "Lista de OIDs",
         "oidListDescription": "Configure os OIDs que alimentam métricas e limites.",
-        "importFromFile": "Importar de arquivo",
         "addOid": "Adicionar OID",
         "emptyOids": "Nenhum OID configurado. Clique em \"Adicionar OID\" para começar.",
         "oid": "OID",
@@ -2067,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Falha ao buscar modelos SNMP",
           "loadTemplates": "Falha ao carregar modelos SNMP",
-          "deleteTemplate": "Falha ao excluir modelo"
+          "deleteTemplate": "Falha ao excluir modelo",
+          "loadUsage": "Não foi possível ler o uso dos modelos",
+          "templateInUse": "\"{{name}}\" não foi excluído: dispositivos SNMP ainda o usam. Escolha primeiro outro modelo para eles."
         },
         "toasts": {
           "templateDeleted": "Modelo \"{{name}}\" excluído"
@@ -2088,7 +2093,9 @@
           "title": "Excluir Modelo SNMP",
           "message": "Tem certeza de que deseja excluir \"{{name}}\"? Todos os dispositivos que usam este modelo precisarão ser reatribuídos.",
           "confirmLabel": "Excluir Modelo"
-        }
+        },
+        "usageUnknown": "Não foi possível ler o uso",
+        "deleteHeld": "Não se sabe quantos dispositivos usam este modelo, por isso ele não pode ser excluído agora"
       }
     },
     "monitoring": {

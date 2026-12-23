@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Kaufdatum gespeichert",
     "purchaseDateSaveFailed": "Kaufdatum konnte nicht gespeichert werden",
     "purchaseDateHelp": "Wird im Bericht zum Hardware-Lebenszyklus für die Austauschplanung verwendet.",
-    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben."
+    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben.",
+    "fieldErrors": {
+      "required": "„{{name}}“ ist erforderlich. Geben Sie einen Wert ein.",
+      "too_short": "„{{name}}“ ist zu kurz: Die Mindestlänge beträgt {{min}}.",
+      "too_long": "„{{name}}“ ist zu lang: Die Höchstlänge beträgt {{max}}.",
+      "pattern_mismatch": "„{{name}}“ entspricht nicht dem Muster dieses Feldes: {{pattern}}",
+      "out_of_range": "„{{name}}“ liegt außerhalb des Bereichs dieses Feldes."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "wahr",
@@ -3772,7 +3779,8 @@
       },
       "noTemplate": "SNMP ist aktiviert, aber es ist keine Vorlage zugewiesen — daher wird nichts abgefragt.",
       "pickTemplate": "Vorlage auswählen",
-      "viewAllOids": "Alle {{count}} OIDs anzeigen"
+      "viewAllOids": "Alle {{count}} OIDs anzeigen",
+      "loadFailed": "Die Überwachungsdaten konnten nicht geladen werden"
     },
     "printer": {
       "low": "Niedrig",
@@ -4070,7 +4078,8 @@
       "type-conflict": "Typkonflikt",
       "key-shadowed": "Schlüssel bereits im anderen Bereich verwendet",
       "org-not-found": "Organisation nicht gefunden",
-      "partner-wide-denied": "Sie dürfen keine organisationsübergreifenden Felder erstellen"
+      "partner-wide-denied": "Sie dürfen keine organisationsübergreifenden Felder erstellen",
+      "invalid-options": "Optionen können nicht gespeichert werden"
     },
     "summary": "{{created}} erstellt, {{skipped}} übersprungen, {{failed}} fehlgeschlagen"
   },
@@ -5902,5 +5911,14 @@
     "presetLabel": "Standort: {{name}}",
     "empty": "Noch keine Geräte an {{name}}",
     "addDevice": "Gerät hinzufügen"
+  },
+  "deviceRecord": {
+    "object": "Gerät",
+    "hostname": "Hostname",
+    "os": "Betriebssystem",
+    "agent": "Agent",
+    "forbidden": "Sie haben keinen Zugriff auf dieses Gerät.",
+    "errorTitle": "Dieses Gerät konnte nicht geladen werden",
+    "notFoundDetail": "Gerät nicht gefunden. Möglicherweise wurde es gelöscht, oder der Link ist veraltet."
   }
 }

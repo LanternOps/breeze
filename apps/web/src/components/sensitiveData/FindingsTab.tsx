@@ -57,7 +57,8 @@ export default function FindingsTab() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [showRemediation, setShowRemediation] = useState(false);
 
-  const fetchFindings = useCallback(async (page = 1) => {
+  // `keepTicked`: the ticks that outlive the read, where the page still lists the finding.
+  const fetchFindings = useCallback(async (page = 1, keepTicked?: ReadonlySet<string>) => {
     try {
       setLoading(true);
       setError(undefined);
@@ -83,9 +84,10 @@ export default function FindingsTab() {
         );
       }
       const json = await res.json();
-      setFindings(json.data ?? []);
+      const rows: Finding[] = json.data ?? [];
+      setFindings(rows);
       setPagination(json.pagination ?? { page: 1, limit: 25, total: 0, totalPages: 1 });
-      setSelectedIds(new Set());
+      setSelectedIds(new Set(rows.map((f) => f.id).filter((id) => keepTicked?.has(id))));
     } catch (err) {
       setFindings([]);
       setSelectedIds(new Set());
@@ -168,10 +170,14 @@ export default function FindingsTab() {
     }
   };
 
-  const handleRemediationComplete = () => {
+  // Files that went through lose their tick, or the next removal would queue
+  // them a second time; those that failed keep it.
+  const handleRemediationComplete = (doneIds: string[]) => {
+    const done = new Set(doneIds);
+    const left = new Set([...selectedIds].filter((id) => !done.has(id)));
     setShowRemediation(false);
-    setSelectedIds(new Set());
-    fetchFindings(pagination.page);
+    setSelectedIds(left);
+    fetchFindings(pagination.page, left);
   };
 
   if (forbidden) return <SensitiveDataAccessDenied />;
@@ -385,6 +391,7 @@ export default function FindingsTab() {
       {showRemediation && (
         <RemediationModal
           findingIds={Array.from(selectedIds)}
+          findingLabels={Object.fromEntries(findings.map((f) => [f.id, f.filePath]))}
           onClose={() => setShowRemediation(false)}
           onComplete={handleRemediationComplete}
         />

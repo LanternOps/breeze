@@ -35,11 +35,12 @@ vi.mock('postgres', async (importOriginal) => {
 });
 
 import { getProcessAutoPrepareAdmission, startAutoPrepareCounting, stopAutoPrepareLog } from '../../db/autoPrepare';
+import { withSystemDbAccessContext } from '../../db';
 import { deviceCommands } from '../../db/schema';
 import { sweepReconcileConnections } from '../../routes/agentWsReconcile';
 import { COMMAND_RECONCILE_POLICY_REGISTRY, typesDeliveredInOrder, typesSupersedingRedelivery } from '../../services/commandReconcilePolicy';
 import { hasOlderPendingCommand } from '../../services/commandDispatch';
-import { queueCommand } from '../../services/commandQueue';
+import { executeCommand, queueCommand } from '../../services/commandQueue';
 import { connectAgent, lostCommand, rowOf, seedDevice, type AgentSocket, type Seeded } from './commandReconcileFixtures';
 import { getTestDb } from './setup';
 
@@ -145,7 +146,7 @@ describe('the look for a newer command before a re-send', () => {
 describe('the look for an older command that still waits, before a push', () => {
   const ORDERED = Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY).filter((type) => typesDeliveredInOrder(type).length > 0);
 
-  it.each(ORDERED)('%s: reads the device\'s own waiting commands, and is never prepared', async (type) => {
+  it.each(ORDERED.flatMap((type) => [[type, 'the first', false], [type, 'every later', true]] as const))('%s, %s look: reads the device\'s own waiting commands, and is never prepared', async (type, _which, orUnanswered) => {
     await finishedElsewhere(type, new Date(Date.now() - 30 * 24 * 3_600_000));
     // The device's own past, which may be long too.
     await getTestDb().execute(sql`
@@ -166,12 +167,25 @@ describe('the look for an older command that still waits, before a push', () => 
     const queued = await queueCommand(device.deviceId, type, {});
 
     const look = await sentBy('select count(*)::int from "device_commands" "own"',
-      () => hasOlderPendingCommand(queued.id, typesDeliveredInOrder(type)));
+      () => hasOlderPendingCommand(queued.id, typesDeliveredInOrder(type), { orUnanswered }));
     const reads = await readsOf(look);
     expect(reads).toHaveLength(2);
     expect(reads).toContain('device_commands_pkey');
     expect(DEVICE_WAITING.filter((index) => reads.includes(index)), reads.join()).toHaveLength(1);
     expect(isPrepared(look)).toBe(false);
+  });
+
+  it.each([
+    ['refresh_inventory', 'pending', 0],
+    ['set_log_level', 'sent', 1],
+    ['set_log_level', 'pending', 2],
+  ] as const)('%s behind an older %s one: its caller looks %i times in a wait of five seconds', async (type, status, looks) => {
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: device.deviceId, type, payload: {}, status, createdAt: new Date(Date.now() - 60_000), ...(status === 'sent' ? { executedAt: new Date() } : {}),
+    });
+    sent.length = 0;
+    await withSystemDbAccessContext(() => executeCommand(device.deviceId, type, {}, { timeoutMs: 5_000 }));
+    expect(sent.filter(({ query }) => query.startsWith('select count(*)::int from "device_commands" "own"'))).toHaveLength(looks);
   });
 });
 

@@ -24,6 +24,9 @@ const coverageSampleLimit = 2000
 
 // SeedCoverage is part of the attested manifest. Arrays are bounded samples.
 type SeedCoverage struct {
+	// Continuations no longer carry AutoSlice. Keep the origin on each
+	// intermediate manifest so a fresh helper can apply the same vault rule.
+	FromCompleteBase      bool              `json:"fromCompleteBase,omitempty"`
 	SeriesID              *string           `json:"seriesId"`
 	Ordinal               int               `json:"ordinal"`
 	CaptureStartedAt      time.Time         `json:"captureStartedAt"`
@@ -37,6 +40,12 @@ type SeedCoverage struct {
 	Outstanding           []SeedOutstanding `json:"outstanding"`
 }
 
+// IsLaterCheckpoint identifies an intermediate part of a later backup.
+// First-backup parts and older manifests keep their usual vault behavior.
+func (s *Snapshot) IsLaterCheckpoint() bool {
+	return s != nil && s.CoverageKind == checkpointKind && s.Coverage != nil && s.Coverage.FromCompleteBase
+}
+
 type SeedOutstanding struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
@@ -45,6 +54,7 @@ type SeedOutstanding struct {
 type seedOutcomes struct{ Carried, Replaced, DroppedByFilter, DroppedDeleted int64 }
 
 type seedCheckpoint struct {
+	names                 *autoSelection
 	permissionRows        *extsort.Sorter
 	permissions           *sdTable
 	missingPriorSD        bool
@@ -59,7 +69,9 @@ type seedCheckpoint struct {
 	closeCrashes func() error
 	state        *os.Root
 	entries      *extsort.Sorter
-	roots        []string
+	selection    []string // the configured paths, for what an earlier manifest recorded
+	roots        []string // where they are walked live
+	changedRoots bool
 	liveRoots    map[string]string
 	pendingSeen  map[string]struct{}
 	exclude      *excludeMatcher
@@ -75,8 +87,9 @@ type seedCheckpoint struct {
 	unknownCount, outstandingCount int64
 }
 
-func newSeedCheckpoint(dir *extsort.Dir, budget int, roots, excludes []string) *seedCheckpoint {
-	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), roots: roots, exclude: newExcludeMatcher(excludes)}
+func newSeedCheckpoint(dir *extsort.Dir, budget int, selection, excludes []string) *seedCheckpoint {
+	roots, _ := walkRoots(selection, nil)
+	c := &seedCheckpoint{spool: dir, sortBudget: joinSortBudget(budget), entries: dir.New(joinSortBudget(budget), checkpointLess), selection: selection, roots: roots, exclude: newExcludeMatcher(excludes)}
 	c.coverage = SeedCoverage{RootViews: map[string]string{}, PendingRoots: []string{}, UnknownSubtrees: []string{}, Outstanding: []SeedOutstanding{}}
 	c.pendingSeen = make(map[string]struct{})
 	c.liveRoots = make(map[string]string, len(roots))
@@ -102,7 +115,7 @@ func checkpointLess(a, b []byte) bool {
 	return bytes.Compare(walkKey(a[12+len(ka):]), walkKey(b[12+len(kb):])) < 0
 }
 
-func decodeCheckpoint(record []byte) (SnapshotFile, uint64, error) {
+func decodeCheckpoint(record []byte, entryKey func(SnapshotFile) string) (SnapshotFile, uint64, error) {
 	var f SnapshotFile
 	key := walkKey(record)
 	if key == nil || len(record) < 12+len(key) {
@@ -117,7 +130,7 @@ func decodeCheckpoint(record []byte) (SnapshotFile, uint64, error) {
 	if err := json.Unmarshal(tail[4+len(obj):], &f); err != nil {
 		return f, 0, err
 	}
-	if len(key) == 0 || string(obj) != f.BackupPath || string(key) != journalEntryKey(f) {
+	if len(key) == 0 || string(obj) != f.BackupPath || string(key) != entryKey(f) {
 		return f, 0, errInvalidWalkRecord
 	}
 	return f, n, nil
@@ -145,7 +158,7 @@ func (c *seedCheckpoint) add(f SnapshotFile, failed bool) error {
 }
 
 func (c *seedCheckpoint) addCheckpointRow(f SnapshotFile, raw []byte, flag uint64) error {
-	record := walkOrder.AppendUint64(spoolKey(journalEntryKey(f)), flag)
+	record := walkOrder.AppendUint64(spoolKey(c.names.entryKey(f)), flag)
 	record = append(record, spoolKey(f.BackupPath)...)
 	return c.entries.Add(append(record, raw...))
 }
@@ -172,17 +185,20 @@ func (c *seedCheckpoint) replayTrial(ctx context.Context, fit bool, emit func(Sn
 // Older manifests have no explicit root. With overlapping roots, drop
 // an ambiguous carry only if every possible membership is excluded.
 func (c *seedCheckpoint) excluded(key, label string) bool {
-	if c.exclude == nil {
+	if c.exclude == nil && !c.changedRoots {
 		return false
 	}
 	matched := false
 	for i, root := range c.roots {
-		if label != "" && label != fmt.Sprintf("path_%d", i) {
+		if !c.changedRoots && label != "" && label != fmt.Sprintf("path_%d", i) {
 			continue
 		}
-		rel, err := filepath.Rel(root, key)
+		rel, err := c.names.relative(root, key)
 		if err != nil || !filepath.IsLocal(rel) {
 			continue
+		}
+		if c.exclude == nil {
+			return false
 		}
 		if rel == "." {
 			rel = filepath.Base(key)
@@ -200,7 +216,9 @@ func (c *seedCheckpoint) excluded(key, label string) bool {
 		}
 		matched = true
 	}
-	return matched
+	// Removing a root is an intentional filter, even when an unknown
+	// subtree would otherwise protect a similarly spelled path.
+	return matched || c.changedRoots
 }
 
 func junctionKey(j SnapshotJunction) string {
@@ -212,14 +230,16 @@ func junctionKey(j SnapshotJunction) string {
 
 func (c *seedCheckpoint) junctions(old, current []SnapshotJunction) []SnapshotJunction {
 	all := append(slices.Clone(old), current...)
-	slices.SortStableFunc(all, func(a, b SnapshotJunction) int { return strings.Compare(junctionKey(a), junctionKey(b)) })
+	slices.SortStableFunc(all, func(a, b SnapshotJunction) int {
+		return strings.Compare(c.names.liveKey(junctionKey(a)), c.names.liveKey(junctionKey(b)))
+	})
 	out := all[:0]
 	for _, j := range all {
-		key := junctionKey(j)
+		key := c.names.liveKey(junctionKey(j))
 		if c.excluded(key, "") {
 			continue
 		}
-		if len(out) > 0 && junctionKey(out[len(out)-1]) == key {
+		if len(out) > 0 && c.names.liveKey(junctionKey(out[len(out)-1])) == key {
 			out[len(out)-1] = j
 		} else {
 			out = append(out, j)
@@ -232,7 +252,7 @@ func (c *seedCheckpoint) junctions(old, current []SnapshotJunction) []SnapshotJu
 // current permissions back to unchanged carries by live path, including
 // across VSS sessions. Spill paths and slots, never a map per file.
 func (c *seedCheckpoint) recordPermissions(f backupFile) error {
-	row := backupFile{snapshotPath: journalLookupKey(f), kind: f.kind, size: f.size, modTime: f.modTime}
+	row := backupFile{snapshotPath: c.names.liveKey(journalLookupKey(f)), kind: f.kind, size: f.size, modTime: f.modTime}
 	// The unsigned walk ordinal represents sdOverflow as all ones.
 	raw, err := encodeWalkRecord(row, uint64(c.permissions.index(f.sd)))
 	if err != nil {
@@ -278,11 +298,16 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		prior = *base.metadata
 	}
 	var lookup func(string) (byte, error)
-	if c.reconcile != nil && c.coverage.InventoryComplete {
-		if err := c.matchProtected(ctx, base, prior.Junctions); err != nil {
+	if complete := c.coverage.InventoryComplete; c.reconcile != nil && (complete || c.names != nil && c.names.unanswered) {
+		if err := c.matchUnanswered(ctx, base, prior.Junctions, s.Junctions); err != nil {
 			return err
 		}
-		prior.Junctions, err = c.reconcile.unknownJunctions(ctx, prior.Junctions)
+		if complete {
+			if err := c.matchProtected(ctx, base, prior.Junctions); err != nil {
+				return err
+			}
+		}
+		prior.Junctions, err = c.reconcile.unknownJunctions(ctx, prior.Junctions, complete)
 		if err != nil {
 			return err
 		}
@@ -295,6 +320,8 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	closing := c.reconcile != nil && c.coverage.InventoryComplete && c.stop == nil && !c.reconcile.pending
 	if closing {
 		s.CoverageKind = selectionComplete
+	} else {
+		c.coverage.FromCompleteBase = c.autoSlice() || prior.IsLaterCheckpoint()
 	}
 	var current func(string) (*SnapshotFile, error)
 	if c.permissionRows != nil {
@@ -316,7 +343,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			source = nil
 		}
 		if carried && current != nil {
-			row, err := current(journalEntryKey(f))
+			row, err := current(c.names.entryKey(f))
 			if err != nil {
 				return err
 			}
@@ -380,7 +407,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 				c.coverage.RootViews[f.SeedRoot] = "live"
 			} else {
 				for i, root := range c.roots {
-					if rel, err := filepath.Rel(root, journalEntryKey(f)); err == nil && filepath.IsLocal(rel) {
+					if rel, err := c.names.relative(root, c.names.entryKey(f)); err == nil && filepath.IsLocal(rel) {
 						c.coverage.RootViews[fmt.Sprintf("path_%d", i)] = "live"
 					}
 				}
@@ -413,6 +440,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	// and entries that ordinary incremental dedupe would omit as tainted.
 	var readErr error
 	var tainted bool
+	var heldKey string
 	next, stop := iter.Pull(func(yield func(SnapshotFile) bool) {
 		if base == nil {
 			return
@@ -421,16 +449,21 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			if ctx.Err() != nil {
 				return errBackupStopped
 			}
-			f, n, err := decodeCheckpoint(raw)
+			f, n, err := decodeCheckpoint(raw, c.names.entryKey)
 			if err != nil {
 				return err
 			}
 			if n >= base.count {
 				return errInvalidWalkRecord
 			}
+			if c.changedRoots {
+				// Old positional labels no longer describe membership.
+				f.SeedRoot = ""
+			}
 			// Filter before matching so even a run of excluded duplicates
 			// cannot hide a new entry or suppress its incomplete record.
-			if c.excluded(journalEntryKey(f), f.SeedRoot) {
+			heldKey = string(walkKey(raw))
+			if c.excluded(heldKey, f.SeedRoot) {
 				c.outcomes.DroppedByFilter++
 				return nil
 			}
@@ -445,7 +478,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 	held, ok := next()
 	var replaced string
 	advance := func() error {
-		key := journalEntryKey(held)
+		key := heldKey
 		kind := walkedPath
 		if lookup != nil {
 			var err error
@@ -453,15 +486,24 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			if err != nil {
 				return err
 			}
+			if !c.coverage.InventoryComplete && kind != respelledPath {
+				kind = walkedPath
+			}
 		}
 		switch {
 		case key == replaced && replaced != "" && c.reconcile != nil && sameReconcileEntry(held, replacement, prior.SecurityDescriptors, merged):
 			c.outcomes.Carried++
-		case key == replaced && replaced != "" || kind == implicitDir:
+		case key == replaced && replaced != "" || kind == implicitDir || kind == respelledPath:
 			c.outcomes.Replaced++
 		case kind == absentPath:
 			c.outcomes.DroppedDeleted++
 		default:
+			if kind == skippedExact {
+				c.reconcile.keptSkipped = true
+			}
+			if kind == unansweredPath {
+				c.keptSpelling(key)
+			}
 			if err := emit(held, true, nil); err != nil {
 				return err
 			}
@@ -471,12 +513,14 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		return readErr
 	}
 	var failedKey string
+	// A later success can clear this entire group. Only the original
+	// spelling belongs in the bounded manifest sample.
+	var failedPaths []string
 	var failures int
 	flushFailures := func() {
 		s.IncompleteFiles += failures
-		for ; failures > 0 && len(s.IncompleteFilePaths) < maxManifestIncompletePaths; failures-- {
-			s.IncompleteFilePaths = append(s.IncompleteFilePaths, failedKey)
-		}
+		s.IncompleteFilePaths = append(s.IncompleteFilePaths, failedPaths...)
+		failedPaths = failedPaths[:0]
 		failures = 0
 	}
 	var cleanMatch func(string) (*SnapshotFile, error)
@@ -490,16 +534,16 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		if ctx.Err() != nil {
 			return errBackupStopped
 		}
-		f, failed, err := decodeCheckpoint(raw)
+		f, failed, err := decodeCheckpoint(raw, c.names.entryKey)
 		if err != nil {
 			return err
 		}
-		key := journalEntryKey(f)
+		key := string(walkKey(raw))
 		if failedKey != key {
 			flushFailures()
 			failedKey = key
 		}
-		for ok && journalEntryKey(held) < key {
+		for ok && heldKey < key {
 			if err := advance(); err != nil {
 				return err
 			}
@@ -509,7 +553,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		}
 		// Coverage skips tainted objects. Carry them if necessary, but
 		// never let one suppress a retry, even a volatile upload.
-		match := ok && journalEntryKey(held) == key
+		match := ok && heldKey == key
 		if match && tainted && (failed != 0 || f.Volatile || f.Placeholder) {
 			// Object order can put a tainted duplicate before a clean one.
 			// Open a coverage cursor only on this rare path, keeping the
@@ -517,7 +561,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			if cleanMatch == nil {
 				coverage := *base
 				coverage.excluded = c.excluded
-				cleanMatch, finishMatch = orderedMatch(ctx, coverage.Drain, journalEntryKey)
+				cleanMatch, finishMatch = orderedMatch(ctx, coverage.Drain, c.names.entryKey)
 			}
 			clean, err := cleanMatch(key)
 			if err != nil {
@@ -527,6 +571,9 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 		}
 		if failed != 0 {
 			if !match && replaced != key {
+				if len(s.IncompleteFilePaths)+len(failedPaths) < maxManifestIncompletePaths {
+					failedPaths = append(failedPaths, journalEntryKey(f))
+				}
 				failures++
 			}
 			return nil
@@ -535,6 +582,7 @@ func (c *seedCheckpoint) merge(ctx context.Context, base *baseSpool, s *Snapshot
 			return nil
 		}
 		replaced = key
+		failedPaths = failedPaths[:0]
 		failures = 0
 		if match && c.reconcile != nil {
 			return emit(f, false, &held)
@@ -599,7 +647,7 @@ func (c *seedCheckpoint) pending(file backupFile) {
 	if dir == "" {
 		return
 	}
-	if dir == journalLookupKey(file) { // A single-file root has no directory label of its own.
+	if c.names.liveKey(dir) == c.names.liveKey(journalLookupKey(file)) { // A single-file root has no directory label of its own.
 		dir = filepath.Dir(dir)
 	}
 	if _, seen := c.pendingSeen[dir]; seen {

@@ -446,6 +446,35 @@ describe('BareMetalRecoveryPanel', () => {
     );
   });
 
+  it.each([
+    ['failed', /could not be made/],
+    ['none', /No verified file index has been made/],
+    ['agent', /No verified file index has been made/],
+  ])('does not claim to prepare an index that is %s (F15)', async (fileIndexStatus, text) => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input).startsWith('/backup/bmr/recoveries?') ? [{
+        id: RECOVERY_ID, deviceId: 'device-1', snapshotId: SNAPSHOT_ID, identity: 'original', status: 'created',
+        overdue: false, codeExpiresAt: '2026-03-28T10:15:00Z', failureReason: null, fileIndexStatus,
+      }] : [],
+    }));
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+    const status = screen.getByTestId('bare-metal-recovery-file-index-status');
+    expect(status).toHaveTextContent(text);
+    expect(status).not.toHaveTextContent('Preparing');
+    expect(status.querySelector('.animate-spin')).toBeNull();
+  });
+
+  it('names the device of each snapshot in the choice', async () => {
+    fetchMock.mockImplementation(async (input) => makeJsonResponse({
+      data: String(input).startsWith('/backup/snapshots?')
+        ? [{ id: 's', label: 'Nightly', deviceName: 'SRV01', createdAt: '2026-03-28T10:00:00Z' }] : [],
+    }));
+    render(<BareMetalRecoveryPanel />);
+    await flush();
+    expect(screen.getByRole('option', { name: /SRV01 — Nightly — / })).toBeTruthy();
+  });
+
   it('does not show the file-index status once fileIndexStatus is complete', async () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);

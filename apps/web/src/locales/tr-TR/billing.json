@@ -1808,7 +1808,11 @@
         "title": "Yeni teklif",
         "titleOptional": "Başlık (isteğe bağlı)",
         "titlePlaceholder": "ör. Ofis ağını yenileme",
-        "working": "Çalışıyor…"
+        "working": "Çalışıyor…",
+        "sourceSearch": "Numara, başlık veya müşteri arayın…",
+        "sourceSearching": "Aranıyor…",
+        "sourceNoMatch": "Eşleşen teklif yok.",
+        "sourceFailed": "Tekliflerde arama yapılamadı."
       },
       "deposit": {
         "deposit": "Para Yatırma",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Kuruluşları arayın…",
       "noResults": "Eşleşen kuruluş yok.",
       "capNote": "İlk {{count}} eşleşmeleri gösteriliyor — daraltmak için yazmaya devam edin."
+    },
+    "listFooter": {
+      "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
+      "shownOnly": "{{shown}} kayıt gösteriliyor",
+      "loadMore": "Daha fazla yükle",
+      "loadingMore": "Yükleniyor…",
+      "moreFailed": "Daha fazlası yüklenemedi. Yukarıdaki kayıtlar hâlâ doğru.",
+      "retry": "Yeniden dene"
+    },
+    "totals": {
+      "failed": "Toplam yüklenemedi."
     }
   },
   "bulk": {
@@ -2754,6 +2769,7 @@
       "summaryIncluded": "Dahil",
       "summaryNotBilled": "Faturalandırılmaz"
     },
+    "workTypesMissing": "İş türleri yüklenemedi, bu yüzden sütunları bu tabloda yok.",
     "archiveTitle": "Faturalandırma profili arşivlensin mi?",
     "archiveConfirm": "\"{{name}}\" listeden kaldırılır ve artık seçilemez.",
     "archiveUnused": "Hiçbir kuruluş kullanmıyor.",
@@ -2778,7 +2794,6 @@
     "error": "Bu işlem tamamlanamadı. Lütfen tekrar deneyin.",
     "saved": "Otomatik ödeme güncellendi",
     "save": "Kaydet",
-    "invalid": "0–60 arasında tam gün sayısı ve üç harfli para birimi koduyla pozitif bir üst tutar girin.",
     "offset-days": "Düzenlemeden sonraki gün sayısı",
     "offset-rule": "Son ödeme tarihiyle karşılaştırma",
     "cap-enabled": "Otomatik ödeme sınırı",
@@ -3001,6 +3016,12 @@
       "title": "Hesabınız için otomatik ödemeler etkin değil",
       "hint": "Otomatik ödemeler henüz açılmadı. Breeze yöneticinizden etkinleştirmesini isteyin, ardından müşterilerinizden kayıt talep etmek için geri dönün."
     },
+    "invalidOffsetDays": "0 ile 60 arasında tam bir gün sayısı girin veya devralmak için boş bırakın.",
+    "invalidCapAmount": "Sıfırdan büyük ve en fazla iki ondalık basamaklı bir tutar girin.",
+    "invalidCapCurrency": "Üç harfli bir para birimi kodu girin.",
+    "invalidCardFee": "0 ile 300 arasında tam baz puan girin veya devralmak için boş bırakın.",
+    "invalidAchFee": "0.00 ile 25.00 arasında iki ondalık basamaklı bir tutar girin veya devralmak için boş bırakın.",
+    "invalidAttestation": "Her iki beyanı da işaretleyin veya hiçbirini işaretlemeyin.",
     "listUnread": "Liste okunamadı.",
     "listStale": "Liste yeniden okunamadı. Aşağıdaki durumlar eski olabilir.",
     "sendNowConfirm": {

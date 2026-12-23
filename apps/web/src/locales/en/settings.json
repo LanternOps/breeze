@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Category",
         "categoryUnresolved": "Suggested — name not available on this view"
+      },
+      "failure": {
+        "failedTitle": "Why this run failed",
+        "blockedTitle": "Why this run was blocked",
+        "notRecorded": "No reason was recorded.",
+        "wallClock": "It reached its time limit before it had a result.",
+        "budget": "It reached its budget for one run before it had a result.",
+        "orgBudget": "The organization's AI budget is used up.",
+        "maxTurns": "It used all its allowed steps before it had a result.",
+        "modelUnavailable": "The AI model could not be reached.",
+        "modelRefused": "The AI model turned this request down.",
+        "modelUnderpowered": "The chosen AI model cannot do this agent's work.",
+        "modelError": "The AI model ended the run with an error.",
+        "badOutput": "The AI model did not give its result in a usable form.",
+        "stalled": "It stopped responding and was ended.",
+        "notStarted": "It could not be started.",
+        "grantInactive": "The permission it worked under was paused, withdrawn or had expired.",
+        "ownership": "The device or the agent no longer belongs to the organization the run started in.",
+        "evidence": "The data it needed could not be read.",
+        "unexpected": "It ended with an unexpected error.",
+        "other": "Error code: {{code}}"
       }
     },
     "headerLinks": {
@@ -1020,7 +1041,8 @@
       "AR": "Argentina",
       "CL": "Chile",
       "CO": "Colombia"
-    }
+    },
+    "nameRequired": "Enter a company name."
   },
   "partnerBranding": {
     "trayIcon": "Assist tray icon",
@@ -2217,9 +2239,7 @@
     "slack": {
       "title": "Slack integration",
       "webhookUrl": "Webhook URL",
-      "defaultChannel": "Default channel",
-      "test": "Test",
-      "testSent": "Test sent to {{channel}}."
+      "defaultChannel": "Default channel"
     },
     "webhooks": {
       "title": "Webhook notifications",
@@ -2243,7 +2263,8 @@
         "updates": "Agent updates",
         "billing": "Billing notices"
       }
-    }
+    },
+    "notSet": "Not set"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2508,7 +2529,9 @@
       "reactivated": "User reactivated",
       "disabled": "User disabled",
       "removed": "User removed",
-      "browserAccessGranted": "Browser access granted"
+      "browserAccessGranted": "Browser access granted",
+      "resendEmailFailed": "The invitation email could not be sent.",
+      "pendingInvitedPartly": "Invitations sent: {{sent}}. Email not sent: {{failed}}. Skipped: {{skipped}}."
     },
     "errors": {
       "load": "Portal users failed to load.",
@@ -2528,12 +2551,8 @@
     "sites": {
       "title": "Sites",
       "empty": "(No sites in this organization)",
-      "activeCount": "{{count}} active"
-    },
-    "policy": {
-      "title": "Effective Policy",
-      "edit": "Edit policy",
-      "empty": "(No remote access policy assigned)"
+      "activeCount": "{{count}} active",
+      "search": "Search sites"
     },
     "allowlist": {
       "title": "Destination Allowlist",
@@ -2552,7 +2571,12 @@
         "discovery": "discovery",
         "policy": "policy",
         "manual": "manual"
-      }
+      },
+      "added": "Rule added",
+      "updated": "Rule updated",
+      "deleted": "Rule deleted",
+      "deleteTitle": "Delete this rule?",
+      "deleteMessage": "The destination {{pattern}} is no longer allowed by this rule."
     },
     "tunnels": {
       "title": "Active Tunnels",
@@ -2566,32 +2590,32 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Target",
-        "viaAgent": "Via Agent",
-        "duration": "Duration",
-        "bytes": "Bytes"
-      }
+        "duration": "Duration"
+      },
+      "openDevice": "Open device",
+      "closed": "Tunnel closed",
+      "closeTitle": "Close this tunnel?",
+      "closeMessage": "The connection to {{target}} ends at once for the person who uses it."
     },
     "errors": {
       "loadAllowlist": "Failed to load allowlist",
       "loadActiveTunnels": "Failed to load active tunnels",
-      "loadTunnels": "Failed to load tunnels",
       "addRule": "Failed to add rule",
       "updateRule": "Failed to update rule",
       "deleteRule": "Failed to delete rule",
-      "closeTunnel": "Failed to close tunnel"
+      "closeTunnel": "Failed to close tunnel",
+      "loadSites": "The sites could not be loaded"
+    },
+    "policy": {
+      "note": "Configuration policies decide which kinds of remote access a device allows.",
+      "link": "Policies of this site"
     }
   },
   "accessReviewForm": {
     "reviewNameIsRequired": "Review name is required",
     "basics": "Basics",
-    "scopeReviewers": "Scope & Reviewers",
     "deadline": "Deadline",
     "createAccessReview": "Create Access Review",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Start a new access review to audit user permissions. This will generate review items for all users in scope.",
@@ -2600,25 +2624,20 @@
     "q12024AccessReview": "Q1 2024 Access Review",
     "descriptionOptional": "Description (optional)",
     "describeThePurposeOfThisAccessReview": "Describe the purpose of this access review...",
-    "scope": "Scope",
-    "currentWorkspace": "Current workspace",
-    "organization": "Organization",
-    "partner": "Partner",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "Scope is determined by your current organization or partner context.",
-    "reviewers": "Reviewers",
     "searchReviewers": "Search reviewers",
     "noReviewersFound": "No reviewers found.",
-    "reviewer": "reviewer",
-    "selected": "selected.",
+    "reviewer": "Reviewer",
     "setADeadlineToKeepReviewersOnSchedule": "Set a deadline to keep reviewers on schedule.",
-    "emailReviewersWhenTheCampaignStarts": "Email reviewers when the campaign starts.",
     "cancel": "Cancel",
     "back": "Back",
     "next": "Next",
     "creating": "Creating...",
     "createReview": "Create Review",
-    "reviewersSelectedCount_one": "{{count}} reviewer selected.",
-    "reviewersSelectedCount_other": "{{count}} reviewers selected."
+    "oneReviewer": "A review has one reviewer. If you choose nobody, you are the reviewer.",
+    "youDefault": "You (default)",
+    "coversPartnerStaff": "This reviews everyone on your partner's staff. People of customer organizations are not part of it.",
+    "coversOrganization": "This reviews everyone in your organization.",
+    "emailReviewerWhenTheReviewStarts": "Email the reviewer when the review starts."
   },
   "accessReviewList": {
     "noDeadline": "No deadline",
@@ -2724,7 +2743,6 @@
     "noReviewerEmailsAvailableForNotifications": "No reviewer emails available for notifications",
     "unableToLaunchEmailNotification": "Unable to launch email notification",
     "reviewersEmailed": "Assigned reviewer notified by email",
-    "assignedReviewerEmailedOnly": "Assigned reviewer notified by email. Other selected reviewers were not emailed — a review stores one assigned reviewer.",
     "fallbackToMailClient": "{{reason}} Opening your mail client instead.",
     "fallbackEmailNotConfigured": "Email delivery isn't configured on this server.",
     "fallbackNoReviewerEmail": "The assigned reviewer has no email address on file.",
@@ -2749,7 +2767,11 @@
     "selfDecidedHint": "Decided by the user it is about, because no other administrator could review it (single-admin exception).",
     "ownItemBlocked": "You can't decide on your own access. Another administrator with user management rights must review this item.",
     "ownItemBlockedShort": "Needs another reviewer",
-    "ownItemSelfDecisionWarning": "You are the only administrator who can review this, so you may decide your own access. It will be recorded as a self-decision."
+    "ownItemSelfDecisionWarning": "You are the only administrator who can review this, so you may decide your own access. It will be recorded as a self-decision.",
+    "reviewCreated": "Access review created",
+    "reviewCompleted": "Access review completed",
+    "createdButNotNotified": "The review was created, but the reviewer was not told about it.",
+    "reviewerNotNotified": "The reviewer was not told about this review."
   },
   "aiUsagePage": {
     "aIUsageBudget": "AI Usage",
@@ -2820,7 +2842,11 @@
     "todaysCost": "Today's cost",
     "monthlyCost": "Monthly cost",
     "messagesToday": "Messages today",
-    "tokensThisMonth": "Tokens this month"
+    "tokensThisMonth": "Tokens this month",
+    "usageLoadFailed": "The AI usage could not be loaded",
+    "sessionsLoadFailed": "The AI sessions could not be loaded",
+    "selectOrgForSessions": "Sessions are listed for one organization at a time. The figures above cover all of them.",
+    "noFlaggedSessions": "No flagged AI sessions"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -5661,10 +5687,10 @@
     "close": "Close",
     "imported": "Imported \"{{name}}\" to the catalog",
     "importedWithoutCleanup": "Imported \"{{name}}\" — AI clean-up was unavailable, kept the original title.",
-    "couldNotImportTheDistributorItem": "Could not import the distributor item."
+    "couldNotImportTheDistributorItem": "Could not import the distributor item.",
+    "markupNotRead": "The default markup could not be read. The start price is the list price."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Could not load this item’s components and pricing. Reopen to retry before saving.",
     "pickAnOrganization": "Pick an organization.",
     "enterAValidOverridePrice": "Enter a valid override price.",
     "overrideSaved": "Override saved",
@@ -5760,7 +5786,11 @@
     "frequencyAnnual": "Annual",
     "commitmentTerm": "Commitment term (months)",
     "commitmentTermPlaceholder": "e.g. 12",
-    "commitmentTermRange": "Commitment term: enter a whole number from 1–120 months."
+    "commitmentTermRange": "Commitment term: enter a whole number from 1–120 months.",
+    "itemDetails": "Item details",
+    "detailNotRead": "This item's prices per organization and bundle contents could not be read",
+    "orgPricesUnknown": "Not known: the prices per organization could not be read.",
+    "choicesNotRead": "The items you can add could not be read"
   },
   "catalogItemsTab": {
     "viewActive": "Active",
@@ -5781,12 +5811,10 @@
     "importFromPax8": "Import from Pax8",
     "addItem": "Add item",
     "catalogFailedToLoad": "Catalog failed to load.",
-    "tryAgain": "Try again",
     "noArchivedItems": "No archived items.",
     "buildYourCatalog": "Build your catalog",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Add the hardware, software, and service items you sell. Catalog items power quotes, contracts, and invoices.",
     "addYourFirstItem": "Add your first item",
-    "noItemsMatchTheseFilters": "No items match these filters.",
     "type": "Type",
     "sKU": "SKU",
     "cost": "Cost",
@@ -5798,7 +5826,6 @@
     "onInvoice": "on invoice",
     "componentCost": "Component cost",
     "bundleMargin": "Bundle margin",
-    "capNote": "Showing the first {{limit}} items. Use search to narrow the list.",
     "archiveItem": "Archive item",
     "rowActions": "Row actions",
     "edit": "Edit",
@@ -5820,7 +5847,8 @@
     "marginUnavailable": "Margin unavailable",
     "marginUnavailableCostIn": "Cost in {{currency}} — margin unavailable",
     "marginUnknownMissingCost_one": "Margin unknown — {{count}} component has no cost",
-    "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost"
+    "marginUnknownMissingCost_other": "Margin unknown — {{count}} components have no cost",
+    "listLabel": "Catalog items"
   },
   "catalogSettingsPage": {
     "productCatalog": "Product Catalog",
@@ -6478,7 +6506,6 @@
     "description": "Description",
     "cancel": "Cancel",
     "imported": "Imported {{name}}",
-    "failed": "failed",
     "tDSYNNEXSettingsFailedToSave": "TD SYNNEX settings failed to save.",
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX connection test failed.",
     "tDSYNNEXItemImportFailed": "TD SYNNEX item import failed.",
@@ -7438,6 +7465,14 @@
         "payment_in_flight": "A payment for the organization being merged away is still in flight. Wait for it to settle, then try the merge again.",
         "lineage_depth": "These organizations have been merged too many times already, and this merge would exceed the maximum merge history depth.",
         "entra_tenant_conflict": "The organization being merged away has a proven Microsoft tenant, and the surviving organization is also linked to a Microsoft tenant. Remove one of the tenant links, then try the merge again."
+      },
+      "progressUnknown": {
+        "title": "The progress of the merge could not be read",
+        "hint": "The merge goes on without this window. You can close it, or try to read the progress again."
+      },
+      "progressNotFound": {
+        "title": "The result of the merge is not known",
+        "hint": "The server has no record of this merge any more. Close this window and check the organization list."
       }
     },
     "archive": {
@@ -7496,7 +7531,8 @@
       "loadAppliedPolicies": "Could not load the policies that also apply here",
       "saveSite": "Failed to save site",
       "assignPolicy": "Failed to assign policy",
-      "removeAssignment": "Failed to remove policy assignment"
+      "removeAssignment": "Failed to remove policy assignment",
+      "loadPolicyChoices": "The policies to choose from could not be loaded"
     },
     "saveStatus": {
       "unsaved": "Unsaved changes",
@@ -7835,7 +7871,9 @@
     "ownerScope": {
       "legend": "Applies to",
       "allOrganizations": "All organizations (partner-wide)",
-      "thisOrganizationOnly": "This organization only"
+      "thisOrganizationOnly": "This organization only",
+      "oneOrganizationOnly": "One organization only",
+      "chooseOrganization": "Choose an organization"
     },
     "actions": {
       "add": "Add Custom Field",
@@ -7852,9 +7890,12 @@
       "nameRequired": "Name is required",
       "keyRequired": "Field key is required",
       "keyFormat": "Field key must start with a letter and contain only lowercase letters, numbers, and underscores",
-      "dropdownChoices": "Dropdown fields need at least 2 choices",
+      "dropdownChoices": "Dropdown fields need at least 2 choices with a label and a value",
       "save": "Failed to save custom field",
-      "delete": "Failed to delete custom field"
+      "delete": "Failed to delete custom field",
+      "organizationRequired": "Choose the organization this field is for.",
+      "organizationUnknown": "The organization could not be determined. Reload the page and try again.",
+      "limitsContradict": "The minimum cannot be larger than the maximum."
     },
     "empty": {
       "filtered": "No custom fields match your filters",
@@ -7919,7 +7960,8 @@
       "deviceTypesHelp": "Leave empty to show on all device types",
       "requiredField": "Required field",
       "scriptWrite": "Allow scripts to write this field",
-      "scriptWriteHelp": "Scripts running on a device can set this field by printing ::breeze:custom-fields:: {\"key\": \"value\"}. The value also appears in the script's saved output — never write a secret this way."
+      "scriptWriteHelp": "Scripts running on a device can set this field by printing ::breeze:custom-fields:: {\"key\": \"value\"}. The value also appears in the script's saved output — never write a secret this way.",
+      "minLength": "Min Length (optional)"
     },
     "delete": {
       "title": "Delete Custom Field",
@@ -7992,7 +8034,7 @@
   },
   "userList": {
     "title": "Users",
-    "description": "Manage access, roles, and activity for your organization.",
+    "description": "Manage access and roles.",
     "actions": {
       "invite": "Invite user",
       "resendInvite": "Resend invite",
@@ -8022,7 +8064,11 @@
       "overdue": "Overdue",
       "notRequired": "Not required"
     },
-    "empty": "No users match your search."
+    "empty": "No users match your search.",
+    "partnerTitle": "Partner staff",
+    "partnerDescription": "The people of your own team, whichever customer is selected. Users of a customer are not listed here.",
+    "organizationTitle": "Organization users",
+    "organizationDescription": "The people who sign in for this organization, with their roles and last sign-in."
   },
   "usersPage": {
     "loading": "Loading users...",
@@ -8095,8 +8141,7 @@
       "save": "Save",
       "cancel": "Cancel",
       "edit": "Edit variable",
-      "delete": "Delete variable",
-      "confirmDelete": "Confirm"
+      "delete": "Delete variable"
     },
     "fields": {
       "key": "Key",
@@ -8145,6 +8190,18 @@
       "saveFailed": "Could not save the variable",
       "deleted": "Variable deleted",
       "deleteFailed": "Could not delete the variable"
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "message": "The stored value is removed and cannot be brought back. A script that uses the variable fails, unless another value applies to the device's organization.",
+      "usageLoading": "Checking which scripts use it…",
+      "usageUnknown": "It could not be checked which scripts use this variable.",
+      "usageNone": "No script that you can see uses this variable.",
+      "usedBy_one": "{{count}} script uses this variable:",
+      "usedBy_other": "{{count}} scripts use this variable:",
+      "moreScripts_one": "and {{count}} more",
+      "moreScripts_other": "and {{count}} more",
+      "packagesNote": "Software packages can use variables too; they are not checked here."
     }
   },
   "officeAddinBindings": {
@@ -9479,5 +9536,10 @@
       "saveError": "Failed to save the disclosure",
       "loadFailed": "Failed to load the disclosure"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
+    "link": "Open alert delivery",
+    "partnerText": "The sender, mail server and Slack settings here are saved but not used yet: Breeze sends nothing with them. The Pushover settings are used. Alerts go out through the notification channels."
   }
 }

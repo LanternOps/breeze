@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import PsaConnectionList, { type PsaConnection } from './PsaConnectionList';
-import { ErrorState } from '../shared/states/ErrorState';
-import { StateRegion } from '../shared/states/StateRegion';
+import PsaConnectionList, { createsAlertTickets, type PsaConnection } from './PsaConnectionList';
 import PsaConnectionForm, {
   type PsaConnectionFormValues,
   type PsaCredentialField
@@ -9,12 +7,14 @@ import PsaConnectionForm, {
 import PsaTicketList, { type PsaTicket } from './PsaTicketList';
 import PsaCompanyImport from './PsaCompanyImport';
 import PsaAlertTicketingCard from './PsaAlertTicketingCard';
-import { alertTicketingSchemaFor, psaProviderIdSchema } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { runAction, ActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ErrorState } from '../shared/states/ErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { useTranslation } from 'react-i18next';
 import { Plug, Plus } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
@@ -41,6 +41,8 @@ type TestResult = {
   success: boolean;
   message?: string;
   error?: string;
+  /** The credentials work, but something that hangs on them did not. */
+  warning?: string;
 };
 
 // Server round-trip contract (see serializeConnection in apps/api/src/routes/psa.ts):
@@ -111,7 +113,10 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   const { t } = useTranslation('common');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [connections, setConnections] = useState<PsaConnection[]>([]);
-  const [tickets, setTickets] = useState<PsaTicket[]>([]);
+  // null until a first answer: no tickets and no answer yet are different.
+  const [tickets, setTickets] = useState<PsaTicket[] | null>(null);
+  const [ticketsLoading, setTicketsLoading] = useState(true);
+  const [ticketsError, setTicketsError] = useState<LoadError | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
@@ -167,14 +172,21 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
   }, [stableT]);
 
   const fetchTickets = useCallback(async () => {
+    setTicketsLoading(true);
     try {
       const response = await fetchWithAuth('/psa/tickets?limit=25');
-      if (response.ok) {
-        const data = await response.json();
-        setTickets(data.data ?? []);
+      const data = await response.json().catch(() => null);
+      if (response.ok && Array.isArray(data?.data)) {
+        setTickets(data.data);
+        setTicketsError(null);
+      } else {
+        setTicketsError(loadErrorFromStatus(response.ok ? 500 : response.status, data));
       }
-    } catch {
-      // Tickets are optional, don't block the page
+    } catch (err) {
+      // The rest of the page works without the tickets; their own section says so.
+      setTicketsError(loadErrorFromThrown(err));
+    } finally {
+      setTicketsLoading(false);
     }
   }, []);
 
@@ -455,16 +467,24 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
       </StateRegion>
 
       {isPartnerScope && connections
-        .filter(c => {
-          if (c.ownerScope !== 'partner') return false;
-          const provider = psaProviderIdSchema.safeParse(c.provider);
-          return provider.success && alertTicketingSchemaFor(provider.data) !== null;
-        })
+        .filter(createsAlertTickets)
         .map(c => (
           <PsaAlertTicketingCard key={c.id} connectionId={c.id} connectionName={c.name} />
         ))}
 
-      <PsaTicketList tickets={tickets} connections={connections} />
+      <StateRegion label={t('longTail.psa.PsaTicketList.title')}>
+        {ticketsError ? (
+          <ErrorState
+            title={t('longTail.psa.PsaTicketList.loadFailed')}
+            message={ticketsError.message}
+            busy={ticketsLoading}
+            onRetry={ticketsError.retryable ? () => void fetchTickets() : undefined}
+            testId="psa-tickets-error"
+          />
+        ) : (
+          <PsaTicketList tickets={tickets ?? []} connections={connections} loading={tickets === null} />
+        )}
+      </StateRegion>
 
       {(modalMode === 'add' || modalMode === 'edit') && (
         // PsaConnectionForm draws its own card, so the dialog panel stays
@@ -599,6 +619,11 @@ export default function PsaConnectionsPage({ embedded = false }: PsaConnectionsP
                   <p className="text-sm text-green-700 dark:text-green-300">
                     {testResult.message || t('longTail.psa.PsaConnectionsPage.test.successMessage')}
                   </p>
+                  {testResult.warning && (
+                    <p className="mt-2 text-sm font-medium text-warning-ink" role="alert" data-testid="psa-test-warning">
+                      {t('longTail.psa.PsaConnectionsPage.test.ticketsNotResumed')}
+                    </p>
+                  )}
                 </div>
               </div>
             ) : (

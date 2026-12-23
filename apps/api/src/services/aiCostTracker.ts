@@ -10,6 +10,7 @@ import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessC
 import { aiSessions, aiCostUsage, aiBudgets, organizations } from '../db/schema';
 import { aiAgentRuns } from '../db/schema/aiAgents';
 import { eq, and, sql, desc, isNotNull, isNull, inArray } from 'drizzle-orm';
+import { AI_BUDGET_DEFAULTS } from '@breeze/shared';
 import { getRedis } from './redis';
 import { rateLimiter } from './rate-limit';
 import { getEffectiveAiBudget } from './effectiveSettings';
@@ -748,20 +749,39 @@ export async function checkCostAnomalies(
   });
 }
 
+/** `ai_budgets` columns that hold no null: clearing one writes its default back. */
+const BUDGET_FIELDS_WITHOUT_NULL = [
+  'enabled',
+  'maxTurnsPerSession',
+  'messagesPerMinutePerUser',
+  'messagesPerHourPerOrg',
+  'approvalMode',
+  'toolRateLimitMultiplier',
+] as const;
+
 /**
- * Update the AI budget for an org.
+ * Update the AI budget for an org. A field that is absent keeps its stored
+ * value; `null` puts it back to the default.
  */
-export async function updateBudget(orgId: string, settings: {
-  enabled?: boolean;
+export async function updateBudget(orgId: string, requested: {
+  enabled?: boolean | null;
   monthlyBudgetCents?: number | null;
   dailyBudgetCents?: number | null;
-  maxTurnsPerSession?: number;
-  messagesPerMinutePerUser?: number;
-  messagesPerHourPerOrg?: number;
-  approvalMode?: 'per_step' | 'action_plan' | 'auto_approve' | 'hybrid_plan';
+  maxTurnsPerSession?: number | null;
+  messagesPerMinutePerUser?: number | null;
+  messagesPerHourPerOrg?: number | null;
+  approvalMode?: 'per_step' | 'action_plan' | 'auto_approve' | 'hybrid_plan' | null;
   alertThresholdPercents?: number[] | null;
-  toolRateLimitMultiplier?: number;
+  toolRateLimitMultiplier?: number | null;
 }): Promise<void> {
+  const defaults = Object.fromEntries(
+    BUDGET_FIELDS_WITHOUT_NULL.filter((field) => requested[field] === null).map((field) => [field, AI_BUDGET_DEFAULTS[field]]),
+  );
+  const settings = { ...requested, ...defaults } as {
+    [K in keyof typeof requested]: K extends (typeof BUDGET_FIELDS_WITHOUT_NULL)[number]
+      ? NonNullable<(typeof requested)[K]>
+      : (typeof requested)[K];
+  };
   // Serialize local budget changes with reserve/settle, which use the same
   // stable org row as their transaction lock. Without this, lowering or
   // disabling a budget can race a provider admission based on stale settings.

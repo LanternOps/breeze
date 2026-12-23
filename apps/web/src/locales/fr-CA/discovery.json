@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Sous-réseau"
+      "subnet": "Sous-réseau",
+      "noAddress": "Sans adresse",
+      "otherSubnets": "Autres sous-réseaux"
     },
     "loading": "Chargement des ressources découvertes...",
     "monitored": "Surveillé",
@@ -155,12 +157,13 @@
       "loadProfileDetails": "Impossible de charger les détails du profil",
       "loadProfileDetailsHttp": "Impossible de charger les détails du profil (HTTP {{status}})",
       "profileDeletedRefresh": "Ce profil a peut-être été supprimé. Veuillez actualiser la page.",
-      "profileDetailsUnavailable": "Le point de terminaison des détails du profil est indisponible. Les identifiants SNMP peuvent ne pas être chargés.",
       "runProfile": "Impossible d’exécuter le profil de découverte « {{name}} »",
       "saveProfile": "Impossible d’enregistrer le profil",
       "selectSite": "Veuillez sélectionner un site pour ce profil de découverte.",
       "snmpAuthPassphrase": "Une phrase d’accès d’authentification SNMPv3 est requise.",
-      "snmpUsername": "Le nom d’utilisateur SNMPv3 est obligatoire."
+      "snmpUsername": "Le nom d’utilisateur SNMPv3 est obligatoire.",
+      "profileChanged": "Une autre personne a modifié ce profil ; vos modifications n'ont donc pas été enregistrées. Le formulaire affiche maintenant ce qui est enregistré : refaites vos modifications.",
+      "profileChangedUnread": "Une autre personne a modifié ce profil ; vos modifications n'ont donc pas été enregistrées. Le profil n'a pas pu être relu : fermez ce formulaire et rouvrez-le."
     },
     "modal": {
       "closeAria": "Paramètres de profil fermés modal",
@@ -242,7 +245,9 @@
       "hourly": "À l’heure",
       "interval": "Intervalle personnalisé",
       "monthly": "Mensuelle",
-      "weekly": "Hebdomadaire"
+      "weekly": "Hebdomadaire",
+      "manual": "Manuel (uniquement lancé à la main)",
+      "stored": "Conserver : {{schedule}}"
     },
     "days": {
       "monday": "Lundi",
@@ -294,11 +299,15 @@
     },
     "schedule": {
       "description": "Définissez quand les travaux de découverte doivent s’exécuter.",
-      "title": "Calendrier"
+      "title": "Calendrier",
+      "manualHelp": "Ce profil n'a pas de planification. Il n'analyse que lorsque quelqu'un le lance.",
+      "storedHelp": "La planification enregistrée est {{schedule}}. Ce formulaire n'a pas de champs pour elle. Elle reste telle quelle tant que vous ne choisissez pas une autre fréquence."
     },
     "snmp": {
       "description": "Identifiants utilisés pour les interrogations de découverte SNMP.",
-      "title": "Paramètres SNMP"
+      "title": "Paramètres SNMP",
+      "reentry": "Ce profil analysera des adresses qu'il n'analysait pas auparavant. Saisissez de nouveau ses secrets SNMP enregistrés, ou supprimez-les, avant d'enregistrer.",
+      "reentryElsewhere": "Ce profil analysera des adresses qu'il n'analysait pas auparavant : ses secrets SNMP enregistrés doivent donc être saisis de nouveau. Ce formulaire n'a pas de champ pour certains d'entre eux : modifiez les sous-réseaux ou le site via l'API, en même temps que les secrets."
     },
     "subnetsHelp": "Entrez les plages CIDR séparées par des virgules ou de nouvelles lignes.",
     "validation": {
@@ -307,7 +316,8 @@
       "octet": "« {{value}} » : la valeur de l’octet dépasse 255",
       "prefix": "« {{value}} » : longueur de préfixe doit être de 0 à 32",
       "subnetRequired": "Au moins une adresse sous-réseau ou IP est requise.",
-      "subnetTooLarge": "\"{{value}}\" : le sous-réseau est trop grand. L’agent ignore les sous-réseaux de plus de {{limit}} adresses (plus grands qu’un /16); divisez-le en plages plus petites"
+      "subnetTooLarge": "\"{{value}}\" : le sous-réseau est trop grand. L’agent ignore les sous-réseaux de plus de {{limit}} adresses (plus grands qu’un /16); divisez-le en plages plus petites",
+      "communityRequired": "Sans communauté, ces paramètres ne collectent aucune donnée SNMP. Saisissez-en une (de nombreux appareils utilisent « public ») ou désactivez la méthode SNMP."
     },
     "actions": {
       "saveProfile": "Enregistrer le profil"
@@ -329,7 +339,37 @@
       "pinned": "Les analyses s'exécutent uniquement depuis cet agent. S'il est hors ligne, l'analyse échoue au lieu d'utiliser un autre agent.",
       "loadError": "Impossible de charger les agents de ce site. La sélection automatique reste disponible."
     },
-    "subnetTopologyNote": "Les sous-réseaux saisis ici identifient aussi les réseaux de ce site sur la carte de topologie."
+    "subnetTopologyNote": "Les sous-réseaux saisis ici identifient aussi les réseaux de ce site sur la carte de topologie.",
+    "secret": {
+      "stored": "Enregistré",
+      "communitiesStored_one": "{{count}} enregistrée",
+      "communitiesStored_other": "{{count}} enregistrées",
+      "replace": "Remplacer",
+      "remove": "Supprimer",
+      "keep": "Conserver ce qui est enregistré",
+      "willBeRemoved": "Ce qui est enregistré sera supprimé lors de l'enregistrement.",
+      "onePerLine": "Une par ligne. Chaque analyse les essaie dans cet ordre.",
+      "communitiesWithV3": "L’analyse essaie encore ces communautés après la connexion SNMPv3. Supprimez-les si elle doit utiliser uniquement SNMPv3.",
+      "empty": "Saisissez une nouvelle valeur ou choisissez « Conserver ce qui est enregistré ».",
+      "keepAsWell": "Les conserver également"
+    },
+    "kept": {
+      "title": "Paramètres que ce formulaire n’affiche pas",
+      "help": "Ce profil a aussi ces paramètres. Ils restent tels quels lors de l'enregistrement.",
+      "paused": "En pause : la planification ne s'exécute pas",
+      "description": "Description",
+      "methods": "Autres méthodes de découverte : {{methods}}",
+      "excludeIps": "Adresses exclues : {{addresses}}",
+      "portRanges": "Plages de ports",
+      "network": "Limité à un réseau appris",
+      "deepScan": "Analyse approfondie",
+      "identifyOs": "Détection du système d'exploitation",
+      "resolveHostnames": "Résolution des noms d'hôte",
+      "timeout": "Délai maximal de l'analyse",
+      "concurrency": "Nombre d'adresses analysées à la fois",
+      "severalLogins": "Plusieurs connexions SNMP, essayées l’une après l’autre",
+      "loginFields": "Autres champs de la connexion SNMP : {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -500,7 +540,9 @@
       "details": "Détails",
       "goToProfiles": "Aller dans Profils",
       "link": "Lier",
-      "resetFilters": "Réinitialisation des filtres"
+      "resetFilters": "Réinitialisation des filtres",
+      "loadMore": "Charger plus",
+      "loadingMore": "Chargement de la suite..."
     },
     "columns": {
       "detected": "Détecté",
@@ -525,7 +567,8 @@
       "loadChanges": "Impossible de charger les changements réseau",
       "loadDevices": "Impossible de charger les appareils",
       "loadMetadata": "Impossible de charger les métadonnées réseau",
-      "loadProfileFilters": "Impossible de charger les filtres de profil"
+      "loadProfileFilters": "Impossible de charger les filtres de profil",
+      "loadMore": "Les événements suivants n’ont pas pu être chargés"
     },
     "eventsLoaded": "{{count}} événements chargés",
     "fields": {
@@ -558,7 +601,9 @@
       "unacknowledged": "Non reconnu"
     },
     "title": "Changements du réseau",
-    "unknownHost": "Hôte inconnu"
+    "unknownHost": "Hôte inconnu",
+    "eventsLoadedOf": "{{shown}} événements chargés sur {{total}}",
+    "eventsLoadedMore": "{{shown}} événements chargés, il y en a d’autres"
   },
   "networkEvents": {
     "type": {

@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Perfil",
-      "subnet": "Sub-rede"
+      "subnet": "Sub-rede",
+      "noAddress": "Sem endereço",
+      "otherSubnets": "Outras sub-redes"
     },
     "loading": "Carregando ativos descobertos...",
     "monitored": "Monitorado",
@@ -155,12 +157,13 @@
       "loadProfileDetails": "Falha ao carregar os detalhes do perfil",
       "loadProfileDetailsHttp": "Falha ao carregar os detalhes do perfil (HTTP {{status}})",
       "profileDeletedRefresh": "Este perfil pode ter sido excluído. Atualize a página.",
-      "profileDetailsUnavailable": "O endpoint de detalhes do perfil está indisponível. As credenciais SNMP podem não ter sido carregadas.",
       "runProfile": "Falha ao executar o perfil de descoberta \"{{name}}\"",
       "saveProfile": "Falha ao salvar o perfil",
       "selectSite": "Selecione um local para este perfil de descoberta.",
       "snmpAuthPassphrase": "A frase secreta de autenticação SNMPv3 é obrigatória.",
-      "snmpUsername": "O nome de usuário SNMPv3 é obrigatório."
+      "snmpUsername": "O nome de usuário SNMPv3 é obrigatório.",
+      "profileChanged": "Outra pessoa alterou este perfil, por isso suas alterações não foram salvas. O formulário mostra agora o que está salvo: faça suas alterações novamente.",
+      "profileChangedUnread": "Outra pessoa alterou este perfil, por isso suas alterações não foram salvas. Não foi possível ler o perfil novamente: feche este formulário e abra-o de novo."
     },
     "modal": {
       "closeAria": "Fechar o modal de configurações do perfil",
@@ -242,7 +245,9 @@
       "hourly": "A cada hora",
       "interval": "Intervalo personalizado",
       "monthly": "Mensalmente",
-      "weekly": "Semanalmente"
+      "weekly": "Semanalmente",
+      "manual": "Manual (somente quando iniciado manualmente)",
+      "stored": "Manter: {{schedule}}"
     },
     "days": {
       "monday": "Segunda-feira",
@@ -294,11 +299,15 @@
     },
     "schedule": {
       "description": "Defina quando os trabalhos de descoberta devem ser executados.",
-      "title": "Agendamento"
+      "title": "Agendamento",
+      "manualHelp": "Este perfil não tem agendamento. Ele só faz a varredura quando alguém a inicia.",
+      "storedHelp": "O agendamento salvo é {{schedule}}. Este formulário não tem campos para ele. Ele permanece como está, a menos que você escolha outra frequência."
     },
     "snmp": {
       "description": "Credenciais usadas nas sondagens de descoberta SNMP.",
-      "title": "Configurações de SNMP"
+      "title": "Configurações de SNMP",
+      "reentry": "Este perfil vai varrer endereços que não varria antes. Informe novamente os segredos SNMP salvos, ou remova-os, antes de salvar.",
+      "reentryElsewhere": "Este perfil vai varrer endereços que não varria antes; por isso, os segredos SNMP salvos precisam ser informados novamente. Este formulário não tem campo para alguns deles: altere as sub-redes ou o local pela API, junto com os segredos."
     },
     "subnetsHelp": "Insira intervalos CIDR separados por vírgulas ou novas linhas.",
     "validation": {
@@ -307,7 +316,8 @@
       "octet": "\"{{value}}\": o valor do octeto excede 255",
       "prefix": "\"{{value}}\": o tamanho do prefixo deve ser de 0 a 32",
       "subnetRequired": "É necessário informar pelo menos uma sub-rede ou um endereço IP.",
-      "subnetTooLarge": "\"{{value}}\": a sub-rede é grande demais. O agente ignora sub-redes com mais de {{limit}} endereços (maiores que uma /16); divida-a em intervalos menores"
+      "subnetTooLarge": "\"{{value}}\": a sub-rede é grande demais. O agente ignora sub-redes com mais de {{limit}} endereços (maiores que uma /16); divida-a em intervalos menores",
+      "communityRequired": "Sem uma comunidade, estas configurações não coletam dados SNMP. Digite uma (muitos dispositivos usam \"public\") ou desative o método SNMP."
     },
     "actions": {
       "saveProfile": "Salvar perfil"
@@ -329,7 +339,37 @@
       "pinned": "As varreduras são executadas somente a partir deste agente. Se ele estiver offline, a varredura falha em vez de usar outro agente.",
       "loadError": "Não foi possível carregar os agentes deste site. A seleção automática continua disponível."
     },
-    "subnetTopologyNote": "As sub-redes aqui também identificam as redes deste site no mapa de topologia."
+    "subnetTopologyNote": "As sub-redes aqui também identificam as redes deste site no mapa de topologia.",
+    "secret": {
+      "stored": "Salvo",
+      "communitiesStored_one": "{{count}} salva",
+      "communitiesStored_other": "{{count}} salvas",
+      "replace": "Substituir",
+      "remove": "Remover",
+      "keep": "Manter o que está salvo",
+      "willBeRemoved": "O que está salvo será removido quando você salvar.",
+      "onePerLine": "Uma por linha. Cada varredura as tenta nesta ordem.",
+      "communitiesWithV3": "A verificação ainda tenta essas comunidades depois do login SNMPv3. Remova-as se ela deve usar somente SNMPv3.",
+      "empty": "Digite um novo valor ou escolha \"Manter o que está salvo\".",
+      "keepAsWell": "Mantê-las também"
+    },
+    "kept": {
+      "title": "Configurações que este formulário não mostra",
+      "help": "Este perfil também tem estas configurações. Elas permanecem como estão quando você salva.",
+      "paused": "Pausado: o agendamento não é executado",
+      "description": "Descrição",
+      "methods": "Outros métodos de descoberta: {{methods}}",
+      "excludeIps": "Endereços excluídos: {{addresses}}",
+      "portRanges": "Intervalos de portas",
+      "network": "Limitado a uma rede aprendida",
+      "deepScan": "Varredura profunda",
+      "identifyOs": "Detecção do sistema operacional",
+      "resolveHostnames": "Resolução de nomes de host",
+      "timeout": "Tempo limite da varredura",
+      "concurrency": "Número de endereços varridos ao mesmo tempo",
+      "severalLogins": "Vários logins SNMP, tentados um após o outro",
+      "loginFields": "Outros campos do login SNMP: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -500,7 +540,9 @@
       "details": "Detalhes",
       "goToProfiles": "Ir para perfis",
       "link": "Vincular",
-      "resetFilters": "Redefinir filtros"
+      "resetFilters": "Redefinir filtros",
+      "loadMore": "Carregar mais",
+      "loadingMore": "Carregando mais..."
     },
     "columns": {
       "detected": "Detectado",
@@ -525,7 +567,8 @@
       "loadChanges": "Falha ao carregar as alterações de rede",
       "loadDevices": "Falha ao carregar dispositivos",
       "loadMetadata": "Falha ao carregar os metadados da rede",
-      "loadProfileFilters": "Falha ao carregar os filtros de perfil"
+      "loadProfileFilters": "Falha ao carregar os filtros de perfil",
+      "loadMore": "Não foi possível carregar os próximos eventos"
     },
     "eventsLoaded": "{{count}} eventos carregados",
     "fields": {
@@ -558,7 +601,9 @@
       "unacknowledged": "Não reconhecido"
     },
     "title": "Alterações de rede",
-    "unknownHost": "Host desconhecido"
+    "unknownHost": "Host desconhecido",
+    "eventsLoadedOf": "{{shown}} de {{total}} eventos carregados",
+    "eventsLoadedMore": "{{shown}} eventos carregados, há mais"
   },
   "networkEvents": {
     "type": {

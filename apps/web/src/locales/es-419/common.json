@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "No se pudieron recuperar los monitores",
-          "generic": "Se produjo un error",
           "triggerCheck": "No se pudo activar la verificación"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "ICMP Ping",
           "tcpPort": "Puerto TCP"
         },
-        "notConverted": "Sin convertir"
+        "notConverted": "Sin convertir",
+        "regionLabel": "Resultados de las comprobaciones de red"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} verificación de red requiere revisión.",
@@ -1197,7 +1197,8 @@
           "companyLinksUnverified": "Confirma los vínculos de empresas de esta instancia del PSA.",
           "invalidConfig": "La configuración guardada de tickets de alertas no es válida. Revísala y guárdala de nuevo.",
           "unsupportedProvider": "Los tickets de alertas no están disponibles para este proveedor de PSA.",
-          "credentialsUnusable": "Las credenciales de esta conexión están incompletas o no se pueden leer. Edite la conexión y vuelva a ingresarlas."
+          "credentialsUnusable": "Las credenciales de esta conexión están incompletas o no se pueden leer. Edite la conexión y vuelva a ingresarlas.",
+          "connectionPaused": "Esta conexión está en pausa, por lo que no se crean nuevos tickets de alerta. Reanuda la conexión para volver a crearlos."
         },
         "fields": {
           "enabled": "Habilitar tickets de alertas",
@@ -1373,7 +1374,9 @@
         "title": "Conexiones PSA",
         "allOrgs": "Todas las orgs",
         "partnerWideTitle": "Conexión a nivel de socio — compartida por todas las organizaciones",
-        "partnerWideLocked": "Conexión a nivel de socio — modificarla requiere acceso completo a las organizaciones del socio"
+        "partnerWideLocked": "Conexión a nivel de socio — modificarla requiere acceso completo a las organizaciones del socio",
+        "pauseHelp": "Pausar detiene los nuevos tickets de alerta. Los tickets que ya existen se siguen actualizando y cerrando, y la prueba y la importación de empresas siguen funcionando. Al reanudar, las alertas de la pausa reciben sus tickets si siguen abiertas y no son más antiguas que el período de retrospección de la configuración de tickets de alerta.",
+        "pauseHelpNoTickets": "Estas conexiones no crean tickets de alerta, por lo que pausar no detiene nada. La prueba y la importación de empresas siguen funcionando."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1416,7 +1419,8 @@
           "successTitle": "Conexión exitosa",
           "testing": "Probando {{name}}",
           "title": "Resultado de la prueba de conexión",
-          "verifyHelp": "Verifique la dirección del servidor, las credenciales y los permisos API de esta conexión."
+          "verifyHelp": "Verifique la dirección del servidor, las credenciales y los permisos API de esta conexión.",
+          "ticketsNotResumed": "Las credenciales funcionan, pero los tickets de alerta siguen en pausa. Vuelve a probar la conexión para reanudarlos."
         },
         "title": "Integraciones PSA"
       },
@@ -1438,7 +1442,8 @@
         "searchPlaceholder": "Buscar tickets",
         "ticketCount": "{{filtered}} de entradas {{total}}",
         "title": "Tickets de alertas",
-        "unlinked": "Desvinculado"
+        "unlinked": "Desvinculado",
+        "loadFailed": "No se pudieron cargar los tickets de alerta"
       },
       "PsaAlertTicketingActivity": {
         "title": "Actividad de tickets",
@@ -2041,7 +2046,6 @@
         },
         "oidList": "lista OID",
         "oidListDescription": "Configure los OID que potencian las métricas y los umbrales.",
-        "importFromFile": "Importar desde archivo",
         "addOid": "Añadir OID",
         "emptyOids": "No hay OID configurados. Haga clic en \"Agregar OID\" para comenzar.",
         "oid": "OID",
@@ -2067,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "No se pudieron recuperar las plantillas SNMP",
           "loadTemplates": "No se pudieron cargar las plantillas SNMP",
-          "deleteTemplate": "No se pudo eliminar la plantilla"
+          "deleteTemplate": "No se pudo eliminar la plantilla",
+          "loadUsage": "No se pudo leer el uso de las plantillas",
+          "templateInUse": "«{{name}}» no se eliminó: todavía la usan dispositivos SNMP. Elija antes otra plantilla para ellos."
         },
         "toasts": {
           "templateDeleted": "Plantilla \"{{name}}\" eliminada"
@@ -2088,7 +2093,9 @@
           "title": "Eliminar plantilla SNMP",
           "message": "¿Está seguro de que desea eliminar \"{{name}}\"? Todos los dispositivos que utilicen esta plantilla deberán reasignarse.",
           "confirmLabel": "Eliminar plantilla"
-        }
+        },
+        "usageUnknown": "No se pudo leer el uso",
+        "deleteHeld": "No se sabe cuántos dispositivos usan esta plantilla, por lo que ahora no se puede eliminar"
       }
     },
     "monitoring": {

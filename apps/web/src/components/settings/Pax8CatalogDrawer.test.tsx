@@ -15,6 +15,8 @@ vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(..
 // price-book write, so the lookup is gated on it (#3775 review #3).
 const partnerCurrency = { currency: 'USD' as string | null, failed: false, retry: vi.fn() };
 vi.mock('../../lib/usePartnerCurrency', () => ({ usePartnerCurrency: () => ({ ...partnerCurrency }) }));
+const markup = { markupPct: null as number | null, failed: false };
+vi.mock('../../lib/usePartnerDefaultMarkup', () => ({ usePartnerDefaultMarkup: () => ({ ...markup }) }));
 
 import Pax8CatalogDrawer from './Pax8CatalogDrawer';
 
@@ -24,6 +26,7 @@ const term = (currencyCode: string | null) =>
   ({ commitmentTerm: 'Annual', billingTerm: 'Monthly', partnerBuyRate: '18.50', suggestedRetailPrice: '22.00', currencyCode });
 
 beforeEach(() => {
+  markup.markupPct = null; markup.failed = false;
   pax8Import.mockReset(); pax8Search.mockReset(); pax8Pricing.mockReset(); showToast.mockReset();
   partnerCurrency.currency = 'USD'; partnerCurrency.failed = false; partnerCurrency.retry = vi.fn();
   pax8Search.mockResolvedValue(ok([{ pax8ProductId: 'p1', name: 'Microsoft 365', vendorName: 'Microsoft', vendorSku: 'CFQ7', shortDescription: null, raw: {} }]));

@@ -78,6 +78,11 @@ func TestIntakeCrashHelper(t *testing.T) {
 	case "finished-not-handed-off":
 		_, after := when("Finish")
 		p.store.hook(nil, after)
+	case "disowned-not-answered":
+		_, after := when("Disown")
+		p.store.hook(nil, after)
+		connectWS(t, p.Heartbeat, url) // the server asks
+		time.Sleep(5 * time.Minute)
 	case "acked-not-recorded":
 		// The ack removes the stored result and records itself, each in the
 		// background. The kill comes before either.
@@ -293,7 +298,7 @@ func TestReenrolWithNewAgentIdStartsNewStore(t *testing.T) {
 	before := openCommandJournal(outboxOf(outboxDir, "agent-a"))
 	running, finished := uuid.NewString(), uuid.NewString()
 	for _, id := range []string{running, finished} {
-		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, func() time.Duration { return time.Hour }, func(cmdstore.IntakeDecision) {}); err != nil {
+		if _, err := before.Intake(Command{ID: id, Type: deliveryTestType}, nil, func() time.Duration { return time.Hour }, func(cmdstore.IntakeDecision) {}); err != nil {
 			t.Fatal(err)
 		}
 	}

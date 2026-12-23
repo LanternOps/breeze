@@ -63,11 +63,10 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     expect(stop.slice(step)).toContain('lastUserTransportChoiceAtRef.current');
     const handoff = stop.slice(stop.indexOf("'handoff_to_vnc'"));
     const handoffBranch = handoff.slice(0, handoff.indexOf('return;'));
-    expect(handoffBranch).toContain("switchTransportRef.current('vnc', 'auto')");
-    // Recorded before the switch, so the VNC poll cannot hand straight back.
-    expect(handoffBranch).toContain('iceBudgetRef.current.handedOffToVnc()');
-    expect(handoffBranch.indexOf('iceBudgetRef.current.handedOffToVnc()'))
-      .toBeLessThan(handoffBranch.indexOf("switchTransportRef.current('vnc', 'auto')"));
+    expect(handoffBranch).toContain("switchTransportRef.current('vnc', 'auto', decision)");
+    // Recorded once VNC takes over, so its poll cannot hand straight back.
+    const takeover = callbackBody('switchTransport');
+    expect(takeover).toContain('if (gaveUp) iceBudgetRef.current.handedOffToVnc()');
     // The error card comes only after the handoff check.
     expect(stop.indexOf("setStatus('error')")).toBeGreaterThan(stop.indexOf("'handoff_to_vnc'"));
     // The loop is stopped either way.
@@ -103,7 +102,8 @@ describe('a WebRTC peer that never connects does not re-offer forever (#11838)',
     // Exactly those two resets; the reconnect loop never resets (that was the loop).
     expect(source.match(/iceBudgetRef\.current\.resetFailures\(\)/g)).toHaveLength(2);
     expect(callbackBody('startReconnect')).not.toContain('iceBudgetRef');
-    expect(callbackBody('attemptReconnect')).not.toContain('iceBudgetRef');
+    // The loop may read the budget (its limit waits for the diagnosis), never reset it.
+    expect(callbackBody('attemptReconnect')).not.toMatch(/iceBudgetRef\.current\.(?!sessionConnected)/);
   });
 
   it('offers the docs link for the failure cause on the error card, and clears it on Retry', () => {

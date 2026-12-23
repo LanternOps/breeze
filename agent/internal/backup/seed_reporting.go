@@ -19,7 +19,7 @@ type SeedResult struct {
 	BytesRemaining                               int64
 	adoptErrors                                  int
 	adoptPartial                                 bool
-	adoptEmptyRoot                               string
+	adoptKept                                    []string
 	StopReason                                   string
 	Coverage                                     *SeedCoverage
 	FilesCovered, BytesCovered                   int64
@@ -41,6 +41,12 @@ func (r *SeedResult) finish(job *BackupJob, c *seedCheckpoint) {
 	}
 	if c.reconcile != nil {
 		r.BytesRemaining = c.reconcile.remaining
+		if c.reconcile.keptSkipped {
+			appendWarning(job, "For skipped items with earlier copies, Breeze kept the versions from the last complete backup. Check that the skipped items are available before the next backup.")
+		}
+		if len(c.reconcile.keptSpellings) > 0 {
+			appendWarningOnce(job, keptSpellingWarning)
+		}
 	}
 	r.FilesCoveredOnly = new(c.filesCoveredOnly)
 	r.published(job.Snapshot, job.FilesBackedUp, c.outcomes)
@@ -70,7 +76,7 @@ func (c *seedCheckpoint) excludeFingerprint() string {
 		patterns = append(patterns, fmt.Sprintf("%t/%s", m.anchored[i], strings.Join(segments, "/")))
 	}
 	slices.Sort(patterns)
-	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%t %q %q", m.caseInsensitive, c.roots, slices.Compact(patterns))))
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%t %q %q", m.caseInsensitive, c.selection, slices.Compact(patterns))))
 }
 
 // The normal seed join omits every covered live name. Count the attested
@@ -98,14 +104,14 @@ func reportSeedBase(ctx context.Context, base *baseSpool, checkpoint *seedCheckp
 			if ctx.Err() != nil {
 				return errBackupStopped
 			}
-			f, n, err := decodeCheckpoint(raw)
+			f, n, err := decodeCheckpoint(raw, base.names.entryKey)
 			if err != nil {
 				return err
 			}
 			if n >= base.count {
 				return errInvalidWalkRecord
 			}
-			if base.tainted.has(n) || base.excluded != nil && base.excluded(journalEntryKey(f), f.SeedRoot) {
+			if base.tainted.has(n) || base.excluded != nil && base.excluded(string(walkKey(raw)), f.SeedRoot) {
 				return nil
 			}
 			p.SeedFilesCovered++

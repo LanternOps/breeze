@@ -9,10 +9,10 @@ vi.mock('../../stores/auth', () => ({
 }));
 
 vi.mock('./RemediationModal', () => ({
-  default: ({ findingIds, onComplete }: { findingIds: string[]; onComplete: () => void }) => (
+  default: ({ findingIds, onComplete }: { findingIds: string[]; onComplete: (doneIds: string[]) => void }) => (
     <div data-testid="remediation-modal">
       modal with {findingIds.length} findings
-      <button type="button" onClick={onComplete}>close</button>
+      <button type="button" onClick={() => onComplete(findingIds)}>close</button>
     </div>
   ),
 }));

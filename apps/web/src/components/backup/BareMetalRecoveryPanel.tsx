@@ -46,6 +46,7 @@ interface RecoverySnapshotOption {
   id: string;
   deviceId: string | null;
   label: string | null;
+  deviceName: string | null;
   timestamp: string | null;
 }
 
@@ -85,6 +86,7 @@ function parseSnapshotOptions(payload: unknown): RecoverySnapshotOption[] {
       coverageKind: toText(item.coverageKind),
       deviceId: toText(item.deviceId),
       label: toText(item.label),
+      deviceName: toText(item.deviceName),
       timestamp: toText(item.createdAt) ?? toText(item.timestamp),
     });
   }
@@ -314,7 +316,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               {snapshots.map((s) => (
                 <option key={s.id} value={s.id} disabled={isIncomplete(s)}
                   data-testid={isIncomplete(s) ? 'bare-metal-incomplete-backup' : undefined}>
-                  {recoveryOptionLabel(t, s, s.label ?? s.id) + (s.timestamp
+                  {recoveryOptionLabel(t, s, [s.deviceName, s.label ?? s.id].filter(Boolean).join(' — ')) + (s.timestamp
                     ? ` — ${formatDateTime(s.timestamp, {
                         year: 'numeric',
                         month: 'short',
@@ -422,8 +424,19 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               className="flex items-center gap-2 rounded border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
               data-testid="bare-metal-recovery-file-index-status"
             >
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              <span>{t('bareMetalRecovery.fileIndexPreparing')}</span>
+              {active.fileIndexStatus === 'hydrating' ? (
+                <>
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <span>{t('bareMetalRecovery.fileIndexPreparing')}</span>
+                </>
+              ) : active.fileIndexStatus === 'failed' ? (
+                <>
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+                  <span>{t('bareMetalRecovery.fileIndexFailed')}</span>
+                </>
+              ) : (
+                <span>{t('bareMetalRecovery.fileIndexNotMade')}</span>
+              )}
             </div>
           )}
 

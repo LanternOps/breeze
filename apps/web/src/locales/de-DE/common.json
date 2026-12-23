@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Monitore konnten nicht abgerufen werden",
-          "generic": "Ein Fehler ist aufgetreten",
           "triggerCheck": "Prüfung konnte nicht ausgelöst werden"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "ICMP-Ping",
           "tcpPort": "TCP-Port"
         },
-        "notConverted": "Nicht konvertiert"
+        "notConverted": "Nicht konvertiert",
+        "regionLabel": "Ergebnisse der Netzwerkprüfungen"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} Netzwerkprüfung erfordert eine Prüfung.",
@@ -1197,7 +1197,8 @@
           "companyLinksUnverified": "Bestätigen Sie die Firmenzuordnungen für diese PSA-Instanz.",
           "invalidConfig": "Die gespeicherten Einstellungen für Alarm-Tickets sind ungültig. Prüfen Sie sie und speichern Sie erneut.",
           "unsupportedProvider": "Alarm-Tickets sind für diesen PSA-Anbieter nicht verfügbar.",
-          "credentialsUnusable": "Die Zugangsdaten dieser Verbindung sind unvollständig oder nicht lesbar. Bearbeiten Sie die Verbindung und geben Sie sie erneut ein."
+          "credentialsUnusable": "Die Zugangsdaten dieser Verbindung sind unvollständig oder nicht lesbar. Bearbeiten Sie die Verbindung und geben Sie sie erneut ein.",
+          "connectionPaused": "Diese Verbindung ist pausiert, daher werden keine neuen Alarmtickets erstellt. Setzen Sie die Verbindung fort, um wieder Tickets zu erstellen."
         },
         "fields": {
           "enabled": "Alarm-Tickets aktivieren",
@@ -1373,7 +1374,9 @@
         "title": "PSA-Verbindungen",
         "allOrgs": "Alle Orgs",
         "partnerWideTitle": "Partnerweite Verbindung — von jeder Organisation genutzt",
-        "partnerWideLocked": "Partnerweite Verbindung — Änderung erfordert vollen Partner-Organisationszugriff"
+        "partnerWideLocked": "Partnerweite Verbindung — Änderung erfordert vollen Partner-Organisationszugriff",
+        "pauseHelp": "Pausieren stoppt neue Alarmtickets. Bereits vorhandene Tickets werden weiterhin aktualisiert und geschlossen; Test und Firmenimport funktionieren weiter. Nach dem Fortsetzen erhalten Alarme aus der Pause ihre Tickets, wenn sie noch offen sind und nicht älter als der Rückblickzeitraum der Alarmticket-Einstellungen.",
+        "pauseHelpNoTickets": "Diese Verbindungen erstellen keine Alarmtickets, daher stoppt Pausieren nichts. Test und Firmenimport funktionieren weiter."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1416,7 +1419,8 @@
           "successTitle": "Verbindung erfolgreich",
           "testing": "{{name}} wird getestet",
           "title": "Ergebnis des Verbindungstests",
-          "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung."
+          "verifyHelp": "Prüfen Sie die Serveradresse, die Zugangsdaten und die API-Berechtigungen dieser Verbindung.",
+          "ticketsNotResumed": "Die Zugangsdaten funktionieren, aber Alarmtickets sind weiterhin pausiert. Testen Sie die Verbindung erneut, um sie fortzusetzen."
         },
         "title": "PSA-Integrationen"
       },
@@ -1438,7 +1442,8 @@
         "searchPlaceholder": "Tickets suchen",
         "ticketCount": "{{filtered}} von {{total}} Tickets",
         "title": "Alarmtickets",
-        "unlinked": "Nicht verknüpft"
+        "unlinked": "Nicht verknüpft",
+        "loadFailed": "Die Alarmtickets konnten nicht geladen werden"
       },
       "PsaAlertTicketingActivity": {
         "title": "Ticketaktivität",
@@ -2041,7 +2046,6 @@
         },
         "oidList": "OID-Liste",
         "oidListDescription": "Konfigurieren Sie die OIDs, die Metriken und Schwellenwerte unterstützen.",
-        "importFromFile": "Aus Datei importieren",
         "addOid": "Fügen Sie OID hinzu",
         "emptyOids": "Keine OIDs konfiguriert. Klicken Sie auf „OID hinzufügen“, um zu beginnen.",
         "oid": "OID",
@@ -2067,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Es konnten SNMP Vorlagen nicht abgerufen werden",
           "loadTemplates": "Das Laden von SNMP Vorlagen ist fehlgeschlagen",
-          "deleteTemplate": "Vorlage konnte nicht gelöscht werden"
+          "deleteTemplate": "Vorlage konnte nicht gelöscht werden",
+          "loadUsage": "Die Verwendung der Vorlagen konnte nicht gelesen werden",
+          "templateInUse": "„{{name}}“ wurde nicht gelöscht: SNMP-Geräte verwenden die Vorlage noch. Wählen Sie zuerst eine andere Vorlage für diese Geräte."
         },
         "toasts": {
           "templateDeleted": "Vorlage „{{name}}“ gelöscht"
@@ -2088,7 +2093,9 @@
           "title": "SNMP Vorlage löschen",
           "message": "Sind Sie sicher, dass Sie „{{name}}“ löschen möchten? Alle Geräte, die diese Vorlage verwenden, müssen neu zugewiesen werden.",
           "confirmLabel": "Vorlage löschen"
-        }
+        },
+        "usageUnknown": "Die Verwendung konnte nicht gelesen werden",
+        "deleteHeld": "Es ist nicht bekannt, wie viele Geräte diese Vorlage verwenden, daher kann sie jetzt nicht gelöscht werden"
       }
     },
     "monitoring": {

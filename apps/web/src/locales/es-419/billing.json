@@ -1808,7 +1808,11 @@
         "title": "Nueva cotización",
         "titleOptional": "Título (opcional)",
         "titlePlaceholder": "p.ej. Actualización de la red de la oficina",
-        "working": "Procesando…"
+        "working": "Procesando…",
+        "sourceSearch": "Buscar por número, título o cliente…",
+        "sourceSearching": "Buscando…",
+        "sourceNoMatch": "No hay cotizaciones que coincidan.",
+        "sourceFailed": "No se pudieron buscar las cotizaciones."
       },
       "deposit": {
         "deposit": "Depósito",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Buscar organizaciones…",
       "noResults": "No hay organizaciones que coincidan.",
       "capNote": "Se muestran las primeras {{count}} coincidencias: sigue escribiendo para acotar."
+    },
+    "listFooter": {
+      "shown": "Se muestran {{shown}} de {{total}}",
+      "shownOnly": "Se muestran {{shown}}",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando…",
+      "moreFailed": "No se pudieron cargar más. Los registros de arriba siguen siendo correctos.",
+      "retry": "Reintentar"
+    },
+    "totals": {
+      "failed": "No se pudo cargar el total."
     }
   },
   "bulk": {
@@ -2754,6 +2769,7 @@
       "summaryIncluded": "Incluido",
       "summaryNotBilled": "No facturado"
     },
+    "workTypesMissing": "No se pudieron cargar los tipos de trabajo, por lo que faltan sus columnas en esta tabla.",
     "archiveTitle": "¿Archivar el perfil de facturación?",
     "archiveConfirm": "\"{{name}}\" se quita de la lista y ya no se puede elegir.",
     "archiveUnused": "Ninguna organización lo usa.",
@@ -2778,7 +2794,6 @@
     "error": "No se pudo completar esta acción. Inténtalo de nuevo.",
     "saved": "Pago automático actualizado",
     "save": "Guardar",
-    "invalid": "Ingresa entre 0 y 60 días enteros y un importe máximo positivo con un código de moneda de tres letras.",
     "offset-days": "Días después de la emisión",
     "offset-rule": "Comparación con la fecha de vencimiento",
     "cap-enabled": "Límite de pago automático",
@@ -3001,6 +3016,12 @@
       "title": "Los pagos automáticos no están habilitados para su cuenta",
       "hint": "Los pagos automáticos aún no se han activado. Pida a su administrador de Breeze que los habilite y luego vuelva para solicitar la inscripción a sus clientes."
     },
+    "invalidOffsetDays": "Ingresa un número entero de días de 0 a 60, o déjalo en blanco para heredar.",
+    "invalidCapAmount": "Ingresa un importe mayor que cero, con dos decimales como máximo.",
+    "invalidCapCurrency": "Ingresa un código de moneda de tres letras.",
+    "invalidCardFee": "Ingresa puntos básicos enteros de 0 a 300, o déjalo en blanco para heredar.",
+    "invalidAchFee": "Ingresa un importe de 0.00 a 25.00 con dos decimales, o déjalo en blanco para heredar.",
+    "invalidAttestation": "Marca las dos declaraciones o ninguna.",
     "listUnread": "No se pudo leer la lista.",
     "listStale": "No se pudo volver a leer la lista. Es posible que los estados que siguen estén desactualizados.",
     "sendNowConfirm": {

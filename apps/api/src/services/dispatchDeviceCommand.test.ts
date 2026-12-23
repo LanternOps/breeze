@@ -1050,7 +1050,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
 
     it('is pushed when nothing older waits', async () => {
       expect(await schedule()).toMatchObject({ ok: true, delivery: 'delivered' });
-      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', ['schedule_reboot']);
+      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', ['schedule_reboot'], { orUnanswered: false });
     });
 
     it.each([
@@ -1061,7 +1061,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     ])('so does a newer %s', async (type, types) => {
       olderPendingMock.mockResolvedValue(true);
       expect(await dispatchDeviceCommand({ deviceId: DEVICE, type })).toMatchObject({ ok: true, delivery: 'queued_live' });
-      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', types);
+      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', types, { orUnanswered: false });
       expect(claimMock).not.toHaveBeenCalled();
     });
 

@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Satın alma tarihi kaydedildi",
     "purchaseDateSaveFailed": "Satın alma tarihi kaydedilemedi",
     "purchaseDateHelp": "Donanım Yaşam Döngüsü raporu tarafından değiştirme planlaması için kullanılır.",
-    "purchaseDateVendorHint": "Üreticinin sevkiyat tarihinden alındı. Geçersiz kılmak için bir tarih girin."
+    "purchaseDateVendorHint": "Üreticinin sevkiyat tarihinden alındı. Geçersiz kılmak için bir tarih girin.",
+    "fieldErrors": {
+      "required": "“{{name}}” zorunludur. Bir değer girin.",
+      "too_short": "“{{name}}” çok kısa: en az uzunluk {{min}}.",
+      "too_long": "“{{name}}” çok uzun: en fazla uzunluk {{max}}.",
+      "pattern_mismatch": "“{{name}}” bu alan için tanımlanan desene uymuyor: {{pattern}}",
+      "out_of_range": "“{{name}}” bu alan için tanımlanan aralığın dışında."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "doğru",
@@ -3772,7 +3779,8 @@
       },
       "noTemplate": "SNMP açık, ancak bir şablon atanmamış; bu nedenle hiçbir şey sorgulanmıyor.",
       "pickTemplate": "Şablon seç",
-      "viewAllOids": "{{count}} OID’nin tümünü görüntüle"
+      "viewAllOids": "{{count}} OID’nin tümünü görüntüle",
+      "loadFailed": "İzleme verileri yüklenemedi"
     },
     "printer": {
       "low": "Düşük",
@@ -4070,7 +4078,8 @@
       "type-conflict": "Tür çakışması",
       "key-shadowed": "Anahtar diğer kapsamda zaten kullanılıyor",
       "org-not-found": "Kuruluş bulunamadı",
-      "partner-wide-denied": "Tüm kuruluşlar için alan oluşturamazsınız"
+      "partner-wide-denied": "Tüm kuruluşlar için alan oluşturamazsınız",
+      "invalid-options": "Seçenekler kaydedilemiyor"
     },
     "summary": "{{created}} oluşturuldu, {{skipped}} atlandı, {{failed}} başarısız"
   },
@@ -5902,5 +5911,14 @@
     "presetLabel": "Site: {{name}}",
     "empty": "{{name}} için henüz cihaz yok",
     "addDevice": "Cihaz ekle"
+  },
+  "deviceRecord": {
+    "object": "cihaz",
+    "hostname": "Ana bilgisayar adı",
+    "os": "İşletim sistemi",
+    "agent": "Temsilci",
+    "forbidden": "Bu cihaza erişiminiz yok.",
+    "errorTitle": "Bu cihaz yüklenemedi",
+    "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantı güncel olmayabilir."
   }
 }
