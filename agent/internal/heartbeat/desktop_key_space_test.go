@@ -59,6 +59,16 @@ func TestNormalizeDesktopInputEventKeyNames(t *testing.T) {
 	}
 }
 
+// Also where the key does not matter, a blank name of several characters is
+// refused rather than dropped.
+func TestNormalizeDesktopInputEventRefusesABlankKeyOnAMouseEvent(t *testing.T) {
+	t.Parallel()
+
+	if event, err := normalizeDesktopInputEvent(map[string]any{"type": "mouse_move", "key": "  "}); err == nil {
+		t.Fatalf("accepted as %+v", event)
+	}
+}
+
 // injectionRecorder stands in for the platform's input handler.
 type injectionRecorder struct {
 	desktop.InputHandler
