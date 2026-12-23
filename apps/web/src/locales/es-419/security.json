@@ -2374,7 +2374,12 @@
       "createApprovalFailed": "No se pudo crear la solicitud de aprobación",
       "processDecisionFailed": "No se pudo procesar la decisión",
       "applyFailed": "No se pudo aplicar la línea de base",
-      "genericError": "Se produjo un error"
+      "genericError": "Se produjo un error",
+      "approved": "La solicitud está aprobada.",
+      "rejected": "La solicitud está rechazada.",
+      "executed": "Línea base enviada. Dispositivos solicitados: {{asked}}. Omitidos: {{leftOut}}. Con error: {{failed}}.",
+      "executedNone": "No se solicitó a ningún dispositivo aplicar la línea base. Omitidos: {{leftOut}}. Con error: {{failed}}.",
+      "executedUnknown": "El servidor aceptó la solicitud, pero su respuesta no indica a cuántos dispositivos se les pidió."
     },
     "steps": {
       "select": "1. Seleccionar dispositivos",

@@ -2374,7 +2374,12 @@
       "createApprovalFailed": "Die Genehmigungsanfrage konnte nicht erstellt werden",
       "processDecisionFailed": "Die Entscheidung konnte nicht verarbeitet werden",
       "applyFailed": "Die Baseline konnte nicht angewendet werden",
-      "genericError": "Es ist ein Fehler aufgetreten"
+      "genericError": "Es ist ein Fehler aufgetreten",
+      "approved": "Die Anfrage ist genehmigt.",
+      "rejected": "Die Anfrage ist abgelehnt.",
+      "executed": "Baseline gesendet. Beauftragte Geräte: {{asked}}. Ausgelassen: {{leftOut}}. Fehlgeschlagen: {{failed}}.",
+      "executedNone": "Kein Gerät wurde beauftragt, die Baseline anzuwenden. Ausgelassen: {{leftOut}}. Fehlgeschlagen: {{failed}}.",
+      "executedUnknown": "Der Server hat die Anfrage angenommen, aber seine Antwort nennt nicht, wie viele Geräte beauftragt wurden."
     },
     "steps": {
       "select": "1. Wählen Sie Geräte aus",

@@ -2374,7 +2374,12 @@
       "createApprovalFailed": "Impossible de créer une demande d’approbation",
       "processDecisionFailed": "Impossible de traiter la décision",
       "applyFailed": "Impossible de faire la demande de référence",
-      "genericError": "Une erreur s’est produite"
+      "genericError": "Une erreur s’est produite",
+      "approved": "La demande est approuvée.",
+      "rejected": "La demande est rejetée.",
+      "executed": "Référence envoyée. Appareils sollicités : {{asked}}. Laissés de côté : {{leftOut}}. En échec : {{failed}}.",
+      "executedNone": "Aucun appareil n’a été sollicité pour appliquer la référence. Laissés de côté : {{leftOut}}. En échec : {{failed}}.",
+      "executedUnknown": "Le serveur a accepté la demande, mais sa réponse n’indique pas combien d’appareils ont été sollicités."
     },
     "steps": {
       "select": "1. Sélectionner les appareils",

@@ -2374,7 +2374,12 @@
       "createApprovalFailed": "Impossibile creare la richiesta di approvazione",
       "processDecisionFailed": "Impossibile elaborare la decisione",
       "applyFailed": "Impossibile applicare la baseline",
-      "genericError": "Si è verificato un errore"
+      "genericError": "Si è verificato un errore",
+      "approved": "La richiesta è approvata.",
+      "rejected": "La richiesta è rifiutata.",
+      "executed": "Baseline inviata. Dispositivi interpellati: {{asked}}. Esclusi: {{leftOut}}. Non riusciti: {{failed}}.",
+      "executedNone": "A nessun dispositivo è stato chiesto di applicare la baseline. Esclusi: {{leftOut}}. Non riusciti: {{failed}}.",
+      "executedUnknown": "Il server ha accettato la richiesta, ma la risposta non dice quanti dispositivi sono stati interpellati."
     },
     "steps": {
       "select": "1. Seleziona dispositivi",

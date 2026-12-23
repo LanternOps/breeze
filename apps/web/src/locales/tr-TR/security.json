@@ -2374,7 +2374,12 @@
       "createApprovalFailed": "Onay isteği oluşturulamadı",
       "processDecisionFailed": "Karar işlenemedi",
       "applyFailed": "Taban çizgisi uygulanamadı",
-      "genericError": "Bir hata oluştu"
+      "genericError": "Bir hata oluştu",
+      "approved": "İstek onaylandı.",
+      "rejected": "İstek reddedildi.",
+      "executed": "Temel gönderildi. İstek gönderilen cihaz: {{asked}}. Dışarıda bırakılan: {{leftOut}}. Başarısız: {{failed}}.",
+      "executedNone": "Hiçbir cihaza temeli uygulama isteği gönderilmedi. Dışarıda bırakılan: {{leftOut}}. Başarısız: {{failed}}.",
+      "executedUnknown": "Sunucu isteği kabul etti, ancak yanıtı kaç cihaza istek gönderildiğini belirtmiyor."
     },
     "steps": {
       "select": "1. Cihazları Seçin",

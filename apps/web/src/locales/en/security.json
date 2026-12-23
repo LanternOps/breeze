@@ -2374,7 +2374,12 @@
       "createApprovalFailed": "Failed to create approval request",
       "processDecisionFailed": "Failed to process decision",
       "applyFailed": "Failed to apply baseline",
-      "genericError": "An error occurred"
+      "genericError": "An error occurred",
+      "approved": "The request is approved.",
+      "rejected": "The request is rejected.",
+      "executed": "Baseline sent. Devices asked: {{asked}}. Left out: {{leftOut}}. Failed: {{failed}}.",
+      "executedNone": "No device was asked to apply the baseline. Left out: {{leftOut}}. Failed: {{failed}}.",
+      "executedUnknown": "The server took the request, but its answer does not say how many devices were asked."
     },
     "steps": {
       "select": "1. Select Devices",

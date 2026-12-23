@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineApplyTab from './BaselineApplyTab';
 import { fetchWithAuth } from '../../stores/auth';
 
+const showToast = vi.hoisted(() => vi.fn());
+vi.mock('../shared/Toast', () => ({ showToast }));
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (state: { currentOrgId: string; organizations: never[] }) => unknown) =>
@@ -179,5 +181,77 @@ describe('BaselineApplyTab request baseline state', () => {
     const notice = await screen.findByTestId('apply-request-baseline-changed-approval-1');
     expect(notice).toHaveTextContent(/new request/i);
     expect(screen.queryByRole('button', { name: /approve/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('BaselineApplyTab says what Approve, Reject and Execute did', () => {
+  const row = (status: string) => ({
+    id: 'approval-1', orgId: 'org-1', baselineId: 'baseline-1', baselineName: 'Windows audit',
+    requestedBy: 'user-2', approvedBy: null, status,
+    requestPayload: { baselineId: 'baseline-1', deviceIds: ['d1', 'd2', 'd3'], eligibleDeviceIds: ['d1', 'd2', 'd3'], baselineDigest: 'a'.repeat(64) },
+    expiresAt: '2099-01-01T00:00:00.000Z', approvedAt: null, consumedAt: null,
+    createdAt: '2026-08-24T00:00:00.000Z', updatedAt: '2026-08-24T00:00:00.000Z', baselineMatch: 'matches',
+  });
+  const refused = (status: number, payload: unknown) =>
+    ({ ok: false, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+  const listReads = () => fetchMock.mock.calls.filter(([input]) => String(input).startsWith('/audit-baselines/apply-requests?')).length;
+
+  async function press(status: string, name: RegExp, answer: Response) {
+    showToast.mockReset();
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (input, init) =>
+      (init as RequestInit | undefined)?.method === 'POST' ? answer : response({ data: [row(status)] }));
+    render(<BaselineApplyTab mode="approvals-only" />);
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    return showToast.mock.calls[0]![0] as { type: string; message: string; detail?: string };
+  }
+
+  it.each([
+    [/approve/i, /approved/i],
+    [/reject/i, /rejected/i],
+  ])('%s is confirmed', async (button, message) => {
+    const toast = await press('pending', button, response({ data: {} }));
+    expect(toast.type).toBe('success');
+    expect(toast.message).toMatch(message);
+    await waitFor(() => expect(listReads()).toBe(2));
+  });
+
+  it('Execute counts the devices asked, left out and failed from the answer', async () => {
+    const toast = await press('approved', /execute/i, response({
+      queued: [{ deviceId: 'd1', commandId: 'c1' }],
+      skipped: [{ deviceId: 'd2', hostname: 'h2', reason: 'OS mismatch (linux)' }],
+      failed: [{ deviceId: 'd3', error: 'Device is offline' }],
+    }));
+    expect(toast.type).toBe('warning');
+    expect(toast.message).toMatch(/asked: 1.*left out: 1.*failed: 1/i);
+    expect(toast.detail).toContain('Device is offline');
+  });
+
+  it('Execute is a success when every device was asked', async () => {
+    const toast = await press('approved', /execute/i, response({
+      queued: [{ deviceId: 'd1' }, { deviceId: 'd2' }, { deviceId: 'd3' }], skipped: [], failed: [],
+    }));
+    expect(toast.type).toBe('success');
+    expect(toast.message).toMatch(/asked: 3.*left out: 0.*failed: 0/i);
+  });
+
+  it('Execute does not claim success when no device was asked', async () => {
+    const toast = await press('approved', /execute/i, response({ queued: [], skipped: [], failed: [{ deviceId: 'd1', error: 'x' }] }));
+    expect(toast.type).toBe('warning');
+    expect(toast.message).toMatch(/no device was asked/i);
+  });
+
+  it('Execute says that the counts are not known when the answer has none', async () => {
+    const toast = await press('approved', /execute/i, response({}));
+    expect(toast.type).toBe('warning');
+    expect(toast.message).toMatch(/does not say how many devices/i);
+  });
+
+  it('a refusal is shown, and a request someone else already decided is read again', async () => {
+    const toast = await press('approved', /execute/i, refused(409, { error: 'Apply approval request has already been consumed' }));
+    expect(toast).toMatchObject({ type: 'error', message: 'Apply approval request has already been consumed' });
+    expect(await screen.findByText('Apply approval request has already been consumed')).toBeInTheDocument();
+    await waitFor(() => expect(listReads()).toBe(2));
   });
 });
