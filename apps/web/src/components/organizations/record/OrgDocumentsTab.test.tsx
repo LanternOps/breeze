@@ -318,7 +318,7 @@ describe('OrgDocumentsTab (#5573 W03)', () => {
       await userEvent.click(screen.getByTestId('org-document-portal-visible'));
       let release = () => {};
       const held = new Promise<void>((resolve) => { release = resolve; });
-      const serve = orgFetch.getMockImplementation()!;
+      const serve = orgFetch.getMockImplementation() as (path: string, init?: RequestInit) => Promise<Response>;
       orgFetch.mockImplementation(async (path: string, init?: RequestInit) => { await held; return serve(path, init); });
       await sendReplace();
       act(() => [...scopeListeners].forEach((fn) => fn()));
