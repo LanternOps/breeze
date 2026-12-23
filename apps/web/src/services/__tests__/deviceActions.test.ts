@@ -336,6 +336,11 @@ describe('deviceActions service', () => {
       await expect(executeScript('script-1', ['dev-1'])).rejects.toBeInstanceOf(UnknownOutcomeError);
     });
 
+    it('says for several devices of how many it is not known', async () => {
+      fetchWithAuthMock.mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(executeScript('script-1', ['dev-1', 'dev-2'])).rejects.toThrow('on how many of the 2 devices');
+    });
+
     it('passes on that the session could not be renewed: nothing was sent', async () => {
       const err = Object.assign(new Error('Session expired'), { name: 'AuthSessionExpiredError' });
       fetchWithAuthMock.mockRejectedValue(err);

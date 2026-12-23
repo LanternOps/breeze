@@ -2828,6 +2828,7 @@
       "runsWhenOnlineNoExpiry": "Runs when the device is online",
       "scriptQueueFailed": "Failed to queue script",
       "scriptOutcomeNotKnown": "The server did not answer, so it is not known whether the script was queued. The list of runs of the script shows it.",
+      "scriptOutcomeNotKnownDevices": "The server did not answer, so it is not known on how many of the {{devices}} devices the script was queued. The list of runs of the script shows it.",
       "openScriptRuns": "Open the list of runs",
       "scriptNotPermitted": "You do not have permission to run scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" queued for {{count}} devices",

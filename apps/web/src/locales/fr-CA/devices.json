@@ -2818,6 +2818,7 @@
       "restored": "Restauré",
       "scriptQueueFailed": "Échec de la mise en file d'attente du script",
       "scriptOutcomeNotKnown": "Le serveur n’a pas répondu; on ne sait donc pas si le script a été mis en file d’attente. La liste des exécutions du script l’indique.",
+      "scriptOutcomeNotKnownDevices": "Le serveur n’a pas répondu; on ne sait donc pas sur combien des {{devices}} appareils le script a été mis en file d’attente. La liste des exécutions du script l’indique.",
       "openScriptRuns": "Ouvrir la liste des exécutions",
       "scriptNotPermitted": "Vous n’avez pas la permission d’exécuter des scripts.",
       "scriptQueuedMany": "Script « {{script}} » mis en file d'attente pour {{count}} appareils",

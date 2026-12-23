@@ -330,6 +330,10 @@ Authorization: Bearer <token>
 
 The API validates that the device is online, not decommissioned, matches one of the script's `osTypes`, and is not suppressed by an active maintenance window. If the device's agent is connected via WebSocket, the command is pushed immediately and the execution status transitions to `running`.
 
+### When the server does not answer
+
+If no answer comes back after you start a script, Breeze says that it is **not known** whether the script was queued, and links to the script's list of runs. Look there before you start it again. For a run on several devices the message names their number; how many of them started is only in the list of runs. The Run dialog closes, and in the script editor's **Test Run** panel the Run button stays inactive until you choose another device or run context, or edit the script.
+
 ### Batch execution
 
 Pass multiple device UUIDs to execute across several devices at once:

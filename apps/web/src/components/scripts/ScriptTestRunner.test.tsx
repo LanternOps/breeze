@@ -2,7 +2,9 @@ import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ScriptTestRunner from './ScriptTestRunner';
 
-const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
+const { fetchWithAuthMock, showToastMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn(), showToastMock: vi.fn() }));
+
+vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 // The live session list (GET /devices/:id/sessions/live) needs devices:execute
@@ -45,6 +47,48 @@ describe('ScriptTestRunner', () => {
   // in milliseconds of wall clock instead of minutes — the deadline path is
   // untestable with real timers.
   const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  describe('no answer to the start', () => {
+    const runs = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).endsWith('/execute')).length;
+    const start = async (isDirty = false) => {
+      fetchWithAuthMock.mockImplementation(async (url: string) => {
+        if (url.startsWith('/devices')) return jsonResponse({ data: [onlineDevice, { ...onlineDevice, id: 'other', hostname: 'other-box' }] });
+        if (url === `/scripts/${SCRIPT_ID}/execute`) throw new TypeError('Failed to fetch');
+        return jsonResponse({}, 404);
+      });
+      const props = { scriptId: SCRIPT_ID, osTypes: ['windows' as const], onSaveChanges: async () => true };
+      const view = render(<ScriptTestRunner {...props} isDirty={isDirty} />);
+      await screen.findByText('test-box');
+      fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: DEVICE_ID } });
+      fireEvent.click(screen.getByTestId('test-run-button'));
+      return (dirty: boolean) => view.rerender(<ScriptTestRunner {...props} isDirty={dirty} />);
+    };
+
+    it('says that the outcome is not known, with a link to the runs, and keeps Run inactive', async () => {
+      await start();
+      expect(await screen.findByTestId('test-run-not-known')).toHaveTextContent('it is not known whether the script was queued');
+      expect(showToastMock).toHaveBeenCalledTimes(1);
+      expect(showToastMock.mock.calls[0]![0]).toMatchObject({ type: 'warning', action: { label: 'Open the list of runs' } });
+      expect(screen.getByTestId('test-run-button')).toBeDisabled();
+      fireEvent.click(screen.getByTestId('test-run-button'));
+      expect(runs()).toBe(1);
+    });
+
+    it('offers Run again for another device', async () => {
+      await start();
+      await screen.findByTestId('test-run-not-known');
+      fireEvent.change(screen.getByTestId('test-device-select'), { target: { value: 'other' } });
+      expect(screen.getByTestId('test-run-button')).toBeEnabled();
+      expect(screen.queryByTestId('test-run-not-known')).toBeNull();
+    });
+
+    it('offers Run again after the script was edited', async () => {
+      const edit = await start();
+      await screen.findByTestId('test-run-not-known');
+      edit(true);
+      await waitFor(() => expect(screen.getByTestId('test-run-button')).toBeEnabled());
+    });
+  });
 
   it('gives the test device select a real accessible name (#7156)', async () => {
     render(

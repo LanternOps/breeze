@@ -2819,6 +2819,7 @@
       "restored": "Wiederhergestellt",
       "scriptQueueFailed": "Skript konnte nicht in die Warteschlange gestellt werden",
       "scriptOutcomeNotKnown": "Der Server hat nicht geantwortet, daher ist nicht bekannt, ob das Skript eingereiht wurde. Die Liste der Ausführungen des Skripts zeigt es.",
+      "scriptOutcomeNotKnownDevices": "Der Server hat nicht geantwortet, daher ist nicht bekannt, auf wie vielen der {{devices}} Geräte das Skript eingereiht wurde. Die Liste der Ausführungen des Skripts zeigt es.",
       "openScriptRuns": "Liste der Ausführungen öffnen",
       "scriptNotPermitted": "Sie haben keine Berechtigung, Skripte auszuführen.",
       "scriptQueuedMany": "Skript \"{{script}}\" für {{count}} Geräte in die Warteschlange gestellt",

@@ -2818,6 +2818,7 @@
       "restored": "Restaurado",
       "scriptQueueFailed": "No se pudo poner el script en cola",
       "scriptOutcomeNotKnown": "El servidor no respondió, por lo que no se sabe si el script se puso en cola. La lista de ejecuciones del script lo muestra.",
+      "scriptOutcomeNotKnownDevices": "El servidor no respondió, por lo que no se sabe en cuántos de los {{devices}} dispositivos se puso en cola el script. La lista de ejecuciones del script lo muestra.",
       "openScriptRuns": "Abrir la lista de ejecuciones",
       "scriptNotPermitted": "No tiene permiso para ejecutar scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" en cola para {{count}} dispositivos",
