@@ -1869,8 +1869,8 @@
           "chat": "Sohbet"
         },
         "filterByUserEmail": "Kullanıcının tam e-posta adresi",
-        "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz.",
-        "restoreSelected": "Seçileni Geri Yükle"
+        "browseItems": "Öğelere göz at",
+        "userFilterHint": "Kullanıcı filtresi yalnızca adresin tamamını bulur, bir bölümünü bulmaz."
       },
       "configForm": {
         "editTitle": "\"{{name}}\" yapılandırmasını düzenle",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "Yedekleme öğeleri yüklenemedi",
-          "loadRestoreTargets": "Geri yükleme hedefleri yüklenemedi",
-          "startRestore": "Geri yükleme başlatılamadı"
+          "loadRestoreTargets": "Geri yükleme hedefleri yüklenemedi"
         },
-        "title": "Bulut Öğelerini Geri Yükle",
-        "description": "Yedeklenen öğeleri şimdi arayın; geri yükleme uygulaması henüz uygulanmadı.",
+        "title": "Bulut öğelerine göz at",
+        "description": "Geri yükleme henüz kullanılamıyor. Yedeklenen öğeleri arayabilir ve görüntüleyebilirsiniz.",
         "searchItems": "Öğeleri ara",
         "searchPlaceholder": "Konuyu veya dosya adını arayın",
         "allTypes": "Tüm türler",
@@ -2014,7 +2013,6 @@
         "selectItems": "Öğeleri seçin",
         "shownOfTotal": "{{total}} öğeden {{shown}} tanesi gösteriliyor, {{selected}} seçili",
         "shownTotalUnknown": "{{shown}} öğe gösteriliyor, {{selected}} seçili. Daha fazlası olabilir.",
-        "restoreSetReady": "Geri yükleme seti hazır",
         "table": {
           "item": "Öğe",
           "path": "Yol",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Seçilen öğeler",
         "originalConnection": "Orijinal bağlantı",
         "selectTarget": "Bir hedef seçin",
-        "noUser": "Kullanıcı yok",
-        "restoreDisabled": "Buluttan buluta geri yükleme işlemi uygulanana kadar geri yükleme gönderimi devre dışı bırakılır.",
-        "restoreComingSoon": "Geri yükleme çok yakında"
+        "noUser": "Kullanıcı yok"
       }
     },
     "time": {

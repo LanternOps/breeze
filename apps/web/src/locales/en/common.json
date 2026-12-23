@@ -1869,8 +1869,8 @@
           "chat": "Chat"
         },
         "filterByUserEmail": "Whole email address of the user",
-        "userFilterHint": "The user filter finds only the whole address, not a part of it.",
-        "restoreSelected": "Restore Selected"
+        "browseItems": "Browse items",
+        "userFilterHint": "The user filter finds only the whole address, not a part of it."
       },
       "configForm": {
         "editTitle": "Edit the configuration \"{{name}}\"",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "Failed to load backup items",
-          "loadRestoreTargets": "Failed to load restore targets",
-          "startRestore": "Failed to start restore"
+          "loadRestoreTargets": "Failed to load restore targets"
         },
-        "title": "Restore Cloud Items",
-        "description": "Search backed-up items now; restore execution is not yet implemented.",
+        "title": "Browse cloud items",
+        "description": "Restore is not available yet. You can search and look at the backed-up items.",
         "searchItems": "Search items",
         "searchPlaceholder": "Search subject or file name",
         "allTypes": "All types",
@@ -2014,7 +2013,6 @@
         "selectItems": "Select items",
         "shownOfTotal": "{{shown}} of {{total}} items shown, {{selected}} selected",
         "shownTotalUnknown": "{{shown}} items shown, {{selected}} selected. There can be more.",
-        "restoreSetReady": "Restore set ready",
         "table": {
           "item": "Item",
           "path": "Path",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Selected items",
         "originalConnection": "Original connection",
         "selectTarget": "Select a target",
-        "noUser": "No user",
-        "restoreDisabled": "Restore submission is disabled until cloud-to-cloud restore execution is implemented.",
-        "restoreComingSoon": "Restore coming soon"
+        "noUser": "No user"
       }
     },
     "time": {

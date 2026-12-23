@@ -1869,8 +1869,8 @@
           "chat": "Chat"
         },
         "filterByUserEmail": "Indirizzo email completo dell'utente",
-        "userFilterHint": "Il filtro utente trova solo l'indirizzo completo, non una sua parte.",
-        "restoreSelected": "Ripristina selezionato"
+        "browseItems": "Sfoglia elementi",
+        "userFilterHint": "Il filtro utente trova solo l'indirizzo completo, non una sua parte."
       },
       "configForm": {
         "editTitle": "Modifica la configurazione \"{{name}}\"",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "Impossibile caricare gli elementi di backup",
-          "loadRestoreTargets": "Impossibile caricare le destinazioni di ripristino",
-          "startRestore": "Impossibile avviare il ripristino"
+          "loadRestoreTargets": "Impossibile caricare le destinazioni di ripristino"
         },
-        "title": "Ripristina elementi cloud",
-        "description": "Cerca subito gli elementi di cui è stato eseguito il backup; l'esecuzione del ripristino non è ancora stata implementata.",
+        "title": "Sfoglia gli elementi cloud",
+        "description": "Il ripristino non è ancora disponibile. Puoi cercare e consultare gli elementi di backup.",
         "searchItems": "Cerca elementi",
         "searchPlaceholder": "Cerca oggetto o nome file",
         "allTypes": "Tutti i tipi",
@@ -2014,7 +2013,6 @@
         "selectItems": "Seleziona elementi",
         "shownOfTotal": "{{shown}} elementi mostrati su {{total}}, {{selected}} selezionati",
         "shownTotalUnknown": "{{shown}} elementi mostrati, {{selected}} selezionati. Possono essercene altri.",
-        "restoreSetReady": "Set di ripristino pronto",
         "table": {
           "item": "Elemento",
           "path": "Percorso",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Elementi selezionati",
         "originalConnection": "Collegamento originale",
         "selectTarget": "Seleziona un obiettivo",
-        "noUser": "Nessun utente",
-        "restoreDisabled": "L'invio del ripristino è disabilitato finché non viene implementata l'esecuzione del ripristino da cloud a cloud.",
-        "restoreComingSoon": "Ripristino in arrivo"
+        "noUser": "Nessun utente"
       }
     },
     "time": {

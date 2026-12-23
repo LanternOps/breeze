@@ -1869,8 +1869,8 @@
           "chat": "Chat"
         },
         "filterByUserEmail": "Correo electrónico completo del usuario",
-        "userFilterHint": "El filtro de usuario solo encuentra la dirección completa, no una parte de ella.",
-        "restoreSelected": "Restaurar seleccionado"
+        "browseItems": "Explorar elementos",
+        "userFilterHint": "El filtro de usuario solo encuentra la dirección completa, no una parte de ella."
       },
       "configForm": {
         "editTitle": "Editar la configuración \"{{name}}\"",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "No se pudieron cargar los elementos de respaldo",
-          "loadRestoreTargets": "No se pudieron cargar los objetivos de restauración",
-          "startRestore": "No se pudo iniciar la restauración"
+          "loadRestoreTargets": "No se pudieron cargar los objetivos de restauración"
         },
-        "title": "Restaurar elementos de la nube",
-        "description": "Busque elementos respaldados ahora; La ejecución de restauración aún no está implementada.",
+        "title": "Explorar elementos de la nube",
+        "description": "La restauración aún no está disponible. Puede buscar y ver los elementos respaldados.",
         "searchItems": "Buscar elementos",
         "searchPlaceholder": "Buscar tema o nombre de archivo",
         "allTypes": "Todos los tipos",
@@ -2014,7 +2013,6 @@
         "selectItems": "Seleccionar elementos",
         "shownOfTotal": "{{shown}} de {{total}} elementos mostrados, {{selected}} seleccionados",
         "shownTotalUnknown": "{{shown}} elementos mostrados, {{selected}} seleccionados. Puede haber más.",
-        "restoreSetReady": "Conjunto de restauración listo",
         "table": {
           "item": "Artículo",
           "path": "Ruta",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Artículos seleccionados",
         "originalConnection": "Conexión original",
         "selectTarget": "Seleccione un objetivo",
-        "noUser": "Ningún usuario",
-        "restoreDisabled": "El envío de restauración está deshabilitado hasta que se implemente la ejecución de restauración de nube a nube.",
-        "restoreComingSoon": "Restauración próximamente"
+        "noUser": "Ningún usuario"
       }
     },
     "time": {

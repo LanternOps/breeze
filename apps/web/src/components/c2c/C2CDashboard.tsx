@@ -138,16 +138,7 @@ function C2CDashboardInner({ orgId }: { orgId: string }) {
         />
       )}
 
-      {showRestore && (
-        <C2CRestoreDialog
-          orgId={orgId}
-          onClose={() => setShowRestore(false)}
-          onComplete={() => {
-            setShowRestore(false);
-            items.list.reload();
-          }}
-        />
-      )}
+      {showRestore && <C2CRestoreDialog orgId={orgId} onClose={() => setShowRestore(false)} />}
     </div>
   );
 }

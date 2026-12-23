@@ -120,6 +120,15 @@ describe('Cloud Backup: the page stays while you search', () => {
   });
 });
 
+describe('Cloud Backup: the way to the items dialog', () => {
+  it('does not promise a restore', async () => {
+    await openItems();
+    fireEvent.click(screen.getByRole('button', { name: 'Browse items' }));
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Restore Selected/ })).toBeNull();
+  });
+});
+
 describe('Cloud Backup: a read that failed', () => {
   const TABS = [
     ['connections', /No connections configured yet/, 'Failed to load connections', 'Head office mail'],

@@ -1869,8 +1869,8 @@
           "chat": "Conversation"
         },
         "filterByUserEmail": "Adresse e-mail complète de l’utilisateur",
-        "userFilterHint": "Le filtre par utilisateur ne trouve que l’adresse complète, pas une partie de celle-ci.",
-        "restoreSelected": "Restaurer la sélection"
+        "browseItems": "Parcourir les éléments",
+        "userFilterHint": "Le filtre par utilisateur ne trouve que l’adresse complète, pas une partie de celle-ci."
       },
       "configForm": {
         "editTitle": "Modifier la configuration « {{name}} »",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "Impossible de charger les éléments de sauvegarde",
-          "loadRestoreTargets": "Impossible de charger les cibles de restauration",
-          "startRestore": "Impossible de démarrer la restauration"
+          "loadRestoreTargets": "Impossible de charger les cibles de restauration"
         },
-        "title": "Restaurer les éléments du cloud",
-        "description": "Recherchez maintenant les éléments sauvegardés ; Restaurer l’exécution n’est pas encore implémentée.",
+        "title": "Parcourir les éléments cloud",
+        "description": "La restauration n’est pas encore disponible. Vous pouvez rechercher et consulter les éléments sauvegardés.",
         "searchItems": "Rechercher des éléments",
         "searchPlaceholder": "Rechercher par objet ou nom de fichier",
         "allTypes": "Tous types",
@@ -2014,7 +2013,6 @@
         "selectItems": "Éléments sélectionnés",
         "shownOfTotal": "{{shown}} éléments affichés sur {{total}}, {{selected}} sélectionnés",
         "shownTotalUnknown": "{{shown}} éléments affichés, {{selected}} sélectionnés. Il peut y en avoir davantage.",
-        "restoreSetReady": "Ensemble de restauration prêt",
         "table": {
           "item": "élément",
           "path": "Chemin",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Éléments sélectionnés",
         "originalConnection": "Connexion d’origine",
         "selectTarget": "Sélectionnez une cible",
-        "noUser": "Aucun utilisateur",
-        "restoreDisabled": "La soumission de restauration est désactivée jusqu’à ce que l’exécution de restauration cloud-to-cloud soit implémentée.",
-        "restoreComingSoon": "Restauration bientôt disponible"
+        "noUser": "Aucun utilisateur"
       }
     },
     "time": {

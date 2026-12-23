@@ -29,7 +29,6 @@ type C2CRestoreDialogProps = {
   /** The organization the page showed when it opened this dialog. */
   orgId: string;
   onClose: () => void;
-  onComplete: () => void;
 };
 
 // Cloud Backup is a hidden feature in the feature maturity registry. The
@@ -45,7 +44,6 @@ export default function C2CRestoreDialog(props: C2CRestoreDialogProps) {
 function C2CRestoreDialogBody({
   orgId,
   onClose,
-  onComplete,
 }: C2CRestoreDialogProps) {
   const { t } = useTranslation('common');
   const providerLabel = useProviderLabel();
@@ -58,8 +56,6 @@ function C2CRestoreDialogBody({
   const { selectedCount, clear: clearSelection } = selection;
   const [targetMode, setTargetMode] = useState<'original' | 'alternate'>('original');
   const [targetConnectionId, setTargetConnectionId] = useState('');
-  const [error, setError] = useState<string>();
-  const [submitting, setSubmitting] = useState(false);
 
   const selectedItems = Array.from(selection.tickedRows().values(), (ticked) => ticked.row);
 
@@ -67,38 +63,6 @@ function C2CRestoreDialogBody({
     () => (connections.rows ?? []).filter((connection) => connection.status === 'active'),
     [connections.rows]
   );
-  const restoreAvailable = false;
-
-  const canSubmit =
-    restoreAvailable &&
-    selectedCount > 0 &&
-    (targetMode === 'original' || (targetMode === 'alternate' && !!targetConnectionId));
-
-  const handleRestore = async () => {
-    if (!canSubmit) return;
-    try {
-      setSubmitting(true);
-      setError(undefined);
-      const response = await fetchWithAuth('/c2c/restore', {
-        method: 'POST',
-        orgIdOverride: orgId,
-        body: JSON.stringify({
-          itemIds: selectedItems.map((item) => item.id),
-          targetConnectionId: targetMode === 'alternate' ? targetConnectionId : undefined,
-        }),
-      });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => null);
-        throw new Error(payload?.error ?? t('longTail.c2c.C2CRestoreDialog.errors.startRestore'));
-      }
-      onComplete();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('longTail.c2c.C2CRestoreDialog.errors.startRestore'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const itemTypeLabel = (type: string) => {
     const key = `longTail.c2c.C2CRestoreDialog.itemTypes.${type}`;
     const label = t(/* i18n-dynamic */ key);
@@ -122,18 +86,12 @@ function C2CRestoreDialogBody({
             {t('longTail.c2c.C2CRestoreDialog.description')}
           </p>
         </div>
-        <button type="button" onClick={onClose} className="rounded-md p-1 hover:bg-muted">
-          <X className="h-4 w-4 text-muted-foreground" />
+        <button type="button" onClick={onClose} aria-label={t('common:actions.close')} className="rounded-md p-1 hover:bg-muted">
+          <X className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
         </button>
       </div>
 
       <div className="space-y-5 p-6">
-        {error && (
-          <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
-          </div>
-        )}
-
         <section className="space-y-3 rounded-lg border bg-muted/20 p-4">
           <div className="flex items-center gap-2 text-sm font-medium text-primary">
             <Search className="h-4 w-4" />
@@ -212,12 +170,6 @@ function C2CRestoreDialogBody({
                 </p>
               )}
             </div>
-            {selectedCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-success/10 px-2.5 py-1 text-xs font-medium text-success">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {t('longTail.c2c.C2CRestoreDialog.restoreSetReady')}
-              </span>
-            )}
           </div>
           <KeptListRegion
             list={items.list}
@@ -402,29 +354,14 @@ function C2CRestoreDialogBody({
         </section>
       </div>
 
-      <div className="flex items-center justify-between border-t px-6 py-4">
-        <p className="text-xs text-muted-foreground">
-          {t('longTail.c2c.C2CRestoreDialog.restoreDisabled')}
-        </p>
-        <div className="flex gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitting}
-            className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
-          >
-            {t('common:actions.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={handleRestore}
-            disabled={!canSubmit || submitting}
-            className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-          >
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Undo2 className="h-4 w-4" />}
-            {t('longTail.c2c.C2CRestoreDialog.restoreComingSoon')}
-          </button>
-        </div>
+      <div className="flex justify-end border-t px-6 py-4">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted"
+        >
+          {t('common:actions.close')}
+        </button>
       </div>
     </Dialog>
   );

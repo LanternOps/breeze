@@ -15,7 +15,7 @@ const fetchMock = vi.mocked(fetchWithAuth);
 let connections: () => Response;
 let items: (url: string) => Response;
 
-const draw = () => render(<C2CRestoreDialog orgId="org-1" onClose={vi.fn()} onComplete={vi.fn()} />);
+const draw = () => render(<C2CRestoreDialog orgId="org-1" onClose={vi.fn()} />);
 const itemCalls = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/c2c/items'));
 
 describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
@@ -84,5 +84,34 @@ describe('C2CRestoreDialog (Cloud Backup, a hidden feature)', () => {
     fireEvent.click(screen.getByTestId('c2c-restore-items-error-retry'));
     await screen.findByText('Item a');
     expect(screen.queryByTestId('c2c-restore-items-error')).toBeNull();
+  });
+
+  it('says first that restore is not available, and offers nothing that looks like one', async () => {
+    draw();
+    await screen.findByText('Item a');
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.querySelector('p')?.textContent).toBe('Restore is not available yet. You can search and look at the backed-up items.');
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    expect(screen.getByTestId('c2c-restore-count').textContent).toContain('1 selected');
+    expect(dialog.textContent).not.toMatch(/ready/i);
+    const names = screen.getAllByRole('button').map((button) => button.textContent ?? '');
+    // The two choices of a target are not a way to start one.
+    expect(names.filter((name) => /restore/i.test(name) && !/^Restore to /.test(name))).toEqual([]);
+    expect(screen.getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
+  });
+
+  it('Reset clears the filters and the selection, reads again, and shows a failure', async () => {
+    draw();
+    await screen.findByText('Item a');
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.change(screen.getByPlaceholderText('Search subject or file name'), { target: { value: 'inv' } });
+    await waitFor(() => expect(itemParams(itemCalls().at(-1)!).get('search')).toBe('inv'));
+
+    items = () => answer({ error: 'The database is away' }, 500);
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect((await screen.findByTestId('c2c-restore-items-error')).textContent).toContain('The database is away');
+    expect(itemParams(itemCalls().at(-1)!).get('search')).toBeNull();
+    expect((screen.getByPlaceholderText('Search subject or file name') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('c2c-restore-count').textContent).toContain('0 selected');
   });
 });

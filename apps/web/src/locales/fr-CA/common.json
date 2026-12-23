@@ -1869,8 +1869,8 @@
           "chat": "Conversation"
         },
         "filterByUserEmail": "Adresse courriel complète de l’utilisateur",
-        "userFilterHint": "Le filtre par utilisateur trouve seulement l’adresse complète, pas une partie de celle-ci.",
-        "restoreSelected": "Restaurer la sélection"
+        "browseItems": "Parcourir les éléments",
+        "userFilterHint": "Le filtre par utilisateur trouve seulement l’adresse complète, pas une partie de celle-ci."
       },
       "configForm": {
         "editTitle": "Modifier la configuration « {{name}} »",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "Impossible de charger les éléments de sauvegarde",
-          "loadRestoreTargets": "Impossible de charger les cibles de restauration",
-          "startRestore": "Impossible de démarrer la restauration"
+          "loadRestoreTargets": "Impossible de charger les cibles de restauration"
         },
-        "title": "Restaurer des éléments infonuagiques",
-        "description": "Vous pouvez rechercher les éléments sauvegardés dès maintenant; l’exécution des restaurations n’est pas encore disponible.",
+        "title": "Parcourir les éléments infonuagiques",
+        "description": "La restauration n’est pas encore offerte. Vous pouvez rechercher et consulter les éléments sauvegardés.",
         "searchItems": "Rechercher des éléments",
         "searchPlaceholder": "Rechercher par objet ou nom de fichier",
         "allTypes": "Tous types",
@@ -2014,7 +2013,6 @@
         "selectItems": "Éléments sélectionnés",
         "shownOfTotal": "{{shown}} éléments affichés sur {{total}}, {{selected}} sélectionnés",
         "shownTotalUnknown": "{{shown}} éléments affichés, {{selected}} sélectionnés. Il peut y en avoir d’autres.",
-        "restoreSetReady": "Ensemble de restauration prêt",
         "table": {
           "item": "élément",
           "path": "Chemin",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Éléments sélectionnés",
         "originalConnection": "Connexion d’origine",
         "selectTarget": "Sélectionnez une cible",
-        "noUser": "Aucun utilisateur",
-        "restoreDisabled": "La demande de restauration est désactivée jusqu’à ce que la restauration infonuagique à infonuagique soit disponible.",
-        "restoreComingSoon": "Restauration bientôt disponible"
+        "noUser": "Aucun utilisateur"
       }
     },
     "time": {

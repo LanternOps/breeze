@@ -59,7 +59,7 @@ export function C2CItemsTab({ items, onBrowse }: { items: C2cItems; onBrowse(): 
           onClick={onBrowse}
           className="inline-flex items-center gap-1 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
-          {t('longTail.c2c.C2CDashboard.restoreSelected')}
+          {t('longTail.c2c.C2CDashboard.browseItems')}
         </button>
       </div>
       <p id="c2c-items-user-hint" className="text-xs text-muted-foreground">

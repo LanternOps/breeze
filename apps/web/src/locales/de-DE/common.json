@@ -1869,8 +1869,8 @@
           "chat": "Chatten"
         },
         "filterByUserEmail": "Vollständige E-Mail-Adresse des Benutzers",
-        "userFilterHint": "Der Benutzerfilter findet nur die vollständige Adresse, nicht einen Teil davon.",
-        "restoreSelected": "Ausgewählte wiederherstellen"
+        "browseItems": "Elemente durchsuchen",
+        "userFilterHint": "Der Benutzerfilter findet nur die vollständige Adresse, nicht einen Teil davon."
       },
       "configForm": {
         "editTitle": "Konfiguration „{{name}}“ bearbeiten",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "Backup-Elemente konnten nicht geladen werden",
-          "loadRestoreTargets": "Wiederherstellungsziele konnten nicht geladen werden",
-          "startRestore": "Wiederherstellung konnte nicht gestartet werden"
+          "loadRestoreTargets": "Wiederherstellungsziele konnten nicht geladen werden"
         },
-        "title": "Cloud-Elemente wiederherstellen",
-        "description": "Durchsuchen Sie jetzt gesicherte Elemente; die Ausführung der Wiederherstellung ist noch nicht implementiert.",
+        "title": "Cloud-Elemente durchsuchen",
+        "description": "Die Wiederherstellung ist noch nicht verfügbar. Sie können die gesicherten Elemente suchen und ansehen.",
         "searchItems": "Elemente suchen",
         "searchPlaceholder": "Nach Betreff oder Dateiname suchen",
         "allTypes": "Alle Arten",
@@ -2014,7 +2013,6 @@
         "selectItems": "Elemente auswählen",
         "shownOfTotal": "{{shown}} von {{total}} Elementen angezeigt, {{selected}} ausgewählt",
         "shownTotalUnknown": "{{shown}} Elemente angezeigt, {{selected}} ausgewählt. Es kann mehr geben.",
-        "restoreSetReady": "Wiederherstellungsset bereit",
         "table": {
           "item": "Element",
           "path": "Pfad",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Ausgewählte Elemente",
         "originalConnection": "Ursprüngliche Verbindung",
         "selectTarget": "Wählen Sie ein Ziel aus",
-        "noUser": "Kein Benutzer",
-        "restoreDisabled": "Die Übermittlung der Wiederherstellung ist deaktiviert, bis die Ausführung der Cloud-zu-Cloud-Wiederherstellung implementiert ist.",
-        "restoreComingSoon": "Die Wiederherstellung erfolgt bald"
+        "noUser": "Kein Benutzer"
       }
     },
     "time": {

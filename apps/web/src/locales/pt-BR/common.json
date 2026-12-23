@@ -1869,8 +1869,8 @@
           "chat": "Chat"
         },
         "filterByUserEmail": "Endereço de email completo do usuário",
-        "userFilterHint": "O filtro de usuário encontra apenas o endereço completo, não uma parte dele.",
-        "restoreSelected": "Restaurar Selecionados"
+        "browseItems": "Explorar itens",
+        "userFilterHint": "O filtro de usuário encontra apenas o endereço completo, não uma parte dele."
       },
       "configForm": {
         "editTitle": "Editar a configuração \"{{name}}\"",
@@ -1995,11 +1995,10 @@
       "C2CRestoreDialog": {
         "errors": {
           "loadBackupItems": "Falha ao carregar itens de backup",
-          "loadRestoreTargets": "Falha ao carregar destinos de restauração",
-          "startRestore": "Falha ao iniciar restauração"
+          "loadRestoreTargets": "Falha ao carregar destinos de restauração"
         },
-        "title": "Restaurar Itens da Nuvem",
-        "description": "Pesquise itens salvos em backup agora; a execução da restauração ainda não foi implementada.",
+        "title": "Explorar itens da nuvem",
+        "description": "A restauração ainda não está disponível. Você pode pesquisar e ver os itens de backup.",
         "searchItems": "Pesquisar itens",
         "searchPlaceholder": "Pesquisar assunto ou nome de arquivo",
         "allTypes": "Todos os tipos",
@@ -2014,7 +2013,6 @@
         "selectItems": "Selecionar itens",
         "shownOfTotal": "{{shown}} de {{total}} itens exibidos, {{selected}} selecionados",
         "shownTotalUnknown": "{{shown}} itens exibidos, {{selected}} selecionados. Pode haver mais.",
-        "restoreSetReady": "Conjunto de restauração pronto",
         "table": {
           "item": "Item",
           "path": "Caminho",
@@ -2033,9 +2031,7 @@
         "selectedItems": "Itens selecionados",
         "originalConnection": "Conexão original",
         "selectTarget": "Selecione um destino",
-        "noUser": "Nenhum usuário",
-        "restoreDisabled": "O envio da restauração está desativado até que a execução de restauração de nuvem para nuvem seja implementada.",
-        "restoreComingSoon": "Restauração em breve"
+        "noUser": "Nenhum usuário"
       }
     },
     "time": {
