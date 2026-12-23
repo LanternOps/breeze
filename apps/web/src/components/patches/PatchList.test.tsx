@@ -472,6 +472,8 @@ describe('PatchList bulk decline includes approved rows (#5585)', () => {
       name: `Select ${approved.title}`,
     }));
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    expect(declined).toHaveLength(0);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
     await waitFor(() => expect(declined).toHaveLength(1));
     expect(declined[0]).toEqual([approved.id]);
