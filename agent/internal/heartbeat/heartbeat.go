@@ -1897,6 +1897,12 @@ func (h *Heartbeat) SetWebSocketClient(ws *websocket.Client) {
 		ws.OnReconcileOffered = h.sayHello
 		ws.OnReconcileRequest = h.onReconcileRequest
 		ws.OnConnected = h.replayUnacknowledgedResults
+		// WebSocket desktop sessions get their input over this connection; those
+		// over WebRTC do not, and do not count (#15154).
+		if h.wsDesktopMgr != nil {
+			ws.OnDisconnected = h.onCommandConnectionLost
+			ws.QuickReconnectWanted = h.wsDesktopMgr.HasLiveSession
+		}
 		// Re-persist any command result that writePump popped but failed to
 		// deliver (conn torn down mid-write, or a WriteMessage error) so it
 		// isn't silently lost after SendResult already reported success. The
@@ -9067,6 +9073,19 @@ func (h *Heartbeat) markCommandSeen(id string) bool {
 	return true
 }
 
+// logPerPiece writes a line about a command. For tunnel_data, one command per
+// piece of a byte stream, it does so once per tunnel every 10 seconds.
+func logPerPiece(cmd Command, write func(msg string, args ...any), msg string) {
+	if cmd.Type != tools.CmdTunnelData {
+		write(msg)
+		return
+	}
+	tunnelID, _ := cmd.Payload["tunnelId"].(string)
+	if ok, held := tunnelLogs.Allow(msg + ":" + tunnelID); ok {
+		write(msg, "tunnelId", tunnelID, "moreSinceLastReport", held)
+	}
+}
+
 // executeCommand runs a command and returns the result.
 // Command dispatch is handled via the handler registry in handlers*.go.
 func (h *Heartbeat) executeCommand(cmd Command) tools.CommandResult {
@@ -9092,13 +9111,13 @@ func (h *Heartbeat) executeCommand(cmd Command) tools.CommandResult {
 		cmd.Type != tools.CmdDesktopStreamStop
 
 	if dedupable && !cmd.admitted && !h.markCommandSeen(cmd.ID) {
-		cmdLog.Debug("skipping duplicate command")
+		logPerPiece(cmd, cmdLog.Debug, "skipping duplicate command")
 		return tools.CommandResult{
 			Status: "duplicate",
 		}
 	}
 
-	cmdLog.Info("processing command")
+	logPerPiece(cmd, cmdLog.Info, "processing command")
 
 	// Past dedupe, so this is the one execution of cmd.ID. Ended by the
 	// caller once the result is handed off (onWSResultHandedOff on the

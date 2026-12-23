@@ -110,6 +110,20 @@ type optionalIdleCatchUp interface {
 	CatchUpIdle() ([]byte, error)
 }
 
+// optionalQualityRefresh is implemented by encoder backends that may encode
+// their last picture again on a static screen to refine it (qualityRefresh).
+type optionalQualityRefresh interface {
+	RefreshesQuality() bool
+}
+
+// optionalOldPictures is implemented by encoder backends that can give out a
+// picture older than the one they are given: they keep their last frame to
+// encode it again, or return each frame with a later one. DropOldPictures
+// forgets all of them, and the next output is a keyframe.
+type optionalOldPictures interface {
+	DropOldPictures()
+}
+
 // optionalGPUOnlyMarker is implemented by hardware encoders that cannot
 // accept CPU pixel data via Encode([]byte) and require EncodeTexture()
 // exclusively (e.g., AMF, NVENC). When the capture path falls back to
@@ -395,6 +409,32 @@ func (v *VideoEncoder) CatchUpIdle() ([]byte, error) {
 		return cu.CatchUpIdle()
 	}
 	return nil, nil
+}
+
+// RefreshesQuality reports whether the backend itself refines the last picture
+// on a static screen, through CatchUpIdle.
+func (v *VideoEncoder) RefreshesQuality() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r, ok := v.backend.(optionalQualityRefresh)
+	return ok && r.RefreshesQuality()
+}
+
+// DropOldPictures makes sure that no picture given to the encoder so far comes
+// out of it any more, for when another monitor or desktop is captured.
+func (v *VideoEncoder) DropOldPictures() {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if d, ok := v.backend.(optionalOldPictures); ok {
+		d.DropOldPictures()
+	}
+}
+
+// Bitrate returns the target bitrate in bits per second.
+func (v *VideoEncoder) Bitrate() int {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.cfg.Bitrate
 }
 
 // IsPermanentlyStalled returns true if the encoder backend has detected an

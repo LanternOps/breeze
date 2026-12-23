@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ContactsCard from './ContactsCard';
 
 const fetchWithAuthMock = vi.fn();
@@ -16,6 +16,12 @@ const showToastMock = vi.fn();
 vi.mock('../shared/Toast', () => ({
   showToast: (...a: unknown[]) => showToastMock(...a),
 }));
+
+const scopeChanged = vi.hoisted(() => ({ current: null as (() => void) | null }));
+vi.mock('@/hooks/useScopeChange', () => ({ useScopeChange: (fn: () => void) => { scopeChanged.current = fn; } }));
+
+const canMock = vi.fn((_resource: string, _action: string) => true);
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: canMock }) }));
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const SITE_HQ = '22222222-2222-4222-8222-222222222222';
@@ -114,8 +120,13 @@ async function renderCard() {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
+
+/** Presses Delete on a row and confirms the question. */
+async function deleteContact(id: string) {
+  fireEvent.click(screen.getByTestId(`org-contacts-delete-${id}`));
+  fireEvent.click(await screen.findByTestId('org-contacts-delete-confirm'));
+}
 
 describe('ContactsCard list', () => {
   it('renders every contact with its site attribution and primary marker', async () => {
@@ -149,7 +160,7 @@ describe('ContactsCard list', () => {
     mockApi();
     await renderCard();
     const siteCall = fetchWithAuthMock.mock.calls.find((c) => (c[0] as string).startsWith('/orgs/sites'));
-    expect(siteCall?.[0]).toBe(`/orgs/sites?organizationId=${ORG_ID}&limit=100`);
+    expect(String(siteCall?.[0])).toContain(`/orgs/sites?organizationId=${ORG_ID}&`);
   });
 
   it('shows an empty state rather than a bare table', async () => {
@@ -339,7 +350,7 @@ describe('ContactsCard mutations', () => {
     mockApi();
     await renderCard();
     const listsBefore = listCalls().length;
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    await deleteContact('c-alan');
 
     await waitFor(() => expect(mutationCalls().length).toBe(1));
     const [url, init] = mutationCalls()[0]!;
@@ -348,11 +359,40 @@ describe('ContactsCard mutations', () => {
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(listsBefore));
   });
 
-  it('does not delete when the confirmation is declined', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(false);
+  it('asks in the shared question, and does not delete when it is dismissed', async () => {
+    const browserQuestion = vi.spyOn(window, 'confirm');
     mockApi();
     await renderCard();
     fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    expect(await screen.findByTestId('org-contacts-delete-question')).toHaveTextContent('Alan Turing');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-delete-question')).toBeNull());
+    expect(mutationCalls()).toHaveLength(0);
+    expect(browserQuestion).not.toHaveBeenCalled();
+  });
+
+  it('says that the result is not known when no answer came, reads again and does not repeat', async () => {
+    mockApi();
+    await renderCard();
+    const before = listCalls().length;
+    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    fetchWithAuthMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent.click(await screen.findByTestId('org-contacts-delete-confirm'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Alan Turing') })));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before));
+    expect(mutationCalls()).toHaveLength(1);
+  });
+
+  it('a change of the organization at the top closes the question and the form', async () => {
+    mockApi();
+    await renderCard();
+    await openAddForm();
+    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    await screen.findByTestId('org-contacts-delete-question');
+    act(() => scopeChanged.current?.());
+    await waitFor(() => expect(screen.queryByTestId('org-contacts-delete-question')).toBeNull());
+    expect(screen.queryByTestId('contact-form')).toBeNull();
     expect(mutationCalls()).toHaveLength(0);
   });
 
@@ -438,7 +478,7 @@ describe('ContactsCard — tells its host when contacts changed (#9954)', () => 
   it('after a delete succeeds', async () => {
     mockApi();
     const onContactsChanged = await renderWithCallback();
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-ada'));
+    await deleteContact('c-ada');
     await waitFor(() => expect(onContactsChanged).toHaveBeenCalledTimes(1));
   });
 
@@ -460,7 +500,7 @@ describe('ContactsCard — tells its host when contacts changed (#9954)', () => 
     mockApi();
     const onContactsChanged = await renderWithCallback();
     fetchWithAuthMock.mockReturnValueOnce(jsonResponse({ error: 'Nope' }, 500));
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-ada'));
+    await deleteContact('c-ada');
     await waitFor(() =>
       expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })),
     );
@@ -577,6 +617,42 @@ describe('ContactsCard sites', () => {
   });
 });
 
+describe('ContactsCard — every site, and links', () => {
+  it('reads every page of the sites, so a contact at a late site has its name', async () => {
+    const early = Array.from({ length: 100 }, (_, i) => ({ id: `s-${i}`, orgId: ORG_ID, name: `Site ${i}` }));
+    fetchWithAuthMock.mockImplementation((url: string) => {
+      if (url.startsWith('/orgs/sites')) {
+        const page = Number(new URLSearchParams(url.split('?')[1]).get('page') ?? '1');
+        return jsonResponse({ data: page === 1 ? early : page === 2 ? [SITES[1]] : [], pagination: { page, limit: 100, total: 101 } });
+      }
+      return jsonResponse({ data: CONTACTS, pagination: { page: 1, limit: 25, total: CONTACTS.length } });
+    });
+    await renderCard();
+    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-alan')).toHaveTextContent('Depot'));
+    expect(screen.getByTestId('org-contacts-filter-site').querySelectorAll('option')).toHaveLength(103);
+  });
+
+  it('links e-mail, phone and site', async () => {
+    mockApi();
+    await renderCard();
+    const ada = screen.getByTestId('org-contacts-row-c-ada');
+    expect(ada.querySelector('a[href="mailto:ada@acme.test"]')).not.toBeNull();
+    expect(ada.querySelector('a[href="tel:555-0100"]')).not.toBeNull();
+    expect(screen.getByTestId('org-contacts-row-c-grace').querySelector('a[href="tel:555-0199"]')).not.toBeNull();
+    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toHaveAttribute('href', `/settings/sites/${SITE_HQ}`));
+    expect(screen.getByTestId('org-contacts-row-c-alan').querySelector('a[href^="mailto:"]')).toBeNull();
+  });
+
+  it('shows the site as text to a person who may not open sites', async () => {
+    canMock.mockImplementation((resource) => resource !== 'sites');
+    mockApi();
+    await renderCard();
+    await waitFor(() => expect(screen.getByTestId('org-contacts-site-c-grace')).toHaveTextContent('HQ'));
+    expect(screen.getByTestId('org-contacts-site-c-grace').querySelector('a')).toBeNull();
+    canMock.mockImplementation(() => true);
+  });
+});
+
 describe('ContactsCard pagination', () => {
   it('summarises the range and disables the bound the page sits on', async () => {
     mockApi({ contacts: { data: CONTACTS, pagination: { page: 1, limit: 25, total: 60 } } });
@@ -617,7 +693,7 @@ describe('ContactsCard pagination', () => {
     fireEvent.click(screen.getByTestId('org-contacts-next'));
     await waitFor(() => expect(screen.getByTestId('org-contacts-row-c-last')).toBeInTheDocument());
 
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-last'));
+    await deleteContact('c-last');
 
     // An empty page 2 must send the operator back to page 1, not to "No contacts yet".
     await waitFor(() => expect(listCalls().at(-1)).toContain('page=1'));
@@ -652,10 +728,10 @@ describe('ContactsCard in-flight states', () => {
     });
     await renderCard();
 
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    await deleteContact('c-alan');
     await waitFor(() => expect(screen.getByTestId('org-contacts-delete-c-alan')).toBeDisabled());
-    // A second click while the first is in flight would delete nothing but toast twice.
-    fireEvent.click(screen.getByTestId('org-contacts-delete-c-alan'));
+    // A second press while the first is in flight would delete nothing but toast twice.
+    fireEvent.click(screen.getByTestId('org-contacts-delete-confirm'));
     expect(mutationCalls()).toHaveLength(1);
 
     releaseDelete?.(new Response(JSON.stringify({ success: true }), {

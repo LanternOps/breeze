@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { createFullscreen } from '../fullscreen';
 import ViewerToolbar from './ViewerToolbar';
 import { capabilitiesFor, type TransportKind } from '../transports/types';
 
@@ -26,6 +27,7 @@ function render(extra: { transport?: TransportKind; monitors?: typeof MONITORS; 
   const onSwitchSession = vi.fn();
   const noop = vi.fn();
   const props = {
+    fullscreen: createFullscreen(undefined),
     status: 'connected',
     hostname: 'host-1',
     connectedAt: new Date(),

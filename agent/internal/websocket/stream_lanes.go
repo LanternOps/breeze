@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/observability"
 )
 
@@ -83,6 +84,9 @@ type streamLanes struct {
 	endedTunnels map[string]struct{}
 	endedOrder   []string
 	failures     streamFailureLog
+	pieceLogs    logging.RepeatLimit
+	// output is there for each tunnel with data on its way to the server.
+	output map[string]*tunnelOutput
 	// clock is replaced by tests.
 	clock func() time.Time
 }
@@ -249,6 +253,24 @@ func (c *Client) laneLocked(key string) *streamLane {
 	return lane
 }
 
+// endDesktopInput drops the desktop input that still waits in its lanes, after
+// the connection it came over was lost: its releases may never arrive. It
+// returns the sessions whose input is still being handled, each with a channel
+// that closes when that is through.
+func (c *Client) endDesktopInput() map[string]<-chan struct{} {
+	s := &c.streams
+	underWay := make(map[string]<-chan struct{})
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, lane := range s.lanes {
+		if id, ok := strings.CutPrefix(key, desktopLaneKey("")); ok {
+			s.end(lane)
+			underWay[id] = lane.idle
+		}
+	}
+	return underWay
+}
+
 func (c *Client) runLane(lane *streamLane) {
 	defer close(lane.idle)
 	for {
@@ -317,8 +339,23 @@ func (c *Client) runInLane(lane *streamLane, cmd Command) {
 func (c *Client) runUnanswered(cmd Command) (result CommandResult) {
 	result = CommandResult{Status: "failed", Error: "the handler panicked"}
 	defer observability.Recoverer("websocket.streamCommand")
-	log.Debug("dispatching command", "commandId", cmd.ID, "commandType", cmd.Type)
+	c.logUnanswered(cmd)
 	return c.cmdHandler(cmd)
+}
+
+// logUnanswered notes a command that runUnanswered runs. tunnel_data is one
+// command per piece of a byte stream, so it is noted once per tunnel every 10
+// seconds.
+func (c *Client) logUnanswered(cmd Command) {
+	if cmd.Type != cmdTunnelData {
+		log.Debug("dispatching command", "commandId", cmd.ID, "commandType", cmd.Type)
+		return
+	}
+	id := payloadString(cmd, "tunnelId")
+	if write, held := c.streams.pieceLogs.Allow(id); write {
+		log.Debug("dispatching command", "commandId", cmd.ID, "commandType", cmd.Type,
+			"tunnelId", id, "moreSinceLastReport", held)
+	}
 }
 
 // closeTunnelPastLane runs a tunnel_close. No data is taken for the tunnel from
@@ -365,13 +402,15 @@ func (c *Client) endTunnel(id, reason string) {
 		return
 	}
 	log.Warn("ending a tunnel: data could not be delivered", "tunnelId", id, "error", reason)
-	if err := c.SendResult(CommandResult{
+	closed := CommandResult{
 		Type:      "command_result",
-		CommandID: "tun-closed-" + id,
+		CommandID: TunnelClosedPrefix + id,
 		Status:    "completed",
 		Error:     "tunnel data could not be delivered: " + reason,
-	}); err != nil {
-		log.Error("failed to send tunnel close notification", "tunnelId", id, "error", err.Error())
+	}
+	if err := c.SendResult(closed); err != nil {
+		log.Warn("could not queue a tunnel's close; handing it to the outbox", "tunnelId", id, "error", err.Error())
+		c.preserveUnattended(closed)
 	}
 	go c.closeTunnel(id)
 }

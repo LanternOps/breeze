@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useMemo, useRef, useCallback, useState } from 'react';
 import { sessionTargetOf, type ConnectionInput, type SessionTarget } from '../connectionInput';
 import { type EndedReason, type RemoteDesktopHost } from '../host';
 import { clipboardWhile, componentOwnsTeardown, endedText, stopMedia } from '../hostTeardown';
@@ -51,6 +51,7 @@ import {
   modifiersReleasedByKeyPress,
   keysDownForRouting,
   viewerShortcut,
+  shortcutLabel,
   isPasteChord,
   isCopyChord,
   countsAsOperatorInput,
@@ -87,6 +88,7 @@ import {
   shouldLockKeyboard,
   type KeyboardLockController,
 } from '../keyboardLock';
+import { createFullscreen, useFullscreen, type Fullscreen } from '../fullscreen';
 import { ENGLISH, formatViewerString, type PlainStringKey, type ViewerStrings } from '../strings/types';
 import { ViewerTextError, errorText, serverTextOr } from '../strings/viewerText';
 import { ViewerStringsProvider, useLiveViewerStrings } from '../strings/StringsContext';
@@ -113,13 +115,12 @@ function isDeliberateKey(e: KeyboardEvent): boolean {
     && (mapKey(e) !== null || isNamedKey(e));
 }
 
-function toggleDocumentFullscreen(): void {
-  const fs = document.fullscreenElement
-    ? document.exitFullscreen()
-    : document.documentElement.requestFullscreen();
+function toggleByShortcut(fullscreen: Fullscreen, e: KeyboardEvent): void {
+  // The window changes later than it is asked to: a held key would go back and forth.
+  if (fullscreen.form === 'window' && e.repeat) return;
   // Best-effort, but leave a breadcrumb (parity with ViewerToolbar's
   // toggleFullscreen) so a "hotkey does nothing" report is diagnosable.
-  fs.catch((err) => console.warn('Fullscreen hotkey failed:', err));
+  fullscreen.toggle().catch((err) => console.warn('Fullscreen hotkey failed:', err));
 }
 
 interface Props {
@@ -671,6 +672,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const statsOverlayRef = useRef(false);
   const [statsSample, setStatsSample] = useState<StatsSample | null>(null);
   const keyboardLockRef = useRef<KeyboardLockController | null>(null);
+  const fullscreen = useMemo(() => createFullscreen(host.windowFullscreen), [host]);
+  const isFullscreen = useFullscreen(fullscreen);
   // Remembered audio is turned back on once the session has a track (#8241).
   // State, so a prefs read that lands after the track still triggers it.
   const [pendingAudioRestore, setPendingAudioRestore] = useState(false);
@@ -2072,7 +2075,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const keyboardLock = keyboardLockRef.current;
     if (!keyboardLock) return;
     const sync = (focused = document.hasFocus()) => keyboardLock.sync(shouldLockKeyboard({
-      fullscreen: !!document.fullscreenElement,
+      fullscreen: fullscreen.active(),
       focused,
       connected: status === 'connected',
       viewOnly,
@@ -2080,17 +2083,32 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const onChange = () => sync();
     const onBlur = () => sync(false);
     sync();
-    document.addEventListener('fullscreenchange', onChange);
+    const unsubscribe = fullscreen.subscribe(onChange);
     window.addEventListener('focus', onChange);
     window.addEventListener('blur', onBlur);
     return () => {
-      document.removeEventListener('fullscreenchange', onChange);
+      unsubscribe();
       window.removeEventListener('focus', onChange);
       window.removeEventListener('blur', onBlur);
     };
-  }, [status, viewOnly]);
+  }, [status, viewOnly, fullscreen]);
 
   useEffect(() => () => { keyboardLockRef.current?.release(); }, []);
+
+  useEffect(() => () => fullscreen.leave(), [fullscreen]);
+
+  // The browser says how to leave the page's full screen. For the window nobody
+  // does, and Esc goes to the remote. noVNC takes every key, the shortcut too,
+  // and without a transport nothing listens: there only the button leaves it.
+  const shortcutReachesUs = transport === 'webrtc' || transport === 'websocket';
+  useEffect(() => {
+    if (fullscreen.form !== 'window' || !isFullscreen) return;
+    const text = shortcutReachesUs
+      ? formatViewerString(stringsRef.current.fullscreenExitShortcut, { shortcut: shortcutLabel('F', VIEWER_OS, stringsRef.current) })
+      : stringsRef.current.fullscreenExitButton;
+    setStatusNotice(text);
+    return () => setStatusNotice((shown) => (shown === text ? null : shown));
+  }, [fullscreen, isFullscreen, shortcutReachesUs]);
 
   // Request monitor list and listen for control channel responses (WebRTC only)
 	  useEffect(() => {
@@ -2985,8 +3003,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // A key that must not reach the remote: only the fullscreen shortcut works.
   const keepKeyLocal = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
-    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleDocumentFullscreen();
-  }, []);
+    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen, e.nativeEvent);
+  }, [fullscreen]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     const ne = e.nativeEvent;
@@ -3007,7 +3025,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // View-only: nothing is forwarded. The fullscreen host key still works;
     // paste-as-keystrokes would be input, and there is nothing held to release.
     if (viewOnlyRef.current) {
-      if (viewerShortcut(ne, VIEWER_OS) === 'fullscreen') toggleDocumentFullscreen();
+      if (viewerShortcut(ne, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen, ne);
       return;
     }
     // Every forwarded keyboard event states the Caps Lock state it was typed
@@ -3081,7 +3099,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       if (shortcut === 'paste-keystrokes') {
         handlePasteAsKeystrokes();
       } else {
-        toggleDocumentFullscreen();
+        toggleByShortcut(fullscreen, ne);
       }
       return;
     }
@@ -3193,7 +3211,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     if (ne.code) heldKeyNameByCodeRef.current.set(ne.code, key);
     if (keyFields.code) heldCodeByKeyRef.current.set(key, keyFields.code);
     sendInputFn({ type: 'key_down', key, capsLock, ...keyFields });
-  }, [strings, sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
+  }, [strings, sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal, fullscreen]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
@@ -3761,6 +3779,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   return (
     <div ref={rootRef} className="flex flex-col h-screen bg-gray-900">
       <ViewerToolbar
+        fullscreen={fullscreen}
         clipboardChip={{
           input: clipboardChipInput,
           onCopyRemote: () => { void handleCopyRemoteClipboard(); },

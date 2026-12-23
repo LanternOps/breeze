@@ -30,9 +30,8 @@ import (
 var log = logging.L("websocket")
 
 const (
-	writeWait  = 10 * time.Second
-	pongWait   = 60 * time.Second
-	pingPeriod = (pongWait * 9) / 10
+	writeWait = 10 * time.Second
+	pongWait  = 60 * time.Second
 	// maxMessageSize bounds inbound WS frames via conn.SetReadLimit. Exceeding
 	// it is NOT a graceful rejection: gorilla returns ErrReadLimit and closes
 	// the connection, forcing a reconnect — so keep generous headroom over the
@@ -238,6 +237,20 @@ type Client struct {
 	// read without a lock.
 	OnConnected func()
 
+	// OnDisconnected, if set, is called once for each connection that was up, as
+	// soon as nothing more is read from it: also when the agent closed it itself
+	// (ForceReconnect), but not for a failed dial, and not after Stop. The write
+	// pump may still be busy. underWay holds the desktop sessions whose input is
+	// still being handled; the channel closes when that is through. No other
+	// input of that connection starts after the call. Must not block: it runs on
+	// the reconnect loop. Set once before Start().
+	OnDisconnected func(underWay map[string]<-chan struct{})
+
+	// QuickReconnectWanted, if set, says whether something depends on a quick
+	// return of a lost connection (quick_reconnect.go). Asked once for each wait
+	// of the reconnect loop. Must not block. Set once before Start().
+	QuickReconnectWanted func() bool
+
 	// OnResultWriteFailed, if set, is invoked from writePump when a command
 	// result popped off resultChan cannot be delivered to the wire — either the
 	// connection was already torn down (conn == nil) or WriteMessage returned an
@@ -346,6 +359,10 @@ type Client struct {
 	// drain is the server's drain hint for the current socket (drain.go).
 	// Loop-goroutine owned, like connStartedAt.
 	drain drainHint
+
+	// pongWait is how long the connection may bring no pong. Shorter in tests; set
+	// before Start.
+	pongWait time.Duration
 
 	// testHooks are nil in production; tests set them before Start.
 	testHooks clientTestHooks
@@ -477,6 +494,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		startWindow:     startWindow,
 		config:          cfg,
 		cmdHandler:      handler,
+		pongWait:        pongWait,
 		done:            make(chan struct{}),
 		sendChan:        make(chan []byte, 256),
 		boundChan:       make(chan boundFrame, 2+ReconcileRequestsPerWindow),
@@ -573,6 +591,10 @@ func (c *Client) drainBufferedResultsToOutbox() {
 				"commandId", res.result.CommandID)
 			c.preserveUnattended(res.result)
 		default:
+			for _, res := range c.takeHeldCloses() {
+				c.resends.dequeued(res.result.CommandID, res.storedGen, false)
+				c.preserveUnattended(res.result)
+			}
 			return
 		}
 	}
@@ -771,11 +793,13 @@ func (c *Client) buildWSURL() (string, error) {
 // again. Every path back to dial waits first (#8841): a failed dial waits the
 // jittered exponential step (or the server's Retry-After, if longer), and a
 // connection that ended waits according to who closed it and how — see
-// reconnectBackoff. The step resets only after a connection that lasted past
+// reconnectBackoff, and quickReturn for the shorter waits while a remote desktop
+// session depends on the connection. The step resets only after a connection that lasted past
 // stableConnectionThreshold.
 func (c *Client) reconnectLoop() {
 	backoff := newReconnectBackoff(wsRand)
 	backoff.firstWindow = c.firstWindow
+	waits := reconnectWaits{backoff: backoff, wanted: c.QuickReconnectWanted}
 
 	// Spread the first dial of the process (W09, #8148): a fleet restarted
 	// together must not upgrade in the same second.
@@ -808,7 +832,7 @@ func (c *Client) reconnectLoop() {
 				log.Debug("upgrade refused: device awaiting assignment")
 				continue
 			}
-			sleep = backoff.afterDialFailure(err)
+			sleep = waits.afterDialFailure(err)
 			log.Warn("connection failed", "error", err.Error(), "retryIn", sleep)
 		} else {
 			// Stop may have run while the dial was in flight: closeCurrentConn
@@ -826,10 +850,17 @@ func (c *Client) reconnectLoop() {
 			writerDone := make(chan struct{})
 			c.connMu.Lock()
 			c.writerExited = writerDone
+			conn := c.conn
 			c.connMu.Unlock()
 			go c.writePump(pumpDone, writerDone)
+			go c.pingPump(conn, pumpDone, writerDone)
 			readErr := c.readPump()
 			close(pumpDone)
+			// Before the wait for the write pump, which can hang in a write.
+			underWay := c.endDesktopInput()
+			if c.OnDisconnected != nil && !c.stopped() {
+				c.OnDisconnected(underWay)
+			}
 			<-writerDone
 			c.closeCurrentConn(false)
 			lasted := wsClock.Now().Sub(connStart)
@@ -839,13 +870,13 @@ func (c *Client) reconnectLoop() {
 			}
 
 			kind, code := classifyDisconnect(readErr, c.localClose.Swap(false))
-			if within, ok := c.takeDrainHint(); ok {
-				sleep = backoff.afterDrainedDisconnect(kind, lasted, within)
+			within, drained := c.takeDrainHint()
+			sleep = waits.afterLoss(kind, code, lasted, within, drained)
+			if drained {
 				log.Info("disconnected", "kind", kind.String(), "closeCode", code,
 					"connectedFor", lasted.Round(time.Second), "retryIn", sleep,
 					"drainWithin", within)
 			} else {
-				sleep = backoff.afterDisconnect(kind, lasted)
 				log.Info("disconnected", "kind", kind.String(), "closeCode", code,
 					"connectedFor", lasted.Round(time.Second), "retryIn", sleep)
 			}
@@ -893,9 +924,9 @@ func (c *Client) readPump() error {
 	reconcile := &ReconcileConn{client: c, conn: conn, session: session, ended: make(chan struct{})}
 	defer close(reconcile.ended)
 
-	conn.SetReadDeadline(time.Now().Add(pongWait))
+	_ = conn.SetReadDeadline(time.Now().Add(c.pongWait))
 	conn.SetPongHandler(func(string) error {
-		conn.SetReadDeadline(time.Now().Add(pongWait))
+		_ = conn.SetReadDeadline(time.Now().Add(c.pongWait))
 		return nil
 	})
 
@@ -1184,107 +1215,6 @@ func (c *Client) HasServerCapability(name string) bool {
 	return c.serverCapabilities[name]
 }
 
-func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
-	defer observability.Recoverer("websocket.writePump")
-	ticker := time.NewTicker(pingPeriod)
-	defer ticker.Stop()
-	defer close(exited)
-
-	for {
-		select {
-		case <-done:
-			return
-		case <-c.done:
-			return
-
-		case message := <-c.sendChan:
-			c.connMu.RLock()
-			conn := c.conn
-			c.connMu.RUnlock()
-
-			if conn == nil {
-				continue
-			}
-
-			conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := conn.WriteMessage(websocket.TextMessage, message); err != nil {
-				log.Warn("write error", "error", err.Error())
-				return
-			}
-
-		case frame := <-c.boundChan:
-			c.connMu.RLock()
-			conn := c.conn
-			c.connMu.RUnlock()
-
-			if conn == nil || conn != frame.conn {
-				log.Info("dropping a reconcile frame: its connection ended before it was written")
-				continue // it means nothing on another one
-			}
-
-			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := conn.WriteMessage(websocket.TextMessage, frame.data); err != nil {
-				log.Warn("reconcile write error", "error", err.Error())
-				return
-			}
-
-		case res := <-c.resultChan:
-			c.connMu.RLock()
-			conn := c.conn
-			c.connMu.RUnlock()
-
-			c.resends.dequeued(res.result.CommandID, res.storedGen, conn != nil)
-			if conn == nil {
-				// Teardown gap: no live connection to write to. Hand the result
-				// back to the outbox owner so the next reconnect re-delivers it
-				// rather than dropping it silently. (FIX 3)
-				c.preserveUnattended(res.result)
-				continue
-			}
-
-			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := conn.WriteMessage(websocket.TextMessage, res.data); err != nil {
-				log.Warn("result write error", "commandId", res.result.CommandID, "error", err.Error())
-				// The write failed with the frame in flight; preserve the result
-				// before the pump exits so the reconnect flush re-delivers it,
-				// instead of losing a terminal result on a WS blip. (FIX 3)
-				// Not waited for: the reconnect waits for this pump.
-				c.preserveUnattended(res.result)
-				return
-			}
-
-		case frame := <-c.binaryFrameChan:
-			c.connMu.RLock()
-			conn := c.conn
-			c.connMu.RUnlock()
-
-			if conn == nil {
-				continue
-			}
-
-			conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := conn.WriteMessage(websocket.BinaryMessage, frame); err != nil {
-				log.Warn("binary write error", "error", err.Error())
-				return
-			}
-
-		case <-ticker.C:
-			c.connMu.RLock()
-			conn := c.conn
-			c.connMu.RUnlock()
-
-			if conn == nil {
-				continue
-			}
-
-			conn.SetWriteDeadline(time.Now().Add(writeWait))
-			if err := conn.WriteMessage(websocket.PingMessage, nil); err != nil {
-				return
-			}
-		}
-	}
-}
-
 func (c *Client) processCommand(cmd Command) {
 	defer observability.Recoverer("websocket.processCommand")
 	// "dispatching", not "processing": the heartbeat layer logs
@@ -1449,27 +1379,15 @@ func (c *Client) sendResult(result CommandResult, replay bool) error {
 	c.stopMu.RLock()
 	defer c.stopMu.RUnlock()
 
-	// Checked first: with buffer space free, the select below picks between a
-	// ready send and a closed done at random, and a result accepted into the
-	// channel of a stopped client is never written — while SendResult reports
-	// success, so the caller never falls back to the outbox.
-	select {
-	case <-c.done:
-		c.resends.refused(result.CommandID, created)
-		return fmt.Errorf("client is stopped")
-	default:
-	}
-
-	select {
-	case c.resultChan <- outboundResult{data: data, result: result, storedGen: gen}:
+	queued := outboundResult{data: data, result: result, storedGen: gen}
+	if !c.stopped() && c.holdTunnelClose(queued) {
 		return nil
-	case <-c.done:
-		c.resends.refused(result.CommandID, created)
-		return fmt.Errorf("client is stopped")
-	default:
-		c.resends.refused(result.CommandID, created)
-		return fmt.Errorf("send channel is full")
 	}
+	if err := c.queueResultLocked(queued); err != nil {
+		c.resends.refused(result.CommandID, created)
+		return err
+	}
+	return nil
 }
 
 // resultOmittedMarker is the body substituted for an oversize `result`. The
@@ -1660,23 +1578,40 @@ func (c *Client) BinaryFrameChanStats() (length, capacity int) {
 	return len(c.binaryFrameChan), cap(c.binaryFrameChan)
 }
 
+// ErrTunnelClosed is returned for tunnel data that was not sent because its
+// tunnel was closed.
+var ErrTunnelClosed = errors.New("tunnel is closed")
+
 // SendTunnelData sends binary tunnel data to the server.
 // Format: [0x03][36-byte tunnelId UTF-8][payload]
 //
 // Unlike WebRTC frames, tunnel data is a bidirectional byte stream and dropped
 // chunks corrupt the underlying protocol (VNC, proxy, etc.). This call BLOCKS
 // when the send channel is full, which naturally pushes back on the TCP read
-// loop and lets the OS's TCP flow control throttle the remote end.
-func (c *Client) SendTunnelData(tunnelId string, data []byte) error {
-	msg := make([]byte, 1+36+len(data))
-	msg[0] = 0x03
+// loop and lets the OS's TCP flow control throttle the remote end. It gives up
+// with ErrTunnelClosed once closed is closed or the tunnel was ended here.
+func (c *Client) SendTunnelData(tunnelId string, data []byte, closed <-chan struct{}) error {
+	select {
+	case <-closed: // do not leave it to chance when there is room as well
+		return ErrTunnelClosed
+	default:
+	}
+	if !c.tunnelPieceComes(tunnelId) {
+		return ErrTunnelClosed
+	}
+	msg := make([]byte, tunnelFrameHeader+len(data))
+	msg[0] = tunnelDataFrame
 	copy(msg[1:37], []byte(tunnelId))
 	copy(msg[37:], data)
 
 	select {
 	case c.binaryFrameChan <- msg:
 		return nil
+	case <-closed:
+		c.tunnelPieceDone(tunnelId)
+		return ErrTunnelClosed
 	case <-c.done:
+		c.tunnelPieceDone(tunnelId)
 		return fmt.Errorf("client is stopped")
 	}
 }

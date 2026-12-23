@@ -866,7 +866,7 @@ Most per-endpoint rate limits (MFA, dashboard usage) are fixed in code and not c
 
 **v0.118.0+.** These limits keep one device, or one organization's fleet, from using more than its share of the API. The defaults sit well above normal fleet traffic, so you do not need to set any of them. None is mapped in the stock Compose files: to change one, add it to `.env` **and** to the `api` service `environment:` block (and the `worker` block if you run the [worker split](/deploy/worker-split/)).
 
-**Agent WebSocket messages.** Each agent connection has a message budget: a burst capacity plus a steady refill rate. Messages over budget are dropped. A connection that keeps sending after this many dropped messages in a row is closed. Command results and update-status messages have their own budgets.
+**Agent WebSocket messages.** Each agent connection has a message budget: a burst capacity plus a steady refill rate. Messages over budget are dropped. A connection that keeps sending after this many dropped messages in a row is closed. Command results and update-status messages have their own budgets. So does the data of each VNC session: over its budget the session ends, with the reason in its history, and the agent's connection stays. All VNC sessions of one agent connection together get twice the budget of one. For these four variables, a value that is not above zero gives the default.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -877,6 +877,10 @@ Most per-endpoint rate limits (MFA, dashboard usage) are fixed in code and not c
 | `AGENT_WS_COMMAND_RESULT_MESSAGE_BUDGET_REFILL_PER_SECOND` | `120` | Refill rate for command-result messages. |
 | `AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_CAPACITY` | general capacity | Burst capacity for update-status messages. |
 | `AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_REFILL_PER_SECOND` | general refill rate | Refill rate for update-status messages. |
+| `AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY` | `10000` | Burst capacity, in messages, for the data of one VNC session. |
+| `AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND` | `4000` | Messages per second added back for one such session. |
+| `AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY` | `67108864` | Burst capacity, in bytes (64 MB), for the data of one such session. |
+| `AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND` | `33554432` | Bytes per second (32 MB) added back for one such session. |
 
 **Daily ingest budgets.** Agent log, event-log and change-log uploads are counted per device and per organization per day; peripheral events are counted per device per day (only events actually stored count). An upload over budget is refused with `429`. The device budget is checked first: an upload its device's own budget refuses is not counted against the organization's budget, so one device cannot use up the budget its organization shares. New IP history records are also counted per device per day; past that budget the heartbeat is still accepted and new addresses are written over the device's oldest inactive records.
 
@@ -1239,6 +1243,14 @@ These enable partners to connect a Microsoft 365 shared support mailbox so custo
 <Aside>
   Optional and independent of C2C backup. Register a **multi-tenant** app with Microsoft Graph **application** permissions `Mail.ReadWrite` and `Mail.Send`, plus the **delegated** permission `Directory.Read.All`, and add the redirect URI `<PUBLIC_APP_URL>/api/v1/tickets/mailbox/callback`. The Microsoft 365 mailbox card shows the exact value to register. The API builds it from `PUBLIC_URL`, then `PUBLIC_APP_URL`, then `DASHBOARD_URL`; the stock `docker-compose.yml` passes only `PUBLIC_APP_URL` to the API, so on a standard install it comes from `PUBLIC_APP_URL`. Open Breeze at that same scheme and host when you connect: the consent flow is bound to a browser cookie, and a different host drops it. `Directory.Read.All` lets Breeze confirm that the person completing consent is a Global Administrator or Privileged Role Administrator by reading their directory roles from Microsoft Graph when the ID token carries no `wids` claim; without it, consent in those tenants fails with *insufficient role* (the API logs `[ticketMailbox] consent admin-role check failed` with the failing check). When unset, the Microsoft 365 mailbox card is hidden and the connect routes return `400` -- nothing else is affected. See [Email-to-Ticket → Microsoft 365 support mailbox](/features/ticketing/#connecting-a-microsoft-365-support-mailbox).
 </Aside>
+
+## Ticket Mailbox (self-hosted IMAP)
+
+| Variable | Default | Description |
+|---|---|---|
+| `TICKET_MAILBOX_IMAP_ALLOWED_HOSTS` | — | Comma-separated exact IMAP server DNS names, without schemes, ports, IP addresses, or wildcards. An empty list disables IMAP setup. Breeze connects using implicit TLS on port 993 and verifies the server certificate. Hosted deployments ignore this setting. |
+
+Set `APP_ENCRYPTION_KEY_ID` to the active application encryption key ID as well, so Breeze can encrypt the mailbox app password before saving it. In **Settings → Ticketing → Inbound email**, a mailbox administrator with MFA can verify and save the connection. Connection setup alone does not import mail.
 
 ## Ticket import migration windows
 

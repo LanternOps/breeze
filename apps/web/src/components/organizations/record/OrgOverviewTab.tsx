@@ -5,8 +5,9 @@ import { resolveAlertTitle } from '@breeze/shared';
 import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency, formatNumber } from '@/lib/i18n/format';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
-import type { AlertRow, AuditLogEntry } from '@/components/dashboard/types';
+import type { AlertRow, AlertsFeedData, AuditLogEntry } from '@/components/dashboard/types';
 import { EntityLink } from '@/components/shared/EntityLink';
+import { encodeAlertsHash, type AlertsLink } from '@/components/alerts/alertsHash';
 import AlertSubjectChip, { isDeviceAlert } from '@/components/alerts/AlertSubjectChip';
 import HashLink from '@/components/shared/HashLink';
 import RecordJumpOffs, { type JumpOff } from '@/components/shared/RecordJumpOffs';
@@ -24,6 +25,8 @@ export interface OrgOverviewTabProps {
   orgFetch: OrgFetch;
   summary: OrgSummary | null;
   summaryFailed: boolean;
+  /** Reads the summary again: its counts and the list below belong together. */
+  onReadSummaryAgain?: () => void;
   /**
    * The partner's Service Management mode (#5075 W04). Anything but `native`
    * withdraws the three stats the module owns.
@@ -99,14 +102,18 @@ const TONE_CLASS: Record<NonNullable<Metric['tone']>, string> = {
   high: 'text-warning-strong',
 };
 
-const CRITICAL_ALERTS_PATH = '/alerts?status=active&severity=critical&limit=10';
+/** The alerts that the summary counts as critical: the list and its link ask for the same ones. */
+const CRITICAL_ALERTS = { status: ['active', 'acknowledged'], severity: ['critical'] } satisfies AlertsLink;
+const CRITICAL_ALERTS_PATH = `/alerts?status=${CRITICAL_ALERTS.status.join(',')}&severity=${CRITICAL_ALERTS.severity.join(',')}&limit=10`;
+/** Every device state but removed, in the order the strip shows them. */
+const DEVICE_STATES = ['online', 'offline', 'maintenance', 'quarantined', 'updating', 'pending'] as const;
 const RECENT_ACTIVITY_PATH = '/audit-logs/logs?limit=20&skipCount=true';
 
 /** Feed timestamps: date plus minute-precision time (no seconds). */
 const FEED_TIME_FORMAT = { dateStyle: 'medium', timeStyle: 'short' } as const;
 
 /** `null` = still loading; `'failed'` = we could not find out; otherwise rows. */
-type FeedState<T> = T[] | 'failed' | null;
+type FeedState<T> = T | 'failed' | null;
 
 /**
  * One feed load, with "we could not find out" kept distinct from "there is
@@ -121,9 +128,9 @@ type FeedState<T> = T[] | 'failed' | null;
  */
 async function loadFeed<T>(
   request: Promise<Response>,
-  pick: (body: Record<string, unknown>) => T[],
+  pick: (body: Record<string, unknown>) => T,
   label: string,
-): Promise<T[] | 'failed'> {
+): Promise<T | 'failed'> {
   try {
     const res = await request;
     if (!res.ok) {
@@ -199,27 +206,28 @@ export default function OrgOverviewTab({
   orgFetch,
   summary,
   summaryFailed,
+  onReadSummaryAgain,
   mode = 'native',
   tabs = ORG_RECORD_TABS,
   archived = false,
 }: OrgOverviewTabProps) {
-  const { t } = useTranslation(['organizations', 'common', 'discovery']);
+  const { t } = useTranslation(['organizations', 'common', 'discovery', 'devices', 'alerts']);
   const { can } = usePermissions();
   const orgName = useOrgStore((s) => s.organizations.find((o) => o.id === orgId)?.name);
   const formatAuditAction = useAuditActionFormatter();
   const fleetHeadingId = useId();
   const accountHeadingId = useId();
-  const [activity, setActivity] = useState<FeedState<AuditLogEntry>>(null);
-  const [alerts, setAlerts] = useState<FeedState<AlertRow>>(null);
+  const [activity, setActivity] = useState<FeedState<AuditLogEntry[]>>(null);
+  const [alerts, setAlerts] = useState<FeedState<AlertsFeedData>>(null);
   const activityLatest = useLatest<AuditLogEntry[] | 'failed'>();
-  const alertsLatest = useLatest<AlertRow[] | 'failed'>();
+  const alertsLatest = useLatest<AlertsFeedData | 'failed'>();
 
   const loadFeeds = useCallback(async () => {
     // The two feeds are independent: one failing (a tech without audit:read
     // gets a 403 on activity) must leave the other, and the stats, intact.
     const activityRun = activityLatest
       .run(
-        loadFeed<AuditLogEntry>(
+        loadFeed<AuditLogEntry[]>(
           orgFetch(RECENT_ACTIVITY_PATH),
           (j) => (j.logs ?? j.auditLogs ?? j.data ?? []) as AuditLogEntry[],
           'activity',
@@ -229,7 +237,14 @@ export default function OrgOverviewTab({
 
     const alertsRun = alertsLatest
       .run(
-        loadFeed<AlertRow>(orgFetch(CRITICAL_ALERTS_PATH), (j) => (j.data ?? []) as AlertRow[], 'critical alerts'),
+        loadFeed<AlertsFeedData>(
+          orgFetch(CRITICAL_ALERTS_PATH),
+          (j) => {
+            const total = (j.pagination as { total?: unknown } | undefined)?.total;
+            return { rows: (j.data ?? []) as AlertRow[], total: typeof total === 'number' ? total : null };
+          },
+          'critical alerts',
+        ),
       )
       .then((result) => result !== undefined && setAlerts(result));
 
@@ -252,9 +267,9 @@ export default function OrgOverviewTab({
    * hash and just go. A modified or middle click keeps the anchor's default.
    */
   const switchToOrgFirst = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>) => {
+    (event: MouseEvent<HTMLAnchorElement>, destination?: string) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const href = event.currentTarget.getAttribute('href');
+      const href = destination ?? event.currentTarget.getAttribute('href');
       if (!href) return;
       event.preventDefault();
       if (useOrgStore.getState().currentOrgId === orgId) {
@@ -265,6 +280,10 @@ export default function OrgOverviewTab({
     },
     [orgId, orgName, t],
   );
+
+  /** `/alerts?orgId=` switches the organization and drops the hash, so the click switches first and keeps the filter. */
+  const criticalAlertsHash = encodeAlertsHash(CRITICAL_ALERTS);
+  const openCriticalAlerts = (event: MouseEvent<HTMLAnchorElement>) => switchToOrgFirst(event, `/alerts${criticalAlertsHash}`);
 
   const jumpOffs = useMemo<JumpOff[]>(
     () => [
@@ -305,19 +324,24 @@ export default function OrgOverviewTab({
   );
 
   const alertsHref = `/alerts?orgId=${encodeURIComponent(orgId)}`;
+  const countedCritical = summary?.alerts?.critical ?? 0;
+  const criticalTotal = alerts && alerts !== 'failed' ? (alerts.total ?? countedCritical) : 0;
   const fleet: FleetStat[] = [];
   if (summary?.devices) {
-    const { total, online, offline } = summary.devices;
+    const { total, online } = summary.devices;
     const metrics: Metric[] = [];
     let note: string | undefined;
     if (total === 0) {
       note = t('orgRecord.overview.fleet.noDevices');
-    } else if (offline === 0) {
+    } else if (online === total) {
       metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total') });
       note = t('orgRecord.overview.fleet.allOnline');
     } else {
-      if (online > 0) metrics.push({ key: 'online', value: online, label: t('orgRecord.devices.status.online') });
-      metrics.push({ key: 'offline', value: offline, label: t('orgRecord.devices.status.offline') });
+      for (const state of DEVICE_STATES) {
+        const value = summary.devices[state] ?? 0;
+        // The words of the Devices tab.
+        if (value > 0) metrics.push({ key: state, value, label: t(/* i18n-dynamic */ `devices:deviceList.statuses.full.${state}`) });
+      }
       metrics.push({ key: 'total', value: total, label: t('orgRecord.overview.fleet.total') });
     }
     fleet.push({ key: 'devices', label: t('orgRecord.overview.tiles.devices'), target: { tab: 'devices' }, metrics, note });
@@ -512,7 +536,11 @@ export default function OrgOverviewTab({
         <section data-testid="org-overview-critical-alerts" className="rounded-lg border bg-card">
           <header className="flex items-center justify-between border-b px-4 py-2.5">
             <h2 className="text-sm font-semibold">{t('orgRecord.overview.criticalAlerts.title')}</h2>
-            <a className="text-xs text-primary hover:underline" href={alertsHref}>
+            <a
+              className="text-xs text-primary hover:underline"
+              href={`${alertsHref}${criticalAlertsHash}`}
+              onClick={openCriticalAlerts}
+            >
               {t('orgRecord.overview.criticalAlerts.viewAll')}
             </a>
           </header>
@@ -528,12 +556,29 @@ export default function OrgOverviewTab({
                 {t('orgRecord.actions.retry')}
               </button>
             </div>
-          ) : alerts.length === 0 ? (
+          ) : alerts.rows.length === 0 && countedCritical > 0 ? (
+            <div data-testid="org-overview-critical-alerts-mismatch" className="px-4 py-4 text-sm">
+              <p className="text-muted-foreground">
+                {t('orgRecord.overview.criticalAlerts.mismatch', { count: countedCritical })}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  onReadSummaryAgain?.();
+                  void loadFeeds();
+                }}
+                className="mt-2 text-xs text-primary hover:underline"
+              >
+                {t('orgRecord.actions.retry')}
+              </button>
+            </div>
+          ) : alerts.rows.length === 0 ? (
             <p className="px-4 py-4 text-sm text-muted-foreground">{t('orgRecord.overview.criticalAlerts.empty')}</p>
           ) : (
+            <>
             <ul className="divide-y">
-              {alerts.map((alert) => (
-                <li key={alert.id} className="px-4 py-2.5 text-sm">
+              {alerts.rows.map((alert) => (
+                <li key={alert.id} data-testid={`org-overview-critical-alert-${alert.id}`} className="px-4 py-2.5 text-sm">
                   <a className="font-medium hover:underline" href={`/alerts/${alert.id}`}>
                     {resolveAlertTitle(alert.title ?? alert.message, alert.subjectName || alert.deviceHostname, alert.id)}
                   </a>
@@ -549,11 +594,22 @@ export default function OrgOverviewTab({
                         {' · '}
                       </>
                     )}
+                    {t(/* i18n-dynamic */ `alerts:alertList.statusLabel.${alert.status}`, { defaultValue: alert.status })}
+                    {' · '}
                     {formatDateTime(alert.triggeredAt ?? alert.createdAt, FEED_TIME_FORMAT)}
                   </p>
                 </li>
               ))}
             </ul>
+            {criticalTotal > alerts.rows.length && (
+              <p
+                data-testid="org-overview-critical-alerts-more"
+                className="border-t px-4 py-2 text-xs text-muted-foreground"
+              >
+                {t('orgRecord.overview.criticalAlerts.more', { shown: alerts.rows.length, count: criticalTotal })}
+              </p>
+            )}
+            </>
           )}
         </section>
 

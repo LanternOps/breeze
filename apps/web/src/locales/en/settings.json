@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Support",
     "connect": "Connect"
   },
+  "imapMailbox": {
+    "title": "IMAP mailboxes",
+    "description": "Verify and save a self-hosted support mailbox. Mail import is not enabled in this build.",
+    "unavailable": "IMAP setup is disabled by the server operator.",
+    "loadFailed": "Could not load IMAP mailboxes.",
+    "verified": "Connection verified",
+    "add": "Add IMAP mailbox",
+    "edit": "Edit connection",
+    "address": "Mailbox address",
+    "host": "IMAP hostname",
+    "username": "IMAP username",
+    "password": "IMAP app password",
+    "folder": "IMAP folder",
+    "save": "Test and save",
+    "cancel": "Cancel",
+    "saved": "IMAP connection verified and saved.",
+    "saveFailed": "Could not save the IMAP connection.",
+    "disable": "Disable mailbox",
+    "disableDescription": "This removes the stored app password. You will need to enter it again to reconnect.",
+    "disabled": "Mailbox disabled",
+    "disableFailed": "Could not disable the IMAP mailbox."
+  },
   "gmailMailbox": {
     "title": "Google Workspace support mailbox",
     "description": "Connect a Google Workspace mailbox so customer email becomes tickets. Domain-wide delegation is used, so there are no MX or forwarding changes and no OAuth redirect.",
@@ -8368,7 +8390,9 @@
     "unknownSite": "Site unavailable",
     "empty": "No contacts yet. Add one, or import a CSV from your previous tool.",
     "loading": "Loading contacts…",
+    "deleteTitle": "Delete contact?",
     "confirmDelete": "Delete {{name}}? This cannot be undone.",
+    "deleteNotKnown": "No answer came back, so it is not known whether {{name}} was deleted. The list is being read again.",
     "actions": {
       "add": "Add contact",
       "import": "Import CSV",

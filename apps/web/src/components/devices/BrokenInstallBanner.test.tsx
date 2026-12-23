@@ -67,6 +67,24 @@ describe('BrokenInstallBanner', () => {
     expect(banner.textContent).toContain('Breeze tried to put 6.3.9.1100 back and could not.');
   });
 
+  // #14618 item 3: the banner names the app; the winget package id stays as a secondary line.
+  it('names the app by its display name, with the package id beneath', async () => {
+    api.list.mockResolvedValue([record({ displayName: 'Zoom' })]);
+    render(<BrokenInstallBanner deviceId="d1" />);
+    const banner = await screen.findByTestId('broken-install-banner-r1');
+    expect(banner.textContent).toContain('Zoom is missing after an update to 6.4.1.1234 (was 6.3.9.1100).');
+    expect(banner.textContent).not.toContain('Zoom.Zoom is missing');
+    expect(screen.getByTestId('broken-install-package-r1').textContent).toBe('Zoom.Zoom');
+  });
+
+  it('falls back to the package id when the record has no display name, without repeating it', async () => {
+    api.list.mockResolvedValue([record({ displayName: null })]);
+    render(<BrokenInstallBanner deviceId="d1" />);
+    const banner = await screen.findByTestId('broken-install-banner-r1');
+    expect(banner.textContent).toContain('Zoom.Zoom is missing after an update to 6.4.1.1234 (was 6.3.9.1100).');
+    expect(screen.queryByTestId('broken-install-package-r1')).toBeNull();
+  });
+
   it('has no restore line when no restore was attempted', async () => {
     api.list.mockResolvedValue([record({ restoreResult: 'not_attempted' })]);
     render(<BrokenInstallBanner deviceId="d1" />);
