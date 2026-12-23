@@ -155,7 +155,8 @@
       "title": "Escopo",
       "allOrganizations": "Todas as organizações",
       "partnerWide": "(automação em todo o parceiro)",
-      "organizationOnly": "Somente esta organização"
+      "organizationOnly": "Somente esta organização",
+      "orgUnset": "Antes de salvar, escolha a organização à qual este job pertence."
     },
     "fields": {
       "name": "Nome da automação",
@@ -424,6 +425,13 @@
       "on-demand": "Sob demanda",
       "webhooks": "Webhooks",
       "event-rules": "Fluxos de alertas"
+    },
+    "run": {
+      "started": "Execução de “{{name}}” iniciada.",
+      "starting": "Iniciando…",
+      "view": "Ver execução",
+      "noAnswer": "Não houve resposta para a execução de “{{name}}”. Ela pode ter sido iniciada: confira o histórico de execuções antes de executar de novo.",
+      "viewHistory": "Ver histórico de execuções"
     }
   },
   "executionDetails": {
@@ -1235,6 +1243,7 @@
       "description": "Importe scripts para sua organização",
       "searchPlaceholder": "Pesquisar scripts do sistema...",
       "empty": "Nenhum script do sistema disponível",
+      "loadFailed": "Não foi possível carregar a biblioteca de scripts",
       "noMatches": "Nenhum script corresponde à sua busca",
       "imported": "Importado",
       "import": "Importar",
@@ -1250,6 +1259,8 @@
     "clearSelection": "Limpar seleção",
     "exportSelected": "Exportar {{count}} selecionados",
     "exportEmpty": "Nenhum script disponível para exportar.",
+    "incomplete": "Esta lista não está completa: mostra {{shown}} scripts e há mais. “Selecionar tudo” inclui apenas os scripts mostrados.",
+    "loadFailed": "Não foi possível carregar os scripts",
     "exportFailed": "Falha ao exportar os scripts",
     "importTitle": "Importar pacote de scripts",
     "importDescription": "Envie um pacote (.json) ou arquivos de script avulsos (.ps1, .sh, .py, .bat).",
@@ -1346,6 +1357,14 @@
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",
     "reviewSummaryLabel": "Resumo do revisor",
+    "noReview": "Não há nenhuma revisão por IA registrada para este script.",
+    "dangerousPatterns": "Padrões perigosos encontrados no script",
+    "scanHits": "Por que a verificação de segurança rejeitou o script",
+    "runs": "Execuções",
+    "noRuns": "Este script não foi executado em nenhum dispositivo que você possa ver.",
+    "noDevices": "Nenhum dispositivo alvo que você possa ver.",
+    "visibleDevicesOnly": "Aqui e em Execuções aparecem apenas os dispositivos alvo que você pode ver. Pode haver outros.",
+    "deviceUnnamed": "Dispositivo sem nome",
     "riskLow": "Baixo",
     "riskMedium": "Médio",
     "riskHigh": "Alto",

@@ -559,7 +559,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'mssql' && (
         <Suspense fallback={<TabFallback />}>
-          <MssqlDashboard />
+          <MssqlDashboard key={orgId ?? 'none'} orgId={orgId ?? undefined} />
         </Suspense>
       )}
 

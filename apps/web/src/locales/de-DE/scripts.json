@@ -155,7 +155,8 @@
       "title": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWide": "(Partnerweite Automatisierung)",
-      "organizationOnly": "Nur diese Organisation"
+      "organizationOnly": "Nur diese Organisation",
+      "orgUnset": "Wählen Sie vor dem Speichern die Organisation, zu der dieser Auftrag gehört."
     },
     "fields": {
       "name": "Automatisierungsname",
@@ -424,6 +425,13 @@
       "on-demand": "Manuell",
       "webhooks": "Webhooks",
       "event-rules": "Alarmabläufe"
+    },
+    "run": {
+      "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "starting": "Wird gestartet…",
+      "view": "Lauf anzeigen",
+      "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
+      "viewHistory": "Ausführungsverlauf anzeigen"
     }
   },
   "executionDetails": {
@@ -1235,6 +1243,7 @@
       "description": "Importieren Sie Skripte in Ihre Organisation",
       "searchPlaceholder": "Systemskripte suchen...",
       "empty": "Keine Systemskripte verfügbar",
+      "loadFailed": "Die Skriptbibliothek konnte nicht geladen werden",
       "noMatches": "Keine Skripte entsprechen Ihrer Suche",
       "imported": "Importiert",
       "import": "Importieren",
@@ -1250,6 +1259,8 @@
     "clearSelection": "Auswahl aufheben",
     "exportSelected": "{{count}} ausgewählte exportieren",
     "exportEmpty": "Keine Skripte zum Exportieren verfügbar.",
+    "incomplete": "Diese Liste ist nicht vollständig: Sie zeigt {{shown}} Skripte, und es gibt weitere. „Alle auswählen“ umfasst nur die angezeigten Skripte.",
+    "loadFailed": "Die Skripte konnten nicht geladen werden",
     "exportFailed": "Skripte konnten nicht exportiert werden",
     "importTitle": "Skript-Bundle importieren",
     "importDescription": "Ein Bundle (.json) oder einzelne Skriptdateien (.ps1, .sh, .py, .bat) hochladen.",
@@ -1346,6 +1357,14 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
+    "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
+    "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
+    "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",
+    "runs": "Läufe",
+    "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
+    "noDevices": "Kein für Sie sichtbares Zielgerät.",
+    "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
+    "deviceUnnamed": "Gerät ohne Namen",
     "riskLow": "Niedrig",
     "riskMedium": "Mittel",
     "riskHigh": "Hoch",

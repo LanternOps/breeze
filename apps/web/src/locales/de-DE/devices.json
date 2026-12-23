@@ -5724,6 +5724,10 @@
     "agent": "Agent",
     "forbidden": "Sie haben keinen Zugriff auf dieses Gerät.",
     "errorTitle": "Dieses Gerät konnte nicht geladen werden",
-    "notFoundDetail": "Gerät nicht gefunden. Möglicherweise wurde es gelöscht, oder der Link ist veraltet."
+    "notFoundDetail": "Gerät nicht gefunden. Möglicherweise wurde es gelöscht, oder der Link ist veraltet.",
+    "remoteToolsPolicy": "Remote-Tools durch Richtlinie deaktiviert",
+    "remoteToolsPolicyNamed": "Remote-Tools durch Richtlinie „{{name}}“ deaktiviert",
+    "actionBusy": "Eine andere Aktion wird noch gesendet. Versuchen Sie es gleich noch einmal.",
+    "removalPending": "Dieses Gerät wird bereits entfernt. Mit „Rückgängig“ können Sie das stoppen."
   }
 }

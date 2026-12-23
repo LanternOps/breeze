@@ -1769,13 +1769,9 @@
         },
         "consentSuccess": "Connessione Microsoft 365 creata correttamente",
         "errors": {
-          "fetchConnections": "Impossibile recuperare le connessioni",
           "loadConnections": "Impossibile caricare le connessioni",
-          "fetchConfigs": "Impossibile recuperare le configurazioni",
           "loadConfigs": "Impossibile caricare le configurazioni",
-          "fetchJobs": "Impossibile recuperare i lavori",
           "loadJobs": "Impossibile caricare i lavori",
-          "fetchItems": "Impossibile recuperare gli elementi",
           "loadItems": "Impossibile caricare gli elementi"
         },
         "tabs": {
@@ -1788,7 +1784,6 @@
           "microsoft365": "Microsoft 365",
           "googleWorkspace": "Google Workspace"
         },
-        "loading": "Caricamento dei dati di backup nel cloud...",
         "alphaDisclaimer": "Il backup da cloud a cloud è in accesso anticipato. La configurazione della connessione è disponibile per la valutazione, ma i processi di sincronizzazione e ripristino non sono ancora implementati.",
         "consentFailed": "Consenso M365 non riuscito: {{error}}",
         "title": "Backup da cloud a cloud",
@@ -1813,10 +1808,60 @@
           "connections": "Nessuna connessione ancora configurata. Fai clic su \"Aggiungi connessione\" per iniziare.",
           "configs": "Nessuna configurazione di backup ancora. Aggiungi prima una connessione, quindi configura i backup.",
           "jobs": "Nessun processo di sincronizzazione è stato ancora eseguito.",
-          "items": "Nessun elemento trovato. Esegui una sincronizzazione per popolare gli elementi di backup."
+          "items": "Nessun elemento trovato. Gli elementi compaiono qui dopo l’esecuzione di un backup cloud."
+        },
+        "jobsLimit": "Questo elenco mostra al massimo i {{limit}} processi più recenti. Possono essercene di meno recenti.",
+        "jobNames": {
+          "connection": "Connessione: {{name}}",
+          "connectionUnread": "Connessione {{id}}: il nome non è noto",
+          "configUnread": "Configurazione {{id}}: impossibile leggere il nome",
+          "configNotListed": "Configurazione {{id}}: non è nell’elenco delle configurazioni"
+        },
+        "jobReasons": {
+          "none": "Nessun motivo segnalato",
+          "syncNotImplemented": "La sincronizzazione non è ancora disponibile, quindi non è stato eseguito alcun backup.",
+          "restoreNotImplemented": "Il ripristino non è ancora disponibile, quindi non è stato ripristinato nulla."
         },
         "syncNotImplemented": "I lavori di sincronizzazione non sono ancora implementati",
+        "connectionActions": {
+          "sync": "Sincronizza",
+          "syncName": "Sincronizza {{name}}",
+          "test": "Verifica",
+          "testName": "Verifica {{name}}",
+          "testFailed": "Impossibile verificare la connessione \"{{name}}\"",
+          "testUnknown": "Nessuna risposta per la verifica di \"{{name}}\". Il risultato non è noto.",
+          "testNoMessage": "Il server non ha inviato alcun messaggio.",
+          "resultFailed": "La verifica non è riuscita: {{message}}",
+          "triedToken": "Breeze ha verificato se dispone di un token di accesso valido di Microsoft o se può ottenerne uno nuovo. Non ha letto alcuna casella di posta né alcun file.",
+          "triedStatus": "Breeze ha guardato solo lo stato salvato. Non ha contattato il fornitore e non ha provato le credenziali.",
+          "checkedAt": "Verificato: {{time}}",
+          "removeName": "Rimuovi {{name}}",
+          "removeTitle": "Rimuovere la connessione \"{{name}}\"?",
+          "removeMessage": "Breeze contrassegna la connessione come revocata. Resta in questo elenco. Breeze non revoca l’accesso presso il fornitore. La rimozione non può essere annullata: per usarla di nuovo devi aggiungere nuovamente la connessione.",
+          "uses": "Queste configurazioni la usano. Non vengono modificate né eliminate: una attiva resta attiva. Disattivale o eliminale in \"{{tab}}\":",
+          "usesNone": "Nessuna configurazione la usa.",
+          "usesLoading": "Lettura delle configurazioni che la usano…",
+          "usesUnknown": "Non è noto quali configurazioni la usino, perché non è stato possibile leggere le configurazioni. Nessuna viene modificata o eliminata: una attiva resta attiva. Disattivale o eliminale in \"{{tab}}\".",
+          "removed": "La connessione \"{{name}}\" è contrassegnata come revocata",
+          "removeFailed": "Impossibile rimuovere la connessione \"{{name}}\"",
+          "removeUnknown": "Nessuna risposta per \"{{name}}\". Non è noto se la connessione sia stata rimossa; l’elenco viene riletto."
+        },
         "targetUsersCount": "{{count}} utente/i",
+        "targetUsersUnreadable": "Non visualizzabile",
+        "configActions": {
+          "new": "Nuova configurazione",
+          "needsConnection": "Aggiungi prima una connessione: una configurazione ne richiede una non revocata.",
+          "connectionsUnread": "Non è stato possibile leggere le connessioni, quindi ora non si può creare alcuna configurazione.",
+          "connectionRemoved": "La sua connessione \"{{name}}\" è stata rimossa.",
+          "switchOffRemoved": "Disattiva la configurazione o eliminala.",
+          "editName": "Modifica {{name}}",
+          "deleteName": "Elimina {{name}}",
+          "deleteTitle": "Eliminare la configurazione \"{{name}}\"?",
+          "deleteMessage": "La configurazione viene eliminata e non può essere recuperata. Se ha già processi o elementi di backup, il server rifiuta e non viene eliminato nulla.",
+          "deleted": "La configurazione \"{{name}}\" è stata eliminata",
+          "deleteFailed": "Impossibile eliminare la configurazione \"{{name}}\"",
+          "deleteUnknown": "Nessuna risposta per \"{{name}}\". Non è noto se la configurazione sia stata eliminata; l’elenco viene riletto."
+        },
         "searchItemsPlaceholder": "Cerca elementi...",
         "filters": {
           "allTypes": "Tutti i tipi"
@@ -1828,15 +1873,83 @@
           "contact": "Contatto",
           "chat": "Chat"
         },
-        "filterByUserEmail": "Filtra per email dell'utente",
-        "restoreSelected": "Ripristina selezionato"
+        "filterByUserEmail": "Indirizzo email completo dell'utente",
+        "browseItems": "Sfoglia elementi",
+        "userFilterHint": "Il filtro utente trova solo l'indirizzo completo, non una sua parte.",
+        "olderRows": "Queste righe provengono da una ricerca precedente."
+      },
+      "configForm": {
+        "editTitle": "Modifica la configurazione \"{{name}}\"",
+        "connection": "Connessione",
+        "unknownConnection": "Non è nell’elenco delle connessioni ({{id}})",
+        "unreadConnection": "{{id}} (le connessioni non sono state lette, quindi il nome non è noto)",
+        "choose": "Scegli…",
+        "notSet": "Non impostato",
+        "storedOption": "{{value}} (valore salvato, non in elenco)",
+        "storedOptionUnread": "{{value}} (valore salvato)",
+        "scope": "Cosa includere nel backup",
+        "scopes": {
+          "mail": "Posta",
+          "calendar": "Calendario",
+          "contacts": "Contatti",
+          "gcalendar": "Google Calendar",
+          "gcontacts": "Contatti Google"
+        },
+        "parts": {
+          "targetUsers": "Utenti",
+          "schedule": "Pianificazione",
+          "retention": "Conservazione"
+        },
+        "usersHint": "Un indirizzo email completo per riga.",
+        "activeAtOnce": "Una nuova configurazione è attiva appena viene creata.",
+        "storage": "Archiviazione",
+        "storageUnread": "Impossibile leggere l’elenco delle archiviazioni.",
+        "storedKept": "La scelta salvata viene mantenuta.",
+        "frequencies": {
+          "hourly": "Ogni ora",
+          "daily": "Giornaliera",
+          "weekly": "Settimanale"
+        },
+        "time": "Ora (UTC)",
+        "day": "Giorno",
+        "weekdays": {
+          "0": "Domenica",
+          "1": "Lunedì",
+          "2": "Martedì",
+          "3": "Mercoledì",
+          "4": "Giovedì",
+          "5": "Venerdì",
+          "6": "Sabato"
+        },
+        "keepDays": "Giorni di conservazione",
+        "keepVersions": "Versioni da conservare",
+        "keptValue": "Il modulo non può mostrare il valore salvato. Viene mantenuto al salvataggio:",
+        "setNew": "Imposta un nuovo valore",
+        "keepStored": "Mantieni il valore salvato",
+        "problems": {
+          "name": "Inserisci un nome di massimo 200 caratteri.",
+          "connectionId": "Scegli una connessione.",
+          "backupScope": "Scegli cosa includere nel backup.",
+          "targetUsers": "\"{{value}}\" non è un indirizzo email completo.",
+          "noUsers": "Inserisci almeno un indirizzo.",
+          "frequency": "Scegli la frequenza di esecuzione.",
+          "time": "Inserisci un orario.",
+          "dayOfWeek": "Scegli un giorno.",
+          "retention": "Inserisci i giorni o le versioni da mantenere.",
+          "wholeNumber": "Inserisci un numero intero da 1 a {{max}} o lascia vuoto."
+        },
+        "saved": "La configurazione \"{{name}}\" è stata salvata",
+        "saveFailed": "Impossibile salvare la configurazione \"{{name}}\"",
+        "saveUnknown": "Nessuna risposta per \"{{name}}\". Non è noto se la configurazione sia stata salvata.",
+        "checkFirst": "Non è noto se sia stato salvato. Chiudi il modulo e guarda l’elenco prima di salvare di nuovo."
       },
       "C2CConnectionWizard": {
         "errors": {
           "generateConsentUrl": "Impossibile generare l'URL di consenso",
           "noConsentUrl": "Nessun URL di consenso restituito",
           "initiateConsentFlow": "Impossibile avviare il flusso di consenso",
-          "saveConnection": "Impossibile salvare la connessione"
+          "saveConnection": "Impossibile salvare la connessione",
+          "saveUnknown": "Non è arrivata alcuna risposta. Non è noto se la connessione sia stata salvata. Guarda l’elenco prima di salvare di nuovo."
         },
         "steps": {
           "provider": "Fornitore",
@@ -1871,6 +1984,7 @@
         "useOwnAppRegistration": "Oppure utilizza la registrazione della tua app",
         "switchToManual": "Passa all'inserimento manuale delle credenziali",
         "switchToGrantAccess": "Passa a Concedi accesso con un clic (consigliato)",
+        "platformCheckFailed": "Impossibile verificare se l’accesso a Microsoft 365 con un clic è disponibile.",
         "enterCredentials": "Inserisci le credenziali dell'app {{provider}}.",
         "tenantId": "ID tenant",
         "clientId": "ID client",
@@ -1893,17 +2007,11 @@
         "saveConnection": "Salva connessione"
       },
       "C2CRestoreDialog": {
-        "providers": {
-          "microsoft365": "Microsoft 365",
-          "googleWorkspace": "Google Workspace"
-        },
         "errors": {
-          "loadBackupItems": "Impossibile caricare gli elementi di backup",
-          "loadRestoreTargets": "Impossibile caricare le destinazioni di ripristino",
-          "startRestore": "Impossibile avviare il ripristino"
+          "loadBackupItems": "Impossibile caricare gli elementi di backup"
         },
-        "title": "Ripristina elementi cloud",
-        "description": "Cerca subito gli elementi di cui è stato eseguito il backup; l'esecuzione del ripristino non è ancora stata implementata.",
+        "title": "Sfoglia gli elementi cloud",
+        "description": "Il ripristino non è ancora disponibile. Puoi cercare e consultare gli elementi di backup.",
         "searchItems": "Cerca elementi",
         "searchPlaceholder": "Cerca oggetto o nome file",
         "allTypes": "Tutti i tipi",
@@ -1914,35 +2022,20 @@
           "contact": "Contatto",
           "chat_message": "Chat"
         },
-        "filterByUserEmail": "Filtra per email dell'utente",
         "reset": "Azzera",
         "selectItems": "Seleziona elementi",
-        "resultCount": "{{count}} risultati, {{selected}} selezionati",
-        "resultCount_one": "{{count}} risultato, {{selected}} selezionati",
-        "resultCount_other": "{{count}} risultati, {{selected}} selezionati",
-        "restoreSetReady": "Set di ripristino pronto",
+        "shownOfTotal": "{{shown}} elementi mostrati su {{total}}, {{selected}} selezionati",
+        "shownTotalUnknown": "{{shown}} elementi mostrati, {{selected}} selezionati. Possono essercene altri.",
         "table": {
           "item": "Elemento",
           "path": "Percorso",
           "size": "Dimensioni",
           "date": "Data"
         },
-        "loadingItems": "Caricamento elementi...",
         "emptySearch": "Nessun elemento di backup corrisponde alla ricerca corrente.",
         "untitledItem": "Elemento senza titolo",
-        "restoreTarget": "Ripristina destinazione",
-        "restoreOriginalTenant": "Ripristina nel tenant originale",
-        "restoreOriginalDescription": "Utilizzare la connessione di origine che originariamente proteggeva gli elementi.",
-        "restoreAnotherConnection": "Ripristina su un'altra connessione",
-        "restoreAnotherDescription": "Reindirizza gli elementi selezionati a una diversa destinazione cloud attiva.",
-        "targetConnection": "Connessione di destinazione",
-        "selectConnection": "Seleziona una connessione",
         "selectedItems": "Elementi selezionati",
-        "originalConnection": "Collegamento originale",
-        "selectTarget": "Seleziona un obiettivo",
-        "noUser": "Nessun utente",
-        "restoreDisabled": "L'invio del ripristino è disabilitato finché non viene implementata l'esecuzione del ripristino da cloud a cloud.",
-        "restoreComingSoon": "Ripristino in arrivo"
+        "noUser": "Nessun utente"
       }
     },
     "time": {
@@ -1980,6 +2073,14 @@
           "entryUpdated": "Voce aggiornata",
           "entryDeleted": "Voce eliminata"
         },
+        "skipped": {
+          "running_one": "{{count}} ancora in corso",
+          "running_other": "{{count}} ancora in corso",
+          "notFound_one": "{{count}} non esiste più",
+          "notFound_other": "{{count}} non esistono più",
+          "other_one": "{{count}} non è stato possibile modificarla",
+          "other_other": "{{count}} non è stato possibile modificarle"
+        },
         "title": "Scheda attività",
         "selectTechnician": "Seleziona tecnico",
         "myTimesheet": "La mia scheda attività",
@@ -1995,16 +2096,20 @@
         "noEntries": "Nessuna voce",
         "billable": "Fatturabile",
         "rate": "Tariffa",
-        "selectEntry": "Seleziona la voce {{id}}",
+        "selectEntry": "Seleziona la voce {{entry}}",
+        "selectDay": "Seleziona tutto di {{day}}",
+        "selectWeek": "Seleziona tutte le voci della settimana che si possono approvare",
+        "selectRunning": "Questo timer è ancora in corso. Fermalo per approvare la voce.",
+        "tooManySelected": "Si possono modificare al massimo {{max}} voci alla volta.",
         "noDescription": "Nessuna descrizione",
         "approved": "Approvato",
         "nonBillable": "non fatturabile",
         "running": "in esecuzione",
-        "editEntry": "Modifica voce {{id}}",
+        "editEntry": "Modifica voce {{entry}}",
         "total": "Totale: {{duration}}",
         "billableTotal": "Fatturabile: {{duration}}",
         "billedVsWorked": "{{worked}} h lavorate · {{billed}} h fatturate",
-        "deleteEntry": "Elimina voce {{id}}",
+        "deleteEntry": "Elimina voce {{entry}}",
         "deleteConfirmTitle": "Eliminare la voce di tempo?",
         "deleteConfirmMessage": "Questa azione rimuove definitivamente la voce di {{duration}} dal ticket {{ticket}}. Non può essere annullata.",
         "deleteConfirmMessageNoTicket": "Questa azione rimuove definitivamente la voce di {{duration}}. Non può essere annullata.",
@@ -3069,6 +3174,10 @@
     "noneConfigured": "Nessun {{source}} configurato",
     "overriding": "Sovrascrive {{source}}",
     "overridingWithValue": "Sovrascrive {{source}} ({{value}})"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Il salvataggio avviene per {{organization}}, anche se l’intestazione mostra altro. Per cambiare, scegli qui un’altra organizzazione.",
+    "listsFailed": "Non è stato possibile leggere tutto ciò che questo modulo offre per {{organization}}, quindi ora non si può salvare."
   },
   "fixMemoryPage": {
     "title": "Memoria delle correzioni",
