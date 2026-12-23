@@ -1116,6 +1116,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/services/commandDeliveryOrder.ts#turns': { kind: 'cluster-unsafe', tracking: '#14621', reason: 'writes from this process still waiting for their delivery record (at most 500 ms each, only with COMMAND_RECONCILE on), in order per agent; the same gap as #holds when the agent moves to another process' },
   'apps/api/src/services/commandDeliveryRecord.ts#lastFailureLog': LOG_DEDUPE,
   'apps/api/src/services/commandOfflinePolicy.ts#registry': CODE_REGISTRY,
+  'apps/api/src/services/commandPhase.ts#beforeCommand': { kind: 'per-process-ok', reason: 'weak set of errors thrown in this process before a command was written, read by the caller that catches them; an entry goes with its error' },
   'apps/api/src/services/commandQueue.ts#crossTenantRefusalLastCapture': LOG_DEDUPE,
   'apps/api/src/services/commandQueue.ts#heldContextDispatchLastCapture': LOG_DEDUPE,
   'apps/api/src/services/commandReconcileBudget.ts#reconcileAskBudget.agents': { kind: 'per-process-ok', reason: 'asks one agent has left here; full buckets are dropped, so it holds the agents asked in the last minute. With N processes N times the limit (#14621)' },

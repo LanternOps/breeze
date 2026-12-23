@@ -4,6 +4,15 @@ import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '@/components/shared/Toast';
+import {
+  ErrorState,
+  LoadingState,
+  StateRegion,
+  loadErrorFromStatus,
+  loadErrorFromThrown,
+  type LoadError,
+} from '@/components/shared/states';
+import { formatNumber } from '@/lib/i18n/format';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
 import { useHashState } from '@/lib/useHashState';
 import { useTranslation } from 'react-i18next';
@@ -66,6 +75,10 @@ interface CreatedSupportSession {
   landingUrl: string;
 }
 
+/** How many of the newest sessions are asked for; the server gives no more than 100. */
+const LIST_LIMIT = 50;
+const LIST_LIMIT_MAX = 100;
+
 /** mm:ss for the code countdown; never negative. */
 function formatCountdown(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
@@ -113,7 +126,12 @@ export default function QuickSupportPage() {
   const { organizations } = useOrgStore();
 
   const [sessions, setSessions] = useState<SupportSessionView[]>([]);
-  const [listError, setListError] = useState<string | null>(null);
+  const [listLoaded, setListLoaded] = useState(false);
+  const [listError, setListError] = useState<LoadError | null>(null);
+  // Set when the list ends at the limit it was asked with: there may be more.
+  const [listCutAt, setListCutAt] = useState<number | null>(null);
+  const listLimitRef = useRef(LIST_LIMIT);
+  const listRequestRef = useRef(0);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [attributedOrgId, setAttributedOrgId] = useState('');
   const [attributionLabel, setAttributionLabel] = useState('');
@@ -127,6 +145,8 @@ export default function QuickSupportPage() {
   // Wall clock for the code countdown; only ticks while a code is on screen.
   const [now, setNow] = useState(() => Date.now());
   // Freshest server view of the selected session, refreshed by the poller.
+  // The last poll of the selected session failed; it is repeated all the same.
+  const [detailError, setDetailError] = useState<LoadError | null>(null);
   const [selectedDetail, setSelectedDetail] = useState<SupportSessionView | null>(null);
   // Selected session id, adopted from the hash post-mount (#2421 — never in a
   // useState initializer) and kept in sync with back/forward navigation.
@@ -135,16 +155,27 @@ export default function QuickSupportPage() {
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const loadSessions = useCallback(async () => {
+    const request = ++listRequestRef.current;
+    const limit = listLimitRef.current;
     try {
-      const response = await fetchWithAuth('/remote/support-sessions?limit=50');
-      if (!response.ok) throw new Error('list_failed');
-      const data = await response.json();
-      setSessions(Array.isArray(data?.sessions) ? data.sessions : []);
+      const response = await fetchWithAuth(`/remote/support-sessions?limit=${limit}`);
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw loadErrorFromStatus(response.status, data);
+      if (!Array.isArray(data?.sessions)) throw new Error('unexpected answer for the support sessions');
+      if (request !== listRequestRef.current) return;
+      setSessions(data.sessions);
+      setListCutAt(data.sessions.length >= limit ? limit : null);
       setListError(null);
-    } catch {
-      setListError(stableT('quickSupport.errors.list'));
+      setListLoaded(true);
+    } catch (err) {
+      if (request === listRequestRef.current) setListError(loadErrorFromThrown(err));
     }
-  }, [stableT]);
+  }, []);
+
+  const showMoreSessions = () => {
+    listLimitRef.current = LIST_LIMIT_MAX;
+    void loadSessions();
+  };
 
   useEffect(() => {
     loadSessions();
@@ -154,6 +185,7 @@ export default function QuickSupportPage() {
   // panel never shows one session's status under another's heading.
   useEffect(() => {
     setSelectedDetail((current) => (current && current.id === selectedId ? current : null));
+    setDetailError(null);
   }, [selectedId]);
 
   const closeDetail = useCallback(() => {
@@ -186,7 +218,10 @@ export default function QuickSupportPage() {
           if (cancelled) return;
           if (data && typeof data.status === 'string') {
             setSelectedDetail(data);
+            setDetailError(null);
             terminal = TERMINAL_STATUSES.has(data.status);
+          } else {
+            setDetailError({ kind: 'error', retryable: true });
           }
         } else if (response.status === 404 || response.status === 403) {
           // The hash now seeds selection on mount, so it can point at a session
@@ -200,9 +235,13 @@ export default function QuickSupportPage() {
           closeDetail();
           showToast({ message: stableT('quickSupport.errors.notFound'), type: 'warning' });
           return;
+        } else {
+          const failure = loadErrorFromStatus(response.status, await response.json().catch(() => null));
+          if (!cancelled) setDetailError(failure);
         }
-      } catch {
-        /* transient network error — keep polling */
+      } catch (err) {
+        // Transient: the panel says so, and the poll goes on.
+        if (!cancelled) setDetailError(loadErrorFromThrown(err));
       }
       if (cancelled) return;
       if (terminal) {
@@ -425,6 +464,9 @@ export default function QuickSupportPage() {
   const codeMsLeft = codeSource ? Date.parse(codeSource.codeExpiresAt) - now : 0;
   const shownCode = codeSource && codeMsLeft > 0 ? codeSource : null;
 
+  // A session from a link is not known until it has been read: it has no status yet.
+  // One that was just created here is pending.
+  const isKnown = selectedSession !== null || createdForSelected !== null;
   const currentStatus: SupportSessionStatus = selectedSession?.status ?? 'pending';
   const isTerminal = TERMINAL_STATUSES.has(currentStatus);
   const canIssueNewCode = selectedSession?.canIssueNewCode ?? Boolean(createdForSelected);
@@ -570,6 +612,28 @@ export default function QuickSupportPage() {
             </button>
           </div>
 
+          <StateRegion label={t('quickSupport.detail.heading')}>
+          {!isKnown && (
+            <div className="mt-4">
+              {detailError ? (
+                <ErrorState
+                  testId="quick-support-detail-error"
+                  title={t('quickSupport.errors.detail')}
+                  message={detailError.message}
+                  kind={detailError.kind === 'timeout' ? 'timeout' : 'error'}
+                  onRetry={() => {
+                    setDetailError(null);
+                    setPollNonce((n) => n + 1);
+                  }}
+                />
+              ) : (
+                <LoadingState layout="record" testId="quick-support-detail-loading" />
+              )}
+            </div>
+          )}
+
+          {isKnown && (
+          <>
           {shownCode ? (
             <>
               <div
@@ -702,6 +766,11 @@ export default function QuickSupportPage() {
             >
               {statusLabel(currentStatus)}
             </p>
+            {detailError && !isTerminal && (
+              <p role="status" data-testid="quick-support-status-stale" className="mt-1 text-sm text-warning">
+                {t('quickSupport.status.stale')}
+              </p>
+            )}
 
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {canConnect && selectedSession?.deviceId ? (
@@ -729,6 +798,9 @@ export default function QuickSupportPage() {
               )}
             </div>
           </div>
+          </>
+          )}
+          </StateRegion>
         </div>
       )}
 
@@ -737,8 +809,30 @@ export default function QuickSupportPage() {
           <h2 className="font-semibold">{t('quickSupport.list.heading')}</h2>
         </div>
         <div data-testid="quick-support-list" className="divide-y">
-          {listError && <p className="px-6 py-4 text-sm text-red-600">{listError}</p>}
-          {!listError && sessions.length === 0 && (
+          <StateRegion label={t('quickSupport.list.heading')}>
+            {listError && (
+              <div className="px-6 py-4">
+                <ErrorState
+                  testId="quick-support-list-error"
+                  title={t('quickSupport.errors.list')}
+                  message={listError.message}
+                  kind={listError.kind === 'timeout' ? 'timeout' : 'error'}
+                  onRetry={
+                    listError.retryable
+                      ? () => {
+                          setListError(null);
+                          void loadSessions();
+                        }
+                      : undefined
+                  }
+                />
+              </div>
+            )}
+            {!listError && !listLoaded && (
+              <LoadingState layout="rows" columns={2} testId="quick-support-list-loading" />
+            )}
+          </StateRegion>
+          {!listError && listLoaded && sessions.length === 0 && (
             <p className="px-6 py-4 text-sm text-muted-foreground">
               {t('quickSupport.list.empty')}
             </p>
@@ -782,6 +876,24 @@ export default function QuickSupportPage() {
               </span>
             </button>
           ))}
+          {listCutAt !== null && (
+            <div
+              data-testid="quick-support-list-cut"
+              className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 text-sm text-muted-foreground"
+            >
+              <span>{t('quickSupport.list.cut', { shown: formatNumber(listCutAt) })}</span>
+              {listCutAt < LIST_LIMIT_MAX && (
+                <button
+                  type="button"
+                  data-testid="quick-support-list-more"
+                  onClick={showMoreSessions}
+                  className="rounded-md border px-3 py-1.5 transition hover:bg-muted"
+                >
+                  {t('quickSupport.list.more')}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -3158,6 +3158,18 @@ describe('snapshot attestation hand-off', () => {
     expect(attestAgentResultSnapshotMock).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves an existing private checkpoint untouched when an ordinary result names it', async () => {
+    arrange({existing: {id: 'snapshot-db-1', deviceId: 'device-1', coverageKind: 'seed_checkpoint',
+      metadata: {privateSeedCheckpoint: true}}});
+    const result = await applyBackupCommandResultToJob({
+      jobId: 'job-1', orgId: 'org-1', deviceId: 'device-1', resultStatus: 'completed',
+      result: {snapshotId: 'provider-snap-1', filesBackedUp: 9},
+    });
+    expect(result.snapshotDbId).toBeNull();
+    expect(vi.mocked(db.update)).toHaveBeenCalledTimes(1);
+    expect(attestedJobIdForSnapshotMock).not.toHaveBeenCalled();
+  });
+
   it('refuses to rewrite a snapshot row whose attestation belongs to another job', async () => {
     arrange({ existing: { id: 'snapshot-db-1', deviceId: 'device-1', resultProvenance: 'agent_result' } });
     attestedJobIdForSnapshotMock.mockResolvedValue('job-earlier');
@@ -3253,6 +3265,13 @@ describe('snapshot key root at publish (#7081)', () => {
   });
 
   const written = () => (vi.mocked(db.insert).mock.results[0]?.value?.values as any).mock.calls[0][0];
+
+  it('drops a reported private checkpoint marker on ordinary publication', async () => {
+    arrange();
+    await publish({ metadata: { privateSeedCheckpoint: true, other: 123 } });
+    expect(written().metadata).not.toHaveProperty('privateSeedCheckpoint');
+    expect(written().metadata.other).toBe(123);
+  });
 
   it.each([4, '4', 5, null])('keeps only numeric v4 in snapshot metadata (%j)', async manifestFormatVersion => {
     arrange();
@@ -3500,6 +3519,21 @@ describe('automatic incremental results', () => {
     findForeignSnapshotClaimMock.mockResolvedValue(null);
     return write;
   }
+  it('publishes an ordinary result when verification closed the retry series', async () => {
+    const row = {...job, seedSeriesId: 'series', seedResult: {dispatch: {...dispatch, retrySeriesId: 'series'}}};
+    const write = setup(row);
+    allowedSnapshotIdsForJobMock.mockResolvedValueOnce(['snap']);
+    txSelect.mockReturnValueOnce(chainMock([row])).mockReturnValueOnce(chainMock([{version: '0.130.0'}]));
+    txExecute.mockResolvedValueOnce([]).mockResolvedValueOnce([{id: 'parent', reason: 'closed_retry'}]);
+    vi.mocked(db.select).mockReturnValueOnce(chainMock([{id: 'parent'}]) as never);
+    const insert = chainMock([{id: 'published', jobId: job.id, snapshotId: 'snap'}]);
+    vi.mocked(db.insert).mockReturnValue(insert as never);
+    const outcome = await applyBackupCommandResultToJob({...args, agentStatus: 'completed', result: fit});
+    expect(outcome.snapshotDbId).toBe('published');
+    expect(insert.values.mock.calls[0][0]).not.toHaveProperty('seedSeriesId');
+    expect(write.set).toHaveBeenCalledWith(expect.objectContaining({status: 'completed', seedSeriesId: null, seedOrdinal: null}));
+  });
+
   it.each(['completed', 'partial'])('takes the normal incremental path for a %s fit', async agentStatus => {
     const write = setup(job);
     allowedSnapshotIdsForJobMock.mockResolvedValueOnce(['snap']);

@@ -1,3 +1,4 @@
+import { PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import type { Context } from 'hono';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db';
@@ -48,6 +49,7 @@ export async function authorizeRouteResilienceResources(
     return { ok: true, authorization };
   } catch (error) {
     if (error instanceof ResilienceAuthorizationError) {
+      if (error.code === PRIVATE_CHECKPOINT.code) return { ok: false, response: c.json(PRIVATE_CHECKPOINT, 409) };
       return {
         ok: false,
         response: c.json({ error: error.code }, error.status),

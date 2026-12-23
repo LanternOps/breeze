@@ -1,3 +1,4 @@
+import { unpromotedPartSql } from '../../services/backupSeedProtection';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransactionIfHeld, withSystemDbAccessContextIsolated } from '../../db';
 import { reportBackupDbFallback } from './dbFallbackReport';
@@ -224,7 +225,7 @@ function listRecoveryReadinessFromMemory(orgId: string): RecoveryReadiness[] {
     .sort((a, b) => a.readinessScore - b.readinessScore);
 }
 
-async function getLatestCompletedBackup(
+export async function getLatestCompletedBackup(
   orgId: string,
   deviceId: string
 ): Promise<{ completedAt: Date | string | null } | null> {
@@ -236,6 +237,7 @@ async function getLatestCompletedBackup(
         .where(and(
           eq(backupJobsTable.orgId, orgId),
           eq(backupJobsTable.deviceId, deviceId),
+          sql`not ${unpromotedPartSql()}`,
           inArray(backupJobsTable.status, RESTORABLE_BACKUP_JOB_STATUSES),
         ))
         .orderBy(desc(backupJobsTable.completedAt))
