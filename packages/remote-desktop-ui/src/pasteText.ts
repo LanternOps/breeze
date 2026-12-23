@@ -27,6 +27,7 @@
 
 import { textToKeyEvents, type PasteKeyEvent } from './paste';
 import { runPacedPaste } from './pasteHold';
+import { formatViewerString, type ViewerStrings } from './strings/types';
 
 /**
  * Max UTF-16 code units per `type_text` message.
@@ -62,16 +63,16 @@ const MAX_CATCH_UP_MS = 1000;
  * operator goes on believing the remote machine holds what their clipboard
  * holds. The agent only sends this message on failure.
  */
-export function pasteFailureMessage(result: { reason?: unknown; error?: unknown }): string {
+export function pasteFailureMessage(result: { reason?: unknown; error?: unknown }, strings: ViewerStrings): string {
   switch (result.reason) {
     case 'input_unavailable':
-      return 'Paste failed: the remote machine is not accepting input right now (it may be at the login window).';
-    case 'injection_failed': {
-      const detail = typeof result.error === 'string' && result.error ? ` (${result.error})` : '';
-      return `Paste may be incomplete — the remote machine rejected part of the text${detail}.`;
-    }
+      return strings.pasteNoInput;
+    case 'injection_failed':
+      return typeof result.error === 'string' && result.error
+        ? formatViewerString(strings.pasteIncompleteReason, { reason: result.error })
+        : strings.pasteIncomplete;
     default:
-      return 'Paste failed — the remote machine did not accept the text.';
+      return strings.pasteNotAccepted;
   }
 }
 

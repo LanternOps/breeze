@@ -5,11 +5,13 @@ import type { VncTunnelInfo } from '../tunnel';
 import { attachVncClipboard, type VncClipboardDeps, type VncClipboardHandle } from '../vncClipboard';
 import { AGENT_MOVED_CLOSE_CODE } from '../sessionEnd';
 import type { ViewScaling } from '../displayScaling';
+import { formatViewerString, type ViewerStrings } from '../strings/types';
 
 export type { VncTunnelInfo };
 
 export interface VncDeps {
   container: HTMLDivElement | HTMLElement;
+  strings: ViewerStrings;
   onStatus: (status: 'connecting' | 'connected' | 'disconnected' | 'error') => void;
   onError: (message: string) => void;
   /**
@@ -57,10 +59,10 @@ const KNOWN_VNC_REASONS = new Set([
   'unsupported protocol version',
 ]);
 
-function friendlyReason(raw: string): string {
+function friendlyReason(raw: string, strings: ViewerStrings): string {
   const lower = raw.toLowerCase().trim();
   if (KNOWN_VNC_REASONS.has(lower)) return lower;
-  return 'connection refused by remote';
+  return strings.vncRefusedByRemote;
 }
 
 export async function connectVnc(
@@ -120,7 +122,7 @@ export async function connectVnc(
       deps.onStatus('disconnected');
     } else {
       deps.onStatus('error');
-      deps.onError('Connection lost unexpectedly');
+      deps.onError(deps.strings.vncConnectionLost);
     }
   });
 
@@ -141,14 +143,14 @@ export async function connectVnc(
       deps.onCredentialsRejected();
       return;
     }
-    const reason = e.detail?.reason ?? 'connection refused by remote';
-    const friendlyMsg = friendlyReason(reason);
+    const { strings } = deps;
+    const reason = friendlyReason(e.detail?.reason ?? '', strings);
     const msg =
       status === 1
-        ? `Authentication failed: ${friendlyMsg}. Check your macOS username and password.`
+        ? formatViewerString(strings.vncAuthenticationFailed, { reason })
         : status === 2
-        ? `Security type not supported: ${friendlyMsg}`
-        : `Security failure: ${friendlyMsg}`;
+        ? formatViewerString(strings.vncSecurityUnsupported, { reason })
+        : formatViewerString(strings.vncSecurityFailure, { reason });
     deps.onError(msg);
     deps.onStatus('error');
   });
