@@ -166,6 +166,7 @@ func TestSetWebSocketClient_HandOffClearsOnlyTheExecutingDelivery(t *testing.T) 
 	ws := websocket.New(&websocket.Config{ServerURL: "http://localhost", AgentID: "a", AuthToken: secmem.NewSecureString("t")},
 		func(websocket.Command) websocket.CommandResult { return websocket.CommandResult{} })
 	h.SetWebSocketClient(ws)
+	awaitTwins(t, h)
 	if ws.OnResultHandedOff == nil {
 		t.Fatal("SetWebSocketClient did not wire OnResultHandedOff")
 	}
