@@ -6,6 +6,7 @@ import { friendlyFetchError } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import CisListCap, { listTotal } from './CisListCap';
 import CisComplianceRow from './CisComplianceRow';
 import type { ComplianceEntry } from './types';
 
@@ -17,6 +18,8 @@ export default function CisComplianceTab({ refreshKey }: CisComplianceTabProps) 
   const { t } = useTranslation('security');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const [entries, setEntries] = useState<ComplianceEntry[]>([]);
+  // Rows on the server for this read; set with the rows, so the two always match.
+  const [total, setTotal] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [search, setSearch] = useState('');
@@ -45,6 +48,7 @@ export default function CisComplianceTab({ refreshKey }: CisComplianceTabProps) 
       const data: ComplianceEntry[] = Array.isArray(payload.data) ? payload.data : [];
       data.sort((a, b) => a.result.score - b.result.score);
       setEntries(data);
+      setTotal(listTotal(payload));
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setError(friendlyFetchError(err));
@@ -101,6 +105,7 @@ export default function CisComplianceTab({ refreshKey }: CisComplianceTabProps) 
         </FilterSelect>
       </div>
 
+      {!loading && <CisListCap shown={entries.length} total={total} searches />}
       <div className="mt-4 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">

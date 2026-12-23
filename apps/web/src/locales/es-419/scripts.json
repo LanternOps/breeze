@@ -64,7 +64,7 @@
       "valueRequired": "Se requiere valor",
       "nameRequired": "El nombre de la automatización es obligatorio.",
       "actionRequired": "Se requiere al menos una acción",
-      "failureChannelRequired": "«Notificar y continuar» necesita un canal. Elige uno o selecciona otra opción arriba."
+      "failureChannelRequired": "«Detener y notificar» necesita un canal. Elige uno o selecciona otra opción arriba."
     },
     "triggerTypes": {
       "schedule": {
@@ -129,19 +129,20 @@
     "failure": {
       "stop": {
         "label": "Detener la ejecución",
-        "description": "Detener todas las acciones restantes"
+        "description": "Si una acción no se puede iniciar en un dispositivo, las acciones restantes no se ejecutan en ese dispositivo."
       },
       "continue": {
         "label": "Continuar",
-        "description": "Continuar con las acciones restantes"
+        "description": "Si una acción no se puede iniciar en un dispositivo, las acciones restantes se ejecutan igualmente en ese dispositivo."
       },
       "notify": {
-        "label": "Notificar y continuar",
-        "description": "Enviar notificación y continuar",
+        "label": "Detener y notificar",
+        "description": "Si una acción no se puede iniciar en un dispositivo, las acciones restantes no se ejecutan en ese dispositivo y se avisa al canal de abajo.",
         "alsoNotified": "También se notifica a:",
         "unknownChannel": "Canal desconocido ({{id}})",
         "removeChannel": "Dejar de notificar a {{name}}"
-      }
+      },
+      "meaning": "Solo cuenta como fallida una acción que no se puede iniciar o enviar; una acción que se omite por una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que una acción haga después en el dispositivo no detiene nada ni notifica a nadie."
     },
     "actions": {
       "saveAutomation": "Guardar automatización",

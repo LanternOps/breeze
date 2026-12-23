@@ -1072,6 +1072,78 @@
     "announcement_other": "{{names}} têm sessões neste dispositivo",
     "announcementNone": "Ninguém mais tem uma sessão neste dispositivo"
   },
+  "browserDesktop": {
+    "checking": {
+      "title": "Verificando este navegador",
+      "body": "O Breeze está verificando se este navegador consegue exibir a área de trabalho remota."
+    },
+    "disabled": {
+      "title": "A área de trabalho remota no navegador está desativada",
+      "body": "Ela não está ativada neste servidor do Breeze, ou o Breeze não conseguiu ler a configuração. Recarregue a página para verificar de novo ou use o Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "Este navegador não consegue exibir a área de trabalho remota",
+      "noH264": "A área de trabalho remota no navegador precisa de vídeo H.264, que este navegador não oferece. Use o Chrome, o Edge ou outro navegador baseado em Chromium, ou o Breeze Viewer.",
+      "noWebrtc": "A área de trabalho remota no navegador precisa de WebRTC, que está ausente ou bloqueado neste navegador. Permita-o nas configurações e extensões do navegador, ou use outro navegador ou o Breeze Viewer.",
+      "decodeTitle": "Conectado, mas este navegador não está decodificando o vídeo",
+      "presentTitle": "Conectado, mas o vídeo não pode ser exibido",
+      "afterSession": "A sessão foi encerrada. Use o Chrome, o Edge ou outro navegador baseado em Chromium, ou o Breeze Viewer."
+    },
+    "ready": {
+      "title": "Área de trabalho remota",
+      "body": "Veja e controle este dispositivo nesta aba. A sessão começa quando você seleciona Conectar.",
+      "unofficial": "Este navegador não tem suporte oficial para a área de trabalho remota. Se a imagem ou a entrada tiver problemas, use o Chrome ou o Edge."
+    },
+    "connecting": {
+      "title": "Conectando ao dispositivo",
+      "body": "O Breeze está iniciando a sessão de área de trabalho remota."
+    },
+    "connected": {
+      "title": "Área de trabalho remota: {{name}}",
+      "titleUnnamed": "Sessão de área de trabalho remota",
+      "problem": "A área de trabalho remota relatou um problema. Os detalhes estão na tela."
+    },
+    "ended": {
+      "operatorTitle": "Sessão encerrada",
+      "operator": "A sessão de área de trabalho remota neste dispositivo está fechada.",
+      "replacedTitle": "Aberta em outra aba",
+      "replaced": "A área de trabalho remota deste dispositivo foi aberta em outra aba, então a sessão aqui foi encerrada. Continue por lá ou conecte novamente para usar esta aba.",
+      "signedOutTitle": "Sua sessão no Breeze foi encerrada",
+      "signedOut": "A sessão remota foi encerrada porque o seu acesso ao Breeze terminou. Entre para conectar novamente.",
+      "stallTitle": "O vídeo remoto parou",
+      "stall": "O vídeo parou de chegar, então a sessão foi encerrada. Verifique a sua conexão e a do dispositivo e conecte novamente.",
+      "lostTitle": "Conexão encerrada",
+      "lost": "A sessão foi encerrada ou a conexão foi perdida. Se você não esperava isso, verifique se o dispositivo está online.",
+      "crashedTitle": "A área de trabalho remota parou de funcionar",
+      "crashed": "A sessão foi encerrada por causa de um erro nesta página. Conecte novamente. Se acontecer de novo, use o Breeze Viewer."
+    },
+    "failed": {
+      "title": "Não foi possível conectar",
+      "deviceStatus": "Este dispositivo não pode iniciar uma sessão agora. Ele pode estar offline, em atualização ou em manutenção. Verifique o status dele na página do dispositivo.",
+      "permission": "A área de trabalho remota exige a permissão de acesso remoto (remote:access), que sua função não inclui. Peça a um administrador para adicioná-la à sua função.",
+      "policy": "O acesso remoto a este dispositivo não está permitido agora. Tente novamente em instantes. Se continuar assim, peça a um administrador para verificar a política de acesso remoto.",
+      "noAccess": "Este dispositivo não existe ou você não tem acesso a ele. Peça acesso a um administrador.",
+      "refused": "O Breeze recusou esta sessão por motivos de segurança. Peça a um administrador para verificar sua conta e seu acesso.",
+      "unassigned": "Este dispositivo ainda não está atribuído a uma organização. Atribua-o e conecte novamente.",
+      "mfa": "A área de trabalho remota exige autenticação multifator. Configure-a no seu perfil, entre novamente e conecte.",
+      "agentUpdate": "O agente deste dispositivo precisa de uma atualização. Ele se atualiza sozinho, normalmente em menos de um minuto. Depois, conecte novamente.",
+      "tooMany": "Sessões ou solicitações demais. Aguarde um momento ou encerre uma sessão que ainda esteja aberta.",
+      "server": "O Breeze não consegue iniciar uma sessão agora. Aguarde um momento e conecte novamente.",
+      "tooLate": "O Breeze não respondeu a tempo. Verifique sua conexão com a internet e conecte novamente.",
+      "general": "Não foi possível iniciar a sessão. Conecte novamente. Se continuar falhando, fale com um administrador."
+    },
+    "actions": {
+      "connect": "Conectar",
+      "connectAgain": "Conectar novamente",
+      "endSession": "Encerrar sessão",
+      "signIn": "Entrar",
+      "downloadViewer": "Baixar o Breeze Viewer",
+      "copyLink": "Copiar link",
+      "linkCopied": "Link copiado",
+      "copyFailed": "Não foi possível copiar o link. Copie-o da barra de endereços.",
+      "backToDevice": "Voltar ao dispositivo"
+    }
+  },
   "replaceNamesDialog": {
     "heading_one": "{{count}} nome já existe na pasta de destino",
     "heading_other": "{{count}} nomes já existem na pasta de destino",

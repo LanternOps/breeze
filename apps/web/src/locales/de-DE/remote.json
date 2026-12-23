@@ -1072,6 +1072,78 @@
     "announcement_other": "{{names}} haben Sitzungen auf diesem Gerät",
     "announcementNone": "Niemand sonst hat eine Sitzung auf diesem Gerät"
   },
+  "browserDesktop": {
+    "checking": {
+      "title": "Browser wird geprüft",
+      "body": "Breeze prüft, ob dieser Browser den Remotedesktop anzeigen kann."
+    },
+    "disabled": {
+      "title": "Remotedesktop im Browser ist ausgeschaltet",
+      "body": "Die Funktion ist auf diesem Breeze-Server nicht eingeschaltet, oder Breeze konnte die Einstellung nicht lesen. Laden Sie die Seite neu, um erneut zu prüfen, oder verwenden Sie Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "Dieser Browser kann den Remotedesktop nicht anzeigen",
+      "noH264": "Der Remotedesktop im Browser benötigt H.264-Video, das dieser Browser nicht bietet. Verwenden Sie Chrome, Edge oder einen anderen Chromium-basierten Browser oder Breeze Viewer.",
+      "noWebrtc": "Der Remotedesktop im Browser benötigt WebRTC, das in diesem Browser fehlt oder blockiert ist. Erlauben Sie es in den Einstellungen und Erweiterungen des Browsers, oder verwenden Sie einen anderen Browser oder Breeze Viewer.",
+      "decodeTitle": "Verbunden, aber dieser Browser dekodiert das Video nicht",
+      "presentTitle": "Verbunden, aber das Video kann nicht angezeigt werden",
+      "afterSession": "Die Sitzung wurde beendet. Verwenden Sie Chrome, Edge oder einen anderen Chromium-basierten Browser oder Breeze Viewer."
+    },
+    "ready": {
+      "title": "Remotedesktop",
+      "body": "Sehen und steuern Sie dieses Gerät in diesem Tab. Die Sitzung beginnt, wenn Sie „Verbinden“ wählen.",
+      "unofficial": "Dieser Browser wird für den Remotedesktop nicht offiziell unterstützt. Verwenden Sie Chrome oder Edge, wenn Bild oder Eingabe Probleme machen."
+    },
+    "connecting": {
+      "title": "Verbindung zum Gerät wird hergestellt",
+      "body": "Breeze startet die Remotedesktop-Sitzung."
+    },
+    "connected": {
+      "title": "Remotedesktop: {{name}}",
+      "titleUnnamed": "Remotedesktop-Sitzung",
+      "problem": "Der Remotedesktop hat ein Problem gemeldet. Die Einzelheiten stehen auf dem Bildschirm."
+    },
+    "ended": {
+      "operatorTitle": "Sitzung beendet",
+      "operator": "Die Remotedesktop-Sitzung auf diesem Gerät ist geschlossen.",
+      "replacedTitle": "In einem anderen Tab geöffnet",
+      "replaced": "Der Remotedesktop dieses Geräts wurde in einem anderen Tab geöffnet, daher wurde die Sitzung hier beendet. Arbeiten Sie dort weiter, oder verbinden Sie sich erneut, um diesen Tab zu verwenden.",
+      "signedOutTitle": "Sie wurden abgemeldet",
+      "signedOut": "Die Sitzung wurde beendet, weil Ihre Anmeldung bei Breeze beendet wurde. Melden Sie sich an, um sich erneut zu verbinden.",
+      "stallTitle": "Das Remotevideo wurde unterbrochen",
+      "stall": "Es kam kein Video mehr an, daher wurde die Sitzung beendet. Prüfen Sie Ihre Verbindung und die des Geräts, und verbinden Sie sich dann erneut.",
+      "lostTitle": "Verbindung beendet",
+      "lost": "Die Sitzung wurde beendet oder die Verbindung ist abgebrochen. Wenn Sie das nicht erwartet haben, prüfen Sie, ob das Gerät online ist.",
+      "crashedTitle": "Der Remotedesktop funktioniert nicht mehr",
+      "crashed": "Die Sitzung wurde wegen eines Fehlers auf dieser Seite beendet. Verbinden Sie sich erneut. Wenn das wieder passiert, verwenden Sie Breeze Viewer."
+    },
+    "failed": {
+      "title": "Verbindung nicht möglich",
+      "deviceStatus": "Dieses Gerät kann im Moment keine Sitzung starten. Möglicherweise ist es offline, wird aktualisiert oder befindet sich in Wartung. Prüfen Sie seinen Status auf der Geräteseite.",
+      "permission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
+      "policy": "Der Fernzugriff auf dieses Gerät ist im Moment nicht erlaubt. Versuchen Sie es gleich noch einmal. Wenn es so bleibt, bitten Sie einen Administrator, die Fernzugriffsrichtlinie zu prüfen.",
+      "noAccess": "Dieses Gerät existiert nicht, oder Sie haben keinen Zugriff darauf. Bitten Sie einen Administrator um Zugriff.",
+      "refused": "Breeze hat diese Sitzung aus Sicherheitsgründen abgelehnt. Bitten Sie einen Administrator, Ihr Konto und Ihren Zugriff zu prüfen.",
+      "unassigned": "Dieses Gerät ist noch keiner Organisation zugewiesen. Weisen Sie es zu, und verbinden Sie sich dann erneut.",
+      "mfa": "Der Remotedesktop erfordert die Multi-Faktor-Authentifizierung. Richten Sie sie in Ihrem Profil ein, melden Sie sich erneut an, und verbinden Sie sich dann.",
+      "agentUpdate": "Der Agent auf diesem Gerät benötigt ein Update. Er aktualisiert sich selbst, meist innerhalb einer Minute. Verbinden Sie sich danach erneut.",
+      "tooMany": "Zu viele Sitzungen oder Anfragen. Warten Sie einen Moment, oder beenden Sie eine Sitzung, die noch offen ist.",
+      "server": "Breeze kann im Moment keine Sitzung starten. Warten Sie einen Moment, und verbinden Sie sich dann erneut.",
+      "tooLate": "Breeze hat nicht rechtzeitig geantwortet. Prüfen Sie Ihre Internetverbindung, und verbinden Sie sich dann erneut.",
+      "general": "Die Sitzung konnte nicht gestartet werden. Verbinden Sie sich erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an einen Administrator."
+    },
+    "actions": {
+      "connect": "Verbinden",
+      "connectAgain": "Erneut verbinden",
+      "endSession": "Sitzung beenden",
+      "signIn": "Anmelden",
+      "downloadViewer": "Breeze Viewer herunterladen",
+      "copyLink": "Link kopieren",
+      "linkCopied": "Link kopiert",
+      "copyFailed": "Der Link konnte nicht kopiert werden. Kopieren Sie ihn aus der Adressleiste.",
+      "backToDevice": "Zurück zum Gerät"
+    }
+  },
   "replaceNamesDialog": {
     "heading_one": "{{count}} Name ist im Zielordner bereits vorhanden",
     "heading_other": "{{count}} Namen sind im Zielordner bereits vorhanden",

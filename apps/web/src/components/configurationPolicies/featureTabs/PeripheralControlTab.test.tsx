@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import PeripheralControlTab from './PeripheralControlTab';
 import type { FeatureLink, FeatureTabProps } from './types';
 
@@ -80,5 +80,46 @@ describe('PeripheralControlTab — re-sync when the parent arrives (#5080)', () 
 
     await new Promise((r) => setTimeout(r, 0));
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/peripherals/policies/pc-parent');
+  });
+});
+
+describe('PeripheralControlTab — a linked policy outside of the list', () => {
+  it('is shown by its name and kept on save', async () => {
+    saveMock.mockClear();
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === '/peripherals/policies/far-away'
+          ? { data: { id: 'far-away', name: 'Policy 120', deviceClass: 'storage', action: 'block', targetType: 'organization', isActive: false } }
+          : { data: [{ id: 'p1', name: 'Policy 1' }], pagination: { page: 1, limit: 50, total: 120 } },
+    })) as never);
+    render(<PeripheralControlTab {...baseProps} existingLink={{ ...parentLink('far-away'), id: 'link-own' }} />);
+
+    const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Policy 120'));
+    expect(screen.getByTestId('policy-link-selector-partial')).toHaveTextContent('1 of 120');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-own', { featureType: 'peripheral_control', featurePolicyId: 'far-away' }));
+  });
+
+  it('never carries the name of the earlier policy while the next one is read', async () => {
+    let answerSecond!: (r: unknown) => void;
+    const item = (id: string, name: string) => ({ ok: true, json: async () => ({ data: { id, name, deviceClass: 'storage', action: 'block', targetType: 'organization', isActive: true } }) });
+    fetchWithAuthMock.mockImplementation(((url: string) => {
+      if (url === '/peripherals/policies/first') return Promise.resolve(item('first', 'First policy'));
+      if (url === '/peripherals/policies/second') return new Promise((resolve) => { answerSecond = resolve; });
+      return Promise.resolve({ ok: true, json: async () => ({ data: [], pagination: { total: 120 } }) });
+    }) as never);
+    const { rerender } = render(<PeripheralControlTab {...baseProps} parentLink={parentLink('first')} />);
+    const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('First policy'));
+
+    rerender(<PeripheralControlTab {...baseProps} parentLink={parentLink('second')} />);
+    await waitFor(() => expect(answerSecond).toBeDefined());
+    expect(select.value).toBe('second');
+    expect(select.selectedOptions[0]!.textContent).not.toBe('First policy');
+    answerSecond(item('second', 'Second policy'));
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Second policy'));
   });
 });

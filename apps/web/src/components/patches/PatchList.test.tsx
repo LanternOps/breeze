@@ -360,6 +360,8 @@ describe('PatchList select-all across pages (#3157)', () => {
     fireEvent.click(selectAllHeader());
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    expect(approved).toHaveLength(0);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await waitFor(() => expect(approved).toHaveLength(1));
     expect(approved[0]).toHaveLength(60);
@@ -430,6 +432,22 @@ describe('PatchList unapprove (#5585)', () => {
     render(<PatchList patches={[patch]} onUnapprove={vi.fn()} />);
 
     expect(screen.queryByTestId(`patch-row-${patch.id}-unapprove`)).toBeNull();
+  });
+});
+
+describe('PatchList bulk questions', () => {
+  it.each([['approve', 'onBulkApprove'], ['decline', 'onBulkDecline']] as const)('closes the %s question for good when nothing under it is left (%s)', async (kind, handler) => {
+    const patch = (approvalStatus: 'pending' | 'declined') => makePatch({ id: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', approvalStatus });
+    const props = { [handler]: async () => {} };
+    const { rerender } = render(<PatchList patches={[patch('pending')]} {...props} />);
+    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name: `Select ${patch('pending').title}` }));
+    fireEvent.click(screen.getByTestId(`patch-bulk-${kind}`));
+    await screen.findByRole('dialog');
+    rerender(<PatchList patches={[patch('declined')]} {...props} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rerender(<PatchList patches={[patch('pending')]} {...props} />);
+    expect(screen.getByTestId(`patch-bulk-${kind}`)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 

@@ -321,6 +321,10 @@ describe('DeploymentWizard maintenance window', () => {
     expect(covers).toEqual(['for all devices', 'for 1 site', 'for 2 groups', 'for 3 devices', 'for selected sites', undefined]);
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(select).toHaveAccessibleDescription(expect.stringContaining(zone));
+    // A window for one site does not narrow the deployment down to that site.
+    expect(select).toHaveAccessibleDescription(expect.stringContaining(
+      'The deployment goes to the devices chosen in this wizard; only the times of the window are used.',
+    ));
   });
 
   it('keeps Retry out of the name of the option', async () => {

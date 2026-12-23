@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { EntityLink } from '../../shared/EntityLink';
@@ -8,12 +9,13 @@ export type FleetPreviewState =
   | { status: 'error'; message: string; warnings: string[] }
   | { status: 'ready'; preview: FleetPreview };
 
-/** The review step's targets box in fleet mode: what the request would reach, per organization. */
-export default function FleetDeploymentReview({ state }: { state: FleetPreviewState }) {
+/** The review step's targets box in fleet mode: the chosen groups (`children`) and what the request would reach, per organization. */
+export default function FleetDeploymentReview({ state, children }: { state: FleetPreviewState; children?: ReactNode }) {
   const { t } = useTranslation('policies');
   return (
     <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-fleet-preview">
       <p className="text-xs uppercase text-muted-foreground">{t('software.fleetDeployment.review.title')}</p>
+      {children}
       {state.status === 'loading' && (
         <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground" data-testid="deployment-fleet-preview-loading">
           <Loader2 className="h-4 w-4 animate-spin" />

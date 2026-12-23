@@ -64,7 +64,7 @@
       "valueRequired": "Değer gerekli",
       "nameRequired": "Otomasyon adı gerekli",
       "actionRequired": "En az bir işlem gerekli",
-      "failureChannelRequired": "“Bildir ve Devam Et” için bir kanal gerekir. Bir kanal seçin veya yukarıdan başka bir seçenek belirleyin."
+      "failureChannelRequired": "“Durdur ve Bildir” için bir kanal gerekir. Bir kanal seçin veya yukarıdan başka bir seçenek belirleyin."
     },
     "triggerTypes": {
       "schedule": {
@@ -129,19 +129,20 @@
     "failure": {
       "stop": {
         "label": "Yürütmeyi Durdur",
-        "description": "Kalan tüm işlemleri durdurun"
+        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz."
       },
       "continue": {
         "label": "Devam et",
-        "description": "Kalan işlemlere devam edin"
+        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda yine de çalışır."
       },
       "notify": {
-        "label": "Bildir ve Devam Et",
-        "description": "Bildirim gönder ve devam et",
+        "label": "Durdur ve Bildir",
+        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz ve aşağıdaki kanala haber verilir.",
         "alsoNotified": "Ayrıca bildirim gönderilenler:",
         "unknownChannel": "Bilinmeyen kanal ({{id}})",
         "removeChannel": "{{name}} kanalına bildirimi durdur"
-      }
+      },
+      "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir işlem başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir işlem sayılmaz ve bir işlemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
     },
     "actions": {
       "saveAutomation": "Otomasyonu kaydet",

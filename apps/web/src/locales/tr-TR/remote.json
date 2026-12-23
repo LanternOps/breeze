@@ -1072,6 +1072,78 @@
     "announcement_other": "{{names}} bu cihazda oturumlara sahip",
     "announcementNone": "Bu cihazda başka kimsenin oturumu yok"
   },
+  "browserDesktop": {
+    "checking": {
+      "title": "Bu tarayıcı denetleniyor",
+      "body": "Breeze, bu tarayıcının uzak masaüstünü gösterip gösteremeyeceğini denetliyor."
+    },
+    "disabled": {
+      "title": "Tarayıcıda uzak masaüstü kapalı",
+      "body": "Bu özellik bu Breeze sunucusunda açık değil veya Breeze ayarı okuyamadı. Yeniden denetlemek için sayfayı yenileyin ya da Breeze Viewer'ı kullanın."
+    },
+    "unsupported": {
+      "title": "Bu tarayıcı uzak masaüstünü gösteremiyor",
+      "noH264": "Tarayıcıda uzak masaüstü, bu tarayıcının sunmadığı H.264 videosunu gerektirir. Chrome, Edge veya Chromium tabanlı başka bir tarayıcı ya da Breeze Viewer'ı kullanın.",
+      "noWebrtc": "Tarayıcıda uzak masaüstü, bu tarayıcıda bulunmayan veya engellenen WebRTC'yi gerektirir. Tarayıcının ayarlarında ve uzantılarında izin verin ya da başka bir tarayıcı veya Breeze Viewer'ı kullanın.",
+      "decodeTitle": "Bağlandı, ancak bu tarayıcı videonun kodunu çözmüyor",
+      "presentTitle": "Bağlandı, ancak video görüntülenemiyor",
+      "afterSession": "Oturum sona erdi. Chrome, Edge veya Chromium tabanlı başka bir tarayıcı ya da Breeze Viewer'ı kullanın."
+    },
+    "ready": {
+      "title": "Uzak masaüstü",
+      "body": "Bu cihazı bu sekmede görüntüleyin ve denetleyin. Oturum, Bağlan'ı seçtiğinizde başlar.",
+      "unofficial": "Bu tarayıcı uzak masaüstü için resmi olarak desteklenmiyor. Görüntüde veya girişte sorun olursa Chrome ya da Edge kullanın."
+    },
+    "connecting": {
+      "title": "Cihaza bağlanılıyor",
+      "body": "Breeze uzak masaüstü oturumunu başlatıyor."
+    },
+    "connected": {
+      "title": "Uzak masaüstü: {{name}}",
+      "titleUnnamed": "Uzak masaüstü oturumu",
+      "problem": "Uzak masaüstü bir sorun bildirdi. Ayrıntılar ekranda."
+    },
+    "ended": {
+      "operatorTitle": "Oturum sona erdi",
+      "operator": "Bu cihazdaki uzak masaüstü oturumu kapatıldı.",
+      "replacedTitle": "Başka bir sekmede açıldı",
+      "replaced": "Bu cihazın uzak masaüstü başka bir sekmede açıldığı için buradaki oturum sona erdi. Orada devam edin veya bu sekmeyi kullanmak için yeniden bağlanın.",
+      "signedOutTitle": "Breeze oturumunuz kapatıldı",
+      "signedOut": "Breeze oturumunuz sona erdiği için uzak oturum da sona erdi. Yeniden bağlanmak için oturum açın.",
+      "stallTitle": "Uzak video durdu",
+      "stall": "Video gelmediği için oturum sona erdi. Kendi bağlantınızı ve cihazın bağlantısını denetleyip yeniden bağlanın.",
+      "lostTitle": "Bağlantı sona erdi",
+      "lost": "Oturum sona erdi veya bağlantı kesildi. Bunu beklemiyorsanız cihazın çevrimiçi olduğunu denetleyin.",
+      "crashedTitle": "Uzak masaüstü çalışmayı durdurdu",
+      "crashed": "Bu sayfadaki bir hata nedeniyle oturum sona erdi. Yeniden bağlanın. Tekrar olursa Breeze Viewer'ı kullanın."
+    },
+    "failed": {
+      "title": "Bağlanılamadı",
+      "deviceStatus": "Bu cihaz şu anda oturum başlatamıyor. Çevrimdışı, güncelleniyor veya bakımda olabilir. Durumunu cihaz sayfasından denetleyin.",
+      "permission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
+      "policy": "Bu cihaza uzaktan erişime şu anda izin verilmiyor. Biraz sonra yeniden deneyin. Böyle kalırsa bir yöneticiden uzaktan erişim politikasını denetlemesini isteyin.",
+      "noAccess": "Bu cihaz yok veya cihaza erişiminiz bulunmuyor. Bir yöneticiden erişim isteyin.",
+      "refused": "Breeze bu oturumu güvenlik nedeniyle reddetti. Bir yöneticiden hesabınızı ve erişiminizi denetlemesini isteyin.",
+      "unassigned": "Bu cihaz henüz bir kuruluşa atanmadı. Cihazı atayıp yeniden bağlanın.",
+      "mfa": "Uzak masaüstü çok faktörlü kimlik doğrulama gerektirir. Profilinizde ayarlayın, yeniden oturum açın ve ardından bağlanın.",
+      "agentUpdate": "Bu cihazdaki aracının güncellenmesi gerekiyor. Aracı genellikle bir dakika içinde kendini günceller. Ardından yeniden bağlanın.",
+      "tooMany": "Çok fazla oturum veya istek var. Biraz bekleyin ya da hâlâ açık olan bir oturumu sonlandırın.",
+      "server": "Breeze şu anda oturum başlatamıyor. Biraz bekleyip yeniden bağlanın.",
+      "tooLate": "Breeze zamanında yanıt vermedi. İnternet bağlantınızı denetleyip yeniden bağlanın.",
+      "general": "Oturum başlatılamadı. Yeniden bağlanın. Sorun sürerse bir yöneticiye danışın."
+    },
+    "actions": {
+      "connect": "Bağlan",
+      "connectAgain": "Yeniden bağlan",
+      "endSession": "Oturumu sonlandır",
+      "signIn": "Oturum aç",
+      "downloadViewer": "Breeze Viewer'ı indir",
+      "copyLink": "Bağlantıyı kopyala",
+      "linkCopied": "Bağlantı kopyalandı",
+      "copyFailed": "Bağlantı kopyalanamadı. Adres çubuğundan kopyalayın.",
+      "backToDevice": "Cihaza dön"
+    }
+  },
   "replaceNamesDialog": {
     "heading_one": "Hedef klasörde {{count}} ad zaten var",
     "heading_other": "Hedef klasörde {{count}} ad zaten var",
