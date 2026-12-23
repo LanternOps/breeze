@@ -785,6 +785,26 @@
         "replaces": "Neue Angebote mit „{{name}}“ erhalten Version {{number}} statt Version {{current}}. Angebote, die die Vorlage bereits enthalten, behalten ihre Version. Eine veröffentlichte Version kann nicht mehr geändert werden.",
         "older": "Version {{number}} von „{{name}}“ ist älter als die verwendete Version: Neue Angebote verwenden weiterhin Version {{current}}. Eine veröffentlichte Version kann nicht mehr geändert werden."
       },
+      "version": {
+        "open": "v{{number}} öffnen",
+        "title": "Version {{number}}",
+        "unknownTitle": "Version nicht gefunden",
+        "unknown": "Diese Vorlage hat keine solche Version.",
+        "notEdited": "Nur zum Lesen. Dies ist nicht die Version, die bearbeitet wird.",
+        "edited": "Nur zum Lesen. Der Text im Editor ging von dieser Version aus; hier steht der gespeicherte Text.",
+        "saved": "Gespeichert",
+        "published": "Veröffentlicht",
+        "notPublished": "Nicht veröffentlicht",
+        "author": "Verfasst von",
+        "authorHidden": "Für Sie nicht sichtbar",
+        "authorLoading": "Name wird geladen…",
+        "authorUnknown": "Name konnte nicht gelesen werden",
+        "readFailed": "Der Text dieser Version konnte nicht gelesen werden",
+        "empty": "Diese Version enthält keinen Text.",
+        "uploaded": "Diese Version ist eine hochgeladene PDF-Datei.",
+        "download": "PDF herunterladen",
+        "fileFailed": "Die PDF-Datei dieser Version konnte nicht gelesen werden"
+      },
       "details": {
         "title": "Name und Beschreibung",
         "success": "Vorlagendetails gespeichert",
