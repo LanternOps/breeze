@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FilterCondition, FilterFieldDefinition, FilterOperator } from '@breeze/shared';
 
@@ -122,6 +122,19 @@ describe('an operator the field does not take reads as it is stored', () => {
     const os = draw(c('osType', 'in', ['']));
     fireEvent.click(within(screen.getByTestId('value-multi-input')).getAllByRole('checkbox')[0]!);
     expect(os.onChange).toHaveBeenLastCalledWith(c('osType', 'in', ['windows']));
+  });
+
+  it('an edit of "any of" leaves out a blank item, and an edit of an exclusion keeps it', () => {
+    const add = (operator: string) => {
+      const { onChange } = draw(c('hostname', operator, ['web', '']));
+      const input = screen.getByTestId('value-multi-input').querySelector('input')!;
+      fireEvent.change(input, { target: { value: 'db' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      cleanup();
+      return onChange;
+    };
+    expect(add('in')).toHaveBeenLastCalledWith(c('hostname', 'in', ['web', 'db']));
+    expect(add('notIn')).toHaveBeenLastCalledWith(c('hostname', 'notIn', ['web', '', 'db']));
   });
 
   it('an operator chosen in place of one the field does not take starts with a value of its own', () => {

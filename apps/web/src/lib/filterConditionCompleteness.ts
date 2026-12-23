@@ -21,8 +21,9 @@ export const POLARITY_FIELDS: ReadonlySet<string> = new Set([
 /**
  * Whether a list says anything, as `buildConditionSQL` and `applyOperator`
  * (services/filterEngine.ts) read it. A list of blanks never does. Beside
- * other items a blank one is an exact value of its own ("web, or empty"),
- * narrows the match, is dropped (`groupId`) or is refused, except where:
+ * other items a blank one narrows the match, is dropped (`groupId`) or is
+ * refused, except where:
+ * - the condition is "any of these": the blank adds the rows whose value is empty;
  * - the server negates what the blank narrowed: `notContains` reads the list as
  *   one text ("web,"), and a missing-software condition negates a text match or
  *   "all of them", so both match more than the other items say;
@@ -32,11 +33,11 @@ export const POLARITY_FIELDS: ReadonlySet<string> = new Set([
 function listIsComplete(c: FilterCondition, items: readonly unknown[]): boolean {
   if (items.every(isBlank)) return false;
   if (!items.some(isBlank)) return true;
-  return !(
-    c.operator === 'notContains' ||
-    (POLARITY_FIELDS.has(c.field) && items.some((v) => v === false || v === 'no' || v === 'false')) ||
-    (c.field === 'software.notInstalled' && ['contains', 'equals', 'hasAll'].includes(c.operator))
-  );
+  if (c.field === 'groupId') return true;
+  if (POLARITY_FIELDS.has(c.field)) return !items.some((v) => v === false || v === 'no' || v === 'false');
+  // The missing-software condition is the negation: what narrows elsewhere widens here.
+  if (c.field === 'software.notInstalled') return !['contains', 'equals', 'hasAll'].includes(c.operator);
+  return !['in', 'hasAny', 'notContains'].includes(c.operator);
 }
 
 // Readable as the value input reads it (2026-02-30 is not March 2nd).

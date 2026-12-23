@@ -81,13 +81,17 @@ describe('a list with a blank item, read as the server reads it (filterEngine.ts
     [c('patches.pending', 'equals', ['no', '']), false],
     [c('alerts.critical', 'in', [false, '']), false],
     [c('patches.pending', 'equals', ['yes', '']), true],
-    [c('hostname', 'in', ['no', '']), true],
-    // The other items keep their meaning: the blank one narrows, is dropped, or is a value of its own.
+    // "Any of these": the blank one adds every row whose value is empty.
+    [c('hostname', 'in', ['web', '']), false],
+    [c('tags', 'hasAny', ['a', ' ']), false],
+    [c('software.installed', 'hasAny', ['Chrome', '']), false],
+    [c('patches.pending', 'in', ['yes', '']), true],
+    // The other items keep their meaning: the blank one narrows or is dropped.
+    [c('groupId', 'in', ['g', '']), true],
+    [c('software.notInstalled', 'in', ['Chrome', '']), true],
     [c('hostname', 'contains', ['web', '']), true],
     [c('hostname', 'startsWith', ['web', '']), true],
-    [c('hostname', 'in', ['web', '']), true],
     [c('hostname', 'notIn', ['web', '']), true],
-    [c('tags', 'hasAny', ['a', '']), true],
     [c('tags', 'hasAll', ['a', '']), true],
     [c('groupId', 'notIn', ['g', '']), true],
     [c('software.installed', 'hasAll', ['Chrome', '']), true],
