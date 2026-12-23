@@ -12,6 +12,7 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
 import { row, supply, usageRow } from './printerTestFixtures';
 
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));

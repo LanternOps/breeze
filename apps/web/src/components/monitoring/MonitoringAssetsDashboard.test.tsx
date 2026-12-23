@@ -8,6 +8,7 @@ import MonitoringAssetsDashboard from './MonitoringAssetsDashboard';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));

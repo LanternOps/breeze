@@ -7,6 +7,7 @@ import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 // #14512 — the page follows the site in its hash: resolved before any read,
 // sent to both lists, kept by every tab and by the add dialog.
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({
   navigateTo: vi.fn(async (href: string) => {
