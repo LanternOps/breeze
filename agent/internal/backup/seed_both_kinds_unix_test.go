@@ -505,6 +505,18 @@ func TestSeedRootOnlyFoldersReplaced(t *testing.T) {
 			}
 			return inner
 		}},
+		{"cloud file", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			prev := rawWinAttrsFor
+			t.Cleanup(func() { rawWinAttrsFor = prev })
+			rawWinAttrsFor = func(info os.FileInfo) uint32 {
+				if info.Name() == "inner" && !info.IsDir() {
+					return winAttrRecallOnDataAccess
+				}
+				return prev(info)
+			}
+			return settledFile(t, outer, "inner", "current")
+		}},
 		{"file above that is excluded", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
 			mustKind(t, os.RemoveAll(outer))
 			s.excludes, s.next.FilterFingerprint = []string{"/outer"}, "outer"
