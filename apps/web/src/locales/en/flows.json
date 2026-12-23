@@ -384,7 +384,10 @@
     "title_one": "Disable flow",
     "title_other": "Disable {{count}} flows",
     "message_one": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later.",
-    "message_other": "Disabling stops new runs of these flows and cancels their runs that are in progress. You can enable the flows again later."
+    "message_other": "Disabling stops new runs of these flows and cancels their runs that are in progress. You can enable the flows again later.",
+    "leftOut_one": "{{count}} of the selected flows is left out, because it is not enabled.",
+    "leftOut_other": "{{count}} of the selected flows are left out, because they are not enabled.",
+    "none": "None of the selected flows is enabled, so there is nothing to disable."
   },
   "webhook": {
     "title": "Webhook",
@@ -843,7 +846,8 @@
       "title": "Owner",
       "organization": "This organization only",
       "oneOrganization": "One organization",
-      "partner": "All organizations"
+      "partner": "All organizations",
+      "unset": "Choose whether this flow is for one organization or for all of them before saving."
     },
     "enabledReadOnly": "This flow is enabled, so it can't be edited. Disable it to make changes, then enable it again.",
     "disableAndEdit": "Disable and edit",

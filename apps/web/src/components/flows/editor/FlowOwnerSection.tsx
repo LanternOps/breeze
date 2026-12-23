@@ -1,34 +1,28 @@
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useOrgStore } from '../../../stores/orgStore';
-import ReadFailed from '../../shared/ReadFailed';
+import type { NewRecordOrg } from '../../../hooks/useNewRecordOrg';
+import { NewRecordOrgField } from '../../shared/NewRecordOrgField';
 
 export type FlowOwner = 'organization' | 'partner';
 
 interface Props {
-  owner: FlowOwner;
+  /** Null until the person chooses: nothing here is ever for all organizations by itself. */
+  owner: FlowOwner | null;
   onOwnerChange: (owner: FlowOwner) => void;
   /** The person may make a flow for all organizations. */
   canOwnPartnerWide: boolean;
-  /** No organization is in view, so the one that owns the flow is chosen here. */
-  asksOrg: boolean;
-  /** The chosen organization, '' until one is. */
-  orgId: string;
-  onOrgChange: (orgId: string) => void;
-  /** Save was held because none is chosen. */
-  orgUnsetHeld: boolean;
+  org: NewRecordOrg;
+  /** Save was held because no owner or no organization is chosen. */
+  unsetHeld: boolean;
+  ownerRef: RefObject<HTMLInputElement | null>;
   orgRef: RefObject<HTMLSelectElement | null>;
   disabled: boolean;
 }
 
 /** Who owns a new flow: one organization or all of them. Only a create decides it. */
-export function FlowOwnerSection({
-  owner, onOwnerChange, canOwnPartnerWide, asksOrg, orgId, onOrgChange, orgUnsetHeld, orgRef, disabled,
-}: Props) {
-  const { t } = useTranslation(['flows', 'common', 'scripts']);
-  const organizations = useOrgStore((s) => s.organizations);
-  const orgError = useOrgStore((s) => s.error);
-  const fetchOrganizations = useOrgStore((s) => s.fetchOrganizations);
+export function FlowOwnerSection({ owner, onOwnerChange, canOwnPartnerWide, org, unsetHeld, ownerRef, orgRef, disabled }: Props) {
+  const { t } = useTranslation('flows');
+  const ownerUnset = owner === null && unsetHeld;
 
   return (
     <fieldset className="space-y-2 rounded-md border p-4" data-testid="flow-editor-owner" disabled={disabled}>
@@ -36,45 +30,30 @@ export function FlowOwnerSection({
       {canOwnPartnerWide && (
         <>
           <label className="flex items-center gap-2 text-sm">
-            <input type="radio" name="flow-owner" checked={owner === 'organization'} onChange={() => onOwnerChange('organization')} data-testid="flow-editor-owner-org" />
-            {asksOrg ? t('flowEditor.owner.oneOrganization') : t('flowEditor.owner.organization')}
+            <input
+              ref={ownerRef}
+              type="radio"
+              name="flow-owner"
+              checked={owner === 'organization'}
+              onChange={() => onOwnerChange('organization')}
+              aria-describedby={ownerUnset ? 'flow-editor-owner-unset' : undefined}
+              data-testid="flow-editor-owner-org"
+            />
+            {org.asks ? t('flowEditor.owner.oneOrganization') : t('flowEditor.owner.organization')}
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input type="radio" name="flow-owner" checked={owner === 'partner'} onChange={() => onOwnerChange('partner')} data-testid="flow-editor-owner-partner" />
             {t('flowEditor.owner.partner')}
           </label>
+          {ownerUnset && (
+            <p id="flow-editor-owner-unset" role="alert" className="text-sm text-destructive" data-testid="flow-editor-owner-unset">
+              {t('flowEditor.owner.unset')}
+            </p>
+          )}
         </>
       )}
-      {asksOrg && owner === 'organization' && (
-        organizations.length === 0 && orgError ? (
-          <ReadFailed
-            message={t('common:layout.orgLoadFailed.title')}
-            onRetry={fetchOrganizations}
-            testId="flow-editor-org-failed"
-          />
-        ) : (
-          <div className="max-w-md space-y-1">
-            <label htmlFor="flow-editor-org" className="block text-sm font-medium">{t('common:labels.organization')}</label>
-            <select
-              ref={orgRef}
-              id="flow-editor-org"
-              data-testid="flow-editor-org"
-              value={orgId}
-              onChange={(e) => onOrgChange(e.target.value)}
-              aria-invalid={orgUnsetHeld || undefined}
-              aria-describedby={orgUnsetHeld ? 'flow-editor-org-unset' : undefined}
-              className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60"
-            >
-              <option value="" disabled>{t('scripts:scriptsPage.library.chooseOrg')}</option>
-              {organizations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-            </select>
-            {orgUnsetHeld && (
-              <p id="flow-editor-org-unset" role="alert" className="text-sm text-destructive" data-testid="flow-editor-org-unset">
-                {t('flowEditor.orgUnset')}
-              </p>
-            )}
-          </div>
-        )
+      {org.asks && owner === 'organization' && (
+        <NewRecordOrgField org={org} id="flow-editor-org" unsetMessage={unsetHeld ? t('flowEditor.orgUnset') : null} selectRef={orgRef} />
       )}
     </fieldset>
   );

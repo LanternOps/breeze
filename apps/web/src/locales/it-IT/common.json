@@ -3302,5 +3302,9 @@
       "blocked": "{{action}} non è stato eseguito: {{reason}}"
     },
     "siteObject": "sede"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Il salvataggio avviene per {{organization}}, anche se l’intestazione mostra altro. Per cambiare, scegli qui un’altra organizzazione.",
+    "listsFailed": "Non è stato possibile leggere tutto ciò che questo modulo offre per {{organization}}, quindi ora non si può salvare."
   }
 }

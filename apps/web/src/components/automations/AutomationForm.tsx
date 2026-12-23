@@ -24,6 +24,7 @@ import type { TriggerType } from './AutomationList';
 import { type DeploymentTargetConfig, isValidIanaTimezone, MONITOR_KINDS } from '@breeze/shared';
 import TimezoneSelect from '../shared/TimezoneSelect';
 import { DeviceTargetSelector } from '../filters/DeviceTargetSelector';
+import { targetIsOrgBound } from '../filters/orgBoundFilter';
 import { targetFilterError } from '../filters/targetFilterCompleteness';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import ActionsEditor, {
@@ -185,6 +186,14 @@ type AutomationFormProps = {
    * only target groups of its own org. Ignored for partner-wide automations.
    */
   ownerOrgId?: string;
+  /** The choice of the organization, shown while the job belongs to one (create only). */
+  organizationField?: ReactNode;
+  /** Told whether the job is for all organizations. */
+  onPartnerOwnedChange?: (partnerOwned: boolean) => void;
+  /** Told whether the device groups the target offers could not be read. */
+  onTargetReadFailedChange?: (failed: boolean) => void;
+  /** Another value reads the target's lists again. */
+  targetReadKey?: number;
 };
 
 const getTriggerTypeOptions = (t: ScriptsT): { value: TriggerType; label: string; description: string; icon: typeof Clock }[] => [
@@ -254,7 +263,11 @@ export default function AutomationForm({
   channelsNotice,
   softwareCatalog = [],
   showOwnerScope = false,
-  ownerOrgId
+  ownerOrgId,
+  organizationField,
+  onPartnerOwnedChange,
+  onTargetReadFailedChange,
+  targetReadKey
 }: AutomationFormProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
@@ -340,16 +353,52 @@ export default function AutomationForm({
     && (automationTargetConfig.type === 'devices'
       || (automationTargetConfig.type === 'groups' && unavailableGroupIds.length > 0));
 
-  // Group ids belong to one owner: a change of owner clears the selected groups
-  // (organization groups are never a partner-wide target, and the reverse).
+  // Groups, and a filter on a site, a group or an organization, belong to one
+  // owner: a change of owner clears them. Never "all devices" by itself: Save
+  // waits until the person chooses again.
+  const clearOrgBoundTarget = () => {
+    setUnavailableGroupIds([]);
+    if (!targetIsOrgBound(automationTargetConfig)) return;
+    const cleared: DeploymentTargetConfig = automationTargetConfig.type === 'filter'
+      ? { type: 'filter', filter: { operator: 'AND', conditions: [] } }
+      : { type: 'groups', groupIds: [] };
+    setAutomationTargetConfig(cleared);
+    setTargetFilterMessage(cleared.type === 'filter' ? targetFilterError(cleared, null) : null);
+  };
   const previousOwnerScope = useRef(watchOwnerScope);
   useEffect(() => {
     if (previousOwnerScope.current === watchOwnerScope) return;
     previousOwnerScope.current = watchOwnerScope;
-    setUnavailableGroupIds([]);
-    setAutomationTargetConfig((current) =>
-      current.type === 'groups' ? { type: 'groups', groupIds: [] } : current);
+    clearOrgBoundTarget();
   }, [watchOwnerScope]);
+  useEffect(() => onPartnerOwnedChange?.(partnerWide), [partnerWide, onPartnerOwnedChange]);
+
+  // A script, channel or software package that belongs to one organization is
+  // taken out when the job gets another one. Who owns what is remembered from
+  // the lists, because the new organization's lists no longer hold it.
+  const rowOwner = useRef(new Map<string, string>());
+  for (const row of [...scripts, ...notificationChannels, ...softwareCatalog]) if (row.orgId) rowOwner.current.set(row.id, row.orgId);
+  const previousOwnerOrg = useRef(ownerOrgId);
+  useEffect(() => {
+    if (previousOwnerOrg.current === ownerOrgId) return;
+    previousOwnerOrg.current = ownerOrgId;
+    if (!ownerOrgId) return;
+    clearOrgBoundTarget();
+    const foreign = (id: string | undefined) => Boolean(id) && (rowOwner.current.get(id!) ?? ownerOrgId) !== ownerOrgId;
+    const values = methods.getValues();
+    values.conditions?.forEach((condition, i) => {
+      if ((condition.type === 'site' || condition.type === 'group') && condition.value) setValue(`conditions.${i}.value`, '');
+    });
+    values.actions.forEach((action, i) => {
+      if (foreign(action.scriptId)) setValue(`actions.${i}.scriptId`, '');
+      if (foreign(action.notificationChannelId)) setValue(`actions.${i}.notificationChannelId`, '');
+      if (foreign(action.catalogId)) setValue(`actions.${i}.catalogId`, '');
+    });
+    if (foreign(values.notifyOnFailureChannelId)) setValue('notifyOnFailureChannelId', '');
+    if (values.otherFailureChannelIds?.some(foreign)) {
+      setValue('otherFailureChannelIds', values.otherFailureChannelIds.filter((id) => !foreign(id)));
+    }
+  }, [ownerOrgId]);
   const watchTriggerType = watch('triggerType');
   const watchEventType = watch('eventType');
   const watchCronExpression = watch('cronExpression');
@@ -389,6 +438,9 @@ export default function AutomationForm({
   }, [t, watchCronExpression]);
 
   const target = conditionMode === 'advanced' ? automationTargetConfig : null;
+  const [pickerReadFailed, setPickerReadFailed] = useState(false);
+  const targetReadFailed = conditionMode === 'advanced' && pickerReadFailed;
+  useEffect(() => onTargetReadFailedChange?.(targetReadFailed), [targetReadFailed, onTargetReadFailedChange]);
   // An action keeps the fields of the types it was before; only those of its own type are saved.
   const formValues = watch();
   const content = { ...formValues, actions: formValues.actions?.map(buildActionPayload) };
@@ -449,10 +501,12 @@ export default function AutomationForm({
               {...register('ownerScope')}
               data-testid="automation-owner-org"
             />
-            {t('automationForm.scope.organizationOnly')}
+            {organizationField ? t('flows:flowEditor.owner.oneOrganization') : t('automationForm.scope.organizationOnly')}
           </label>
+          {!partnerWide && organizationField}
         </fieldset>
       )}
+      {!showOwnerScope && organizationField}
 
       {/* Basic Information */}
       <div className="grid gap-6 md:grid-cols-2">
@@ -823,6 +877,8 @@ export default function AutomationForm({
             ) : (
               <>
                 <DeviceTargetSelector
+                  key={targetReadKey}
+                  onReadFailedChange={setPickerReadFailed}
                   value={automationTargetConfig}
                   onChange={changeAutomationTargetConfig}
                   modes={['all', 'groups', 'filter']}

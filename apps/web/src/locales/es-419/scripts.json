@@ -154,7 +154,8 @@
       "title": "Alcance",
       "allOrganizations": "Todas las organizaciones",
       "partnerWide": "(automatización en todo el socio)",
-      "organizationOnly": "Esta organización sólo"
+      "organizationOnly": "Esta organización sólo",
+      "orgUnset": "Antes de guardar, elige la organización a la que pertenece este trabajo."
     },
     "fields": {
       "name": "Nombre de la automatización",
@@ -426,6 +427,7 @@
     },
     "run": {
       "started": "Se inició la ejecución de “{{name}}”.",
+      "starting": "Iniciando…",
       "view": "Ver ejecución",
       "noAnswer": "No hubo respuesta para la ejecución de “{{name}}”. Es posible que se haya iniciado: revisa su historial de ejecuciones antes de volver a ejecutarla.",
       "viewHistory": "Ver historial de ejecuciones"
@@ -1354,7 +1356,9 @@
     "statusLabel": "Estado",
     "riskTierLabel": "Nivel de riesgo",
     "reviewSummaryLabel": "Resumen del revisor",
+    "noReview": "No hay ninguna revisión de IA registrada para este script.",
     "dangerousPatterns": "Patrones peligrosos encontrados en el script",
+    "scanHits": "Por qué el análisis de seguridad rechazó el script",
     "riskLow": "Bajo",
     "riskMedium": "Medio",
     "riskHigh": "Alto",

@@ -154,7 +154,8 @@
       "title": "Escopo",
       "allOrganizations": "Todas as organizações",
       "partnerWide": "(automação em todo o parceiro)",
-      "organizationOnly": "Somente esta organização"
+      "organizationOnly": "Somente esta organização",
+      "orgUnset": "Antes de salvar, escolha a organização à qual este job pertence."
     },
     "fields": {
       "name": "Nome da automação",
@@ -426,6 +427,7 @@
     },
     "run": {
       "started": "Execução de “{{name}}” iniciada.",
+      "starting": "Iniciando…",
       "view": "Ver execução",
       "noAnswer": "Não houve resposta para a execução de “{{name}}”. Ela pode ter sido iniciada: confira o histórico de execuções antes de executar de novo.",
       "viewHistory": "Ver histórico de execuções"
@@ -1354,7 +1356,9 @@
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",
     "reviewSummaryLabel": "Resumo do revisor",
+    "noReview": "Não há nenhuma revisão por IA registrada para este script.",
     "dangerousPatterns": "Padrões perigosos encontrados no script",
+    "scanHits": "Por que a verificação de segurança rejeitou o script",
     "riskLow": "Baixo",
     "riskMedium": "Médio",
     "riskHigh": "Alto",

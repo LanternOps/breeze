@@ -3302,5 +3302,9 @@
       "blocked": "{{action}} çalıştırılmadı: {{reason}}"
     },
     "siteObject": "site"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Üst bilgide başka bir seçim görünse de bu, {{organization}} için kaydedilir. Değiştirmek için burada başka bir kuruluş seçin.",
+    "listsFailed": "Bu formun sunduğu her şey {{organization}} için okunamadı, bu nedenle şu anda kaydedilemiyor."
   }
 }

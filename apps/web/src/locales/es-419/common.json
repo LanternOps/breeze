@@ -3302,5 +3302,9 @@
       "blocked": "{{action}} no se ejecutó: {{reason}}"
     },
     "siteObject": "sitio"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Esto se guarda para {{organization}}, aunque el encabezado muestre otra cosa. Para cambiarlo, elige aquí otra organización.",
+    "listsFailed": "No se pudo leer todo lo que ofrece este formulario para {{organization}}, por lo que ahora no se puede guardar."
   }
 }

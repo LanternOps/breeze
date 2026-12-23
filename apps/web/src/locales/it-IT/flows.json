@@ -384,7 +384,10 @@
     "title_one": "Disattiva flusso",
     "title_other": "Disattiva {{count}} flussi",
     "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
-    "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito."
+    "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito.",
+    "leftOut_one": "{{count}} dei flussi selezionati viene escluso perché non è abilitato.",
+    "leftOut_other": "{{count}} dei flussi selezionati vengono esclusi perché non sono abilitati.",
+    "none": "Nessuno dei flussi selezionati è abilitato, quindi non c’è nulla da disattivare."
   },
   "webhook": {
     "title": "Webhook",
@@ -843,7 +846,8 @@
       "title": "Proprietario",
       "organization": "Solo questa organizzazione",
       "oneOrganization": "Una sola organizzazione",
-      "partner": "Tutte le organizzazioni"
+      "partner": "Tutte le organizzazioni",
+      "unset": "Prima di salvare, scegli se questo flusso è per una sola organizzazione o per tutte."
     },
     "enabledReadOnly": "Questo flusso è abilitato, quindi non può essere modificato. Disattivalo per apportare modifiche, poi abilitalo di nuovo.",
     "disableAndEdit": "Disattiva e modifica",

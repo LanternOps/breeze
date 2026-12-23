@@ -384,7 +384,10 @@
     "title_one": "Desactivar flujo",
     "title_other": "Desactivar {{count}} flujos",
     "message_one": "Al desactivarlo se detienen las nuevas ejecuciones y se cancelan las que están en curso. Puede volver a activar el flujo más tarde.",
-    "message_other": "Al desactivarlos se detienen las nuevas ejecuciones de estos flujos y se cancelan las que están en curso. Puede volver a activar los flujos más tarde."
+    "message_other": "Al desactivarlos se detienen las nuevas ejecuciones de estos flujos y se cancelan las que están en curso. Puede volver a activar los flujos más tarde.",
+    "leftOut_one": "Se omite {{count}} de los flujos seleccionados porque no está habilitado.",
+    "leftOut_other": "Se omiten {{count}} de los flujos seleccionados porque no están habilitados.",
+    "none": "Ninguno de los flujos seleccionados está habilitado, así que no hay nada que desactivar."
   },
   "webhook": {
     "title": "Webhook",
@@ -843,7 +846,8 @@
       "title": "Propietario",
       "organization": "Solo esta organización",
       "oneOrganization": "Una organización",
-      "partner": "Todas las organizaciones"
+      "partner": "Todas las organizaciones",
+      "unset": "Antes de guardar, elige si este flujo es para una organización o para todas."
     },
     "enabledReadOnly": "Este flujo está habilitado, por lo que no se puede editar. Deshabilítalo para hacer cambios y vuelve a habilitarlo después.",
     "disableAndEdit": "Deshabilitar y editar",

@@ -3302,5 +3302,9 @@
       "blocked": "{{action}} não foi executado: {{reason}}"
     },
     "siteObject": "site"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Isto é salvo para {{organization}}, mesmo que o cabeçalho mostre outra coisa. Para mudar, escolha outra organização aqui.",
+    "listsFailed": "Nem tudo o que este formulário oferece pôde ser lido para {{organization}}, por isso não é possível salvar agora."
   }
 }

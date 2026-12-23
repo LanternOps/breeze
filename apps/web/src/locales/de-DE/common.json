@@ -3302,5 +3302,9 @@
       "blocked": "{{action}} wurde nicht ausgeführt: {{reason}}"
     },
     "siteObject": "Standort"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Dies wird für {{organization}} gespeichert, auch wenn in der Kopfzeile etwas anderes ausgewählt ist. Um das zu ändern, wählen Sie hier eine andere Organisation.",
+    "listsFailed": "Nicht alles, was dieses Formular anbietet, konnte für {{organization}} gelesen werden. Speichern ist deshalb gerade nicht möglich."
   }
 }

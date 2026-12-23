@@ -384,7 +384,10 @@
     "title_one": "Désactiver le flux",
     "title_other": "Désactiver {{count}} flux",
     "message_one": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard.",
-    "message_other": "La désactivation arrête les nouvelles exécutions de ces flux et annule celles en cours. Vous pourrez réactiver les flux plus tard."
+    "message_other": "La désactivation arrête les nouvelles exécutions de ces flux et annule celles en cours. Vous pourrez réactiver les flux plus tard.",
+    "leftOut_one": "{{count}} des flux sélectionnés est laissé de côté, car il n’est pas activé.",
+    "leftOut_other": "{{count}} des flux sélectionnés sont laissés de côté, car ils ne sont pas activés.",
+    "none": "Aucun des flux sélectionnés n’est activé : il n’y a rien à désactiver."
   },
   "webhook": {
     "title": "Webhook",
@@ -843,7 +846,8 @@
       "title": "Propriétaire",
       "organization": "Cette organisation uniquement",
       "oneOrganization": "Une organisation",
-      "partner": "Toutes les organisations"
+      "partner": "Toutes les organisations",
+      "unset": "Avant d’enregistrer, choisissez si ce flux concerne une organisation ou toutes."
     },
     "enabledReadOnly": "Ce flux est activé, il ne peut donc pas être modifié. Désactivez-le pour apporter des changements, puis réactivez-le.",
     "disableAndEdit": "Désactiver et modifier",

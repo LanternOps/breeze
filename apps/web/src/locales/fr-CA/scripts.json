@@ -154,7 +154,8 @@
       "title": "Périmètre",
       "allOrganizations": "Toutes les organisations",
       "partnerWide": "(automatisation à l’échelle du partenaire)",
-      "organizationOnly": "Cette organisation uniquement"
+      "organizationOnly": "Cette organisation uniquement",
+      "orgUnset": "Avant d’enregistrer, choisissez l’organisation à laquelle appartient cette tâche."
     },
     "fields": {
       "name": "Nom de l’automatisation",
@@ -426,6 +427,7 @@
     },
     "run": {
       "started": "L’exécution de « {{name}} » a démarré.",
+      "starting": "Démarrage…",
       "view": "Voir l’exécution",
       "noAnswer": "Aucune réponse n’a été reçue pour l’exécution de « {{name}} ». Elle a peut-être démarré : consultez son historique d’exécution avant de la relancer.",
       "viewHistory": "Voir l’historique d’exécution"
@@ -1354,7 +1356,9 @@
     "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",
     "reviewSummaryLabel": "Résumé du réviseur",
+    "noReview": "Aucune revue par l’IA de ce script n’est enregistrée.",
     "dangerousPatterns": "Motifs dangereux trouvés dans le script",
+    "scanHits": "Pourquoi l’analyse de sécurité a rejeté le script",
     "riskLow": "Faible",
     "riskMedium": "Moyen",
     "riskHigh": "Élevé",

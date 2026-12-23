@@ -154,7 +154,8 @@
       "title": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWide": "(Partnerweite Automatisierung)",
-      "organizationOnly": "Nur diese Organisation"
+      "organizationOnly": "Nur diese Organisation",
+      "orgUnset": "Wählen Sie vor dem Speichern die Organisation, zu der dieser Auftrag gehört."
     },
     "fields": {
       "name": "Automatisierungsname",
@@ -426,6 +427,7 @@
     },
     "run": {
       "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "starting": "Wird gestartet…",
       "view": "Lauf anzeigen",
       "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
       "viewHistory": "Ausführungsverlauf anzeigen"
@@ -1354,7 +1356,9 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
+    "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
     "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
+    "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",
     "riskLow": "Niedrig",
     "riskMedium": "Mittel",
     "riskHigh": "Hoch",

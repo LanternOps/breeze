@@ -384,7 +384,10 @@
     "title_one": "Desativar fluxo",
     "title_other": "Desativar {{count}} fluxos",
     "message_one": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois.",
-    "message_other": "Desativar interrompe novas execuções destes fluxos e cancela as que estão em andamento. Você pode ativar os fluxos novamente depois."
+    "message_other": "Desativar interrompe novas execuções destes fluxos e cancela as que estão em andamento. Você pode ativar os fluxos novamente depois.",
+    "leftOut_one": "{{count}} dos fluxos selecionados fica de fora porque não está ativado.",
+    "leftOut_other": "{{count}} dos fluxos selecionados ficam de fora porque não estão ativados.",
+    "none": "Nenhum dos fluxos selecionados está ativado, portanto não há nada para desativar."
   },
   "webhook": {
     "title": "Webhook",
@@ -843,7 +846,8 @@
       "title": "Proprietário",
       "organization": "Somente esta organização",
       "oneOrganization": "Uma organização",
-      "partner": "Todas as organizações"
+      "partner": "Todas as organizações",
+      "unset": "Antes de salvar, escolha se este fluxo é para uma organização ou para todas."
     },
     "enabledReadOnly": "Este fluxo está ativado, então não pode ser editado. Desative-o para fazer alterações e ative-o novamente depois.",
     "disableAndEdit": "Desativar e editar",

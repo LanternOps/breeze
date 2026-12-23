@@ -384,7 +384,10 @@
     "title_one": "Flow deaktivieren",
     "title_other": "{{count}} Flows deaktivieren",
     "message_one": "Beim Deaktivieren starten keine neuen Läufe mehr und laufende Läufe werden abgebrochen. Sie können den Flow später wieder aktivieren.",
-    "message_other": "Beim Deaktivieren starten keine neuen Läufe dieser Flows mehr und ihre laufenden Läufe werden abgebrochen. Sie können die Flows später wieder aktivieren."
+    "message_other": "Beim Deaktivieren starten keine neuen Läufe dieser Flows mehr und ihre laufenden Läufe werden abgebrochen. Sie können die Flows später wieder aktivieren.",
+    "leftOut_one": "{{count}} der ausgewählten Flows wird ausgelassen, weil er nicht aktiviert ist.",
+    "leftOut_other": "{{count}} der ausgewählten Flows werden ausgelassen, weil sie nicht aktiviert sind.",
+    "none": "Keiner der ausgewählten Flows ist aktiviert. Es gibt nichts zu deaktivieren."
   },
   "webhook": {
     "title": "Webhook",
@@ -843,7 +846,8 @@
       "title": "Eigentümer",
       "organization": "Nur diese Organisation",
       "oneOrganization": "Eine Organisation",
-      "partner": "Alle Organisationen"
+      "partner": "Alle Organisationen",
+      "unset": "Wählen Sie vor dem Speichern, ob dieser Flow für eine Organisation oder für alle gilt."
     },
     "enabledReadOnly": "Dieser Ablauf ist aktiviert und kann daher nicht bearbeitet werden. Deaktivieren Sie ihn, um Änderungen vorzunehmen, und aktivieren Sie ihn danach wieder.",
     "disableAndEdit": "Deaktivieren und bearbeiten",

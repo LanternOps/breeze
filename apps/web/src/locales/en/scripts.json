@@ -154,7 +154,8 @@
       "title": "Scope",
       "allOrganizations": "All organizations",
       "partnerWide": "(partner-wide automation)",
-      "organizationOnly": "This organization only"
+      "organizationOnly": "This organization only",
+      "orgUnset": "Choose the organization this job belongs to before saving."
     },
     "fields": {
       "name": "Automation name",
@@ -426,6 +427,7 @@
     },
     "run": {
       "started": "Run of “{{name}}” started.",
+      "starting": "Starting…",
       "view": "View run",
       "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
       "viewHistory": "View run history"
@@ -1354,7 +1356,9 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
     "reviewSummaryLabel": "Reviewer summary",
+    "noReview": "No AI review of this script is recorded.",
     "dangerousPatterns": "Dangerous patterns found in the script",
+    "scanHits": "Why the security scan rejected the script",
     "riskLow": "Low",
     "riskMedium": "Medium",
     "riskHigh": "High",

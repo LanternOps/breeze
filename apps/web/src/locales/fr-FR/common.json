@@ -3302,5 +3302,9 @@
       "blocked": "{{action}} n'a pas été exécuté : {{reason}}"
     },
     "siteObject": "site"
+  },
+  "newRecordOrg": {
+    "elsewhere": "Ceci est enregistré pour {{organization}}, même si l’en-tête affiche autre chose. Pour changer cela, choisissez ici une autre organisation.",
+    "listsFailed": "Tout ce que propose ce formulaire n’a pas pu être lu pour {{organization}}. L’enregistrement n’est donc pas possible pour le moment."
   }
 }

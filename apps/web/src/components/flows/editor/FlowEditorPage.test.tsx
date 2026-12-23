@@ -901,11 +901,12 @@ describe('FlowEditorPage: a new flow with all organizations in view', () => {
     await waitFor(() => expect(api.createFlowDraft.mock.calls[0]?.[0]).toMatchObject({ orgId: 'org-1' }));
   });
 
-  it('one who may make a flow for all starts there, and can choose one organization instead', async () => {
+  it('one who may make a flow for all is asked, and nothing is chosen for them', async () => {
     inAllOrgs();
     authState.user = { canManagePartnerWide: true };
     render(<FlowEditorPage />);
-    expect(await screen.findByTestId('flow-editor-owner-partner')).toBeChecked();
+    expect(await screen.findByTestId('flow-editor-owner-partner')).not.toBeChecked();
+    expect(screen.getByTestId('flow-editor-owner-org')).not.toBeChecked();
     expect(screen.queryByTestId('flow-editor-org')).toBeNull();
     fireEvent.click(screen.getByLabelText('One organization'));
     expect(screen.getByTestId('flow-editor-org')).toBeInTheDocument();

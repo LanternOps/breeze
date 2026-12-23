@@ -384,7 +384,10 @@
     "title_one": "Akışı devre dışı bırak",
     "title_other": "{{count}} akışı devre dışı bırak",
     "message_one": "Devre dışı bırakmak yeni çalıştırmaları durdurur ve devam edenleri iptal eder. Akışı daha sonra yeniden etkinleştirebilirsiniz.",
-    "message_other": "Devre dışı bırakmak bu akışların yeni çalıştırmalarını durdurur ve devam edenleri iptal eder. Akışları daha sonra yeniden etkinleştirebilirsiniz."
+    "message_other": "Devre dışı bırakmak bu akışların yeni çalıştırmalarını durdurur ve devam edenleri iptal eder. Akışları daha sonra yeniden etkinleştirebilirsiniz.",
+    "leftOut_one": "Seçilen akışlardan {{count}} tanesi etkin olmadığı için dışarıda bırakılıyor.",
+    "leftOut_other": "Seçilen akışlardan {{count}} tanesi etkin olmadığı için dışarıda bırakılıyor.",
+    "none": "Seçilen akışların hiçbiri etkin değil, bu nedenle devre dışı bırakılacak bir şey yok."
   },
   "webhook": {
     "title": "Webhook",
@@ -843,7 +846,8 @@
       "title": "Sahip",
       "organization": "Yalnızca bu kuruluş",
       "oneOrganization": "Tek bir kuruluş",
-      "partner": "Tüm kuruluşlar"
+      "partner": "Tüm kuruluşlar",
+      "unset": "Kaydetmeden önce bu akışın tek bir kuruluş için mi yoksa tümü için mi olduğunu seçin."
     },
     "enabledReadOnly": "Bu akış etkin olduğundan düzenlenemez. Değişiklik yapmak için devre dışı bırakın, ardından yeniden etkinleştirin.",
     "disableAndEdit": "Devre dışı bırak ve düzenle",

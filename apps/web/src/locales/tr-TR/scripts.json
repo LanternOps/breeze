@@ -154,7 +154,8 @@
       "title": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWide": "(iş ortağı çapında otomasyon)",
-      "organizationOnly": "Yalnızca bu kuruluş"
+      "organizationOnly": "Yalnızca bu kuruluş",
+      "orgUnset": "Kaydetmeden önce bu işin ait olduğu kuruluşu seçin."
     },
     "fields": {
       "name": "Otomasyon adı",
@@ -426,6 +427,7 @@
     },
     "run": {
       "started": "“{{name}}” çalıştırması başlatıldı.",
+      "starting": "Başlatılıyor…",
       "view": "Çalıştırmayı görüntüle",
       "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
       "viewHistory": "Çalıştırma geçmişini görüntüle"
@@ -1354,7 +1356,9 @@
     "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
+    "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
     "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
+    "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",
     "riskLow": "Düşük",
     "riskMedium": "Orta",
     "riskHigh": "Yüksek",

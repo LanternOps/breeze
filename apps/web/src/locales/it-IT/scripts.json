@@ -154,7 +154,8 @@
       "title": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
       "partnerWide": "(automazione a livello di partner)",
-      "organizationOnly": "Solo questa organizzazione"
+      "organizationOnly": "Solo questa organizzazione",
+      "orgUnset": "Prima di salvare, scegli l’organizzazione a cui appartiene questa attività."
     },
     "fields": {
       "name": "Nome automazione",
@@ -426,6 +427,7 @@
     },
     "run": {
       "started": "Esecuzione di “{{name}}” avviata.",
+      "starting": "Avvio in corso…",
       "view": "Visualizza esecuzione",
       "noAnswer": "Nessuna risposta per l’esecuzione di “{{name}}”. Potrebbe essere stata avviata: controlla la cronologia delle esecuzioni prima di eseguirla di nuovo.",
       "viewHistory": "Visualizza cronologia esecuzioni"
@@ -1354,7 +1356,9 @@
     "statusLabel": "Stato",
     "riskTierLabel": "Livello di rischio",
     "reviewSummaryLabel": "Riepilogo del revisore",
+    "noReview": "Per questo script non è registrata alcuna revisione IA.",
     "dangerousPatterns": "Modelli pericolosi trovati nello script",
+    "scanHits": "Perché la scansione di sicurezza ha rifiutato lo script",
     "riskLow": "Basso",
     "riskMedium": "Medio",
     "riskHigh": "Alto",
