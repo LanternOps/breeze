@@ -170,7 +170,7 @@ func (h *WindowsInputHandler) refreshScreenMetrics() {
 	vy, _, _ := getSystemMetrics.Call(SM_YVIRTUALSCREEN)
 	cw, _, _ := getSystemMetrics.Call(SM_CXVIRTUALSCREEN)
 	ch, _, _ := getSystemMetrics.Call(SM_CYVIRTUALSCREEN)
-	h.cachedVX, h.cachedVY = int(vx), int(vy)
+	h.cachedVX, h.cachedVY = winSignedMetric(vx), winSignedMetric(vy)
 	h.cachedCW, h.cachedCH = int(cw), int(ch)
 	h.metricsValid = h.cachedCW > 0 && h.cachedCH > 0
 }

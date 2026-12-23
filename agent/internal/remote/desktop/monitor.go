@@ -1,5 +1,7 @@
 package desktop
 
+import "fmt"
+
 // MonitorInfo describes a connected display output.
 type MonitorInfo struct {
 	Index     int    `json:"index"`
@@ -30,18 +32,25 @@ func GetScreenResolution(displayIndex int) (int, int) {
 // GetScreenOrigin returns where the given monitor sits in virtual screen space.
 // An unknown index is (0, 0), matching capture's fall back to the whole screen.
 func GetScreenOrigin(displayIndex int) (int, int) {
+	x, y, _ := FindScreenOrigin(displayIndex)
+	return x, y
+}
+
+// FindScreenOrigin is GetScreenOrigin for callers that must tell a display at
+// (0, 0) from one whose origin cannot be read.
+func FindScreenOrigin(displayIndex int) (int, int, error) {
 	monitors, err := ListMonitors()
 	if err != nil {
-		return 0, 0
+		return 0, 0, fmt.Errorf("list displays: %w", err)
 	}
 	return monitorOrigin(monitors, displayIndex)
 }
 
-func monitorOrigin(monitors []MonitorInfo, displayIndex int) (int, int) {
+func monitorOrigin(monitors []MonitorInfo, displayIndex int) (int, int, error) {
 	for _, m := range monitors {
 		if m.Index == displayIndex {
-			return m.X, m.Y
+			return m.X, m.Y, nil
 		}
 	}
-	return 0, 0
+	return 0, 0, fmt.Errorf("no display with index %d", displayIndex)
 }

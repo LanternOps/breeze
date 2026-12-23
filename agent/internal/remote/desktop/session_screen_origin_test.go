@@ -10,11 +10,11 @@ import (
 
 func TestMonitorOrigin(t *testing.T) {
 	monitors := []MonitorInfo{{Index: 0}, {Index: 1, X: 1280, Y: 20}}
-	if x, y := monitorOrigin(monitors, 1); x != 1280 || y != 20 {
-		t.Fatalf("monitor 1 origin = %d,%d", x, y)
+	if x, y, err := monitorOrigin(monitors, 1); err != nil || x != 1280 || y != 20 {
+		t.Fatalf("monitor 1 origin = %d,%d, %v", x, y, err)
 	}
-	if x, y := monitorOrigin(monitors, 7); x != 0 || y != 0 {
-		t.Fatalf("unknown index origin = %d,%d, want 0,0", x, y)
+	if x, y, err := monitorOrigin(monitors, 7); err == nil || x != 0 || y != 0 {
+		t.Fatalf("unknown index origin = %d,%d, %v, want 0,0 and an error", x, y, err)
 	}
 }
 
