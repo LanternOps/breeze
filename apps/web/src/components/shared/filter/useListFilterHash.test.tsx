@@ -74,6 +74,15 @@ describe('useListFilterHash', () => {
     expect(window.location.hash).not.toContain('status=');
   });
 
+  it('hands on the value that cannot be read, so Advanced can name what is damaged', () => {
+    const raw = encodeListFilter({ operator: 'AND', conditions: [...OPEN.conditions, { field: 'a b', operator: 'equals', value: 'x' }] } as FilterConditionGroup);
+    go(`#filters=${raw}`);
+    const { result } = renderHook(() => useListFilterHash({ supports }));
+    expect(result.current.unreadableFilter).toBe(raw);
+    act(() => result.current.clearFilters());
+    expect(result.current.unreadableFilter).toBeUndefined();
+  });
+
   it('an unreadable link stays until the filter is set or cleared', () => {
     go('#filters=broken');
     const { result } = renderHook(() => useListFilterHash({ supports }));

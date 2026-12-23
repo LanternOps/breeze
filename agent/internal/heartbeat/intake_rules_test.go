@@ -335,11 +335,15 @@ func TestFlappingDiskCostsFewerAndFewerReconnects(t *testing.T) {
 	p := startIntakeProcess(t, newRestAPI(t, 200).URL, t.TempDir(), nil)
 	guard := p.commandJournal.store
 	guard.resumeAfter, guard.resumeMax = 10*time.Minute, 35*time.Minute
-	changes := 0
-	guard.onSession = func() { changes++ }
+	var changes atomic.Int32
+	guard.onSession = func() { changes.Add(1) }
 	full := fmt.Errorf("%w: full", cmdstore.ErrNotDurable)
 	fail := func() { guard.noteIntake(cmdstore.NotDurable, full) }
-	record := func() bool { guard.noteIntake(cmdstore.Run, nil); return guard.Session() != "" }
+	record := func() bool {
+		guard.noteIntake(cmdstore.Run, nil)
+		p.awaitTry(t)
+		return guard.Session() != ""
+	}
 	age := func(d time.Duration) { // time passes
 		guard.mu.Lock()
 		defer guard.mu.Unlock()
@@ -357,8 +361,8 @@ func TestFlappingDiskCostsFewerAndFewerReconnects(t *testing.T) {
 			t.Fatalf("relapse %d: not trusted after %v", i, pause)
 		}
 	}
-	if changes != 8 {
-		t.Fatalf("%d session changes, want 8", changes)
+	if n := changes.Load(); n != 12 { // it is withdrawn, replaced, and named
+		t.Fatalf("%d session changes, want 12", n)
 	}
 	age(35 * time.Minute) // a long good period
 	fail()

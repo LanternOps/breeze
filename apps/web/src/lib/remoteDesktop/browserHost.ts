@@ -1,15 +1,16 @@
-import type {
-  ImageFormat,
-  LifecycleEvent,
-  LocalClipboardIO,
-  PeerMediaContext,
-  PrefsStore,
-  RemoteDesktopHost,
+import {
+  ClipboardReadRefusedError,
+  type ImageFormat,
+  type LifecycleEvent,
+  type LocalClipboardIO,
+  type PeerMediaContext,
+  type PrefsStore,
+  type RemoteDesktopHost,
 } from '@breeze/remote-desktop-ui';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { useAuthStore } from '@/stores/auth';
 import { registerLogoutHook } from '@/stores/logoutHooks';
-import { createMediaWatchdog } from './mediaWatchdog';
+import { createMediaWatchdog, isPicture } from './mediaWatchdog';
 import { readInboundVideo } from './rawInboundVideo';
 
 const AUTH_STORAGE_KEY = 'breeze-auth';
@@ -39,6 +40,18 @@ export type BrowserHost = RemoteDesktopHost & {
   dispose(): void;
 };
 
+/** Whether the browser does not let this page read the clipboard, as opposed to finding nothing on it. */
+async function isRefusal(err: unknown): Promise<boolean> {
+  if ((err as { name?: unknown } | null)?.name === 'NotAllowedError') return true;
+  try {
+    // Not every browser has this permission; one that does not throws.
+    const { state } = await navigator.permissions.query({ name: 'clipboard-read' as PermissionName });
+    return state === 'denied';
+  } catch {
+    return false;
+  }
+}
+
 /** The tab is done with the session, or not in front: the local clipboard stays untouched. */
 function clipboardWhile(isActive: () => boolean): LocalClipboardIO {
   const read = async <T>(from: () => Promise<T | null>): Promise<T | null> => {
@@ -46,8 +59,10 @@ function clipboardWhile(isActive: () => boolean): LocalClipboardIO {
     try {
       const value = await from();
       return isActive() ? value : null;
-    } catch {
-      return null; // Refused, or nothing of this kind on it.
+    } catch (err) {
+      // Also when the browser's own prompt has the focus now.
+      if (await isRefusal(err)) throw new ClipboardReadRefusedError();
+      return null; // Nothing of this kind on it.
     }
   };
   const requireActive = () => {
@@ -149,15 +164,37 @@ function watchMedia(ctx: PeerMediaContext): () => void {
   let pictureSeen = false;
   let silentPolls = 0;
   let lastTime = video.currentTime;
-  const onFrame: VideoFrameRequestCallback = (_now, { width }) => {
+  const onFrame: VideoFrameRequestCallback = (_now, { width, height, receiveTime, presentationTime }) => {
     if (detached) return;
     frameHandle = video.requestVideoFrameCallback(onFrame);
-    pictureSeen = true;
+    callbacksWork = true;
     silentPolls = 0;
-    watchdog.onFramePresented({ width });
+    if (!isPicture({ width, height })) return;
+    pictureSeen = true;
+    watchdog.onFramePresented({ width, height });
+    const now = performance.now();
+    ctx.framePresented({ width, height, presentedAt: Math.min(presentationTime ?? now, now), receivedAt: receiveTime });
   };
+
+  // For a monitor switch every frame counts, not only the first, and an old one
+  // must not pass for a new one. So a picture is reported here only while its
+  // clock moves, as old as the last look, and never where frame callbacks work.
+  let callbacksWork = false;
+  let lookedAt = performance.now();
+  let clockThen = video.currentTime;
+  const reportMovedPicture = () => {
+    const since = lookedAt;
+    const moved = video.currentTime !== clockThen;
+    lookedAt = performance.now();
+    clockThen = video.currentTime;
+    const size = { width: video.videoWidth, height: video.videoHeight };
+    if (callbacksWork || !moved || document.hidden || video.readyState < 2 || !isPicture(size)) return;
+    ctx.framePresented({ ...size, presentedAt: since });
+  };
+
   const checkPicture = () => {
-    const hasPicture = video.readyState >= 2 && video.videoWidth > 0;
+    const size = { width: video.videoWidth, height: video.videoHeight };
+    const hasPicture = video.readyState >= 2 && isPicture(size);
     silentPolls = hasPicture && !document.hidden ? silentPolls + 1 : 0;
     if (silentPolls < (hasFrameCallback ? SILENT_POLLS : 1)) return;
     // A frozen video keeps its picture; only its clock tells.
@@ -165,12 +202,13 @@ function watchMedia(ctx: PeerMediaContext): () => void {
     lastTime = video.currentTime;
     if (pictureSeen && !moved) return;
     pictureSeen = true;
-    watchdog.onFramePresented({ width: video.videoWidth });
+    watchdog.onFramePresented(size);
   };
   if (hasFrameCallback) frameHandle = video.requestVideoFrameCallback(onFrame);
 
   const poll = async () => {
     checkPicture();
+    reportMovedPicture();
     if (reading) {
       watchdog.onStats(null);
       return;
@@ -334,7 +372,8 @@ export function createBrowserHost({
     async readPasteText() {
       try {
         return await navigator.clipboard.readText();
-      } catch {
+      } catch (err) {
+        if (await isRefusal(err)) throw new ClipboardReadRefusedError();
         return null;
       }
     },

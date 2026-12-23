@@ -526,7 +526,7 @@ func TestDuplicateOfACommandForgottenInARotationDoesNotRun(t *testing.T) {
 }
 
 // While the store cannot record, the server is told no session; the agent works
-// as it did without a store. Once it can again, the session comes back.
+// as it did without a store. Once it can again, it is told a new one.
 func TestSessionIsWithdrawnWhileTheStoreCannotRecord(t *testing.T) {
 	api := newSessionLog(t, true)
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
@@ -550,7 +550,10 @@ func TestSessionIsWithdrawnWhileTheStoreCannotRecord(t *testing.T) {
 	time.Sleep(time.Second)
 	recorded := uuid.NewString()
 	api.write(t, map[string]any{"id": recorded, "type": deliveryTestType})
-	awaitCond(t, "a connection under the session", func() bool { return slices.Equal(api.seen(), []string{session, "", session}) })
+	awaitCond(t, "a connection under a session", func() bool { return len(api.seen()) == 3 })
+	if got, now := api.seen()[2], p.store.Identity().SessionID; got != now || got == session {
+		t.Fatalf("connected under %q; the store has %q, and had %q", got, now, session)
+	}
 	p.wantRuns(t, refused, 0)
 	p.wantRuns(t, runs, 1)
 	awaitCond(t, "the recorded command to run", func() bool { return p.runs.of(recorded) == 1 })

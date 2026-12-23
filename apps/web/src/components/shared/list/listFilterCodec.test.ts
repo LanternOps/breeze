@@ -7,6 +7,14 @@ const B = { field: 'b', operator: 'contains', value: 'y' } as const;
 const raw = (group: unknown) => encodeListFilter(group as FilterConditionGroup);
 
 describe('readDamagedFilter', () => {
+  it('keeps a device custom field, which can be read, beside a part that cannot', () => {
+    const rack = { field: 'device.custom.rack_no', operator: 'equals', value: '4' };
+    expect(readDamagedFilter(raw({ operator: 'AND', conditions: [rack, { field: 'a b', operator: 'equals', value: 'x' }] }))).toEqual({
+      rest: { operator: 'AND', conditions: [rack] },
+      parts: [{ kind: 'condition', field: 'a b', operator: 'equals' }],
+    });
+  });
+
   it('splits a filter into what reads and what does not', () => {
     const filter = { operator: 'AND', conditions: [A, { field: 'c', operator: 'resembles', value: 1 }, { operator: 'OR', conditions: [B, { field: 'd', operator: 'equals', value: null }] }] };
     expect(readDamagedFilter(raw(filter))).toEqual({

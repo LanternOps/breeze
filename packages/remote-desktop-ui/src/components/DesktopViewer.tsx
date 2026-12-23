@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useMemo, useRef, useCallback, useState } from 'react';
 import { sessionTargetOf, type ConnectionInput, type SessionTarget } from '../connectionInput';
 import { type EndedReason, type RemoteDesktopHost } from '../host';
 import { clipboardWhile, componentOwnsTeardown, endedText, stopMedia } from '../hostTeardown';
@@ -39,7 +39,7 @@ import { InputSequencer } from '../inputSequencer';
 import { ReliableInputRouter } from '../reliableInput';
 import { GeometryHold } from '../geometryHold';
 import { DEFAULT_WHEEL_ACCUMULATOR, wheelDeltaToSteps } from '../wheel';
-import { ClipboardSync, type ClipboardSyncState } from '../clipboardSync';
+import { ClipboardReadRefusedError, ClipboardSync, type ClipboardSyncState } from '../clipboardSync';
 import { clipboardFailureMessage, type ClipboardChipInput } from '../clipboardChip';
 import { parseClipboardPolicy, type VncClipboardState } from '../vncClipboard';
 import {
@@ -51,6 +51,7 @@ import {
   modifiersReleasedByKeyPress,
   keysDownForRouting,
   viewerShortcut,
+  shortcutLabel,
   isPasteChord,
   isCopyChord,
   countsAsOperatorInput,
@@ -87,6 +88,7 @@ import {
   shouldLockKeyboard,
   type KeyboardLockController,
 } from '../keyboardLock';
+import { createFullscreen, useFullscreen, type Fullscreen } from '../fullscreen';
 import { ENGLISH, formatViewerString, type PlainStringKey, type ViewerStrings } from '../strings/types';
 import { ViewerTextError, errorText, serverTextOr } from '../strings/viewerText';
 import { ViewerStringsProvider, useLiveViewerStrings } from '../strings/StringsContext';
@@ -103,6 +105,8 @@ const LOST_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | 
 const HOLD_LINES: ReadonlySet<PlainStringKey | null> = new Set<PlainStringKey | null>([
   'inputWaitsForPicture', 'clickWaitsForPicture', 'keyHeldTooEarly', 'textTypedTooEarly',
 ]);
+/** Longer than any session: this line goes when it is no longer true. */
+const UNTIL_REMOVED_MS = 2 ** 31 - 1;
 const SAS_SENT_TTL_MS = 2_000;
 
 /** A press worth a notice when it is lost: no repeat, no modifier alone, not the shortcut that works anyway. */
@@ -111,13 +115,12 @@ function isDeliberateKey(e: KeyboardEvent): boolean {
     && (mapKey(e) !== null || isNamedKey(e));
 }
 
-function toggleDocumentFullscreen(): void {
-  const fs = document.fullscreenElement
-    ? document.exitFullscreen()
-    : document.documentElement.requestFullscreen();
+function toggleByShortcut(fullscreen: Fullscreen, e: KeyboardEvent): void {
+  // The window changes later than it is asked to: a held key would go back and forth.
+  if (fullscreen.form === 'window' && e.repeat) return;
   // Best-effort, but leave a breadcrumb (parity with ViewerToolbar's
   // toggleFullscreen) so a "hotkey does nothing" report is diagnosable.
-  fs.catch((err) => console.warn('Fullscreen hotkey failed:', err));
+  fullscreen.toggle().catch((err) => console.warn('Fullscreen hotkey failed:', err));
 }
 
 interface Props {
@@ -341,6 +344,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     onClosing: () => dropPendingInputRef.current(),
     // Sends releases left over from the previous peer.
     onOpened: () => { getInputSenderRef.current(); },
+    onSwitchStalled: (stalled) => {
+      if (stalled) showHeldLine();
+      else if (lineRef.current === 'monitorSwitchStalled') setInputNotice(null);
+    },
     onTerminal: (detail) => endForRef.current({ kind: 'media', detail }),
   });
   const mediaGate = mediaGateRef.current;
@@ -373,6 +380,17 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const sayHeld = useCallback((text: PlainStringKey) => {
     if (webrtcRef.current && lineRef.current !== text) saySmall(text);
   }, []);
+  /** Why input is blocked: no picture yet, or not yet that of the monitor that was asked for. */
+  const heldText = useCallback((): PlainStringKey => {
+    if (mediaGate.isSwitchStalled()) return 'monitorSwitchStalled';
+    return mediaGate.isSwitching() ? 'clickWaitsForPicture' : 'inputWaitsForPicture';
+  }, [mediaGate]);
+  /** The same, for a toolbar action: shown each time, beside a line about a paste. */
+  const showHeldLine = useCallback(() => {
+    const text = heldText();
+    setInputNotice(stringsRef.current[text], text === 'monitorSwitchStalled' ? UNTIL_REMOVED_MS : undefined);
+    if (text !== 'inputWaitsForPicture') lineRef.current = text;
+  }, [heldText]);
   /** A new hold: its first click or key gets the line for its full time. */
   const startHold = useCallback(() => {
     if (HOLD_LINES.has(lineRef.current)) lineRef.current = null;
@@ -654,6 +672,8 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const statsOverlayRef = useRef(false);
   const [statsSample, setStatsSample] = useState<StatsSample | null>(null);
   const keyboardLockRef = useRef<KeyboardLockController | null>(null);
+  const fullscreen = useMemo(() => createFullscreen(host.windowFullscreen), [host]);
+  const isFullscreen = useFullscreen(fullscreen);
   // Remembered audio is turned back on once the session has a track (#8241).
   // State, so a prefs read that lands after the track still triggers it.
   const [pendingAudioRestore, setPendingAudioRestore] = useState(false);
@@ -2055,7 +2075,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const keyboardLock = keyboardLockRef.current;
     if (!keyboardLock) return;
     const sync = (focused = document.hasFocus()) => keyboardLock.sync(shouldLockKeyboard({
-      fullscreen: !!document.fullscreenElement,
+      fullscreen: fullscreen.active(),
       focused,
       connected: status === 'connected',
       viewOnly,
@@ -2063,17 +2083,32 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const onChange = () => sync();
     const onBlur = () => sync(false);
     sync();
-    document.addEventListener('fullscreenchange', onChange);
+    const unsubscribe = fullscreen.subscribe(onChange);
     window.addEventListener('focus', onChange);
     window.addEventListener('blur', onBlur);
     return () => {
-      document.removeEventListener('fullscreenchange', onChange);
+      unsubscribe();
       window.removeEventListener('focus', onChange);
       window.removeEventListener('blur', onBlur);
     };
-  }, [status, viewOnly]);
+  }, [status, viewOnly, fullscreen]);
 
   useEffect(() => () => { keyboardLockRef.current?.release(); }, []);
+
+  useEffect(() => () => fullscreen.leave(), [fullscreen]);
+
+  // The browser says how to leave the page's full screen. For the window nobody
+  // does, and Esc goes to the remote. noVNC takes every key, the shortcut too,
+  // and without a transport nothing listens: there only the button leaves it.
+  const shortcutReachesUs = transport === 'webrtc' || transport === 'websocket';
+  useEffect(() => {
+    if (fullscreen.form !== 'window' || !isFullscreen) return;
+    const text = shortcutReachesUs
+      ? formatViewerString(stringsRef.current.fullscreenExitShortcut, { shortcut: shortcutLabel('F', VIEWER_OS, stringsRef.current) })
+      : stringsRef.current.fullscreenExitButton;
+    setStatusNotice(text);
+    return () => setStatusNotice((shown) => (shown === text ? null : shown));
+  }, [fullscreen, isFullscreen, shortcutReachesUs]);
 
   // Request monitor list and listen for control channel responses (WebRTC only)
 	  useEffect(() => {
@@ -2106,12 +2141,15 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
             break;
           case 'monitor_switched':
             if (isCurrentChannel()) setActiveMonitor(msg.index ?? 0);
+            // Before the new epochs: what is held is released under the old ones.
+            if (host.media && isCurrentChannel()) mediaGate.onMonitorSwitched(msg);
             // Carries the new geometry epoch (and reset epoch) for input.
             reliableInput.onControlMessage(msg);
             // A resolution change holds pointer input until the new size
             // is on screen (#11754).
             geometryHold.onControlMessage(msg, performance.now());
-            if (lineRef.current === 'clickWaitsForPicture') startHold();
+            // The answer to a switch is part of the same hold.
+            if (lineRef.current === 'clickWaitsForPicture' && !mediaGate.isSwitching()) startHold();
             // Request a keyframe so the browser decoder gets a fresh IDR
             // with the new resolution's SPS/PPS immediately.
             ch.send(JSON.stringify({ type: 'request_keyframe' }));
@@ -2226,7 +2264,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
 	    // webrtcEpoch: re-attach to the NEW control channel after an
 	    // auto-reconnect — without it this stays bound to the dead channel and
 	    // monitor list / sessions / desktop_state silently stop updating.
-	  }, [transport, webrtcEpoch]);
+	  }, [transport, webrtcEpoch, host, mediaGate]);
 
   // Keep agent cursor streaming in sync with the local Remote Cursor toggle.
   useEffect(() => {
@@ -2476,7 +2514,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const sendComposedText = useCallback((text: string) => {
     if (viewOnlyRef.current) return;
     if (inputBlocked()) {
-      sayHeld('inputWaitsForPicture');
+      sayHeld(heldText());
       return;
     }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
@@ -2550,7 +2588,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // `input` could land after the release on `control` as stray key-ups.
   const handleReleaseStuckKeys = useCallback(() => {
     if (inputBlocked()) {
-      setInputNotice(strings.inputWaitsForPicture);
+      showHeldLine();
       return;
     }
     const control = transportRef.current === 'webrtc' ? webrtcRef.current?.controlChannel : undefined;
@@ -2716,7 +2754,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     focusKeyboardTarget(e.currentTarget as HTMLElement);
     if (viewOnlyRef.current) return;
     if (inputBlocked()) {
-      sayHeld('inputWaitsForPicture');
+      sayHeld(heldText());
       return;
     }
     // Back/forward only for an agent that injects them (W2c); otherwise they
@@ -2825,7 +2863,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handlePasteAsKeystrokes = useCallback(async () => {
     if (viewOnlyRef.current) return;
     if (inputBlocked()) {
-      setPasteNotice(strings.inputWaitsForPicture);
+      setPasteNotice(strings[heldText()]);
       return;
     }
     // Reset before the awaits below: view-only switched on during them sets
@@ -2836,7 +2874,14 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     const sayStopped = () => {
       if (closures !== inputClosuresRef.current && expectsInput()) warnAboutPaste(strings.pasteStopped);
     };
-    const text = await host.readPasteText();
+    let text: string | null;
+    try {
+      text = await host.readPasteText();
+    } catch (err) {
+      if (!(err instanceof ClipboardReadRefusedError)) throw err;
+      if (expectsInput()) warnAboutPaste(clipboardFailureMessage('refused', 'paste', strings));
+      return;
+    }
     if (!text) return;
 
     // The handshake is sent the moment the control channel opens, but a paste
@@ -2916,14 +2961,16 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       return;
     }
     if (inputBlocked()) {
-      if (!pasteWarningRef.current) setPasteNotice(strings.inputWaitsForPicture);
+      if (!pasteWarningRef.current) setPasteNotice(strings[heldText()]);
       return;
     }
     const target = activeClipboard();
     if (!target) return;
-    const outcome = await target.sendLocalClipboard();
+    const closures = inputClosuresRef.current;
+    const outcome = await target.sendLocalClipboard(() => closures === inputClosuresRef.current);
     if (tornDownRef.current) return;
-    if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send', strings));
+    if (outcome.result === 'stopped') setPasteNotice(strings.clickWaitsForPicture);
+    else if (outcome.result === 'failed') setPasteNotice(clipboardFailureMessage(outcome.reason, 'send', strings));
     else if (outcome.result === 'empty') setPasteNotice(strings.clipboardEmpty);
   }, [activeClipboard, inputBlocked, strings]);
 
@@ -2956,14 +3003,14 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // A key that must not reach the remote: only the fullscreen shortcut works.
   const keepKeyLocal = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
-    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleDocumentFullscreen();
-  }, []);
+    if (viewerShortcut(e.nativeEvent, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen, e.nativeEvent);
+  }, [fullscreen]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     const ne = e.nativeEvent;
     if (inputBlocked()) {
       unsentKeysRef.current.add(ne);
-      if (isDeliberateKey(ne)) sayHeld('inputWaitsForPicture');
+      if (isDeliberateKey(ne)) sayHeld(heldText());
       return keepKeyLocal(e);
     }
     if (unsentKeysRef.current.blocks(ne)) {
@@ -2978,7 +3025,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     // View-only: nothing is forwarded. The fullscreen host key still works;
     // paste-as-keystrokes would be input, and there is nothing held to release.
     if (viewOnlyRef.current) {
-      if (viewerShortcut(ne, VIEWER_OS) === 'fullscreen') toggleDocumentFullscreen();
+      if (viewerShortcut(ne, VIEWER_OS) === 'fullscreen') toggleByShortcut(fullscreen, ne);
       return;
     }
     // Every forwarded keyboard event states the Caps Lock state it was typed
@@ -3052,7 +3099,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       if (shortcut === 'paste-keystrokes') {
         handlePasteAsKeystrokes();
       } else {
-        toggleDocumentFullscreen();
+        toggleByShortcut(fullscreen, ne);
       }
       return;
     }
@@ -3077,9 +3124,11 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         );
       }
       const closures = inputClosuresRef.current;
+      const maySend = () => closures === inputClosuresRef.current;
+      const sayStopped = () => { if (expectsInput()) warnAboutPaste(strings.pasteStopped); };
       const dispatchPaste = () => {
-        if (closures !== inputClosuresRef.current) {
-          if (expectsInput()) warnAboutPaste(strings.pasteStopped);
+        if (!maySend()) {
+          sayStopped();
           return;
         }
         // capsLock is captured from the original event: this dispatches after
@@ -3108,8 +3157,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
         dispatchPaste();
         return;
       }
-      void sync.pasteTransaction(dispatchPaste).then((outcome) => {
+      void sync.pasteTransaction(dispatchPaste, maySend).then((outcome) => {
         if (tornDownRef.current) return;
+        if (outcome.result === 'stopped') sayStopped();
         if (outcome.result === 'failed') warnAboutPaste(clipboardFailureMessage(outcome.reason, 'paste', strings));
       });
       return;
@@ -3161,7 +3211,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     if (ne.code) heldKeyNameByCodeRef.current.set(ne.code, key);
     if (keyFields.code) heldCodeByKeyRef.current.set(key, keyFields.code);
     sendInputFn({ type: 'key_down', key, capsLock, ...keyFields });
-  }, [strings, sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
+  }, [strings, sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal, fullscreen]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
@@ -3239,9 +3289,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handleSwitchMonitor = useCallback((index: number) => {
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
+      if (host.media) mediaGate.requestSwitch(index);
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
     }
-  }, []);
+  }, [host, mediaGate]);
 
   // Reconnects over WebRTC unconditionally, and deliberately carries no
   // `webrtcSupported` guard: it is unreachable on a WebView without WebRTC.
@@ -3353,9 +3404,9 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   // For a toolbar action: says why nothing is sent.
   const refuseBlockedInput = useCallback((): boolean => {
     if (!inputBlocked()) return false;
-    setInputNotice(strings.inputWaitsForPicture);
+    showHeldLine();
     return true;
-  }, [strings, inputBlocked]);
+  }, [showHeldLine, inputBlocked]);
 
   const handleSendKeys = useCallback((key: string, modifiers: string[]) => {
     if (viewOnlyRef.current) return;
@@ -3728,6 +3779,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   return (
     <div ref={rootRef} className="flex flex-col h-screen bg-gray-900">
       <ViewerToolbar
+        fullscreen={fullscreen}
         clipboardChip={{
           input: clipboardChipInput,
           onCopyRemote: () => { void handleCopyRemoteClipboard(); },
@@ -3822,7 +3874,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               ref={imeInputRef}
               capture={composition}
               blocked={inputBlocked}
-              onDropped={() => sayHeld(inputBlocked() ? 'inputWaitsForPicture' : 'textTypedTooEarly')}
+              onDropped={() => sayHeld(inputBlocked() ? heldText() : 'textTypedTooEarly')}
               onKeyDown={handleKeyDown}
               onKeyUp={handleKeyUp}
               onFocus={handleInputFocus}
