@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useHashState } from '@/lib/useHashState';
 import { claimSamePageHistory } from '@/lib/samePageHistory';
-import { pushUrl, replaceUrl, URL_CHANGE_EVENT } from '@/lib/replaceUrl';
+import { markHistoryEntry, pushUrl, replaceUrl, URL_CHANGE_EVENT } from '@/lib/replaceUrl';
 import { linkableFilter, unreadableValue } from '../shared/list/listFilterCodec';
 import type { FilterBarState } from '../shared/filter/types';
 import { normalizeTicketFilter } from './ticketFilterQuery';
@@ -19,8 +19,10 @@ const SEARCH_DEBOUNCE_MS = 300;
  *  opened from the board: the entry before it is that board. Kept in the entry
  *  itself so it survives Back / Forward, a remount and a reload. */
 const FOCUS_ENTRY_MARK = 'breezeTicketsFocus';
-export const onFocusEntryFromBoard = (): boolean =>
-  (window.history.state as Record<string, unknown> | null)?.[FOCUS_ENTRY_MARK] === true;
+/** The view behind a ticket link, in the entry of that link (null: none). */
+const LEFT_VIEW_MARK = 'breezeTicketsLeftView';
+const entryState = (): Record<string, unknown> => (window.history.state as Record<string, unknown> | null) ?? {};
+export const onFocusEntryFromBoard = (): boolean => entryState()[FOCUS_ENTRY_MARK] === true;
 
 /** Whether the person has the tab; null while that is still being asked. */
 export type TabAccess = Record<'review' | 'archived', boolean | null>;
@@ -73,8 +75,10 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
   useEffect(() => { pagePath.current = window.location.pathname + window.location.search; }, []);
 
   // A link that names only a ticket (a notice, a mail) replaces the address of
-  // the board, or of the ticket open over it: the view that address held, to go
-  // back to. A site is not kept: it resolves from the address, by itself.
+  // the board, or of the ticket open over it. The view that address held is what
+  // going back returns to. A site is not kept: it resolves from the address, by
+  // itself. The view is written into the link's own history entry, so Back,
+  // Forward and a reload find the one that belongs to it.
   const leftBoard = useRef<View | null>(null);
   const written = useRef<QueueHash>(queueHash);
   const before = useRef({ hash: queueHash, view: viewOf(queueHash, searchText) });
@@ -82,14 +86,18 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     const from = before.current;
     before.current = { hash: queueHash, view: viewOf(queueHash, searchText) };
     if (from.hash === queueHash || written.current === queueHash) return;
-    const sameTicket = queueHash.selection === from.hash.selection;
-    const onlyTicket = queueHash.selection !== null && queueHash.siteId === undefined && !namesView(viewOf(queueHash, queueHash.search))
-      // The ticket's own address, read again with the queue in it, still names only the ticket.
-      && (!queueHash.queue || sameTicket);
-    if (!onlyTicket) leftBoard.current = null;
-    else if (namesView(from.view)) leftBoard.current = from.view;
-    // From one ticket to the next the view of the first stays; a board without one leaves none.
-    else if (from.hash.selection === null) leftBoard.current = null;
+    const known = entryState();
+    if (queueHash.selection === null) leftBoard.current = null;
+    // An entry this page has been on before, or whose own address was read again.
+    else if (LEFT_VIEW_MARK in known || FOCUS_ENTRY_MARK in known) leftBoard.current = (known[LEFT_VIEW_MARK] as View | null | undefined) ?? null;
+    else {
+      const onlyTicket = !queueHash.queue && queueHash.siteId === undefined && !namesView(viewOf(queueHash, queueHash.search));
+      if (!onlyTicket) leftBoard.current = null;
+      else if (namesView(from.view)) leftBoard.current = from.view;
+      // From one ticket to the next the view of the first stays; a board without one leaves none.
+      else if (from.hash.selection === null) leftBoard.current = null;
+      markHistoryEntry({ [LEFT_VIEW_MARK]: leftBoard.current });
+    }
   }, [queueHash, searchText]);
 
   // Single writer for the hash: state and URL always move together. Omitted
@@ -102,7 +110,8 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     const next: QueueHash = { ...now.hash, selection: now.focusKey, comment: null, search: now.searchText, ...changes, queue };
     live.current = { hash: next, focusKey: next.selection, tab: queue ?? 'open', searchText: next.search };
     written.current = next;
-    if (next.selection === null || changes.queue) leftBoard.current = null;
+    const forgets = next.selection === null || changes.queue !== undefined;
+    if (forgets) leftBoard.current = null;
     setRouteFocus(null);
     setRestTab(queue ?? 'open');
     setQueueHash(next);
@@ -112,8 +121,11 @@ export function useTicketQueueHash({ routeTicketId, access }: { routeTicketId?: 
     if (push) {
       // Back returns to a board with the search as it was typed.
       if (now.searchText !== now.hash.search) replaceUrl(urlOf({ ...next, selection: now.focusKey }));
-      pushUrl(urlOf(next), { [FOCUS_ENTRY_MARK]: true });
-    } else replaceUrl(urlOf(next));
+      pushUrl(urlOf(next), { [FOCUS_ENTRY_MARK]: true, [LEFT_VIEW_MARK]: null });
+    } else {
+      replaceUrl(urlOf(next));
+      if (forgets && LEFT_VIEW_MARK in entryState()) markHistoryEntry({ [LEFT_VIEW_MARK]: null });
+    }
     pagePath.current = window.location.pathname + window.location.search;
   }, [setQueueHash, routeTicketId]);
 

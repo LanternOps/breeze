@@ -397,9 +397,11 @@ describe('the keys act on a row that is on screen', () => {
   /** Every key that acts on the active row, with nothing done. */
   const nothing = async () => {
     const at = hash();
+    const said = screen.getByTestId('tickets-queue-announcer').textContent;
     for (const key of ['a', 'Enter', 'r', 'n', 'e', 'x', 'j', 'a']) press(key);
     await tick(20);
     expect(assigned()).toEqual([]);
+    expect(screen.getByTestId('tickets-queue-announcer').textContent).toBe(said);
     expect(hash()).toBe(at);
     expect(screen.queryByTestId('tickets-focus')).toBeNull();
   };
@@ -408,6 +410,15 @@ describe('the keys act on a row that is on screen', () => {
     await activeRow();
     list = () => json({ error: 'x' }, 500);
     fireEvent.click(quick('imported'));
+    await screen.findByTestId('tickets-error');
+    await nothing();
+  });
+
+  it('nothing when the same list could not be read again', async () => {
+    list = () => json({ data: [ticket(1), ticket(2)] });
+    await activeRow();
+    list = () => json({ error: 'x' }, 500);
+    act(() => announceTicketRepliesArrived({ 'tk-1': 1 }));
     await screen.findByTestId('tickets-error');
     await nothing();
   });
@@ -558,6 +569,52 @@ describe('a ticket link that arrives over a filtered queue', () => {
     await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-2'));
     fireEvent.click(screen.getByTestId('ticket-focus-back'));
     await waitFor(() => expect(hash()).toBe('#q=vpn'));
+  });
+
+  const step = async (by: 1 | -1, to: string) => {
+    act(() => history.go(by));
+    await waitFor(() => expect(hash()).toBe(to));
+    await tick(20);
+  };
+  it.each(['mine', 'open'])('Back and Forward over ticket links keep the view each was opened over (%s)', async (queue) => {
+    const at = `${queue === 'mine' ? '#queue=mine&' : '#'}sort=due&q=vpn`;
+    const over = (n: number) => `#T-${n}&queue=${queue}`;
+    list = () => json({ data: [ticket(1), ticket(2), ticket(3)] });
+    open(`/tickets${at}`);
+    await board();
+    for (const n of [2, 3]) {
+      go(`#T-${n}`);
+      await waitFor(() => expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent(`tk-${n}`));
+      await tick(20);
+      if (queue === 'mine') expect(hash()).toBe(over(n));
+    }
+    const second = queue === 'mine' ? over(2) : '#T-2';
+    await step(-1, second);
+    await step(-1, at);
+    await step(1, second);
+    fireEvent.click(screen.getByTestId('ticket-focus-back'));
+    await waitFor(() => expect(hash()).toBe(at));
+    expect(screen.queryByTestId('tickets-focus')).toBeNull();
+  });
+
+  it('Back to a ticket that was opened over no filter does not take the filter it was left for', async () => {
+    open('/tickets#T-1');
+    await screen.findByTestId('ticket-workbench-mock');
+    go('#type=incident');
+    await waitFor(() => expect(lastQuery()).toContain('ticketType=incident'));
+    await step(-1, '#T-1');
+    fireEvent.click(await screen.findByTestId('ticket-focus-back'));
+    await waitFor(() => expect(hash()).toBe(''));
+  });
+
+  it('a reload keeps the view behind a ticket link', async () => {
+    open(`/tickets${view}`);
+    await board();
+    await link(2);
+    cleanup();
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId('ticket-focus-back'));
+    await waitFor(() => expect(hash()).toBe(view));
   });
 
   it('a view that was left for another does not come back', async () => {
@@ -781,6 +838,28 @@ describe('what could not be read', () => {
       expect(listUrls().filter((u) => !u.includes('search='))).toHaveLength(lists);
     },
   );
+
+  it('Retry after both failed shows that it loads, not the failure before', async () => {
+    list = () => json({ error: 'x' }, 500);
+    open('/tickets#T-7');
+    await screen.findByTestId('tickets-focus-error');
+    await tick(20);
+    list = never;
+    fireEvent.click(screen.getByTestId('tickets-focus-error-retry'));
+    expect(await screen.findByTestId('tickets-focus-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('tickets-lookup-failed')).toBeNull();
+  });
+
+  it('the open ticket stays when a link takes it to another tab whose list cannot be read', async () => {
+    open('/tickets#T-1&queue=mine');
+    await screen.findByTestId('ticket-workbench-mock');
+    const pane = screen.getByTestId('ticket-workbench-mock');
+    list = () => json({ error: 'x' }, 500);
+    go('#T-1&queue=closed');
+    await waitFor(() => expect(lastQuery()).not.toContain('assignee=me'));
+    await tick(30);
+    expect(screen.getByTestId('ticket-workbench-mock')).toBe(pane);
+  });
 
   it('a number the server does not know is not in this view', async () => {
     open('/tickets#T-7');

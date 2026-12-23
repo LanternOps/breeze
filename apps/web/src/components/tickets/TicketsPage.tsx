@@ -550,10 +550,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   // from the view never unmounts the open workbench (assigned with `a` out of
   // Unassigned, a first public reply out of Breaching, resolved out of an open
   // tab, #9564). Declared after the release effects above so a fresh key's
-  // row is not released in the same pass.
+  // row is not released in the same pass; after a change of the tab the row on
+  // screen is held again, whatever becomes of the next list.
   useEffect(() => {
     if (inFocus && focusedInList) setHeldTicket(focusedInList);
-  }, [inFocus, focusedInList]);
+  }, [inFocus, focusedInList, tab]);
 
   // The board's active row follows the ticket in focus, so going back lands on it.
   const focusedId = focused?.id;
@@ -614,8 +615,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   }, [lookupReady, focusAbsent, focusKey, siteFilter, lookupAttempt]);
   const lookupEnded = focusAbsent && !focusTicketId && absentLookup?.key === focusKey ? absentLookup.status : null;
   const absentNotice = lookupEnded === 'missing' ? focusKey : null;
-  // When the list failed too, its error with Retry stands for both.
-  const lookupFailed = lookupEnded === 'failed' && !error ? focusKey : null;
+  // When the list failed too, its error with Retry stands for both, and its Retry looks the ticket up again.
+  const lookupFailed = lookupEnded === 'failed' && !error && lookupReady ? focusKey : null;
 
   // Where the focused ticket sits in the list: "3 of 9" and the j/k anchor.
   const focusIndex = focusTicketId ? tickets.findIndex((t) => t.id === focusTicketId) : -1;

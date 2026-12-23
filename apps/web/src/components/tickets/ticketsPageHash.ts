@@ -178,7 +178,7 @@ const ORG_FIELDS: readonly string[] = ['category', 'assignee'];
  * anything but a category or an assignee. The site, the open ticket and keys
  * nobody here knows stay behind. A filter that holds the list, because it
  * cannot be read or is no flat list of conditions, is kept as it is: it goes on
- * holding.
+ * holding. One held only for its category or assignee is let go with it.
  */
 export function hashAcrossOrgSwitch(hash: string): string | null {
   const { queue, sort, filter, unreadableFilter, search, showMerged } = parseQueueHash(hash);
