@@ -112,7 +112,11 @@ describe('AddPackageModal', () => {
     expect(onCreated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'cat-1', name: 'Google Chrome', versionCount: 1 }),
     );
-    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success',
+      message: expect.stringMatching(/^Added Google Chrome, version .+\. The library now shows the search for it\.$/),
+    }));
   });
 
   // A URL package used to carry no installer type at all, so the agent saved the
@@ -344,6 +348,10 @@ describe('AddPackageModal', () => {
     expect(onCreated).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'cat-1', name: 'Google Chrome', versionCount: 0 }),
     );
+    expect(showToast).toHaveBeenLastCalledWith({
+      type: 'info',
+      message: 'Added Google Chrome. The library now shows the search for it.',
+    });
   });
 
   describe('package-manager source', () => {

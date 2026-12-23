@@ -241,6 +241,25 @@ describe('GET /software/deployment-requests', () => {
     expect(h.list).toHaveBeenCalledWith(expect.objectContaining({ page: 2, limit: 10 }));
   });
 
+  it('passes the filters on, and refuses an unknown value instead of ignoring it', async () => {
+    h.list.mockResolvedValue({ data: [], pagination: { page: 1, limit: 25, total: 0 } });
+
+    const res = await send('?status=failed&createdFrom=2026-03-01T05:00:00.000Z&createdBefore=2026-03-02T05:00:00.000Z');
+
+    expect(res.status).toBe(200);
+    expect(h.list).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed',
+      createdFrom: new Date('2026-03-01T05:00:00.000Z'),
+      createdBefore: new Date('2026-03-02T05:00:00.000Z'),
+    }));
+
+    h.list.mockClear();
+    for (const query of ['?status=done', '?createdFrom=2026-03-01', '?createdBefore=x']) {
+      expect((await send(query)).status, query).toBe(400);
+    }
+    expect(h.list).not.toHaveBeenCalled();
+  });
+
   it('403 for a selected-access caller; the read permission is required', async () => {
     h.auth = { ...fullPartner, partnerOrgAccess: 'selected' };
     expect((await send('')).status).toBe(403);

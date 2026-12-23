@@ -11,6 +11,8 @@ import type { DeviceRow } from '@/lib/deviceList/types';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Drawer } from '../shared/Drawer';
 import { showToast } from '../shared/Toast';
+import { useRemovedDeviceSkip } from '../devices/useRemovedDeviceSkip';
+import { useScriptRun, type ScriptTarget } from '../devices/useScriptRun';
 import { DeviceListView, type DeviceMatchingHandler, type DeviceRowsHandler } from '../devices/list/DeviceListView';
 import {
   SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS,
@@ -32,9 +34,12 @@ type Props = {
   onClose: () => void;
 };
 
-// Deploy software hands the selection to the deploy wizard through the
-// registry; the handler only has to exist.
-const HANDLERS: Record<string, DeviceRowsHandler> = { 'deploy-software': () => undefined };
+const toScriptTarget = (row: DeviceRow): ScriptTarget => ({
+  id: row.id,
+  hostname: row.hostname,
+  os: (row.os ?? '') as ScriptTarget['os'],
+  orgId: row.orgId,
+});
 
 /** How often the drawer re-reads the removal progress while a removal or an automatic uninstall of the title is under way. */
 const SUMMARY_POLL_MS = 15_000;
@@ -120,6 +125,8 @@ function useRemovalSummary(name: string, vendor: string | null, orgId: string | 
  * moved, rather than reloading the list under the pointer. On one site the
  * progress, the preview and the removal cover that site only (#14786). A
  * protected application (the Breeze agent, Breeze Assist) is offered no removal.
+ *
+ * Run script is the Devices page's own (`useScriptRun`).
  */
 export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId, onClose }: Props) {
   const { t } = useTranslation('policies');
@@ -207,9 +214,33 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
     }),
     [openRemoval, protectedTitle, t],
   );
-  const handleMatching = useCallback<DeviceMatchingHandler>((id, targets) => {
+  // Run script, as on the Devices page: a removed device among the ticked ones is skipped, after a question.
+  const [scriptBusy, setScriptBusy] = useState(false);
+  const scriptScope = JSON.stringify([softwareName, vendorOrNull, currentOrgId, siteId ?? null]);
+  const scriptRun = useScriptRun({
+    scopeKey: scriptScope,
+    busy: scriptBusy,
+    setBusy: setScriptBusy,
+  });
+  const { open: openScriptRun } = scriptRun;
+  const removedSkip = useRemovedDeviceSkip<DeviceRow>({
+    scopeKey: scriptScope,
+    onProceed: (_action, rows) => openScriptRun(rows.map(toScriptTarget)),
+  });
+  const handlers: Record<string, DeviceRowsHandler> = {
+    // Deploy software hands the selection to the deploy wizard through the
+    // registry; the handler only has to exist.
+    'deploy-software': () => undefined,
+    'run-script': (rows) => removedSkip.start('run-script', rows),
+  };
+  const handleMatching: DeviceMatchingHandler = (id, targets) => {
     if (id === 'software-remove') openRemoval(targets.knownRows, targets.deviceIds);
-  }, [openRemoval]);
+    if (id === 'run-script') {
+      const known = new Map(targets.knownRows.map((row) => [row.id, toScriptTarget(row)]));
+      openScriptRun(targets.deviceIds.map((deviceId) =>
+        known.get(deviceId) ?? { id: deviceId, hostname: deviceId, os: '' as ScriptTarget['os'], orgId: currentOrgId ?? '' }));
+    }
+  };
 
   const [stopping, setStopping] = useState(false);
   const [stopOpen, setStopOpen] = useState(false);
@@ -307,7 +338,7 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
           extraColumns={extraColumns}
           filterFields={filterFields}
           defaultColumns={SOFTWARE_APP_DEVICES_DEFAULT_COLUMNS}
-          handlers={HANDLERS}
+          handlers={handlers}
           pageActions={pageActions}
           onMatchingTargets={handleMatching}
           onRowsLoaded={handleRowsLoaded}
@@ -320,6 +351,8 @@ export default function ApplicationDevicesDrawer({ softwareName, vendor, siteId,
           testId="software-app-devices-list"
         />
       </div>
+      {removedSkip.dialog}
+      {scriptRun.dialogs}
       <SoftwareRemovalDialog
         open={removal !== null}
         title={{ name: softwareName, vendor: vendorOrNull }}
