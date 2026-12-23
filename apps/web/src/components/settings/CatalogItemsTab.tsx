@@ -1,6 +1,7 @@
 import { i18n } from '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ListPageSize } from '@breeze/shared';
 import { createPortal } from 'react-dom';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -12,12 +13,18 @@ import CatalogItemEditorDrawer from './CatalogItemEditorDrawer';
 import CatalogDistributorDrawer from './CatalogDistributorDrawer';
 import Pax8CatalogDrawer from './Pax8CatalogDrawer';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { ListPager, lastPage } from '../shared/list/ListPager';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { NoMatchState } from '../shared/states/NoMatchState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { ecExpressStatus, pax8Status } from '../../lib/api/distributors';
 import {
   listCatalog, getCatalogItem, getBundleEconomics, archiveCatalogItem, updateCatalogItem,
   computeMargin, formatMargin, marginTone,
-  CATALOG_TYPE_CHIP, CATALOG_TYPE_ORDER, CATALOG_PAGE_LIMIT,
-  type CatalogItem, type CatalogItemType, type CatalogItemDetail,
+  CATALOG_TYPE_CHIP, CATALOG_TYPE_ORDER,
+  type CatalogItem, type CatalogItemType, type CatalogSortKey, type CatalogItemDetail,
   type BundleComponentRow, type BundleEconomics,
 } from '../../lib/api/catalog';
 
@@ -25,8 +32,9 @@ const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true 
 
 type View = 'active' | 'archived';
 type TypeFilter = 'all' | CatalogItemType;
-type SortKey = 'name' | 'unitPrice' | 'margin';
-interface Sort { key: SortKey; dir: 'asc' | 'desc' }
+interface Sort { key: CatalogSortKey; dir: 'asc' | 'desc' }
+
+const SEARCH_DELAY_MS = 300;
 
 interface ExpandState {
   loading: boolean;
@@ -40,10 +48,15 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
   // INTERIM (#3777): replaced by wave-3 price books (per-item, per-currency).
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<ListPageSize>(50);
   const [view, setView] = useState<View>('active');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [search, setSearch] = useState('');
+  // The term the server is asked for; it follows the input after a short pause.
+  const [term, setTerm] = useState('');
   const [sort, setSort] = useState<Sort>({ key: 'name', dir: 'asc' });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [distributorOpen, setDistributorOpen] = useState(false);
@@ -81,24 +94,70 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
     [partnerPrice, partnerCurrency],
   );
 
-  const load = useCallback(async (v: View) => {
-    setLoading(true);
-    setError(false);
-    try {
-      const res = await listCatalog({ isActive: v === 'active', limit: CATALOG_PAGE_LIMIT });
-      if (res.status === 401) return UNAUTHORIZED();
-      if (!res.ok) { setError(true); return; }
-      const body = (await res.json().catch(() => null)) as { data?: CatalogItem[] } | null;
-      setItems(body?.data ?? []);
-      setExpanded({});
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  useEffect(() => {
+    const next = search.trim();
+    if (next === term) return;
+    const timer = setTimeout(() => { setTerm(next); setPage(1); }, SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [search, term]);
 
-  useEffect(() => { void load(view); }, [load, view, reloadKey]);
+  // Search, filter, order and pages are the server's: they cover the whole
+  // catalog, not the rows on screen. Only the newest request may answer.
+  const requestSeq = useRef(0);
+  const load = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    const current = () => seq === requestSeq.current;
+    setLoading(true);
+    const fail = (next: LoadError | null) => {
+      // Rows of an earlier question must not stand under this one.
+      setItems([]);
+      setTotal(0);
+      setError(next);
+      setLoading(false);
+    };
+    try {
+      const res = await listCatalog({
+        isActive: view === 'active',
+        itemType: typeFilter === 'all' ? undefined : typeFilter,
+        search: term || undefined,
+        sort: sort.key,
+        dir: sort.dir,
+        page,
+        limit: pageSize,
+      });
+      if (!current()) return;
+      if (res.status === 401) return UNAUTHORIZED();
+      const body = (await res.json().catch(() => null)) as
+        { data?: CatalogItem[]; pagination?: { total: number } } | null;
+      if (!current()) return;
+      if (!res.ok || !body?.data) return fail(loadErrorFromStatus(res.ok ? 500 : res.status, body));
+      const count = body.pagination?.total ?? body.data.length;
+      // The last row of the last page was archived: show the page before it.
+      if (body.data.length === 0 && count > 0 && page > 1) {
+        setPage(lastPage(count, pageSize));
+        return;
+      }
+      setItems(body.data);
+      setTotal(count);
+      setError(null);
+      setExpanded({});
+      setLoading(false);
+    } catch (err) {
+      if (current()) fail(loadErrorFromThrown(err));
+    }
+  }, [view, typeFilter, term, sort, page, pageSize]);
+
+  useEffect(() => { void load(); }, [load, reloadKey]);
+
+  const changeView = (next: View) => {
+    if (next === view) return;
+    // The row actions follow the view, so its rows go with it.
+    setItems([]);
+    setPage(1);
+    setView(next);
+  };
+  const changeType = (next: TypeFilter) => { setPage(1); setTypeFilter(next); };
+  const clearFilters = () => { setSearch(''); setTerm(''); setTypeFilter('all'); setPage(1); };
 
   // Surface the distributor-import entry only when EC Express is connected.
   // Best-effort: any failure leaves it hidden (optional capability, not core).
@@ -140,13 +199,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
         successMessage: t('catalogItemsTab.itemArchived'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void load(view);
+      void load();
     } catch (err) {
       handleActionError(err, t('catalogItemsTab.archiveFailedRetry'));
     } finally {
       setArchivingId(null);
     }
-  }, [load, view, archivingId, t]);
+  }, [load, archivingId, t]);
 
   const restore = useCallback(async (id: string) => {
     if (archivingId) return;
@@ -158,13 +217,13 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
         successMessage: t('catalogItemsTab.itemRestored'),
         onUnauthorized: UNAUTHORIZED,
       });
-      void load(view);
+      void load();
     } catch (err) {
       handleActionError(err, t('catalogItemsTab.restoreFailedRetry'));
     } finally {
       setArchivingId(null);
     }
-  }, [load, view, archivingId, t]);
+  }, [load, archivingId, t]);
 
   const toggleExpand = useCallback((it: CatalogItem) => {
     setExpanded((prev) => {
@@ -197,39 +256,15 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
     });
   }, [partnerCurrency]);
 
-  const itemName = useCallback(
-    (id: string) => items.find((i) => i.id === id)?.name ?? t('catalogItemsTab.unknownItem'),
-    [items, t],
-  );
+  const componentName = (c: BundleComponentRow) =>
+    c.componentName ?? items.find((i) => i.id === c.componentItemId)?.name ?? t('catalogItemsTab.unknownItem');
 
-  const toggleSort = (key: SortKey) =>
+  const toggleSort = (key: CatalogSortKey) => {
+    setPage(1);
     setSort((s) => (s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'asc' }));
+  };
 
-  // ---- derived rows: filter (type + search) then sort ---------------------
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let out = items.filter((it) => {
-      if (typeFilter !== 'all' && it.itemType !== typeFilter) return false;
-      if (q && !it.name.toLowerCase().includes(q) && !(it.sku ?? '').toLowerCase().includes(q)) return false;
-      return true;
-    });
-    const dir = sort.dir === 'asc' ? 1 : -1;
-    out = [...out].sort((a, b) => {
-      if (sort.key === 'name') return a.name.localeCompare(b.name) * dir;
-      // price / margin: nulls (no partner-currency row, no comparable margin)
-      // always sort to the bottom regardless of direction
-      const [va, vb] = sort.key === 'unitPrice'
-        ? [partnerPrice(a), partnerPrice(b)].map((v) => (v == null ? null : Number(v)))
-        : [rowMargin(a), rowMargin(b)];
-      if (va == null && vb == null) return 0;
-      if (va == null) return 1;
-      if (vb == null) return -1;
-      return (va - vb) * dir;
-    });
-    return out;
-  }, [items, typeFilter, search, sort, partnerPrice, rowMargin]);
-
-  const capHit = items.length >= CATALOG_PAGE_LIMIT;
+  const filtered = term !== '' || typeFilter !== 'all';
 
   // ---- gated / empty-of-everything states ---------------------------------
   if (isOrgScoped) {
@@ -239,7 +274,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
     );
   }
 
-  const SortHeader = ({ label, sortKey, align = 'left' }: { label: string; sortKey: SortKey; align?: 'left' | 'right' }) => (
+  const SortHeader = ({ label, sortKey, align = 'left' }: { label: string; sortKey: CatalogSortKey; align?: 'left' | 'right' }) => (
     <th className={`px-3 py-3 font-medium ${align === 'right' ? 'text-right' : ''}`}>
       <button
         type="button"
@@ -272,7 +307,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
             <button
               key={catalogType}
               type="button"
-              onClick={() => setTypeFilter(catalogType)}
+              onClick={() => changeType(catalogType)}
               aria-pressed={typeFilter === catalogType}
               className={`rounded px-2.5 py-1 text-xs font-medium transition ${
                 typeFilter === catalogType ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
@@ -290,7 +325,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
             <button
               key={v}
               type="button"
-              onClick={() => setView(v)}
+              onClick={() => changeView(v)}
               aria-pressed={view === v}
               className={`rounded px-2.5 py-1 text-xs font-medium transition ${
                 view === v ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
@@ -334,29 +369,19 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
       </div>
 
       {/* Table card */}
-      <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
-          <div className="divide-y" data-testid="catalog-items-loading">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4 px-4 py-3.5">
-                <div className="h-4 w-1/3 animate-pulse rounded bg-muted" />
-                <div className="h-4 w-16 animate-pulse rounded bg-muted" />
-                <div className="ml-auto h-4 w-20 animate-pulse rounded bg-muted" />
-              </div>
-            ))}
-          </div>
-        ) : error ? (
-          <div className="px-4 py-12 text-center text-sm text-destructive" data-testid="catalog-items-error">
-            {t('catalogItemsTab.catalogFailedToLoad')}<div>
-              <button
-                type="button"
-                onClick={() => void load(view)}
-                className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
-                data-testid="catalog-items-retry"
-              >
-                {t('catalogItemsTab.tryAgain')}</button>
-            </div>
-          </div>
+      <StateRegion className="rounded-lg border bg-card shadow-xs" label={t('catalogItemsTab.listLabel')}>
+        {error ? (
+          <ErrorState
+            title={t('catalogItemsTab.catalogFailedToLoad')}
+            message={error.message}
+            onRetry={error.retryable ? () => void load() : undefined}
+            busy={loading}
+            testId="catalog-items-error"
+          />
+        ) : loading && items.length === 0 ? (
+          <LoadingState layout="rows" columns={7} testId="catalog-items-loading" />
+        ) : items.length === 0 && filtered ? (
+          <NoMatchState onClearFilters={clearFilters} testId="catalog-items-no-match" />
         ) : items.length === 0 ? (
           <div className="px-4 py-14 text-center" data-testid="catalog-items-empty">
             {view === 'archived' ? (
@@ -378,11 +403,8 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
               </>
             )}
           </div>
-        ) : rows.length === 0 ? (
-          <div className="px-4 py-12 text-center text-sm text-muted-foreground" data-testid="catalog-items-no-match">
-            {t('catalogItemsTab.noItemsMatchTheseFilters')}</div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" aria-busy={loading}>
             <table className="w-full text-sm" data-testid="catalog-items-table">
               <thead>
                 <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -396,7 +418,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
                 </tr>
               </thead>
               <tbody>
-                {rows.map((it) => {
+                {items.map((it) => {
                   const price = partnerPrice(it);
                   const margin = rowMargin(it);
                   const extraCurrencies = (it.prices?.length ?? 0) - (price == null ? 0 : 1);
@@ -496,7 +518,7 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
                                   {exp.components.map((c) => (
                                     <li key={c.id} className="flex items-center gap-2 text-xs">
                                       <span className="tabular-nums text-muted-foreground">{Number(c.quantity)}×</span>
-                                      <span>{itemName(c.componentItemId)}</span>
+                                      <span>{componentName(c)}</span>
                                       {c.showOnInvoice && (
                                         <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
                                           {t('catalogItemsTab.onInvoice')}</span>
@@ -537,31 +559,37 @@ export default function CatalogItemsTab({ reloadKey = 0 }: { reloadKey?: number 
             </table>
           </div>
         )}
-      </div>
+      </StateRegion>
 
-      {capHit && (
-        <p className="text-xs text-muted-foreground" data-testid="catalog-cap-note">
-          {t('catalogItemsTab.capNote', { limit: CATALOG_PAGE_LIMIT })}</p>
+      {!error && total > 0 && (
+        <ListPager
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          pageRowCount={items.length}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => { setPage(1); setPageSize(size); }}
+          testId="catalog-pager"
+        />
       )}
 
       <CatalogItemEditorDrawer
         open={drawerOpen}
         item={editItem}
-        allItems={items}
         onClose={() => setDrawerOpen(false)}
-        onSaved={() => void load(view)}
+        onSaved={() => void load()}
       />
 
       <CatalogDistributorDrawer
         open={distributorOpen}
         onClose={() => setDistributorOpen(false)}
-        onImported={() => void load('active')}
+        onImported={() => void load()}
       />
 
       <Pax8CatalogDrawer
         open={pax8Open}
         onClose={() => setPax8Open(false)}
-        onImported={() => void load('active')}
+        onImported={() => void load()}
       />
 
       <ConfirmDialog

@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/config"
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/pamdecline"
 )
 
@@ -319,9 +318,7 @@ func TestRunPamWithdrawDrainWakesOnKickAndStops(t *testing.T) {
 // capturePamLog sends the agent log to a buffer at debug level for one test.
 func capturePamLog(t *testing.T) *syncBuffer {
 	t.Helper()
-	buf := &syncBuffer{}
-	logging.Init("text", "debug", buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 	return buf
 }
 

@@ -25,6 +25,7 @@ import {
   deleteTenantVariable,
   encryptTenantVariableValue,
   listTenantVariables,
+  listTenantVariableUsage,
   TenantVariableError,
   toApiTenantVariable,
   updateTenantVariable
@@ -547,5 +548,58 @@ describe('list scopes', () => {
     expect(rows.map(({ orgId, orgName }) => ({ orgId, orgName }))).toEqual([
       { orgId: ORG_A, orgName: 'Org A' }, { orgId: ORG_B, orgName: 'Org B' }, { orgId: null, orgName: null }
     ]);
+  });
+});
+
+describe('listTenantVariableUsage', () => {
+  function stub(variable: unknown[], used: unknown[]) {
+    const wheres: unknown[] = [];
+    let call = 0;
+    dbMock.select.mockImplementation(() => {
+      const rows = call++ === 0 ? variable : used;
+      const terminal = { limit: () => Promise.resolve(rows), orderBy: () => terminal };
+      return { from: () => ({ where: (w: unknown) => { wheres.push(w); return terminal; } }) };
+    });
+    return wheres;
+  }
+  const rendered = (where: unknown) => new PgDialect().sqlToQuery(where as SQL);
+
+  it('finds scripts by the token and by a bound parameter, and counts them all', async () => {
+    const wheres = stub([makeRow()], [{ id: 's1', name: 'Install', total: 24 }]);
+    const usage = await listTenantVariableUsage(auth(), ROW_A);
+    expect(usage).toEqual({ scripts: [{ id: 's1', name: 'Install' }], totalScripts: 24 });
+
+    const { sql: text, params } = rendered(wheres[1]);
+    expect(text).toContain('"scripts"."deleted_at" is null');
+    const pattern = new RegExp(params.find((v) => typeof v === 'string' && v.includes('var'))! as string);
+    expect(pattern.test('echo {{var.s1_site_token}}')).toBe(true);
+    expect(pattern.test('{{var.s1_site_token}}')).toBe(true);
+    expect(pattern.test('${{var.s1_site_token}}')).toBe(false);
+    expect(pattern.test('{{var.s1_site_token_old}}')).toBe(false);
+    // Without a source: a secret is bound as `tenantSecret`, any other as `tenantVariable`.
+    expect(params).toContain(JSON.stringify([{ variableKey: 's1_site_token' }]));
+    // An organization's variable: that organization's scripts and the shared ones of its partner.
+    expect(params).toContain(ORG_A);
+  });
+
+  it('a partner-wide variable reaches the scripts of the organizations the caller has', async () => {
+    const wheres = stub([makeRow({ orgId: null, partnerId: PARTNER })], []);
+    expect(await listTenantVariableUsage(auth({ accessibleOrgIds: [ORG_A, ORG_B] }), ROW_A))
+      .toEqual({ scripts: [], totalScripts: 0 });
+    const { params } = rendered(wheres[1]);
+    expect(params).toEqual(expect.arrayContaining([ORG_A, ORG_B, PARTNER]));
+  });
+
+  it('without an organization limit it also reaches the scripts that organizations of the partner own', async () => {
+    const wheres = stub([makeRow({ orgId: null, partnerId: PARTNER })], []);
+    await listTenantVariableUsage(auth({ scope: 'system', partnerId: null, accessibleOrgIds: null, orgCondition: () => undefined } as never), ROW_A);
+    const { sql: text } = rendered(wheres[1]);
+    expect(text).toMatch(/"scripts"."org_id" IN \(SELECT/i);
+  });
+
+  it('404s for a variable the caller cannot change', async () => {
+    stub([], []);
+    await expect(listTenantVariableUsage(auth(), ROW_A)).rejects.toMatchObject({ status: 404 });
+    expect(dbMock.select).toHaveBeenCalledTimes(1);
   });
 });

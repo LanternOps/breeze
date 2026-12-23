@@ -90,6 +90,7 @@ const connectionColumns = {
   alertTicketingEnabledAt: psaConnections.alertTicketingEnabledAt,
   alertTicketingPausedReason: psaConnections.alertTicketingPausedReason,
   alertTicketingPausedAt: psaConnections.alertTicketingPausedAt,
+  settings: psaConnections.settings,
 };
 
 type Loaded = { row: ConnectionRow; binding: AlertTicketingPartnerBinding };

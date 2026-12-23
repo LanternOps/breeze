@@ -13,12 +13,13 @@ const inputClass = 'min-w-0 flex-1 rounded-md border bg-background px-3 py-2 tex
 const buttonClass = 'rounded-md border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 export interface WorkTypesCardHandle {
+  reload: () => Promise<void>;
   add: () => void;
   rename: (id: string) => void;
   archive: (id: string) => void;
 }
 /** `readOnly` hides every mutation control (add/rename/archive) and no-ops the imperative handle. */
-export default function WorkTypesCard({ onLoad, ref, readOnly = false }: { onLoad?: (workTypes: WorkTypeOption[]) => void; ref?: Ref<WorkTypesCardHandle>; readOnly?: boolean }) {
+export default function WorkTypesCard({ onLoad, onLoadFailed, ref, readOnly = false }: { onLoad?: (workTypes: WorkTypeOption[]) => void; onLoadFailed?: () => void; ref?: Ref<WorkTypesCardHandle>; readOnly?: boolean }) {
   const { t } = useTranslation('settings');
   const [workTypes, setWorkTypes] = useState<WorkTypeOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -29,6 +30,7 @@ export default function WorkTypesCard({ onLoad, ref, readOnly = false }: { onLoa
   const [editName, setEditName] = useState('');
   const newNameRef = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => ({
+    reload: () => load(),
     add: () => { if (!readOnly) newNameRef.current?.focus(); },
     rename: (id) => {
       const workType = workTypes.find(item => item.id === id);
@@ -59,10 +61,11 @@ export default function WorkTypesCard({ onLoad, ref, readOnly = false }: { onLoa
       // load" with nothing in the console is unsupportable.
       console.error('[WorkTypesCard] failed to load work types', err);
       setFailed(true);
+      onLoadFailed?.();
     } finally {
       setLoading(false);
     }
-  }, [onLoad]);
+  }, [onLoad, onLoadFailed]);
   useEffect(() => { void load(); }, [load]);
 
   async function mutate(method: 'POST' | 'PATCH' | 'DELETE', id?: string) {

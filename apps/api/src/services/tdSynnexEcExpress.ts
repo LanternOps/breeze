@@ -5,6 +5,7 @@ import { tdSynnexEcExpressIntegrations } from '../db/schema';
 import { encryptSecret, decryptForColumn } from './secretCrypto';
 import { safeFetch } from './urlSafety';
 import { createCatalogItem, type CatalogActor } from './catalogService';
+import { partnerTaxesHardware } from './partnerHardwareTax';
 import { importedCost } from './catalogPricing';
 import { enrichDistributorListing } from './catalogEnrichmentService';
 import type { CreateCatalogItemInput, EnrichmentProvenance } from '@breeze/shared';
@@ -525,6 +526,7 @@ export interface EcImportInput {
     sellCurrency?: string;
     costBasis?: number | null;
     markupPercent?: number | null;
+    /** Omitted → the partner's "Auto-tax hardware items" setting decides. */
     taxable?: boolean;
   };
   /** When true, run a best-effort AI clean-up of the raw distributor title into a
@@ -567,7 +569,7 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
     }
   }
 
-  const payload: CreateCatalogItemInput = {
+  const basePayload: Omit<CreateCatalogItemInput, 'taxable'> = {
     itemType: 'hardware',
     name,
     sku: item.sku ?? product.synnexSku,
@@ -587,7 +589,6 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
     ...importedCost(item.costBasis ?? product.cost, product.currency),
     markupPercent: item.markupPercent ?? undefined,
     unitOfMeasure: 'each',
-    taxable: item.taxable ?? true,
     isBundle: false,
     attributes: {
       distributor: {
@@ -614,5 +615,9 @@ export async function importEcExpressCatalogItem(input: EcImportInput, actor: Ca
       },
     },
   };
-  return withDbAccessContext(dbCtx, () => createCatalogItem(payload, actor));
+  return withDbAccessContext(dbCtx, async () => {
+    const taxable = item.taxable ?? await partnerTaxesHardware(requirePartner(actor));
+    if (taxable === null) throw new TdSynnexEcExpressError('The billing defaults could not be read', 'EC_PROVIDER_ERROR');
+    return createCatalogItem({ ...basePayload, taxable }, actor);
+  });
 }

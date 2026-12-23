@@ -149,9 +149,11 @@ export type ErrorCardKind = 'error' | 'session_ended';
  * re-enters the reconnect loop against the same session id; that recovers a
  * transient failure (a refused handshake mints a fresh ticket) but can never
  * revive an ended session, so an ended session gets Close only.
+ *
+ * `canRetry`: false when the viewer has nothing to connect to again (#15022).
  */
-export function errorCardFor(kind: ErrorCardKind): { title: string; showRetry: boolean } {
+export function errorCardFor(kind: ErrorCardKind, canRetry = true): { title: string; showRetry: boolean } {
   return kind === 'session_ended'
     ? { title: 'Session ended', showRetry: false }
-    : { title: 'Connection Error', showRetry: true };
+    : { title: 'Connection Error', showRetry: canRetry };
 }

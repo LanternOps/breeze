@@ -88,3 +88,21 @@ describe('UserList — MFA status column (#5690)', () => {
     expect(screen.queryByText('Not required')).toBeNull();
   });
 });
+
+describe('UserList — whose users these are', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+  afterEach(() => cleanup());
+
+  it.each([
+    ['partner', 'Partner staff', 'Users of a customer are not listed here.'],
+    ['organization', 'Organization users', 'sign in for this organization'],
+    [undefined, 'Users', 'Manage access and roles.'],
+  ] as const)('owner %s is named in the heading', (owner, title, text) => {
+    const { container } = render(<UserList users={[base]} owner={owner} />);
+    expect(screen.getByTestId('user-list-title').textContent?.trim()).toBe(title);
+    expect(container).toHaveTextContent(text);
+    expect(container).not.toHaveTextContent('your organization');
+  });
+});
