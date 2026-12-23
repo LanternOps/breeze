@@ -402,13 +402,15 @@ func (c *Client) endTunnel(id, reason string) {
 		return
 	}
 	log.Warn("ending a tunnel: data could not be delivered", "tunnelId", id, "error", reason)
-	if err := c.SendResult(CommandResult{
+	closed := CommandResult{
 		Type:      "command_result",
 		CommandID: TunnelClosedPrefix + id,
 		Status:    "completed",
 		Error:     "tunnel data could not be delivered: " + reason,
-	}); err != nil {
-		log.Error("failed to send tunnel close notification", "tunnelId", id, "error", err.Error())
+	}
+	if err := c.SendResult(closed); err != nil {
+		log.Warn("could not queue a tunnel's close; handing it to the outbox", "tunnelId", id, "error", err.Error())
+		c.preserveUnattended(closed)
 	}
 	go c.closeTunnel(id)
 }

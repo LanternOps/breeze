@@ -289,6 +289,17 @@ func TestAHeldCloseGoesToTheOutbox(t *testing.T) {
 		eventually(t, "the close is kept", func() bool { return slices.Equal(kept(), []string{want}) })
 	})
 
+	t.Run("of a piece that fails while the client stops", func(t *testing.T) {
+		c := New(&Config{}, noopHandler)
+		kept := failedWrites(c)
+		c.Stop()
+		c.endTunnel(pumpTunnelA, "gone")
+		<-c.undelivered.Flushed()
+		if got := kept(); len(got) != 1 || !strings.HasSuffix(got[0], ": gone") {
+			t.Fatalf("kept %v", got)
+		}
+	})
+
 	t.Run("without a connection", func(t *testing.T) {
 		c := New(&Config{}, noopHandler)
 		kept := failedWrites(c)
