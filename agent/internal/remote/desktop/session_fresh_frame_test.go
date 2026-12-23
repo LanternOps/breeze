@@ -232,7 +232,7 @@ func (e *fakeH264) Encode(frame []byte) ([]byte, error) {
 	return e.encode(frame[0])
 }
 func (e *fakeH264) EncodeTexture(tex uintptr) ([]byte, error) { return e.encode(byte(tex)) }
-func (e *fakeH264) SupportsGPUInput() bool                    { return e.gpu }
+func (e *fakeH264) SupportsGPUInput() bool                    { e.mu.Lock(); defer e.mu.Unlock(); return e.gpu }
 func (e *fakeH264) SetDimensions(w, h int) error {
 	e.mu.Lock()
 	e.w, e.h = w, h
@@ -520,10 +520,10 @@ func TestRepaintsForARequestAreLimited(t *testing.T) {
 		r.screen.set(func() { r.screen.noRepaint = true; r.repaints = 0 })
 		r.request()
 		time.Sleep(10 * time.Second)
+		r.stop()
 		if r.repaints < 3 || r.repaints > 5 {
 			t.Errorf("%d repaints for one request, want about 4", r.repaints)
 		}
-		r.stop()
 	})
 }
 
