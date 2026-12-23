@@ -539,7 +539,12 @@
             "inconclusive": "The storage provider could not be reached to check the previous key. Try again later.",
             "refusedForListing": "The previous key was refused for listing, but it may still work for uploads. Disable it with your storage provider, then check again, or confirm that you disabled it."
           }
-        }
+        },
+        "lockDestinationsReading": "Reading the backup destinations. Until then it is not known whether the provider supports the chosen lock.",
+        "lockDestinationsUnread": "It is not known whether the provider supports the chosen lock. The lock stays as it is stored.",
+        "lockDestinationsDenied": "You are not allowed to read the backup destinations, so it is not known whether the provider supports the chosen lock. The lock stays as it is stored.",
+        "providerLockOnceRead": "Provider-enforced WORM can be chosen once the backup destinations are read.",
+        "destinationsNotReadNotSaved": "Not saved: the backup destinations are not read, so the chosen destination and lock cannot be checked."
       },
       "complianceTab": {
         "requiredSoftware": "Required Software",

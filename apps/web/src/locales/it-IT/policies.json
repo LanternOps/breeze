@@ -539,7 +539,12 @@
             "inconclusive": "Impossibile contattare il provider di archiviazione per verificare la chiave precedente. Riprova più tardi.",
             "refusedForListing": "La chiave precedente è stata rifiutata per l’elenco, ma potrebbe funzionare ancora per i caricamenti. Disattivala presso il tuo provider di archiviazione, poi verifica di nuovo, oppure conferma di averla disattivata."
           }
-        }
+        },
+        "lockDestinationsReading": "Lettura delle destinazioni di backup in corso. Fino ad allora non è noto se il provider supporta il blocco scelto.",
+        "lockDestinationsUnread": "Non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
+        "lockDestinationsDenied": "Non è autorizzato a leggere le destinazioni di backup, quindi non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
+        "providerLockOnceRead": "Il WORM applicato dal provider può essere scelto dopo la lettura delle destinazioni di backup.",
+        "destinationsNotReadNotSaved": "Non salvato: le destinazioni di backup non sono state lette, quindi la destinazione e il blocco scelti non possono essere verificati."
       },
       "complianceTab": {
         "requiredSoftware": "Software obbligatorio",

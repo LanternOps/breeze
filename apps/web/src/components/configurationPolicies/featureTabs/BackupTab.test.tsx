@@ -352,6 +352,100 @@ describe('BackupTab', () => {
     );
   });
 
+  describe('provider lock while the destinations are not known', () => {
+    const lockLink = (over: Record<string, unknown> = {}) => ({
+      ...baseLink,
+      inlineSettings: {
+        ...baseLink.inlineSettings,
+        ...over,
+        retention: { ...baseLink.inlineSettings.retention, immutabilityMode: 'provider', immutableDays: 30 },
+      },
+    });
+    const lockedConfig = {
+      ...baseConfig,
+      providerCapabilities: { objectLock: { supported: true, checkedAt: '2026-03-31T01:00:00Z', error: null } },
+    };
+    /** Answers the destination list with `answer`; everything else as before. */
+    const serveConfigs = (answer: () => Response | Promise<Response>) => {
+      const fallback = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) =>
+        String(input) === '/backup/configs' ? answer() : fallback(input, init));
+    };
+    const open = (link = lockLink(), orgId?: string | null) =>
+      render(<BackupTab policyId="policy-1" existingLink={link} linkedPolicyId={null} onLinkChanged={vi.fn()} orgId={orgId} />);
+    const expectNoClaim = () => {
+      expect(screen.queryByText(/Provider immutability is configured/i)).toBeNull();
+      expect(screen.queryByRole('button', { name: /Save with application protection/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Retest config/i })).toBeNull();
+    };
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+
+    it('says that they are being read, and claims nothing about the provider', async () => {
+      let answer!: (r: Response) => void;
+      serveConfigs(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      open();
+      expectNoClaim();
+      expect(screen.getByTestId('backup-lock-destinations-loading')).toHaveTextContent(/reading the backup destinations/i);
+
+      save();
+      expect(await screen.findByText(/Not saved: the backup destinations are not read/i)).toBeInTheDocument();
+      expect(saveMock).not.toHaveBeenCalled();
+
+      await act(async () => answer(makeJsonResponse({ data: [lockedConfig] })));
+      await waitFor(() => expect(screen.queryByTestId('backup-lock-destinations-loading')).toBeNull());
+      expectNoClaim();
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0]![1].inlineSettings.retention.immutabilityMode).toBe('provider');
+    });
+
+    it('says that they could not be read, and Retry reads them again', async () => {
+      let failing = true;
+      serveConfigs(() => (failing ? makeJsonResponse({}, false, 500) : makeJsonResponse({ data: [baseConfig] })));
+      open();
+      const error = await screen.findByTestId('backup-lock-destinations-error');
+      expect(error).toHaveTextContent(/not known whether the provider supports the chosen lock/i);
+      expectNoClaim();
+
+      failing = false;
+      fireEvent.click(screen.getByTestId('backup-lock-destinations-error-retry'));
+      // Now known, and this destination really has no verified lock.
+      expect(await screen.findByText(/Provider immutability is configured/i)).toBeInTheDocument();
+      expect(screen.queryByTestId('backup-lock-destinations-error')).toBeNull();
+      expect(screen.getByRole('button', { name: /Save with application protection/i })).toBeInTheDocument();
+    });
+
+    it('says it for a partner-wide policy too, which has no destination list of its own', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open(lockLink(), null);
+      expect(await screen.findByTestId('backup-lock-destinations-error-retry')).toBeInTheDocument();
+      expectNoClaim();
+    });
+
+    it('offers no Retry when the user may not read them', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 403));
+      open();
+      expect(await screen.findByTestId('backup-lock-destinations-denied')).toHaveTextContent(/not known whether/i);
+      expect(screen.queryByTestId('backup-lock-destinations-error-retry')).toBeNull();
+      expectNoClaim();
+    });
+
+    it('does not call the organization default missing while the list is not read', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open({ ...lockLink({ backupProfileId: undefined }), featurePolicyId: null as never });
+      await screen.findByTestId('backup-lock-destinations-error');
+      save();
+      expect(await screen.findByText(/Not saved: the backup destinations are not read/i)).toBeInTheDocument();
+      expect(screen.queryByText(/Pick a destination or set an org default/i)).toBeNull();
+    });
+
+    it('says why the provider lock cannot be chosen yet', async () => {
+      serveConfigs(() => makeJsonResponse({}, false, 500));
+      open(baseLink as never);
+      expect(await screen.findByText(/can be chosen once the backup destinations are read/i)).toBeInTheDocument();
+    });
+  });
+
   it('blocks file-mode save with no backup paths and shows a friendly error', async () => {
     render(
       <BackupTab

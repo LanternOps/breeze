@@ -539,7 +539,12 @@
             "inconclusive": "No se pudo contactar al proveedor de almacenamiento para verificar la clave anterior. Inténtelo más tarde.",
             "refusedForListing": "La clave anterior fue rechazada para listar, pero es posible que todavía funcione para cargas. Desactívela con su proveedor de almacenamiento y vuelva a verificar, o confirme que la desactivó."
           }
-        }
+        },
+        "lockDestinationsReading": "Se están leyendo los destinos de respaldo. Hasta entonces no se sabe si el proveedor admite el bloqueo elegido.",
+        "lockDestinationsUnread": "No se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
+        "lockDestinationsDenied": "No tiene permiso para leer los destinos de respaldo, así que no se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
+        "providerLockOnceRead": "El WORM aplicado por el proveedor se puede elegir cuando se hayan leído los destinos de respaldo.",
+        "destinationsNotReadNotSaved": "No se guardó: los destinos de respaldo no se han leído, por lo que no se pueden comprobar el destino ni el bloqueo elegidos."
       },
       "complianceTab": {
         "requiredSoftware": "Software requerido",

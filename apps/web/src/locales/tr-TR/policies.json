@@ -539,7 +539,12 @@
             "inconclusive": "Önceki anahtarı kontrol etmek için depolama sağlayıcısına ulaşılamadı. Daha sonra yeniden deneyin.",
             "refusedForListing": "Önceki anahtar listeleme için reddedildi, ancak yüklemeler için hâlâ çalışıyor olabilir. Depolama sağlayıcınızda devre dışı bırakın ve yeniden kontrol edin ya da devre dışı bıraktığınızı onaylayın."
           }
-        }
+        },
+        "lockDestinationsReading": "Yedekleme hedefleri okunuyor. O zamana kadar sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor.",
+        "lockDestinationsUnread": "Sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
+        "lockDestinationsDenied": "Yedekleme hedeflerini okuma izniniz yok, bu nedenle sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
+        "providerLockOnceRead": "Sağlayıcı tarafından uygulanan WORM, yedekleme hedefleri okunduktan sonra seçilebilir.",
+        "destinationsNotReadNotSaved": "Kaydedilmedi: Yedekleme hedefleri okunmadı, bu nedenle seçilen hedef ve kilit denetlenemiyor."
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",
