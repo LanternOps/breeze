@@ -11,6 +11,7 @@ vi.mock('../../services/catalogService', () => ({
   updateCatalogItem: vi.fn(),
   archiveCatalogItem: vi.fn(),
   listCatalogItems: vi.fn(),
+  listCatalogItemsPage: vi.fn(),
   getCatalogItem: vi.fn(),
   setItemPrice: vi.fn(),
   removeItemPrice: vi.fn(),
@@ -156,6 +157,22 @@ describe('catalog routes', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data).toHaveLength(1);
+  });
+
+  it('GET /catalog?page answers one page with the number of matches', async () => {
+    (svc.listCatalogItemsPage as any).mockResolvedValue({ rows: [{ id: 'c1' }], total: 230 });
+    const res = await app().request('/?page=2&limit=50&search=lap&sort=margin&dir=desc', { method: 'GET' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: [{ id: 'c1' }], nextCursor: null, pagination: { page: 2, limit: 50, total: 230 },
+    });
+    expect(svc.listCatalogItemsPage).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2, limit: 50, search: 'lap', sort: 'margin', dir: 'desc' }), expect.anything());
+    expect(svc.listCatalogItems).not.toHaveBeenCalled();
+  });
+
+  it('GET /catalog refuses an unknown order', async () => {
+    expect((await app().request('/?page=1&sort=cost', { method: 'GET' })).status).toBe(400);
   });
 
   it('GET /catalog gives a cursor in id order, and none in relevance order', async () => {

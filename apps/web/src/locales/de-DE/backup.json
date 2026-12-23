@@ -77,7 +77,8 @@
     "loadingBackupOverview": "Backup-Übersicht wird geladen...",
     "tryAgain": "Versuchen Sie es erneut",
     "activeInstantBoots": "Aktive Sofortstiefel",
-    "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden."
+    "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden.",
+    "tabsNeedOrganization": "Die Tabelle oben umfasst alle Organisationen. Snapshots, Wiederherstellungen, SQL Server, Hyper-V, Tresore, SLA und die übrigen Backup-Registerkarten gelten jeweils für eine Organisation. Wählen Sie eine aus, um sie zu öffnen."
   },
   "backupJobList": {
     "loadingBackupJobs": "Sicherungsjobs werden geladen...",
@@ -190,16 +191,51 @@
     "offlineSkipped_one": "{{count}} Offline-Gerät wird übersprungen.",
     "offlineSkipped_other": "{{count}} Offline-Geräte werden übersprungen.",
     "cancel": "Abbrechen",
-    "runBackups": "Führen Sie Backups durch"
+    "runBackups": "Führen Sie Backups durch",
+    "overdueShown": "{{shown}} von {{total}} überfälligen Geräten werden angezeigt.",
+    "attentionShown": "{{shown}} von {{total}} Warnungen werden angezeigt.",
+    "attentionShownAtLeast": "{{shown}} von mindestens {{total}} Warnungen werden angezeigt.",
+    "runOverdueTitle": "Überfällige Backups starten?",
+    "runOverdueMessage": "Breeze versucht, jetzt auf {{count}} Geräten ein Backup zu starten. Geräte, die offline sind oder bereits ein Backup ausführen, werden übersprungen.",
+    "runOverdueMessage_one": "Breeze versucht, jetzt auf {{count}} Gerät ein Backup zu starten. Es wird übersprungen, wenn es offline ist oder bereits ein Backup ausführt.",
+    "runOverdueMessage_other": "Breeze versucht, jetzt auf {{count}} Geräten ein Backup zu starten. Geräte, die offline sind oder bereits ein Backup ausführen, werden übersprungen.",
+    "runOverdueCut": "{{total}} Geräte sind überfällig. Gestartet werden nur die auf dieser Seite aufgeführten.",
+    "overdueUnknown": "Breeze konnte nicht prüfen, welche Geräte überfällig sind. Das heißt nicht, dass nichts überfällig ist.",
+    "attentionUnknown": "Breeze konnte nicht nach Backup-Problemen suchen. Das heißt nicht, dass es keine gibt.",
+    "attentionPartial": "Einige Prüfungen waren nicht möglich. Es kann mehr Probleme geben, als diese Liste zeigt.",
+    "run": {
+      "startFailed": "Die Backups konnten nicht gestartet werden. Versuchen Sie es erneut.",
+      "started": "{{count}} Backup-Jobs gestartet.",
+      "started_one": "{{count}} Backup-Job gestartet.",
+      "started_other": "{{count}} Backup-Jobs gestartet.",
+      "noneStarted": "Es wurde kein Backup-Job gestartet.",
+      "notStartedHeading": "Nicht gestartet:",
+      "group": "{{reason}}: {{count}}",
+      "more": "und {{count}} weitere",
+      "reason": {
+        "offline": "Gerät offline",
+        "already_running": "Es läuft bereits ein Backup",
+        "broken_profile": "Das Backup-Profil hat keine verwendbare Datenquelle",
+        "no_config": "Es ist kein Backup-Ziel festgelegt",
+        "create_failed": "Breeze konnte den Job nicht anlegen",
+        "dispatch_failed": "Der Job konnte nicht an das Gerät gesendet werden",
+        "request_failed": "Die Anfrage ist fehlgeschlagen",
+        "seed_not_due": "Der nächste Teil des ersten Backups ist noch nicht fällig"
+      },
+      "leftOutHeading": "Ausgelassen:",
+      "overdueNotStarted": "{{count}} überfällige Geräte wurden nicht gestartet.",
+      "overdueNotStarted_one": "{{count}} überfälliges Gerät wurde nicht gestartet.",
+      "overdueNotStarted_other": "{{count}} überfällige Geräte wurden nicht gestartet.",
+      "overdueNotListed": "{{count}} davon stehen nicht in der Liste auf dieser Seite. Deren Backup können Sie auf der Geräteseite starten."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "avgReadiness": "Durchschnittliche Bereitschaft",
     "highReadiness": "Hohe Bereitschaft",
     "lowReadiness": "Geringe Bereitschaft",
     "recentFailures": "Aktuelle Fehler",
-    "failedVerificationChecksAcrossAllDevices": "Verifizierungsprüfungen auf allen Geräten fehlgeschlagen.",
+    "failedVerificationChecksAcrossAllDevices": "Fehlgeschlagene Prüfungen, die noch keine spätere bestandene Prüfung desselben Backups oder eines neueren Backups derselben Daten ersetzt hat.",
     "noFailedVerificationsAllChecksPassing": "Keine fehlgeschlagenen Verifizierungen. Alle Prüfungen wurden bestanden.",
     "device": "Gerät",
     "type": "Typ",
@@ -214,11 +250,13 @@
     "estRpo": "Schätzung: RPO",
     "riskFactors": "Risikofaktoren",
     "reason": "Grund",
-    "noDevicesScoredYet": "Für kein Gerät liegt bereits ein Bereitschaftswert vor."
+    "noDevicesScoredYet": "Für kein Gerät liegt bereits ein Bereitschaftswert vor.",
+    "neverVerified": "Es wurde noch kein Backup geprüft. Daher ist nicht bekannt, ob sich diese Backups wiederherstellen lassen.",
+    "healthUnknown": "Breeze konnte den Prüfstatus nicht ermitteln. Die Werte hier können zu niedrig sein.",
+    "failuresShown": "{{shown}} von {{total}} fehlgeschlagenen Prüfungen werden angezeigt, neueste zuerst."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Verifizierungsdaten werden geladen...",
-    "tryAgain": "Versuchen Sie es erneut",
     "recoveryReadiness": "Wiederherstellungsbereitschaft",
     "score0100": "Punktzahl (0-100)",
     "estRtoMin": "Schätzung: RTO (Min.)",
@@ -240,7 +278,9 @@
     "filesOk": "Dateien OK",
     "filesFailed": "Dateien fehlgeschlagen",
     "size": "Größe",
-    "simulated": "simuliert"
+    "simulated": "simuliert",
+    "historyNotRead": "Der Prüfverlauf konnte nicht gelesen werden",
+    "readinessNotRead": "Die Wiederherstellungsbereitschaft konnte nicht gelesen werden"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Sicherungsdaten werden geladen...",
@@ -417,7 +457,15 @@
     "passThrough": "Durchgang",
     "manage": "Verwalten",
     "checkpoints": "Kontrollpunkte",
-    "noCheckpointsForThisVm": "Keine Prüfpunkte für diese VM."
+    "noCheckpointsForThisVm": "Keine Prüfpunkte für diese VM.",
+    "stateIsFromDiscovery": "Zustände und Prüfpunkte stammen aus der letzten Erkennung des jeweiligen Hosts. Sie sind nicht live, und eine vom Host entfernte Maschine bleibt mit ihrem letzten Zustand in der Liste.",
+    "stateFrom": "Stand: {{time}}",
+    "stateTimeUnknown": "Zeitpunkt nicht bekannt",
+    "refreshingState": "Der neue Status wird beim Host abgefragt...",
+    "stateNotRefreshed": "Nach einer Aktion konnte der neue Zustand nicht vom Host gelesen werden. Die Tabelle zeigt weiterhin den Zustand vom daneben angegebenen Zeitpunkt. Führen Sie eine Erkennung aus, um ihn zu aktualisieren.",
+    "discoveryUnreadable": "Der Host hat geantwortet, aber seine Liste der virtuellen Maschinen konnte nicht gelesen werden. Die Tabelle wurde nicht aktualisiert.",
+    "discoveryFailed": "Die Erkennung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "discoveryNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Tabelle wurde nicht aktualisiert."
   },
   "hypervVMActions": {
     "powerControls": "Energiesteuerung",
@@ -428,9 +476,40 @@
     "create": "Erstellen",
     "apply": "Anwenden",
     "delete": "Löschen",
-    "confirmAction": "Aktion bestätigen",
-    "cancel": "Abbrechen",
-    "confirm": "Bestätigen"
+    "stopTitle": "{{vm}} stoppen?",
+    "stopMessage": "Damit wird die virtuelle Maschine {{vm}} heruntergefahren. Ihre Dienste sind bis zum nächsten Start nicht verfügbar.",
+    "stopConfirm": "Virtuelle Maschine stoppen",
+    "forceStopTitle": "Stoppen von {{vm}} erzwingen?",
+    "forceStopMessage": "Damit wird {{vm}} ohne Herunterfahren ausgeschaltet. Nicht gespeicherte Daten können verloren gehen.",
+    "forceStopConfirm": "Jetzt ausschalten",
+    "applyTitle": "{{vm}} auf einen Prüfpunkt zurücksetzen?",
+    "applyMessage": "Damit wird {{vm}} auf den Prüfpunkt „{{checkpoint}}“ vom {{time}} zurückgesetzt. Alle Änderungen seitdem gehen verloren.",
+    "applyMessageTimeUnknown": "Damit wird {{vm}} auf den Prüfpunkt „{{checkpoint}}“ zurückgesetzt. Alle Änderungen seitdem gehen verloren. Der Zeitpunkt dieses Prüfpunkts ist nicht bekannt: Die letzte Erkennung enthält keinen oder mehrere Prüfpunkte mit diesem Namen.",
+    "applyConfirm": "Prüfpunkt anwenden",
+    "deleteTitle": "Prüfpunkt von {{vm}} löschen?",
+    "deleteMessage": "Damit wird der Prüfpunkt „{{checkpoint}}“ gelöscht. {{vm}} kann danach nicht mehr darauf zurückgesetzt werden.",
+    "deleteConfirm": "Prüfpunkt löschen",
+    "actionDone": "Die Aktion auf {{vm}} wurde ausgeführt.",
+    "actionFailed": "Die Aktion auf {{vm}} ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "actionNoAnswer": "Es kam keine Antwort. Ob die Aktion auf {{vm}} ausgeführt wurde, ist nicht bekannt. Sie läuft vielleicht noch oder ist schon abgeschlossen.",
+    "outcomeUnknown": "Für „{{action}}“ auf {{vm}} kam keine Antwort. Ob die Aktion ausgeführt wurde, ist nicht bekannt. Sie bleibt gesperrt, bis eine neue Erkennung ihre Wirkung zeigt oder Sie sie erneut ausführen.",
+    "askHostAgain": "Erkennung starten",
+    "waitingFor": "Warten auf „{{action}}“...",
+    "runAgain": "„{{action}}“ erneut ausführen",
+    "runAgainTitle": "„{{action}}“ auf {{vm}} erneut ausführen?",
+    "runAgainMessage": "Beim letzten Mal kam keine Antwort. Die Aktion wurde vielleicht schon ausgeführt oder läuft noch.",
+    "createConfirm": "Prüfpunkt erstellen",
+    "outcomeUnknownApply": "Für „{{action}}“ auf {{vm}} kam keine Antwort. Ob die Aktion ausgeführt wurde, ist nicht bekannt. Eine Erkennung kann es nicht zeigen: Sehen Sie auf der virtuellen Maschine selbst nach. Die Aktion bleibt gesperrt, bis Sie sie erneut ausführen.",
+    "runAgainStart": "Eine seither heruntergefahrene virtuelle Maschine startet dann noch einmal.",
+    "runAgainStop": "Eine seither wieder gestartete virtuelle Maschine wird dann noch einmal heruntergefahren.",
+    "runAgainForceStop": "Eine seither wieder gestartete virtuelle Maschine wird dann noch einmal ausgeschaltet.",
+    "runAgainPause": "Eine seither fortgesetzte virtuelle Maschine wird dann noch einmal angehalten.",
+    "runAgainResume": "Eine seither wieder angehaltene virtuelle Maschine läuft dann weiter.",
+    "runAgainSave": "Eine seither wieder gestartete virtuelle Maschine wird dann noch einmal gespeichert und läuft nicht mehr.",
+    "runAgainCreate": "Wurde sie ausgeführt, hat die virtuelle Maschine danach zwei Prüfpunkte mit dem Namen „{{checkpoint}}“.",
+    "runAgainDelete": "Wurde sie ausgeführt, wird auch ein seither erstellter Prüfpunkt mit demselben Namen gelöscht.",
+    "runAgainApply": "Wurde sie ausgeführt, setzt ein zweites Mal die virtuelle Maschine noch einmal zurück, und alles, was seither darauf geschrieben wurde, geht verloren.",
+    "forceStopStillStopping": "Für „{{action}}“ kam keine Antwort. Das Gastsystem fährt vielleicht noch herunter; ein erzwungenes Beenden bricht das ab."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Instant-Boot-Status wird geladen...",
@@ -468,7 +547,15 @@
     "tde": "TDE",
     "enabled": "Aktiviert",
     "off": "Aus",
-    "backupNow": "Jetzt sichern"
+    "backupNow": "Jetzt sichern",
+    "discoveryFailed": "Die SQL Server-Erkennung ist fehlgeschlagen. Versuchen Sie es erneut.",
+    "discoveryUnreadable": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis des Geräts nicht lesen. Die Liste wurde nicht aktualisiert.",
+    "discoveryNotStored": "Die Erkennung wurde ausgeführt, aber Breeze konnte das Ergebnis nicht speichern. Die Liste wurde nicht aktualisiert.",
+    "discoveryNothingFound": "Die Erkennung ist abgeschlossen und hat auf diesem Gerät keine SQL Server-Instanzen gefunden.",
+    "discoveryFound": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
+    "discoveryFound_one": "Erkennung abgeschlossen: {{count}} SQL Server-Instanz gefunden.",
+    "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
+    "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",
@@ -573,7 +660,6 @@
     "failedToLoadBootableRecoveryMedia": "Bootfähiges Wiederherstellungsmedium konnte nicht geladen werden",
     "failedToLoadSnapshots": "Snapshots konnten nicht geladen werden",
     "failedToLoadRecoveryTokens": "Wiederherstellungstoken konnten nicht geladen werden",
-    "failedToRefreshRecoveryArtifacts": "Wiederherstellungsartefakte konnten nicht aktualisiert werden",
     "failedToCreateRecoveryToken": "Wiederherstellungstoken konnte nicht erstellt werden",
     "failedToLoadToken": "Das Laden des Tokens ist fehlgeschlagen",
     "failedToRefreshToken": "Das Token konnte nicht aktualisiert werden",
@@ -590,7 +676,11 @@
     "copyCommand": "Befehl kopieren",
     "noRecoveryTokensFound": "Keine Wiederherstellungstoken gefunden",
     "tokensLoadedCount_one": "{{count}} Token geladen",
-    "tokensLoadedCount_other": "{{count}} Token geladen"
+    "tokensLoadedCount_other": "{{count}} Token geladen",
+    "tokensShownOfTotal": "{{shown}} von {{total}} Token geladen",
+    "listIsCut": "Diese Liste ist nicht vollständig. Suche und Filter erfassen nur die bisher geladenen Token.",
+    "loadMoreTokens": "Weitere Token laden",
+    "failedToLoadMoreTokens": "Weitere Wiederherstellungstoken konnten nicht geladen werden"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Wiederherstellungsoptionen werden geladen...",
@@ -688,7 +778,12 @@
     "cancelRestore": "Wiederherstellung abbrechen",
     "cancellingRestore": "Wird abgebrochen...",
     "restoreCancelled": "Wiederherstellung abgebrochen.",
-    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden."
+    "cancelRestoreFailed": "Die Wiederherstellung konnte nicht abgebrochen werden.",
+    "cancelRestoreTitle": "Wiederherstellung auf {{device}} abbrechen?",
+    "cancelRestoreMessage": "Die Wiederherstellung wird angehalten. Bereits geschriebene Dateien bleiben auf dem Gerät, das Ergebnis kann also unvollständig sein.",
+    "keepRestoreRunning": "Weiterlaufen lassen",
+    "historyLoadFailed": "Der Wiederherstellungsverlauf konnte nicht gelesen werden. Breeze kann daher nicht sagen, welche Wiederherstellungen gelaufen sind.",
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
   },
   "sLAConfigDialog": {
     "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
@@ -709,7 +804,9 @@
     "active": "Aktiv",
     "enableSlaMonitoring": "Aktivieren Sie die SLA-Überwachung",
     "cancel": "Abbrechen",
-    "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus."
+    "scopeRequired": "Wählen Sie mindestens ein Gerät oder eine Gerätegruppe aus.",
+    "deviceGroupsFailed": "Die Gerätegruppen konnten nicht geladen werden.",
+    "deviceGroupsLoading": "Gerätegruppen werden geladen..."
   },
   "sLADashboard": {
     "rpoBreach": "RPO-Verstoß",
@@ -743,7 +840,11 @@
     "noSlaConfiguredPrompt": "Keine SLA konfiguriert. Fügen Sie eine SLA-Konfiguration hinzu, um die Backup-Compliance zu messen.",
     "noTargetedConfigsPrompt": "Keine aktive SLA-Konfiguration zielt auf ein Gerät oder eine Gruppe ab, daher wird nichts gemessen.",
     "unscopedConfigsWarning": "{{count}} SLA-Konfiguration(en) zielen auf keine Geräte oder Gruppen. Sie werden nicht gemessen und fließen nicht in die Compliance ein. Bearbeiten Sie sie, um einen Geltungsbereich festzulegen.",
-    "noTargets": "Keine Ziele"
+    "noTargets": "Keine Ziele",
+    "figuresFailed": "Die SLA-Werte konnten nicht geladen werden.",
+    "configsFailed": "Die SLA-Konfigurationen konnten nicht geladen werden.",
+    "eventsFailed": "Die Verletzungsereignisse konnten nicht geladen werden.",
+    "updateFailed": "Die SLA-Konfiguration konnte nicht geändert werden. Versuchen Sie es erneut."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",
@@ -804,7 +905,16 @@
     "name": "Name",
     "size2": "Größe",
     "modified": "Geändert",
-    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist."
+    "noSnapshotsYetFilesAppearHere": "Noch keine Snapshots vorhanden. Dateien erscheinen hier, sobald die erste Sicherung abgeschlossen ist.",
+    "applyImmutabilityTitle": "Diesen Snapshot unveränderlich machen?",
+    "applyImmutabilityMessage": "{{snapshot}} kann vor dem {{date}} nicht gelöscht werden.",
+    "applyImmutabilityConfirm": "Unveränderlich machen",
+    "releaseHoldTitle": "Aufbewahrungssperre aufheben?",
+    "releaseImmutabilityTitle": "Unveränderlichkeit aufheben?",
+    "releaseProtectionMessage": "{{snapshot}} verliert diesen Schutz sofort. Wenn nichts anderes ihn schützt, kann die Aufbewahrungsregel ihn löschen.",
+    "protectionChangeFailed": "Der Schutz des Snapshots konnte nicht geändert werden. Bitte versuchen Sie es erneut.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} kann nicht vor {{date}} gelöscht werden, es sei denn, die Unveränderlichkeit wird hier vorher aufgehoben.",
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Überprüfen und bestätigen",
@@ -828,7 +938,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Konfigurieren Sie Ressourcen für die virtuelle Maschine. Vorab aus dem Backup-Hardwareprofil ausgefüllt.",
     "memoryMb": "Arbeitsspeicher (MB)",
     "cpuCount": "CPU-Anzahl",
-    "diskGb": "Festplatte (GB)"
+    "diskGb": "Festplatte (GB)",
+    "configureResourcesForTheVirtualMachine": "Konfigurieren Sie die Ressourcen der virtuellen Maschine.",
+    "readingHardware": "Die Hardware des gesicherten Computers wird gelesen …",
+    "suggestedNotMeasured": "Arbeitsspeicher, CPU und Datenträger sind nur ein Vorschlag, nicht die gemessenen Werte des gesicherten Computers. Prüfen Sie sie vor dem Start."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM-Wiederherstellungsoptionen werden geladen...",
@@ -885,7 +998,9 @@
     "rebuildErrorHostNotFound": "Der ausgewählte Rebuild-Host existiert nicht mehr. Wählen Sie einen anderen Host.",
     "enterAVmNameToContinue": "Geben Sie einen VM-Namen ein, um fortzufahren.",
     "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
-    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot."
+    "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot.",
+    "snapshotsLoadFailed": "Die Snapshots konnten nicht geladen werden.",
+    "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde."
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -914,7 +1029,6 @@
     "type": "Typ",
     "status": "Status",
     "lastSync": "Letzte Synchronisierung",
-    "snapshots": "Snapshots",
     "size": "Größe",
     "actions": "Aktionen",
     "sync": "Synchronisieren",
@@ -924,7 +1038,14 @@
     "syncStarted": "Tresor-Synchronisierung gestartet",
     "failedToSync": "Die Tresor-Synchronisierung konnte nicht gestartet werden. Bitte erneut versuchen.",
     "failedToDeactivate": "Der Tresor konnte nicht deaktiviert werden. Bitte erneut versuchen.",
-    "deviceConfigNotSent": "Tresor gespeichert, aber die Konfiguration konnte nicht an das Gerät gesendet werden: {{error}}"
+    "deviceConfigNotSent": "Tresor gespeichert, aber die Konfiguration konnte nicht an das Gerät gesendet werden: {{error}}",
+    "deactivateTitle": "Tresor auf {{device}} deaktivieren?",
+    "deactivateMessage": "Breeze weist das Gerät an, keine Backups mehr nach {{path}} zu kopieren. Bereits vorhandene Kopien werden nicht gelöscht. Hat das Gerät einen weiteren aktiven Tresor, kopiert es stattdessen dorthin. Sie können den Tresor auf dieser Seite wieder aktivieren.",
+    "deactivateConfirm": "Tresor deaktivieren",
+    "deactivated": "Tresor deaktiviert. Das Gerät kopiert nicht mehr dorthin, sobald es die Änderung erhält.",
+    "activate": "Aktivieren",
+    "activated": "Tresor aktiviert. Ein Gerät nutzt immer nur einen Tresor: den zuletzt hinzugefügten aktiven.",
+    "failedToActivate": "Der Tresor konnte nicht aktiviert werden. Bitte versuchen Sie es erneut."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Disaster Recovery wird geladen...",
@@ -1197,7 +1318,9 @@
       "rebooted": "Neu gestartet",
       "checked_in": "Angemeldet",
       "completed": "Abgeschlossen"
-    }
+    },
+    "fileIndexFailed": "Der Dateiindex für diesen Snapshot konnte nicht erstellt werden. Dateien, die in früheren Sicherungen liegen, können ohne ihn nicht wiederhergestellt werden.",
+    "fileIndexNotMade": "Für diesen Snapshot wurde noch kein geprüfter Dateiindex erstellt. Breeze fordert ihn an, wenn der Computer vom Wiederherstellungsmedium startet."
   },
   "backupHealth": {
     "title": "Backup-Zustand",
@@ -1485,5 +1608,17 @@
     "immutable": "Die Aufbewahrungsbereinigung ist durch das Unveränderlichkeitsfenster dieses Snapshots blockiert.",
     "lastRestorePoint": "Die Aufbewahrung behält diesen Snapshot über sein Ablaufdatum hinaus, weil er der letzte Wiederherstellungspunkt für dieses Gerät und diese Konfiguration ist.",
     "unknown": "Die Aufbewahrungsbereinigung ist für diesen Snapshot derzeit blockiert."
+  },
+  "restoreStartUnknown": {
+    "files": "Für die Wiederherstellung von {{device}}, gestartet am {{time}}, kam keine Antwort. Ob sie begonnen hat, ist nicht bekannt. Sehen Sie im Wiederherstellungsverlauf unten nach, bevor Sie eine weitere starten.",
+    "vm": "Für die Wiederherstellung von {{device}}, gestartet am {{time}}, kam keine Antwort. Ob sie begonnen hat, ist nicht bekannt. Sehen Sie im Wiederherstellungsverlauf auf der Registerkarte „Restore“ nach, bevor Sie eine weitere starten.",
+    "toast": "Es kam keine Antwort. Ob die Wiederherstellung begonnen hat, ist nicht bekannt.",
+    "showHistory": "Wiederherstellungsverlauf anzeigen",
+    "allow": "Erneut starten...",
+    "confirmTitle": "Weitere Wiederherstellung zulassen?",
+    "confirmFiles": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite an den ursprünglichen Ort überschreibt, was seit der ersten geändert wurde.",
+    "confirmVm": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite erstellt die virtuelle Maschine oder ihre Datenträgerdatei noch einmal und kann überschreiben, was die erste geschrieben hat.",
+    "confirm": "Weitere Wiederherstellung zulassen",
+    "waiting": "Warten auf die Antwort zur Wiederherstellung von {{device}}, gestartet am {{time}}. Bis dahin kann hier keine weitere Wiederherstellung gestartet werden."
   }
 }

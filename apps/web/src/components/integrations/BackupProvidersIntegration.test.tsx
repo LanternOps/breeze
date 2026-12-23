@@ -166,10 +166,34 @@ describe("BackupProvidersIntegration", () => {
       return res({ success: true });
     });
     render(<BackupProvidersIntegration />);
-    expect(await screen.findByTestId("backup-providers-error")).toBeInTheDocument();
+    expect(await screen.findByTestId("backup-customers-error-conn-1")).toHaveTextContent("boom");
     // The connection itself still renders (it loaded fine) — only the mapping
     // grid data is missing — but it must never look like "nothing to map".
+    expect(screen.getByTestId("backup-connection-conn-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("backup-providers-error")).toBeNull();
     expect(screen.queryByTestId("backup-mapping-row-cust-1")).toBeNull();
+    expect(screen.queryByText("No customers discovered yet. Run a sync.")).toBeNull();
+  });
+
+  it("keeps the customers of the other connections when one read fails, and Retry reads only the failed one", async () => {
+    const customer = { id: "cust-1", vendorCustomerId: "9001", vendorCustomerName: "Acme North", vendorLevel: "EndCustomer", vendorExternalCode: null, orgId: null, mappingSource: null, deviceCount: 12, unmappedDeviceCount: 12, lastSeenAt: null };
+    let fail = true;
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/backup/providers/connections") return res({ data: [conn, { ...conn, id: "conn-2", name: "Second" }] });
+      if (url.endsWith("/conn-1/customers")) return res({ data: [customer] });
+      if (url.endsWith("/conn-2/customers")) return fail ? res({ error: "boom" }, false, 500) : res({ data: [{ ...customer, id: "cust-2" }] });
+      return res({ data: [] });
+    });
+    render(<BackupProvidersIntegration />);
+    const retry = await screen.findByTestId("backup-customers-error-conn-2-retry");
+    expect(screen.getByTestId("backup-mapping-row-cust-1")).toBeInTheDocument();
+    fail = false;
+    fetchMock.mockClear();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId("backup-mapping-row-cust-2")).toBeInTheDocument();
+    const customerReads = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.endsWith("/customers"));
+    expect(customerReads).toEqual(["/backup/providers/connections/conn-2/customers"]);
   });
 });
 

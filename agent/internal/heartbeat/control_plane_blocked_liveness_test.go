@@ -1,7 +1,6 @@
 package heartbeat
 
 import (
-	"bytes"
 	"encoding/json"
 	"path/filepath"
 	"strings"
@@ -9,7 +8,6 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/ipc"
-	"github.com/breeze-rmm/agent/internal/logging"
 	"github.com/breeze-rmm/agent/internal/sessionbroker"
 	"github.com/breeze-rmm/agent/internal/state"
 )
@@ -65,9 +63,7 @@ func TestNoteControlPlaneBlockedLiveness_SendsStateSyncWithoutLastHeartbeat(t *t
 
 // A blocked agent fails every tick for days; the WARN is once per streak.
 func TestNoteControlPlaneBlockedLiveness_WarnsOncePerStreak(t *testing.T) {
-	var buf bytes.Buffer
-	logging.Init("text", "debug", &buf)
-	t.Cleanup(func() { logging.Init("text", "info", nil) })
+	buf := captureLog(t, "debug")
 
 	h := &Heartbeat{}
 	const msg = "control plane blocked"

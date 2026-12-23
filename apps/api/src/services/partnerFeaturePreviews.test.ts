@@ -151,6 +151,7 @@ describe('previewKeysForPartner', () => {
   it('a stored row whose key left the registry or the previewable list is ignored and the other rows still resolve', async () => {
     h.selectQueue.push([
       grantRow('retired_feature'), // left the registry
+      grantRow('remote_multi_monitor'), // generally available since #15033
       grantRow('linux_agent'), // beta, no longer hidden
       grantRow('device_compare'), // hidden, not partner-previewable
       grantRow('toString'),
@@ -306,7 +307,7 @@ describe('tenant source', () => {
   it('previewKeysForGrants answers the server-wide keys plus the given grants, filtered and in registry order', () => {
     expect(previewKeysForGrants([])).toEqual(['c2c_backup']);
     expect(previewKeysForGrants([
-      { key: 'remote_multi_monitor', reason: 'r', enabledBy: null, enabledAt: T0 },
+      { key: 'device_compare', reason: 'r', enabledBy: null, enabledAt: T0 },
       { key: 'asset_circuits', reason: 'r', enabledBy: null, enabledAt: T0 }
     ])).toEqual(['c2c_backup', 'asset_circuits']);
   });

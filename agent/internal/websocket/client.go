@@ -158,6 +158,13 @@ type Client struct {
 	// is called on every dial. Set once before Start().
 	SessionID func() string
 
+	// OnReconcileOffered runs when a welcome offers command reconcile (#14621),
+	// at most once for a connection, before OnConnected. OnReconcileRequest runs
+	// for each request that follows a hello. Both run on the read pump and must not
+	// block. Set once before Start().
+	OnReconcileOffered func(*ReconcileConn)
+	OnReconcileRequest func(*ReconcileConn, ReconcileRequest)
+
 	config               *Config
 	serverURLMu          sync.RWMutex
 	tlsConfigMu          sync.RWMutex
@@ -171,11 +178,11 @@ type Client struct {
 	// Reset to nil on every (re)connect until the next handshake lands, so a
 	// dropped connection never leaves a stale capability latched on.
 	serverCapabilities map[string]bool
-	// lastOffer: see LastReconcileOffer.
-	lastOffer  atomic.Pointer[ReconcileOffer]
-	cmdHandler CommandHandler
-	done       chan struct{}
-	sendChan   chan []byte
+	cmdHandler         CommandHandler
+	done               chan struct{}
+	sendChan           chan []byte
+	// boundChan carries the frames of a ReconcileConn.
+	boundChan chan boundFrame
 	// resultChan carries command results on a dedicated path (separate from the
 	// generic sendChan) so writePump can distinguish a terminal command result
 	// from an ephemeral status/progress frame. A result popped from this
@@ -198,6 +205,8 @@ type Client struct {
 	// ordering also holds across reconnects.
 	orderedCmdChan  chan Command
 	orderedPumpOnce sync.Once
+	// streams holds the lanes of desktop input and tunnel data (stream_lanes.go).
+	streams streamLanes
 	// orderedEnqueueTimeout bounds how long dispatchCommand may block the
 	// read pump waiting for lane space. Overridable in tests; defaults to
 	// defaultOrderedEnqueueTimeout.
@@ -463,20 +472,19 @@ func New(cfg *Config, handler CommandHandler) *Client {
 	if cfg.StartDialWindow != nil {
 		startWindow = min(max(*cfg.StartDialWindow, 0), defaultStartDialWindow)
 	}
-	c := &Client{
+	return &Client{
 		firstWindow:     firstWindow,
 		startWindow:     startWindow,
 		config:          cfg,
 		cmdHandler:      handler,
 		done:            make(chan struct{}),
 		sendChan:        make(chan []byte, 256),
+		boundChan:       make(chan boundFrame, 1+ReconcileRequestsPerConnection),
 		resultChan:      make(chan outboundResult, 256),
 		binaryFrameChan: make(chan []byte, 30),
 		orderedCmdChan:  make(chan Command, 512),
 		resends:         newSentResultTracker(),
 	}
-	c.lastOffer.Store(newReconcileOffer())
-	return c
 }
 
 // SetServerURL updates the control-plane base URL used by future WebSocket
@@ -741,10 +749,6 @@ func (c *Client) ReconnectIfSessionChanged() bool {
 	return changed
 }
 
-// LastReconcileOffer is what the last welcome of this process says about command
-// reconcile, also after that connection has ended. It is open until the first.
-func (c *Client) LastReconcileOffer() *ReconcileOffer { return c.lastOffer.Load() }
-
 func (c *Client) buildWSURL() (string, error) {
 	serverURL, err := url.Parse(c.serverURL())
 	if err != nil {
@@ -886,6 +890,8 @@ func (c *Client) readPump() error {
 	// A connection that ends without a welcome says nothing. What it brought may
 	// have been noted for reconcile.
 	defer offer.settle(true)
+	reconcile := &ReconcileConn{client: c, conn: conn, session: session, ended: make(chan struct{})}
+	defer close(reconcile.ended)
 
 	conn.SetReadDeadline(time.Now().Add(pongWait))
 	conn.SetPongHandler(func(string) error {
@@ -925,7 +931,7 @@ func (c *Client) readPump() error {
 		}
 
 		if msg.Type == "connected" {
-			c.handleConnectedMessage(message, offer)
+			c.handleConnectedMessage(message, offer, reconcile)
 			continue
 		}
 
@@ -963,6 +969,13 @@ func (c *Client) readPump() error {
 		// a drain frame is never run as a command. Agents before W09 skip it.
 		if msg.Type == "drain" {
 			c.handleDrainMessage(message)
+			continue
+		}
+
+		// Before the id-less skip, and before the command branch: whatever such a
+		// frame holds, it is not a command.
+		if msg.Type == ReconcileRequestType {
+			c.handleReconcileRequest(message, reconcile)
 			continue
 		}
 
@@ -1022,7 +1035,13 @@ const defaultOrderedEnqueueTimeout = 5 * time.Second
 // readPump and stalls the entire command plane, not just one tunnel's read
 // loop (see defaultOrderedEnqueueTimeout). The <-c.done arm keeps a stopped
 // client from wedging the read pump at shutdown.
+//
+// Desktop input and tunnel data have a lane per session or tunnel instead
+// (dispatchStreamCommand).
 func (c *Client) dispatchCommand(cmd Command) {
+	if c.dispatchStreamCommand(cmd) {
+		return
+	}
 	if !isOrderedCommand(cmd.Type) {
 		go c.processCommand(cmd)
 		return
@@ -1096,7 +1115,7 @@ func (c *Client) consumeOrderedCommands() (stopped bool) {
 }
 
 // handleConnectedMessage reads the welcome, and settles offer with it.
-func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer) {
+func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer, reconcile *ReconcileConn) {
 	var msg struct {
 		Type         string   `json:"type"`
 		Capabilities []string `json:"capabilities"`
@@ -1116,13 +1135,17 @@ func (c *Client) handleConnectedMessage(raw []byte, offer *ReconcileOffer) {
 	}
 	c.setTerminalOutputBase64(enabled)
 	c.setServerCapabilities(caps)
-	// Whoever waits for the first welcome holds the first pointer.
 	offer.settle(caps[CommandReconcileCapability])
-	c.lastOffer.Swap(offer).settle(caps[CommandReconcileCapability])
 
 	// The session can have changed since the dial named one, when nobody could
 	// know yet whether this server cares.
-	if !c.ReconnectIfSessionChanged() && c.OnConnected != nil {
+	if c.ReconnectIfSessionChanged() {
+		return
+	}
+	if offer.Offered() && reconcile.storeID == "" && c.OnReconcileOffered != nil {
+		c.OnReconcileOffered(reconcile)
+	}
+	if c.OnConnected != nil {
 		c.OnConnected()
 	}
 }
@@ -1186,6 +1209,22 @@ func (c *Client) writePump(done <-chan struct{}, exited chan<- struct{}) {
 			conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if err := conn.WriteMessage(websocket.TextMessage, message); err != nil {
 				log.Warn("write error", "error", err.Error())
+				return
+			}
+
+		case frame := <-c.boundChan:
+			c.connMu.RLock()
+			conn := c.conn
+			c.connMu.RUnlock()
+
+			if conn == nil || conn != frame.conn {
+				log.Info("dropping a reconcile frame: its connection ended before it was written")
+				continue // it means nothing on another one
+			}
+
+			_ = conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := conn.WriteMessage(websocket.TextMessage, frame.data); err != nil {
+				log.Warn("reconcile write error", "error", err.Error())
 				return
 			}
 

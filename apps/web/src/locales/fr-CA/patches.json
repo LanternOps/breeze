@@ -164,7 +164,8 @@
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
       "messageMany": "{{action}} sur {{count}} appareils dans {{org}} ?",
-      "messageMultiOrg": "{{action}} sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?"
+      "messageMultiOrg": "{{action}} sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
+      "chosen": "Choisis dans l’onglet Correctifs : {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} sur {{total}}",
@@ -389,6 +390,13 @@
       "version": "Version du paquet {{version}}",
       "id": "ID de catalogue {{id}}",
       "title": "Une autre entrée du catalogue porte le même titre. Chacune est approuvée séparément."
+    },
+    "bulkDecline": {
+      "titleOne": "Refuser {{count}} correctif?",
+      "titleMany": "Refuser {{count}} correctifs?",
+      "allRingsMessage": "Leurs approbations pour l’ensemble du partenaire et dans chaque anneau de mise à jour sont effacées. Ils ne seront pas installés avant une nouvelle approbation.",
+      "ringMessage": "Refus dans l’anneau {{ring}}. Les approbations des autres anneaux ne sont pas effacées, mais l’installation manuelle est bloquée dans tous les anneaux jusqu’à une nouvelle approbation.",
+      "partnerMessage": "Refus pour l’ensemble du partenaire. Les approbations antérieures dans des anneaux précis ne sont pas effacées, mais cette décision plus récente l’emporte jusqu’à une nouvelle approbation dans un anneau."
     }
   },
   "patchesPage": {
@@ -430,7 +438,6 @@
       "approvePatches": "Impossible d’approuver les correctifs",
       "approveCountOne": "Impossible d’approuver {{count}} correctif",
       "approveCountMany": "Impossible d’approuver {{count}} correctifs",
-      "declineCount": "Impossible de refuser {{count}} correctifs",
       "loadDevicesForScan": "Impossible de charger les appareils pour le scan",
       "noDevicesForScan": "Aucun appareil disponible pour la balayage",
       "updateRing": "Impossible de mettre à jour l’anneau",
@@ -438,13 +445,14 @@
       "deleteRing": "Impossible de supprimer l’anneau",
       "approveUnknown": "État d'approbation inconnu — la réponse du serveur n'a pas pu être lue. Actualisez pour confirmer quels correctifs ont été approuvés.",
       "approveAbortedWithFailures": "{{message}} ({{count}} correctifs avaient également été refusés par le serveur auparavant.)",
-      "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau; rien n’a été supprimé"
+      "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau; rien n’a été supprimé",
+      "declineResult": "Refusés : {{declined}}. Échecs : {{failed}}."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",
       "ringCreated": "Anneau de mise à jour créé",
       "ringDeleted": "Anneau de mise à jour supprimé",
-      "chooseDevicesForInstall": "Choisissez les appareils sur lesquels installer ce correctif depuis l’onglet Conformité."
+      "chooseDevicesForInstall": "Choisissez les appareils visés par cette installation."
     },
     "scan": {
       "confirmTitle": "Confirmez le scan du patch",
@@ -476,6 +484,15 @@
       "messageOne": "1 politique cessera d’appliquer les correctifs planifiés jusqu’à ce que vous choisissiez un autre anneau.",
       "messageMany": "{{count}} politiques cesseront d’appliquer les correctifs planifiés jusqu’à ce que vous choisissiez un autre anneau.",
       "confirm": "Supprimer l’anneau"
+    },
+    "installChoice": {
+      "headingOne": "Installer {{patch}} sur…",
+      "headingMany": "Installer {{count}} correctifs sur…",
+      "neededBy": "Encore requis par",
+      "howTo": "Sélectionnez les appareils dans la liste ci-dessous, puis choisissez « {{action}} ».",
+      "installsAllApproved": "Chaque appareil reçoit tous les correctifs approuvés qui lui sont destinés, pas seulement ce choix.",
+      "listNotNarrowed": "La liste ne peut pas être filtrée par correctif; elle affiche donc aussi des appareils qui n’ont pas besoin de ce choix.",
+      "dismiss": "Oublier les correctifs choisis"
     }
   },
   "patchJobsList": {

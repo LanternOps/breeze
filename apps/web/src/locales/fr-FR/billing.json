@@ -1801,10 +1801,6 @@
         "selectOrganization": "Sélectionner une organisation…",
         "siteClearedOnClone": "Le site est réinitialisé lorsqu'on part d'un devis existant.",
         "siteOptional": "Site (facultatif)",
-        "sourceSearch": "Rechercher un numéro, un titre ou un client…",
-        "sourceSearching": "Recherche…",
-        "sourceNoMatch": "Aucun devis correspondant.",
-        "sourceFailed": "Impossible de rechercher les devis.",
         "startBlank": "Devis vierge",
         "startFrom": "Partir de (facultatif)",
         "submit": "Créer le brouillon",
@@ -1812,7 +1808,11 @@
         "title": "Nouveau devis",
         "titleOptional": "Titre (facultatif)",
         "titlePlaceholder": "ex. Renouvellement du réseau de bureau",
-        "working": "Traitement…"
+        "working": "Traitement…",
+        "sourceSearch": "Rechercher un numéro, un titre ou un client…",
+        "sourceSearching": "Recherche…",
+        "sourceNoMatch": "Aucun devis correspondant.",
+        "sourceFailed": "Impossible de rechercher les devis."
       },
       "deposit": {
         "deposit": "Acompte",
@@ -2769,6 +2769,7 @@
       "summaryIncluded": "Inclus",
       "summaryNotBilled": "Non facturé"
     },
+    "workTypesMissing": "Les types de travail n’ont pas pu être chargés ; leurs colonnes manquent dans ce tableau.",
     "archiveTitle": "Archiver le profil de facturation ?",
     "archiveConfirm": "« {{name}} » est retiré de la liste et ne peut plus être choisi.",
     "archiveUnused": "Aucune organisation ne l’utilise.",
@@ -2793,7 +2794,6 @@
     "error": "Impossible de terminer cette action. Veuillez réessayer.",
     "saved": "Paiement automatique mis à jour",
     "save": "Enregistrer",
-    "invalid": "Saisissez un nombre entier de jours entre 0 et 60 et un plafond positif avec un code de devise à trois lettres.",
     "offset-days": "Jours après émission",
     "offset-rule": "Comparaison avec la date d’échéance",
     "cap-enabled": "Plafond de paiement automatique",
@@ -3016,6 +3016,12 @@
       "title": "Les paiements automatiques ne sont pas activés pour votre compte",
       "hint": "Les paiements automatiques n'ont pas encore été activés. Demandez à votre administrateur Breeze de les activer, puis revenez demander l'inscription à vos clients."
     },
+    "invalidOffsetDays": "Saisissez un nombre entier de jours de 0 à 60, ou laissez vide pour hériter.",
+    "invalidCapAmount": "Saisissez un montant supérieur à zéro, avec deux décimales au plus.",
+    "invalidCapCurrency": "Saisissez un code de devise à trois lettres.",
+    "invalidCardFee": "Saisissez des points de base entiers de 0 à 300, ou laissez vide pour hériter.",
+    "invalidAchFee": "Saisissez un montant de 0.00 à 25.00 avec deux décimales, ou laissez vide pour hériter.",
+    "invalidAttestation": "Cochez les deux déclarations, ou aucune.",
     "listUnread": "La liste n'a pas pu être lue.",
     "listStale": "La liste n'a pas pu être relue. Les statuts ci-dessous sont peut-être obsolètes.",
     "sendNowConfirm": {

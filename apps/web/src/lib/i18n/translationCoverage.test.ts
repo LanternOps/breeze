@@ -1392,7 +1392,7 @@ const AUTOPAY_W02_ENGLISH_FALLBACKS = new Set([
   'billing.json:autopay.stripeNotReady', 'billing.json:autopay.stripeDisconnected',
   'common.json:nav.autopay', 'common.json:nav.payments', 'pages.json:titles.billingAutopay',
   'billing.json:partnerBillingSettingsTabs.payments',
-  ...['title','loading','error','saved','save','invalid','offset-days','offset-rule','cap-enabled','cap-amount','cap-currency','ach-mode',
+  ...['title','loading','error','saved','save','offset-days','offset-rule','cap-enabled','cap-amount','cap-currency','ach-mode',
     'inherit','source.org','source.partner','source.default','option.earlier','option.later','option.false','option.true',
     'option.ach_preferred','option.ach_only','achRisk','done','status.not_requested','status.requested','status.active','status.paused',
     'status.cancelled','status.needs_attention','pending','effective','recipient','request','resend','pause','resume','turnOff','cancel',

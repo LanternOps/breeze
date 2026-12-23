@@ -24,6 +24,7 @@
     "@astrojs/react": "^7.1.9",
     "@breeze/document-ui": "workspace:*",
     "@breeze/extension-web-sdk": "workspace:*",
+    "@breeze/remote-desktop-ui": "workspace:*",
     "@fontsource/barlow-condensed": "^5.3.0",
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/plus-jakarta-sans": "^5.2.8",

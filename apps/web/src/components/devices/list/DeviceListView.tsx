@@ -206,6 +206,8 @@ export interface DeviceListViewProps {
    * here. Without it an action on such a selection only says it is not available.
    */
   onMatchingTargets?: DeviceMatchingHandler;
+  /** What the page adds to the confirmation of an action on "all matching". */
+  matchingNote?: (actionId: string) => ReactNode;
   /**
    * Page-specific actions, added after the standard ones. An id the standard set uses is ignored.
    * One whose id is a page-only bulk action id (`DEVICE_PAGE_BULK_ACTION_IDS`) runs on ticked
@@ -407,6 +409,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     refreshKey = 0,
     onRowsLoaded,
     onMatchingTargets,
+    matchingNote,
     gridCard,
     onOpenManualRow,
     multibootGroups = false,
@@ -1154,6 +1157,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         onConfirm={() => void confirmMatching()}
         testId={`${testId}-matching`}
       >
+        {matchingNote?.(pendingMatching.action.id)}
         {pendingMatching.bitLockerBoxVisible ? (
           <RestartBitLockerChoiceBox
             visible

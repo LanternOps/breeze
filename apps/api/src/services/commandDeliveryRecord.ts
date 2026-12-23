@@ -21,7 +21,11 @@ import { metricsRegistry } from './metricsRegistry';
 import { getRedis } from './redis';
 
 export type CommandDelivery = {
-  /** Null when the agent sent no usable session header. */
+  /**
+   * The session whose durable store has the command, if any has. Null when that
+   * is not known: the agent named no usable session, or its connection offered
+   * no reconcile, so that it need not have noted what it got.
+   */
   sessionId: string | null;
   /** The connection's presence epoch. Null for a heartbeat, or while Redis has not given one. */
   epoch: number | null;
@@ -114,20 +118,23 @@ async function withinBound<T>(work: Promise<T>): Promise<T> {
 /**
  * Record one hand-off of `commands` to one agent session, all or nothing as
  * far as the caller may assume. Await it before the hand-off, and hand nothing
- * over when it rejects.
+ * over when it rejects. `connectedSessionId` is the session whose socket it goes
+ * out on, also where the delivery does not count as that session's: the
+ * connection is on record as open either way.
  */
 export async function recordCommandDeliveries(
   agentId: string,
   commands: ReadonlyArray<RecordedCommand>,
   delivery: Omit<CommandDelivery, 'claimedAtMs' | 'atMs'>,
+  connectedSessionId: string | null = delivery.sessionId,
 ): Promise<void> {
   if (commands.length === 0) return;
   const { sessionId, epoch, transport } = delivery;
-  const marker = sessionId !== null && transport === 'ws' ? markerField('open', epoch) : '';
+  const marker = connectedSessionId !== null && transport === 'ws' ? markerField('open', epoch) : '';
   try {
     await withinBound(redisClient().eval(
       RECORD_LUA, commands.length + 1,
-      sessionKey(agentId, sessionId ?? 'unknown'), ...commands.map(({ id }) => deliveryKey(id)),
+      sessionKey(agentId, connectedSessionId ?? 'unknown'), ...commands.map(({ id }) => deliveryKey(id)),
       marker, String(SESSION_TTL_MS), JSON.stringify({ sessionId, epoch, transport }).slice(0, -1),
       ...commands.flatMap(({ ttlMs, claimedAt }) => [String(Math.ceil(ttlMs)), String(claimedAt.getTime())]),
     ));
