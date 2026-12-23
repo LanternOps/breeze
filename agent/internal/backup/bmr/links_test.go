@@ -31,23 +31,28 @@ func recoverLinks(t *testing.T, attested bool, targets map[string]string, juncti
 // recoverLinksFrom is recoverLinks with a provider around the store. Links and
 // folders are the system's, as a Unix snapshot records them: the entry of one
 // more folder shows that the backup went through the one that holds the
-// temporary folders of the test. Owners are in carrier_owner_test.go.
+// temporary folders of the test. A snapshot with junctions is one of Windows
+// and records no owner. Other owners are in carrier_owner_test.go.
 func recoverLinksFrom(t *testing.T, attested bool, targets map[string]string, junctions []backup.SnapshotJunction, around func(providers.BackupProvider) providers.BackupProvider, entries ...linkFile) *RecoveryResult {
 	t.Helper()
 	const id = "snap-links"
 	fx := &recoveryFixture{baseDir: t.TempDir(), snapshotID: id}
 	fx.provider = privateTestLocalProvider(t, fx.baseDir)
 	snap := backup.Snapshot{ID: id, Junctions: junctions}
+	var system *backup.FileOwner
+	if junctions == nil {
+		system = &backup.FileOwner{}
+	}
 	if targets == nil {
-		snap.Files = append(snap.Files, backup.SnapshotFile{SourcePath: t.TempDir(), Kind: backup.KindDir, Owner: &backup.FileOwner{}})
+		snap.Files = append(snap.Files, backup.SnapshotFile{SourcePath: t.TempDir(), Kind: backup.KindDir, Owner: system})
 	}
 	for i, e := range entries {
 		f := backup.SnapshotFile{SourcePath: e.path, LinkTarget: e.link}
 		switch {
 		case e.link != "":
-			f.Kind, f.Owner = backup.KindSymlink, &backup.FileOwner{}
+			f.Kind, f.Owner = backup.KindSymlink, system
 		case e.content == "":
-			f.Kind, f.ModeBits, f.Owner = backup.KindDir, uint32(os.ModeDir|0o755), &backup.FileOwner{}
+			f.Kind, f.ModeBits, f.Owner = backup.KindDir, uint32(os.ModeDir|0o755), system
 		default:
 			f.BackupPath = path.Join("snapshots", id, "files", fmt.Sprintf("f%d", i))
 			f.Size, f.Checksum = int64(len(e.content)), integrity.DigestBytes([]byte(e.content))

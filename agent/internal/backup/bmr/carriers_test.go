@@ -47,6 +47,9 @@ func TestRecoveryLinks_InPlaceTheLinkStaysWhenItsVolumeIsAway(t *testing.T) {
 		data, comesBack := unreachable(t)
 		link := filepath.Join(root, "app", "data")
 		prepare(t, link, data, elsewhere)
+		if leads, _ := os.Readlink(link); os.PathSeparator == '\\' && leads != data {
+			t.Skip("a Windows snapshot records no owner, so only a link that stands can carry")
+		}
 		entries := []linkFile{
 			{path: link, link: data},
 			{path: filepath.Join(link, "conf", "a"), content: "a"},
