@@ -58,10 +58,16 @@ var cancelRefusalTTL = 2 * time.Hour
 // asserted exhaustively on EVERY platform: the Unix path can prove it with a
 // real process, but the Windows case it exists for — an RD Session Host denying
 // the Job Object assignment — cannot be reproduced in a test at all.
-func gradeCancelOutcome(started bool, killErr error, contained bool) CancelOutcome {
+func gradeCancelOutcome(started bool, kill killState, killErr error, contained bool) CancelOutcome {
 	if !started {
 		// The process never made it past Start, so nothing is running.
 		return CancelTerminated
+	}
+	if kill == notKilled {
+		// It ended before the cancel could reach it (#15086). Nothing was
+		// stopped, so there is nothing to prove either: its result says how it
+		// ended.
+		return CancelNotFound
 	}
 	if killErr != nil || !contained {
 		// Containment was never established (e.g. an RDS session job denied the
@@ -69,8 +75,20 @@ func gradeCancelOutcome(started bool, killErr error, contained bool) CancelOutco
 		// survive. Never report `terminated`.
 		return CancelKillFailed
 	}
+	if kill == killedByTimeout {
+		return CancelNotFound // gone, but not by this cancel
+	}
 	return CancelTerminated
 }
+
+// killState says whether a process was killed, and what for.
+type killState int
+
+const (
+	notKilled killState = iota
+	killedByCancel
+	killedByTimeout
+)
 
 // CancelOutcome is what a cancel request actually achieved on the endpoint.
 // The server turns this into `cancel_state`, and only CancelTerminated is
@@ -82,7 +100,8 @@ const (
 	CancelTerminated CancelOutcome = "terminated"
 	// CancelNotFound means this executor has no such execution. It is NOT
 	// confirmation of a stop: the agent may have restarted, or the script may
-	// have finished a moment ago with its result still in flight.
+	// have finished a moment ago, by itself or at its timeout, with its result
+	// still in flight.
 	CancelNotFound CancelOutcome = "not_found"
 	// CancelKillFailed means we asked but cannot prove the tree is gone —
 	// the kill errored, containment was never established, or termination was
@@ -242,9 +261,11 @@ type runningExecution struct {
 	graceSeconds    int
 	cancelRequested bool
 	cancelCommandID string
-	// killErr is set by the cmd.Cancel callback so Cancel can distinguish a
-	// failed kill from a successful one. The async callback error otherwise
-	// surfaces only to cmd.Wait, never to the cancel caller.
+	// kill and killErr are set by the cmd.Cancel callback so Cancel can tell a
+	// failed kill from a successful one, and both from a process that ended by
+	// itself. The async callback error otherwise surfaces only to cmd.Wait,
+	// never to the cancel caller.
+	kill    killState
 	killErr error
 }
 
@@ -321,18 +342,30 @@ func (r *runningExecution) grace() int {
 	return r.graceSeconds
 }
 
-func (r *runningExecution) setKillErr(err error) {
+func (r *runningExecution) noteKill(kill killState, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.killErr = err
+	r.kill, r.killErr = kill, err
+}
+
+// stopped reports whether a cancel ended this execution, and by which
+// script_cancel command id: it kept the process from starting, or killed it. One
+// that was only asked for did not: the process ended first (#15086).
+func (r *runningExecution) stopped() (bool, string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.cancelRequested || (r.started && r.kill != killedByCancel) {
+		return false, ""
+	}
+	return true, r.cancelCommandID
 }
 
 // killOutcome snapshots everything Cancel needs to grade the stop once done
 // has closed.
-func (r *runningExecution) killOutcome() (started bool, killErr error, contained bool) {
+func (r *runningExecution) killOutcome() (started bool, kill killState, killErr error, contained bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.started, r.killErr, r.contained
+	return r.started, r.kill, r.killErr, r.contained
 }
 
 // attachProcessGroup records the pgid captured at Start. A real process group
@@ -616,8 +649,17 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 	// graceSeconds is 0 for a timeout (today's straight-to-SIGKILL behaviour)
 	// and whatever the cancel request asked for otherwise.
 	cmd.Cancel = func() error {
+		kill := killedByCancel
+		if ctx.Err() == context.DeadlineExceeded {
+			kill = killedByTimeout
+		}
 		killErr := terminateProcessTree(running, running.grace())
-		running.setKillErr(killErr)
+		if errors.Is(killErr, os.ErrProcessDone) {
+			// It had ended. os/exec takes this error to mean the same, and leaves
+			// the script's own result alone.
+			return killErr
+		}
+		running.noteKill(kill, killErr)
 		return killErr
 	}
 	// Safety net: if killing the tree doesn't cause Wait to return within this
@@ -693,10 +735,10 @@ func (e *Executor) Execute(script ScriptExecution) (*ScriptResult, error) {
 		result.Stderr += "\n[breeze: stderr truncated at 1MB]"
 	}
 
-	// #3525: stamp the cancellation marker regardless of how the process ended.
-	// A script that exits 0 in the same instant it is cancelled still carries
-	// the marker, and the server applies OD9-C to preserve the real outcome.
-	cancelled, cancelledBy := running.cancellation()
+	// #3525: the marker says that a cancel stopped this script, and the server
+	// closes the execution as cancelled on its word. So one that ended by itself
+	// before the kill does not carry it (#15086): its own outcome counts.
+	cancelled, cancelledBy := running.stopped()
 	if cancelled {
 		result.Cancelled = true
 		result.CancelledByCommandID = cancelledBy
@@ -881,8 +923,8 @@ func (e *Executor) Cancel(executionID, cancelCommandID string, graceSeconds int)
 		return CancelKillFailed, nil
 	}
 
-	started, killErr, contained := running.killOutcome()
-	outcome := gradeCancelOutcome(started, killErr, contained)
+	started, kill, killErr, contained := running.killOutcome()
+	outcome := gradeCancelOutcome(started, kill, killErr, contained)
 	if outcome == CancelKillFailed {
 		log.Warn("cancel could not prove the process tree is gone",
 			"executionId", executionID, "contained", contained, "killError", killErr)

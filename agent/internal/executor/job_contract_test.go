@@ -283,20 +283,26 @@ func TestGradeCancelOutcomeIsFailClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		started   bool
+		kill      killState
 		killErr   error
 		contained bool
 		want      CancelOutcome
 	}{
-		{"never started", false, nil, false, CancelTerminated},
-		{"never started, stale kill error", false, boom, false, CancelTerminated},
-		{"contained and killed cleanly", true, nil, true, CancelTerminated},
-		{"contained but the kill errored", true, boom, true, CancelKillFailed},
-		{"kill succeeded but containment was denied", true, nil, false, CancelKillFailed},
-		{"uncontained and the kill errored", true, boom, false, CancelKillFailed},
+		{"never started", false, notKilled, nil, false, CancelTerminated},
+		{"never started, stale kill error", false, killedByCancel, boom, false, CancelTerminated},
+		{"contained and killed cleanly", true, killedByCancel, nil, true, CancelTerminated},
+		{"contained but the kill errored", true, killedByCancel, boom, true, CancelKillFailed},
+		{"kill succeeded but containment was denied", true, killedByCancel, nil, false, CancelKillFailed},
+		{"uncontained and the kill errored", true, killedByCancel, boom, false, CancelKillFailed},
+		{"ended by itself", true, notKilled, nil, true, CancelNotFound},
+		{"ended by itself, uncontained", true, notKilled, nil, false, CancelNotFound},
+		{"killed at its timeout", true, killedByTimeout, nil, true, CancelNotFound},
+		{"the kill at its timeout errored", true, killedByTimeout, boom, true, CancelKillFailed},
+		{"killed at its timeout, uncontained", true, killedByTimeout, nil, false, CancelKillFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := gradeCancelOutcome(tc.started, tc.killErr, tc.contained); got != tc.want {
-				t.Fatalf("gradeCancelOutcome(%v, %v, %v) = %q, want %q", tc.started, tc.killErr, tc.contained, got, tc.want)
+			if got := gradeCancelOutcome(tc.started, tc.kill, tc.killErr, tc.contained); got != tc.want {
+				t.Fatalf("gradeCancelOutcome(%v, %v, %v, %v) = %q, want %q", tc.started, tc.kill, tc.killErr, tc.contained, got, tc.want)
 			}
 		})
 	}

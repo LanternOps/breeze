@@ -110,6 +110,9 @@ func ownProcessGroup(cmd *exec.Cmd) int {
 // configureRunAs rewrites cmd.Path/cmd.Args to /usr/bin/sudo, so the signal
 // lands on sudo's group — but `sudo -n` children inherit the pgid set by
 // setProcessGroup, so the group kill still reaches them.
+//
+// os.ErrProcessDone means that the group was gone before the first signal:
+// nothing was stopped.
 func terminateProcessTreeUnix(pgid int, cmd *exec.Cmd, graceSeconds int) error {
 	if pgid <= 0 {
 		// No group was ever captured. Fall back to the leader only; the caller
@@ -123,10 +126,7 @@ func terminateProcessTreeUnix(pgid int, cmd *exec.Cmd, graceSeconds int) error {
 
 	if graceSeconds > 0 {
 		if err := syscall.Kill(-pgid, syscall.SIGTERM); err != nil {
-			if errors.Is(err, syscall.ESRCH) {
-				return nil
-			}
-			return err
+			return goneBeforeSignal(pgid, err)
 		}
 		deadline := time.After(time.Duration(graceSeconds) * time.Second)
 		tick := time.NewTicker(pgidPollInterval)
@@ -144,12 +144,32 @@ func terminateProcessTreeUnix(pgid int, cmd *exec.Cmd, graceSeconds int) error {
 		}
 	}
 
-	return normalizeSignalErr(syscall.Kill(-pgid, syscall.SIGKILL))
+	return goneBeforeSignal(pgid, syscall.Kill(-pgid, syscall.SIGKILL))
+}
+
+// reapWait bounds how long goneBeforeSignal waits for cmd.Wait to reap a leader
+// that has ended. It waits for nothing else, so this is a matter of microseconds.
+const reapWait = time.Second
+
+// goneBeforeSignal judges the first signal to a group. No such group means that
+// all of it had ended. macOS answers EPERM while the leader has ended and is not
+// reaped yet. The signal reached nobody then, so if the group goes all the same,
+// it ended by itself too. A group that stays could not be signalled.
+func goneBeforeSignal(pgid int, err error) error {
+	for deadline := time.Now().Add(reapWait); ; time.Sleep(time.Millisecond) {
+		if errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EPERM) && errors.Is(syscall.Kill(-pgid, 0), syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		if !errors.Is(err, syscall.EPERM) || time.Now().After(deadline) {
+			return err
+		}
+	}
 }
 
 // normalizeSignalErr folds "the process was already gone" into success. Left as
 // an error it would be wrapped by os/exec into cmd.Wait's return AND recorded
-// as killErr, downgrading a clean kill to kill_failed.
+// as killErr, downgrading a clean kill to kill_failed. Only for a signal after
+// the first, or one that cannot reach the group: see goneBeforeSignal.
 func normalizeSignalErr(err error) error {
 	if err == nil || errors.Is(err, syscall.ESRCH) || errors.Is(err, os.ErrProcessDone) {
 		return nil
