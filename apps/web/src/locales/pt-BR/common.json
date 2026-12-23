@@ -198,6 +198,8 @@
     "offline": "Offline",
     "pending": "Pendente",
     "unknown": "Desconhecido",
+    "resultUnknown": "Nenhuma resposta chegou, por isso o resultado não é conhecido. A página está sendo lida novamente: confira antes de tentar de novo.",
+    "missingFields": "Falta preencher: {{fields}}",
     "processing": "Processando…",
     "copied": "Copiado",
     "resolving": "Resolvendo…"

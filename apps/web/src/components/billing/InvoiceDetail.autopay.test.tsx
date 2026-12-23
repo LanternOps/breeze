@@ -204,3 +204,25 @@ it('Charge now cancelled at the confirmation charges nothing and reports nothing
  expect(h.toast).not.toHaveBeenCalled();
  expect(screen.getByTestId('autopay-charge-now')).not.toBeDisabled();
 });
+
+it.each([
+  ['a paid invoice',{invoice:{status:'paid'},autopay:{canExclude:false}},/no longer open/i],
+  ['a payment under way',{autopay:{canExclude:false,processing:true}},/payment is being processed/i],
+  ['a payment that is not applied yet',{autopay:{canExclude:false,unapplied:true}},/not applied/i],
+  ['a change that is still pending',{autopay:{canExclude:false,reason:'control_pending:skip'}},/earlier change/i],
+  ['anything else',{autopay:{canExclude:false}},/cannot be changed now/i],
+])('says why the autopay box is off for %s',(_name,over:any,text)=>{
+ h.fetch.mockResolvedValue({ok:true,json:async()=>({data:[]})});
+ render(<InvoiceDetail detail={{...detail,invoice:{...detail.invoice,...over.invoice},autopay:{...autopay,...over.autopay}}} onChanged={()=>{}}/>);
+ const reason=screen.getByTestId('autopay-invoice-excluded-reason');
+ expect(reason).toHaveTextContent(text);
+ expect(screen.getByTestId('autopay-invoice-excluded')).toHaveAttribute('aria-describedby',reason.id);
+});
+it('says that the permission is missing, and nothing while the box is on',()=>{
+ h.fetch.mockResolvedValue({ok:true,json:async()=>({data:[]})});
+ const {rerender}=render(<InvoiceDetail detail={detail} onChanged={()=>{}}/>);
+ expect(screen.queryByTestId('autopay-invoice-excluded-reason')).toBeNull();
+ h.can.mockReturnValue(false);
+ rerender(<InvoiceDetail detail={{...detail}} onChanged={()=>{}}/>);
+ expect(screen.getByTestId('autopay-invoice-excluded-reason')).toHaveTextContent(/permission/i);
+});

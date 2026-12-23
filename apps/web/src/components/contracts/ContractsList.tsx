@@ -525,7 +525,7 @@ export function ContractsList({ lockedOrgId }: Props = {}) {
               onClear={bulk.clear}
               testIdPrefix="contracts"
               actions={[
-                ...(can('contracts', 'manage') ? [{ key: 'cancel', label: t('common:actions.cancel'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setCancelOpen(true) }] : []),
+                ...(can('contracts', 'manage') ? [{ key: 'cancel', label: t('contracts.contractsList.cancelConfirm.confirm'), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setCancelOpen(true) }] : []),
                 ...(can('contracts', 'write') && selectedDraftCount > 0 ? [{ key: 'delete', label: t('contracts.contractsList.bulk.deleteDrafts', { count: selectedDraftCount }), variant: 'destructive' as const, disabled: bulkBusy, onClick: () => setDeleteOpen(true) }] : []),
               ]}
             />

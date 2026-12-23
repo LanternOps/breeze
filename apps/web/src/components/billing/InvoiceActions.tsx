@@ -6,12 +6,15 @@ import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError, mayHaveHappened } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePdfDownload } from './shared/usePdfDownload';
 import InvoiceSendComposer, { type ComposedInvoiceEmail } from './InvoiceSendComposer';
 import { type InvoiceDetail as InvoiceDetailData, type InvoiceReload, formatMoney } from './invoiceTypes';
+import { invoiceTotalsAtRate } from './invoiceTotals';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
@@ -84,9 +87,12 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
   // "Issuing…" label. Without it the disabled-but-still-"Issue" button + a
   // still-"Draft" header during the POST reads as "done but stuck" (#1418).
   const [issuing, setIssuing] = useState(false);
-  // Issue-and-send emails the customer and can't be undone, so it goes through a
-  // confirm step (plain Issue stays direct — it's reversible via Void).
+  // Issue-and-send emails the customer, so its composer is the confirm step.
   const [issueSendOpen, setIssueSendOpen] = useState(false);
+  // Plain Issue asks too: the invoice gets its number and can no longer be edited.
+  // Holds the id of the invoice that the question names, so that the question
+  // closes when the page shows another one.
+  const [issueAskedFor, setIssueAskedFor] = useState<string | null>(null);
   const [delOpen, setDelOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   // During savePending an Issue click's job is the prerequisite: the click
@@ -153,6 +159,8 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           }),
           errorFallback: stableT('invoiceActions.issueSendError'),
           friendly: issueFriendly,
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: (data) => requireApiAnswer(data) as { data: { emailed: boolean; reason?: string } },
           onUnauthorized: UNAUTHORIZED,
         });
         done = true;
@@ -169,12 +177,14 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           errorFallback: stableT('invoiceActions.issueError'),
           successMessage: stableT('invoiceActions.issueSuccess'),
           friendly: issueFriendly,
+          suppressErrorToast: isUnknownOutcome,
+          parseSuccess: requireApiAnswer,
           onUnauthorized: UNAUTHORIZED,
         });
         done = true;
       }
     } catch (err) {
-      handleActionError(err, stableT('invoiceActions.issueError'));
+      reportActionError(err, stableT('invoiceActions.issueError'));
     } finally {
       // Always refresh: if issue succeeded but send threw, we still need to leave
       // the draft editor so a second click doesn't re-issue and hit 409 NOT_A_DRAFT.
@@ -239,11 +249,10 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
       showToast({ type: 'warning', message: stableT('invoiceActions.noVisibleLineHint') });
       return;
     }
-    // Plain Issue runs directly (it's reversible via Void); Issue & Send opens
-    // its confirm dialog — the user still confirms the email before it sends.
-    if (queued.kind === 'issue') void issue(false);
+    // Both open their question: neither issues an invoice without a yes.
+    if (queued.kind === 'issue') setIssueAskedFor(invoice.id);
     else void openIssueSendComposer();
-  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, hasVisibleLines, issue, openIssueSendComposer, stableT]);
+  }, [queued, saveFailureNonce, savePending, stale, refuseForStale, unsavedFieldLabel, refuseForUnsaved, hasVisibleLines, invoice.id, openIssueSendComposer, stableT]);
 
   // Slow-save backstop: with failures handled above, the only way a queue waits
   // this long is a save that is genuinely still in flight (or a pending-state
@@ -279,9 +288,20 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
 
   // Shared by both composer intros. Spelled out per-key at the call sites (not
   // via a computed key) so the key-usage scanner can still resolve them.
+  // Issuing works the tax out again at the rate that applies then, so a draft's own
+  // total can be out of date. Without that rate a taxed line leaves the total open.
+  const issueTotals = invoiceTotalsAtRate(lines, detail.effectiveTaxRate, currency);
+  const taxOpen = detail.effectiveTaxRate == null && lines.some((l) => l.customerVisible && l.taxable && Number(l.lineTotal) !== 0);
+  const issueQuestion = (message: string) => (taxOpen ? `${message} ${t('invoiceActions.issueConfirm.taxAtIssue')}` : message);
   const composerIntroValues = {
     customer: invoice.billToName ?? t('invoiceActions.issueSendConfirm.customerFallback'),
     amount: formatMoney(invoice.total, currency),
+  };
+  const issueValues = {
+    ...composerIntroValues,
+    amount: taxOpen
+      ? t('invoiceActions.issueConfirm.beforeTax', { amount: formatMoney(issueTotals.subtotal, currency) })
+      : formatMoney(issueTotals.total, currency),
   };
 
   const resend = useCallback(async (opts: ComposedInvoiceEmail) => {
@@ -465,7 +485,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
               onClick={() => {
                 if (savePending) { onIssueWhilePending?.(); setQueued({ kind: 'issue', atFailureNonce: saveFailureNonce }); return; }
                 if (unsavedFieldLabel) { refuseForUnsaved(); return; }
-                void issue(false);
+                setIssueAskedFor(invoice.id);
               }}
               disabled={issueDisabled}
               aria-describedby={
@@ -613,6 +633,24 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         )}
       </div>
 
+      <ConfirmDialog
+        open={canIssue && issueAskedFor === invoice.id}
+        onClose={() => setIssueAskedFor(null)}
+        onConfirm={() => {
+          setIssueAskedFor(null);
+          // The page may have changed behind the question.
+          if (stale) { refuseForStale(); return; }
+          if (unsavedFieldLabel) { refuseForUnsaved(); return; }
+          void issue(false);
+        }}
+        variant="warning"
+        title={t('invoiceActions.issueConfirm.title')}
+        message={issueQuestion(t('invoiceActions.issueConfirm.message', issueValues))}
+        confirmLabel={t('invoiceActions.issueConfirm.confirm')}
+        confirmTestId="invoice-issue-confirm"
+        dialogTestId="invoice-issue-question"
+      />
+
       <InvoiceSendComposer
         open={isDraft ? issueSendOpen : resendOpen}
         onClose={() => isDraft ? setIssueSendOpen(false) : setResendOpen(false)}
@@ -623,7 +661,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
         dueDate={invoice.dueDate}
         currencyCode={currency}
         amountPaid={invoice.amountPaid}
-        balance={invoice.balance}
+        balance={!isDraft ? invoice.balance : taxOpen ? undefined : issueTotals.total}
         depositDue={invoice.depositDue ?? null}
         documentLocale={invoice.documentLocale ?? null}
         isDraft={isDraft}
@@ -631,7 +669,7 @@ export default function InvoiceActions({ detail, onChanged, variant, savePending
           ? t('invoiceActions.issueSendConfirm.title')
           : neverEmailed ? t('invoiceActions.sendConfirm.title') : t('invoiceActions.resendConfirm.title')}
         intro={isDraft
-          ? t('invoiceActions.issueSendConfirm.message', composerIntroValues)
+          ? issueQuestion(t('invoiceActions.issueSendConfirm.message', issueValues))
           : neverEmailed
           ? t('invoiceActions.sendConfirm.message', composerIntroValues)
           : t('invoiceActions.resendConfirm.message', composerIntroValues)}

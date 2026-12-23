@@ -198,6 +198,8 @@
     "offline": "Offline",
     "pending": "Ausstehend",
     "unknown": "Unbekannt",
+    "resultUnknown": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Seite wird neu gelesen: Prüfen Sie sie, bevor Sie es erneut versuchen.",
+    "missingFields": "Noch erforderlich: {{fields}}",
     "processing": "Wird verarbeitet…",
     "copied": "Kopiert",
     "resolving": "Wird behoben…"
