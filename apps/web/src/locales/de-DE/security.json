@@ -561,7 +561,20 @@
     "threatsMatchYourFilters": "{{count}} Bedrohungen entsprechen Ihren Filtern",
     "unknownThreat": "Unbekannte Bedrohung",
     "severityFilterLabel": "Schweregrad",
-    "statusFilterLabel": "Bedrohungsstatus"
+    "statusFilterLabel": "Bedrohungsstatus",
+    "kill": "Beenden",
+    "quarantine": "In Quarantäne verschieben",
+    "rollback": "Zurücksetzen",
+    "unknownDevice": "Unbekanntes Gerät",
+    "deviceRequestInFlight": "Eine Anforderung für dieses Gerät wird noch gesendet",
+    "actionRequested": "{{action}}: Anforderung an SentinelOne gesendet",
+    "actionFailed": "{{action}}: Die Anforderung ist fehlgeschlagen",
+    "confirmKillTitle": "Bedrohung auf {{device}} beenden?",
+    "confirmKillMessage": "SentinelOne beendet den laufenden Prozess von „{{threat}}“ auf {{device}}. Nicht gespeicherte Arbeit in diesem Prozess geht verloren.",
+    "confirmQuarantineTitle": "Bedrohung auf {{device}} in Quarantäne verschieben?",
+    "confirmQuarantineMessage": "SentinelOne verschiebt die Datei in die Quarantäne: „{{threat}}“ auf {{device}}. Dort kann sie niemand öffnen, und ein Programm, das die Datei benötigt, funktioniert nicht mehr.",
+    "confirmRollbackTitle": "Änderungen der Bedrohung auf {{device}} zurücksetzen?",
+    "confirmRollbackMessage": "SentinelOne stellt frühere Kopien der Dateien wieder her, die „{{threat}}“ auf {{device}} geändert hat. Seitdem vorgenommene Änderungen an diesen Dateien können verloren gehen."
   },
   "securityScoreDetailPage": {
     "a": "A",

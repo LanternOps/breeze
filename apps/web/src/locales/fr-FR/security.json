@@ -561,7 +561,20 @@
     "threatsMatchYourFilters": "{{count}} les menaces correspondent à vos filtres",
     "unknownThreat": "Menace inconnue",
     "severityFilterLabel": "Gravité",
-    "statusFilterLabel": "État"
+    "statusFilterLabel": "État",
+    "kill": "Arrêter",
+    "quarantine": "Mettre en quarantaine",
+    "rollback": "Restaurer",
+    "unknownDevice": "Appareil inconnu",
+    "deviceRequestInFlight": "Une demande pour cet appareil est encore en cours d'envoi",
+    "actionRequested": "{{action}} : demande envoyée à SentinelOne",
+    "actionFailed": "{{action}} : la demande a échoué",
+    "confirmKillTitle": "Arrêter la menace sur {{device}} ?",
+    "confirmKillMessage": "SentinelOne arrête le processus en cours de « {{threat}} » sur {{device}}. Le travail non enregistré dans ce processus est perdu.",
+    "confirmQuarantineTitle": "Mettre en quarantaine la menace sur {{device}} ?",
+    "confirmQuarantineMessage": "SentinelOne déplace le fichier en quarantaine : « {{threat}} » sur {{device}}. Personne ne peut l'y ouvrir, et un programme qui a besoin du fichier cesse de fonctionner.",
+    "confirmRollbackTitle": "Annuler les modifications de la menace sur {{device}} ?",
+    "confirmRollbackMessage": "SentinelOne restaure des copies antérieures des fichiers que « {{threat}} » a modifiés sur {{device}}. Les modifications apportées depuis à ces fichiers peuvent être perdues."
   },
   "securityScoreDetailPage": {
     "a": "A",

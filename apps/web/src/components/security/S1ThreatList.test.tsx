@@ -175,6 +175,7 @@ describe('S1ThreatList', () => {
 
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await desktop.findByTestId('s1-threat-quarantine-t1'));
+    fireEvent.click(screen.getByTestId('s1-threat-action-confirm'));
 
     await waitFor(() =>
       expect(body).toEqual({ orgId: 'org-7', action: 'quarantine', threatIds: ['t1'] }),
@@ -341,6 +342,80 @@ describe('S1ThreatList device display name (#14589)', () => {
     expect(view.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
     expect(view.getByText('Workstation 1')).toHaveAttribute('title', 'Workstation 1');
     expect(view.getAllByText('-').length).toBeGreaterThan(0);
+  });
+});
+
+describe('S1ThreatList asks before it acts on a device', () => {
+  const row = (id: string, deviceId: string | null, extra: Partial<ThreatFixture> = {}): ThreatFixture => ({
+    id, orgId: 'org-1', deviceId, deviceName: deviceId, threatName: `Threat ${id}`, severity: 'high', status: 'active', ...extra,
+  });
+  const actionCalls = () => fetchWithAuth.mock.calls.filter(([url]) => url === '/s1/threat-action');
+
+  it.each([
+    ['kill', /stops the running process/i],
+    ['quarantine', /moves the file into quarantine/i],
+    ['rollback', /earlier copies/i],
+  ] as const)('%s: names the device, the threat and what happens, and sends nothing before the answer', async (action, effect) => {
+    routeFetch([row('t1', 'dev-1', { deviceName: 'WS-1', deviceDisplayName: 'Front desk', threatName: 'Emotet' })]);
+    render(<S1ThreatList />);
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    fireEvent.click(await desktop.findByTestId(`s1-threat-${action}-t1`));
+
+    const dialog = screen.getByTestId('s1-threat-action-dialog');
+    expect(dialog).toHaveTextContent('Front desk');
+    expect(dialog).toHaveTextContent('Emotet');
+    expect(dialog).toHaveTextContent(effect);
+    expect(actionCalls()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('s1-threat-action-dialog')).toBeNull();
+    expect(actionCalls()).toHaveLength(0);
+  });
+
+  it('takes no second click for a device with a request in flight, on any of its threats, and leaves other devices free', async () => {
+    const rows = [row('t1', 'dev-1'), row('t2', 'dev-1'), row('t3', 'dev-2')];
+    const settle: Array<(r: Response) => void> = [];
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/s1/threat-action') return new Promise<Response>((resolve) => settle.push(resolve));
+      return Promise.resolve(ok({ data: rows, pagination: { total: 3, limit: 100, offset: 0 } }));
+    });
+    render(<S1ThreatList />);
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    fireEvent.click(await desktop.findByTestId('s1-threat-kill-t1'));
+    fireEvent.click(screen.getByTestId('s1-threat-action-confirm'));
+    await waitFor(() => expect(actionCalls()).toHaveLength(1));
+
+    for (const id of ['s1-threat-kill-t1', 's1-threat-rollback-t1', 's1-threat-quarantine-t2']) {
+      expect(desktop.getByTestId(id)).toBeDisabled();
+      expect(desktop.getByTestId(id)).toHaveAttribute('title', 'A request for this device is still being sent');
+    }
+
+    // Another device is independent, and its request does not free the first one.
+    expect(desktop.getByTestId('s1-threat-kill-t3')).toBeEnabled();
+    fireEvent.click(desktop.getByTestId('s1-threat-kill-t3'));
+    fireEvent.click(screen.getByTestId('s1-threat-action-confirm'));
+    await waitFor(() => expect(actionCalls()).toHaveLength(2));
+    expect(desktop.getByTestId('s1-threat-kill-t1')).toBeDisabled();
+    settle[1](ok({ success: true }));
+    await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t3')).toBeEnabled());
+    expect(desktop.getByTestId('s1-threat-kill-t1')).toBeDisabled();
+
+    settle[0](ok({ success: true }));
+    await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t1')).toBeEnabled());
+    expect(desktop.getByTestId('s1-threat-quarantine-t2')).toBeEnabled();
+  });
+
+  it('frees the device again when the request fails', async () => {
+    fetchWithAuth.mockImplementation((url: string) =>
+      Promise.resolve(url === '/s1/threat-action'
+        ? ({ ok: false, status: 500, statusText: 'Server Error', json: async () => ({ error: 'nope' }) } as Response)
+        : ok({ data: [row('t1', 'dev-1')], pagination: { total: 1, limit: 100, offset: 0 } })));
+    render(<S1ThreatList />);
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    fireEvent.click(await desktop.findByTestId('s1-threat-kill-t1'));
+    fireEvent.click(screen.getByTestId('s1-threat-action-confirm'));
+    await waitFor(() => expect(actionCalls()).toHaveLength(1));
+    await waitFor(() => expect(desktop.getByTestId('s1-threat-kill-t1')).toBeEnabled());
   });
 });
 

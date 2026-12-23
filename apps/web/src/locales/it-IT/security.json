@@ -561,7 +561,20 @@
     "threatsMatchYourFilters": "{{count}} minacce corrispondono ai filtri",
     "unknownThreat": "Minaccia sconosciuta",
     "severityFilterLabel": "Gravità",
-    "statusFilterLabel": "Stato"
+    "statusFilterLabel": "Stato",
+    "kill": "Termina",
+    "quarantine": "Metti in quarantena",
+    "rollback": "Ripristina",
+    "unknownDevice": "Dispositivo sconosciuto",
+    "deviceRequestInFlight": "Una richiesta per questo dispositivo è ancora in fase di invio",
+    "actionRequested": "{{action}}: richiesta inviata a SentinelOne",
+    "actionFailed": "{{action}}: la richiesta non è riuscita",
+    "confirmKillTitle": "Terminare la minaccia su {{device}}?",
+    "confirmKillMessage": "SentinelOne interrompe il processo in esecuzione di “{{threat}}” su {{device}}. Il lavoro non salvato in quel processo va perso.",
+    "confirmQuarantineTitle": "Mettere in quarantena la minaccia su {{device}}?",
+    "confirmQuarantineMessage": "SentinelOne sposta il file in quarantena: “{{threat}}” su {{device}}. Lì nessuno può aprirlo, e un programma che ha bisogno del file smette di funzionare.",
+    "confirmRollbackTitle": "Annullare le modifiche della minaccia su {{device}}?",
+    "confirmRollbackMessage": "SentinelOne ripristina copie precedenti dei file che “{{threat}}” ha modificato su {{device}}. Le modifiche apportate da allora a quei file possono andare perse."
   },
   "securityScoreDetailPage": {
     "a": "A",

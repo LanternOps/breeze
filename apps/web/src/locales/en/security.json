@@ -561,7 +561,20 @@
     "status": "Status",
     "threat": "Threat",
     "threatsMatchYourFilters": "{{count}} threats match your filters",
-    "unknownThreat": "Unknown threat"
+    "unknownThreat": "Unknown threat",
+    "kill": "Kill",
+    "quarantine": "Quarantine",
+    "rollback": "Roll back",
+    "unknownDevice": "Unknown device",
+    "deviceRequestInFlight": "A request for this device is still being sent",
+    "actionRequested": "{{action}}: request sent to SentinelOne",
+    "actionFailed": "{{action}}: the request failed",
+    "confirmKillTitle": "Kill the threat on {{device}}?",
+    "confirmKillMessage": "SentinelOne stops the running process of “{{threat}}” on {{device}}. Unsaved work in that process is lost.",
+    "confirmQuarantineTitle": "Quarantine the threat on {{device}}?",
+    "confirmQuarantineMessage": "SentinelOne moves the file into quarantine: “{{threat}}” on {{device}}. Nobody can open it there, and a program that needs the file stops working.",
+    "confirmRollbackTitle": "Roll back the threat's changes on {{device}}?",
+    "confirmRollbackMessage": "SentinelOne restores earlier copies of the files that “{{threat}}” changed on {{device}}. Changes made to those files since then can be lost."
   },
   "securityScoreDetailPage": {
     "a": "A",

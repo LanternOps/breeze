@@ -561,7 +561,20 @@
     "threatsMatchYourFilters": "{{count}} tehditler filtrelerinizle eşleşiyor",
     "unknownThreat": "Bilinmeyen tehdit",
     "severityFilterLabel": "Önem derecesi",
-    "statusFilterLabel": "Durum"
+    "statusFilterLabel": "Durum",
+    "kill": "Sonlandır",
+    "quarantine": "Karantinaya al",
+    "rollback": "Geri al",
+    "unknownDevice": "Bilinmeyen cihaz",
+    "deviceRequestInFlight": "Bu cihaz için bir istek hâlâ gönderiliyor",
+    "actionRequested": "{{action}}: istek SentinelOne'a gönderildi",
+    "actionFailed": "{{action}}: istek başarısız oldu",
+    "confirmKillTitle": "{{device}} üzerindeki tehdit sonlandırılsın mı?",
+    "confirmKillMessage": "SentinelOne, {{device}} üzerinde “{{threat}}” tehdidinin çalışan işlemini durdurur. Bu işlemdeki kaydedilmemiş çalışmalar kaybolur.",
+    "confirmQuarantineTitle": "{{device}} üzerindeki tehdit karantinaya alınsın mı?",
+    "confirmQuarantineMessage": "SentinelOne dosyayı karantinaya taşır: {{device}} üzerinde “{{threat}}”. Orada dosyayı kimse açamaz ve dosyaya ihtiyaç duyan bir program çalışmaz olur.",
+    "confirmRollbackTitle": "Tehdidin {{device}} üzerindeki değişiklikleri geri alınsın mı?",
+    "confirmRollbackMessage": "SentinelOne, “{{threat}}” tehdidinin {{device}} üzerinde değiştirdiği dosyaların önceki kopyalarını geri yükler. O zamandan beri bu dosyalarda yapılan değişiklikler kaybolabilir."
   },
   "securityScoreDetailPage": {
     "a": "A",

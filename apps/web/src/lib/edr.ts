@@ -143,7 +143,15 @@ export async function isolateDevice(
   });
 }
 
-export async function runS1ThreatAction(orgId: string, threatId: string, action: S1ThreatActionType): Promise<void> {
+export async function runS1ThreatAction(
+  orgId: string,
+  threatId: string,
+  action: S1ThreatActionType,
+  messages: { success: string; error: string } = {
+    success: `Threat ${action} requested`,
+    error: `Failed to ${action} threat`,
+  },
+): Promise<void> {
   await runAction({
     request: () =>
       fetchWithAuth('/s1/threat-action', {
@@ -151,7 +159,7 @@ export async function runS1ThreatAction(orgId: string, threatId: string, action:
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orgId, action, threatIds: [threatId] }),
       }),
-    errorFallback: `Failed to ${action} threat`,
-    successMessage: `Threat ${action} requested`,
+    errorFallback: messages.error,
+    successMessage: messages.success,
   });
 }
