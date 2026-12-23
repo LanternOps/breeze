@@ -80,31 +80,34 @@ func TestSeedRootVolumeChangedKinds(t *testing.T) {
 // A volume can go away during the scan, with a file in place of a folder
 // above it. The walk of the folder in between does not decide over its files.
 func TestSeedRootInnerGoneDuringScan(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("requires unprivileged listing")
+	for _, selected := range []string{"folder", "file"} {
+		t.Run(selected, func(t *testing.T) {
+			s := kindSeries(t, "", false, true)
+			outer := filepath.Join(t.TempDir(), "outer")
+			inner := filepath.Join(outer, "inner")
+			item := filepath.Join(inner, "item")
+			child := newFolder(t, filepath.Join(item, "volume"), "child", "old")
+			s.extraRoots = []string{outer, inner, filepath.Dir(child)}
+			if selected == "file" {
+				s.extraRoots[2] = child
+			}
+			s.startKind(t, false)
+			notListed(t, outer)
+			prev, gone := rawWinAttrsFor, false
+			t.Cleanup(func() { rawWinAttrsFor = prev })
+			rawWinAttrsFor = func(info os.FileInfo) uint32 {
+				if info.Name() == "f000" && !gone {
+					gone = true
+					mustKind(t, os.RemoveAll(item))
+					settledFile(t, inner, "item", "one file")
+				}
+				return prev(info)
+			}
+			_, closed := s.closeKinds(t, "", item)
+			if !gone {
+				t.Fatal("nothing changed during the scan")
+			}
+			wantNames(t, closed, []string{":" + item, ":" + child}, nil)
+		})
 	}
-	s := kindSeries(t, "", false, true)
-	outer := filepath.Join(t.TempDir(), "outer")
-	inner := filepath.Join(outer, "inner")
-	child := newFolder(t, filepath.Join(inner, "item", "volume"), "child", "old")
-	s.extraRoots = []string{outer, inner, filepath.Dir(child)}
-	s.startKind(t, false)
-	mustKind(t, os.Chmod(outer, 0300))
-	t.Cleanup(func() { _ = os.Chmod(outer, 0755) })
-	prev, gone := rawWinAttrsFor, false
-	t.Cleanup(func() { rawWinAttrsFor = prev })
-	rawWinAttrsFor = func(info os.FileInfo) uint32 {
-		if info.Name() == "f000" && !gone {
-			gone = true
-			mustKind(t, os.RemoveAll(filepath.Join(inner, "item")))
-			settledFile(t, inner, "item", "one file")
-		}
-		return prev(info)
-	}
-	item := filepath.Join(inner, "item")
-	_, closed := s.closeKinds(t, "", item)
-	if !gone {
-		t.Fatal("nothing changed during the scan")
-	}
-	wantNames(t, closed, []string{":" + item, ":" + child}, nil)
 }

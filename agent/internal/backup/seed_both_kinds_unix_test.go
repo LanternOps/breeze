@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -100,7 +101,7 @@ func (s *seriesServer) closeKinds(t *testing.T, mode string, both ...string) (*B
 		t.Errorf("status %s warning %q", j.Status, j.Warning)
 	}
 	for _, name := range both {
-		if strings.Count(j.Warning, name+" ") == 0 {
+		if strings.Count(j.Warning, name+" was backed up both") != 1 {
 			t.Errorf("warning %q does not name %s", j.Warning, name)
 		}
 	}
@@ -216,8 +217,9 @@ func TestSeedBothKindsFileIsBack(t *testing.T) {
 	outer := filepath.Join(t.TempDir(), "outer")
 	item := filepath.Join(outer, "item")
 	newFolder(t, outer, "item", "first")
-	s.extraRoots = []string{outer}
-	s.slice(t, 25, "", "")
+	// Two selected folders hold each entry. The result names it once.
+	s.extraRoots = []string{outer, filepath.Dir(outer)}
+	s.slice(t, 26, "", "")
 	mustKind(t, os.Rename(item, outer+"-item"))
 	child := newFolder(t, item, "child", "for a while")
 	s.stage = privateStreamStage(t, t.TempDir())
@@ -324,7 +326,10 @@ func TestSeedBothKindsTwoGapsAbove(t *testing.T) {
 					old, now = item, child
 				}
 				newFolder(t, filepath.Dir(old), filepath.Base(old), "old")
-				gone := settledFile(t, c, "gone", "gone")
+				private := filepath.Join(c, "private")
+				gone := newFolder(t, private, "gone", "gone")
+				settledFile(t, private, "other", "other")
+				mustKind(t, os.Chmod(private, 0700))
 				s.extraRoots = []string{a, b, c}
 				s.startKind(t, auto)
 				mustKind(t, os.RemoveAll(item), os.Remove(gone))
@@ -431,5 +436,24 @@ func TestSeedBothKindsSample(t *testing.T) {
 	j, err := s.run(t, 100, "")
 	if got := bothKinds(autoManifest(t, s, j, err)); !slices.Equal(got, items) || strings.Count(j.Warning, "kept both") != 3 || !strings.Contains(j.Warning, "2 more name(s)") {
 		t.Errorf("both kinds at %q, warning %q", got, j.Warning)
+	}
+}
+
+// A junction in place of the folder is kept in a list of its own.
+func TestSeedBothKindsJunction(t *testing.T) {
+	s := kindSeries(t, "", false, true)
+	outer := filepath.Join(t.TempDir(), "outer")
+	inner := filepath.Join(outer, "inner")
+	item := filepath.Join(inner, "item")
+	child := newFolder(t, item, "child", "old")
+	s.extraRoots = []string{outer, inner}
+	s.startKind(t, false)
+	mustKind(t, os.RemoveAll(item), syscall.Mkfifo(item, 0600))
+	stubJunctionClassifier(t, `C:\Users\a\Music`)
+	notListed(t, outer)
+	_, closed := s.closeKinds(t, "")
+	wantNames(t, closed, nil, []string{":" + child})
+	if len(closed.Junctions) != 1 || closed.Junctions[0].SourcePath != item {
+		t.Errorf("junctions %+v", closed.Junctions)
 	}
 }
