@@ -108,6 +108,18 @@ describe('broken-install routes (#14129 W2a Task 9)', () => {
     expect(listBrokenInstallsForDevice).toHaveBeenCalledWith(DEVICE_ID);
   });
 
+  // #14618 item 3: the banner names the app, not only its package id.
+  it('returns the name the record kept from when it opened, and null when it has none', async () => {
+    vi.mocked(listBrokenInstallsForDevice).mockResolvedValue([
+      { ...record, displayName: 'Zoom' },
+      { ...record, id: 'r2', packageId: 'Acme.Tool', displayName: null },
+    ] as never);
+    const res = await app.request(`/devices/${DEVICE_ID}/broken-installs`, { headers: { 'x-test-perms': 'devices:read' } });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { data: Array<Record<string, unknown>> };
+    expect(body.data.map((r) => [r.packageId, r.displayName])).toEqual([['Zoom.Zoom', 'Zoom'], ['Acme.Tool', null]]);
+  });
+
   it.each(['repair', 'recheck', 'dismiss'])('%s needs devices:execute', async (action) => {
     const res = await post(action, action === 'repair' ? { target: 'latest' } : undefined, {
       'x-test-mfa': 'ok', 'x-test-perms': 'devices:read',

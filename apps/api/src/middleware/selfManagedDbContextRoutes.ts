@@ -771,10 +771,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transaction that Google probe runs inside a held pooled connection — the #1105
   // pool-poison class (a hang at concurrency >= pool size). runOutsideDbContext in
   // the service only swaps the ALS proxy; it cannot close the outer transaction, so
-  // the route must own its context. (Only the Gmail connect makes an outbound call
-  // at connect time; the Microsoft /connect builds a consent URL with no server-side
-  // Graph call, so it is not listed.)
+  // the route must own its context. The Microsoft /connect only builds a consent URL.
   { method: 'POST', pattern: /^\/api\/v1\/tickets\/mailbox\/connect\/gmail\/?$/ },
+  // IMAP likewise authenticates and opens the folder between short DB scopes.
+  { method: 'POST', pattern: /^\/api\/v1\/tickets\/mailbox\/connect\/imap\/?$/ },
   // #3127 — the four chat message-send routes. When a session's turn is
   // blocked only on approval waits, the handler settles those waits and then
   // waits (bounded, TURN_SETTLE_WAIT_MS) for the turn to conclude — no DB work,

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketsPage from './TicketsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import type { TicketSummary } from './ticketConfig';
+import { quick, removeChip } from './ticketFilterBarTestHelpers';
 import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
 
 vi.mock('../../stores/ticketSessionStore', async () => {
@@ -116,7 +117,7 @@ describe('the ticket queue has numbered pages (F1)', () => {
   });
 
   it.each([
-    ['a filter', () => fireEvent.change(screen.getByTestId('tickets-filter-priority'), { target: { value: 'high' } }), 'priority'],
+    ['a filter', () => fireEvent.click(quick('imported')), 'imported'],
     ['the sort', () => fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } }), 'sort'],
     ['the search', () => fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'printer' } }), 'search'],
     ['a queue tab', () => fireEvent.click(screen.getByTestId('tickets-tab-mine')), 'assignee'],
@@ -137,10 +138,9 @@ describe('the ticket queue has numbered pages (F1)', () => {
     await listed(1);
     fireEvent.click(screen.getByTestId('tickets-pager-next'));
     await listed(101);
-    const priority = screen.getByTestId('tickets-filter-priority');
-    fireEvent.change(priority, { target: { value: 'high' } });
+    fireEvent.click(quick('imported'));
     await listed(1);
-    fireEvent.change(priority, { target: { value: '' } });
+    removeChip('imported');
     await waitFor(() => expect(listUrls()).toHaveLength(4));
     expect(lastParams().get('page')).toBe('1');
   });
@@ -254,7 +254,7 @@ describe('selection over pages (F6, F12, F14)', () => {
   });
 
   it.each([
-    ['a filter', () => fireEvent.change(screen.getByTestId('tickets-filter-priority'), { target: { value: 'high' } })],
+    ['a filter', () => fireEvent.click(quick('imported'))],
     ['the sort', () => fireEvent.change(screen.getByTestId('ticket-sort'), { target: { value: 'newest' } })],
     ['a queue tab', () => fireEvent.click(screen.getByTestId('tickets-tab-mine'))],
     // Also before the debounced read starts.
@@ -332,7 +332,7 @@ describe('selection over pages (F6, F12, F14)', () => {
     expect(bulkBodies()[0].ticketIds).toHaveLength(100);
   });
 
-  it.each(['ticket-list-show-merged', 'ticket-list-imported-only', 'ticket-list-wants-person', 'ticket-filter-unread-replies', 'ticket-filter-waiting-for-technician'])(
+  it.each(['ticket-list-show-merged', ...['imported', 'wantsPerson', 'unreadReplies', 'waitingForTechnician'].map((id) => `tickets-filter-bar-quick-${id}`)])(
     'the filter %s clears the selection, like every other filter', async (testId) => {
       render(<TicketsPage />);
       fireEvent.click(await listed(1));
