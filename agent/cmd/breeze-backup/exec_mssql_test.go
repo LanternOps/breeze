@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -132,6 +133,26 @@ func TestExecMSSQLBackupEmitsStandardEnvelope(t *testing.T) {
 	}
 	if !foundManifest || !foundBackup {
 		t.Fatalf("snapshot items missing manifest=%t backup=%t", foundManifest, foundBackup)
+	}
+}
+
+func TestMSSQLHeaderMetadata(t *testing.T) {
+	metadata := map[string]any{}
+	addMSSQLHeaderMetadata(metadata, &mssql.BackupResult{})
+	if len(metadata) != 0 {
+		t.Fatalf("unread values were reported: %v", metadata)
+	}
+
+	addMSSQLHeaderMetadata(metadata, &mssql.BackupResult{
+		FirstLSN: "1", LastLSN: "2", CheckpointLSN: "4611686018427387904000150", DatabaseLSN: "3", CopyOnly: true,
+		FinishedAt: time.Date(2026, 5, 6, 7, 9, 10, 0, time.FixedZone("", 2*60*60)),
+	})
+	want := map[string]any{
+		"firstLsn": "1", "lastLsn": "2", "checkpointLsn": "4611686018427387904000150", "databaseBackupLsn": "3",
+		"backupFinishDate": "2026-05-06T05:09:10Z", "isCopyOnly": true,
+	}
+	if !reflect.DeepEqual(metadata, want) {
+		t.Fatalf("metadata = %v, want %v", metadata, want)
 	}
 }
 

@@ -161,6 +161,16 @@ func sqlcmdArgs(server string, extra ...string) []string {
 // that stays on one line, and that starts with the T-SQL this package
 // writes, is always handled as a single T-SQL batch.
 func runSqlcmd(serverName, query string) (string, error) {
+	return runSqlcmdFormatted(serverName, query, "-W", "-w", "65535", "-h", "-1", "-s", "|")
+}
+
+// runSqlcmdWithHeadings is runSqlcmd for a statement whose columns are read by
+// name: without -h, sqlcmd prints the column names once above the rows.
+func runSqlcmdWithHeadings(serverName, query string) (string, error) {
+	return runSqlcmdFormatted(serverName, query, "-W", "-w", "65535", "-s", "|")
+}
+
+func runSqlcmdFormatted(serverName, query string, format ...string) (string, error) {
 	if err := checkSqlcmdQuery(query); err != nil {
 		return "", err
 	}
@@ -169,7 +179,7 @@ func runSqlcmd(serverName, query string) (string, error) {
 		return "", err
 	}
 
-	extra := []string{"-Q", query, "-W", "-w", "65535", "-h", "-1", "-s", "|"}
+	extra := append([]string{"-Q", query}, format...)
 	firstAttempt := globalTrustCertProbe.needsProbe()
 
 	out, cmdErr := sqlcmdRunner(sqlcmdPath, sqlcmdArgs(serverName, extra...)...)

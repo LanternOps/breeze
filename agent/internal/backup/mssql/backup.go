@@ -121,17 +121,9 @@ func RunBackup(instance, database, backupType, outputPath string) (*BackupResult
 		DurationMs:   duration.Milliseconds(),
 	}
 
-	// Query LSN information from backup header
-	lsnQuery, lsnErr := buildHeaderOnlyQuery(backupFile)
-	var lsnOut string
-	if lsnErr == nil {
-		lsnOut, lsnErr = runSqlcmd(serverName, lsnQuery)
-	}
-	if lsnErr != nil {
-		slog.Warn("mssql: failed to retrieve LSN info", "error", lsnErr.Error())
-	} else {
-		parseLSNInfo(lsnOut, result)
-	}
+	// Log positions from the backup header. A backup whose header cannot be
+	// read is still a good backup.
+	readBackupHeader(serverName, backupFile, result)
 
 	slog.Info("mssql backup completed",
 		"instance", instance,
@@ -151,39 +143,6 @@ func RunBackup(instance, database, backupType, outputPath string) (*BackupResult
 // neutral like the rest of the sqlcmd output-parsing helpers, since
 // backuptarget.go needs them too to tell a real SERVERPROPERTY value apart
 // from a T-SQL error message riding in on the same successful-exit output.
-
-// parseLSNInfo extracts LSN values from RESTORE HEADERONLY output.
-func parseLSNInfo(output string, result *BackupResult) {
-	// RESTORE HEADERONLY returns a wide row; we parse by column header position.
-	// The key columns: FirstLSN, LastLSN, DatabaseBackupLSN
-	lines := strings.Split(output, "\n")
-	if len(lines) < 2 {
-		return
-	}
-
-	// With -s "|" separator, find column indices from header row
-	// Simplified: just look for numeric LSN patterns in the data line
-	for _, line := range lines[1:] {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "-") || strings.HasPrefix(line, "(") {
-			continue
-		}
-		parts := strings.Split(line, "|")
-		if len(parts) < 30 {
-			continue
-		}
-		// HEADERONLY standard column positions (0-indexed):
-		// FirstLSN=18, LastLSN=19, DatabaseBackupLSN=28
-		if len(parts) > 19 {
-			result.FirstLSN = strings.TrimSpace(parts[18])
-			result.LastLSN = strings.TrimSpace(parts[19])
-		}
-		if len(parts) > 28 {
-			result.DatabaseLSN = strings.TrimSpace(parts[28])
-		}
-		break
-	}
-}
 
 // ListBackups queries msdb for backup history of a given database.
 func ListBackups(instance, database string, limit int) ([]BackupResult, error) {
