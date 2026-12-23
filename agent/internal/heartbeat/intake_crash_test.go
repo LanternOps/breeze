@@ -492,7 +492,7 @@ func TestSecondAgentProcessRunsWithoutAStore(t *testing.T) {
 		return completed()
 	})
 	first := make(chan websocket.CommandResult, 1)
-	go func() { first <- p.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType}) }()
+	p.background(func() { first <- p.HandleCommand(websocket.Command{ID: testUUID(1), Type: deliveryTestType}) })
 	<-started
 
 	second := newDeliveryHeartbeat(t, api.URL, p.resultOutbox.dir, nil)

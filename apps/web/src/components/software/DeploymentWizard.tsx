@@ -43,6 +43,9 @@ import { useTargetDeviceCount } from "./deploymentWizard/useTargetDeviceCount";
 import { useDeploymentWindows, windowIsOver } from "./deploymentWizard/useDeploymentWindows";
 import { MaintenanceWindowSelect, MaintenanceWindowStatus } from "./deploymentWizard/MaintenanceWindowPicker";
 import { TargetDeviceCountLine } from "./deploymentWizard/TargetDeviceCountLine";
+import { AskedPackageNotice, type AskedPackageProblem } from "./deploymentWizard/AskedPackageNotice";
+import { ChosenTargets, type ChosenTarget } from "./deploymentWizard/ChosenTargets";
+import { readAskedPackage } from "./deploymentWizard/readAskedPackage";
 type WizardStep = "software" | "targets" | "configure" | "review";
 type SoftwareVersionOption = {
   id: string;
@@ -73,6 +76,25 @@ type SoftwareOption = {
    */
   readFailed?: boolean;
 };
+const defaultVersionIdOf = (item: SoftwareOption | undefined) =>
+  (item?.versions.find((version) => version.isLatest) ?? item?.versions[0])?.id ?? "";
+/** A fleet deployment takes only the packages of the partner itself (#13183). */
+const canBeChosen = (item: SoftwareOption, fleetActive: boolean) =>
+  isDeployableSoftware(item) && !(fleetActive && item.orgId !== null);
+/**
+ * The package the wizard starts with. Opened from a package it is that one or
+ * none: another package never takes its place. Opened from none it is the first
+ * one that can be deployed.
+ */
+function startingPackage(
+  options: SoftwareOption[],
+  askedForId: string | undefined,
+  fleetActive: boolean,
+): SoftwareOption | undefined {
+  return options.find(
+    (item) => (!askedForId || item.id === askedForId) && canBeChosen(item, fleetActive),
+  );
+}
 /** Platform buckets the API can serve an install method for. */
 type MethodPlatform = "windows" | "macos";
 /** Map a device's `osType` onto the install-method platform axis. */
@@ -164,8 +186,9 @@ const createSteps = (): {
     icon: CheckCircle,
   },
 ];
-/** Position of "configure" in createSteps(). */
+/** Positions of "configure" and "review" in createSteps(). */
 const CONFIGURE_STEP_INDEX = 2;
+const REVIEW_STEP_INDEX = 3;
 const createScheduleOptions = () => [
   {
     id: "immediate",
@@ -286,6 +309,8 @@ function getSelectedTargetSummary(
 interface DeploymentWizardProps {
   /** When launched from a specific package's Deploy button, preselect it. */
   initialCatalogId?: string;
+  /** Its name, to say which package was asked for when it cannot be read. */
+  initialCatalogName?: string;
   /**
    * Devices to pre-check on the targets step (#2866) — carried over from a
    * device-list bulk selection via the `/software#deploy=<id>,...` hash. The
@@ -317,6 +342,7 @@ function parseFleetResult(data: unknown): FleetCreateResult {
 }
 export default function DeploymentWizard({
   initialCatalogId,
+  initialCatalogName,
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
@@ -360,6 +386,20 @@ export default function DeploymentWizard({
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
   const selectedSoftwareIdRef = useRef(selectedSoftwareId);
   selectedSoftwareIdRef.current = selectedSoftwareId;
+  const selectedSoftwareNameRef = useRef("");
+  // The person picked a package, or accepted the preselected one with Next:
+  // from then on none is chosen for them.
+  const pickedByPersonRef = useRef(false);
+  // A package that person had chosen and that can no longer be deployed.
+  const [takenOutPackage, setTakenOutPackage] = useState<{
+    id: string;
+    name: string;
+    problem: "notFound" | "unread" | "oneOrganization";
+  } | null>(null);
+  const takenOutPackageRef = useRef(takenOutPackage);
+  takenOutPackageRef.current = takenOutPackage;
+  // Why the package the wizard was opened from is not among the rows that were read.
+  const [askedPackageMissing, setAskedPackageMissing] = useState<"notFound" | "unread" | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState<string>("");
   // Package-manager deploys pin either the manager's latest, or an exact
   // version (winget only — Homebrew cannot install a specific version).
@@ -396,7 +436,11 @@ export default function DeploymentWizard({
     search: deviceSearch,
     excludeStatus: "quarantined",
     orgId: orgScope.scope === "org" ? orgScope.orgId : undefined,
-    includeIds: Array.from(selectedDevices),
+    // The last step names every device that was chosen, in either mode.
+    includeIds:
+      targetMode === "advanced" && activeStepIndex === REVIEW_STEP_INDEX && targetConfig.type === "devices"
+        ? (targetConfig.deviceIds ?? [])
+        : Array.from(selectedDevices),
   });
   // Preselected devices that are quarantined are taken out of the selection once
   // their options load (#14388): the picker leaves quarantined devices out, but
@@ -447,6 +491,7 @@ export default function DeploymentWizard({
       setLoadError(null);
       const catalogResponse = await fetchWithAuth("/software/catalog");
       let normalizedCatalog: SoftwareOption[] = [];
+      let keptMissing: "notFound" | "unread" | null = null;
       if (!catalogResponse.ok) {
         const failure = loadErrorFromStatus(catalogResponse.status, await catalogResponse.json().catch(() => null));
         if (outdated()) return;
@@ -458,7 +503,42 @@ export default function DeploymentWizard({
         const catalogPayload = await catalogResponse.json();
         const rawCatalog =
           asList(catalogPayload, 'catalog');
-        const catalogRows = Array.isArray(rawCatalog) ? rawCatalog : [];
+        const catalogRows: unknown[] = Array.isArray(rawCatalog) ? [...rawCatalog] : [];
+        // The list is one page, so the package the wizard was opened from can be
+        // missing from it: read that one by its own id.
+        let missing: "notFound" | "unread" | null = null;
+        if (
+          initialCatalogId &&
+          !catalogRows.some((row) => (row as Record<string, unknown>).id === initialCatalogId)
+        ) {
+          const asked = await readAskedPackage(initialCatalogId);
+          if (outdated()) return;
+          if (asked.status === "sessionEnded") {
+            redirecting = true;
+            return;
+          }
+          if (asked.status === "found") catalogRows.unshift(asked.row);
+          else missing = asked.status;
+        }
+        // The same goes for the package the person chose, and for one that was
+        // taken out only because it could not be read: Retry brings it back.
+        const lost = takenOutPackageRef.current;
+        const keepId = pickedByPersonRef.current
+          ? selectedSoftwareIdRef.current || (lost?.problem === "unread" ? lost.id : "")
+          : "";
+        if (keepId && !catalogRows.some((row) => (row as Record<string, unknown>).id === keepId)) {
+          if (keepId === initialCatalogId) keptMissing = missing;
+          else {
+            const kept = await readAskedPackage(keepId);
+            if (outdated()) return;
+            if (kept.status === "sessionEnded") {
+              redirecting = true;
+              return;
+            }
+            if (kept.status === "found") catalogRows.unshift(kept.row);
+            else keptMissing = kept.status;
+          }
+        }
         // Versions and package-manager install methods are fetched in parallel:
         // a manager-linked item has zero versions but is still deployable.
         const [versionResults, methodResults] = await Promise.all([
@@ -521,32 +601,32 @@ export default function DeploymentWizard({
           return readFailed ? { ...item, readFailed } : item;
         });
         setSoftwareOptions(normalizedCatalog);
+        setAskedPackageMissing(missing);
       }
       // A repeated read keeps the package the user chose, unless it is gone.
       const chosenId = selectedSoftwareIdRef.current;
       if (chosenId && !normalizedCatalog.some((item) => item.id === chosenId)) {
+        if (pickedByPersonRef.current) {
+          setTakenOutPackage({ id: chosenId, name: selectedSoftwareNameRef.current, problem: keptMissing ?? "notFound" });
+          setActiveStepIndex(0);
+        }
         setSelectedSoftwareId("");
         setSelectedVersionId("");
-      } else if (normalizedCatalog.length > 0 && !chosenId) {
-        // Preselect the package the user launched from (per-card Deploy), falling
-        // back to the first deployable one when none was passed or it has no version.
-        // When its versions could not be read, choose nothing: another package
-        // must not take its place unnoticed.
-        const launchedFrom = initialCatalogId
-          ? normalizedCatalog.find((item) => item.id === initialCatalogId)
-          : undefined;
-        const firstDeployable = launchedFrom?.readFailed
-          ? undefined
-          : launchedFrom && isDeployableSoftware(launchedFrom)
-            ? launchedFrom
-            : normalizedCatalog.find(isDeployableSoftware);
-        if (firstDeployable) {
-          setSelectedSoftwareId(firstDeployable.id);
-          setSelectedVersionId(
-            firstDeployable.versions.find((version) => version.isLatest)?.id ??
-              firstDeployable.versions[0]?.id ??
-              "",
-          );
+      } else if (!chosenId && takenOutPackageRef.current?.problem === "unread") {
+        const { id, name } = takenOutPackageRef.current;
+        const back = normalizedCatalog.find((item) => item.id === id);
+        if (back) {
+          setTakenOutPackage(null);
+          setSelectedSoftwareId(id);
+          setSelectedVersionId(defaultVersionIdOf(back));
+        } else {
+          setTakenOutPackage({ id, name, problem: keptMissing ?? "notFound" });
+        }
+      } else if (!chosenId && !pickedByPersonRef.current) {
+        const start = startingPackage(normalizedCatalog, initialCatalogId, fleetActive);
+        if (start) {
+          setSelectedSoftwareId(start.id);
+          setSelectedVersionId(defaultVersionIdOf(start));
         }
       }
     } catch (err) {
@@ -602,13 +682,35 @@ export default function DeploymentWizard({
     () => softwareOptions.find((item) => item.id === selectedSoftwareId),
     [selectedSoftwareId, softwareOptions],
   );
+  selectedSoftwareNameRef.current = selectedSoftware?.name ?? "";
   useEffect(() => {
     if (!fleetActive || !selectedSoftware || selectedSoftware.orgId === null) return;
-    const firstPartnerOwned = softwareOptions.find(
-      (item) => item.orgId === null && isDeployableSoftware(item),
-    );
-    setSelectedSoftwareId(firstPartnerOwned?.id ?? "");
-  }, [fleetActive, selectedSoftware, softwareOptions]);
+    // Only a package the wizard chose itself gives way to another one.
+    const replacement = pickedByPersonRef.current
+      ? undefined
+      : startingPackage(softwareOptions, initialCatalogId, true);
+    setSelectedSoftwareId(replacement?.id ?? "");
+    setSelectedVersionId(defaultVersionIdOf(replacement));
+    if (pickedByPersonRef.current) {
+      // Back to the first step, where the notice is and another one is picked.
+      setTakenOutPackage({ id: selectedSoftware.id, name: selectedSoftware.name, problem: "oneOrganization" });
+      setActiveStepIndex(0);
+    }
+  }, [fleetActive, initialCatalogId, selectedSoftware, softwareOptions]);
+  const askedPackage = initialCatalogId
+    ? softwareOptions.find((item) => item.id === initialCatalogId)
+    : undefined;
+  const askedPackageProblem: AskedPackageProblem | null = !askedPackage
+    ? askedPackageMissing
+    : askedPackage.readFailed
+      ? "versionsUnread"
+      : !isDeployableSoftware(askedPackage)
+        ? "noVersion"
+        : fleetActive && askedPackage.orgId !== null
+          ? "oneOrganization"
+          : null;
+  // Outside fleet mode a package of one organization is no reason any more.
+  const takenOut = takenOutPackage?.problem === "oneOrganization" && !fleetActive ? null : takenOutPackage;
   const selectedVersion = useMemo(
     () =>
       selectedSoftware?.versions.find(
@@ -660,6 +762,30 @@ export default function DeploymentWizard({
     () => getSelectedTargetSummary(targetMode, selectedDevices, targetConfig),
     [targetMode, selectedDevices, targetConfig],
   );
+  const chosenTarget = useMemo<ChosenTarget | null>(() => {
+    if (fleetActive) return { type: "groups", ids: fleetGroupIds, partnerWide: true };
+    if (targetMode === "advanced") {
+      if (targetConfig.type === "all") return null;
+      if (targetConfig.type === "groups") return { type: "groups", ids: targetConfig.groupIds ?? [], partnerWide: false };
+      if (targetConfig.type === "filter") return targetConfig.filter ? { type: "filter", filter: targetConfig.filter } : null;
+    }
+    return {
+      type: "devices",
+      ids: targetMode === "advanced" ? (targetConfig.deviceIds ?? []) : Array.from(selectedDevices),
+      names: new Map(deviceOptions.options.map((device) => [device.id, device.displayName?.trim() || device.hostname])),
+      reading: deviceOptions.state === "loading" || deviceOptions.state === "stale",
+      onRetry: deviceOptions.retry,
+    };
+  }, [
+    deviceOptions.options,
+    deviceOptions.retry,
+    deviceOptions.state,
+    fleetActive,
+    fleetGroupIds,
+    selectedDevices,
+    targetConfig,
+    targetMode,
+  ]);
   // The review step counts what a group, filter or all-devices target covers now.
   const deviceCount = useTargetDeviceCount(
     activeStep === "review" && !fleetActive && targetMode === "advanced" && targetConfig.type !== "devices"
@@ -789,6 +915,7 @@ export default function DeploymentWizard({
   const advancedTargetFilterError = (action: "next" | "save") =>
     targetMode === "advanced" ? targetFilterError(targetConfig, null, { action }) : null;
   const handleNext = () => {
+    if (activeStep === "software") pickedByPersonRef.current = true;
     if (activeStep === "targets") {
       const message = advancedTargetFilterError("next");
       setTargetFilterMessage(message);
@@ -1107,16 +1234,14 @@ export default function DeploymentWizard({
     }
   };
   const resetWizard = () => {
-    const firstDeployable = softwareOptions.find(isDeployableSoftware);
+    pickedByPersonRef.current = false;
+    setTakenOutPackage(null);
+    const start = startingPackage(softwareOptions, initialCatalogId, fleetActive);
     setDeploymentComplete(false);
     setDeploymentCount(1);
     setActiveStepIndex(0);
-    setSelectedSoftwareId(firstDeployable?.id ?? "");
-    setSelectedVersionId(
-      firstDeployable?.versions.find((version) => version.isLatest)?.id ??
-        firstDeployable?.versions[0]?.id ??
-        "",
-    );
+    setSelectedSoftwareId(start?.id ?? "");
+    setSelectedVersionId(defaultVersionIdOf(start));
     setSelectedDevices(new Set());
     setFleetGroupIds([]);
     setFleetOutcome(null);
@@ -1126,6 +1251,7 @@ export default function DeploymentWizard({
     setScheduleType("immediate");
     setScheduledAt("");
     setMaintenanceWindowId("");
+    setForceReinstall(false);
     setTargetMode("tree");
     setTargetConfig({ type: "devices", deviceIds: [] });
     // The next deployment starts with no preselection, so nothing was left out of it.
@@ -1249,6 +1375,21 @@ export default function DeploymentWizard({
                 {i18n.t("policies:software.fleetDeployment.packageNote")}
               </p>
             )}
+            {takenOut && !selectedSoftware && (
+              <AskedPackageNotice
+                name={takenOut.name}
+                problem={takenOut.problem}
+                takenOut
+                onRetry={() => void fetchData()}
+              />
+            )}
+            {!takenOut && askedPackageProblem && !selectedSoftware && (
+              <AskedPackageNotice
+                name={askedPackage?.name ?? initialCatalogName}
+                problem={askedPackageProblem}
+                onRetry={() => void fetchData()}
+              />
+            )}
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -1291,6 +1432,8 @@ export default function DeploymentWizard({
                       disabled={!isDeployable}
                       onClick={() => {
                         if (!isDeployable) return;
+                        pickedByPersonRef.current = true;
+                        setTakenOutPackage(null);
                         setSelectedSoftwareId(item.id);
                         setSelectedVersionId(defaultVersion?.id ?? "");
                       }}
@@ -1579,7 +1722,7 @@ export default function DeploymentWizard({
               </h3>
               <p className="text-xs text-muted-foreground">
                 {i18n.t(
-                  "policies:software.deploymentWizard.selectGroupsOrDevicesForDeployment",
+                  "policies:software.deploymentWizard.selectDevicesForDeployment",
                 )}
               </p>
               <DeviceOptionPicker
@@ -1606,7 +1749,7 @@ export default function DeploymentWizard({
               </div>
               <div className="rounded-lg border bg-muted/30 p-4 text-xs text-muted-foreground">
                 {i18n.t(
-                  "policies:software.deploymentWizard.tipSelectingAGroupAutomaticallyIncludesAll",
+                  "policies:software.deploymentWizard.tipGroupsInAdvanced",
                 )}
               </div>
             </div>
@@ -1708,6 +1851,9 @@ export default function DeploymentWizard({
         </div>
       );
     }
+    const chosenTargetList = chosenTarget && (
+      <ChosenTargets target={chosenTarget} org={orgScope.scope === "org" ? { id: orgScope.orgId, name: orgScope.org?.name } : null} />
+    );
     return (
       <div className="space-y-4">
         <div className="rounded-lg border bg-card p-6 shadow-xs">
@@ -1721,17 +1867,17 @@ export default function DeploymentWizard({
             {orgScope.scope === "org" && (
               <div
                 className="rounded-md border bg-muted/30 p-4"
-                data-testid="deployment-review-customer"
+                data-testid="deployment-review-organization"
               >
                 <p className="text-xs uppercase text-muted-foreground">
-                  {i18n.t("policies:software.deploymentWizard.customer")}
+                  {i18n.t("policies:software.deploymentWizard.organization")}
                 </p>
                 <p className="mt-2 text-sm font-semibold">
                   {orgScope.org?.name ?? "—"}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {i18n.t(
-                    "policies:software.deploymentWizard.allTargetsBelongToThisCustomer",
+                    "policies:software.deploymentWizard.allTargetsBelongToThisOrganization",
                   )}
                 </p>
               </div>
@@ -1753,9 +1899,14 @@ export default function DeploymentWizard({
                       )
                   : (selectedVersion?.version ?? "—")}
               </p>
+              {forceReinstall && (
+                <p className="mt-1 text-xs font-medium" data-testid="deployment-review-force-reinstall">
+                  {i18n.t("policies:software.deploymentWizard.reinstallEvenIfAlreadyPresent")}
+                </p>
+              )}
             </div>
             {fleetActive ? (
-              <FleetDeploymentReview state={fleetPreview} />
+              <FleetDeploymentReview state={fleetPreview}>{chosenTargetList}</FleetDeploymentReview>
             ) : (
               <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-review-targets">
                 <p className="text-xs uppercase text-muted-foreground">
@@ -1768,6 +1919,7 @@ export default function DeploymentWizard({
                 <p className="text-xs text-muted-foreground">
                   {targetSummary.detail}
                 </p>
+                {chosenTargetList}
               </div>
             )}
             <div className="rounded-md border bg-muted/30 p-4" data-testid="deployment-review-schedule">
@@ -1886,7 +2038,7 @@ export default function DeploymentWizard({
           className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-400"
           data-testid="deployment-all-orgs-notice"
         >
-          {i18n.t("policies:software.deploymentWizard.allOrgsSelectCustomer")}
+          {i18n.t("policies:software.deploymentWizard.allOrgsSelectOrganization")}
         </div>
       )}
 

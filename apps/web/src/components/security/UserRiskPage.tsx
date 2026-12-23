@@ -18,6 +18,7 @@ import {
   type LoadErrorKind,
 } from "../../lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { MissingValue } from "../shared/states/MissingValue";
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
 import { useMlFeatureFlags } from "../../hooks/useMlFeatureFlags";
@@ -54,6 +55,16 @@ type UserRiskDetail = {
   };
   recentEvents: UserRiskEvent[];
 };
+type FeedbackOutcome = "true_positive" | "false_positive";
+/** The settled detail answer, with the person it is for. */
+type LoadedDetail = {
+  person: string;
+  detail: UserRiskDetail | null;
+  error: string | null;
+  errorKind: LoadErrorKind;
+};
+const personKey = (person: { orgId: string; userId: string }): string =>
+  `${person.orgId}:${person.userId}`;
 type Evaluation = {
   windowDays: number;
   totalLabels: number;
@@ -131,19 +142,26 @@ export default function UserRiskPage() {
   const { t } = useTranslation("security");
   const mlFlags = useMlFeatureFlags();
   const [scores, setScores] = useState<UserRiskScore[]>([]);
-  const [detail, setDetail] = useState<UserRiskDetail | null>(null);
+  const [loadedDetail, setLoadedDetail] = useState<LoadedDetail | null>(null);
   const [evaluation, setEvaluation] = useState<Evaluation | null>(null);
   const [selected, setSelected] = useState<UserRiskScore | null>(null);
   const [loading, setLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailErrorKind, setDetailErrorKind] = useState<LoadErrorKind>("none");
   const [detailReloadKey, setDetailReloadKey] = useState(0);
-  const [labeling, setLabeling] = useState<
-    "true_positive" | "false_positive" | null
-  >(null);
+  // Saves in flight, by person: one person's save must not spin on another's.
+  const [labelingBy, setLabelingBy] = useState<Record<string, FeedbackOutcome>>(
+    {},
+  );
+  const selectedKey = selected ? personKey(selected) : null;
+  // Only the selected person's own answer is ever read, so an earlier person's
+  // detail or error is off the screen in the same render that selects the next.
+  const current = loadedDetail?.person === selectedKey ? loadedDetail : null;
+  const detail = current?.detail ?? null;
+  const detailError = current?.error ?? null;
+  const detailErrorKind = current?.errorKind ?? "none";
+  const detailLoading = selected !== null && current === null;
+  const labeling = (selectedKey && labelingBy[selectedKey]) || null;
   const userRiskDisabled = mlFlags.isDisabled("ml.user_risk_v0.enabled");
   const [refreshing, setRefreshing] = useState(false);
   // `background` refreshes (after a label save) keep the current data on screen
@@ -226,7 +244,6 @@ export default function UserRiskPage() {
       setScores([]);
       setEvaluation(null);
       setSelected(null);
-      setDetail(null);
       setError(null);
       setErrorKind("none");
       setLoading(false);
@@ -235,22 +252,10 @@ export default function UserRiskPage() {
     void loadScores();
   }, [loadScores, mlFlags.loaded, userRiskDisabled]);
   useEffect(() => {
-    if (userRiskDisabled) {
-      setDetail(null);
-      setDetailError(null);
-      setDetailErrorKind("none");
-      return;
-    }
-    if (!selected) {
-      setDetail(null);
-      setDetailError(null);
-      setDetailErrorKind("none");
-      return;
-    }
+    setLoadedDetail(null);
+    if (userRiskDisabled || !selected) return;
+    const person = personKey(selected);
     let active = true;
-    setDetailLoading(true);
-    setDetailError(null);
-    setDetailErrorKind("none");
     fetchWithAuth(`/user-risk/users/${selected.userId}?orgId=${selected.orgId}`)
       .then(async (response) => {
         if (!response.ok) {
@@ -262,27 +267,36 @@ export default function UserRiskPage() {
           throw new Error(t("securityUserRiskPage.failedToLoadUserRiskDetail"));
         }
         const json = await response.json();
-        if (active) setDetail(json?.data ?? null);
+        // An answer with no record in it was not read; it is not "no evidence".
+        if (!json?.data)
+          throw new Error(t("securityUserRiskPage.failedToLoadUserRiskDetail"));
+        if (active)
+          setLoadedDetail({
+            person,
+            detail: json.data,
+            error: null,
+            errorKind: "none",
+          });
       })
       .catch((err) => {
         // Logged unconditionally — see the note in loadScores: the 'denied'
         // branch discards the error object, so this is the only artifact.
         console.error("[UserRiskPage] failed to load user risk detail:", err);
         if (active) {
-          setDetail(null);
           const kind = errorKindOf(err);
-          setDetailErrorKind(kind);
-          // 'denied' renders AccessDenied, which supplies its own copy.
-          if (kind === "other")
-            setDetailError(
-              err instanceof Error
-                ? err.message
-                : t("securityUserRiskPage.failedToLoadUserRiskDetail"),
-            );
+          setLoadedDetail({
+            person,
+            detail: null,
+            // 'denied' renders AccessDenied, which supplies its own copy.
+            error:
+              kind !== "other"
+                ? null
+                : err instanceof Error
+                  ? err.message
+                  : t("securityUserRiskPage.failedToLoadUserRiskDetail"),
+            errorKind: kind,
+          });
         }
-      })
-      .finally(() => {
-        if (active) setDetailLoading(false);
       });
     return () => {
       active = false;
@@ -295,9 +309,10 @@ export default function UserRiskPage() {
         .slice(0, 5),
     [detail?.latestScore.factors, selected?.factors],
   );
-  async function submitLabel(outcome: "true_positive" | "false_positive") {
+  async function submitLabel(outcome: FeedbackOutcome) {
     if (!selected) return;
-    setLabeling(outcome);
+    const person = personKey(selected);
+    setLabelingBy((saves) => ({ ...saves, [person]: outcome }));
     try {
       await runAction({
         request: () =>
@@ -313,8 +328,12 @@ export default function UserRiskPage() {
         errorFallback: t("securityUserRiskPage.couldNotSaveUserRiskFeedback"),
         successMessage:
           outcome === "true_positive"
-            ? t("securityUserRiskPage.truePositiveLabelSaved")
-            : t("securityUserRiskPage.falsePositiveLabelSaved"),
+            ? t("securityUserRiskPage.truePositiveLabelSaved", {
+                name: selected.userName,
+              })
+            : t("securityUserRiskPage.falsePositiveLabelSaved", {
+                name: selected.userName,
+              }),
       });
       await loadScores(true);
     } catch (err) {
@@ -323,7 +342,7 @@ export default function UserRiskPage() {
         t("securityUserRiskPage.couldNotSaveUserRiskFeedback"),
       );
     } finally {
-      setLabeling(null);
+      setLabelingBy(({ [person]: _done, ...rest }) => rest);
     }
   }
   if (loading) {
@@ -543,7 +562,7 @@ export default function UserRiskPage() {
                 <button
                   type="button"
                   onClick={() => void submitLabel("true_positive")}
-                  disabled={labeling !== null}
+                  disabled={!detail || labeling !== null}
                   className="inline-flex items-center gap-2 rounded-md border border-emerald-500/40 px-3 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-500/10 disabled:opacity-60"
                 >
                   {labeling === "true_positive" ? (
@@ -556,7 +575,7 @@ export default function UserRiskPage() {
                 <button
                   type="button"
                   onClick={() => void submitLabel("false_positive")}
-                  disabled={labeling !== null}
+                  disabled={!detail || labeling !== null}
                   className="inline-flex items-center gap-2 rounded-md border border-slate-400/50 px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
                 >
                   {labeling === "false_positive" ? (
@@ -640,12 +659,15 @@ export default function UserRiskPage() {
                       </div>
                     ))}
                   </div>
-                ) : (
+                ) : detail ? (
                   <div className="rounded-md border p-3 text-sm text-muted-foreground">
                     {t(
                       "securityUserRiskPage.noRecentEvidenceFoundForThisScore",
                     )}
                   </div>
+                ) : (
+                  // Not read: the error above says so, and offers Retry.
+                  <MissingValue reason="unknown" />
                 )}
               </div>
             </div>

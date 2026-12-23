@@ -31,6 +31,7 @@
  */
 
 import { and, eq, gt, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '../db';
 import { patchJobResults, patchJobs, patches, deviceCommands, devices } from '../db/schema';
 import { evaluateRebootPolicy, executeReboot, type RebootResult } from './patchRebootHandler';
@@ -371,9 +372,12 @@ export const STRANDED_RESTART_AFTER_MS = 60_000;
  * has one) has not passed, goes back to `pending` with no claim. Same release as a failed push
  * (`releaseClaimedCommandDelivery`), fenced on the claim it read. The heartbeat then claims it, oldest first, with
  * every claim-time check. An agent that did receive it and whose answer was lost receives the same schedule again;
- * it keeps the last schedule it receives, so that only restarts its countdown. Runs inside the caller's context.
+ * it keeps the last schedule it receives, so that only restarts its countdown. For the same reason a newer
+ * `schedule_reboot` whose claim has committed stands: this one would replace it (#15086), so it is left to the reaper.
+ * One that still waits goes after this one, and one that failed replaced nothing. Runs inside the caller's context.
  */
 export async function releaseStrandedPatchRestart(patchJobId: string, deviceId: string): Promise<number> {
+  const newer = alias(deviceCommands, 'newer');
   const released = await db
     .update(deviceCommands)
     .set({ status: 'pending', executedAt: null })
@@ -385,6 +389,14 @@ export async function releaseStrandedPatchRestart(patchJobId: string, deviceId: 
       sql`${deviceCommands.payload}->>'patchJobId' = ${patchJobId}`,
       lt(deviceCommands.executedAt, new Date(Date.now() - STRANDED_RESTART_AFTER_MS)),
       or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, sql`now()`)),
+      // Counted, not NOT EXISTS: that could be planned as a join that reads the table when nothing is stranded.
+      sql`(SELECT count(*) FROM ${deviceCommands} AS "newer" WHERE ${and(
+        eq(newer.deviceId, deviceCommands.deviceId),
+        eq(newer.type, 'schedule_reboot'),
+        eq(newer.targetRole, deviceCommands.targetRole),
+        inArray(newer.status, ['sent', 'completed']),
+        sql`(${newer.createdAt}, ${newer.id}) > (${deviceCommands.createdAt}, ${deviceCommands.id})`,
+      )}) = 0`,
     ))
     .returning({ id: deviceCommands.id });
   if (released.length > 0) {

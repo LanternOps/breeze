@@ -397,6 +397,12 @@
       "allRingsMessage": "Leurs approbations pour tout le partenaire et dans chaque anneau de mise à jour sont effacées. Ils ne seront installés qu’après une nouvelle approbation.",
       "ringMessage": "Refus dans l’anneau {{ring}}. Les approbations des autres anneaux ne sont pas effacées, mais l’installation manuelle reste bloquée dans tous les anneaux tant qu’une nouvelle approbation n’est pas donnée.",
       "partnerMessage": "Refus pour le partenaire dans son ensemble. Les approbations antérieures dans des anneaux individuels ne sont pas effacées, mais cette décision plus récente prévaut jusqu’à une nouvelle approbation dans un anneau."
+    },
+    "bulkApprove": {
+      "title_one": "Approuver {{count}} correctif ?",
+      "title_other": "Approuver {{count}} correctifs ?",
+      "ringMessage": "L’approbation vaut pour les appareils de l’anneau {{ring}}, dans toutes les organisations. Elle permet aussi l’installation manuelle sur tous les appareils de votre partenaire, même si un autre anneau a refusé le correctif.",
+      "partnerMessage": "L’approbation vaut pour toutes les organisations de votre partenaire. Elle remplace aussi un refus antérieur dans un anneau individuel."
     }
   },
   "patchesPage": {
@@ -446,13 +452,19 @@
       "approveUnknown": "État d'approbation inconnu — la réponse du serveur n'a pas pu être lue. Actualisez pour confirmer quels correctifs ont été approuvés.",
       "approveAbortedWithFailures": "{{message}} ({{count}} correctifs avaient également été refusés par le serveur auparavant.)",
       "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau ; rien n’a été supprimé",
-      "declineResult": "Correctifs refusés : {{declined}}. Échecs : {{failed}}."
+      "declineResult": "Correctifs refusés : {{declined}}. Échecs : {{failed}}.",
+      "declineStopped": "Non envoyés : {{notSent}}. Arrêt, car le serveur n’a pas répondu plusieurs fois de suite.",
+      "declineNotKnown": "Sans réponse, donc résultat inconnu : {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",
       "ringCreated": "Anneau de mise à jour créé",
       "ringDeleted": "Anneau de mise à jour supprimé",
-      "chooseDevicesForInstall": "Choisissez les appareils pour cette installation."
+      "chooseDevicesForInstall": "Choisissez les appareils pour cette installation.",
+      "bulkApproved_one": "{{count}} correctif approuvé",
+      "bulkApproved_other": "{{count}} correctifs approuvés",
+      "bulkDeclined_one": "{{count}} correctif refusé",
+      "bulkDeclined_other": "{{count}} correctifs refusés"
     },
     "scan": {
       "confirmTitle": "Confirmez le scan du patch",

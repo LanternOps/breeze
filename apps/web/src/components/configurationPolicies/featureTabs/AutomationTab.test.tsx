@@ -292,6 +292,34 @@ describe('AutomationTab — featurePolicyId payload (#5080)', () => {
   });
 });
 
+describe('AutomationTab — what a failed step does', () => {
+  // The words mirror executeAutomationActionsInOrder on the server: "stop" and
+  // "notify" both skip the rest on that device, only "continue" goes on.
+  it('says for each choice whether the remaining steps run', () => {
+    render(
+      <AutomationTab policyId="policy-1" existingLink={undefined} linkedPolicyId={null} onLinkChanged={vi.fn()} />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /add automation/i })[0]!);
+    const choice = (value: string) =>
+      document.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!.closest('label')!.textContent;
+
+    expect(choice('stop')).toMatch(/remaining steps do not run on that device/i);
+    expect(choice('continue')).toMatch(/remaining steps still run on that device/i);
+    expect(choice('notify')).toMatch(/stop and notify/i);
+    expect(choice('notify')).toMatch(/remaining steps do not run on that device/i);
+    expect(choice('notify')).toMatch(/without such a step, nobody is notified/i);
+    expect(choice('notify')).not.toMatch(/continue/i);
+
+    // True for all three, so said once above them.
+    const meaning = screen.getByTestId('automation-failed-step-meaning');
+    expect(meaning).toHaveTextContent(/only a step that cannot be started or sent counts as failed/i);
+    expect(meaning).toHaveTextContent(/skipped for a maintenance window, an unsupported system or an already current version does not/i);
+    // "Skip" for an offline device is a failure on the server: no general word about skipping.
+    expect(meaning).not.toHaveTextContent(/a skipped step/i);
+    expect(meaning).toHaveTextContent(/afterwards stops nothing and notifies nobody/i);
+  });
+});
+
 describe('AutomationTab — read-only viewer (#12469)', () => {
   it('a read-only viewer can read an automation\'s actions (#12469)', () => {
     render(
@@ -824,5 +852,78 @@ describe('AutomationTab — run history labels and unknown legacy trigger type (
     );
     fireEvent.click(screen.getAllByRole('button', { expanded: false })[0]);
     expect(screen.queryByTestId('automation-0-unknown-trigger')).not.toBeInTheDocument();
+  });
+});
+
+describe('AutomationTab — a stored choice outside of the lists', () => {
+  const open = (...actions: Record<string, unknown>[]) => {
+    render(
+      <AutomationTab
+        policyId="policy-1"
+        existingLink={{
+          id: 'link-1', featureType: 'automation', featurePolicyId: null,
+          inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggers: [], actions, onFailure: 'stop' }] },
+        }}
+        linkedPolicyId={null}
+        onLinkChanged={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+  };
+  const picker = () => document.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+  const savedAction = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    const [, body] = saveMock.mock.calls[0] as unknown as [unknown, { inlineSettings: { items: { actions: unknown[] }[] } }];
+    return body.inlineSettings.items[0]!.actions[0];
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/scripts/s9') return makeJsonResponse({ id: 's9', name: 'Far script' });
+      if (url === '/software/catalog/c9') return makeJsonResponse({ data: { id: 'c9', name: 'Far package' } });
+      return makeJsonResponse({ data: [], pagination: { page: 1, limit: 100, total: 130 } });
+    });
+  });
+
+  it.each([
+    [{ type: 'run_script', scriptId: 's9' }, 'Far script'],
+    [{ type: 'run_script', script_id: 's9' }, 'Far script'],
+    [{ type: 'deploy_software', catalogId: 'c9' }, 'Far package'],
+    [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package'],
+    [{ type: 'send_notification', notificationChannelId: 'n9' }, 'Stored choice, not in this list'],
+    [{ type: 'send_notification', channelId: 'n9' }, 'Stored choice, not in this list'],
+    [{ type: 'send_notification', notification_channel_id: 'n9' }, 'Stored choice, not in this list'],
+  ])('%j reads as "%s" and is saved as it was', async (action, text) => {
+    open(action);
+    await waitFor(() => expect(picker()).toHaveTextContent(text));
+    expect(await savedAction()).toEqual(action);
+  });
+
+  it('reads one list and one name once, however many steps use them', async () => {
+    const step = { type: 'run_script', scriptId: 's9' };
+    open(step, step, step, step, { type: 'run_script', scriptId: 's8' });
+    await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
+    const reads = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
+    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts/s9')).toBe(1);
+    expect(reads('/scripts/s8')).toBe(1);
+
+    // Folding and opening the automation again reads nothing new.
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+    await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
+    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts/s9')).toBe(1);
+  });
+
+  it('a new choice replaces the stored one under every spelling', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [{ id: 's1', name: 'Near script' }] }));
+    open({ type: 'run_script', script_id: 's9' });
+    fireEvent.click(picker());
+    fireEvent.click(await screen.findByText('Near script'));
+    expect(await savedAction()).toEqual({ type: 'run_script', scriptId: 's1' });
   });
 });

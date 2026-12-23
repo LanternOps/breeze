@@ -23,10 +23,11 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 vi.mock('./DeploymentWizard', () => ({
   default: (props: {
     initialCatalogId?: string;
+    initialCatalogName?: string;
     initialDeviceIds?: string[];
     onViewDeployment?: (id: string) => void;
   }) => (
-    <div data-testid="wizard">
+    <div data-testid="wizard" data-asked-name={props.initialCatalogName}>
       wizard:{props.initialCatalogId ?? 'none'};devices:
       {(props.initialDeviceIds ?? []).join('|') || 'none'}
       <button
@@ -415,6 +416,7 @@ describe('SoftwareCatalog built-in packages', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /^Deploy$/ }));
     expect(await screen.findByTestId('wizard')).toHaveTextContent('wizard:builtin-huntress');
+    expect(screen.getByTestId('wizard')).toHaveAttribute('data-asked-name', 'Huntress EDR Agent');
   });
 
   it('disables Deploy with an upload hint for a SentinelOne package that has no version', async () => {

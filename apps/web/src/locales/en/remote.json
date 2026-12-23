@@ -161,7 +161,7 @@
     "clearAll": "Clear All",
     "copyMessage": "Copy Message",
     "dateRange": "Date Range",
-    "detailsTitle": "Details Title",
+    "detailsTitle": "Event details",
     "eventCount": "Event Count",
     "eventIdPlaceholder": "e.g., 7036",
     "eventLogs": "Event Logs",
@@ -328,7 +328,9 @@
       "linksLeftOut": "Links are not copied. Left out: {{links}}."
     },
     "truncated_one": "This folder holds more than the device listed. Only {{count}} item is shown. A file that is missing here may still exist.",
-    "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist."
+    "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist.",
+    "selectAll": "Select all",
+    "selectItem": "Select {{name}}"
   },
   "folderPickerDialog": {
     "errors": {
@@ -371,7 +373,11 @@
     "totalCpu": "Total CPU",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Monitor this"
+    "monitorThis": "Monitor this",
+    "listedOf": "{{listed}} of {{total}}",
+    "listedCpu": "CPU of those listed",
+    "listedMemory": "Memory of those listed",
+    "listCut": "Showing {{shown}}. The device listed {{listed}} of {{total}} processes; the search, the order and the sums cover only those."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -412,6 +418,10 @@
     "agentMoved": {
       "title": "Connection interrupted",
       "body": "Opening the page again..."
+    },
+    "closedByUser": {
+      "title": "You closed this session",
+      "body": "The connection to the device page has ended. Reconnect opens a new session."
     }
   },
   "registryEditor": {
@@ -515,7 +525,7 @@
     "deviceNotFoundTitle": "Device not found",
     "deviceOfflineDescription": "The device is currently {{status}}. Remote file access is only available when the device is online.",
     "deviceOfflineTitle": "Device is offline",
-    "errorTitle": "Error Title",
+    "errorTitle": "The file manager could not be opened",
     "errors": {
       "deviceNotFound": "Device not found",
       "fetchDevice": "Failed to fetch device",
@@ -553,12 +563,17 @@
       "failed": "Failed",
       "reconnecting": "Reconnecting"
     },
-    "welcome": "Welcome"
+    "welcome": "Welcome",
+    "copy": {
+      "copied": "Copied",
+      "nothingSelected": "Nothing is selected in the terminal",
+      "failed": "The selection could not be copied. Check that this browser may use the clipboard, then try again."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "The device you're looking for doesn't exist or you don't have access to it.",
     "deviceNotFoundTitle": "Device not found",
-    "errorTitle": "Error Title",
+    "errorTitle": "The terminal could not be opened",
     "errors": {
       "deviceNotFound": "Device not found",
       "fetchDevice": "Failed to fetch device",
@@ -616,7 +631,12 @@
       "tasks": "Scheduled Tasks",
       "terminal": "Terminal"
     },
-    "title": "Remote Tools"
+    "title": "Remote Tools",
+    "restartGaveUp": {
+      "title": "The page stopped waiting for the agent",
+      "body": "The Breeze agent did not report back within one minute of the restart. Check that the device is turned on and connected to the network and that the Breeze agent service runs on it, then refresh the list.",
+      "statusUnread": "The status of the device could not be read in the minute after the restart, so it is not known whether the Breeze agent is back. Refresh the list to see whether the device answers."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -674,7 +694,22 @@
     "notScheduled": "Not scheduled",
     "detailsFailed": "This task could not be read",
     "historyFailed": "The history could not be read",
-    "listCut": "The device lists only its first {{limit}} tasks. The folders and the search cover only the {{count}} listed."
+    "listCut": "The device lists only its first {{limit}} tasks. The folders and the search cover only the {{count}} listed.",
+    "rootFolder": "Task Scheduler Library",
+    "triggerFrom": "{{trigger}}, from {{when}}",
+    "trigger": {
+      "registration": "When the task is created",
+      "boot": "At startup",
+      "logon": "At log on",
+      "idle": "When idle",
+      "time": "Once",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly",
+      "event": "On an event",
+      "sessionChange": "When a user session changes",
+      "schedule": "On a schedule"
+    }
   },
   "servicesManager": {
     "account": "Account",
@@ -690,7 +725,7 @@
     "allStatus": "All Status",
     "cannotStartMasked": "Masked units cannot be started. Unmask the unit on the device first.",
     "cannotStopAgent": "Cannot Stop Agent",
-    "cannotStopWatchdog": "The Breeze watchdog cannot be stopped. Use Restart instead.",
+    "cannotStopWatchdog": "The Breeze watchdog cannot be stopped. Use Restart Service instead.",
     "changeStartupType": "Change Startup Type",
     "confirmAction": "Confirm Action",
     "dependencies": "Dependencies",
@@ -729,7 +764,9 @@
       "manual": "Manual",
       "masked": "Masked",
       "unknown": "Unknown"
-    }
+    },
+    "summaryCut": "Showing {{shown}} on {{device}}",
+    "listCut": "The device has more services than the {{listed}} listed here. The search and the filter cover only those."
   },
   "sessionHistory": {
     "columns": {
@@ -793,10 +830,18 @@
     "subtitleAllUsers": "Ended remote sessions of all users",
     "errors": {
       "load": "The sessions could not be loaded"
+    },
+    "openDevice": "Open device",
+    "connectAgain": {
+      "title": "Connect again",
+      "readFailed": "The present state of {{device}} could not be read",
+      "openTerminal": "Open terminal",
+      "openFiles": "Open file manager",
+      "preparing": "The connection is being prepared and cannot be taken back now. You can close this in a moment."
     }
   },
   "sessionHistoryPage": {
-    "detailsTitle": "Details Title",
+    "detailsTitle": "Session details",
     "errors": {
       "exportFetch": "Failed to fetch sessions for export"
     },
@@ -822,7 +867,8 @@
     "teardownPending": "Awaiting device confirmation",
     "title": "Session History",
     "viewDevice": "View Device",
-    "viewRecording": "View Recording"
+    "viewRecording": "View Recording",
+    "exportPartial": "The file holds only {{shown}} of {{total}} sessions. Export again to get them all."
   },
   "trashView": {
     "columns": {
@@ -851,7 +897,18 @@
     "itemCount_one": "{{count}} item in trash",
     "itemCount_other": "{{count}} items in trash",
     "truncated_one": "The trash holds more than the device listed. Only {{count}} item is shown. Empty Trash deletes all of them.",
-    "truncated_other": "The trash holds more than the device listed. Only {{count}} items are shown. Empty Trash deletes all of them."
+    "truncated_other": "The trash holds more than the device listed. Only {{count}} items are shown. Empty Trash deletes all of them.",
+    "purgeLeft_one": "{{count}} item could not be deleted permanently.",
+    "purgeLeft_other": "{{count}} items could not be deleted permanently.",
+    "purgeLeftAtLeast_one": "At least {{count}} item could not be deleted permanently.",
+    "purgeLeftAtLeast_other": "At least {{count}} items could not be deleted permanently.",
+    "purgeLeftHint": "What could not be deleted may still be on the device, even if the trash no longer lists it.",
+    "purgeNamesAtMost": "The device names at most {{count}} items.",
+    "purgeUnnamed": "The device does not name {{count}} of them.",
+    "restoreFailed_one": "{{count}} item could not be restored.",
+    "restoreFailed_other": "{{count}} items could not be restored.",
+    "restoreUnconfirmed_one": "{{count}} item was not confirmed by the device.",
+    "restoreUnconfirmed_other": "{{count}} items were not confirmed by the device."
   },
   "vncViewer": {
     "connect": "Connect",
@@ -885,7 +942,13 @@
       "passwordRequired": "Password required"
     },
     "syncClipboard": "Sync clipboard to remote",
-    "tunnel": "Tunnel {{id}}"
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "The clipboard text was sent to the remote device",
+      "empty": "The clipboard holds no text to send",
+      "failed": "The clipboard text could not be sent. Check that this browser may read the clipboard, then try again.",
+      "partlySent": "The clipboard text was sent, but this connection cannot carry some of its characters. Each of them arrives as “?”."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "The connection to the device was interrupted. Opening a new session...",
@@ -896,7 +959,7 @@
       "invalidTicket": "Invalid tunnel ticket response",
       "obtainTicket": "Failed to obtain VNC tunnel ticket"
     },
-    "sessionTitle": "Session Title",
+    "sessionTitle": "VNC session",
     "ended": {
       "password": "The device refused the password",
       "refused": "The device refused the connection",
@@ -911,8 +974,8 @@
     "newSession": "New support session",
     "form": {
       "title": "Start a support session",
-      "attributionOrg": "Attribute to customer (optional)",
-      "attributionOrgHint": "Reporting only — this does not grant or change access to that customer's data.",
+      "attributionOrg": "Organization (optional)",
+      "attributionOrgHint": "Reporting only — this does not grant or change access to that organization's data.",
       "attributionOrgNone": "Not attributed",
       "attributionLabel": "Reference label (optional)",
       "attributionLabelPlaceholder": "Who or what is this session for?",
@@ -940,7 +1003,11 @@
       "heading": "Session detail",
       "noCode": "No code is shown for this session. Generate a new code if the person still needs one.",
       "attribution": "Reference",
-      "close": "Close session detail"
+      "close": "Close session detail",
+      "startedBy": "Started by",
+      "you": "You",
+      "anotherUser": "Another user",
+      "endReason": "Why it ended"
     },
     "status": {
       "heading": "Session progress",
@@ -959,7 +1026,11 @@
       "button": "End session",
       "success": "Support session ended",
       "error": "Could not end the support session",
-      "alreadyEnded": "That support session had already ended"
+      "alreadyEnded": "That support session had already ended",
+      "confirmTitle": "End this live session?",
+      "confirmMessage": "The person you are helping is cut off at once. To go on, you need a new session and a new code.",
+      "confirmUnknownTitle": "End this session?",
+      "confirmUnknownMessage": "Its status could not be read, so it is not known whether the person you are helping has joined. If they have, ending the session disconnects them. To go on, you need a new session and a new code."
     },
     "errors": {
       "create": "Could not create the support session",
@@ -976,6 +1047,11 @@
       "openSession": "Open session detail",
       "cut": "Only the newest {{shown}} sessions are listed.",
       "more": "Show more"
+    },
+    "endReasons": {
+      "expired": "The time ran out",
+      "error": "The client never finished connecting",
+      "endUser": "The user closed the client, or the device went offline"
     }
   },
   "activeSessionsBanner": {
@@ -995,6 +1071,78 @@
     "announcement_one": "{{names}} has a session on this device",
     "announcement_other": "{{names}} have sessions on this device",
     "announcementNone": "No one else has a session on this device"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Checking this browser",
+      "body": "Breeze is checking whether this browser can show the remote desktop."
+    },
+    "disabled": {
+      "title": "Remote desktop in the browser is turned off",
+      "body": "It isn't turned on for this Breeze server, or Breeze couldn't read the setting. Reload the page to check again, or use Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "This browser can't show the remote desktop",
+      "noH264": "Remote desktop in the browser needs H.264 video, which this browser doesn't offer. Use Chrome, Edge or another Chromium-based browser, or Breeze Viewer.",
+      "noWebrtc": "Remote desktop in the browser needs WebRTC, which is missing or blocked in this browser. Allow it in the browser's settings and extensions, or use another browser or Breeze Viewer.",
+      "decodeTitle": "Connected, but this browser isn't decoding the video",
+      "presentTitle": "Connected, but the video can't be displayed",
+      "afterSession": "The session has ended. Use Chrome, Edge or another Chromium-based browser, or Breeze Viewer."
+    },
+    "ready": {
+      "title": "Remote desktop",
+      "body": "See and control this device in this tab. The session starts when you select Connect.",
+      "unofficial": "This browser isn't officially supported for remote desktop. If the picture or the input has problems, use Chrome or Edge."
+    },
+    "connecting": {
+      "title": "Connecting to the device",
+      "body": "Breeze is starting the remote desktop session."
+    },
+    "connected": {
+      "title": "Remote desktop: {{name}}",
+      "titleUnnamed": "Remote desktop session",
+      "problem": "The remote desktop reported a problem. The details are on the screen."
+    },
+    "ended": {
+      "operatorTitle": "Session ended",
+      "operator": "The remote desktop session on this device is closed.",
+      "replacedTitle": "Opened in another tab",
+      "replaced": "The remote desktop of this device was opened in another tab, so the session here ended. Continue there, or connect again to use this tab.",
+      "signedOutTitle": "You were signed out",
+      "signedOut": "The session ended because your sign-in to Breeze ended. Sign in to connect again.",
+      "stallTitle": "The remote video stopped",
+      "stall": "No more video arrived, so the session ended. Check your connection and the device's, then connect again.",
+      "lostTitle": "Connection ended",
+      "lost": "The session has ended or the connection was lost. If you did not expect this, check that the device is online.",
+      "crashedTitle": "The remote desktop stopped working",
+      "crashed": "The session ended because of an error on this page. Connect again. If it happens again, use Breeze Viewer."
+    },
+    "failed": {
+      "title": "Couldn't connect",
+      "deviceStatus": "This device can't start a session right now. It may be offline, updating or in maintenance. Check its status on the device page.",
+      "permission": "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
+      "policy": "Remote access to this device is not allowed right now. Try again in a moment. If it stays this way, ask an administrator to check the remote access policy.",
+      "noAccess": "This device doesn't exist, or you don't have access to it. Ask an administrator for access.",
+      "refused": "Breeze refused this session for security reasons. Ask an administrator to check your account and access.",
+      "unassigned": "This device isn't assigned to an organization yet. Assign it, then connect again.",
+      "mfa": "Remote desktop needs multi-factor authentication. Set it up in your profile, sign in again, then connect.",
+      "agentUpdate": "The agent on this device needs an update. It updates by itself, usually within a minute. Then connect again.",
+      "tooMany": "Too many sessions or requests. Wait a moment, or end a session that is still open.",
+      "server": "Breeze can't start a session right now. Wait a moment, then connect again.",
+      "tooLate": "Breeze didn't answer in time. Check your internet connection, then connect again.",
+      "general": "The session couldn't be started. Connect again. If it keeps failing, ask an administrator."
+    },
+    "actions": {
+      "connect": "Connect",
+      "connectAgain": "Connect again",
+      "endSession": "End session",
+      "signIn": "Sign in",
+      "downloadViewer": "Download Breeze Viewer",
+      "copyLink": "Copy link",
+      "linkCopied": "Link copied",
+      "copyFailed": "The link couldn't be copied. Copy it from the address bar.",
+      "backToDevice": "Back to device"
+    }
   },
   "replaceNamesDialog": {
     "heading_one": "{{count}} name exists in the target folder already",

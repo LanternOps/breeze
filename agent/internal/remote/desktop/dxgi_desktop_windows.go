@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
 	"runtime"
 	"strings"
@@ -276,17 +277,12 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 				}
 				slog.Warn("SetThreadDesktop failed during secure-desktop startup", attrs...)
 			}
-			c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+			c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 			c.desktopSwitchFlag.Store(true)
 			slog.Info("Secure desktop active without transition event, using GDI capture",
 				"desktop", inputName)
-		} else if !onSecure && c.gdiFallback != nil {
-			// Recover DXGI if we're back on Default but still in fallback mode.
-			c.closeGDIFallbackLocked()
-			if err := c.initDXGI(); err != nil {
-				slog.Warn("DXGI reinit failed while leaving fallback mode", "error", err.Error())
-				c.switchToGDI()
-			}
+		} else if c.gdiFallback != nil {
+			c.settleFallbackLocked(onSecure)
 		}
 		if onSecure != wasSecure {
 			c.desktopSwitchFlag.Store(true)
@@ -330,7 +326,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		c.desktopSwitchFlag.Store(true)
 		c.secureDesktopFlag.Store(isSecureDesktop(inputName))
 		c.gdiNoFrameCount = 0
-		c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		c.gdiFollowsDesktop = inputName
 		c.gdiFollowsSince = time.Now()
 
@@ -355,7 +351,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		c.secureDesktopFlag.Store(false)
 		c.gdiNoFrameCount = 0
 		slog.Info("Switched back to Default desktop, reinitializing DXGI")
-		if err := c.initDXGI(); err != nil {
+		if err := c.startDXGILocked(); err != nil {
 			slog.Warn("DXGI reinit failed after desktop switch", "error", err.Error())
 			c.switchToGDI()
 		}
@@ -366,16 +362,36 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		c.secureDesktopFlag.Store(true)
 		slog.Info("Switched to Secure Desktop, using GDI capture",
 			"desktop", inputName)
-		c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		c.gdiNoFrameCount = 0
 	}
 	return true
 }
 
+// settleFallbackLocked brings an active fallback in line with the desktop the
+// capture thread is on, once per desktop check. Caller holds c.mu.
+func (c *dxgiCapturer) settleFallbackLocked(onSecure bool) {
+	if onSecure {
+		if !c.gdiFallback.region.Empty() {
+			// The fallback was built for the normal desktop. A secure desktop
+			// is captured from the origin.
+			c.closeGDIFallbackLocked()
+			c.setGDIFallbackLocked(c.newGDIFallbackLocked())
+		}
+		return
+	}
+	// Recover DXGI if we're back on Default but still in fallback mode.
+	c.closeGDIFallbackLocked()
+	if err := c.startDXGILocked(); err != nil {
+		slog.Warn("DXGI reinit failed while leaving fallback mode", "error", err.Error())
+		c.switchToGDI()
+	}
+}
+
 func (c *dxgiCapturer) switchToGDI() {
 	c.releaseDXGI()
 	c.closeGDIFallbackLocked()
-	c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+	c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 	c.gdiNoFrameCount = 0
 	slog.Info("Switched to GDI screen capture fallback")
 }
@@ -445,6 +461,9 @@ func (c *dxgiCapturer) logDesktopCheckSkip(reason string) {
 // thread already being locked and desktop-attached (e.g. by the watchdog
 // calling switchThreadToInputDesktop before this method).
 func (c *dxgiCapturer) ForceReattach() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	c.releaseDXGI()
 	c.closeGDIFallbackLocked()
 	c.gdiNoFrameCount = 0
@@ -461,13 +480,13 @@ func (c *dxgiCapturer) ForceReattach() {
 	c.desktopSwitchFlag.Store(true)
 
 	if onSecure {
-		c.setGDIFallbackLocked(&gdiCapturer{config: c.config})
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		slog.Warn("ForceReattach: on secure desktop, using GDI",
 			"desktop", currentName)
 		return
 	}
 
-	if err := c.initDXGI(); err != nil {
+	if err := c.startDXGILocked(); err != nil {
 		slog.Warn("ForceReattach: initDXGI failed, falling back to GDI",
 			"desktop", currentName, "error", err.Error())
 		c.switchToGDI()
@@ -476,12 +495,71 @@ func (c *dxgiCapturer) ForceReattach() {
 	slog.Info("ForceReattach: re-initialized DXGI", "desktop", currentName)
 }
 
+// newGDIFallbackLocked builds the GDI fallback for the desktop and display
+// capture is on now; gdiFallbackRegion decides what it captures. Set
+// secureDesktopFlag before calling it. While DXGI keeps failing on the normal
+// desktop, checkDesktopSwitch rebuilds the fallback on every retry, which is
+// how it follows a display that moves, changes size or is unplugged.
+// Caller holds c.mu (or is the constructor).
+func (c *dxgiCapturer) newGDIFallbackLocked() *gdiCapturer {
+	region, err := gdiFallbackRegion(c.secureDesktopFlag.Load(), c.config.DisplayIndex, c.listMonitorsForFallback)
+	if err != nil && time.Since(c.lastRegionLog) >= 30*time.Second {
+		c.lastRegionLog = time.Now()
+		slog.Warn("GDI fallback cannot find the selected display; capturing the main display",
+			"display", c.config.DisplayIndex, "error", err.Error())
+	}
+	return &gdiCapturer{config: c.config, region: region}
+}
+
+// listMonitorsForFallback is ListMonitors, except that the output initDXGI last
+// selected is asked for its rectangle directly while its monitor is still
+// there. ListMonitors needs a D3D11 device, which can be the very thing that
+// failed.
+func (c *dxgiCapturer) listMonitorsForFallback() ([]MonitorInfo, error) {
+	if c.outputMonitor != 0 {
+		if r, ok := monitorRect(c.outputMonitor); ok {
+			return []MonitorInfo{{Index: c.config.DisplayIndex, X: r.Min.X, Y: r.Min.Y, Width: r.Dx(), Height: r.Dy()}}, nil
+		}
+	}
+	if c.listMonitors != nil {
+		return c.listMonitors()
+	}
+	return ListMonitors()
+}
+
+// GDIFallbackOrigin implements gdiFallbackOriginReporter.
+func (c *dxgiCapturer) GDIFallbackOrigin() (origin image.Point, active bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gdiFallback == nil {
+		return image.Point{}, false
+	}
+	return c.gdiFallback.region.Min, true
+}
+
+var _ gdiFallbackOriginReporter = (*dxgiCapturer)(nil)
+
+// notePictureOriginLocked records where a new capture source starts. A source
+// at another origin than the one before it is signalled as a desktop switch, so
+// the session sets the input offset again even if the source never delivers a
+// frame. An unchanged origin signals nothing: a switch releases held input, and
+// a failing GPU can recover twice a second. Caller holds c.mu (or is the
+// constructor).
+func (c *dxgiCapturer) notePictureOriginLocked(at image.Point) {
+	if c.origin.moved(at) {
+		c.desktopSwitchFlag.Store(true)
+	}
+}
+
 // setGDIFallbackLocked is the one way gdiFallback is assigned: it also
-// publishes the capturer for CaptureWarning's lock-free read. Caller holds
-// c.mu (or is the constructor).
+// publishes the capturer for CaptureWarning's lock-free read and records its
+// origin. Caller holds c.mu (or is the constructor).
 func (c *dxgiCapturer) setGDIFallbackLocked(g *gdiCapturer) {
 	c.gdiFallback = g
 	c.gdiFallbackView.Store(g)
+	if g != nil {
+		c.notePictureOriginLocked(g.region.Min)
+	}
 }
 
 // closeGDIFallbackLocked stops and drops the GDI fallback, if any. It must be

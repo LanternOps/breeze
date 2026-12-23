@@ -596,13 +596,10 @@
     "adminAccountAudit": "Prüfung des Administratorkontos",
     "antivirusCoverage": "Antiviren-Abdeckung",
     "bitlockerEnabled": "BitLocker aktiviert",
-    "complianceRate": "Compliance-Rate",
-    "compliant": "konform",
     "critical": "Kritisch",
     "dataUnavailable": "Daten nicht verfügbar",
     "defaultAdmins": "Standardadministratoren",
     "devicesAudited": "{{count}} Geräte geprüft",
-    "devicesFlagged": "{{count}} Geräte markiert",
     "devicesReviewed_one": "{{countLabel}} Gerät überprüft",
     "devicesReviewed_other": "{{countLabel}} Geräte überprüft",
     "devicesTracked": "{{count}} Geräte verfolgt",
@@ -656,7 +653,18 @@
     "unknown": "Unbekannt",
     "bitlockerPartial": "BitLocker teilweise",
     "filevaultPartial": "FileVault teilweise",
-    "refreshTooltip": "Lädt den neuesten Sicherheits-Snapshot neu. Die Bewertungen werden planmäßig neu berechnet, nicht beim Klicken."
+    "refreshTooltip": "Lädt den neuesten Sicherheits-Snapshot neu. Die Bewertungen werden planmäßig neu berechnet, nicht beim Klicken.",
+    "averageScore": "Durchschnittliche Punktzahl",
+    "outOf100": "von 100",
+    "devicesFlagged_one": "{{countLabel}} Gerät markiert",
+    "devicesFlagged_other": "{{countLabel}} Geräte markiert",
+    "devicesFlaggedAtLeast_one": "Mindestens {{countLabel}} Gerät markiert",
+    "devicesFlaggedAtLeast_other": "Mindestens {{countLabel}} Geräte markiert",
+    "viewAllFlagged": "Alle markierten Geräte anzeigen",
+    "adminReportingUnknown": "Es ist nicht bekannt, wie viele Geräte ihre Administratorkonten gemeldet haben.",
+    "adminNotReported_one": "{{countLabel}} Gerät hat seine Administratorkonten nicht gemeldet.",
+    "adminNotReported_other": "{{countLabel}} Geräte haben ihre Administratorkonten nicht gemeldet.",
+    "adminNoDevices": "Es sind keine Geräte vorhanden."
   },
   "securitySecurityPageHeader": {
     "refresh": "Aktualisieren",
@@ -760,6 +768,56 @@
     "status2": "Status",
     "type": "Typ"
   },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Beenden",
+      "title": "Bedrohung auf {{device}} beenden?",
+      "message": "SentinelOne beendet den laufenden Prozess der Bedrohung. Nicht gespeicherte Arbeit in diesem Prozess geht verloren."
+    },
+    "rollback": {
+      "label": "Zurücksetzen",
+      "title": "Änderungen der Bedrohung auf {{device}} zurücksetzen?",
+      "message": "SentinelOne stellt frühere Kopien der Dateien wieder her, die die Bedrohung geändert hat. Seitdem vorgenommene Änderungen an diesen Dateien können verloren gehen."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne verschiebt die Datei in die Quarantäne. Dort kann sie niemand öffnen, und ein Programm, das die Datei benötigt, funktioniert nicht mehr."
+    },
+    "quarantine": {
+      "label": "In Quarantäne verschieben",
+      "title": "Bedrohung auf {{device}} in Quarantäne verschieben?",
+      "titleMany_one": "{{count}} Bedrohung in Quarantäne verschieben?",
+      "titleMany_other": "{{count}} Bedrohungen in Quarantäne verschieben?",
+      "message_one": "Sobald das Gerät die Anforderung erhält, verschiebt es die Datei in die Quarantäne. Dort kann sie niemand öffnen, und ein Programm, das die Datei benötigt, funktioniert nicht mehr.",
+      "message_other": "Sobald ein Gerät seine Anforderung erhält, verschiebt es die Datei in die Quarantäne. Dort kann niemand die Dateien öffnen, und Programme, die sie benötigen, funktionieren nicht mehr."
+    },
+    "remove": {
+      "label": "Entfernen",
+      "title": "Bedrohung auf {{device}} entfernen?",
+      "titleMany_one": "{{count}} Bedrohung entfernen?",
+      "titleMany_other": "{{count}} Bedrohungen entfernen?",
+      "message_one": "Sobald das Gerät die Anforderung erhält, löscht es die Datei von seinem Datenträger. Breeze kann sie nicht zurückholen.",
+      "message_other": "Sobald ein Gerät seine Anforderung erhält, löscht es die Datei von seinem Datenträger. Breeze kann die Dateien nicht zurückholen."
+    },
+    "restore": {
+      "label": "Wiederherstellen",
+      "title": "Datei auf {{device}} wiederherstellen?",
+      "message": "Breeze fordert das Gerät auf, die Datei an ihren Fundort zurückzulegen. Gelingt dies, kann die Datei dort geöffnet und erneut ausgeführt werden, auch wenn sie schädlich ist. Andernfalls bleibt die Datei in Quarantäne."
+    },
+    "target": "„{{threat}}“ auf {{device}}",
+    "targetInOrganization": "„{{threat}}“ auf {{device}}, Organisation {{organization}}",
+    "more_one": "und {{count}} weitere",
+    "more_other": "und {{count}} weitere",
+    "devices_one": "Auf {{count}} Gerät.",
+    "devices_other": "Auf {{count}} Geräten.",
+    "unknownDevice": "Unbekanntes Gerät",
+    "unknownThreat": "Unbekannte Bedrohung",
+    "deviceInFlight": "Eine Anforderung für dieses Gerät wird noch gesendet",
+    "threatInFlight": "Eine Anforderung für diese Bedrohung wird noch gesendet",
+    "s1Requested": "{{action}}: Anforderung an SentinelOne gesendet",
+    "s1RequestedWithWarning": "{{action}}: Anforderung an SentinelOne gesendet, mit einer Warnung",
+    "s1Failed": "{{action}}: Die Anforderung ist fehlgeschlagen",
+    "onlyActive": "Nur eine aktive Bedrohung kann in Quarantäne verschoben oder entfernt werden"
+  },
   "securityThreatDetail": {
     "actionFailed": "Aktion fehlgeschlagen",
     "detected": "Erkannt",
@@ -773,12 +831,9 @@
     "otherDetectionsOnThisDevice": "Weitere Erkennungen auf diesem Gerät.",
     "provider": "Anbieter",
     "providerUnknown": "Unbekannt",
-    "quarantine": "Unter Quarantäne stellen",
     "quarantineQueued": "Quarantäne in Warteschlange. Das Gerät meldet das Ergebnis zurück.",
     "relatedThreats": "Verwandte Bedrohungen",
-    "remove": "Entfernen",
     "removeQueued": "Entfernung in Warteschlange. Das Gerät meldet das Ergebnis zurück.",
-    "restore": "Wiederherstellen",
     "restoreQueued": "Wiederherstellung in Warteschlange. Das Gerät meldet das Ergebnis zurück.",
     "severity": "Schweregrad",
     "status": "Status",
@@ -810,7 +865,10 @@
       "copy": "SHA-256 kopieren",
       "quarantinedTo": "In Quarantäne verschoben nach (zum Scanzeitpunkt)",
       "quarantineFailed": "Automatische Quarantäne fehlgeschlagen"
-    }
+    },
+    "noneAmongThreatsRead": "Unter den geprüften Bedrohungen dieses Geräts wurde keine weitere gefunden. Es kann noch mehr geben.",
+    "moreRelatedPossible": "Dieses Gerät kann mehr Bedrohungen haben als die angezeigten.",
+    "relatedShownOfTotal": "{{shown}} von {{total}} weiteren Bedrohungen auf diesem Gerät werden angezeigt."
   },
   "securityThreatList": {
     "active": "Aktiv",
@@ -878,7 +936,7 @@
     "failedToLoadUserRiskEvaluation": "Die Risikobewertung des Benutzers konnte nicht geladen werden",
     "failedToLoadUserRiskScores": "Benutzerrisikobewertungen konnten nicht geladen werden",
     "falsePositive": "Falsch positiv",
-    "falsePositiveLabelSaved": "Falsch-positives Etikett gespeichert",
+    "falsePositiveLabelSaved": "Label „Falsch positiv“ für {{name}} gespeichert",
     "labels": "Etiketten",
     "loadingEvidence": "Beweise werden geladen",
     "noRecentEvidenceFoundForThisScore": "Für diese Bewertung wurden keine neueren Beweise gefunden.",
@@ -896,7 +954,7 @@
     "topDrivers": "Top-Fahrer",
     "trainingCompletion": "Abschluss der Ausbildung",
     "truePositive": "Wirklich positiv",
-    "truePositiveLabelSaved": "Echt-Positiv-Label gespeichert",
+    "truePositiveLabelSaved": "Label „Wirklich positiv“ für {{name}} gespeichert",
     "userRisk": "Benutzerrisiko",
     "userRiskScoringIsDisabledForThis": "Die Benutzerrisikobewertung ist für diese Organisation deaktiviert.",
     "factors": {
@@ -955,10 +1013,8 @@
     "pageOfTotal": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
     "previous": "Zurück",
     "pup": "PUP",
-    "quarantine": "Unter Quarantäne stellen",
     "quarantined": "Unter Quarantäne gestellt",
     "ransomware": "Ransomware",
-    "remove": "Entfernen",
     "removed": "Entfernt",
     "searchThreats": "Bedrohungen suchen...",
     "selectAllThreats": "Alle Bedrohungen auswählen",
@@ -973,7 +1029,16 @@
     "vulnerabilities": "Bedrohungen",
     "severityFilterLabel": "Schweregrad",
     "statusFilterLabel": "Bedrohungsstatus",
-    "categoryFilterLabel": "Kategorie"
+    "categoryFilterLabel": "Kategorie",
+    "quarantineSent": "Quarantäne angefordert, vom Gerät noch nicht bestätigt",
+    "removalSent": "Entfernung angefordert, vom Gerät noch nicht bestätigt",
+    "quarantineSentCount_one": "Quarantäne für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
+    "quarantineSentCount_other": "Quarantäne für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
+    "removalSentCount_one": "Entfernung für {{count}} Bedrohung angefordert. Sie wartet auf das Gerät.",
+    "removalSentCount_other": "Entfernung für {{count}} Bedrohungen angefordert. Jede wartet auf ihr Gerät.",
+    "requestFailed": "Die Anforderung konnte nicht gesendet werden",
+    "requestsFailed_one": "{{count}} Anforderung ist fehlgeschlagen, die Bedrohung bleibt ausgewählt. Grund: {{reason}}",
+    "requestsFailed_other": "{{count}} Anforderungen sind fehlgeschlagen, die Bedrohungen bleiben ausgewählt. Letzter Grund: {{reason}}"
   },
   "pamEnforcement": {
     "declineRecordUntrusted": "Abgelehnt: Entscheidungsprotokoll des Geräts nicht verfügbar",
@@ -1024,6 +1089,10 @@
     "pagination": {
       "previous": "Zurück",
       "pageOf": "Seite {{page}} von {{totalPages}}"
+    },
+    "export": {
+      "limit": "Ein Export enthält die neuesten {{limit}} dieser {{total}} Anfragen. Grenzen Sie die Filter ein, um den Rest zu exportieren.",
+      "partial": "{{exported}} von {{total}} Anfragen exportiert. Die älteren sind nicht in der Datei."
     }
   },
   "pamPamOverviewTab": {
@@ -1060,7 +1129,11 @@
     },
     "recent": {
       "title": "Aktuelle Entscheidungen",
-      "empty": "Noch keine entschiedenen Anträge."
+      "empty": "Noch keine entschiedenen Anträge.",
+      "amongNewest_one": "In der neuesten Anfrage",
+      "amongNewest_other": "Unter den {{count}} neuesten Anfragen",
+      "noneAmongNewest_one": "Die neueste Anfrage ist noch nicht entschieden.",
+      "noneAmongNewest_other": "Keine der {{count}} neuesten Anfragen ist bisher entschieden."
     },
     "expires": {
       "expired": "abgelaufen"
@@ -1897,6 +1970,16 @@
     "addDomainsHelp": "(eine pro Zeile, durch Kommas getrennt, oder fügen Sie eine Liste ein)",
     "placeholders": {
       "domains": "Malware.example.com\nphish.example.com"
+    },
+    "sync": {
+      "synced": "Synchronisiert",
+      "syncedAt": "Synchronisiert am {{time}}",
+      "pending": "Wartet auf Synchronisierung",
+      "failed": "Synchronisierung fehlgeschlagen",
+      "unknown": "Synchronisierungsstatus nicht bekannt",
+      "lastSynced": "Zuletzt synchronisiert: {{time}}",
+      "never": "Nie synchronisiert",
+      "reason": "Grund: {{reason}}"
     }
   },
   "dnsSecurityDnsSecurityEventsTab": {
@@ -2005,7 +2088,9 @@
     },
     "messages": {
       "triggerScanFailed": "Der Scan konnte nicht ausgelöst werden",
-      "triggerScanQueued": "Scan für {{name}} in die Warteschlange gestellt"
+      "triggerScanQueued": "Scan für {{name}} in die Warteschlange gestellt",
+      "scanNoneEligible": "Für {{name}} wurde kein Scan gestartet: Kein Gerät kommt für diese Baseline infrage.",
+      "scanUnknown": "Die Antwort nennt nicht, ob für {{name}} ein Scan in die Warteschlange gestellt wurde."
     },
     "table": {
       "name": "Name",
@@ -2374,7 +2459,12 @@
       "createApprovalFailed": "Die Genehmigungsanfrage konnte nicht erstellt werden",
       "processDecisionFailed": "Die Entscheidung konnte nicht verarbeitet werden",
       "applyFailed": "Die Baseline konnte nicht angewendet werden",
-      "genericError": "Es ist ein Fehler aufgetreten"
+      "genericError": "Es ist ein Fehler aufgetreten",
+      "approved": "Die Anfrage ist genehmigt.",
+      "rejected": "Die Anfrage ist abgelehnt.",
+      "executed": "Mit dem Anwenden der Baseline beauftragte Geräte: {{asked}}. Ausgelassen: {{leftOut}}. Fehlgeschlagen: {{failed}}.",
+      "executedNone": "Kein Gerät wurde beauftragt, die Baseline anzuwenden. Ausgelassen: {{leftOut}}. Fehlgeschlagen: {{failed}}.",
+      "executedUnknown": "Der Server hat die Anfrage angenommen, aber seine Antwort nennt nicht, wie viele Geräte beauftragt wurden."
     },
     "steps": {
       "select": "1. Wählen Sie Geräte aus",
@@ -2890,5 +2980,9 @@
     "secretHidden": "verborgen (Geheimnis)",
     "variableWithheld": "durch die Mandantenvariable gesetzt",
     "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
+  },
+  "cisHardeningListCap": {
+    "notice": "Es werden {{shown}} von {{total}} Zeilen angezeigt.",
+    "searchHint": "Suche und Reihenfolge erfassen nur diese Zeilen."
   }
 }

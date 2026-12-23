@@ -218,7 +218,7 @@ func TestPoolCheckHappensAfterIntake(t *testing.T) {
 	p.pool = workerpool.New(1, 1)
 	id := uuid.NewString()
 	first := make(chan websocket.CommandResult, 1)
-	go func() { first <- p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}) }()
+	p.background(func() { first <- p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}) })
 	<-started
 	if !p.pool.Submit(func() {}) { // the queue is full now
 		t.Fatal("setup")
@@ -586,7 +586,7 @@ func TestQueuedCommandReportedAtTheStopNeverStarts(t *testing.T) {
 	release := saturateWorker(t, p.pool)
 	id := uuid.NewString()
 	answer := make(chan websocket.CommandResult, 1)
-	go func() { answer <- p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}) }()
+	p.background(func() { answer <- p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType}) })
 	awaitCond(t, "the command to be recorded", func() bool { _, ok := p.store.Lookup(id); return ok })
 	close(p.stopChan)
 	if res := <-answer; res.Error != "agent is shutting down" {

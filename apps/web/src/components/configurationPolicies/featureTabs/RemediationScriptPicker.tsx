@@ -57,6 +57,8 @@ export default function RemediationScriptPicker({
   const { markDirty } = useFeatureDirty();
   const [scripts, setScripts] = useState<ScriptRow[]>([]);
   const [loading, setLoading] = useState(true);
+  // How many were read, when there are more than the walk goes through.
+  const [readOnlyFirst, setReadOnlyFirst] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -73,7 +75,10 @@ export default function RemediationScriptPicker({
       setError(undefined);
       // #3301 — walk every page; a remediation script past the first 50 could
       // not be selected at all.
-      const { data: scriptList } = await fetchAllScripts();
+      setReadOnlyFirst(null);
+      const { data: scriptList } = await fetchAllScripts({
+        onTruncated: ({ actualCount }) => setReadOnlyFirst(actualCount),
+      });
       const transformedScripts: ScriptRow[] = scriptList.map(
         (s: Record<string, unknown>) => ({
           id: s.id as string,
@@ -253,6 +258,18 @@ export default function RemediationScriptPicker({
             </div>
           )}
         </div>
+
+        {readOnlyFirst !== null && (
+          <p
+            data-testid="remediation-script-picker-partial"
+            className="border-t px-6 py-2 text-xs text-muted-foreground"
+          >
+            {i18n.t(
+              "policies:configurationPolicies.featureTabs.remediationScriptPicker.partial",
+              { shown: readOnlyFirst },
+            )}
+          </p>
+        )}
 
         {/* Footer */}
         <div className="flex items-center justify-between border-t px-6 py-4">

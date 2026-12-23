@@ -397,6 +397,12 @@
       "allRingsMessage": "As aprovações deles para todo o parceiro e em cada anel de atualização são removidas. Eles só serão instalados depois de uma nova aprovação.",
       "ringMessage": "Recusa no anel {{ring}}. As aprovações em outros anéis não são removidas, mas a instalação manual fica bloqueada em todos os anéis até uma nova aprovação.",
       "partnerMessage": "Recusa para o parceiro como um todo. As aprovações anteriores em anéis individuais não são removidas, mas esta decisão mais recente prevalece até que um anel aprove novamente."
+    },
+    "bulkApprove": {
+      "title_one": "Aprovar {{count}} patch?",
+      "title_other": "Aprovar {{count}} patches?",
+      "ringMessage": "A aprovação vale para os dispositivos no anel {{ring}}, em todas as organizações. Ela também permite a instalação manual em todos os dispositivos do seu parceiro, mesmo que outro anel tenha recusado o patch.",
+      "partnerMessage": "A aprovação vale para todas as organizações do seu parceiro. Ela também substitui uma recusa anterior em um anel individual."
     }
   },
   "patchesPage": {
@@ -446,13 +452,19 @@
       "approveUnknown": "Status de aprovação desconhecido — não foi possível ler a resposta do servidor. Atualize para confirmar quais patches foram aprovados.",
       "approveAbortedWithFailures": "{{message}} (O servidor também rejeitou {{count}} patches antes disso.)",
       "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído",
-      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}."
+      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}.",
+      "declineStopped": "Não enviados: {{notSent}}. Interrompido porque o servidor não respondeu várias vezes seguidas.",
+      "declineNotKnown": "Sem resposta, portanto resultado desconhecido: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",
       "ringCreated": "Anel de atualização criado",
       "ringDeleted": "Anel de atualização excluído",
-      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação."
+      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação.",
+      "bulkApproved_one": "{{count}} patch aprovado",
+      "bulkApproved_other": "{{count}} patches aprovados",
+      "bulkDeclined_one": "{{count}} patch recusado",
+      "bulkDeclined_other": "{{count}} patches recusados"
     },
     "scan": {
       "confirmTitle": "Confirmar verificação de patches",

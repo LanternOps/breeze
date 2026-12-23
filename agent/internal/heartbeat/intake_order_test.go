@@ -40,12 +40,12 @@ func orderOf(t *testing.T) (p *intakeAgentProcess, ran func() []string) {
 func (p *intakeAgentProcess) arrive(t *testing.T, path, id, typ, session string) {
 	t.Helper()
 	if path == "heartbeat" {
-		go p.takePolled([]Command{{ID: id, Type: typ, session: session}})
+		p.background(func() { p.takePolled([]Command{{ID: id, Type: typ, session: session}}) })
 	} else {
-		go func() {
+		p.background(func() {
 			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: typ, AgentSession: session,
 				Reconcile: websocket.KnownReconcileOffer(true)}))
-		}()
+		})
 	}
 	awaitCond(t, "the command to arrive", func() bool {
 		_, known := p.handled.get(id)
@@ -112,7 +112,7 @@ func TestHowLongACommandIsHeldBack(t *testing.T) {
 	}
 	last := uuid.NewString()
 	p.arrive(t, "websocket", last, deliveryTestType, "")
-	within(t, hangs, "a lifecycle command", func() {
+	p.within(t, hangs, "a lifecycle command", func() {
 		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: tools.CmdScriptListRunning})
 	})
 	if len(ran()) != 0 {
@@ -145,10 +145,10 @@ func TestNoCommandBlocksTheOnesBehindIt(t *testing.T) {
 	answered, answer, before := uuid.NewString(), make(chan struct{}), p.order.newest()
 	mustPut(t, p.resultOutbox, testResult(answered))
 	p.resultOutbox.disk.Lock()
-	go func() {
+	p.background(func() {
 		defer close(answer)
 		p.HandleCommand(websocket.Command{ID: answered, Type: deliveryTestType})
-	}()
+	})
 	awaitCond(t, "the duplicate", func() bool { return p.order.newest() != before })
 	last := uuid.NewString()
 	p.arrive(t, "websocket", last, deliveryTestType, "")
@@ -240,9 +240,8 @@ func TestSecondDeliveryKeepsTheCommandInItsPlace(t *testing.T) {
 		}
 		return nil
 	}, nil)
-	var wg sync.WaitGroup
 	send := func(id string, n int) {
-		wg.Go(func() {
+		p.background(func() {
 			p.onWSResultHandedOff(p.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}))
 		})
 		awaitCond(t, "it to arrive", func() bool { return p.handled.waitingFor(id) == n })
@@ -253,7 +252,7 @@ func TestSecondDeliveryKeepsTheCommandInItsPlace(t *testing.T) {
 	send(schedule, 2)
 	awaitCond(t, "the second copy to be recorded", func() bool { _, ok := p.store.Lookup(schedule); return ok })
 	close(hang)
-	wg.Wait()
+	p.deliveries.Wait()
 	if want := []string{schedule, cancel}; !slices.Equal(order, want) {
 		t.Fatalf("went to work: %v, want %v", order, want)
 	}

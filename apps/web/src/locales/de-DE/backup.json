@@ -1,7 +1,7 @@
 {
   "parts": {
     "verifying": "Breeze überprüft die Sicherung",
-    "noDecrease": "Die verbleibende Datenmenge hat sich in drei Durchläufen nicht verringert.",
+    "noDecrease": "Drei Durchläufe in Folge brachten keinen Fortschritt. Die verbleibende Datenmenge hat sich nicht verringert, oder einige Dateien konnten nicht gelesen werden.",
     "noProgress": "Breeze hat in 72 Stunden verfügbarer Sicherungszeit keinen neuen Teil bestätigt.",
     "title": "Große Sicherung in mehreren Teilen",
     "restoreAt": "Für einen Durchlauf gibt es zu viele Änderungen, daher sichert Breeze sie in mehreren Teilen und verwendet bis zum Abschluss für Wiederherstellungen die vollständige Sicherung vom {{time}}.",
