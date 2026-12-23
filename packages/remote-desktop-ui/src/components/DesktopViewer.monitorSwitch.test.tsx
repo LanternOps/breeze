@@ -263,6 +263,18 @@ describe('a monitor switch in a browser host', () => {
       expect(await open(s)).toBe(false);
     });
 
+    it('a second switch that fails does not start the time anew', async () => {
+      const s = await session();
+      await s.chooseTwin();
+      await s.choose(WIDE);
+      await s.answer(TWIN);
+      await advance(200);
+      await s.answer(TWIN);
+      await advance(100);
+      await s.frame(TWIN);
+      expect(await open(s)).toBe(true);
+    });
+
     it('steady frames whose arrival is far too early count by when they were shown', async () => {
       const s = await session();
       await advance(20_000);
@@ -318,6 +330,33 @@ describe('a monitor switch in a browser host', () => {
     expect(count('control:request_keyframe')).toBe(0);
     expect(line()).toBeNull();
     expect(await open(s)).toBe(true);
+  });
+
+  it('a switch that failed opens with an answer that gives no size, each time', async () => {
+    const s = await session();
+    const answerLeft = () => s.receive({ type: 'monitor_switched', index: LEFT.index });
+    await s.choose(WIDE);
+    await answerLeft();
+    expect(await open(s)).toBe(true);
+    await s.choose(WIDE);
+    await s.answer(WIDE);
+    await s.frame(WIDE);
+    await s.choose(LEFT);
+    await s.receive({ type: 'monitor_switched', index: WIDE.index });
+    expect(await open(s)).toBe(true);
+  });
+
+  it.each([
+    ['a size the old monitor had long ago proves nothing against the new one', [WIDE, LEFT], 'resolution_change', true],
+    ['the size the agent gave last for the old monitor is an old one', [WIDE], undefined, false],
+  ])('%s', async (_what, sizes, reason, opens) => {
+    const s = await session();
+    for (const { width, height } of sizes) await s.answer({ ...LEFT, width, height }, reason);
+    Object.defineProperties(s.video(), { videoWidth: { value: 1920 }, videoHeight: { value: 1080 } });
+    await s.choose(WIDE);
+    await s.answer(WIDE);
+    await s.frame(WIDE);
+    expect(await open(s)).toBe(opens);
   });
 
   it('the active monitor chosen twice opens with the last answer only', async () => {
@@ -840,6 +879,20 @@ describe('a monitor switch in a browser host', () => {
       await s.answer(WIDE_TWIN);
       await advance(1_100);
       await s.frame(WIDE_TWIN);
+      expect(await open(s)).toBe(false);
+    });
+
+    it('an answer from long before it does not mean that it was dropped', async () => {
+      const s = await session();
+      await s.choose(LEFT);
+      await s.answer(LEFT);
+      await advance(20_000);
+      await s.choose(WIDE);
+      await advance(5_000);
+      await s.chooseTwin();
+      await s.answer(WIDE);
+      await advance(1_100);
+      await s.frame(WIDE);
       expect(await open(s)).toBe(false);
     });
 

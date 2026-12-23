@@ -39,7 +39,7 @@ type MaybeSize = Size | null;
 interface Request {
   index: number;
   /** The sizes of the frames that came before it, so none of them is of this monitor. */
-  seen: MaybeSize[];
+  seen: Size[];
 }
 
 interface Answer { index: number; size: MaybeSize; at: number }
@@ -67,9 +67,9 @@ function arrival({ receivedAt, presentedAt }: PresentedFrame): { at: number; exa
 export class MonitorSwitchHold {
   /** The monitor the agent said it is on, and the sizes it gave for it. */
   private monitor = 0;
-  private sizes: MaybeSize[] = [];
+  private sizes: Size[] = [];
   /** The sizes of the frames since the agent went there, without those of the monitors it left. */
-  private seen: MaybeSize[] = [null];
+  private seen: Size[] = [];
   private lastFrame: PresentedFrame | null = null;
   /** Requests the agent has not answered. It answers them in order. */
   private requests: Request[] = [];
@@ -118,14 +118,15 @@ export class MonitorSwitchHold {
     const request = this.requests.shift();
     this.answeredAt = now;
     if (!this.waiting) {
-      this.sizes = [size];
+      this.sizes = size ? [size] : [];
       return;
     }
     const index = typeof msg.index === 'number' ? msg.index : 0;
     if (index !== this.monitor) {
-      const left = [...this.sizes, ...(request?.seen ?? this.seen)];
-      // The request between was dropped, or its answer was: how large that monitor is was never said.
-      if (request && request.index !== index && this.requests.length > 0) left.push(null);
+      const left: MaybeSize[] = [...this.sizes, ...(request?.seen ?? this.seen)];
+      // Nothing said how large this monitor is, or that of a request that was dropped without an answer.
+      const skipped = request !== undefined && request.index !== index;
+      if (left.length === 0 || skipped) left.push(null);
       this.old.push(...left.map((leftSize) => ({ size: leftSize, leftAt: now })));
       this.monitor = index;
       this.sizes = [];
@@ -133,7 +134,7 @@ export class MonitorSwitchHold {
       this.moved = true;
       this.answer = null;
     }
-    this.sizes.push(size);
+    if (size) this.sizes.push(size);
     this.answer = { index, size, at: this.answer?.at ?? now };
     if (!this.isLastAnswer(this.answer)) return;
     // The first new frame may have come before the message, and be the only one for a while.
@@ -147,7 +148,7 @@ export class MonitorSwitchHold {
       this.seen = [sizeOf(frame)];
       return;
     }
-    const isSeen = this.seen.some((size) => size && sameSize(size, frame));
+    const isSeen = this.seen.some((size) => sameSize(size, frame));
     if (!isSeen && !this.mayBeOld(frame)) this.seen.push(sizeOf(frame));
     const { answer } = this;
     if (!answer || !this.isLastAnswer(answer)) return;
@@ -191,6 +192,5 @@ export class MonitorSwitchHold {
     this.old = [];
     this.answer = null;
     this.moved = false;
-    this.seen = [this.lastFrame && sizeOf(this.lastFrame)];
   }
 }
