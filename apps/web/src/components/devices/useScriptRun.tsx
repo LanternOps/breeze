@@ -141,6 +141,7 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
   const orgNames = orgIds.length > 0
     ? orgIds.map((id) => organizations.find((o) => o.id === id)?.name ?? id)
     : [t('devicesPage.selectedOrganization')];
+  const action = question ? t('devicesPage.confirmRunAction', { script: question.script.name }) : '';
 
   const dialogs = (
     <>
@@ -166,11 +167,12 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
           variant="warning"
           confirmLabel={t('common:actions.run')}
           confirmTestId="confirm-fleet-action"
-          message={scopeConfirmMessage({
-            action: t('devicesPage.confirmRunAction', { script: question.script.name }),
-            deviceCount: question.devices.length,
-            orgNames,
-          })}
+          message={
+            // A device that no page showed can be another customer's: do not name only the known ones.
+            question.devices.some((d) => !d.orgId)
+              ? t('devicesPage.confirmRunOrgsUnknown', { action, total: question.devices.length })
+              : scopeConfirmMessage({ action, deviceCount: question.devices.length, orgNames })
+          }
           isLoading={busy}
         />
       )}

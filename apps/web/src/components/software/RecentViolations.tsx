@@ -249,8 +249,8 @@ function Applications({ names }: { names: string[] }) {
 
 type NamedPolicy = { name: string; managedByLinkId?: string | null };
 
-function PolicyOfViolation({ policy, reading, onOpen }: { policy?: NamedPolicy; reading: boolean; onOpen?: () => void }) {
-  if (!policy && reading) return null;
+function PolicyOfViolation({ policy, read, onOpen }: { policy?: NamedPolicy; read: boolean; onOpen?: () => void }) {
+  if (!policy && !read) return null;
   return (
     <p className="text-xs text-muted-foreground">
       {!policy ? (
@@ -270,14 +270,16 @@ function PolicyOfViolation({ policy, reading, onOpen }: { policy?: NamedPolicy; 
 type Props = {
   violations: ReturnType<typeof useRecentViolations>;
   policyOf: (policyId: string) => NamedPolicy | undefined;
-  /** The names that are missing are still being read. */
-  readingPolicies: boolean;
+  /** False while the names that are missing were not read yet, or could not be. */
+  policiesRead: boolean;
+  /** Set when that read failed. */
+  onRetryPolicies?: () => void;
   /** Absent for a person who may not open policies. */
   onOpenPolicy?: (policyId: string) => void;
   headingRef?: Ref<HTMLHeadingElement>;
 };
 
-export default function RecentViolations({ violations, policyOf, readingPolicies, onOpenPolicy, headingRef }: Props) {
+export default function RecentViolations({ violations, policyOf, policiesRead, onRetryPolicies, onOpenPolicy, headingRef }: Props) {
   const { rows, limit, loading, failed, complete, read, loadMore } = violations;
   const atLimit = limit >= MAX_VIOLATIONS;
   return (
@@ -295,6 +297,16 @@ export default function RecentViolations({ violations, policyOf, readingPolicies
             message={rows ? i18n.t("policies:software.complianceDashboard.violationsFromEarlierRead") : undefined}
             onRetry={() => void read()}
             testId="violations-error"
+          />
+        </div>
+      )}
+      {onRetryPolicies && (
+        <div className="border-b p-4">
+          <ErrorState
+            size="sm"
+            title={i18n.t("policies:software.complianceDashboard.policyNamesFailed")}
+            onRetry={onRetryPolicies}
+            testId="violation-policies-error"
           />
         </div>
       )}
@@ -327,7 +339,7 @@ export default function RecentViolations({ violations, policyOf, readingPolicies
                 </p>
                 <PolicyOfViolation
                   policy={policyOf(row.compliance.policyId)}
-                  reading={readingPolicies}
+                  read={policiesRead}
                   onOpen={onOpenPolicy && (() => onOpenPolicy(row.compliance.policyId))}
                 />
                 <Applications names={applicationsOf(row)} />

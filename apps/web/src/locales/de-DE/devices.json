@@ -2760,6 +2760,7 @@
       "title_other": "{{count}} Geräte endgültig löschen?"
     },
     "confirmRunAction": "Führen Sie {{script}} aus",
+    "confirmRunOrgsUnknown": "{{action}}? Anzahl der Geräte: {{total}}. Die Liste hat nicht alle angezeigt, sie können daher zu mehreren Organisationen gehören.",
     "confirmScriptRun": "Bestätigen Sie die Ausführung des Skripts",
     "emptyDescription": "Beginnen Sie mit dem Hinzufügen Ihres ersten Geräts. Das Installationsprogramm und der Registrierungsschlüssel werden automatisch generiert.",
     "gridView": "Rasteransicht",

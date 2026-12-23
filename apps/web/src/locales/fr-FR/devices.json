@@ -2759,6 +2759,7 @@
       "title_other": "Supprimer définitivement {{count}} appareils ?"
     },
     "confirmRunAction": "Exécuter {{script}}",
+    "confirmRunOrgsUnknown": "{{action}} ? Nombre d’appareils : {{total}}. La liste ne les a pas tous affichés ; ils peuvent donc appartenir à plusieurs organisations.",
     "confirmScriptRun": "Confirmer l’exécution du script",
     "emptyDescription": "Commencez par ajouter votre premier appareil. L’installateur et la clé d’inscription sont générés automatiquement.",
     "gridView": "Vue en grille",

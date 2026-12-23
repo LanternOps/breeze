@@ -152,13 +152,23 @@ function toPolicyPage(body: { data?: unknown; pagination?: { total?: unknown } }
   return { rows, total: Math.max(Number(body?.pagination?.total) || 0, rows.length) };
 }
 
-/** Active and inactive together, for the names in the violations; the route gives at most 200. */
-const POLICY_NAMES_URL = "/software-policies?limit=200";
+/**
+ * For the names in the violations that the lists on screen do not have. The
+ * route lists active or inactive policies, at most 200, so the active ones are
+ * read again only when the table does not hold them all.
+ */
+const INACTIVE_NAMES_URL = "/software-policies?limit=200&isActive=false";
+const ACTIVE_NAMES_URL = "/software-policies?limit=200&isActive=true";
 const INACTIVE_POLICIES_URL = "/software-policies?limit=100&isActive=false";
 async function readPolicyPage(url: string, signal: AbortSignal): Promise<PolicyPage> {
   const body = await readBody<{ data?: unknown }>(await fetchWithAuth(url, { signal }));
   if (!Array.isArray(body?.data)) throw new Error("software policies: malformed response");
   return toPolicyPage(body);
+}
+
+async function readPolicyNames(urls: string, signal: AbortSignal): Promise<Policy[]> {
+  const pages = await Promise.all(urls.split(" ").map((url) => readPolicyPage(url, signal)));
+  return pages.flatMap((page) => page.rows);
 }
 
 export default function ComplianceDashboard({
@@ -207,14 +217,17 @@ export default function ComplianceDashboard({
   const knownPolicies = [...(inactivePolicies.data?.rows ?? []), ...activePolicies.rows];
   const knownIds = new Set(knownPolicies.map((policy) => policy.id));
   const namesMissing = !loading && (violations.rows ?? []).some((row) => !knownIds.has(row.compliance.policyId));
-  const morePolicies = useRead(namesMissing ? POLICY_NAMES_URL : null, readPolicyPage);
-  const readingPolicyNames = morePolicies.loading;
-  const namedPolicies = new Map([...(morePolicies.data?.rows ?? []), ...knownPolicies].map((policy) => [policy.id, policy]));
+  const activeListed = activePolicies.total === activePolicies.rows.length;
+  const morePolicies = useRead(
+    namesMissing ? [INACTIVE_NAMES_URL, ...(activeListed ? [] : [ACTIVE_NAMES_URL])].join(" ") : null,
+    readPolicyNames,
+  );
+  const namedPolicies = new Map([...(morePolicies.data ?? []), ...knownPolicies].map((policy) => [policy.id, policy]));
   // A number opens a list only when that list shows exactly what it counts.
   const violatingDevices = new Set((violations.rows ?? []).map((row) => row.device.id)).size;
   const canShowViolations =
     violations.complete && !violations.loading && !violations.failed && overview.violations > 0 && violatingDevices === overview.violations;
-  const canShowActivePolicies = activePolicies.total > 0 && activePolicies.total === activePolicies.rows.length;
+  const canShowActivePolicies = activePolicies.total > 0 && activeListed;
   const goTo = (heading: HTMLHeadingElement | null) => {
     if (!heading) return;
     heading.focus({ preventScroll: true });
@@ -1184,7 +1197,8 @@ export default function ComplianceDashboard({
         headingRef={violationsHeading}
         violations={violations}
         policyOf={(id) => namedPolicies.get(id)}
-        readingPolicies={readingPolicyNames}
+        policiesRead={!namesMissing || morePolicies.data !== null}
+        onRetryPolicies={morePolicies.error ? morePolicies.reload : undefined}
         onOpenPolicy={
           can("devices", "read")
             ? (id) => {

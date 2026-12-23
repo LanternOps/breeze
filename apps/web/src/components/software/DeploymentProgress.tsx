@@ -569,9 +569,12 @@ function DeploymentProgressView({
             <option value={ALL}>
               {i18n.t("policies:software.deploymentList.allStatuses")}
             </option>
-            {Object.entries(resultStatusStyles).map(([status, style]) => (
+            {/* What the server stores. "Downloading" and the like come from the agent's
+                reports on a device that is stored as pending. */}
+            <option value="pending">{t("policies:software.deploymentProgress.notFinished")}</option>
+            {["completed", "failed", "cancelled"].map((status) => (
               <option key={status} value={status}>
-                {t(/* i18n-dynamic */ style.labelKey)}
+                {t(/* i18n-dynamic */ resultStatusStyles[status].labelKey)}
               </option>
             ))}
           </FilterSelect>

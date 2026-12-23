@@ -94,7 +94,12 @@ describe('ApplicationDevicesDrawer: Run script', () => {
     expect(sent()[0]!.body).toMatchObject({ deviceIds: [uuid(2)] });
   });
 
-  it('sends all matching ones as the server resolved them, and names that number', async () => {
+  it.each([
+    // Of a device that no page showed the organization is not known.
+    ['every organization', null, 'Run Collect logs? Number of devices: 3. The list did not show all of them, so they can belong to several organizations.'],
+    ['one organization', uuid(77), /Run Collect logs on 3 devices/],
+  ])('sends all matching ones of %s as the server resolved them, and names that number', async (_what, orgId, question) => {
+    useOrgStore.setState({ currentOrgId: orgId } as never);
     render(drawer());
     await screen.findAllByText('host-1');
     fireEvent.click(await screen.findByTestId(`${LIST}-table-select-page`));
@@ -104,7 +109,7 @@ describe('ApplicationDevicesDrawer: Run script', () => {
     fireEvent.click(run);
     fireEvent.click(await screen.findByTestId(`${LIST}-matching-confirm-button`));
     fireEvent.click(await screen.findByText('Collect logs'));
-    expect(await screen.findByText(/Run Collect logs on 3 devices/)).toBeInTheDocument();
+    expect(await screen.findByText(question)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('confirm-fleet-action'));
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]!.body).toMatchObject({ deviceIds: [uuid(1), uuid(2), uuid(250)] });

@@ -36,7 +36,7 @@ const violation = (n: number, policyId = 'pol-1', violations: unknown[] = [{ typ
 let stored: unknown[];
 let overview: { total: number; compliant: number; violations: number; unknown: number };
 let active: { data: unknown[]; pagination: { total: number } };
-let allPolicies: () => Response;
+let inactive: () => Response;
 let violationsAnswer: (limit: number) => Response | Promise<Response>;
 
 beforeEach(() => {
@@ -46,13 +46,17 @@ beforeEach(() => {
   stored = Array.from({ length: 3 }, (_, i) => violation(i));
   overview = { total: 9, compliant: 6, violations: 3, unknown: 0 };
   active = { data: [policy('pol-1', 'No Games')], pagination: { total: 1 } };
-  allPolicies = () => json({ data: [policy('pol-off', 'Stopped Policy', { isActive: false })], pagination: { total: 1 } });
+  inactive = () => json({ data: [policy('pol-off', 'Stopped Policy', { isActive: false })], pagination: { total: 1 } });
   violationsAnswer = (limit) => json({ data: stored.slice(0, limit), total: Math.min(limit, stored.length) });
   fetchMock.mockImplementation(async (url: string) => {
     if (url.startsWith('/software-policies/compliance/overview')) return json(overview);
     if (url.startsWith('/software-policies/violations')) return violationsAnswer(Number(new URLSearchParams(url.split('?')[1]).get('limit')));
-    if (url === '/software-policies?limit=200') return allPolicies();
-    if (url.startsWith('/software-policies?')) return json(url.includes('isActive=false') ? { data: [], pagination: { total: 0 } } : active);
+    // As the route: without `isActive` it lists the active ones only.
+    if (url.startsWith('/software-policies?')) {
+      if (url.includes('isActive=false')) return inactive();
+      const limit = Number(new URLSearchParams(url.split('?')[1]).get('limit'));
+      return json({ ...active, data: active.data.slice(0, limit) });
+    }
     if (url === '/software-policies/pol-1') return json({ data: policy('pol-1', 'No Games') });
     return json({ data: [] });
   });
@@ -135,7 +139,7 @@ describe('Recent violations: the policy and the applications of a row', () => {
     expect(within(row).getByTestId('violation-applications')).toHaveTextContent('Applications: Steam, Backup Agent');
     fireEvent.click(within(row).getByRole('button', { name: 'No Games' }));
     expect(await screen.findByText('Edit Software Policy')).toBeInTheDocument();
-    expect(urls('/software-policies?limit=200')).toEqual([]);
+    expect(urls('limit=200&isActive')).toEqual([]);
   });
 
   it('gives the name without a button to a person who may not open policies', async () => {
@@ -151,7 +155,26 @@ describe('Recent violations: the policy and the applications of a row', () => {
     render(<ComplianceDashboard />);
     await waitFor(() => expect(screen.getByTestId('violation-row-pol-off-d1')).toHaveTextContent('Stopped Policy'));
     expect(screen.getByTestId('violation-row-pol-gone-d3')).toHaveTextContent('This policy cannot be shown.');
-    expect(urls('/software-policies?limit=200')).toHaveLength(1);
+    expect(urls('limit=200&isActive')).toEqual(['/software-policies?limit=200&isActive=false']);
+  });
+
+  it('finds the name of an active policy that the table does not reach', async () => {
+    active = { data: Array.from({ length: 130 }, (_, i) => policy(`pol-${i}`, `Policy ${i}`)), pagination: { total: 130 } };
+    stored = [violation(1, 'pol-120')];
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByTestId('violation-row-pol-120-d1')).toHaveTextContent('Policy 120'));
+  });
+
+  it('says that the names could not be read, not that the policy cannot be shown, and reads them again', async () => {
+    stored = [violation(1, 'pol-off')];
+    const answer = inactive;
+    inactive = () => json({}, 500);
+    render(<ComplianceDashboard />);
+    const retry = await screen.findByTestId('violation-policies-error-retry');
+    expect(screen.queryByText('This policy cannot be shown.')).toBeNull();
+    inactive = answer;
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByTestId('violation-row-pol-off-d1')).toHaveTextContent('Stopped Policy'));
   });
 
   it('shows the first applications of a long list, and all of them on request', async () => {

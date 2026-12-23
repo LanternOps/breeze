@@ -2765,6 +2765,7 @@
       "message_other": "{{skipped}} of {{total}} selected devices are removed and will be skipped — they no longer have a managed agent. Continue with the remaining {{count}} devices? Any that are offline will run this when they next check in."
     },
     "confirmRunAction": "Run {{script}}",
+    "confirmRunOrgsUnknown": "{{action}}? Number of devices: {{total}}. The list did not show all of them, so they can belong to several organizations.",
     "confirmScriptRun": "Confirm script run",
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
     "gridView": "Grid view",

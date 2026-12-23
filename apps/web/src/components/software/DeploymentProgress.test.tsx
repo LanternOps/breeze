@@ -856,6 +856,19 @@ describe("DeploymentProgress — more devices than one page (#14905)", () => {
     expect(resultReads().filter((url) => url.includes("status=failed"))).toHaveLength(1);
   });
 
+  it("offers the statuses the server stores: a device at work is not finished", async () => {
+    serve(fleet, "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    const filter = await screen.findByTestId("deployment-results-status-filter");
+    expect(within(filter).getAllByRole("option").map((option) => [option.getAttribute("value"), option.textContent])).toEqual([
+      ["all", "All statuses"],
+      ["pending", "Not finished"],
+      ["completed", "Completed"],
+      ["failed", "Failed"],
+      ["cancelled", "Cancelled"],
+    ]);
+  });
+
   it("says that no device has the status, and clears it", async () => {
     serve(fleet, "completed_with_errors");
     render(<DeploymentProgress deploymentId={DEP_ID} />);

@@ -2764,6 +2764,7 @@
       "message_other": "{{skipped}} de {{total}} dispositivos selecionados estão removidos e serão ignorados — eles não têm mais um agente gerenciado. Continuar com os {{count}} dispositivos restantes? Os que estiverem offline executarão isso na próxima conexão."
     },
     "confirmRunAction": "Executar {{script}}",
+    "confirmRunOrgsUnknown": "{{action}}? Número de dispositivos: {{total}}. A lista não mostrou todos, por isso podem pertencer a várias organizações.",
     "confirmScriptRun": "Confirmar execução do script",
     "emptyDescription": "Comece adicionando seu primeiro dispositivo. O instalador e a chave de registro são gerados automaticamente.",
     "gridView": "Visualização em grade",
