@@ -74,6 +74,45 @@ const hostModeTicketOk = () =>
   fetchMock.mockImplementation(async (url: string) =>
     url === `/tunnels/${TUNNEL_ID}` ? makeResponse({ status: 'connecting' }) : makeResponse({ ticket: 'T' }));
 
+describe('ProxyTunnelPage after Close', () => {
+  const answerWith = (status: string) =>
+    fetchMock.mockImplementation(async (url: string) =>
+      url === `/tunnels/${TUNNEL_ID}` ? makeResponse({ status, ...sessionFieldsPayload }) : makeResponse({ ticket: 'T' }));
+
+  it('says that the person closed it, not that the time ran out', async () => {
+    answerWith('active');
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+    fireEvent.click(await screen.findByTestId('proxy-close'));
+    const overlay = await screen.findByTestId('proxy-session-expired-overlay');
+    expect(overlay).toHaveTextContent('You closed this session');
+    expect(overlay).not.toHaveTextContent('timed out');
+  });
+
+  it('still says that the time ran out when nobody closed it', async () => {
+    answerWith('disconnected');
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+    expect(await screen.findByTestId('proxy-session-expired-overlay')).toHaveTextContent('timed out');
+  });
+});
+
+describe('ProxyTunnelPage says which device it is', () => {
+  it('names the network device, the device it goes through and the organization as links', async () => {
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === `/tunnels/${TUNNEL_ID}`) return makeResponse({ status: 'connecting', ...sessionFieldsPayload });
+      if (url === `/devices/${DEVICE_ID}`) {
+        return makeResponse({ id: DEVICE_ID, hostname: 'srv-01', orgId: 'org-1', orgName: 'Contoso' });
+      }
+      return makeResponse({ ticket: 'T' });
+    });
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" assetId={ASSET_ID} />);
+    expect(await screen.findByRole('link', { name: 'srv-01' })).toHaveAttribute('href', `/devices/${DEVICE_ID}`);
+    expect(screen.getByRole('link', { name: 'Contoso' })).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByRole('link', { name: '10.1.2.209:80' })).toHaveAttribute('href', `/devices/network/${ASSET_ID}`);
+    // The poll repeats; the device is read once.
+    expect(fetchMock.mock.calls.filter(([url]) => url === `/devices/${DEVICE_ID}`)).toHaveLength(1);
+  });
+});
+
 describe('ProxyTunnelPage', () => {
   it('mints an http-ticket and renders the proxied service in an iframe', async () => {
     fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {

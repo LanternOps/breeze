@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ConnectAgainDialog } from './ConnectAgainDialog';
 import QuickSupportPage from './QuickSupportPage';
 import RemoteToolsPage from './RemoteToolsPage';
 import DeviceActions from '../devices/DeviceActions';
+import type { RemoteSession } from './SessionHistory';
 import type { Device } from '../devices/deviceTypes';
 import TicketEndpointLine from '../tickets/TicketEndpointLine';
 import TicketEndpointPanel from '../tickets/TicketEndpointPanel';
@@ -62,6 +64,8 @@ const panel = (
 );
 const tools = <RemoteToolsPage deviceId="dev-1" deviceName="ws-01" deviceOs="windows" />;
 
+const again = <ConnectAgainDialog session={{ id: 's-1', deviceId: 'dev-1', deviceHostname: 'ws-01', type: 'desktop' } as RemoteSession} onClose={() => {}} />;
+
 describe('what a screen tells Connect Desktop about the default tool', () => {
   it('Remote Tools is not sure before the device is read', async () => {
     let read!: (body: object) => void;
@@ -72,7 +76,7 @@ describe('what a screen tells Connect Desktop about the default tool', () => {
     await waitFor(() => expect(screen.getByTestId('default-tool')).toHaveTextContent('null none set up'));
   });
 
-  it.each([['Remote Tools', tools], ['the ticket panel', panel], ['the ticket line', <Line key="line" />]])('%s passes on what the server says', async (_, host) => {
+  it.each([['Remote Tools', tools], ['the ticket panel', panel], ['the ticket line', <Line key="line" />], ['Connect again', again]])('%s passes on what the server says', async (_, host) => {
     for (const [body, text] of ANSWERS) {
       device = Promise.resolve(answer(body));
       const { unmount } = render(host);

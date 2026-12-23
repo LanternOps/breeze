@@ -81,6 +81,14 @@ interface Props {
   noDefaultTool?: boolean;
   /** The compact button outside a menu. */
   standalone?: boolean;
+  /**
+   * Tells an owner that shows this button in something a person can close when
+   * a connect is being prepared: from the click until the viewer was asked to
+   * open or the start was refused. It then cannot be taken back. An owner that
+   * listens keeps the messages on screen until the person closes them. It is
+   * also told of the end when this button has gone in the meantime.
+   */
+  onPreparingChange?: (preparing: boolean) => void;
 }
 
 /**
@@ -105,7 +113,7 @@ function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean 
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
 }
 
-export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false }: Props) {
+export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false, onPreparingChange }: Props) {
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not
@@ -145,6 +153,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sessionIdRef = useRef<string | null>(null);
+  const onPreparingChangeRef = useRef(onPreparingChange);
+  onPreparingChangeRef.current = onPreparingChange;
   // The Windows session that hand-off was for, on a host with several.
   const handOffTargetRef = useRef<number | undefined>(undefined);
 
@@ -186,9 +196,11 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     fetchWithAuth(`/remote/sessions/${sessionId}/end`, { method: 'POST' }).catch(() => {});
   }, []);
 
-  // Closes the card by itself, so that it doesn't linger.
+  // Closes the card by itself, so that it doesn't linger. Not for an owner
+  // that listens (`onPreparingChange`): there the person closes it.
   const startAutoDismiss = useCallback((vnc: boolean) => {
     clearTimeout(autoDismissTimerRef.current);
+    if (onPreparingChangeRef.current) return;
     autoDismissTimerRef.current = setTimeout(() => {
       setStatus((cur) => cur === 'fallback' ? 'idle' : cur);
       if (vnc) setVncFallback(null);
@@ -392,6 +404,11 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     setStatus('creating');
     setError(null);
     setStartFailedReason(null);
+    if (onPreparingChangeRef.current) {
+      onPreparingChangeRef.current(true);
+      // It stands without a time limit then; the next attempt is not about that tunnel.
+      setVncFallback(null);
+    }
 
     try {
       // #10922: a tool picked from the menu skips the device re-fetch below
@@ -639,6 +656,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             : t('connectDesktopButton.errors.connectionFailed'),
       );
       setStatus('idle');
+    } finally {
+      onPreparingChangeRef.current?.(false);
     }
   }, [deviceId, desktopAccess, remoteAccessPolicy, endSession, connectViaVnc, launchViaRemoteTool, startAutoDismiss, t]);
 
@@ -754,11 +773,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const handleConnectVncFromLoginWindow = useCallback(async () => {
     setStatus('creating');
     setError(null);
+    onPreparingChangeRef.current?.(true);
     try {
       await connectViaVnc();
     } catch (err) {
       setError(err instanceof Error ? err.message : t('connectDesktopButton.errors.createVncTunnel'));
       setStatus('idle');
+    } finally {
+      onPreparingChangeRef.current?.(false);
     }
   }, [connectViaVnc, t]);
 

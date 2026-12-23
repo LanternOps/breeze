@@ -1,7 +1,7 @@
 /**
  * The order in which an agent gets its commands while delivery records fail
- * (#14621). An agent keeps the last restart schedule it receives, so an older
- * command must never arrive after a newer one because its record timed out.
+ * (#14621), and while an older one is on its way (#15086). An agent keeps the last
+ * restart schedule it receives, so an older one must never arrive after a newer one.
  *
  * Run:
  *   pnpm test-stack up
@@ -10,7 +10,7 @@
  */
 import './setup';
 
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { withSystemDbAccessContext } from '../../db';
@@ -20,6 +20,7 @@ import { COMMAND_DELIVERY_RECORD_WAIT_MS } from '../../services/commandDeliveryR
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
 import { dispatchDeviceCommand } from '../../services/dispatchDeviceCommand';
 import { executeCommand } from '../../services/commandQueue';
+import * as orderCheck from '../../services/commandOrderCheck';
 import { getRedis } from '../../services/redis';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb, getTestRedis } from './setup';
@@ -67,8 +68,8 @@ afterEach(() => {
 });
 
 /** As a route does it: the row commits, then the push goes out. */
-async function send(type: string, n: string): Promise<{ id: string; delivery: string }> {
-  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ deviceId, type, payload: { n }, deferDelivery: true }));
+async function send(type: string, n: string, delayMinutes = 15): Promise<{ id: string; delivery: string }> {
+  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ deviceId, type, payload: { n, delayMinutes }, deferDelivery: true }));
   if (!queued.ok) throw new Error(queued.error);
   const delivered = queued.deliver ? await queued.deliver() : queued;
   if (!delivered.ok) throw new Error(delivered.error);
@@ -76,10 +77,16 @@ async function send(type: string, n: string): Promise<{ id: string; delivery: st
 }
 const scheduleRestart = async (n: string) => (await send('schedule_reboot', n)).delivery;
 
-async function heartbeat(): Promise<void> {
-  const claimed = await withSystemDbAccessContext(() =>
+/** The claim of a heartbeat. The agent gets the commands when its HTTP response arrives. */
+async function heartbeatClaims(): Promise<{ claimed: string[]; arrive: () => void }> {
+  const rows = await withSystemDbAccessContext(() =>
     claimPendingCommandsForDevice({ deviceId, agentId, installIncarnation }, 10, 'agent', undefined, { peripheralPolicyProtocolVersion: 2 }));
-  received.push(...claimed.map(({ payload }) => (payload as { n: string }).n));
+  const claimed = rows.map(({ payload }) => (payload as { n: string }).n);
+  return { claimed, arrive: () => { received.push(...claimed); } };
+}
+
+async function heartbeat(): Promise<void> {
+  (await heartbeatClaims()).arrive();
 }
 
 /** The first record to be written waits for `go`. `begun`: how many writes have asked for theirs. */
@@ -101,18 +108,25 @@ function holdFirstRecord(): { reached: Promise<void>; go: () => void; begun: () 
   return { reached, go, begun: () => records };
 }
 
+/**
+ * A stop and the newer start: a change whose order only this process keeps
+ * (services/commandDeliveryOrder.ts). A newer restart schedule is not claimed
+ * at all while an older one is on its way.
+ */
+const TYPE_OF = { older: 'stop_service', newer: 'start_service' } as const;
+const sendChange = async (n: keyof typeof TYPE_OF) => (await send(TYPE_OF[n], n)).delivery;
+
 /** Queued and claimed; `write` sends it on the socket, and gives the claim back when nothing was sent, as a relay does. */
-async function claimRestart(n: string) {
-  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({
-    deviceId, type: 'schedule_reboot', payload: { n, delayMinutes: 5 }, deferDelivery: true,
-  }));
+async function claimChange(n: keyof typeof TYPE_OF) {
+  const type = TYPE_OF[n];
+  const queued = await withSystemDbAccessContext(() => dispatchDeviceCommand({ deviceId, type, payload: { n }, deferDelivery: true }));
   if (!queued.ok) throw new Error(queued.error);
   const { id } = queued.command;
   const claim = await withSystemDbAccessContext(() => claimPendingCommandForDelivery(id));
   if (claim.status !== 'claimed') throw new Error(claim.status);
   return async (stillWanted?: () => boolean, beforeRelease?: () => Promise<void>) => {
     const written = await agentWs.writeCommandToLocalSocket(
-      agentId, { id, type: 'schedule_reboot', payload: { n } }, { recordUnder: claim.recordUnder, stillWanted });
+      agentId, { id, type, payload: { n } }, { recordUnder: claim.recordUnder, stillWanted });
     await beforeRelease?.();
     if (written !== 'written') await withSystemDbAccessContext(() => releaseClaimedCommandDelivery(id, claim.executedAt));
     return written;
@@ -128,6 +142,7 @@ describe('two restart schedules while Redis stalls longer than a record waits', 
     const newer = scheduleRestart('newer');
     await Promise.all([older, newer]);
     await sleep(300);
+    if (received.length > 0) await end('older', 'completed'); // off: it needed no record, and was answered
     await heartbeat();
     expect(received).toEqual(['older', 'newer']);
   });
@@ -158,11 +173,11 @@ describe('two restart schedules while Redis stalls longer than a record waits', 
   });
 });
 
-describe('a restart schedule whose deadline passes while its record is written', () => {
+describe('a change whose deadline passes while its record is written', () => {
   beforeEach(() => { vi.stubEnv('COMMAND_RECONCILE', 'on'); });
 
   it('one that was already waiting behind it goes with it to the heartbeat', async () => {
-    const [writeOlder, writeNewer] = [await claimRestart('older'), await claimRestart('newer')];
+    const [writeOlder, writeNewer] = [await claimChange('older'), await claimChange('newer')];
     const record = holdFirstRecord();
     let inTime = true;
     const older = writeOlder(() => inTime);
@@ -176,7 +191,7 @@ describe('a restart schedule whose deadline passes while its record is written',
   });
 
   it('one that comes before its claim was given back does too', async () => {
-    const [writeOlder, writeNewer] = [await claimRestart('older'), await claimRestart('newer')];
+    const [writeOlder, writeNewer] = [await claimChange('older'), await claimChange('newer')];
     let newer: string | undefined;
     const older = await writeOlder(() => false, async () => { newer = await writeNewer(); });
     expect([older, newer]).toEqual(['withdrawn', 'not_recorded']);
@@ -185,15 +200,15 @@ describe('a restart schedule whose deadline passes while its record is written',
   });
 });
 
-describe('two restart schedules when the socket is replaced while the older one waits for its record', () => {
+describe('two changes when the socket is replaced while the older one waits for its record', () => {
   beforeEach(() => { vi.stubEnv('COMMAND_RECONCILE', 'on'); });
 
   it('the newer one, sent meanwhile on the new socket, goes with the older one to the heartbeat', async () => {
     const record = holdFirstRecord();
-    const older = scheduleRestart('older');
+    const older = sendChange('older');
     await record.reached;
     connect('token-2');
-    const newer = scheduleRestart('newer');
+    const newer = sendChange('newer');
     await vi.waitFor(() => expect(record.begun()).toBe(2), { interval: 1 }); // it has reached the new socket
     record.go();
     expect(await Promise.all([older, newer])).toEqual(['queued_live', 'queued_live']);
@@ -202,7 +217,7 @@ describe('two restart schedules when the socket is replaced while the older one 
   });
 
   it('so does one that comes before the claim of the older one was given back', async () => {
-    const [writeOlder, writeNewer] = [await claimRestart('older'), await claimRestart('newer')];
+    const [writeOlder, writeNewer] = [await claimChange('older'), await claimChange('newer')];
     const record = holdFirstRecord();
     let newer: string | undefined;
     const older = writeOlder(undefined, async () => { newer = await writeNewer(); });
@@ -388,8 +403,119 @@ describe('a log level that could not be sent, and a newer one after the agent ca
     }, 25_000);
   });
 
+  it('one that only its claim finds behind an older one goes out without a heartbeat too, once that has ended', async () => {
+    const look = orderCheck.mustWaitBehindOlder;
+    vi.spyOn(orderCheck, 'mustWaitBehindOlder').mockImplementationOnce(async (command) => {
+      const waits = await look(command);
+      // Committed after the look and before the claim.
+      await insertCommand('set_log_level', 'older', { status: 'sent', executedAt: new Date(), createdAt: new Date(Date.now() - 1_000) });
+      return waits;
+    });
+    const newer = setLevel('newer', 9_000);
+    await vi.waitFor(async () => expect(await rows()).toHaveLength(2));
+    await sleep(500);
+    expect(received).toEqual([]);
+    await end('older', 'completed');
+    await vi.waitFor(() => expect(received).toEqual(['newer']), { timeout: 6_000 });
+    await end('newer', 'completed');
+    expect(await newer).toMatchObject({ status: 'completed' });
+  }, 20_000);
+
   it('goes out at once when nothing older waits', async () => {
     await setLevel('only', 1);
     expect(received).toEqual(['only']);
   });
 });
+
+/**
+ * #15086. A claim commits `sent` before the command is written, so an older one
+ * between the two is not `pending` any more and not at the agent yet. Each of
+ * these reached the agent newer one first, with one API process too.
+ */
+describe.each(['off', 'on'])('a newer command while an older one is on its way, switch %s', (stage) => {
+  beforeEach(() => { vi.stubEnv('COMMAND_RECONCILE', stage); });
+
+  const ORDERED = [
+    ['schedule_reboot', 'schedule_reboot'],
+    ['set_auto_update', 'set_auto_update'],
+    ['set_log_level', 'set_log_level'],
+    ['apply_browser_policy', 'apply_browser_policy'],
+    ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+    ['peripheral_policy_sync_v2', 'peripheral_policy_sync'],
+  ] as const;
+
+  it.each(ORDERED)('%s taken by a heartbeat whose response has not arrived, then %s: it is not pushed past it', async (olderType, newerType) => {
+    await insertCommand(olderType, 'older');
+    const response = await heartbeatClaims();
+    expect(response.claimed).toEqual(['older']);
+    expect((await send(newerType, 'newer')).delivery).toBe('queued_live');
+    response.arrive();
+    await end('older', 'completed');
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+  });
+
+  // Ends the callers that still wait, also when a test failed.
+  afterEach(async () => {
+    if (await endAll() > 0) await sleep(600);
+  });
+
+  it('a log level whose push is retried while the agent reconnects: the newer one is not sent before it', async () => {
+    const setLevel = (n: string) => withSystemDbAccessContext(() => executeCommand(deviceId, 'set_log_level', { n }, { timeoutMs: 9_000 }));
+    connect('token-gone').readyState = 3;
+    const older = setLevel('older');
+    await vi.waitFor(() => expect(vi.mocked(console.warn).mock.calls.some(([message]) => String(message).includes('will retry'))).toBe(true), { interval: 5 });
+    connect('token-back');
+    const newer = setLevel('newer'); // 500 ms are left until the older one is tried again
+    await vi.waitFor(() => expect(received[0]).toBe('older'), { timeout: 3_000 });
+    await end('older', 'completed');
+    await vi.waitFor(() => expect(received).toEqual(['older', 'newer']), { timeout: 5_000 });
+    await end('newer', 'completed');
+    expect(await Promise.all([older, newer])).toMatchObject([{ status: 'completed' }, { status: 'completed' }]);
+  }, 20_000);
+
+  // The agent took the older schedule and its answer was lost. Held, the newer one would come with the first heartbeat
+  // after that restart, and restart the device again.
+  it('a restart is due in a minute and its answer was lost: a newer schedule goes out at once and replaces it, and none is left for the next heartbeat', async () => {
+    expect((await send('schedule_reboot', 'in a minute', 1)).delivery).toBe('delivered');
+    expect((await send('schedule_reboot', 'in an hour', 60)).delivery).toBe('delivered');
+    expect(received).toEqual(['in a minute', 'in an hour']);
+    await getTestDb().update(deviceCommands).set({ executedAt: new Date(Date.now() - 90_000) }).where(eq(deviceCommands.deviceId, deviceId)); // restarted meanwhile
+    expect((await heartbeatClaims()).claimed).toEqual([]);
+  });
+
+  it('a push has claimed the older one: a heartbeat does not take the newer one', async () => {
+    const older = await insertCommand('schedule_reboot', 'older');
+    await insertCommand('schedule_reboot', 'newer');
+    const push = await claimPendingCommandForDelivery(older);
+    expect(push.status).toBe('claimed');
+    await heartbeat();
+    expect(received).toEqual([]);
+    received.push('older'); // the push is written
+    await end('older', 'completed');
+    await heartbeat();
+    expect(received).toEqual(['older', 'newer']);
+  });
+});
+
+/** A command row as its sender committed it; the oldest of a test first unless `createdAt` says otherwise. */
+async function insertCommand(type: string, n: string, values: Partial<typeof deviceCommands.$inferInsert> = {}): Promise<string> {
+  const [row] = await getTestDb().insert(deviceCommands)
+    .values({ deviceId, type, payload: { n, delayMinutes: 15 }, status: 'pending', ...values })
+    .returning({ id: deviceCommands.id });
+  return row!.id;
+}
+
+/** Ends what is still open, and says how many were. */
+async function endAll(): Promise<number> {
+  const ended = await getTestDb().update(deviceCommands).set({ status: 'completed', completedAt: new Date() })
+    .where(and(eq(deviceCommands.deviceId, deviceId), inArray(deviceCommands.status, ['pending', 'sent'])))
+    .returning({ id: deviceCommands.id });
+  return ended.length;
+}
+
+/** The agent's answer, or another end. */
+async function end(n: string, status: 'completed' | 'failed' | 'cancelled'): Promise<void> {
+  await getTestDb().update(deviceCommands).set({ status, completedAt: new Date(), result: { status } })
+    .where(and(eq(deviceCommands.deviceId, deviceId), sql`${deviceCommands.payload}->>'n' = ${n}`));
+}

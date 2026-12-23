@@ -12,7 +12,7 @@ const {
   decryptMock,
   captureExceptionMock,
   inFlightMock,
-  olderPendingMock,
+  behindOlderMock,
   dispatchMock,
 } = vi.hoisted(() => ({
   queueCommandMock: vi.fn(),
@@ -25,7 +25,7 @@ const {
   decryptMock: vi.fn(),
   captureExceptionMock: vi.fn(),
   inFlightMock: vi.fn(),
-  olderPendingMock: vi.fn(),
+  behindOlderMock: vi.fn(),
   dispatchMock: vi.fn(),
 }));
 
@@ -82,7 +82,9 @@ vi.mock('./commandDispatch', () => ({
   claimPendingCommandForDelivery: (...a: unknown[]) => claimMock(...(a as [])),
   releaseClaimedCommandDelivery: (...a: unknown[]) => releaseMock(...(a as [])),
   countInFlightCommandsForDevice: (...a: unknown[]) => inFlightMock(...(a as [])),
-  hasOlderPendingCommand: (...a: unknown[]) => olderPendingMock(...(a as [])),
+}));
+vi.mock('./commandOlderInFlight', () => ({
+  commandsBehindOlder: (...a: unknown[]) => behindOlderMock(...(a as [])),
 }));
 vi.mock('./commandDelivery', () => ({
   refreshPayloadForDelivery: (...a: unknown[]) => refreshMock(...(a as [])),
@@ -146,7 +148,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     assertAllowedMock.mockResolvedValue(undefined);
     refreshMock.mockImplementation(async (_t: string, p: unknown) => p);
     inFlightMock.mockResolvedValue(0);
-    olderPendingMock.mockResolvedValue(false);
+    behindOlderMock.mockResolvedValue(new Set());
     dispatchMock.mockImplementation(async (agentId: string, frame: unknown) => (
       sendMock(agentId, frame) ? { status: 'sent', via: 'local' } : { status: 'offline' }
     ));
@@ -1050,23 +1052,17 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
 
     it('is pushed when nothing older waits', async () => {
       expect(await schedule()).toMatchObject({ ok: true, delivery: 'delivered' });
-      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', ['schedule_reboot'], { orUnanswered: false });
+      expect(behindOlderMock).toHaveBeenCalledWith(expect.anything(), [expect.objectContaining({ id: 'cmd-1', type: 'schedule_reboot' })], { now: expect.any(Date) });
     });
 
-    it.each([
-      ['set_auto_update', ['set_auto_update']],
-      ['apply_browser_policy', ['apply_browser_policy']],
-      ['peripheral_policy_sync', ['peripheral_policy_sync', 'peripheral_policy_sync_v2']],
-      ['peripheral_policy_sync_v2', ['peripheral_policy_sync', 'peripheral_policy_sync_v2']],
-    ])('so does a newer %s', async (type, types) => {
-      olderPendingMock.mockResolvedValue(true);
+    it.each(['set_auto_update', 'apply_browser_policy', 'peripheral_policy_sync', 'peripheral_policy_sync_v2'])('so does a newer %s', async (type) => {
+      behindOlderMock.mockResolvedValue(new Set(['cmd-1']));
       expect(await dispatchDeviceCommand({ deviceId: DEVICE, type })).toMatchObject({ ok: true, delivery: 'queued_live' });
-      expect(olderPendingMock).toHaveBeenCalledWith('cmd-1', types, { orUnanswered: false });
       expect(claimMock).not.toHaveBeenCalled();
     });
 
-    it('stays pending, unclaimed, behind an older pending one', async () => {
-      olderPendingMock.mockResolvedValue(true);
+    it('stays pending, unclaimed, behind an older one', async () => {
+      behindOlderMock.mockResolvedValue(new Set(['cmd-1']));
       expect(await schedule()).toMatchObject({ ok: true, delivery: 'queued_live' });
       expect([claimMock.mock.calls.length, dispatchMock.mock.calls.length]).toEqual([0, 0]);
     });
@@ -1093,7 +1089,7 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
 
     it.each(['refresh_inventory', 'reboot', 'list_processes'])('%s does not ask', async (type) => {
       expect(await dispatchDeviceCommand({ deviceId: DEVICE, type })).toMatchObject({ ok: true, delivery: 'delivered' });
-      expect(olderPendingMock).not.toHaveBeenCalled();
+      expect(behindOlderMock).not.toHaveBeenCalled();
     });
   });
 

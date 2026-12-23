@@ -29,6 +29,7 @@ import { isUnverifiedWrite, UnverifiedOperationError } from './fileOperations';
 import RegistryEditor, { type RegistryExpectedValue, type RegistryShownValue, type RegistryValue } from './RegistryEditor';
 import RemoteTerminal from './RemoteTerminal';
 import FileManager from './FileManager';
+import { RemoteDeviceLine } from './RemoteDeviceLine';
 import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
 import { hasNoDefaultTool } from './connectMenuModel';
 import { ErrorState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '@/components/shared/states';
@@ -69,6 +70,8 @@ type DeviceOs = 'windows' | 'macos' | 'linux';
 
 type DeviceApiResponse = {
   hostname: string;
+  orgId?: string | null;
+  orgName?: string | null;
   displayName?: string | null;
   osType?: string | null;
   isHeadless?: boolean;
@@ -289,13 +292,6 @@ const normalizeTaskStatus = (state?: string): TaskStatus => {
   }
 };
 
-const formatTaskTriggerSummary = (trigger: { type: string; schedule?: string }): string => {
-  if (trigger.schedule) {
-    return `${trigger.type} at ${trigger.schedule}`;
-  }
-  return trigger.type;
-};
-
 /** Windows gives a task that never ran this date. */
 const NEVER_RAN = '1999-11-30T00:00:00';
 
@@ -311,14 +307,15 @@ const mapTaskSummary = (task: ApiTask): ScheduledTask => {
     nextRun: task.nextRunTime ?? undefined,
     author: task.author,
     description: task.description,
-    triggers: (task.triggers ?? []).map(formatTaskTriggerSummary)
+    triggers: (task.triggers ?? []).map(({ type, schedule }) => ({ type, schedule }))
   };
 };
 
 const mapTaskDetails = (task: ApiTask): TaskDetails => ({
   ...mapTaskSummary(task),
   triggers: (task.triggers ?? []).map((trigger) => ({
-    description: formatTaskTriggerSummary(trigger),
+    type: trigger.type,
+    schedule: trigger.schedule,
     enabled: trigger.enabled
   })),
   // The device's own word for the kind of action: only `execute` starts a program.
@@ -388,7 +385,8 @@ export default function RemoteToolsPage({
   // placeholder (the terminal address knows only the id).
   const [deviceOsLabel, setDeviceOsLabel] = useState<string | null>(null);
   const [deviceError, setDeviceError] = useState<LoadError | null>(null);
-  const [deviceRead, setDeviceRead] = useState(false);
+  /** Who the device is, once it has been read. */
+  const [deviceRecord, setDeviceRecord] = useState<Pick<DeviceApiResponse, 'displayName' | 'hostname' | 'orgId' | 'orgName'> | null>(null);
   const [isHeadless, setIsHeadless] = useState(false);
   const [desktopAccess, setDesktopAccess] = useState<DesktopAccessState | null>(null);
   const [remoteAccessPolicy, setRemoteAccessPolicy] = useState<RemoteAccessPolicy | null>(null);
@@ -416,6 +414,12 @@ export default function RemoteToolsPage({
 
   // Agent restart polling state
   const [agentRestarting, setAgentRestarting] = useState(false);
+  /** The page stopped waiting for a restarted agent, and has not heard from the device since.
+   *  `unread`: not one request for the status of the device was answered, so nothing is known of the agent. */
+  const [restartGaveUp, setRestartGaveUp] = useState<false | 'silent' | 'unread'>(false);
+  /** How many processes the device has; null when it did not say. */
+  const [processTotal, setProcessTotal] = useState<number | null>(null);
+  const [servicesCut, setServicesCut] = useState(false);
   const restartPollRef = useRef<{ interval: ReturnType<typeof setInterval>; timeout: ReturnType<typeof setTimeout> } | null>(null);
 
   // Event logs state
@@ -509,7 +513,7 @@ export default function RemoteToolsPage({
       setResolvedDeviceOs(normalizeDeviceOs(data.osType));
       setDeviceOsLabel(isKnownOs(data.osType) ? formatDeviceOs(normalizeDeviceOs(data.osType)) : null);
       setDeviceError(null);
-      setDeviceRead(true);
+      setDeviceRecord({ displayName: data.displayName, hostname: data.hostname, orgId: data.orgId, orgName: data.orgName });
       setIsHeadless(data.isHeadless === true);
       setDesktopAccess(data.desktopAccess ?? null);
       setRemoteAccessPolicy(data.remoteAccessPolicy ?? null);
@@ -606,6 +610,7 @@ export default function RemoteToolsPage({
       const json = await res.json();
       const data: ApiProcess[] = Array.isArray(json.data) ? json.data : [];
       setProcesses(data.map(mapProcess));
+      setProcessTotal(typeof json.meta?.total === 'number' ? json.meta.total : null);
       setProcessError(null);
     } catch (err) {
       console.error('Failed to fetch processes:', err);
@@ -670,6 +675,9 @@ export default function RemoteToolsPage({
       const json = await res.json();
       const data: ApiService[] = Array.isArray(json.data) ? json.data : [];
       setServices(data.map(mapService));
+      // The agent stops counting at its own limit, so this says only that there are more.
+      setServicesCut(typeof json.meta?.total === 'number' && json.meta.total > data.length);
+      setRestartGaveUp(false);
       setServiceError(null);
     } catch (err) {
       console.error('Failed to fetch services:', err);
@@ -754,11 +762,14 @@ export default function RemoteToolsPage({
 
     if (isAgent) {
       setAgentRestarting(true);
+      setRestartGaveUp(false);
+      let statusRead = false;
       const interval = setInterval(async () => {
         try {
           const statusRes = await fetchWithAuth(`/devices/${deviceId}`);
           if (statusRes.ok) {
             const data = await statusRes.json();
+            statusRead = true;
             if (data.status === 'online') {
               clearInterval(interval);
               if (restartPollRef.current) clearTimeout(restartPollRef.current.timeout);
@@ -775,6 +786,7 @@ export default function RemoteToolsPage({
         clearInterval(interval);
         restartPollRef.current = null;
         setAgentRestarting(false);
+        setRestartGaveUp(statusRead ? 'silent' : 'unread');
         console.error('[RemoteTools] Agent restart polling timed out after 60s');
         fetchServices();
       }, 60000);
@@ -1078,10 +1090,12 @@ export default function RemoteToolsPage({
           <Monitor className="h-5 w-5 text-primary" />
           <div>
             <h1 className="text-lg font-semibold">{t('remoteToolsPage.title')}</h1>
-            {(deviceRead || !deviceError) && (
-              <p className="text-sm text-muted-foreground">
-                {deviceOsLabel ? `${resolvedDeviceName} (${deviceOsLabel})` : resolvedDeviceName}
-              </p>
+            {deviceRecord ? (
+              <RemoteDeviceLine deviceId={deviceId} {...deviceRecord} fallback={resolvedDeviceName}>
+                {deviceOsLabel && <span>({deviceOsLabel})</span>}
+              </RemoteDeviceLine>
+            ) : !deviceError && (
+              <p className="text-sm text-muted-foreground">{resolvedDeviceName}</p>
             )}
           </div>
         </div>
@@ -1171,6 +1185,7 @@ export default function RemoteToolsPage({
             processes={processes}
             loading={processLoading}
             loadError={processError}
+            totalOnDevice={processTotal}
             onRefresh={fetchProcesses}
             onKillProcess={handleKillProcess}
             onGetProcess={handleGetProcess}
@@ -1187,6 +1202,14 @@ export default function RemoteToolsPage({
             </div>
           </div>
         )}
+        {activeTab === 'services' && restartGaveUp && (
+          <div role="alert" data-testid="agent-restart-gave-up" className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-4">
+            <h3 className="font-medium">{t('remoteToolsPage.restartGaveUp.title')}</h3>
+            <p className="text-sm text-muted-foreground">
+              {restartGaveUp === 'unread' ? t('remoteToolsPage.restartGaveUp.statusUnread') : t('remoteToolsPage.restartGaveUp.body')}
+            </p>
+          </div>
+        )}
         {activeTab === 'services' && (
           <ServicesManager
             deviceId={deviceId}
@@ -1195,6 +1218,7 @@ export default function RemoteToolsPage({
             services={services}
             loading={serviceLoading}
             loadError={serviceError}
+            cut={servicesCut}
             onRefresh={fetchServices}
             onStartService={handleStartService}
             onStopService={handleStopService}

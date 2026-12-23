@@ -293,6 +293,23 @@ describe('Open in browser: a host with several sessions', () => {
     expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
   });
 
+  it('the card stays where the owner lets the person close it, and a tab is no connect to wait for', async () => {
+    vi.useFakeTimers();
+    const preparing = vi.fn();
+    render(<ConnectDesktopButton deviceId="dev-1" helperLifecycleMode="on-demand" onPreparingChange={preparing} />);
+    fireEvent.click(main());
+    fireEvent.click(screen.getByText('pick session 3'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(preparing.mock.calls).toEqual([[true], [false]]);
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    fireEvent.click(screen.getByText('cancel'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    fireEvent.click(screen.getByTestId('connect-desktop-fallback-browser'));
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
+    expect(preparing).toHaveBeenCalledTimes(2);
+  });
+
   it('a browser choice that was cancelled does not stick to the next main click', async () => {
     open();
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));

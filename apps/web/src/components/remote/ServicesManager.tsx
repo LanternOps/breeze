@@ -43,6 +43,8 @@ export type ServicesManagerProps = {
    * post-#4935).
    */
   loadError?: string | null;
+  /** The device has more services than it listed. */
+  cut?: boolean;
   onRefresh?: () => void;
   onStartService?: (name: string) => Promise<void>;
   onStopService?: (name: string) => Promise<void>;
@@ -125,6 +127,7 @@ export default function ServicesManager({
   services = [],
   loading = false,
   loadError,
+  cut = false,
   onRefresh,
   onStartService,
   onStopService,
@@ -276,12 +279,19 @@ export default function ServicesManager({
             <p className="text-sm text-muted-foreground">
               {/* A failed fetch must not report counts that were never
                   actually fetched (same fix as ProcessManager's tiles, #4935). */}
-              {t('servicesManager.summary', {
-                shown: loadError ? '-' : filteredServices.length,
-                total: loadError ? '-' : services.length,
-                device: deviceName
-              })}
+              {cut && !loadError
+                ? t('servicesManager.summaryCut', { shown: filteredServices.length, device: deviceName })
+                : t('servicesManager.summary', {
+                    shown: loadError ? '-' : filteredServices.length,
+                    total: loadError ? '-' : services.length,
+                    device: deviceName
+                  })}
             </p>
+            {cut && !loadError && (
+              <p className="text-sm text-muted-foreground" data-testid="services-coverage">
+                {t('servicesManager.listCut', { listed: services.length })}
+              </p>
+            )}
           </div>
         </div>
 
