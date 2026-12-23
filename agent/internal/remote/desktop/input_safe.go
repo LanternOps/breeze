@@ -474,8 +474,9 @@ func (s *SafeInput) Epochs() (reset, geo uint32) {
 // cannot press anything again. Legacy input is unaffected by the epoch. Safe to
 // call at any time, including after Close. It never blocks longer than the
 // close timeout, and the epoch has moved by the time it returns, even if the
-// release itself timed out.
-func (s *SafeInput) ReleaseAll(reason string) { s.reset(reason, false, true) }
+// release itself timed out. It returns how many keys and buttons were released
+// by then.
+func (s *SafeInput) ReleaseAll(reason string) int { return s.reset(reason, false, true) }
 
 // modifierStateResetter is implemented by platform handlers that can clear
 // modifier keys the OS still has down although no held record names them: a
@@ -507,13 +508,13 @@ func (s *SafeInput) LeaveSequencedMode() {
 	s.orderMu.Unlock()
 }
 
-func (s *SafeInput) reset(reason string, geometry, announce bool) {
-	s.resetWith(reason, geometry, announce, false)
+func (s *SafeInput) reset(reason string, geometry, announce bool) int {
+	return s.resetWith(reason, geometry, announce, false)
 }
 
 // resetWith is reset; resetModifiers also runs the platform's
-// modifierStateResetter after the releases.
-func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers bool) {
+// modifierStateResetter after the releases. It returns how many releases landed.
+func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers bool) int {
 	s.orderMu.Lock()
 	s.order.agentReset(geometry)
 	epoch, geo := s.order.resetEpoch, s.order.geoEpoch
@@ -526,12 +527,13 @@ func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers 
 	if h := s.hooks.Load(); announce && h != nil && h.onReset != nil {
 		h.onReset(reason)
 	}
+	var released atomic.Int64 // the job may outlive the wait for it
 	err := s.submit(true, s.closeTimeout, func() error {
 		if gen > s.discardBelow {
 			s.discardBelow = gen
 		}
 		s.takeMove()
-		s.releaseHeld(reason)
+		released.Store(int64(s.releaseHeld(reason)))
 		if resetModifiers {
 			s.resetModifierState()
 		}
@@ -541,10 +543,12 @@ func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers 
 	if err != nil && !errors.Is(err, errInputClosed) {
 		slog.Warn("Releasing held remote input failed", "session", s.label, "reason", reason, "error", err.Error())
 	}
+	return int(released.Load())
 }
 
-// releaseHeld injects a release for everything held. Worker goroutine only.
-func (s *SafeInput) releaseHeld(reason string) {
+// releaseHeld injects a release for everything held and returns how many of
+// them landed. Worker goroutine only.
+func (s *SafeInput) releaseHeld(reason string) int {
 	releases := s.held.releases()
 	failed := 0
 	for _, ev := range releases {
@@ -558,6 +562,7 @@ func (s *SafeInput) releaseHeld(reason string) {
 	if len(releases) > 0 {
 		slog.Info("Released held remote input", "session", s.label, "reason", reason, "count", len(releases)-failed, "failed", failed)
 	}
+	return len(releases) - failed
 }
 
 // resetModifierState runs the platform's modifier reset, if it has one.

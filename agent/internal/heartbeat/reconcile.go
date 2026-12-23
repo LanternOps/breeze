@@ -36,9 +36,6 @@ type reconcileAnswers struct {
 	hanging atomic.Bool
 	// waitFor overrides reconcileAnswerWait in tests.
 	waitFor time.Duration
-	// recovering: a try whether the store can write again has not returned. There
-	// is one at a time, however many connections come and go meanwhile.
-	recovering atomic.Bool
 	// lookEvery overrides storeLookEvery in tests.
 	lookEvery time.Duration
 }
@@ -47,8 +44,10 @@ type reconcileAnswers struct {
 // waits for it.
 func (h *Heartbeat) sayHello(conn *websocket.ReconcileConn) {
 	guard := h.commandJournal.guard()
-	session := guard.Session()
-	if session == "" {
+	if guard != nil {
+		go h.tendStore(guard, conn)
+	}
+	if guard.Session() == "" {
 		log.Debug("not offering command reconcile: no command store that can vouch for a command")
 		return
 	}
@@ -66,7 +65,6 @@ func (h *Heartbeat) sayHello(conn *websocket.ReconcileConn) {
 	}
 	if hello.Degraded {
 		log.Warn("the command store cannot write; the server asks nothing on this connection until it can")
-		go h.helloOnceRecovered(conn)
 	}
 }
 
@@ -75,29 +73,27 @@ func helloOf(identity cmdstore.Identity, degraded bool) websocket.ReconcileHello
 		Lineage: identity.Lineage, Degraded: degraded}
 }
 
-const (
-	// storeLookEvery is how often an agent that said a degraded hello looks whether
-	// its store can write by now.
-	storeLookEvery = 10 * time.Second
-	// storeRetryMax bounds the pause between two tries to write. The first comes
-	// with the first look, and the pause doubles.
-	storeRetryMax = 10 * time.Minute
-)
+// storeLookEvery is how often an agent that was offered reconcile looks whether
+// its store has to be tended.
+const storeLookEvery = 10 * time.Second
 
-// helloOnceRecovered says hello again on a connection whose hello was degraded,
-// once the store can write (#15086). The server asks nothing before that, and a
-// reconnect only to say so would cost far more. It returns when that is said, or
-// the connection is over.
-func (h *Heartbeat) helloOnceRecovered(conn *websocket.ReconcileConn) {
-	defer observability.Recoverer("heartbeat.helloOnceRecovered")
+// tendStore has the store work again after a failure, on a connection that offers
+// reconcile, until that is over (#15086). An agent that gets no command would
+// otherwise not find out that its disk is back. It is the only one that tries over
+// and over; when, is the guard's to say.
+//
+// What the server is told then: a store that failed to record a command comes back
+// under a new session, which takes a reconnect. One that failed at anything else
+// keeps its own. If this connection's hello said that it cannot write, another one
+// says that it can; if not, nothing was said, and the next answer is a real one.
+func (h *Heartbeat) tendStore(guard *storeGuard, conn *websocket.ReconcileConn) {
+	defer observability.Recoverer("heartbeat.tendStore")
 	every := h.reconciles.lookEvery
 	if every == 0 {
 		every = storeLookEvery
 	}
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
-	guard := h.commandJournal.guard()
-	pause, nextTry := every, time.Now()
 	for {
 		select {
 		case <-conn.Ended():
@@ -106,47 +102,21 @@ func (h *Heartbeat) helloOnceRecovered(conn *websocket.ReconcileConn) {
 			return
 		case <-ticker.C:
 		}
-		if guard.store.Degraded() {
-			if !time.Now().Before(nextTry) {
-				h.reconciles.tryStore(guard)
-				nextTry, pause = time.Now().Add(pause), min(2*pause, storeRetryMax)
-			}
-			continue
-		}
+		guard.mend(every)
 		identity := guard.store.Identity()
-		if identity.SessionID != conn.Session() {
-			return // the reconnect that announces it says hello
-		}
-		if guard.Session() == "" {
-			continue // it can write, and is not trusted to go on doing so yet
-		}
-		switch err := conn.SendHello(helloOf(identity, false)); {
-		case err == nil:
-			log.Info("the command store can write again; offered command reconcile anew")
-			return
-		case errors.Is(err, websocket.ErrReconcileConnOver):
-			return
+		switch session := guard.Session(); {
+		case session == "":
+		case session != conn.Session():
+			h.announceSession() // it can have been held back
+		case identity.SessionID != session || guard.store.Degraded() || !conn.OwesHello():
 		default:
-			log.Debug("could not offer command reconcile anew yet", "error", err.Error())
+			if err := conn.SendHello(helloOf(identity, false)); err != nil {
+				log.Debug("could not offer command reconcile anew yet", "error", err.Error())
+				continue
+			}
+			log.Info("the command store can write again; offered command reconcile anew")
 		}
 	}
-}
-
-// tryStore has the store try to write, unless an earlier try still waits for the
-// disk. It does not wait itself.
-func (r *reconcileAnswers) tryStore(guard *storeGuard) {
-	if !r.recovering.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		defer r.recovering.Store(false)
-		defer observability.Recoverer("heartbeat.tryStore")
-		var err error
-		guard.call(func() { err = guard.store.Recover() })
-		if err != nil {
-			log.Debug("the command store still cannot write", "error", err.Error())
-		}
-	}()
 }
 
 // onReconcileRequest runs on the read pump.

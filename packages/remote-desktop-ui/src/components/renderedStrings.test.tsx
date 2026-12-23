@@ -55,6 +55,7 @@ import { FakeSocket } from '../__tests__/fakeSocket';
 import {
   DEFAULT_ROUTES, DOWNGRADE_POLICY, GRANT_VNC, GRANT_WEBRTC, SESSION_ENDED, VNC_EXCHANGE, desktopAccess, sessionRow, type Reply,
 } from '../__tests__/viewerApi';
+import { ClipboardReadRefusedError } from '../clipboardSync';
 import { keyboardModeSupport } from '../keyboardMode';
 import { en } from '../strings/en';
 import { ViewerStringsProvider } from '../strings/StringsContext';
@@ -420,6 +421,9 @@ const noticeScenarios: Record<string, Scenario> = {
     return added(s.before);
   },
   'Ctrl+V: the clipboard cannot be read': pasteFails(null),
+  'paste: the browser does not allow a look at the clipboard': notice(async () => {
+    await click(screen.getByText(catalog.pasteText));
+  }, { readPasteText: async () => { throw new ClipboardReadRefusedError(); } }),
   'Ctrl+V: the clipboard is too large': pasteFails('x'.repeat(2000)),
   'Ctrl+V: the clipboard could not be sent': pasteFails('hello', (peer) => {
     peer.clipboard.send = () => { throw new Error('closed'); };
@@ -525,6 +529,13 @@ Object.assign(noticeScenarios, {
     await receive(s.peers[0], { type: 'monitor_switched', index: 0, reason: 'resolution_change', width: 800, height: 600 });
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
   }),
+  'a monitor switch that shows no new picture': async () => {
+    const s = await beforeThePicture();
+    await s.picture();
+    await receive(s.peers[0], { type: 'monitor_switched', index: 1, width: 800, height: 600 });
+    await wait(5_000);
+    return added(s.before);
+  },
   'a mouse button the device does not take': notice((s) => act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); })),
   'a key the device does not take': notice((s) => act(async () => { fireEvent.keyDown(s.video(), { key: 'F13', code: 'F13' }); })),
   'a key held since before the picture': async () => {
