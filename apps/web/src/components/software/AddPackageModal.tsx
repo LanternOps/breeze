@@ -575,6 +575,10 @@ export default function AddPackageModal({
             createdAt: new Date().toISOString(),
             versionCount: 0,
           });
+          showToast({
+            type: "info",
+            message: i18n.t("policies:software.addPackageModal.addedPackage", { name: form.name.trim() }),
+          });
           return;
         }
       }
@@ -599,7 +603,10 @@ export default function AddPackageModal({
         successMessage: () =>
           wasUserCancelled(controller)
             ? ""
-            : `Added ${form.name.trim()} — v${form.version.trim()}`,
+            : i18n.t("policies:software.addPackageModal.addedPackageVersion", {
+                name: form.name.trim(),
+                version: form.version.trim(),
+              }),
       });
       // A completion that lands after the user cancelled must not resurrect the
       // package they believe they abandoned (handleClose already reported it as
@@ -651,6 +658,10 @@ export default function AddPackageModal({
         description: form.description.trim(),
         createdAt: new Date().toISOString(),
         versionCount: 0,
+      });
+      showToast({
+        type: "info",
+        message: i18n.t("policies:software.addPackageModal.addedPackage", { name: form.name.trim() }),
       });
     }
     onClose();

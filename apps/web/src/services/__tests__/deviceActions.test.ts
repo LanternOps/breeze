@@ -24,6 +24,7 @@ import {
   type BulkWakeFailed
 } from '../deviceActions';
 import { i18n } from '../../lib/i18n';
+import { UnknownOutcomeError } from '../../lib/unknownOutcome';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -323,10 +324,28 @@ describe('deviceActions service', () => {
       expect(result).toEqual(execution);
     });
 
-    it('falls back to default message when error body is unreadable', async () => {
+    it.each([
+      ['no answer', () => fetchWithAuthMock.mockRejectedValue(new TypeError('Failed to fetch'))],
+      ['a gateway answer', () => fetchWithAuthMock.mockResolvedValue(makeResponse({ error: 'Bad gateway' }, false, 502))],
+      ['a success without targets', () => fetchWithAuthMock.mockResolvedValue(makeResponse({}))],
+      ['a server error that cannot be read', () => fetchWithAuthMock.mockResolvedValue({
+        ok: false, status: 500, json: vi.fn().mockRejectedValue(new Error('invalid json')),
+      } as unknown as Response)],
+    ])('says that the outcome is not known after %s', async (_what, serve) => {
+      serve();
+      await expect(executeScript('script-1', ['dev-1'])).rejects.toBeInstanceOf(UnknownOutcomeError);
+    });
+
+    it('passes on that the session could not be renewed: nothing was sent', async () => {
+      const err = Object.assign(new Error('Session expired'), { name: 'AuthSessionExpiredError' });
+      fetchWithAuthMock.mockRejectedValue(err);
+      await expect(executeScript('script-1', ['dev-1'])).rejects.toBe(err);
+    });
+
+    it('falls back to default message when the body of a refusal is unreadable', async () => {
       fetchWithAuthMock.mockResolvedValue({
         ok: false,
-        status: 500,
+        status: 400,
         json: vi.fn().mockRejectedValue(new Error('invalid json'))
       } as unknown as Response);
 
