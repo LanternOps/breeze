@@ -85,7 +85,15 @@ type Session struct {
 	// snapshot is what a change is measured against; nil until Begin has proven
 	// it. Guarded by hub.mu.
 	snapshot *snapshot
-	proof    proofState
+	// checked is how many reports the last look at the network knew of that found
+	// the session unchanged. Guarded by hub.mu.
+	checked uint64
+	proof   proofState
+	// linkMoved tells whether the link went up or down since the proof of Begin,
+	// where the system counts that; nil elsewhere.
+	linkMoved func() bool
+	closeLink func()
+	observer  *Observer // nil outside the live test
 }
 
 // snapshot is the state of the bound interface that must stay.
@@ -185,6 +193,7 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 			failures = append(failures, fmt.Errorf("netguard: the link state of an interface could not be read"))
 			continue
 		}
+		reports := s.hub.reports.Count()
 		began := time.Now()
 		mac, err := s.prove(s.ctx, c.InterfaceName, c.InterfaceIndex, c.LocalAddress, c.GatewayAddress)
 		if s.ctx.Err() != nil {
@@ -201,7 +210,7 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 			return e.Address == c.GatewayAddress && len(mac) > 0 && bytes.Equal(e.MAC, mac)
 		})
 		if match >= 0 {
-			return s.bind(expected[match], c, mac, link, began)
+			return s.bind(expected[match], c, mac, link, &goodProof{at: began, reports: reports})
 		}
 	}
 	if len(candidates) > 0 && len(failures) == len(candidates) {
@@ -218,21 +227,30 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 	return mismatch
 }
 
-func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.HardwareAddr, link linkState, began time.Time) error {
+func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.HardwareAddr, link linkState, proof *goodProof) error {
 	nameservers, err := guardedRead(s.ctx, s.hub, func(ctx context.Context) []netip.AddrPort { return readNameservers(ctx, a.InterfaceIndex) })
 	if err != nil {
 		return err
 	}
 	s.binding = Binding{NetworkID: e.NetworkID, GatewayID: e.GatewayID, GatewayAddress: a.GatewayAddress, GatewayMAC: mac,
 		InterfaceName: a.InterfaceName, InterfaceIndex: a.InterfaceIndex, SourceAddress: a.LocalAddress,
-		Nameservers: nameservers, Proven: s.awaitProof}
-	s.proof.set(began)
+		Nameservers: nameservers, Proven: s.awaitProof, Reported: s.held}
+	if s.observer != nil {
+		s.binding.Sending = s.sending
+	}
+	if link.counted {
+		if s.linkMoved, s.closeLink, err = watchCarrier(a.InterfaceName, link.changes); err != nil {
+			return readFailure(err)
+		}
+	}
+	s.proof.last.Store(proof)
 	snap := &snapshot{index: a.InterfaceIndex, source: a.LocalAddress, prefix: a.PrefixLength, gateway: a.GatewayAddress, gatewayMAC: mac, link: link}
 	s.hub.mu.Lock()
 	s.snapshot = snap
 	s.hub.mu.Unlock()
 	// Reports from here on are measured against the snapshot. One read covers
 	// the time before, in which the watcher may not have listened yet.
+	reports := s.hub.reports.Count()
 	now, err := s.hub.read(s.ctx, []uint32{snap.index})
 	if err != nil {
 		return err
@@ -243,6 +261,9 @@ func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.Hardwa
 	if s.ctx.Err() != nil {
 		return context.Cause(s.ctx)
 	}
+	s.hub.mu.Lock()
+	s.checked = max(s.checked, reports)
+	s.hub.mu.Unlock()
 	return nil
 }
 
@@ -272,4 +293,7 @@ func (s *Session) lost() error {
 func (s *Session) Close() {
 	s.hub.unsubscribe(s)
 	s.cancel(context.Canceled)
+	if s.closeLink != nil {
+		s.closeLink()
+	}
 }

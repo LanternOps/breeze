@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
 	"github.com/breeze-rmm/agent/internal/gatewayproof"
 	"github.com/breeze-rmm/agent/internal/netattach"
 )
@@ -29,6 +30,7 @@ type world struct {
 	linkErr  error
 
 	watchStarts int
+	reports     *networkcontext.Reports
 	notify      func()
 	exit        chan error // ends the running watcher
 }
@@ -61,6 +63,8 @@ func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 	w := &world{atts: atts, complete: true, proofs: map[uint32]proof{}, proves: map[uint32]int{}, links: map[uint32]linkState{}, exit: make(chan error)}
 	prevLink, prevAtt, prevProve, prevWatch, prevNames, prevMax, prevDelay := readLink, currentAttachments, proveGateway, watchChanges, readNameservers, maxWatchStarts, watchRestartDelay
 	h := resetHubForTest(t)
+	prevCarrier := watchCarrier
+	watchCarrier = func(string, uint64) (func() bool, func(), error) { return nil, nil, nil }
 	readLink = func(index uint32) (linkState, error) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -94,10 +98,10 @@ func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 		}
 		return bytes.Clone(p.mac), p.err
 	}
-	watchChanges = func(ctx context.Context, notify func()) error {
+	watchChanges = func(ctx context.Context, reports *networkcontext.Reports, notify func()) error {
 		w.mu.Lock()
 		w.watchStarts++
-		w.notify = notify
+		w.reports, w.notify = reports, notify
 		exit := w.exit
 		w.mu.Unlock()
 		select {
@@ -116,6 +120,7 @@ func newWorld(t *testing.T, atts ...netattach.Attachment) *world {
 			defer h.mu.Unlock()
 			return !h.watching && !h.checking && len(h.reading) == 0
 		})
+		watchCarrier = prevCarrier
 		h.reading <- struct{}{} // happens after the end of the last read
 		readLink, currentAttachments, proveGateway, watchChanges, readNameservers, maxWatchStarts, watchRestartDelay = prevLink, prevAtt, prevProve, prevWatch, prevNames, prevMax, prevDelay
 	})
@@ -164,7 +169,24 @@ func (w *world) apply(m attMutation) {
 	m(w)
 }
 
+// fire is a report: counted first, then told, as the watcher does.
 func (w *world) fire(t *testing.T) {
+	t.Helper()
+	w.mark(t)
+	w.tell(t)
+}
+
+func (w *world) mark(t *testing.T) {
+	t.Helper()
+	waitFor(t, "the watcher to start", func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.reports != nil
+	})
+	w.reports.Mark()
+}
+
+func (w *world) tell(t *testing.T) {
 	t.Helper()
 	var notify func()
 	waitFor(t, "the watcher to start", func() bool {

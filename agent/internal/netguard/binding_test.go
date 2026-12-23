@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"reflect"
@@ -29,6 +30,8 @@ func mustMAC(s string) net.HardwareAddr {
 var fixture = Binding{NetworkID: "n-1", GatewayID: "g-1", GatewayAddress: netip.MustParseAddr("192.168.1.1"),
 	GatewayMAC: mustMAC("a4:2b:b0:11:22:9c"), InterfaceName: "Ethernet", InterfaceIndex: 4, SourceAddress: netip.MustParseAddr("192.168.1.57")}
 
+func nothingReported() (bool, context.Context) { return false, context.Background() }
+
 // loopbackBinding binds to the loopback interface; it skips where that needs
 // a privilege the test does not have.
 func loopbackBinding(t *testing.T) Binding {
@@ -42,7 +45,7 @@ func loopbackBinding(t *testing.T) Binding {
 			continue
 		}
 		b := Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1"),
-			Proven: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }}
+			Proven: func(ctx context.Context, _ time.Duration) error { return ctx.Err() }, Reported: nothingReported}
 		lc := b.ListenConfig()
 		pc, err := lc.ListenPacket(context.Background(), "udp4", "127.0.0.1:0")
 		if errors.Is(err, syscall.EPERM) {
@@ -264,5 +267,79 @@ func TestBinding_CancelEndsAWaitingLookup(t *testing.T) {
 	cancel()
 	if _, err := conn.Read(make([]byte, 512)); err == nil || time.Since(began) > 2*time.Second {
 		t.Fatal(err, time.Since(began))
+	}
+}
+
+// Every question waits for a proof directly before it is written, on a socket that
+// is already open.
+func TestBinding_ReportBeforeAQuestionHoldsIt(t *testing.T) {
+	for _, network := range []string{"udp", "tcp"} {
+		t.Run(network, func(t *testing.T) {
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+			b := loopbackBinding(t)
+			b.Nameservers = []netip.AddrPort{ln.Addr().(*net.TCPAddr).AddrPort()}
+			held, awaited := false, 0
+			b.Reported = func() (bool, context.Context) { return held, context.Background() }
+			b.Proven = func(context.Context, time.Duration) error { awaited++; held = false; return nil }
+			conn, err := b.Resolver().Dial(t.Context(), network, "203.0.113.20:53")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			if _, datagrams := conn.(net.PacketConn); datagrams != (network == "udp") {
+				t.Fatal("the resolver would frame the question wrongly")
+			}
+			before := awaited
+			held = true
+			b.Sending = nil
+			if _, err := conn.Write([]byte("question")); err != nil || awaited != before+1 {
+				t.Fatal(err, awaited-before)
+			}
+			b.Proven = nil
+		})
+	}
+}
+
+func TestBinding_DialWithoutTheReportsFails(t *testing.T) {
+	b := loopbackBinding(t)
+	b.Reported = nil
+	if err := b.AwaitProof(context.Background(), time.Hour); !errors.Is(err, errNoProof) {
+		t.Fatal(err)
+	}
+	if b.MaySend("probe") {
+		t.Fatal("may send")
+	}
+	if _, err := b.DialTCP(context.Background(), "127.0.0.1:9", time.Second); !errors.Is(err, errNoProof) {
+		t.Fatal(err)
+	}
+	if _, err := b.Dialer(time.Second).Dial("tcp4", "127.0.0.1:9"); !errors.Is(err, errReported) {
+		t.Fatal(err)
+	}
+}
+
+// Closing a connection of a scan sends one reset, which nothing repeats.
+func TestDialTCP_CloseResets(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	conn, err := loopbackBinding(t).DialTCP(t.Context(), ln.Addr().String(), 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peer, err := ln.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = peer.Close() }()
+	_ = conn.Close()
+	_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := peer.Read(make([]byte, 1)); err == nil || errors.Is(err, io.EOF) {
+		t.Fatal(err)
 	}
 }

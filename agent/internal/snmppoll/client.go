@@ -70,6 +70,9 @@ type SNMPClientConfig struct {
 	// BeforeSend runs before every packet, the repeats included. It may wait:
 	// the time for the answer starts after it. Its error keeps the packet back.
 	BeforeSend func() error
+	// MaySend is the last look, directly before the write; it does not wait.
+	// After false, BeforeSend runs again. Unset, BeforeSend decides alone.
+	MaySend func() bool
 	// NoPacketLog keeps the exchange out of the debug log.
 	NoPacketLog bool
 }
@@ -133,7 +136,7 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 	}
 
 	if config.BeforeSend != nil {
-		gs.Conn = &gatedConn{Conn: gs.Conn, before: config.BeforeSend}
+		gs.Conn = &gatedConn{Conn: gs.Conn, before: config.BeforeSend, may: config.MaySend}
 	}
 	c := &SNMPClient{client: gs}
 	if config.Context != nil {
@@ -148,6 +151,7 @@ func NewClient(config SNMPClientConfig) (*SNMPClient, error) {
 type gatedConn struct {
 	net.Conn
 	before   func() error
+	may      func() bool // nil: always
 	deadline time.Time
 }
 
@@ -158,15 +162,19 @@ func (c *gatedConn) SetDeadline(t time.Time) error {
 
 func (c *gatedConn) Write(p []byte) (int, error) {
 	asked := time.Now()
-	if err := c.before(); err != nil {
-		return 0, err
-	}
-	if !c.deadline.IsZero() {
-		if err := c.Conn.SetDeadline(c.deadline.Add(time.Since(asked))); err != nil {
+	for {
+		if err := c.before(); err != nil {
 			return 0, err
 		}
+		if !c.deadline.IsZero() {
+			if err := c.Conn.SetDeadline(c.deadline.Add(time.Since(asked))); err != nil {
+				return 0, err
+			}
+		}
+		if c.may == nil || c.may() {
+			return c.Conn.Write(p)
+		}
 	}
-	return c.Conn.Write(p)
 }
 
 // Close releases the underlying connection.

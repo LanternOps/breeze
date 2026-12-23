@@ -215,3 +215,31 @@ func TestNewClient_BeforeSendDoesNotShortenTheTimeout(t *testing.T) {
 		t.Fatalf("waited %s for the answer", waited)
 	}
 }
+
+// writeLog is a connection that notes what is done to it.
+type writeLog struct {
+	net.Conn
+	calls []string
+}
+
+func (c *writeLog) SetDeadline(time.Time) error { c.calls = append(c.calls, "deadline"); return nil }
+func (c *writeLog) Write(p []byte) (int, error) {
+	c.calls = append(c.calls, "write")
+	return len(p), nil
+}
+
+// The last look comes directly before the write, after the deadline was moved.
+func TestGatedConn_LastLookIsDirectlyBeforeTheWrite(t *testing.T) {
+	log := &writeLog{}
+	looks := 0
+	c := &gatedConn{Conn: log, before: func() error { log.calls = append(log.calls, "before"); return nil },
+		may: func() bool { looks++; log.calls = append(log.calls, "may"); return looks > 1 }}
+	_ = c.SetDeadline(time.Now().Add(time.Minute))
+	log.calls = nil
+	if _, err := c.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"before", "deadline", "may", "before", "deadline", "may", "write"}; !reflect.DeepEqual(log.calls, want) {
+		t.Fatal(log.calls)
+	}
+}

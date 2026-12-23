@@ -16,6 +16,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
 	"github.com/breeze-rmm/agent/internal/netattach"
 )
 
@@ -63,7 +64,7 @@ func TestHub_WatcherExitCancelsSessions(t *testing.T) {
 func TestHub_WatcherPanicCancelsSessions(t *testing.T) {
 	ethernet(t)
 	release := make(chan struct{})
-	watchChanges = func(context.Context, func()) error { <-release; panic("watcher") }
+	watchChanges = func(context.Context, *networkcontext.Reports, func()) error { <-release; panic("watcher") }
 	s := begin(t)
 	close(release)
 	<-s.Context().Done()
@@ -103,7 +104,7 @@ func TestHub_StopsAfterMaxStarts(t *testing.T) {
 	w := ethernet(t)
 	maxWatchStarts = 3
 	broken := errors.New("no slot")
-	watchChanges = func(context.Context, func()) error {
+	watchChanges = func(context.Context, *networkcontext.Reports, func()) error {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		w.watchStarts++
@@ -247,7 +248,7 @@ func TestSession_LeavesNoGoroutine(t *testing.T) {
 // Only a test replaces the real functions: no other file assigns the variables
 // that hold them, or takes their address.
 func TestSeamsAreSetOnlyByTests(t *testing.T) {
-	seams := map[string]bool{"currentAttachments": true, "proveGateway": true, "readLink": true, "watchChanges": true, "readNameservers": true,
+	seams := map[string]bool{"currentAttachments": true, "proveGateway": true, "readLink": true, "watchCarrier": true, "watchChanges": true, "readNameservers": true,
 		"maxWatchStarts": true, "watchRestartDelay": true, "sharedHub": true}
 	paths, err := filepath.Glob("*.go")
 	if err != nil {

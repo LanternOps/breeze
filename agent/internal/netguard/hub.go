@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
@@ -21,7 +22,7 @@ var ErrWatchUnavailable = errors.New("netguard: network change watcher unavailab
 // The seams of this file; only tests set them.
 var (
 	currentAttachments = func(ctx context.Context) ([]netattach.Attachment, bool, error) { return netattach.Current(ctx, "") }
-	watchChanges       = networkcontext.WatchChanges
+	watchChanges       = networkcontext.WatchReports
 	// maxWatchStarts limits the watchers this process ever starts; 0 is no limit.
 	maxWatchStarts    = watchStartLimit(runtime.GOOS)
 	watchRestartDelay = time.Second
@@ -59,14 +60,46 @@ type hub struct {
 	// checking: a recheck is running. dirty: something was reported since it
 	// last read.
 	checking, dirty bool
-	checkedAt       time.Time // when the last recheck read
+	covers          uint64        // the reports that the running recheck knows of
+	passed          chan struct{} // closed after each pass of a recheck
+	observed        uint64        // the reports the observers were told of
+	checkedAt       time.Time     // when the last recheck read
 	// reading holds one token while a read of the network's state is under way,
 	// so that a read that hangs is never joined by another.
 	reading chan struct{}
+
+	// reports is counted by the watcher, before it calls notify. Senders compare
+	// it without a lock.
+	reports networkcontext.Reports
+	// alarm ends what waits, such as a connect, when a report comes in. rung is
+	// the count it was last replaced at.
+	alarm atomic.Pointer[alarm]
+	rung  atomic.Uint64
+}
+
+type alarm struct {
+	ctx  context.Context
+	ring context.CancelFunc
+}
+
+func newAlarm() *alarm {
+	a := &alarm{}
+	a.ctx, a.ring = context.WithCancel(context.Background())
+	return a
 }
 
 func newHub() *hub {
-	return &hub{sessions: map[*Session]struct{}{}, reading: make(chan struct{}, 1)}
+	h := &hub{sessions: map[*Session]struct{}{}, reading: make(chan struct{}, 1), passed: make(chan struct{})}
+	h.alarm.Store(newAlarm())
+	return h
+}
+
+// ring ends the alarm if something was reported since the last time. It takes no
+// lock.
+func (h *hub) ring() {
+	if n := h.reports.Count(); h.rung.Swap(n) != n {
+		h.alarm.Swap(newAlarm()).ring()
+	}
 }
 
 // subscribe registers a new session, with the watcher running.
@@ -84,7 +117,7 @@ func (h *hub) subscribe(ctx context.Context) (*Session, error) {
 		h.starts++
 		go h.watch()
 	}
-	s := &Session{hub: h}
+	s := &Session{hub: h, observer: observerOf(ctx)}
 	s.ctx, s.cancel = context.WithCancelCause(ctx)
 	h.sessions[s] = struct{}{}
 	return s, nil
@@ -115,16 +148,18 @@ func (h *hub) watch() {
 		h.cancelAll(&blindError{text: "the change watcher ended", cause: err})
 	}()
 	defer observability.Recoverer("netguard.watch")
-	if e := watchChanges(context.Background(), h.notify); e != nil {
+	if e := watchChanges(context.Background(), &h.reports, h.notify); e != nil {
 		err = e
 	}
 }
 
-// notify runs on the watcher. A report does not say what changed, so it only
-// asks for a recheck.
+// notify runs on the watcher, after the report was counted. A report does not say
+// what changed, so it asks for a recheck.
 func (h *hub) notify() {
+	h.ring()
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.observe()
 	if len(h.sessions) == 0 {
 		return
 	}
@@ -132,6 +167,44 @@ func (h *hub) notify() {
 	if !h.checking {
 		h.checking = true
 		go h.recheck()
+	}
+}
+
+// observe tells the observers of new reports. The caller holds mu.
+func (h *hub) observe() {
+	now := h.reports.Count()
+	for s := range h.sessions {
+		for n := h.observed + 1; s.observer != nil && n <= now; n++ {
+			s.observer.Report(n, h.reports.Time(n))
+		}
+	}
+	h.observed = now
+}
+
+// awaitChecked waits until a recheck that knew of every report so far has found s
+// unchanged, and returns how many those were. It does not wait for notify to ask
+// for one.
+func (h *hub) awaitChecked(ctx context.Context, s *Session) (uint64, error) {
+	for {
+		h.mu.Lock()
+		n := h.reports.Count()
+		if s.checked >= n {
+			h.mu.Unlock()
+			return n, nil
+		}
+		if !h.checking {
+			h.checking = true
+			go h.recheck()
+		} else if h.covers < n {
+			h.dirty = true
+		}
+		passed := h.passed
+		h.mu.Unlock()
+		select {
+		case <-passed:
+		case <-ctx.Done():
+			return 0, context.Cause(ctx)
+		}
 	}
 }
 
@@ -157,6 +230,8 @@ func (h *hub) recheck() {
 		h.mu.Lock()
 		h.checkedAt = time.Now()
 		h.dirty = false // before the read: a later report asks for another one
+		reports := h.reports.Count()
+		h.covers = reports
 		// Only these: a session that gets its snapshot later reads for itself.
 		snapshots := map[*Session]*snapshot{}
 		var links []uint32
@@ -177,8 +252,12 @@ func (h *hub) recheck() {
 			if cause := snap.changed(now); cause != nil {
 				s.cancel(cause)
 				delete(h.sessions, s)
+			} else {
+				s.checked = max(s.checked, reports)
 			}
 		}
+		close(h.passed)
+		h.passed = make(chan struct{})
 		if !h.dirty || len(h.sessions) == 0 {
 			h.checking, h.dirty, failure = false, false, nil
 			h.mu.Unlock()

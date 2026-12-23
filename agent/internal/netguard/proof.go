@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/gatewayproof"
@@ -16,6 +17,9 @@ import (
 // A change without any link event, such as another VLAN on the switch port, is
 // seen only by the next proof. So a proof has an age, and nothing is sent on one
 // that is too old: the sender waits for a new one.
+//
+// A change that the system reports is quicker: the report stops the sending until
+// the gateway has answered again.
 const (
 	// CredentialProofAge is for requests that carry credentials.
 	CredentialProofAge = 5 * time.Second
@@ -32,35 +36,87 @@ var proveGateway = gatewayproof.Prove
 
 var errNoProof = errors.New("netguard: the binding belongs to no session, so nothing proves its gateway")
 
-// AwaitProof returns once the last proof of the gateway is no older than
-// maxAge, and has a new one made when it is. An error means: do not send.
+// settleTimeout ends a session whose network keeps reporting changes: for so long
+// there was no moment in which something could be sent.
+const settleTimeout = 15 * time.Second
+
+var errUnsettled = &blindError{text: "the network does not settle"}
+
+// AwaitProof returns once the last proof of the gateway is no older than maxAge
+// and began after the system's last report of a change; it has a new one made when
+// needed. An error means: do not send. The look at the reports is the last thing
+// it does, so the write belongs directly behind it. Where work lies between, ask
+// MaySend directly before the write.
 func (b Binding) AwaitProof(ctx context.Context, maxAge time.Duration) error {
-	if b.Proven == nil {
+	if b.Proven == nil || b.Reported == nil {
 		return errNoProof
 	}
 	return b.Proven(ctx, maxAge)
 }
 
+// MaySend is the last look before a write: false once a report has come in since
+// the proof, and then AwaitProof has to be asked again. It does not wait and takes
+// no lock. kind names the write for an observer.
+func (b Binding) MaySend(kind string) bool {
+	if b.Reported == nil {
+		return false
+	}
+	if held, _ := b.Reported(); held {
+		return false
+	}
+	if b.Sending != nil {
+		b.Sending(kind)
+	}
+	return true
+}
+
+// RepeatedProbeAge is the age for a probe that the system repeats by itself for
+// that long.
+func RepeatedProbeAge(repeats time.Duration) time.Duration {
+	return max(ProbeProofAge-repeats, CredentialProofAge)
+}
+
+// goodProof is a proof that succeeded. It is never changed.
+type goodProof struct {
+	at      time.Time // when it began
+	reports uint64    // how many reports there were then
+	renewal uint64    // the renewal that made it; 0 is Begin
+}
+
 // proofState is the last proof of a session, and the one that is under way. All
 // senders of the session share them.
 type proofState struct {
-	mu sync.Mutex
-	// at is when the last good proof began; zero after one that failed.
-	at      time.Time
-	running chan struct{} // closed when the proof under way is over; nil without one
-	// begun counts the renewals, and good is the number of the last one that
-	// succeeded: a clock may not move between two of them.
-	begun, good uint64
+	last atomic.Pointer[goodProof] // nil after one that failed
+
+	mu      sync.Mutex
+	running chan struct{} // closed when the renewal under way is over; nil without one
+	begun   uint64        // counts the renewals: a clock may not move between two
 }
 
-func (p *proofState) set(at time.Time) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.at = at
+// reported tells whether a change was reported since p began. It is one atomic
+// comparison, and on Linux also a read of the link's own count, because the kernel
+// may hold a report of a lost link back.
+func (s *Session) reported(p *goodProof) bool {
+	if p.reports != s.hub.reports.Count() {
+		return true
+	}
+	if s.linkMoved != nil && s.linkMoved() {
+		s.hub.reports.Mark()
+		s.hub.ring()
+		return true
+	}
+	return false
+}
+
+// held is Binding.Reported.
+func (s *Session) held() (bool, context.Context) {
+	next := s.hub.alarm.Load() // before the look: a report after it ends this one
+	p := s.proof.last.Load()
+	return s.ctx.Err() != nil || p == nil || s.reported(p), next.ctx
 }
 
 func (s *Session) awaitProof(ctx context.Context, maxAge time.Duration) error {
-	return s.awaitProofThat(ctx, func(p *proofState) bool { return proofAge(p.at) <= maxAge })
+	return s.awaitProofThat(ctx, func(p *goodProof) bool { return proofAge(p.at) <= maxAge })
 }
 
 // Reprove has the gateway answer again. A failure ends the session, and the
@@ -69,7 +125,7 @@ func (s *Session) Reprove(ctx context.Context) error {
 	s.proof.mu.Lock()
 	asked := s.proof.begun
 	s.proof.mu.Unlock()
-	err := s.awaitProofThat(ctx, func(p *proofState) bool { return p.good > asked })
+	err := s.awaitProofThat(ctx, func(p *goodProof) bool { return p.renewal > asked })
 	if err != nil && s.ctx.Err() == nil {
 		s.cancel(fmt.Errorf("%w: %w", ErrNetworkChanged, err))
 	}
@@ -79,7 +135,11 @@ func (s *Session) Reprove(ctx context.Context) error {
 	return nil
 }
 
-func (s *Session) awaitProofThat(ctx context.Context, counts func(*proofState) bool) error {
+func (s *Session) awaitProofThat(ctx context.Context, counts func(*goodProof) bool) error {
+	good := func() bool {
+		p := s.proof.last.Load()
+		return p != nil && counts(p) && !s.reported(p)
+	}
 	for {
 		if s.ctx.Err() != nil {
 			return s.lost()
@@ -87,15 +147,18 @@ func (s *Session) awaitProofThat(ctx context.Context, counts func(*proofState) b
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		s.proof.mu.Lock()
-		if counts(&s.proof) {
-			s.proof.mu.Unlock()
+		if good() {
 			return nil
 		}
+		s.proof.mu.Lock()
 		if s.proof.running == nil {
+			if good() { // renewed since the look above
+				s.proof.mu.Unlock()
+				continue
+			}
 			s.proof.running = make(chan struct{})
 			s.proof.begun++
-			go s.renewProof(s.proof.running)
+			go s.renewProof(s.proof.running, s.proof.begun)
 		}
 		running := s.proof.running
 		s.proof.mu.Unlock()
@@ -107,40 +170,62 @@ func (s *Session) awaitProofThat(ctx context.Context, counts func(*proofState) b
 	}
 }
 
-// renewProof has the gateway answer again, or ends the session. It ends with
-// the session.
-func (s *Session) renewProof(over chan struct{}) {
+// renewProof has the gateway answer again after everything reported so far was
+// checked, or ends the session. It ends with the session.
+func (s *Session) renewProof(over chan struct{}, renewal uint64) {
 	var failure error = &blindError{text: "the proof of the gateway stopped unexpectedly"} // stays if it panics
+	from := time.Now()
+	last := s.proof.last.Load()
+	reported := last != nil && last.reports != s.hub.reports.Count()
 	defer func() {
 		if failure != nil {
 			s.cancel(failure)
 		}
+		if s.observer != nil {
+			s.observer.Hold(from, time.Now(), reported, failure == nil)
+		}
 		s.proof.mu.Lock()
 		defer s.proof.mu.Unlock()
-		if failure == nil {
-			s.proof.good = s.proof.begun // one at a time: it is this one
-		}
 		s.proof.running = nil
 		close(over)
 	}()
 	defer observability.Recoverer("netguard.renewProof")
-	failure = s.proveAgain()
+	ctx, cancel := context.WithTimeoutCause(s.ctx, settleTimeout, errUnsettled)
+	defer cancel()
+	for {
+		reports, err := s.hub.awaitChecked(ctx, s)
+		if err == nil {
+			err = s.proveAgain(ctx, reports, renewal)
+		}
+		if err != nil {
+			failure = err
+			return
+		}
+		if s.hub.reports.Count() == reports {
+			failure = nil
+			return
+		}
+		reported = true // while the gateway answered: that proof does not count
+	}
 }
 
-func (s *Session) proveAgain() error {
+func (s *Session) proveAgain(ctx context.Context, reports, renewal uint64) error {
 	b := s.binding
 	for try := 1; ; try++ {
 		began := time.Now()
-		mac, err := s.prove(s.ctx, b.InterfaceName, b.InterfaceIndex, b.SourceAddress, b.GatewayAddress)
+		mac, err := s.prove(ctx, b.InterfaceName, b.InterfaceIndex, b.SourceAddress, b.GatewayAddress)
 		if err == nil && (len(mac) == 0 || !bytes.Equal(mac, b.GatewayMAC)) {
 			return fmt.Errorf("%w: another gateway answers", ErrNetworkChanged)
 		}
 		if err == nil {
-			s.proof.set(began)
+			s.proof.last.Store(&goodProof{at: began, reports: reports, renewal: renewal})
 			return nil
 		}
-		s.proof.set(time.Time{}) // nothing is sent before one succeeds
-		if try == proofTries || s.ctx.Err() != nil {
+		s.proof.last.Store(nil) // nothing is sent before one succeeds
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		if try == proofTries {
 			return fmt.Errorf("%w: %w", ErrNetworkChanged, err)
 		}
 	}

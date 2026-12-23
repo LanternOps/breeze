@@ -74,10 +74,7 @@ func pingSweepWith(ctx context.Context, b *netguard.Binding, targets []net.IP, t
 			defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
 			for ip := range jobs {
 				runProbe("discovery.pingWorker", b != nil, func() {
-					if !mayProbe(ctx, b, 0) {
-						return
-					}
-					if rtt, ok := pingWithConn(conn, ip, timeout); ok {
+					if rtt, ok := pingWithConn(ctx, b, conn, ip, timeout); ok {
 						results <- PingResult{IP: ip, RTT: rtt}
 					}
 				})
@@ -107,7 +104,7 @@ produce:
 
 // pingWithConn pings a single target using a shared ICMP connection.
 // Returns the round-trip time and true if the target responded.
-func pingWithConn(conn net.PacketConn, ip net.IP, timeout time.Duration) (time.Duration, bool) {
+func pingWithConn(ctx context.Context, b *netguard.Binding, conn net.PacketConn, ip net.IP, timeout time.Duration) (time.Duration, bool) {
 	ip = ip.To4()
 	if ip == nil {
 		return 0, false
@@ -129,13 +126,23 @@ func pingWithConn(conn net.PacketConn, ip net.IP, timeout time.Duration) (time.D
 		return 0, false
 	}
 
-	if err := conn.SetDeadline(time.Now().Add(timeout)); err != nil {
-		return 0, false
-	}
-
-	sendTime := time.Now()
-	if _, err := conn.WriteTo(payload, &net.IPAddr{IP: ip}); err != nil {
-		return 0, false
+	target := &net.IPAddr{IP: ip}
+	var sendTime time.Time
+	for sent := false; !sent; {
+		if !mayProbe(ctx, b, 0) {
+			return 0, false
+		}
+		sendTime = time.Now()
+		if err := conn.SetDeadline(sendTime.Add(timeout)); err != nil {
+			return 0, false
+		}
+		if b != nil && !b.MaySend("ping") {
+			continue // reported since: wait again
+		}
+		if _, err := conn.WriteTo(payload, target); err != nil {
+			return 0, false
+		}
+		sent = true
 	}
 
 	targetStr := ip.String()

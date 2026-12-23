@@ -133,6 +133,87 @@ func TestBoundProbes_NothingIsSentWithoutAProof(t *testing.T) {
 	}
 }
 
+// gate is a session in which a report comes in directly after every proof that was
+// accepted, a few times: that is, in the time between the check and the write.
+type gate struct {
+	mu      sync.Mutex
+	reports int
+	held    bool
+	proofs  int
+}
+
+func (g *gate) await(ctx context.Context, _ time.Duration) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.held = false
+	g.proofs++
+	return ctx.Err()
+}
+
+func (g *gate) reported() (bool, context.Context) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.held && g.reports > 0 {
+		g.reports--
+		g.held = true
+	}
+	return g.held, context.Background()
+}
+
+// Every kind of packet has a last look at the reports directly before its write,
+// after the socket is open and the packet is built.
+func TestBoundProbes_ReportBetweenTheProofAndTheWriteHoldsIt(t *testing.T) {
+	target := []net.IP{net.IPv4(127, 0, 0, 1)}
+	_, subnet, _ := net.ParseCIDR("192.168.1.8/32")
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	port := listener.Addr().(*net.TCPAddr).Port
+	for name, probe := range map[string]func(t *testing.T, b *netguard.Binding) bool{
+		"ping": func(_ *testing.T, b *netguard.Binding) bool {
+			sent := 0
+			openers.listenICMP = func(context.Context, *netguard.Binding) (net.PacketConn, error) {
+				return &countingConn{sent: &sent}, nil
+			}
+			pingSweepWith(context.Background(), b, target, time.Millisecond, 1)
+			return sent == 1
+		},
+		"tcp": func(_ *testing.T, b *netguard.Binding) bool {
+			openers.dialTCP = systemDialTCP
+			return len(scanPortsWith(context.Background(), b, target, []PortRange{{port, port}}, 5*time.Second, 1)) == 1
+		},
+		"arp": func(_ *testing.T, b *netguard.Binding) bool {
+			sent := 0
+			sendARPRequests(context.Background(), b, func([]byte) error { sent++; return nil }, net.HardwareAddr{0, 0x1a, 0x8c, 0, 0, 1}, net.IPv4(192, 168, 1, 57).To4(), subnet, nil)
+			return sent == 1
+		},
+		"snmp": func(t *testing.T, b *netguard.Binding) bool {
+			openers.newSNMPClient = systemNewSNMPClient
+			cred := SNMPCredential{Version: "v2c", Community: "fixture", Port: int(snmpDevice(t, "SW")), Timeout: time.Second}
+			return len(discoverSNMPWith(context.Background(), b, target, []SNMPCredential{cred}, time.Second, 1)) == 1
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			recordOpeners(t)
+			b := loopbackBinding(t)
+			g := &gate{reports: 3}
+			b.Proven, b.Reported = g.await, g.reported
+			b.Sending = func(kind string) {
+				g.mu.Lock()
+				defer g.mu.Unlock()
+				if g.held || kind != name {
+					t.Errorf("%s written, held: %v", kind, g.held)
+				}
+			}
+			if !probe(t, &b) || g.reports != 0 || g.proofs < 4 {
+				t.Fatalf("not sent after the reports, or not held: %d reports left, %d proofs", g.reports, g.proofs)
+			}
+		})
+	}
+}
+
 // The physical walks page on one session, and every page carries the community.
 func TestBoundWalk_AsksBeforeEveryRequest(t *testing.T) {
 	b := loopbackBinding(t)

@@ -20,6 +20,11 @@ func (then linkState) holds(now linkState) bool {
 // readLink is a seam; only tests set it.
 var readLink = liveLink
 
+// watchCarrier is a seam; only tests set it. It returns a look at whether the
+// link's count differs from changes, which is cheap enough for every send. A count
+// that cannot be read any more differs.
+var watchCarrier = liveCarrier
+
 func liveLink(index uint32) (linkState, error) {
 	iface, err := net.InterfaceByIndex(int(index))
 	if err != nil {

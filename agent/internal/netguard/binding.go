@@ -13,6 +13,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -42,7 +43,16 @@ type Binding struct {
 	// Proven waits until the gateway's last proof is no older than maxAge. The
 	// session sets it; see AwaitProof.
 	Proven func(ctx context.Context, maxAge time.Duration) error
+	// Reported tells, without waiting, whether a change was reported since that
+	// proof. The context ends with the next report. The session sets it.
+	Reported func() (held bool, next context.Context)
+	// Sending is told of each write; nil unless the session has an observer.
+	Sending func(kind string)
 }
+
+// errReported: a change was reported before a probe was through. The probe says
+// nothing about its target.
+var errReported = errors.New("netguard: a network change was reported")
 
 // ErrNoNameserver: the bound interface has no DNS server, so a name cannot be
 // looked up through it.
@@ -58,7 +68,8 @@ func (b Binding) Control() func(network, address string, c syscall.RawConn) erro
 	return netbind.Control(b.InterfaceIndex, false)
 }
 
-// Dialer dials TCP from the bound interface and source address.
+// Dialer dials TCP from the bound interface and source address. A connect fails
+// when a change was reported since the last proof; DialTCP waits instead.
 func (b Binding) Dialer(timeout time.Duration) *net.Dialer {
 	d := b.plainDialer("tcp", timeout)
 	d.Resolver = b.Resolver()
@@ -77,6 +88,20 @@ func (b Binding) plainDialer(protocol string, timeout time.Duration) *net.Dialer
 	d := &net.Dialer{Timeout: timeout, Control: b.Control()}
 	// A multipath connection may open more paths, which nothing binds.
 	d.SetMultipathTCP(false)
+	if protocol != "udp" {
+		// The last look comes after the socket is open and held to the interface. Go
+		// binds the source address and connects directly after it.
+		bind := d.Control
+		d.Control = func(network, address string, c syscall.RawConn) error {
+			if err := bind(network, address, c); err != nil {
+				return err
+			}
+			if !b.MaySend("tcp") {
+				return errReported
+			}
+			return nil
+		}
+	}
 	source := net.IP(b.SourceAddress.AsSlice())
 	if protocol == "udp" {
 		d.LocalAddr = &net.UDPAddr{IP: source}
@@ -84,6 +109,48 @@ func (b Binding) plainDialer(protocol string, timeout time.Duration) *net.Dialer
 		d.LocalAddr = &net.TCPAddr{IP: source}
 	}
 	return d
+}
+
+// DialTCP connects once the gateway is proven, and waits for an answer for that
+// long in all. The system repeats an unanswered SYN by itself, so a report closes
+// the socket at once; the connect is tried again after the next proof, for the time
+// that is left.
+func (b Binding) DialTCP(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) {
+	for left := timeout; ; {
+		if err := b.AwaitProof(ctx, RepeatedProbeAge(timeout)); err != nil {
+			return nil, err
+		}
+		began := time.Now()
+		conn, err := b.dialUntilReport(ctx, "tcp", address, left)
+		if !errors.Is(err, errReported) || ctx.Err() != nil {
+			return conn, err
+		}
+		if left -= time.Since(began); left <= 0 {
+			return nil, err
+		}
+	}
+}
+
+func (b Binding) dialUntilReport(ctx context.Context, network, address string, timeout time.Duration) (net.Conn, error) {
+	if b.Reported == nil {
+		return nil, errNoProof
+	}
+	_, next := b.Reported()
+	dial, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	defer context.AfterFunc(next, func() { cancel(errReported) })()
+	conn, err := b.plainDialer("tcp", timeout).DialContext(dial, network, address)
+	if err != nil {
+		if errors.Is(context.Cause(dial), errReported) {
+			err = errReported
+		}
+		return nil, err
+	}
+	// Closing it then sends one reset, which the system does not repeat.
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.SetLinger(0)
+	}
+	return conn, nil
 }
 
 // ListenConfig listens on the bound interface. The caller names
@@ -103,23 +170,76 @@ func (b Binding) Resolver() *net.Resolver {
 				return nil, ErrNoNameserver
 			}
 			server := b.Nameservers[int((turn.Add(1)-1)%uint32(len(b.Nameservers)))]
-			if err := b.AwaitProof(ctx, ProbeProofAge); err != nil {
+			await := func() error { return b.AwaitProof(ctx, ProbeProofAge) }
+			if err := await(); err != nil {
 				return nil, err
 			}
 			// Without a resolver of its own: the server is an address.
-			protocol := "udp"
-			if len(network) >= 3 && network[:3] == "tcp" {
-				protocol = "tcp"
-			}
-			conn, err := b.plainDialer(protocol, 0).DialContext(ctx, network, server.String())
-			if err != nil {
-				return nil, err
+			var conn net.Conn
+			var err error
+			if strings.HasPrefix(network, "tcp") {
+				if conn, err = b.dialUntilReport(ctx, network, server.String(), 0); err != nil {
+					return nil, err
+				}
+				// The system repeats what is not acknowledged.
+				held, next := b.Reported()
+				context.AfterFunc(next, func() { _ = conn.Close() })
+				if held {
+					_ = conn.Close()
+				}
+				conn = &gatedTCP{Conn: conn, await: await, b: b}
+			} else {
+				if conn, err = b.plainDialer("udp", 0).DialContext(ctx, network, server.String()); err != nil {
+					return nil, err
+				}
+				udp, ok := conn.(*net.UDPConn)
+				if !ok {
+					_ = conn.Close()
+					return nil, errIncomplete
+				}
+				conn = &gatedUDP{UDPConn: udp, await: await, b: b}
 			}
 			// The resolver does not look at ctx while it waits for the answer. It
 			// ends ctx itself after each exchange.
 			context.AfterFunc(ctx, func() { _ = conn.Close() })
 			return conn, nil
 		},
+	}
+}
+
+// gatedUDP and gatedTCP await a proof directly before each question. The resolver
+// tells the two apart by net.PacketConn, so they are not one type.
+type gatedUDP struct {
+	*net.UDPConn
+	await func() error
+	b     Binding
+}
+
+func (c *gatedUDP) Write(p []byte) (int, error) {
+	if err := awaitSend(c.await, c.b, "dns"); err != nil {
+		return 0, err
+	}
+	return c.UDPConn.Write(p)
+}
+
+type gatedTCP struct {
+	net.Conn
+	await func() error
+	b     Binding
+}
+
+func (c *gatedTCP) Write(p []byte) (int, error) {
+	if err := awaitSend(c.await, c.b, "dns"); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
+}
+
+func awaitSend(await func() error, b Binding, kind string) error {
+	for {
+		if err := await(); err != nil || b.MaySend(kind) {
+			return err
+		}
 	}
 }
 

@@ -19,7 +19,9 @@ import (
 
 var fixtureBinding = netguard.Binding{NetworkID: "n-1", GatewayID: "g-1", GatewayAddress: netip.MustParseAddr("192.168.1.1"),
 	GatewayMAC: net.HardwareAddr{0xa4, 0x2b, 0xb0, 0x11, 0x22, 0x9c}, InterfaceName: "Ethernet", InterfaceIndex: 4, SourceAddress: netip.MustParseAddr("192.168.1.57"),
-	Proven: alwaysProven}
+	Proven: alwaysProven, Reported: nothingReported}
+
+func nothingReported() (bool, context.Context) { return false, context.Background() }
 
 func alwaysProven(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 
@@ -33,7 +35,7 @@ func loopbackBinding(t *testing.T) netguard.Binding {
 		if iface.Flags&net.FlagLoopback == 0 || iface.Flags&net.FlagUp == 0 {
 			continue
 		}
-		b := netguard.Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1"), Proven: alwaysProven}
+		b := netguard.Binding{InterfaceName: iface.Name, InterfaceIndex: uint32(iface.Index), SourceAddress: netip.MustParseAddr("127.0.0.1"), Proven: alwaysProven, Reported: nothingReported}
 		lc := b.ListenConfig()
 		pc, err := lc.ListenPacket(context.Background(), "udp4", "127.0.0.1:0")
 		if errors.Is(err, syscall.EPERM) {

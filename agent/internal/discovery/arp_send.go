@@ -34,14 +34,13 @@ func sendARPRequests(ctx context.Context, b *netguard.Binding, write func(frame 
 			continue
 		}
 
-		if !mayProbe(ctx, b, 0) {
-			return
-		}
 		frame, err := arpRequestFrame(sourceMAC, sourceIP, ipCopy)
 		if err != nil {
 			continue
 		}
-
+		if !awaitSend(ctx, b, "arp") {
+			return
+		}
 		if err := write(frame); err != nil {
 			slog.Debug("Failed to send ARP request", "error", err)
 		}

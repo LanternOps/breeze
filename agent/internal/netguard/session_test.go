@@ -265,19 +265,20 @@ func TestSession_OtherInterfaceChangeDoesNotCancel(t *testing.T) {
 }
 
 // The proof on Windows deletes the gateway's neighbour entry and resolves it
-// again, and macOS reports neighbour entries as route changes. A recheck in the
-// moment without an entry must cancel neither this session nor another one.
+// again, and macOS tells of neighbour entries, without counting them as a report. A
+// recheck in the moment without an entry must cancel neither this session nor
+// another one.
 func TestSession_ProofOnTheWireDoesNotCancelAnySession(t *testing.T) {
 	w := ethernet(t)
 	first, other := begin(t), begin(t)
 	var rechecks int
 	w.onProve = func(index uint32) {
 		w.apply(setCachedMAC(index, "")) // the entry is gone
-		w.fire(t)
+		w.tell(t)
 		waitRecheck(t)
 		rechecks++
 		w.apply(setCachedMAC(index, goodMAC)) // and resolved again
-		w.fire(t)
+		w.tell(t)
 		waitRecheck(t)
 	}
 	for range 2 {

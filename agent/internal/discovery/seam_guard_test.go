@@ -46,7 +46,7 @@ var harmlessNames = map[string]*regexp.Regexp{
 	"net/http": regexp.MustCompile(`^(Header|Method\w+|Status\w+)$`),
 	"github.com/breeze-rmm/agent/internal/httputil":     regexp.MustCompile(`^RetryConfig$`),
 	"github.com/breeze-rmm/agent/internal/snmppoll":     regexp.MustCompile(`^(OctetStringToText|SNMP(Auth|Client|ClientConfig|Version)|SnmpStatusError|Version(1|2c|3)|\w+OID|AssembleFdbV2|Fdb(Column|Status\w+|Tables|V2Row)|NewFdbColumn|Parse(Auth|Priv)Protocol|VLANMappingComplete)$`),
-	"github.com/breeze-rmm/agent/internal/netguard":     regexp.MustCompile(`^(Binding|CredentialProofAge|Err[A-Z]\w*|ExpectedGateway|MaxObserved|MismatchError|ProbeProofAge)$`),
+	"github.com/breeze-rmm/agent/internal/netguard":     regexp.MustCompile(`^(Binding|CredentialProofAge|Err[A-Z]\w*|ExpectedGateway|MaxObserved|MismatchError|ProbeProofAge|RepeatedProbeAge)$`),
 	"github.com/breeze-rmm/agent/internal/netattach":    regexp.MustCompile(`^Attachment$`),
 	"github.com/breeze-rmm/agent/internal/gatewayproof": regexp.MustCompile(`^(Err[A-Z]\w*|Interface)$`),
 	"github.com/breeze-rmm/agent/internal/procspawn":    regexp.MustCompile(`^$`),
@@ -66,7 +66,7 @@ var allowedOpens = map[string][]string{
 	"../snmppoll/client.go":  {"gosnmp.GoSNMP"},
 	// The session, and the dialers of the binding.
 	"../heartbeat/handlers_network_guarded.go": {"netguard.Begin"},
-	"../netguard/binding.go":                   {"net.Dialer", "net.ListenConfig", "net.Resolver"},
+	"../netguard/binding.go":                   {"net.Dialer", "net.ListenConfig", "net.Resolver", "net.TCPConn", "net.UDPConn"},
 	"../netguard/hub.go":                       {"netattach.Current"},
 	"../netguard/proof.go":                     {"gatewayproof.Prove"},
 	// The socket options that bind.

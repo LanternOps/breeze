@@ -61,8 +61,20 @@ func mayProbe(ctx context.Context, b *netguard.Binding, repeats time.Duration) b
 	if b == nil {
 		return ctx.Err() == nil
 	}
-	maxAge := max(netguard.ProbeProofAge-repeats, netguard.CredentialProofAge)
-	return b.AwaitProof(ctx, maxAge) == nil && ctx.Err() == nil
+	return b.AwaitProof(ctx, netguard.RepeatedProbeAge(repeats)) == nil && ctx.Err() == nil
+}
+
+// awaitSend is mayProbe for a packet that the caller writes directly after it. All
+// other work, such as building the packet, comes before.
+func awaitSend(ctx context.Context, b *netguard.Binding, kind string) bool {
+	for {
+		if !mayProbe(ctx, b, 0) {
+			return false
+		}
+		if b == nil || b.MaySend(kind) {
+			return true
+		}
+	}
 }
 
 func systemCheckBinding(ctx context.Context, b *netguard.Binding) error {
@@ -78,7 +90,7 @@ func systemDialTCP(ctx context.Context, b *netguard.Binding, address string, tim
 	if b == nil {
 		return net.DialTimeout("tcp", address, timeout)
 	}
-	return b.Dialer(timeout).DialContext(ctx, "tcp", address)
+	return b.DialTCP(ctx, address, timeout)
 }
 
 func systemListenICMP(ctx context.Context, b *netguard.Binding) (net.PacketConn, error) {
@@ -100,6 +112,7 @@ func boundSNMPConfig(ctx context.Context, b *netguard.Binding, cfg snmppoll.SNMP
 		cfg.Context = ctx
 		cfg.NoPacketLog = true
 		cfg.BeforeSend = func() error { return b.AwaitProof(ctx, netguard.CredentialProofAge) }
+		cfg.MaySend = func() bool { return b.MaySend("snmp") }
 	}
 	return cfg
 }

@@ -9,7 +9,21 @@ import (
 	"syscall"
 )
 
+// WatchChanges calls notify after a change of a link, an address or a route, until
+// ctx is done.
 func WatchChanges(ctx context.Context, notify func()) error {
+	return watchChanges(ctx, nil, notify)
+}
+
+// WatchReports is WatchChanges that also counts each report in reports at the
+// earliest moment, before notify runs: right after the read. Messages
+// about neighbour entries are not counted (RoutingChange), but do call notify. A
+// read that cannot be parsed does not end it.
+func WatchReports(ctx context.Context, reports *Reports, notify func()) error {
+	return watchChanges(ctx, reports, notify)
+}
+
+func watchChanges(ctx context.Context, reports *Reports, notify func()) error {
 	fd, e := syscall.Socket(syscall.AF_ROUTE, syscall.SOCK_RAW, syscall.AF_UNSPEC)
 	if e != nil {
 		return e
@@ -24,6 +38,9 @@ func WatchChanges(ctx context.Context, notify func()) error {
 			return e
 		}
 		n, _, e := syscall.Recvfrom(fd, b, 0)
+		if e == nil && reports != nil && RoutingChange(b[:n]) {
+			reports.Mark()
+		}
 		if errors.Is(e, syscall.EAGAIN) || errors.Is(e, syscall.EINTR) {
 			continue
 		}
@@ -31,6 +48,10 @@ func WatchChanges(ctx context.Context, notify func()) error {
 			return e
 		}
 		messages, e := route.ParseRIB(route.RIBTypeRoute, b[:n])
+		if e != nil && reports != nil {
+			notify()
+			continue
+		}
 		if e != nil {
 			return e
 		}

@@ -13,7 +13,14 @@ import (
 )
 
 // age makes the session's last proof that old.
-func age(s *Session, d time.Duration) { s.proof.set(time.Now().Add(-d)) }
+func age(s *Session, d time.Duration) {
+	p := goodProof{reports: s.hub.reports.Count()}
+	if last := s.proof.last.Load(); last != nil {
+		p = *last
+	}
+	p.at = time.Now().Add(-d)
+	s.proof.last.Store(&p)
+}
 
 func TestAwaitProof_FreshProofCostsNothing(t *testing.T) {
 	w := ethernet(t)
