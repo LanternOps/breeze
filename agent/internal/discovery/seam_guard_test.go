@@ -38,7 +38,7 @@ var harmlessImports = regexp.MustCompile(`^(bufio|bytes|cmp|context|crypto/rand|
 var harmlessNames = map[string]*regexp.Regexp{
 	"net": regexp.MustCompile(`^(Addr|CIDRMask|Conn|DNSError|Err[A-Z]\w*|Error|Flag(Loopback|Running|Up)|HardwareAddr|IP|IPAddr|IPMask|IPNet|IPv4|Interface|InterfaceBy(Index|Name)|Interfaces` +
 		`|JoinHostPort|PacketConn|Parse(CIDR|IP|MAC)|TCPAddr|UDPAddr)$`),
-	"os":                    regexp.MustCompile(`^(CreateTemp|Err[A-Z]\w*|File|Getpid|Lstat|MkdirAll|Open|ReadDir|ReadFile|Readlink|Remove|Rename)$`),
+	"os":                    regexp.MustCompile(`^(CreateTemp|Err[A-Z]\w*|File|Getpid|Lstat|MkdirAll|Open|ReadDir|ReadFile|Readlink|Remove|Rename|SameFile|Stat)$`),
 	"syscall":               regexp.MustCompile(`^(RawConn|Errno|E[A-Z]+)$`),
 	"golang.org/x/net/icmp": regexp.MustCompile(`^(Echo|Message|ParseMessage)$`),
 	"github.com/gosnmp/gosnmp": regexp.MustCompile(`^(AES\w*|Asn1BER|Auth(NoPriv|Priv)|AuthorizationError|Counter(32|64)|DES|EndOfMibView|Err[A-Z]\w*|Gauge32|Integer|MD5|NewLogger|No[A-Z]\w*|Null|OctetString` +

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
@@ -34,6 +35,27 @@ func TestBegin_SelectsNonPrimaryMatch(t *testing.T) { // review focus 3
 	if w.proveCalls(7) != 0 {
 		t.Fatal("proved an interface whose gateway is not expected")
 	}
+}
+
+// Names are optional: a system service that does not answer costs the names, not
+// the session.
+func TestBegin_DNSReadThatHangsCostsOnlyTheNames(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorld(t, att("Ethernet", 4, "192.168.1.57/24", "192.168.1.1", true))
+		w.setProof(4, goodMAC)
+		readNameservers = func(ctx context.Context, _ uint32) []netip.AddrPort {
+			<-ctx.Done()
+			return nil
+		}
+		s, err := Begin(context.Background(), []ExpectedGateway{gwA})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if b := s.Binding(); b.InterfaceIndex != 4 || len(b.Nameservers) != 0 {
+			t.Fatal(b)
+		}
+	})
 }
 
 func TestBegin_ProvesEachCandidateUntilMACMatches(t *testing.T) { // one gateway address on two LANs (spec section 1)

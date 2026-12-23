@@ -228,7 +228,11 @@ func (s *Session) establish(expected []ExpectedGateway) error {
 }
 
 func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.HardwareAddr, link linkState, proof *goodProof) error {
-	nameservers, err := guardedRead(s.ctx, s.hub, func(ctx context.Context) []netip.AddrPort { return readNameservers(ctx, a.InterfaceIndex) })
+	nameservers, err := guardedRead(s.ctx, s.hub, func(ctx context.Context) []netip.AddrPort {
+		ctx, cancel := context.WithTimeout(ctx, nameserverTimeout)
+		defer cancel()
+		return readNameservers(ctx, a.InterfaceIndex)
+	})
 	if err != nil {
 		return err
 	}

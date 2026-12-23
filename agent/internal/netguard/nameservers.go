@@ -4,13 +4,16 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"time"
 
 	"github.com/breeze-rmm/agent/internal/collectors/networkcontext"
 )
 
+// nameserverTimeout is less than recheckTimeout, which would end the session: on
+// Linux a system service is asked, and that may hang.
+const nameserverTimeout = 2 * time.Second
+
 func liveNameservers(ctx context.Context, ifaceIndex uint32) []netip.AddrPort {
-	ctx, cancel := context.WithTimeout(ctx, recheckTimeout)
-	defer cancel()
 	return nameserversFrom(ctx, networkcontext.NewReader("netguard"), ifaceIndex)
 }
 
