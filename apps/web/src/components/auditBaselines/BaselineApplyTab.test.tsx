@@ -254,4 +254,24 @@ describe('BaselineApplyTab says what Approve, Reject and Execute did', () => {
     expect(await screen.findByText('Apply approval request has already been consumed')).toBeInTheDocument();
     await waitFor(() => expect(listReads()).toBe(2));
   });
+
+  it('Execute is off while its request runs, so it is sent once', async () => {
+    let finish!: (r: Response) => void;
+    showToast.mockReset();
+    fetchMock.mockReset();
+    fetchMock.mockImplementation((_input, init) =>
+      (init as RequestInit | undefined)?.method === 'POST'
+        ? new Promise<Response>((resolve) => { finish = resolve; })
+        : Promise.resolve(response({ data: [row('approved')] })));
+    render(<BaselineApplyTab mode="approvals-only" />);
+    const button = await screen.findByRole('button', { name: /execute/i });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.click(button);
+    expect(fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')).toHaveLength(1);
+    expect(showToast).not.toHaveBeenCalled();
+    finish(response({ queued: [{ deviceId: 'd1' }], skipped: [], failed: [] }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: /execute/i })).toBeEnabled());
+  });
 });

@@ -107,4 +107,24 @@ describe('SoftwarePolicyTab — a linked policy outside of the list', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
     await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-own', { featureType: 'software_policy', featurePolicyId: 'far-away' }));
   });
+
+  it('never carries the name of the earlier policy while the next one is read', async () => {
+    let answerSecond!: (r: unknown) => void;
+    const item = (id: string, name: string) => ({ ok: true, json: async () => ({ data: { id, name, mode: 'allowlist' } }) });
+    fetchWithAuthMock.mockImplementation(((url: string) => {
+      if (url === '/software-policies/first') return Promise.resolve(item('first', 'First policy'));
+      if (url === '/software-policies/second') return new Promise((resolve) => { answerSecond = resolve; });
+      return Promise.resolve({ ok: true, json: async () => ({ data: [], pagination: { total: 120 } }) });
+    }) as never);
+    const { rerender } = render(<SoftwarePolicyTab {...baseProps} parentLink={parentLink('first')} />);
+    const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('First policy'));
+
+    rerender(<SoftwarePolicyTab {...baseProps} parentLink={parentLink('second')} />);
+    await waitFor(() => expect(answerSecond).toBeDefined());
+    expect(select.value).toBe('second');
+    expect(select.selectedOptions[0]!.textContent).not.toBe('First policy');
+    answerSecond(item('second', 'Second policy'));
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Second policy'));
+  });
 });
