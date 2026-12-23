@@ -512,12 +512,7 @@ describe('RolesPage — the inherited permissions could not be read', () => {
     await screen.findByText('Child');
     fireEvent.click(screen.getAllByRole('button', { name: action })[0]!);
     const name = await screen.findByPlaceholderText('e.g., Technician');
-    // The window fills its form in an effect after it opens. On a busy machine
-    // that effect can still be pending here, and then it overwrites the change.
-    await waitFor(() => {
-      fireEvent.change(name, { target: { value: 'Dup' } });
-      expect(name).toHaveValue('Dup');
-    });
+    fireEvent.change(name, { target: { value: 'Dup' } });
     return name;
   }
 

@@ -53,6 +53,7 @@
       "providerUnavailable": "Bu uzaktan erişim aracı artık bu cihaz için kullanılamıyor. Sayfayı yenileyip tekrar deneyin."
     },
     "fallback": {
+      "openInBrowser": "Tarayıcıda aç",
       "linuxLimitation": "Linux görüntüleyici henüz aracısı hizmet olarak çalışan bir cihazda uzak masaüstü açamaz; tüm Windows cihazları bu kapsamdadır.",
       "linuxFirstRun": "Linux'ta indirmeyi yürütülebilir hale getirin (chmod +x) ve bir kez çalıştırın. Bu, izleyiciyi kaydeder, böylece oturumlar bundan sonra otomatik olarak açılır.",
       "linuxFuse": "Pencere açmadan kapanırsa FUSE 2 gerekir: Debian 13 / Ubuntu 24.04+ için libfuse2t64, eski sürümler için libfuse2 yükleyin ya da --appimage-extract-and-run ile çalıştırın.",
@@ -115,6 +116,9 @@
     },
     "opensNewWindow": "(yeni bir pencerede açılır)",
     "split": {
+      "connectInBrowser": "Tarayıcıda bağlan",
+      "openInBrowser": "Tarayıcıda aç",
+      "openInBrowserUnsupported": "Bu tarayıcı uzak masaüstünü gösteremiyor.",
       "builtInViewer": "Yerleşik görüntüleyici",
       "connectWith": "{{name}} ile bağlan",
       "connectWithBuiltIn": "Yerleşik görüntüleyici ile bağlan",
