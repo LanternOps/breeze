@@ -235,7 +235,9 @@ export function Dialog({
         const last = nodes[nodes.length - 1];
         // Focus can also be on the panel, or on text in it that took focus from a control that went.
         const active = document.activeElement;
-        const beforeFirst = active !== null && (first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
+        const beforeFirst =
+          panelRef.current.contains(active) &&
+          (first.compareDocumentPosition(active!) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;
         if (e.shiftKey && (active === first || beforeFirst)) {
           e.preventDefault();
           last.focus();
