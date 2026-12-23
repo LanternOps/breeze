@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FilterConditionGroup, FilterFieldDefinition } from '@breeze/shared';
+import { unreadableValue } from '../list/listFilterCodec';
 import { FilterBar } from './FilterBar';
 import type { FilterBarProps, FilterBarState } from './types';
 
@@ -23,19 +24,26 @@ export interface Seen {
   filter: FilterConditionGroup | null;
   search: string;
   searches: string[];
+  /** Every filter set, with the options it was set with. */
+  sets: Array<[FilterConditionGroup | null, { stored?: boolean } | undefined]>;
 }
 
 export function Host({ seen, initial, ...props }: { seen: Seen; initial?: Partial<FilterBarState> } & Partial<FilterBarProps>) {
   const [filter, setFilter] = useState<FilterConditionGroup | null>(initial?.filter ?? null);
   const [search, setSearch] = useState(initial?.search ?? '');
   const [unreadable, setUnreadable] = useState(initial?.unreadable ?? false);
+  const [unreadableFilter, setUnreadableFilter] = useState(initial?.unreadableFilter);
   seen.filter = filter;
   seen.search = search;
   const state: FilterBarState = {
     filter,
-    setFilter: (next) => {
-      setUnreadable(false);
-      setFilter(next);
+    setFilter: (next, opts) => {
+      seen.sets.push([next, opts]);
+      // As the list's URL state does: a stored filter with a part that cannot be read is held whole.
+      const raw = opts?.stored ? unreadableValue(next) : null;
+      setUnreadable(raw !== null);
+      setUnreadableFilter(raw ?? undefined);
+      setFilter(raw === null ? next : null);
     },
     search,
     setSearch: (next) => {
@@ -44,12 +52,14 @@ export function Host({ seen, initial, ...props }: { seen: Seen; initial?: Partia
     },
     clearFilters: () => {
       setUnreadable(false);
+      setUnreadableFilter(undefined);
       setFilter(null);
       setSearch('');
     },
     unreadable,
+    unreadableFilter,
   };
   return <FilterBar fields={FIELDS} search={{ scope: 'Search tickets by subject' }} testId="bar" {...props} state={state} />;
 }
 
-export const newSeen = (): Seen => ({ filter: null, search: '', searches: [] });
+export const newSeen = (): Seen => ({ filter: null, search: '', searches: [], sets: [] });

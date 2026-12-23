@@ -8,7 +8,7 @@ import { ConditionRow } from './ConditionRow';
 import { OperatorSelector } from './OperatorSelector';
 import { FILTER_FIELDS } from './filterFields';
 import { FilterValueEditor, summarizeCondition } from '../devices/FilterValueEditor';
-import { defaultConditionForField } from '../devices/FilterChipBar';
+import { defaultConditionForField } from './defaultFilterValue';
 import { ConditionEditor } from '../shared/filter/ConditionEditor';
 import { conditionIsReady } from '../shared/filter/conditionIsReady';
 import { defaultConditionForField as defaultCondition, defaultFilterValue } from './defaultFilterValue';
