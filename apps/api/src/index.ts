@@ -87,6 +87,7 @@ import { orgMergeRoutes } from './routes/orgMerge';
 import { orgArchiveRoutes } from './routes/orgArchive';
 import { orgSummaryRoutes } from './routes/orgSummary';
 import { siteSummaryRoutes } from './routes/siteSummary';
+import { siteAppliedPoliciesRoutes } from './routes/siteAppliedPolicies';
 import { orgAccountReadinessRoutes } from './routes/orgAccountReadiness';
 import { serviceDeliverableRoutes } from './routes/serviceDeliverables';
 import { deliverableTemplateRoutes } from './routes/deliverableTemplates';
@@ -379,6 +380,7 @@ import { pendingAgentStops, stopAgentStopDelivery } from './services/agentStopDe
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
+import { startCommandReconcileSweep, stopCommandReconcileSweep } from './jobs/commandReconcileSweep';
 import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeInstanceSlot, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
@@ -1056,6 +1058,7 @@ api.route('/orgs', orgMergeRoutes);
 api.route('/orgs', orgArchiveRoutes);
 api.route('/orgs', orgSummaryRoutes);
 api.route('/orgs', siteSummaryRoutes); // GET /orgs/sites/:id/summary — site record Overview counts (#14514 W08)
+api.route('/orgs', siteAppliedPoliciesRoutes); // GET /orgs/sites/:id/applied-policies: the policies that reach a site from above (#14513)
 api.route('/orgs', orgAccountReadinessRoutes); // GET /orgs/account-readiness — Organizations board bulk read (#5721 W01)
 api.route('/orgs', serviceDeliverableRoutes); // /orgs/:orgId/deliverables/* (#5573 W01)
 api.route('/deliverable-templates', deliverableTemplateRoutes); // (#5573 W05)
@@ -1817,6 +1820,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         // #13656 W2d: waiters can be settled from other processes until exit.
         stopClusterWaiterSubscriber,
         stopAgentSocketRecheck,
+        stopCommandReconcileSweep,
         // #13656 W3b: sessions that wait for their agent, then the pending
         // repeats of a session's stop; before the relay queues they use.
         stopAgentReconnectGrace,
@@ -2365,6 +2369,8 @@ async function bootstrap(): Promise<void> {
   startAgentDisconnectSubscriber();
   // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
   startClusterWaiterSubscriber();
+  // #14621: does nothing on the worker role, or while COMMAND_RECONCILE is off.
+  startCommandReconcileSweep();
 
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);

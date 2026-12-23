@@ -378,3 +378,41 @@ describe('OrgPortalUsersEditor — directory deprovisioning', () => {
     expect(screen.getByTestId('identity-directory-disabled-ident-1')).toBeInTheDocument();
   });
 });
+
+describe('OrgPortalUsersEditor: invitations say what was sent', () => {
+  const pending = (id: string) => ({ id, email: `${id}@acme.example`, name: null, effectiveStatus: 'pending_setup', status: 'invited', lastLoginAt: null, browserAccess: 'full', identities: [] });
+  const serve = (answer: unknown) => fetchWithAuth.mockImplementation((_url: string, init?: RequestInit) =>
+    Promise.resolve(init?.method === 'POST' ? ok(answer) : ok({ data: [pending('pu-a'), pending('pu-b')] })));
+
+  it.each([
+    [true, 'success', 'Invite resent'],
+    [false, 'warning', 'The invitation email could not be sent.'],
+  ])('Resend with emailSent %s answers with a %s', async (emailSent, type, message) => {
+    serve({ data: { id: 'pu-a' }, emailSent });
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    fireEvent.click(await screen.findByTestId('portal-user-resend-pu-a'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type, message }));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Invite pending counts what was sent, failed and skipped', async () => {
+    serve({ data: [
+      { id: 'pu-a', emailSent: true },
+      { id: 'pu-b', emailSent: false },
+      { id: 'pu-c', emailSent: false, skipped: 'concurrent_change' },
+    ] });
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    fireEvent.click(await screen.findByTestId('portal-users-bulk-invite'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({
+      type: 'warning', message: 'Invitations sent: 1. Email not sent: 1. Skipped: 1.',
+    }));
+    expect(showToastMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('Invite pending says success only when every email was sent', async () => {
+    serve({ data: [{ id: 'pu-a', emailSent: true }, { id: 'pu-b', emailSent: true }] });
+    render(<OrgPortalUsersEditor orgId={ORG_ID} />);
+    fireEvent.click(await screen.findByTestId('portal-users-bulk-invite'));
+    await waitFor(() => expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Invited 2 pending user(s)' }));
+  });
+});

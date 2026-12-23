@@ -211,11 +211,11 @@ describe('deliverWorkstation', () => {
 
   it('claims and pushes the pre-created command id, outside any request context', async () => {
     state.results.push([loaded]);
-    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, agentId: 'agent-1' });
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'sent', via: 'local' });
     await deliverWorkstation(ID);
     expect(m.claim).toHaveBeenCalledWith(CMD);
-    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: loaded.payload });
+    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: loaded.payload }, { recordUnder: executedAt });
     expect(m.release).not.toHaveBeenCalled();
     expect(m.contexts[0]).toBe('outside');
   });
@@ -223,20 +223,20 @@ describe('deliverWorkstation', () => {
   it('pushes to the agent id read in the claim, not the one loaded before it (#8318 §6.4)', async () => {
     state.results.push([loaded]); // loaded before the claim: agent-1
     // A reattach / re-enroll committed between the load and the claim.
-    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, agentId: 'agent-after-reattach' });
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-after-reattach' });
     m.dispatch.mockResolvedValue({ status: 'sent', via: 'local' });
     await deliverWorkstation(ID);
     expect(m.dispatch).toHaveBeenCalledTimes(1);
-    expect(m.dispatch).toHaveBeenCalledWith('agent-after-reattach', { id: CMD, type: 'caller_verify', payload: loaded.payload });
+    expect(m.dispatch).toHaveBeenCalledWith('agent-after-reattach', { id: CMD, type: 'caller_verify', payload: loaded.payload }, { recordUnder: executedAt });
   });
 
   it('pushes a stored payload that carries the absolute deadline unchanged (#8668)', async () => {
     const withDeadline = { ...loaded, payload: { ...payload, deadlineAt: '2026-10-16T12:02:00.000Z' } };
     state.results.push([withDeadline]);
-    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, agentId: 'agent-1' });
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'sent', via: 'local' });
     await deliverWorkstation(ID);
-    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: withDeadline.payload });
+    expect(m.dispatch).toHaveBeenCalledWith('agent-1', { id: CMD, type: 'caller_verify', payload: withDeadline.payload }, { recordUnder: executedAt });
   });
 
   it.each(['held', 'not_claimable', 'cancelled'])('never pushes a %s claim', async (status) => {
@@ -247,28 +247,58 @@ describe('deliverWorkstation', () => {
   });
 
   it.each(['offline', 'expired', 'owner_mismatch'])('releases the claim for heartbeat delivery when %s', async (status) => {
-    state.results.push([loaded]);
-    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, agentId: 'agent-1' });
+    state.results.push([loaded], [{ status: 'pending' }]);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status });
     await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
     expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
+    expect(state.calls.some((c) => c.name === 'update')).toBe(false); // the command stays
   });
 
   it('keeps an indeterminate send claimed (the frame may have arrived)', async () => {
     state.results.push([loaded]);
-    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, agentId: 'agent-1' });
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'indeterminate' });
     await deliverWorkstation(ID);
     expect(m.release).not.toHaveBeenCalled();
   });
 
   it('releases and throws on an infrastructure error so the publisher retries the same command', async () => {
-    state.results.push([loaded]);
-    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, agentId: 'agent-1' });
+    state.results.push([loaded], [{ status: 'pending' }]);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
     m.dispatch.mockResolvedValue({ status: 'infrastructure_error', message: 'redis down' });
     await expect(deliverWorkstation(ID)).rejects.toThrow('redis down');
     expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
     expect(inserted()).toHaveLength(0); // a retry never mints a second command
+  });
+
+  it('without a delivery record leaves the command to the heartbeat: released, and no failure for the publisher to count', async () => {
+    state.results.push([loaded], [{ status: 'pending' }]);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
+    m.dispatch.mockResolvedValue({ status: 'infrastructure_error', reason: 'not_recorded', message: 'x' });
+    await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
+    expect(m.release).toHaveBeenCalledWith(CMD, executedAt);
+  });
+
+  it.each([[{ status: 'cancelled' }], [undefined]])('withdraws the command when the verification has ended meanwhile (%j), and is done', async (verification) => {
+    state.results.push([loaded], verification ? [verification] : []);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
+    m.dispatch.mockResolvedValue({ status: 'infrastructure_error', message: 'redis down' });
+    await expect(deliverWorkstation(ID)).resolves.toBeUndefined();
+    const at = (name: string) => state.calls.findIndex((c) => c.name === name);
+    expect(at('for')).toBeGreaterThan(-1); // the verification is locked before its command
+    expect(at('update')).toBeGreaterThan(at('for'));
+    expect(state.calls.find((c) => c.name === 'set')!.args[0]).toMatchObject({
+      status: 'cancelled', result: { status: 'cancelled', reason: `caller_verification_${verification?.status ?? 'deleted'}` },
+    });
+  });
+
+  it('still fails when the claim could not be given back: nothing would deliver the command', async () => {
+    state.results.push([loaded]);
+    m.claim.mockResolvedValue({ status: 'claimed', id: CMD, executedAt, recordUnder: executedAt, agentId: 'agent-1' });
+    m.dispatch.mockResolvedValue({ status: 'infrastructure_error', reason: 'not_recorded', message: 'x' });
+    m.release.mockRejectedValueOnce(new Error('database down'));
+    await expect(deliverWorkstation(ID)).rejects.toThrow('database down');
   });
 
   it('refuses a stored payload that no longer matches the frozen shape', async () => {

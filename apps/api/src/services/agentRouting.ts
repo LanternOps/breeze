@@ -41,7 +41,8 @@ import { and, inArray, isNotNull } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withDbTransaction } from '../db';
 import { devices } from '../db/schema';
 import { captureException } from './sentry';
-import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition } from './agentCommandRelay';
+import { dispatchCommandToAgent, dispatchDisposition, isAgentConnectedAnywhere, type DispatchDisposition, type DispatchOptions } from './agentCommandRelay';
+import { NOT_RECORDED } from './commandDeliveryOrder';
 import { broadcastAgentDisconnect, type AgentEvictCloseCode, type EvictRequest } from './agentCommandRelayEvict';
 import { recordAgentRoutingFanout } from './agentRoutingMetrics';
 import { localAgentSockets, type LocalAgentSockets } from './localAgentSockets';
@@ -69,8 +70,6 @@ function onlySocketOwner(): LocalAgentSockets | null {
   return otherSocketOwnersKnown() ? null : localAgentSockets();
 }
 
-const DELIVERY_NOT_RECORDED = 'the delivery record could not be written; nothing was sent';
-
 /**
  * Send a command to the agent wherever its socket is: a local write when it is
  * connected here, else a relay to the owner. With one API process, the local
@@ -83,14 +82,14 @@ const DELIVERY_NOT_RECORDED = 'the delivery record could not be written; nothing
 export async function dispatch(
   agentId: string,
   command: AgentCommand,
-  opts?: Parameters<typeof dispatchCommandToAgent>[2],
+  opts?: DispatchOptions,
 ): Promise<DispatchOutcome> {
   const only = opts?.forceRelay ? null : onlySocketOwner();
   if (!only) return dispatchCommandToAgent(agentId, command, opts);
   try {
-    const written = await only.writeCommandToLocalSocket(agentId, command);
+    const written = await only.writeCommandToLocalSocket(agentId, command, { recordUnder: opts?.recordUnder });
     if (written === 'written') return { status: 'sent', via: 'local' };
-    if (written === 'not_recorded') return { status: 'infrastructure_error', message: DELIVERY_NOT_RECORDED };
+    if (written === 'not_recorded') return NOT_RECORDED;
     return { status: 'offline' };
   } catch (err) {
     captureException(err instanceof Error ? err : new Error(String(err)));
@@ -141,14 +140,15 @@ export function isConnectedHere(agentId: string): boolean {
 export async function sendIfConnected(
   agentId: string,
   command: AgentCommand,
+  opts?: Pick<DispatchOptions, 'recordUnder'>,
 ): Promise<'not_connected' | DispatchDisposition> {
   const only = onlySocketOwner();
   if (only) {
     if (!only.isAgentConnected(agentId)) return 'not_connected';
-    return (await only.writeCommandToLocalSocket(agentId, command)) === 'written' ? 'delivered' : 'not_delivered';
+    return (await only.writeCommandToLocalSocket(agentId, command, opts)) === 'written' ? 'delivered' : 'not_delivered';
   }
   if (!(await isOnline(agentId))) return 'not_connected';
-  return dispatchDisposition(await dispatch(agentId, command));
+  return dispatchDisposition(await dispatch(agentId, command, opts));
 }
 
 /**

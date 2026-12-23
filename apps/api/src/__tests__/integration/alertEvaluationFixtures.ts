@@ -75,6 +75,8 @@ export interface AlertPolicyInput {
   monitors?: { attach?: Array<{ monitorId: string; enabled?: boolean; overrides?: Record<string, unknown> }>; inheritance?: 'cumulative' | 'replace' };
   /** `'no settings'` = a maintenance link with no settings row, which no resolver may treat as a window. */
   maintenance?: Partial<typeof configPolicyMaintenanceSettings.$inferInsert> | 'no settings';
+  /** The `security` link's inline settings (`scheduledScans`, `scanType`). */
+  security?: Record<string, unknown>;
   parentPolicyId?: string;
   status?: 'active' | 'inactive';
   /** Write the assignments past the integrity trigger, as a cross-tenant row would have to be. */
@@ -93,7 +95,7 @@ export async function alertPolicy(owner: PolicyOwner, input: AlertPolicyInput): 
       ...(input.parentPolicyId ? { parentPolicyId: input.parentPolicyId } : {}),
     }).returning({ id: configurationPolicies.id });
     const configPolicyId = policy!.id;
-    const link = async (featureType: 'monitors' | 'maintenance', inlineSettings: Record<string, unknown> | null = null) => {
+    const link = async (featureType: 'monitors' | 'maintenance' | 'security', inlineSettings: Record<string, unknown> | null = null) => {
       const [row] = await tx.insert(configPolicyFeatureLinks)
         .values({ configPolicyId, featureType, inlineSettings }).returning({ id: configPolicyFeatureLinks.id });
       return row!.id;
@@ -111,6 +113,7 @@ export async function alertPolicy(owner: PolicyOwner, input: AlertPolicyInput): 
         await tx.insert(configPolicyMaintenanceSettings).values({ ...input.maintenance, featureLinkId });
       }
     }
+    if (input.security) await link('security', input.security);
     if (input.forgeAssignments) await tx.execute(sql`SET LOCAL session_replication_role = replica`);
     for (const { priority = 0, ...assignment } of input.assignments ?? []) {
       await tx.insert(configPolicyAssignments).values({ configPolicyId, priority, ...assignment });

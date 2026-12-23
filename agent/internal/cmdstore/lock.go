@@ -48,3 +48,14 @@ func (s *Store) release() error {
 	}
 	return err
 }
+
+// InUse reports whether another process has, or may have, the store under root
+// open: a lock that cannot be tried counts as held. It does not touch the store.
+func InUse(root string) bool {
+	var s Store
+	if err := s.takeLock(root); err != nil {
+		return true
+	}
+	_ = s.release()
+	return false
+}

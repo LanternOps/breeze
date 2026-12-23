@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { LIST_PAGE_SIZES } from '@breeze/shared';
+import { loadErrorFromThrown } from '../states/loadError';
 import type { ListColumn, ListLoadError, ListQueryState, ListSource } from './types';
 
 /** Filter and search wait this long after the last change before they reach the server. */
@@ -18,6 +20,14 @@ export interface ListData<Row, Q> {
   query: Q | null;
   /** The list state the rows shown were loaded for (sort, page, …); null before the first page. */
   shownState: ListQueryState | null;
+  /**
+   * The rows shown are of the filter, search, class, groups and scope asked for
+   * now. False while an earlier set is still on screen: nothing may act on
+   * those rows, or on the query they were read with, as the current list.
+   */
+  current: boolean;
+  /** Every row a static source has for this state, over all pages; null for a server source. */
+  matching: Row[] | null;
   /** The list state of the request `error` answers; null without an error. */
   errorState: ListQueryState | null;
   retry(): void;
@@ -25,7 +35,8 @@ export interface ListData<Row, Q> {
 
 const LOAD_ERROR_KINDS = new Set<ListLoadError['kind']>(['forbidden', 'timeout', 'invalid', 'network']);
 
-function toLoadError(err: unknown): ListLoadError {
+/** The list's error for what its source gave; null when there is nothing to show (`loadErrorFromThrown`). */
+function toLoadError(err: unknown): ListLoadError | null {
   if (typeof err === 'object' && err !== null) {
     const { kind, message, refused } = err as { kind?: unknown; message?: unknown; refused?: unknown };
     if (typeof kind === 'string' && LOAD_ERROR_KINDS.has(kind as ListLoadError['kind'])) {
@@ -36,9 +47,12 @@ function toLoadError(err: unknown): ListLoadError {
       };
     }
   }
-  // Not a typed load error: a fault in the source itself, so keep a trace of it.
-  console.error('[list] the list source rejected with an unexpected error', err);
-  return { kind: 'network', message: err instanceof Error ? err.message : '' };
+  const shared = loadErrorFromThrown(err);
+  if (shared === null) return null;
+  const { kind, retryable, message } = shared;
+  if (kind === 'forbidden' || kind === 'timeout') return { kind, message: message ?? '' };
+  if (!retryable) return { kind: 'invalid', message: message ?? '' };
+  return { kind: 'network', message: message ?? (err instanceof Error ? err.message : '') };
 }
 
 function isAbort(err: unknown): boolean {
@@ -120,6 +134,7 @@ export function useListData<Row, Q>({
     query: Q | null;
     state: ListQueryState;
     dataKey: string;
+    setKey: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ error: ListLoadError; state: ListQueryState } | null>(null);
@@ -129,6 +144,17 @@ export function useListData<Row, Q>({
   sourceRef.current = source;
 
   const server = source.kind === 'server' ? source : null;
+  // Which set of rows a state asks for: its query without order, place and
+  // columns. The query rather than the state itself, so a change the server
+  // never sees (a space typed after the search) does not count as another set,
+  // and one it sees through the source (a review state) does. Asked before the
+  // queries below: a source may note the columns it was last asked for.
+  const setKeyOf = (s: ListQueryState) =>
+    server
+      ? JSON.stringify(server.toServerQuery({ ...s, page: 1, pageSize: LIST_PAGE_SIZES[0], sort: null, columns: undefined, includeTotal: true }))
+      : '';
+  const askedKey = setKeyOf(state);
+  const settledKey = settled === state ? askedKey : setKeyOf(settled);
   // Keyed on the query the source builds, so a preset change reloads too.
   const queryKey = server ? JSON.stringify(server.toServerQuery({ ...settled, includeTotal: true })) : '';
   const totalKey = server
@@ -150,13 +176,14 @@ export function useListData<Row, Q>({
         let total = page.total;
         if (total === null && reuse) total = cached.total;
         else if (total !== null) totalCache.current = { key: totalKey, total, at: Date.now() };
-        setResult({ rows: page.rows, total, query, state: settled, dataKey });
+        setResult({ rows: page.rows, total, query, state: settled, dataKey, setKey: settledKey });
         setFailure(null);
         setLoading(false);
       },
       (err: unknown) => {
         if (controller.signal.aborted || isAbort(err)) return;
-        setFailure({ error: toLoadError(err), state: settled });
+        const failed = toLoadError(err);
+        setFailure(failed && { error: failed, state: settled });
         setLoading(false);
       },
     );
@@ -165,7 +192,14 @@ export function useListData<Row, Q>({
     // `settled` the server sees, and the source object may be rebuilt every render.
   }, [enabled, queryKey, totalKey, dataKey, reloadToken]);
 
-  const staticRows = source.kind === 'static' ? source.rows : null;
+  const matches = source.kind === 'static' ? source.matches : undefined;
+  const allRows = source.kind === 'static' ? source.rows : null;
+  const staticKey = matches ? JSON.stringify([state.filter, state.search, state.cls, state.groupIds]) : '';
+  const staticRows = useMemo(
+    () => (allRows && matches ? allRows.filter((row) => matches(row, state)) : allRows),
+    // `staticKey` is the part of `state` a row is matched on.
+    [allRows, matches, staticKey],
+  );
   const warned = useRef(false);
   useEffect(() => {
     if (!staticRows || warned.current || staticRows.length <= state.pageSize) return;
@@ -209,7 +243,7 @@ export function useListData<Row, Q>({
 
   if (staticPage && source.kind === 'static') {
     const staticLoading = source.loading === true;
-    const staticError = source.error ?? null;
+    const staticError = source.error ? toLoadError(source.error) : null;
     return {
       rows: staticPage.rows,
       total: staticPage.total,
@@ -219,6 +253,8 @@ export function useListData<Row, Q>({
       error: staticError,
       query: null,
       shownState: state,
+      current: true,
+      matching: staticRows,
       errorState: staticError ? state : null,
       retry,
     };
@@ -233,6 +269,8 @@ export function useListData<Row, Q>({
     error,
     query: current?.query ?? null,
     shownState: current?.state ?? null,
+    current: current !== null && current.setKey === askedKey,
+    matching: null,
     errorState: failure?.state ?? null,
     retry,
   };

@@ -66,8 +66,11 @@ export const POLICY_SET_FEATURE_TYPES = [
   'event_log', 'hardware_monitoring', 'helper', 'monitors', 'onedrive_helper',
   'pam', 'patch', 'security_agents', 'software_policy', 'time_sync', 'wake_on_lan', 'warranty',
 ] as const;
-/** `maintenance` is read only by the alert evaluation's set (`alertEvaluationPolicySet.ts`), never by the heartbeat's. */
-export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'maintenance';
+/**
+ * `maintenance` is read only by the alert evaluation's set (`alertEvaluationPolicySet.ts`)
+ * and `security` only by the scan schedule's (`devicePolicySetBatch.ts`), never by the heartbeat's.
+ */
+export type PolicySetFeatureType = (typeof POLICY_SET_FEATURE_TYPES)[number] | 'maintenance' | 'security';
 export type PolicyAssignmentLevel = (typeof configPolicyAssignments.$inferSelect)['level'];
 
 export type EventLogSettingsRow = Pick<typeof configPolicyEventLogSettings.$inferSelect,

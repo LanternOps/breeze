@@ -312,14 +312,15 @@
     "refresh": "Aggiorna dashboard",
     "stats": {
       "totalDevices": "Dispositivi totali",
-      "warnings": "Avvisi",
       "critical": "Critico",
       "openTickets": "Ticket aperti",
       "unassignedCount": "{{count}} non assegnati",
       "unassignedCount_one": "{{count}} non assegnato",
       "unassignedCount_other": "{{count}} non assegnati",
       "patchCompliance": "Conformità patch",
-      "loadFailed": "Caricamento non riuscito"
+      "loadFailed": "Caricamento non riuscito",
+      "high": "Alta",
+      "medium": "Media"
     },
     "emptyDevices": {
       "title": "Nessun dispositivo ancora registrato",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Nessun dispositivo sta ancora inviando dati",
       "noDevicesHint": "Gli avvisi compariranno una volta registrato un dispositivo.",
       "noActiveAlerts": "Nessun avviso attivo",
-      "deviceStatusUnavailable": "Stato dei dispositivi non disponibile: impossibile confermare la copertura della flotta."
+      "deviceStatusUnavailable": "Stato dei dispositivi non disponibile: impossibile confermare la copertura della flotta.",
+      "shownOfTotal": "{{shown}} di {{total}}"
     },
     "customizer": {
       "title": "Personalizzazione del dashboard",
@@ -845,9 +847,9 @@
     },
     "search": {
       "prompt": "Cerca in Breeze",
-      "placeholder": "Cerca dispositivi, script, avvisi, impostazioni...",
+      "placeholder": "Cerca dispositivi, ticket, script, avvisi, impostazioni...",
       "searching": "Ricerca…",
-      "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, script, avvisi e impostazioni.",
+      "startTyping": "Inizia a digitare per eseguire ricerche tra dispositivi, ticket, script, avvisi e impostazioni.",
       "noResults": "Nessun risultato trovato. Prova una query diversa.",
       "navigationHint": "Usa le frecce per navigare, Invio per aprire",
       "closeHint": "Esc per chiudere",
@@ -1012,7 +1014,10 @@
         },
         "noResults": "Nessun articolo del catalogo corrispondente.",
         "placeholder": "Cerca nel catalogo per nome o SKU",
-        "noPriceInCurrency": "Nessun prezzo in {{currency}}"
+        "noPriceInCurrency": "Nessun prezzo in {{currency}}",
+        "searching": "Ricerca nel catalogo…",
+        "searchFailed": "Non è stato possibile cercare nel catalogo.",
+        "more": "Vengono mostrati i primi {{count}} risultati: continua a digitare per restringere la ricerca."
       },
       "PolishButton": {
         "actions": {
@@ -1108,9 +1113,13 @@
           "action": "Crea un monitor.",
           "prefix": "Nessun controllo di rete."
         },
+        "emptySite": {
+          "filteredTitle": "Nessun controllo di rete di questa sede corrisponde agli altri filtri",
+          "hint": "I controlli eseguiti per tutte le organizzazioni e quelli senza sede né risorsa non sono elencati qui.",
+          "title": "Nessun controllo di rete da mostrare per questa sede"
+        },
         "errors": {
           "fetchMonitors": "Impossibile recuperare i monitor",
-          "generic": "Si è verificato un errore",
           "triggerCheck": "Impossibile attivare il controllo"
         },
         "filters": {
@@ -1145,7 +1154,8 @@
           "icmpPing": "ICMP Ping",
           "tcpPort": "TCP Porta"
         },
-        "notConverted": "Non convertito"
+        "notConverted": "Non convertito",
+        "regionLabel": "Risultati dei controlli di rete"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} controllo di rete da esaminare.",
@@ -1388,7 +1398,8 @@
           "saveConnection": "Impossibile salvare la connessione",
           "startSync": "Impossibile avviare la sincronizzazione",
           "testFailed": "Prova fallita",
-          "updateStatus": "Impossibile aggiornare lo stato della connessione"
+          "updateStatus": "Impossibile aggiornare lo stato della connessione",
+          "loadDetails": "Impossibile caricare i dettagli di {{name}}, quindi non è possibile modificarla"
         },
         "loading": "Caricamento delle connessioni PSA...",
         "modal": {
@@ -1951,7 +1962,8 @@
         "errors": {
           "bulkApprovalFailed": "L'approvazione collettiva non è riuscita. Riprova.",
           "saveEntryFailed": "Impossibile salvare la voce. Riprova.",
-          "loadTimesheetFailed": "Impossibile caricare la scheda attività. Riprova.",
+          "loadTimesheetFailed": "Impossibile caricare la scheda attività.",
+          "refreshTimesheetFailed": "Impossibile aggiornare la scheda attività. Le voci qui sotto potrebbero non essere aggiornate.",
           "deleteEntryFailed": "Impossibile eliminare la voce. Riprova."
         },
         "toasts": {
@@ -2029,7 +2041,6 @@
         },
         "oidList": "Elenco OID",
         "oidListDescription": "Configura gli OID che alimentano metriche e soglie.",
-        "importFromFile": "Importa da file",
         "addOid": "Aggiungi OID",
         "emptyOids": "Nessun OID configurato. Fai clic su \"Aggiungi OID\" per iniziare.",
         "oid": "OID",
@@ -2055,9 +2066,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "Impossibile recuperare i modelli SNMP.",
           "loadTemplates": "Impossibile caricare i modelli SNMP.",
-          "deleteTemplate": "Impossibile eliminare il modello"
+          "deleteTemplate": "Impossibile eliminare il modello",
+          "loadUsage": "Non è stato possibile leggere l'utilizzo dei modelli",
+          "templateInUse": "\"{{name}}\" non è stato eliminato: alcuni dispositivi SNMP lo usano ancora. Scegli prima un altro modello per questi dispositivi."
         },
         "toasts": {
           "templateDeleted": "Modello \"{{name}}\" eliminato"
@@ -2076,7 +2088,9 @@
           "title": "Elimina il modello SNMP",
           "message": "Sei sicuro di voler eliminare \"{{name}}\"? Tutti i dispositivi che utilizzano questo modello dovranno essere riassegnati.",
           "confirmLabel": "Elimina modello"
-        }
+        },
+        "usageUnknown": "Non è stato possibile leggere l'utilizzo",
+        "deleteHeld": "Non si sa quanti dispositivi usano questo modello, quindi ora non può essere eliminato"
       }
     },
     "monitoring": {
@@ -2136,6 +2150,11 @@
         "snmp": "SNMP",
         "networkChecks": "Controlli di rete",
         "emptyAssets": "Nessuna risorsa trovata.",
+        "emptySite": {
+          "allTitle": "Nessuna risorsa di rete in questa sede",
+          "monitoredHint": "Le risorse trovate in questa sede ma non monitorate non sono incluse. Mostra tutte le risorse scoperte per vederle.",
+          "monitoredTitle": "Nessuna risorsa monitorata in questa sede"
+        },
         "lastSeen": "Visto l'ultima volta {{time}}",
         "activeRatio": "{{active}}/{{total}} attivo",
         "loadingDetails": "Caricamento dei dettagli del monitoraggio...",
@@ -2579,7 +2598,20 @@
         "empty": "Nessun log corrispondeva ai filtri correnti.",
         "pageCount": "Pagina {{page}} di {{totalPages}}",
         "currentPage": "Pagina {{page}}",
-        "previous": "Precedente"
+        "previous": "Precedente",
+        "timeRange": "Intervallo di tempo",
+        "endIsNow": "Adesso, finché non imposti una fine",
+        "ranges": {
+          "lastHour": "Ultima ora",
+          "last24Hours": "Ultime 24 ore",
+          "last7Days": "Ultimi 7 giorni",
+          "last30Days": "Ultimi 30 giorni",
+          "custom": "Personalizzato"
+        },
+        "resultsCountEstimate": "{{shown}} visualizzati su circa {{total}} (stima)",
+        "pageCountEstimate": "Pagina {{page}} di circa {{totalPages}}",
+        "exportShown_one": "Esporta la {{formattedCount}} riga visualizzata (CSV)",
+        "exportShown_other": "Esporta le {{formattedCount}} righe visualizzate (CSV)"
       }
     },
     "oauth": {
@@ -2635,7 +2667,7 @@
           },
           "search": {
             "title": "Cerca qualsiasi cosa",
-            "description": "Premi Cmd+K per trovare immediatamente dispositivi, script, avvisi o impostazioni."
+            "description": "Premi Cmd+K per trovare immediatamente dispositivi, ticket, script, avvisi o impostazioni."
           },
           "switchOrgs": {
             "title": "Cambia organizzazione",
@@ -3155,17 +3187,11 @@
       "pageSize": "Righe per pagina"
     },
     "states": {
-      "loading": "Caricamento…",
       "emptyTitle": "Ancora niente qui",
-      "noMatchTitle": "Nessun risultato corrisponde",
-      "noMatchDescription": "Prova con un altro filtro o un'altra ricerca.",
       "clearFilters": "Cancella filtri",
       "errorTitle": "Impossibile caricare l'elenco",
-      "retry": "Riprova",
       "timeoutTitle": "Il caricamento dell'elenco ha richiesto troppo tempo",
-      "timeoutDescription": "Restringi il filtro o riprova.",
-      "orgRequiredTitle": "Scegli un'organizzazione",
-      "orgRequiredDescription": "Questo elenco mostra un'organizzazione alla volta. Sceglila con il selettore dell'organizzazione in alto nella pagina."
+      "timeoutDescription": "Restringi il filtro o riprova."
     },
     "sort": {
       "label": "Ordina per",
@@ -3200,5 +3226,76 @@
       "unchanged_one": "{{formatted}} già impostato così",
       "unchanged_other": "{{formatted}} già impostati così"
     }
+  },
+  "stateParts": {
+    "loading": "Caricamento…",
+    "error": {
+      "title": "Impossibile caricare questo contenuto",
+      "timeoutTitle": "Il caricamento ha richiesto troppo tempo",
+      "timeoutHint": "Riprova tra un momento.",
+      "retry": "Riprova"
+    },
+    "noMatch": {
+      "title": "Nessun risultato corrisponde",
+      "titleFor": "Nessuna corrispondenza: {{object}}",
+      "description": "Prova a rimuovere un filtro o a modificare la ricerca.",
+      "clearFilters": "Cancella filtri"
+    },
+    "notFound": {
+      "title": "Elemento non trovato: {{object}}",
+      "description": "Potrebbe essere stato eliminato, oppure il link non è più aggiornato.",
+      "home": "Vai all'elenco"
+    },
+    "missing": {
+      "notReported": "Non segnalato",
+      "notApplicable": "Non applicabile",
+      "unknown": "Sconosciuto",
+      "none": "Nessuno"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Aggiungi filtro",
+    "advanced": "Avanzate",
+    "clear": "Cancella filtri",
+    "filters": "Filtri",
+    "filtersActive_one": "Filtri ({{formatted}} attivo)",
+    "filtersActive_other": "Filtri ({{formatted}} attivi)",
+    "quickFilters": "Filtri rapidi",
+    "scrollLeft": "Scorri i filtri a sinistra",
+    "scrollRight": "Scorri i filtri a destra",
+    "remove": "Rimuovi filtro: {{filter}}",
+    "operator": "Come viene confrontato {{field}}",
+    "or": "o",
+    "values_one": "{{formatted}} valore",
+    "values_other": "{{formatted}} valori",
+    "nested_one": "Gruppo con {{formatted}} condizione",
+    "nested_other": "Gruppo con {{formatted}} condizioni",
+    "openInAdvanced": "Apri in Avanzate",
+    "notApplied": "{{field}}: ancora nessun valore",
+    "unknownField": "Campo sconosciuto: {{field}}",
+    "refused": "Non disponibile qui:",
+    "announce": {
+      "added": "Filtro aggiunto: {{filter}}",
+      "removed": "Filtro rimosso",
+      "cleared": "Filtri cancellati"
+    },
+    "unreadable": {
+      "title": "Il filtro di questo link non può essere applicato qui",
+      "description": "Non è stato caricato nulla, per non mostrare righe che il filtro esclude. Cancellalo per caricare l'elenco oppure imposta un nuovo filtro.",
+      "chip": "Filtro non leggibile"
+    }
+  },
+  "recordPage": {
+    "moreActions": "Altre azioni",
+    "tabsLabel": "Sezioni di questa scheda",
+    "scopeLine": "L'intestazione mostra {{currentOrg}}; questa pagina mostra {{orgName}}",
+    "scopeLineAll": "L'intestazione mostra tutte le organizzazioni; questa pagina mostra {{orgName}}",
+    "refreshFailed": "Impossibile aggiornare questa pagina. Mostra i dati caricati in precedenza.",
+    "confirm": {
+      "message": "{{name}}: questa operazione non può essere annullata.",
+      "gone": "{{action}} non è più disponibile per {{name}}.",
+      "blocked": "{{action}} non è stato eseguito: {{reason}}"
+    },
+    "siteObject": "sede"
   }
 }

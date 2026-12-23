@@ -1,8 +1,7 @@
 /**
  * What the server may do with a `sent` command that the agent proves it never
  * accepted (#14621, spec §6.3). Fail-closed: every command type is listed, and
- * a type is `leave` until a review moves it. Unread until the reconcile
- * exchange is built (plan wave W5c).
+ * a type is `leave` until a review moves it. Read by services/commandReconcile.ts.
  *
  * - `resend`: deliver it once more within its original deadline.
  * - `resend_unless_superseded`: the same, unless a newer command of the type
@@ -27,24 +26,22 @@ const RESEND: readonly string[] = [
   'list_services',
 ];
 
-/**
- * Settings and policy syncs where the newest command wins. The two
- * `peripheral_policy_sync` versions drive the same enforcement on the agent, so
- * the supersede check must treat a newer command of either version as newer.
- */
+/** Both versions drive the same enforcement on the agent, so a newer command of either replaces an older one of the other. */
+const PERIPHERAL_POLICY_SYNCS: readonly string[] = ['peripheral_policy_sync', 'peripheral_policy_sync_v2'];
+
+/** Settings and policy syncs where the newest command wins. */
 const RESEND_UNLESS_SUPERSEDED: readonly string[] = [
   'set_log_level',
   'set_auto_update',
   'apply_browser_policy',
-  'peripheral_policy_sync',
-  'peripheral_policy_sync_v2',
+  ...PERIPHERAL_POLICY_SYNCS,
 ];
 
 /**
- * Power-state changes. A `schedule_reboot` that carries a `patchJobId` can also
- * be given back to the heartbeat by `releaseStrandedPatchRestart`
- * (services/patchJobFinalizer.ts) while it is still `sent`; failing it first
- * would end that recovery.
+ * Power-state changes. A `schedule_reboot` that carries a `patchJobId` is left
+ * alone: `releaseStrandedPatchRestart` (services/patchJobFinalizer.ts) gives it
+ * back to the heartbeat while it is still `sent`, and failing it first would end
+ * that recovery.
  */
 const FAIL_FAST: readonly string[] = [
   'reboot',
@@ -201,6 +198,68 @@ for (const type of FAIL_FAST) registry[type] = 'fail_fast';
 
 export const COMMAND_RECONCILE_POLICY_REGISTRY: Readonly<Record<string, ReconcilePolicy>> =
   Object.freeze(registry);
+
+/** The types whose newer command makes a re-send of this one wrong; none unless the newest command wins. */
+export function typesSupersedingRedelivery(type: string): readonly string[] {
+  if (COMMAND_RECONCILE_POLICY_REGISTRY[type] !== 'resend_unless_superseded') return [];
+  return PERIPHERAL_POLICY_SYNCS.includes(type) ? PERIPHERAL_POLICY_SYNCS : [type];
+}
+
+/**
+ * The types whose commands an agent must get in the order they were created,
+ * this one among them: it keeps the last it receives (#14401, #14978). None for
+ * every other type.
+ */
+export function typesDeliveredInOrder(type: string): readonly string[] {
+  return type === 'schedule_reboot' ? [type] : typesSupersedingRedelivery(type);
+}
+
+/**
+ * Commands that only read. Which of them the agent gets first, or whether it
+ * gets one before or after a command that changes something, makes no
+ * difference to the device. A type that changes anything does not belong here.
+ */
+const READS: ReadonlySet<string> = new Set([
+  ...RESEND,
+  'get_process',
+  'get_service',
+  'event_logs_list',
+  'event_logs_query',
+  'event_log_get',
+  'tasks_list',
+  'task_get',
+  'task_history',
+  'registry_keys',
+  'registry_values',
+  'registry_get',
+  'file_list',
+  'file_list_drives',
+  'file_read',
+  'diag_file_list',
+  'diag_file_read',
+  'file_trash_list',
+  'system_cleanup_list',
+  'vss_status',
+  'vss_writer_list',
+  'mssql_discover',
+  'hyperv_discover',
+  'take_screenshot',
+]);
+
+/**
+ * The commands that one which was given back to the heartbeat must keep behind
+ * it (services/commandDeliveryOrder.ts), as the name of their group.
+ *
+ * - A read: none (null).
+ * - A setting or policy where the newest wins: its own.
+ * - Everything else, a type nobody classified too: one group. A cancel does
+ *   nothing before its script, a restart cuts off an install that comes after
+ *   it, and a stop that comes after the newer start wins.
+ */
+export function deliveryOrderGroup(type: string): string | null {
+  if (READS.has(type)) return null;
+  return typesSupersedingRedelivery(type)[0] ?? 'changes';
+}
 
 const loggedUnknownTypes = new Set<string>();
 

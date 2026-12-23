@@ -22,6 +22,12 @@
     "deleteDraft": "Elimina bozza",
     "deleteDraftMessage_one": "Eliminare {{count}} bozza? L'operazione non può essere annullata.",
     "deleteDraftMessage_other": "Eliminare {{count}} bozze? L'operazione non può essere annullata.",
+    "enableTitle": "Abilita flussi",
+    "enableReadFailed": "Impossibile caricare il flusso, quindi non è stato abilitato.",
+    "enableWaiting_one": "{{waiting}} dei {{total}} flussi selezionati ha un passaggio che richiede approvazione. Attenderà una persona in quel passaggio a ogni esecuzione. Per approvare i passaggi in anticipo, abilita il flusso da solo.",
+    "enableWaiting_other": "{{waiting}} dei {{total}} flussi selezionati hanno un passaggio che richiede approvazione. Attenderanno una persona in quel passaggio a ogni esecuzione. Per approvare i passaggi in anticipo, abilita ogni flusso da solo.",
+    "enableNoneWaiting": "Nessuno dei {{total}} flussi selezionati ha un passaggio che richiede approvazione.",
+    "webhookSecretCleared": "L'abilitazione ha cancellato il segreto del webhook dei flussi seguenti. Ogni richiesta viene rifiutata finché non crei un nuovo segreto e lo dai al mittente.",
     "alreadyEnabled": "Già abilitato",
     "notEnabled": "Non abilitato",
     "notDraft": "Si può eliminare solo una bozza mai pubblicata",
@@ -76,6 +82,10 @@
     "deleteConfirmMessage": "La bozza viene rimossa definitivamente. L'operazione non può essere annullata.",
     "deleteHasHistory": "Questo flusso è stato abilitato o spostato da un'attività, quindi non può più essere eliminato. Disattivalo invece.",
     "deleteHasHistoryLink": "Apri l'attività"
+  },
+  "flowRecord": {
+    "object": "flusso",
+    "slug": "Identificativo"
   },
   "step": {
     "tool": "Strumento",
@@ -810,6 +820,10 @@
       "convertAll": "Avvia l'ombra per tutte le attività convertibili",
       "converting": "Avvio…",
       "bulkSummary": "Avviate {{created}}, saltate {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} attività non riuscita. Riprova.",
+      "bulkFailedJobs_other": "{{count}} attività non riuscite. Riprova.",
+      "bulkNotAttempted_one": "{{count}} attività non è stata tentata perché i dati sono in uso. Riprova più tardi.",
+      "bulkNotAttempted_other": "{{count}} attività non sono state tentate perché i dati sono in uso. Riprova più tardi.",
       "newJobOpensFlows": "Nuovo flusso"
     }
   },

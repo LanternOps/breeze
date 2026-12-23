@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import '../../lib/i18n';
+import { i18n } from '../../lib/i18n';
 
 import OrgSecuritySettings from './OrgSecuritySettings';
 import { fetchWithAuth } from '../../stores/auth';
@@ -24,7 +24,7 @@ vi.mock('../../stores/orgStore', () => ({
 const fetchMock = vi.mocked(fetchWithAuth);
 
 describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
-  it('allows up to 720 and clamps a legacy over-ceiling stored value before saving', () => {
+  it('allows up to 720 and clamps a value over the ceiling, stored or typed', () => {
     const onSave = vi.fn();
     const { container } = render(
       <OrgSecuritySettings orgId={PAGE_ORG} security={{ sessionTimeout: 1440 }} onSave={onSave} />,
@@ -32,8 +32,9 @@ describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
     const input = container.querySelector('input[type="number"][max="720"]') as HTMLInputElement;
     expect(input).not.toBeNull();
     expect(input.value).toBe('720');
+    fireEvent.change(input, { target: { value: '900' } });
     fireEvent.click(screen.getByRole('button', { name: /^save security$/i }));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ sessionTimeout: 720 }));
+    expect(onSave).toHaveBeenCalledWith({ sessionTimeout: 720 });
   });
 
   it('never submits 0 when the timeout input is cleared', () => {
@@ -42,7 +43,109 @@ describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
     const input = container.querySelector('input[type="number"][max="720"]') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: /^save security$/i }));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ sessionTimeout: 60 }));
+    expect(onSave).toHaveBeenCalledWith({ sessionTimeout: 60 });
+  });
+});
+
+describe('OrgSecuritySettings: saves only what was edited', () => {
+  const stored = { minLength: 12, maxSessions: 4, ipAllowlist: '10.0.0.0/8' };
+  const field = (value: string) => screen.getByDisplayValue(value);
+  const button = () => screen.getByRole('button', { name: /^save security$/i });
+
+  it('has nothing to save until a field is edited, then sends that field alone', async () => {
+    const onSave = vi.fn(async () => true);
+    const { rerender } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+    expect(button()).toBeDisabled();
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    // Another person stored this one since the page was opened.
+    rerender(<OrgSecuritySettings orgId={PAGE_ORG} security={{ ...stored, maxSessions: 7 }} onSave={onSave} />);
+    expect(field('7')).toBeInTheDocument();
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
+    await waitFor(() => expect(button()).toBeDisabled());
+  });
+
+  it('shows a field that is not stored as the server applies it, and a locked one as the partner set it', () => {
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name });
+    const { rerender } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={{}} onSave={vi.fn()} />);
+    // Nothing stored: MFA is not required, and both methods are allowed.
+    expect(screen.getAllByRole('checkbox').map((el) => (el as HTMLInputElement).checked)).toEqual([false, true, true]);
+    expect(box(/sms/i)).toBeChecked();
+
+    rerender(
+      <OrgSecuritySettings
+        orgId={PAGE_ORG} security={{}} onSave={vi.fn()}
+        locked={['security.requireMfa', 'security.allowedMethods']}
+        effective={{ requireMfa: true, allowedMethods: { totp: true, sms: false } }}
+      />,
+    );
+    expect(screen.getAllByRole('checkbox').map((el) => (el as HTMLInputElement).checked)).toEqual([true, true, false]);
+  });
+
+  it('locks both sign-in methods when the partner sets them, and shows one it does not name as allowed', () => {
+    const onDirty = vi.fn();
+    const onSave = vi.fn();
+    render(
+      <OrgSecuritySettings
+        orgId={PAGE_ORG} security={{ minLength: 12, allowedMethods: { totp: false, sms: true } }} onDirty={onDirty} onSave={onSave}
+        locked={['security.allowedMethods']}
+        effective={{ allowedMethods: { sms: false } }}
+      />,
+    );
+    const totp = screen.getByRole('checkbox', { name: /authenticator/i });
+    const sms = screen.getByRole('checkbox', { name: /sms/i });
+    expect(totp).toBeDisabled();
+    expect(sms).toBeDisabled();
+    expect(totp).toBeChecked();
+    expect(sms).not.toBeChecked();
+    expect(screen.getAllByText(i18n.t('settings:orgSecuritySettings.managedByPartner'))).toHaveLength(1);
+
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
+  });
+
+  it('leaves out a field that the partner locked after it was edited', async () => {
+    const onSave = vi.fn(async () => true);
+    const { rerender } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /sms/i }));
+    fireEvent.change(field('4'), { target: { value: '9' } });
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    rerender(
+      <OrgSecuritySettings
+        orgId={PAGE_ORG} security={stored} onSave={onSave}
+        locked={['security.allowedMethods', 'security.maxSessions']}
+        effective={{ allowedMethods: { totp: true, sms: true }, maxSessions: 2 }}
+      />,
+    );
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ minLength: 16 });
+    await waitFor(() => expect(button()).toBeDisabled());
+  });
+
+  it('reports an edit and a save of the certificate policy apart from the rest of the card', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true }) } as unknown as Response);
+    const on = { onDirty: vi.fn(), onMtlsDirty: vi.fn(), onMtlsSaving: vi.fn(), onMtlsSaved: vi.fn() };
+    render(<OrgSecuritySettings orgId={PAGE_ORG} mtls={{ certLifetimeDays: 77 }} onSave={vi.fn()} {...on} />);
+    fireEvent.change(field('77'), { target: { value: '78' } });
+    expect(on.onMtlsDirty).toHaveBeenCalledTimes(1);
+    expect(on.onDirty).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /mtls/i }));
+    expect(on.onMtlsSaving).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(on.onMtlsSaved).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps a field that was edited while the save ran', async () => {
+    let finish!: (ok: boolean) => void;
+    const onSave = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+    fireEvent.change(field('12'), { target: { value: '16' } });
+    fireEvent.click(button());
+    fireEvent.change(field('4'), { target: { value: '9' } });
+    finish(true);
+    await waitFor(() => expect(button()).toBeEnabled());
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenLastCalledWith({ maxSessions: 9 });
   });
 });
 

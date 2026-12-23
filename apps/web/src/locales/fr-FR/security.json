@@ -22,7 +22,6 @@
     "denials": "Dénégations",
     "discovery": "Découverte des outils",
     "proposals": "Propositions de scripts",
-    "failedToLoadData": "Impossible de charger les données",
     "failedToLoadToolExecutions": "Impossible de charger les exécutions d’outils",
     "guardrails": "Rampes de sécurité",
     "rateLimits": "Limites de taux",
@@ -33,7 +32,13 @@
     "updated": "Mise à jour {{time}}",
     "value24h": "24h 24h",
     "value30d": "30 j",
-    "value7d": "7 j"
+    "value7d": "7 j",
+    "chooseOrganization": "Ces chiffres et ces listes concernent une seule organisation. Choisissez-en une pour voir ce que son IA a fait.",
+    "newestOnly": "Affichage des {{shown}} plus récentes. Les plus anciennes de cette période ne figurent pas dans la liste ; choisissez une période plus courte ou un statut pour la restreindre.",
+    "failedToLoadRequests": "Les demandes d'action n'ont pas pu être chargées",
+    "requestsScope": "Cette liste contient les appels d'outils effectués dans une session et les demandes d'action que la page Approbations d'actions vous montre. Les demandes que seules d'autres personnes peuvent voir n'y figurent pas.",
+    "openApprovals": "Ouvrir Approbations d'actions",
+    "openRequest": "Ouvrir la demande"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Propositions de scripts",
@@ -46,7 +51,9 @@
     "laneOpen": "Ouverte (suspendue après des échecs de vérification répétés)",
     "laneClosed": "Fermée",
     "laneNotConfigured": "Non configurée pour cette organisation",
-    "noData": "Aucune proposition de script sur cette période"
+    "noData": "Aucune proposition de script sur cette période",
+    "loadFailed": "Impossible de charger les propositions de scripts",
+    "featureOff": "La création de scripts par IA est désactivée sur ce serveur."
   },
   "aiRiskToolDiscovery": {
     "title": "Découverte des outils",
@@ -86,7 +93,7 @@
     "approved": "Approuvé",
     "error": "Erreur",
     "exec": "Cadre : {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Aucune exécution d’outils de niveau 3 trouvée.",
+    "noTier3ToolExecutionsFound": "Aucune action nécessitant une approbation sur cette période, parmi les appels d'outils et les demandes que vous pouvez voir.",
     "pending": "En attente",
     "rejected": "Refusé",
     "status": {
@@ -95,7 +102,9 @@
       "executing": "En cours d'exécution",
       "completed": "Terminé",
       "failed": "Échoué",
-      "rejected": "Refusé"
+      "rejected": "Refusé",
+      "expired": "Expirée",
+      "cancelled": "Annulée"
     },
     "session": "Session : {{sessionId}}",
     "tempPasswordAlreadyRevealed": "Le mot de passe temporaire a déjà été révélé.",
@@ -107,7 +116,7 @@
     "tempPasswordRevealFailed": "Échec de la révélation du mot de passe temporaire",
     "tempPasswordShownOnce": "Enregistrez-le maintenant — il ne sera plus affiché. L'utilisateur devra le changer à sa prochaine connexion.",
     "tempPasswordTitle": "Mot de passe temporaire",
-    "tier3ApprovalHistory": "Historique des approbations de niveau 3",
+    "tier3ApprovalHistory": "Actions nécessitant une approbation",
     "toolInput": "Entrée d’outil",
     "wait": "Attends : {{duration}}"
   },
@@ -134,7 +143,7 @@
     "denied": "Bloqué",
     "error": "Erreur",
     "failed": "Échec",
-    "noRejectionsOrDenialsFound": "Aucune action refusée, bloquée ou en échec trouvée.",
+    "noRejectionsOrDenialsFound": "Aucune action refusée, bloquée ou en échec parmi les appels et les demandes que vous pouvez voir.",
     "rejected": "Refusé",
     "rejectionsAndDenials": "Refusés et bloqués",
     "stopped": "Arrêté",
@@ -439,7 +448,9 @@
     "status": "Statut",
     "totalDevices": "Nombre total d’appareils",
     "windows": "Windows",
-    "details": "Détails"
+    "details": "Détails",
+    "unknown": "Inconnu",
+    "unknownFilterChip": "Conformité est Inconnu"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossible de mettre à jour la recommandation.",
@@ -481,7 +492,10 @@
     "categoryFilterLabel": "Catégorie",
     "statusFilterLabel": "État de la recommandation",
     "remediationSteps_one": "{{count}} étape de correction",
-    "remediationSteps_other": "{{count}} étapes de correction"
+    "remediationSteps_other": "{{count}} étapes de correction",
+    "noData": "Aucune donnée : {{value}}",
+    "noDataByCategory": "Appareils sans données, par catégorie : {{list}}",
+    "noDataDevices": "Appareils sans données"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Un nouveau mot de passe de récupération BitLocker sera généré et mis en séquestre ; l’ancienne est retirée une fois la nouvelle clé en place.",
@@ -1295,7 +1309,8 @@
       "load": "Impossible de charger les règles",
       "updateRule": "Impossible de mettre à jour la règle",
       "deleteRule": "Impossible de supprimer la règle",
-      "reapproveRule": "Échec de la réapprobation de la règle"
+      "reapproveRule": "Échec de la réapprobation de la règle",
+      "loadDefaultVerdict": "Impossible de charger le verdict par défaut"
     },
     "toasts": {
       "defaultVerdictSet": "Verdict par défaut fixé à {{verdict}}",
@@ -1316,7 +1331,8 @@
       "label": "Verdict par défaut",
       "requireApproval": "Besoin d’approbation",
       "autoDeny": "Refus automatique",
-      "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle."
+      "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
+      "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
     "loading": "Règles de chargement...",
     "empty": {
@@ -1585,10 +1601,12 @@
       "placeholder": "Saisissez le deuxième jeton d’approbation"
     },
     "result": {
+      "failedList": "Échecs :",
+      "nothingQueued": "Rien n’a été mis en file d’attente.",
+      "partial": "La remédiation n’a été lancée qu’en partie.",
+      "queuedOf": "En file d’attente : {{queued}} sur {{total}}",
       "success": "La remédiation a été lancée avec succès.",
-      "updated": "{{count}} constat(s) mis à jour",
-      "queued": "{{count}} commande(s) en file d’attente",
-      "failed": "{{count}} échoué"
+      "updated": "{{count}} constat(s) mis à jour"
     }
   },
   "sensitiveDataScansTab": {
@@ -1745,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Impossible de charger la vue d’ensemble"
+      "countsFailed": "Impossible de charger les nombres de requêtes.",
+      "loadFailed": "Impossible de charger la vue d’ensemble",
+      "topBlockedFailed": "Impossible de charger les domaines les plus bloqués."
     },
     "stats": {
       "totalQueries": "Requêtes totales",
@@ -1944,7 +1964,8 @@
     "failingDevices": "Dispositifs défaillants",
     "activeBaselines": "Lignes de base actives",
     "pendingRemediations": "En attente de remédiations",
-    "pendingRemediationsTooltip": "Des corrections automatisées sont en attente d’approbation. Vérifiez-les avant de les appliquer : certaines modifications peuvent affecter le comportement du système."
+    "pendingRemediationsTooltip": "Des corrections automatisées sont en attente d’approbation. Vérifiez-les avant de les appliquer : certaines modifications peuvent affecter le comportement du système.",
+    "notScannedYet": "Rien n'a encore été analysé"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Rechercher un nom d’hôte ou une référence CIS...",
@@ -2187,7 +2208,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossible de récupérer les lignes de base",
-      "deleteFailed": "Impossible de supprimer la référence de base",
       "toggleFailed": "Impossible de basculer la ligne de base",
       "genericError": "Une erreur s’est produite"
     },
@@ -2195,10 +2215,7 @@
     "actions": {
       "tryAgain": "Réessayer",
       "newBaseline": "Nouvelle base",
-      "edit": "Modifier",
-      "delete": "Supprimer",
-      "cancel": "Annuler",
-      "deleting": "Suppression…"
+      "edit": "Modifier"
     },
     "baselineCount": "{{count}} lignes de base",
     "baselineCount_one": "{{count}} Base",
@@ -2225,11 +2242,6 @@
     "status": {
       "active": "Active",
       "inactive": "Inactive"
-    },
-    "deleteModal": {
-      "title": "Supprimer la ligne de base",
-      "confirmPrefix": "Êtes-vous sûr de vouloir supprimer ?",
-      "confirmSuffix": "? Cela supprimera également tous les résultats de conformité. Cette action ne peut être annulée."
     }
   },
   "auditBaselinesBaselineDetailPage": {

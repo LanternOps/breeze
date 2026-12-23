@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Parties",
+    "loadFailed": "Impossible de charger les pièces.",
+    "refreshFailed": "Impossible d’actualiser les pièces. La liste n’est peut-être plus à jour.",
     "empty": "Aucune pièce.",
     "nonBillableSuffix": " · non facturable",
     "marginTitle": "Marge",
@@ -288,10 +290,14 @@
       "deleteFailed": "Impossible de supprimer la partie",
       "deleted": "Partie supprimée",
       "deleteFailedSentence": "Impossible de supprimer une partie."
-    }
+    },
+    "linkedUnnamed": "article lié",
+    "catalogUnread": "Le catalogue n'a pas pu être lu. Vous pouvez toujours saisir la pièce à la main."
   },
   "ticketTimeBilling": {
     "title": "Temps et facturation",
+    "loadFailed": "Impossible de charger le temps et la facturation.",
+    "refreshFailed": "Une partie du temps et de la facturation n’a pas pu être chargée. Les informations affichées sont peut-être incomplètes ou obsolètes.",
     "totalTime": "Temps total",
     "billable": "Facturable",
     "timeAmount": "Durée",
@@ -559,6 +565,8 @@
     },
     "invoice": {
       "create": "Créer une facture",
+      "totalsLoading": "Les totaux de temps et de facturation du ticket sont en cours de chargement.",
+      "totalsNotLoaded": "Impossible de charger les totaux de temps et de facturation du ticket. Réessayez d’abord ci-dessus.",
       "creating": "Création…",
       "createFailed": "Impossible de créer une facture à partir de ce ticket.",
       "created": "Projet de facture créé",

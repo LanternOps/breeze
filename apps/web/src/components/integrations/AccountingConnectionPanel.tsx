@@ -663,7 +663,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             {needsReauth && (
               <button
                 type="button"
-                onClick={() => (ui.confirmDisconnect ? setConfirmingDisconnect(true) : void handleDisconnect())}
+                onClick={() => setConfirmingDisconnect(true)}
                 disabled={disconnecting || !canManageAccounting}
                 className="inline-flex h-10 items-center gap-2 rounded-md border border-red-200 px-4 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
                 data-testid={`${provider}-disconnect`}
@@ -693,12 +693,18 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
         onClose={() => setConfirmingDisconnect(false)}
         onConfirm={() => { setConfirmingDisconnect(false); void handleDisconnect(); }}
         title={t("accountingConnection.disconnectConfirm.title", { provider: providerName })}
-        message={t("accountingConnection.disconnectConfirm.message", { provider: providerName })}
+        message={ui.releasesOnDisconnect
+          ? t("accountingConnection.disconnectConfirm.message", { provider: providerName })
+          : t("accountingConnection.disconnectConfirm.messageLocal", { provider: providerName })}
         confirmLabel={t("accountingConnection.disconnectConfirm.confirm")}
         variant="destructive"
         isLoading={disconnecting}
         confirmTestId={`${provider}-disconnect-confirm`}
-      />
+      >
+        <p className="text-sm text-muted-foreground">
+          {t("accountingConnection.disconnectConfirm.deletes", { provider: providerName })}
+        </p>
+      </ConfirmDialog>
 
       {isConnected && status?.features?.settingsOptions && (
         <AccountingSettingsStep
@@ -945,7 +951,7 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
             </button>
             <button
               type="button"
-              onClick={() => (ui.confirmDisconnect ? setConfirmingDisconnect(true) : void handleDisconnect())}
+              onClick={() => setConfirmingDisconnect(true)}
               disabled={disconnecting || !canManageAccounting}
               className="inline-flex h-9 items-center gap-2 rounded-md border border-red-200 px-3 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
               data-testid={`${provider}-disconnect`}

@@ -551,9 +551,9 @@ Each by the re-exec helper of W1 Task 4, killed at a fault point, then restarted
 
 **Old agent / old server:** table "Mixed fleets". **Minimum agent version:** none for this wave's own
 behaviour. **Server switch:** none; the behaviour is agent-local and gated by the agent release canary.
-**Release:** R2. **Rollback:** previous agent release; it ignores `commands/` and reads the outbox; its
-journal directory is empty after import, so commands interrupted at the downgrade are not reported
-interrupted by the older agent and end by timeout (stated in the release notes). **At most once:**
+**Release:** R2. **Rollback:** previous agent release; it ignores `commands/` and reads the outbox and the
+in-flight journal files, which W3b keeps writing (amended in its pull request: a start that cannot open the
+store needs them too). **At most once:**
 Task 2 and Task 3 assert the executor count.
 
 ### Execution split and parallelism (W3b)

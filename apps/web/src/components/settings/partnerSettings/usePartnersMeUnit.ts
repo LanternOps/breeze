@@ -87,6 +87,7 @@ export type PartnersMeState = {
 const CLEARABLE_SECURITY_KEYS = ['minLength', 'complexity', 'expirationDays', 'sessionTimeout', 'maxSessions'] as const;
 
 export const PARTNERS_ME_FIELD_IDS = {
+  companyName: 'company-name',
   website: 'contact-website',
   maintenanceWindow: 'partner-defaults-maintenance-window',
   aiBudgetThresholds: 'partner-ai-budget-thresholds',
@@ -293,7 +294,12 @@ export function partnersMeValidity(
   ];
   return {
     branding: tabValidity(brandingInvalid),
-    company: tabValidity(website !== '' && !isHttpUrl(website) ? [PARTNERS_ME_FIELD_IDS.website] : []),
+    company: tabValidity([
+      // Required. The save cannot carry an empty name (the old one would stay),
+      // so it is refused here. A partner stored without one can still save the rest.
+      ...(state.companyName.trim() === '' && baseline?.companyName.trim() !== '' ? [PARTNERS_ME_FIELD_IDS.companyName] : []),
+      ...(website !== '' && !isHttpUrl(website) ? [PARTNERS_ME_FIELD_IDS.website] : []),
+    ]),
     defaults: tabValidity(typeof mw === 'string' && mw.trim() !== '' && !isValidMaintenanceWindow(mw) ? [PARTNERS_ME_FIELD_IDS.maintenanceWindow] : []),
     // The box always renders (#9666: the caps no longer hide behind the AI switch).
     aiBudgets: tabValidity(raw !== null && !parseThresholds(raw).ok ? [PARTNERS_ME_FIELD_IDS.aiBudgetThresholds] : []),

@@ -72,6 +72,22 @@ describe('export projection columns', () => {
     ]);
   });
 
+  it('writes the words the Encryption and Password policy pages show for what was not measured', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
+      { header: 'Encryption', projection: 'securityStatus', field: 'encryptionStatus' },
+      { header: 'Password', projection: 'securityStatus', field: 'passwordPolicyCompliant' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [
+      agent({ securityStatus: { reported: true, encryptionStatus: 'unencrypted', passwordPolicyCompliant: false } }),
+      agent({ securityStatus: { reported: true, encryptionStatus: 'unknown', passwordPolicyCompliant: null } }),
+      agent({ securityStatus: { reported: false, encryptionStatus: null, passwordPolicyCompliant: null } }),
+      agent({}),
+    ], {}, cols);
+    expect(csv.split('\n').slice(1)).toEqual([
+      '"qa-01","unencrypted","No"', '"qa-01","unknown","Unknown"', '"qa-01","Not reported","Not reported"', '"qa-01","",""',
+    ]);
+  });
+
   it('keeps a blank for another empty security field of a reported device', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
       { header: 'Local', projection: 'securityStatus', field: 'localAccounts' },
@@ -89,13 +105,14 @@ describe('export projection columns', () => {
     const removal = (status: string | null, automatic: string | null) => agent({ softwareRemoval: { status, automatic, runId: null, reason: null, completedAt: null } });
     const csv = devicesToCsv(['hostname'], [
       removal(null, 'queued'), removal(null, 'running'), removal(null, 'failed'),
-      removal('found_again', 'queued'), removal('failed', null), removal(null, null), agent({}),
+      removal(null, 'waiting'), removal('found_again', 'queued'), removal('failed', null), removal(null, null), agent({}),
     ], {}, cols);
     expect(csv.split('\n')).toEqual([
       '"Device","Removal"',
       '"qa-01","automatic uninstall queued"',
       '"qa-01","automatic uninstall running"',
       '"qa-01","automatic uninstall failed"',
+      '"qa-01","automatic uninstall waiting for a maintenance window"',
       '"qa-01","found_again, automatic uninstall queued"',
       '"qa-01","failed"',
       '"qa-01",""',

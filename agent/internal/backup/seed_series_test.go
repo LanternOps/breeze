@@ -25,8 +25,10 @@ type seriesServer struct {
 	mountStat                 func(string) (os.FileInfo, error)
 	root, stage, base         string
 	defaultState              bool
+	autoEnabled               bool
 	extraRoots                []string
 	excludes                  []string
+	vss                       *fakeVSSProvider // nil reads the live volume
 	store                     *mockProvider
 	att                       *BaseAttestation
 	next                      SeedBlock
@@ -175,7 +177,10 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 				return fmt.Errorf("missed stop")
 			}
 		}
-	case "object":
+	case "object", "takeover-object":
+		if mode == "takeover-object" {
+			p.resume = func(string) (providers.ResumeMode, error) { return providers.ResumeTakeover, nil }
+		}
 		s.issued = time.Now()
 		capture := s.crashImage(t, true)
 		p.interrupt = func(context.Context) error {
@@ -199,7 +204,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 			}
 			return providers.ResumeTakeover, nil
 		}
-	case "resume", "adopt":
+	case "resume", "adopt", "redelivery":
 		p.resume = func(string) (providers.ResumeMode, error) {
 			if mode == "adopt" {
 				return providers.ResumeReadOnlyCompletion, nil
@@ -211,10 +216,13 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if s.defaultState {
 		m.seedJournalForTest = ""
 	}
-	if mode == "takeover" || mode == "redispatch" {
+	if mode == "takeover" || mode == "redispatch" || mode == "takeover-object" || mode == "redelivery" {
 		m.config.JobID = brokeredOtherJob
 	}
 	m.config.Paths = append(m.config.Paths, s.extraRoots...)
+	if s.vss != nil {
+		m.config.VSSEnabled, m.config.VSSProvider = true, s.vss
+	}
 	base := s.base
 	m.config.BaseSnapshotID = &base
 	m.config.BaseAttestation = s.att
@@ -222,7 +230,7 @@ func (s *seriesServer) run(t *testing.T, limit int32, mode string) (*BackupJob, 
 	if mode == "ordinary" {
 		m.config.Seed.Block = nil
 	}
-	job, err := m.runWithPass(ctx, s.excludes, &streamRun{result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
+	job, err := m.runWithPass(ctx, s.excludes, &streamRun{resumePlain: s.autoEnabled, result: streamResult{limits: s.limits}, budget: 1024, seedNow: s.seedNow, mountStat: s.mountStat})
 	if mode == "missing" && b.Ordinal > 1 && p.DigestsEnabled() {
 		t.Fatal("missing base reached destination preparation")
 	}

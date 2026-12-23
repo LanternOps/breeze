@@ -430,6 +430,22 @@ describe('backup jobs routes', () => {
     }));
   });
 
+  it('gives the hostname of its own beside the merged device name, in the list and the detail (#14760)', async () => {
+    permissionsState = undefined;
+    const named = { job: makeJob({ id: 'job-1' }), deviceName: 'Front Desk', deviceHostname: 'fd-01', siteId: null, configName: 'Primary Backup' };
+    const gone = { job: makeJob({ id: 'job-2' }), deviceName: null, deviceHostname: null, siteId: null, configName: 'Primary Backup' };
+    selectMock.mockReturnValueOnce(makeSelectChain([named, gone]));
+    const list = await app.request('/jobs');
+    expect((await list.json()).data).toEqual([
+      expect.objectContaining({ deviceName: 'Front Desk', deviceHostname: 'fd-01' }),
+      expect.objectContaining({ deviceName: null, deviceHostname: null }),
+    ]);
+
+    selectMock.mockReturnValueOnce(makeSelectChain([named]));
+    const detail = await app.request('/jobs/11111111-1111-4111-8111-111111111111');
+    expect(await detail.json()).toMatchObject({ deviceName: 'Front Desk', deviceHostname: 'fd-01' });
+  });
+
   it('presents real file failures as errors even when a snapshot was saved', async () => {
     selectMock.mockReturnValueOnce(makeSelectChain([{
       job: makeJob({

@@ -122,6 +122,8 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const [alert, setAlert] = useState<Alert | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  // A refresh of a record already on screen failed: the record stays (#14905).
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const [actionInProgress, setActionInProgress] = useState(false);
   const [linkedTickets, setLinkedTickets] = useState<LinkedTicket[]>([]);
   const [linkedError, setLinkedError] = useState(false);
@@ -132,9 +134,11 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
   const [ticketDialogOpen, setTicketDialogOpen] = useState(false);
   const serviceManagementMode = useOrgStore((state) => state.serviceManagementMode);
 
-  const fetchAlert = useCallback(async () => {
+  // `refresh` re-reads an alert that is already shown. It never replaces the
+  // record with a spinner or the error card; a failure is said above the record.
+  const fetchAlert = useCallback(async ({ refresh = false }: { refresh?: boolean } = {}) => {
     try {
-      setLoading(true);
+      if (!refresh) setLoading(true);
       setError(undefined);
 
       const response = await fetchWithAuth(`/alerts/${alertId}`);
@@ -160,10 +164,15 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         contextData: data.contextData ?? data.context,
         anomalyContext: data.anomalyContext ?? normalizeMetricAnomalyContext(data.contextData ?? data.context),
       });
+      setRefreshFailed(false);
     } catch (err) {
+      if (refresh) {
+        setRefreshFailed(true);
+        return;
+      }
       setError(err instanceof Error ? err.message : stableT('alertDetailPage.failedToFetchAlert'));
     } finally {
-      setLoading(false);
+      if (!refresh) setLoading(false);
     }
   }, [alertId, stableT]);
 
@@ -250,12 +259,12 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         successMessage: t('alertDetailPage.alertAcknowledged'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchAlert();
+      await fetchAlert({ refresh: true });
     } catch (err) {
+      // The toast is the answer; the alert stays on screen (#14905).
       handleActionError(err, t('alertDetailPage.failedToAcknowledgeAlert'));
-      if (!(err instanceof ActionError && err.status === 401)) {
-        setError(err instanceof Error ? err.message : t('alertDetailPage.failedToAcknowledgeAlert'));
-      }
+      // 409 = the alert changed since it was read, so the status shown is old.
+      if (err instanceof ActionError && err.status === 409) await fetchAlert({ refresh: true });
     } finally {
       setActionInProgress(false);
     }
@@ -276,26 +285,14 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         successMessage: t('alertDetailPage.alertResolved'),
         onUnauthorized: () => void navigateTo('/login', { replace: true })
       });
-      await fetchAlert();
+      await fetchAlert({ refresh: true });
     } catch (err) {
+      // The toast is the answer; the alert stays on screen (#14905).
       handleActionError(err, t('alertDetailPage.failedToResolveAlert'));
       // 409 = another technician (or the auto-resolve sweep) won the
       // compare-and-swap; the alert IS resolved, this request just didn't do it
-      // (#4094). runAction already toasted the server's reason, so a persistent
-      // red banner on top of it would frame a benign race as a broken page.
-      // Re-fetch instead, so the header shows the resolved state.
-      if (err instanceof ActionError && err.status === 409) {
-        // `fetchAlert` sets its own error state on failure, but a rejection here
-        // would escape this catch entirely (nothing wraps the recovery path) and
-        // become an unhandled rejection with no feedback for the second failure.
-        await fetchAlert().catch(() => {
-          setError(t('alertDetailPage.failedToFetchAlert'));
-        });
-        return;
-      }
-      if (!(err instanceof ActionError && err.status === 401)) {
-        setError(err instanceof Error ? err.message : t('alertDetailPage.failedToResolveAlert'));
-      }
+      // (#4094). Re-fetch, so the header shows the resolved state.
+      if (err instanceof ActionError && err.status === 409) await fetchAlert({ refresh: true });
     } finally {
       setActionInProgress(false);
     }
@@ -348,6 +345,24 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
         { label: t('alertDetailPage.alertsBreadcrumb'), href: '/alerts' },
         { label: alert.title || t('alertDetailPage.alertFallback') }
       ]} />
+
+      {refreshFailed && (
+        <div
+          role="alert"
+          data-testid="alert-refresh-failed"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          <span>{t('alertDetailPage.refreshFailed')}</span>
+          <button
+            type="button"
+            data-testid="alert-refresh-retry"
+            onClick={() => void fetchAlert({ refresh: true })}
+            className="font-medium underline"
+          >
+            {t('alertDetailPage.retry')}
+          </button>
+        </div>
+      )}
 
       {/* Header Card */}
       <div className="rounded-lg border bg-card p-6 shadow-xs">

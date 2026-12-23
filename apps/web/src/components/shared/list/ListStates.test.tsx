@@ -1,5 +1,6 @@
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useOrgStore } from '../../../stores/orgStore';
 import { ListSkeleton, ListStates, useDelayedFlag, type ListViewState } from './ListStates';
 
 function setup(state: ListViewState, extra: Partial<React.ComponentProps<typeof ListStates>> = {}) {
@@ -22,9 +23,10 @@ describe('ListSkeleton', () => {
 });
 
 describe('ListStates', () => {
-  it('loading renders the skeleton', () => {
+  it('loading renders the skeleton once 300 ms have passed', async () => {
     setup({ kind: 'loading' });
-    expect(screen.getByTestId('s-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('s-loading')).toBeNull();
+    expect(await screen.findByTestId('s-loading')).toBeInTheDocument();
     expect(screen.getAllByTestId('s-loading-cell')).toHaveLength(20);
   });
 
@@ -68,9 +70,23 @@ describe('ListStates', () => {
     expect(screen.getByTestId('s-forbidden')).toHaveTextContent('nope');
   });
 
-  it('orgRequired prompts for an organization', () => {
-    setup({ kind: 'orgRequired' });
-    expect(screen.getByTestId('s-org-required')).toHaveTextContent('Choose an organization');
+  it('shows no Retry for a 400', () => {
+    setup({ kind: 'error', message: 'Unknown filter field', retryable: false });
+    expect(screen.getByTestId('s-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('s-retry')).toBeNull();
+  });
+
+  it('uses the shared organization-required state', () => {
+    const before = useOrgStore.getState();
+    useOrgStore.setState({ organizations: [{ id: 'org-a', name: 'Org A' }] } as never);
+    try {
+      setup({ kind: 'orgRequired' });
+      const el = screen.getByTestId('s-org-required');
+      expect(el).toHaveTextContent('Select an organization');
+      expect(within(el).getByRole('button', { name: 'Org A' })).toBeInTheDocument();
+    } finally {
+      useOrgStore.setState(before, true);
+    }
   });
 
   it('overrides replace the defaults', () => {

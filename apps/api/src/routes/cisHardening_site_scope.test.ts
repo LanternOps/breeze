@@ -89,9 +89,8 @@ vi.mock('../middleware/auth', () => ({
   requireScope: vi.fn(() => async (_c: any, next: any) => next()),
   requireMfa: vi.fn(() => async (_c: any, next: any) => next()),
   requirePermission: vi.fn(() => async (c: any, next: any) => {
-    const allowedSiteIds = c.req.header('x-restrict-site')
-      ? [c.req.header('x-restrict-site') as string]
-      : undefined;
+    const restrictTo = c.req.header('x-restrict-site');
+    const allowedSiteIds = restrictTo ? (restrictTo === 'none' ? [] : [restrictTo]) : undefined;
     c.set('permissions', {
       permissions: [{ resource: 'devices', action: 'read' }],
       partnerId: null,
@@ -208,6 +207,21 @@ describe('CIS hardening — site-scope enforcement', () => {
       expect(res.status).toBe(200);
       expect(conditionText(rankedWhere)).toContain('devices.siteId');
       expect(conditionText(rankedWhere)).toContain(DEVICE_SITE_ID);
+      // No results means no score, never a perfect one.
+      expect((await res.json()).summary).toEqual({
+        devicesAudited: 0, averageScore: null, failingDevices: 0, compliantDevices: 0,
+      });
+    });
+
+    it('answers no score for a caller whose site allowlist is empty', async () => {
+      const res = await app.request('/cis/compliance', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer t', 'x-restrict-site': 'none' },
+      });
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).summary.averageScore).toBeNull();
+      expect(db.select).not.toHaveBeenCalled();
     });
 
     it('leaves unrestricted compliance reads unchanged', async () => {
@@ -239,7 +253,13 @@ describe('CIS hardening — site-scope enforcement', () => {
         // latest per-device scores (shared averageCisScore helper)
         .mockReturnValueOnce({
           from: vi.fn().mockReturnValue({
-            where: vi.fn().mockResolvedValue([{ score: 79 }, { score: 80 }, { score: 79 }]),
+            where: vi.fn().mockResolvedValue([
+              { score: 79, passedChecks: 79, totalChecks: 100 },
+              { score: 80, passedChecks: 80, totalChecks: 100 },
+              { score: 79, passedChecks: 79, totalChecks: 100 },
+              // Evaluated nothing: stored as 100, but it is not a score.
+              { score: 100, passedChecks: 0, totalChecks: 0 },
+            ]),
           }),
         } as never)
         .mockReturnValueOnce({

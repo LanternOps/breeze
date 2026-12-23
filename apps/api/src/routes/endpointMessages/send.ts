@@ -321,6 +321,9 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
           offlinePolicy: { kind: 'queue', deliverWithinMs },
           // Set when an AI surface drove this send; undefined for a person.
           aiOrigin: auth.aiOrigin,
+          // #5137: a person's own send (console or chat) is re-checked for
+          // endpoint_messages:send when the device claims it.
+          requesterSession: auth.principal?.kind === 'user_session',
         },
       );
       if (res.error || !res.command) {

@@ -64,12 +64,8 @@ function toEndIso(value: string): string | undefined {
 export default function S1ThreatList() {
   const { t } = useTranslation("security");
   const [query, setQuery] = useState("");
-  const [severityFilter, setSeverityFilter] = useState(
-    t("securityS1ThreatList.all"),
-  );
-  const [statusFilter, setStatusFilter] = useState(
-    t("securityS1ThreatList.all"),
-  );
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [threats, setThreats] = useState<S1Threat[]>([]);
@@ -169,7 +165,7 @@ export default function S1ThreatList() {
   const renderDevice = (threat: S1Threat, className?: string) =>
     threat.deviceId ? (
       <DeviceCell
-        device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, threat.deviceId) }}
+        device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, threat.deviceId), hostname: threat.deviceName }}
         showOrg={false}
         className={className}
       />

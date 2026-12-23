@@ -247,8 +247,20 @@ describe('dispatch and isOnline', () => {
     local.sockets.writeCommandToLocalSocket.mockReturnValueOnce('written');
     expect(await dispatch('agent-1', command)).toEqual({ status: 'sent', via: 'local' });
     expect(await dispatch('agent-1', command)).toEqual({ status: 'offline' });
-    expect(local.sockets.writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', command);
+    expect(local.sockets.writeCommandToLocalSocket).toHaveBeenCalledWith('agent-1', command, { recordUnder: undefined });
     expect(dispatchCommandToAgent).not.toHaveBeenCalled();
+  });
+
+  it('passes the claim of a row\'s command on to the write, for its delivery record (#14621)', async () => {
+    const command = { id: 'c1', type: 'wake_on_lan', payload: {} };
+    const recordUnder = new Date('2027-03-01T10:00:00.123Z');
+    local.sockets.isAgentConnected.mockReturnValue(true);
+    local.sockets.writeCommandToLocalSocket.mockReturnValue('written');
+    await dispatch('agent-1', command, { recordUnder });
+    await sendIfConnected('agent-1', command, { recordUnder });
+    expect(local.sockets.writeCommandToLocalSocket.mock.calls).toEqual([
+      ['agent-1', command, { recordUnder }], ['agent-1', command, { recordUnder }],
+    ]);
   });
 
   it('dispatch never rejects: a local send that throws is infrastructure_error, as the facade answers it', async () => {

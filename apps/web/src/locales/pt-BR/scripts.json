@@ -45,6 +45,7 @@
       "everyMinute": "A cada minuto",
       "everyNMinutes": "A cada {{count}} minutos",
       "everyHourAtMinute": "A cada hora no minuto {{minute}}",
+      "timezone": "Fuso horário: {{timezone}}",
       "quickPresets": "Predefinições rápidas:",
       "presets": {
         "everyFifteenMin": "A cada 15 min",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "O valor é obrigatório",
       "nameRequired": "O nome da automação é obrigatório",
-      "actionRequired": "Pelo menos uma ação é obrigatória"
+      "actionRequired": "Pelo menos uma ação é obrigatória",
+      "failureChannelRequired": "“Notificar e continuar” precisa de um canal. Escolha um ou selecione outra opção acima."
     },
     "triggerTypes": {
       "schedule": {
@@ -135,7 +137,10 @@
       },
       "notify": {
         "label": "Notificar e continuar",
-        "description": "Enviar notificação e continuar"
+        "description": "Enviar notificação e continuar",
+        "alsoNotified": "Também notificados:",
+        "unknownChannel": "Canal desconhecido ({{id}})",
+        "removeChannel": "Parar de notificar {{name}}"
       }
     },
     "actions": {
@@ -166,6 +171,7 @@
       "command": "Comando",
       "whenOffline": "Se o dispositivo estiver offline",
       "software": "Software",
+      "scheduleTimezone": "Fuso horário",
       "failureNotificationChannel": "Canal de notificação de falha",
       "actionType": "Tipo de ação"
     },
@@ -214,7 +220,10 @@
       "noActions": "Nenhuma ação definida. Clique em \"Adicionar ação\" para criar uma."
     },
     "partnerTargetBlocked": "Esta automação de todo o parceiro tem dispositivos específicos ou grupos de dispositivos de uma organização como alvo, o que não é compatível. Remova-os ou altere o alvo para Todos os dispositivos, os grupos de dispositivos do parceiro ou um filtro avançado antes de salvar.",
-    "groupsTargetEmpty": "Selecione pelo menos um grupo de dispositivos ou altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar."
+    "groupsTargetEmpty": "Selecione pelo menos um grupo de dispositivos ou altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar.",
+    "channels": {
+      "loadFailed": "Não foi possível carregar os canais de notificação."
+    }
   },
   "automationList": {
     "elevated": "Privilégios elevados",
@@ -250,21 +259,12 @@
     "managedByAgentHint": "Esta automação é mantida pelo seu agente de IA. Configure o agente em vez desta automação.",
     "never": "Nunca",
     "actions": {
-      "viewHistory": "Ver histórico",
       "runNow": "Executar agora",
       "runHistory": "Histórico de execução"
     },
     "pagination": {
       "showing": "Mostrando {{start}} a {{end}} de {{total}}",
       "page": "Página {{page}} de {{total}}"
-    },
-    "status": {
-      "idle": "Ociosa",
-      "running": "Em execução",
-      "success": "Sucesso",
-      "failed": "Falha",
-      "partial": "Parcial",
-      "skipped": "Ignorada"
     }
   },
   "automationRunHistory": {
@@ -429,6 +429,9 @@
     "output": {
       "emptyMarker": "(vazio)",
       "noOutput": "Sem saída",
+      "loading": "Carregando a saída…",
+      "loadFailed": "Não foi possível carregar a saída.",
+      "waiting": "Esta execução ainda não terminou. A saída aparecerá aqui quando ela terminar.",
       "purged": "Saída removida após o período de retenção ({{date}})",
       "title": "Saída",
       "stdout": "Saída padrão (stdout)",
@@ -455,7 +458,10 @@
         "marker_too_large": "O marcador excedeu o limite de tamanho",
         "forbidden_key": "A chave não é permitida",
         "envelope_unparseable": "Não foi possível analisar o resultado estruturado",
-        "envelope_unsupported_version": "O resultado estruturado usou uma versão não suportada"
+        "envelope_unsupported_version": "O resultado estruturado usou uma versão não suportada",
+        "too_short": "O valor é mais curto do que o campo permite",
+        "pattern_mismatch": "O valor não corresponde ao padrão do campo",
+        "required": "O campo é obrigatório e não pode ser esvaziado"
       }
     },
     "actions": {
@@ -706,6 +712,18 @@
     "status": {
       "maintenance": "Manutenção"
     },
+    "advancedFilter": {
+      "incomplete": "Conclua todas as condições para aplicar o filtro ou feche Filtros avançados para escolher sem ele. Até lá, nenhum dispositivo pode ser escolhido e o script não pode ser executado.",
+      "outside": "Fora dos filtros",
+      "notLoaded": "Não está entre os dispositivos carregados até agora",
+      "selectedOutside_one": "{{count}} dispositivo selecionado está fora dos filtros. Ele continua selecionado e o script será executado nele.",
+      "selectedOutside_other": "{{count}} dispositivos selecionados estão fora dos filtros. Eles continuam selecionados e o script será executado neles.",
+      "listChanged": "Os dispositivos correspondentes mudaram durante o carregamento. Tente novamente.",
+      "tooLarge": "Este filtro tem condições ou grupos aninhados demais para ser aplicado aqui. Remova alguns.",
+      "removedOutside_one": "{{count}} dispositivo selecionado fora dos filtros foi removido da seleção.",
+      "removedOutside_other": "{{count}} dispositivos selecionados fora dos filtros foram removidos da seleção.",
+      "tooManyConditions": "Filtros avançados pode ter aqui no máximo {{left}} condições. Um filtro tem no máximo {{max}}, e a pesquisa, o status e o sistema operacional usam as demais. Remova algumas condições."
+    },
     "matchCount": "{{count}} correspondência",
     "empty": {
       "noCompatibleDevices": "Nenhum dispositivo compatível encontrado. Este script requer {{os}}.",
@@ -807,7 +825,8 @@
         "partnerGroupNeedsAllOrgs": "Para executar um script em um grupo de dispositivos de todo o parceiro, é necessário ter acesso a todas as organizações do parceiro.",
         "partnerGroupNotForThisRun": "Grupos de dispositivos de todo o parceiro não podem ser usados nesta execução."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} dispositivos estão selecionados, acima do limite de {{max}} por execução. Desmarque dispositivos ou divida a execução."
   },
   "secretParameters": {
     "requiresSystemContext": "Este script usa variáveis secretas, que só são entregues em execuções no contexto do sistema e sem sessão de destino. Em \"Usuário conectado\", ou ao selecionar uma sessão específica, os dispositivos vão falhar com \"não executado\"."

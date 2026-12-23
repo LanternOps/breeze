@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COMMAND_OFFLINE_POLICY_REGISTRY } from './commandOfflinePolicy';
 import {
   COMMAND_RECONCILE_POLICY_REGISTRY,
+  deliveryOrderGroup,
   reconcilePolicyFor,
+  typesDeliveredInOrder,
+  typesSupersedingRedelivery,
   type ReconcilePolicy,
 } from './commandReconcilePolicy';
 import { CommandTypes } from './commandTypes';
@@ -62,6 +65,53 @@ describe('command reconcile policy registry', () => {
     expect(typesWith('resend')).toEqual(APPROVED.resend);
     expect(typesWith('resend_unless_superseded')).toEqual(APPROVED.resend_unless_superseded);
     expect(typesWith('fail_fast')).toEqual(APPROVED.fail_fast);
+  });
+
+  it('a newer command of the type makes a re-send wrong only where the newest wins; the two peripheral syncs count as one', () => {
+    const superseding = Object.fromEntries(Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY)
+      .map((type) => [type, typesSupersedingRedelivery(type)] as const)
+      .filter(([, types]) => types.length > 0));
+    expect(superseding).toEqual({
+      apply_browser_policy: ['apply_browser_policy'],
+      set_auto_update: ['set_auto_update'],
+      set_log_level: ['set_log_level'],
+      peripheral_policy_sync: ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+      peripheral_policy_sync_v2: ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+    });
+    expect(typesSupersedingRedelivery('no_such_type')).toEqual([]);
+  });
+
+  it('an agent must get exactly these in the order they were created: the ones where the newest wins, and restart schedules', () => {
+    const ordered = Object.fromEntries(Object.keys(COMMAND_RECONCILE_POLICY_REGISTRY)
+      .map((type) => [type, typesDeliveredInOrder(type)] as const)
+      .filter(([, types]) => types.length > 0));
+    expect(ordered).toEqual({
+      schedule_reboot: ['schedule_reboot'],
+      ...Object.fromEntries(APPROVED.resend_unless_superseded.map((type) => [type, typesSupersedingRedelivery(type)])),
+    });
+    expect(typesDeliveredInOrder('no_such_type')).toEqual([]);
+  });
+
+  // Moving a type out of `changes` lets a newer command go out before an older one of it: only for one that changes nothing.
+  it('only reads and the settings where the newest wins are apart from the group that keeps its order', () => {
+    const groups: Record<string, string[]> = {};
+    for (const type of allTypes().sort()) (groups[deliveryOrderGroup(type) ?? 'reads'] ??= []).push(type);
+    const { reads, changes, ...settings } = groups;
+    expect(reads).toEqual([
+      'collect_audit_policy', 'collect_reliability_metrics', 'diag_file_list', 'diag_file_read', 'event_log_get', 'event_logs_list',
+      'event_logs_query', 'file_list', 'file_list_drives', 'file_read', 'file_trash_list', 'get_process', 'get_service',
+      'hardware_profile', 'hyperv_discover', 'list_processes', 'list_services', 'mssql_discover', 'refresh_inventory', 'registry_get',
+      'registry_keys', 'registry_values', 'security_collect_status', 'system_cleanup_list', 'take_screenshot', 'task_get',
+      'task_history', 'tasks_list', 'vss_status', 'vss_writer_list',
+    ]);
+    expect(settings).toEqual({
+      set_log_level: ['set_log_level'],
+      set_auto_update: ['set_auto_update'],
+      apply_browser_policy: ['apply_browser_policy'],
+      peripheral_policy_sync: ['peripheral_policy_sync', 'peripheral_policy_sync_v2'],
+    });
+    expect(changes).toEqual(expect.arrayContaining(['schedule_reboot', 'script', 'script_cancel', 'start_service', 'stop_service']));
+    expect(deliveryOrderGroup('no_such_type')).toBe('changes');
   });
 
   it('a type missing from the registry reads leave, and is logged once', () => {

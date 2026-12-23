@@ -22,6 +22,12 @@
     "deleteDraft": "Excluir rascunho",
     "deleteDraftMessage_one": "Excluir {{count}} rascunho? Esta ação não pode ser desfeita.",
     "deleteDraftMessage_other": "Excluir {{count}} rascunhos? Esta ação não pode ser desfeita.",
+    "enableTitle": "Ativar fluxos",
+    "enableReadFailed": "Não foi possível carregar o fluxo, por isso ele não foi ativado.",
+    "enableWaiting_one": "{{waiting}} dos {{total}} fluxos selecionados tem uma etapa que precisa de aprovação. Ele esperará por uma pessoa nessa etapa em cada execução. Para aprovar etapas com antecedência, ative o fluxo separadamente.",
+    "enableWaiting_other": "{{waiting}} dos {{total}} fluxos selecionados têm uma etapa que precisa de aprovação. Eles esperarão por uma pessoa nessa etapa em cada execução. Para aprovar etapas com antecedência, ative cada fluxo separadamente.",
+    "enableNoneWaiting": "Nenhum dos {{total}} fluxos selecionados tem uma etapa que precise de aprovação.",
+    "webhookSecretCleared": "A ativação apagou o segredo do webhook dos fluxos abaixo. Todas as solicitações a eles são recusadas até você criar um novo segredo e entregá-lo ao remetente.",
     "alreadyEnabled": "Já ativado",
     "notEnabled": "Não ativado",
     "notDraft": "Só é possível excluir um rascunho que nunca foi publicado",
@@ -76,6 +82,10 @@
     "deleteConfirmMessage": "O rascunho é removido permanentemente. Isso não pode ser desfeito.",
     "deleteHasHistory": "Este fluxo foi ativado ou movido de um job, então não pode mais ser excluído. Desative-o em vez disso.",
     "deleteHasHistoryLink": "Abrir o job"
+  },
+  "flowRecord": {
+    "object": "fluxo",
+    "slug": "Identificador"
   },
   "step": {
     "tool": "Ferramenta",
@@ -810,6 +820,10 @@
       "convertAll": "Iniciar sombra para todos os conversíveis",
       "converting": "Iniciando…",
       "bulkSummary": "{{created}} iniciados, {{skipped}} ignorados.",
+      "bulkFailedJobs_one": "{{count}} job falhou. Tente novamente.",
+      "bulkFailedJobs_other": "{{count}} jobs falharam. Tente novamente.",
+      "bulkNotAttempted_one": "{{count}} job não foi tentado porque os dados estão em uso. Tente novamente mais tarde.",
+      "bulkNotAttempted_other": "{{count}} jobs não foram tentados porque os dados estão em uso. Tente novamente mais tarde.",
       "newJobOpensFlows": "Novo fluxo"
     }
   },

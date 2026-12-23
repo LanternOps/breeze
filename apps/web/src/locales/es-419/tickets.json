@@ -264,6 +264,8 @@
   },
   "ticketPartsCard": {
     "title": "Partes",
+    "loadFailed": "No se pudieron cargar las piezas.",
+    "refreshFailed": "No se pudieron actualizar las piezas. Es posible que la lista esté desactualizada.",
     "empty": "Sin piezas.",
     "nonBillableSuffix": "· no facturable",
     "marginTitle": "Margen",
@@ -288,10 +290,14 @@
       "deleteFailed": "No se pudo eliminar la parte",
       "deleted": "Parte eliminada",
       "deleteFailedSentence": "No se pudo eliminar la parte."
-    }
+    },
+    "linkedUnnamed": "artículo vinculado",
+    "catalogUnread": "No se pudo leer el catálogo. Aún puede introducir la pieza manualmente."
   },
   "ticketTimeBilling": {
     "title": "Tiempo y facturación",
+    "loadFailed": "No se pudieron cargar el tiempo y la facturación.",
+    "refreshFailed": "No se pudo cargar una parte del tiempo y la facturación. Es posible que lo que se muestra esté incompleto o desactualizado.",
     "totalTime": "tiempo total",
     "billable": "facturable",
     "timeAmount": "Cantidad de tiempo",
@@ -559,6 +565,8 @@
     },
     "invoice": {
       "create": "Crear factura",
+      "totalsLoading": "Los totales de tiempo y facturación del ticket aún se están cargando.",
+      "totalsNotLoaded": "No se pudieron cargar los totales de tiempo y facturación del ticket. Primero reintente arriba.",
       "creating": "Creando…",
       "createFailed": "No se pudo crear una factura a partir de este ticket.",
       "created": "Borrador de factura creado",

@@ -59,13 +59,14 @@ adminSendingDomainsRoutes.post('/:id/suspend', requireMfa(), zValidator('param',
     orgId: null, action: 'partner_sending_domain.admin_suspend',
     resourceType: 'partner_sending_domain', resourceId: id,
   });
-  return c.json({ success: true, status: 'suspended' });
+  return c.json({ success: true, status: 'suspended', statusReason: 'platform_suspended' });
 });
 
 adminSendingDomainsRoutes.post('/:id/unsuspend', requireMfa(), zValidator('param', idParamSchema), async (c) => {
   const { id } = c.req.valid('param');
+  let status: Awaited<ReturnType<typeof unsuspendSendingDomain>>;
   try {
-    await unsuspendSendingDomain(id);
+    status = await unsuspendSendingDomain(id);
   } catch (err) {
     return fail(c, err);
   }
@@ -73,7 +74,7 @@ adminSendingDomainsRoutes.post('/:id/unsuspend', requireMfa(), zValidator('param
     orgId: null, action: 'partner_sending_domain.admin_unsuspend',
     resourceType: 'partner_sending_domain', resourceId: id,
   });
-  return c.json({ success: true });
+  return c.json({ success: true, status, statusReason: null });
 });
 
 adminSendingDomainsRoutes.post('/:id/force-release', requireMfa(), zValidator('param', idParamSchema), async (c) => {

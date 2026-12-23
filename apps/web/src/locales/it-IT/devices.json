@@ -752,11 +752,9 @@
     "filterByDeviceClass": "Filtra per classe di dispositivo"
   },
   "deviceCompare": {
-    "failedToLoadDevices": "Impossibile caricare i dispositivi",
     "failedToLoadDeviceDetails": "Impossibile caricare i dettagli del dispositivo",
     "loadingDevices": "Caricamento dispositivi...",
     "deviceComparison": "Confronto dei dispositivi",
-    "compareHardwareSoftwarePatchesAndConfiguration": "Confronta hardware, software, patch e configurazione in tutta la flotta.",
     "exportPdf": "Esporta PDF",
     "exportCsv": "Esporta CSV",
     "linkCopied": "Link copiato",
@@ -776,7 +774,6 @@
     "fetchingComparisonData": "Recupero dei dati di confronto...",
     "specsAtAGlance": "Specifiche in sintesi",
     "sideBySideHardwareAndAgent": "Dettagli hardware e dell'agente affiancati.",
-    "devices": "dispositivi",
     "spec": "Specifica",
     "os": "OS",
     "disk": "Disco",
@@ -789,23 +786,10 @@
     "uniqueTo": "Unico per",
     "noUniqueSoftware": "Nessun software univoco.",
     "patchStatusComparison": "Confronto dello stato delle patch",
-    "trackMissingAndInstalledPatchesPer": "Monitora le patch mancanti e installate per dispositivo.",
     "patchesTracked": "patch monitorate",
-    "installed": "installato",
-    "pending": "in attesa",
-    "missing": "mancante",
-    "missing2": "Mancante:",
     "patch": "Patch",
     "noPatchDataAvailable": "Nessun dato di patch disponibile.",
-    "installed2": "Installato",
-    "missing3": "Mancante",
-    "pending2": "In attesa",
-    "unknown": "Sconosciuto",
-    "configurationDiff": "Differenze di configurazione",
-    "compareConfigurationValuesAcrossDevices": "Confronta i valori di configurazione tra i dispositivi.",
-    "showAllKeys": "Mostra tutte le chiavi",
-    "key": "Chiave",
-    "noConfigurationDifferencesDetected": "Nessuna differenza di configurazione rilevata.",
+    "pending2": "In sospeso",
     "performanceComparison": "Confronto delle prestazioni",
     "compareCpuRamAndDiskUtilization": "Confronta le tendenze di utilizzo di CPU, RAM e disco.",
     "noPerformanceDataAvailable": "Non sono disponibili dati sulle prestazioni.",
@@ -818,19 +802,8 @@
     "deviceCount": "{{count}} dispositivi",
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivi",
-    "errors": {
-      "fetchDevices": "Impossibile recuperare i dispositivi",
-      "fetchDevice": "Impossibile recuperare il dispositivo",
-      "unexpectedResponse": "Risposta imprevista",
-      "detailsCount": "Impossibile caricare i dettagli per {{count}} dispositivi",
-      "detailsCount_one": "Impossibile caricare i dettagli per {{count}} dispositivo",
-      "detailsCount_other": "Impossibile caricare i dettagli per {{count}} dispositivi"
-    },
     "values": {
-      "device": "Dispositivo",
-      "patch": "Patch",
-      "unknown": "Sconosciuto",
-      "none": "Nessuno"
+      "device": "Dispositivo"
     },
     "status": {
       "online": "Online",
@@ -853,11 +826,10 @@
       "24h": "Ultime 24 ore"
     },
     "labels": {
-      "os": "OS",
       "cpu": "CPU",
       "ram": "RAM",
       "disk": "Disco",
-      "agentVersion": "Versione agente"
+      "organization": "Organizzazione"
     },
     "csv": {
       "category": "Categoria",
@@ -867,17 +839,27 @@
       "common": "Comune",
       "uniqueToDevice": "Unico per {{hostname}}",
       "patches": "Patch",
-      "missingForDevice": "Mancanti per {{hostname}}",
-      "configuration": "Config",
-      "filename": "device-comparison-{{timestamp}}.csv"
+      "filename": "device-comparison-{{timestamp}}.csv",
+      "performance": "Prestazioni"
     },
     "report": {
       "title": "Report di confronto dei dispositivi",
-      "generated": "Generato",
-      "noSoftwareData": "Nessun dato software",
-      "configuration": "Configurazione"
+      "generated": "Generato"
     },
-    "timeRangeSelectLabel": "Intervallo di tempo"
+    "timeRangeSelectLabel": "Intervallo di tempo",
+    "compareHardwareSoftwarePatchesAndPerformance": "Confronta hardware, software, patch e prestazioni in tutta la flotta.",
+    "notReported": "Non segnalato",
+    "loadingSoftware": "Caricamento del software...",
+    "loadingPatches": "Caricamento delle patch...",
+    "noSoftwareRecorded": "Nessun software registrato per questi dispositivi.",
+    "noSoftwareRecordedOnDevice": "Nessun software registrato.",
+    "deviceNotRead": "Impossibile leggere {{hostname}}, che resta escluso dal confronto.",
+    "tooFewDevicesRead": "È stato possibile leggere meno di due dei dispositivi selezionati, quindi non c'è nulla da confrontare.",
+    "softwareNotLoaded": "Impossibile caricare il software di {{hostnames}}.",
+    "patchesNotLoaded": "Impossibile caricare le patch di {{hostnames}}.",
+    "noDataInLast24Hours": "{{hostname}}: nessun dato nelle ultime 24 ore.",
+    "noDataRecordedInRange": "{{hostname}}: nessun dato registrato in questo intervallo.",
+    "dataStartsLater": "{{hostname}}: i dati disponibili iniziano il {{time}}, dopo l'inizio di questo intervallo."
   },
   "deviceComplianceTab": {
     "failedToLoadComplianceStatus": "Impossibile caricare lo stato di conformità",
@@ -1750,7 +1732,14 @@
     "purchaseDateSaved": "Data di acquisto salvata",
     "purchaseDateSaveFailed": "Impossibile salvare la data di acquisto",
     "purchaseDateHelp": "Usata dal report sul ciclo di vita dell’hardware per pianificare la sostituzione.",
-    "purchaseDateVendorHint": "Ricavata dalla data di spedizione del produttore. Inserisci una data per sostituirla."
+    "purchaseDateVendorHint": "Ricavata dalla data di spedizione del produttore. Inserisci una data per sostituirla.",
+    "fieldErrors": {
+      "required": "“{{name}}” è obbligatorio. Inserisci un valore.",
+      "too_short": "“{{name}}” è troppo breve: la lunghezza minima è {{min}}.",
+      "too_long": "“{{name}}” è troppo lungo: la lunghezza massima è {{max}}.",
+      "pattern_mismatch": "“{{name}}” non rispetta il modello definito per questo campo: {{pattern}}",
+      "out_of_range": "“{{name}}” è fuori dall’intervallo definito per questo campo."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "true",
@@ -1848,7 +1837,6 @@
     "osDiskUsageUnavailable": "L’agente non ha ancora identificato il disco di sistema.",
     "agentOnlyBulkAction": "Si applica solo ai dispositivi con agente",
     "eligibleOfSelected": "{{count}} di {{total}}",
-    "notApplicable": "Non applicabile",
     "tableColumns": {
       "class": "Classe",
       "type": "Tipo",
@@ -3791,7 +3779,8 @@
       },
       "noTemplate": "SNMP è attivo, ma non è assegnato alcun modello, quindi non viene interrogato nulla.",
       "pickTemplate": "Scegli un modello",
-      "viewAllOids": "Visualizza tutti i {{count}} OID"
+      "viewAllOids": "Visualizza tutti i {{count}} OID",
+      "loadFailed": "Impossibile caricare i dati di monitoraggio"
     },
     "printer": {
       "low": "Basso",
@@ -3987,8 +3976,8 @@
     "neverScannedHint": "Postura sconosciuta: verificare la registrazione prima di disinstallare qualsiasi cosa.",
     "freshOf": "{{fresh}} recenti su {{total}}",
     "zeroCaveat": "Zero rilevamenti, ma {{unknown}} dispositivo/i senza scansione recente: verificarli prima di considerare completata la migrazione.",
-    "securityTitle": "Agenti di accesso remoto orfani",
-    "securityBody": "Questi strumenti di accesso remoto si installano separatamente dall'RMM e sopravvivono alla sua disinstallazione. Un agente di accesso remoto incustodito che nessuno monitora è un'esposizione permanente: esaminarli uno a uno prima di chiudere una migrazione.",
+    "securityTitle": "Agenti di accesso remoto trovati",
+    "securityBody": "Questi strumenti di accesso remoto si installano separatamente dall'RMM e possono restare dopo la sua rimozione. Questo report non verifica se l'RMM che li ha installati è ancora presente: esaminali uno a uno prima di chiudere una migrazione.",
     "deviceCount_one": "{{count}} dispositivo",
     "deviceCount_other": "{{count}} dispositivi",
     "progressEnrolled_one": "{{count}} registrato in Breeze",
@@ -4012,7 +4001,19 @@
     "drilldownEmpty": "Nessun dispositivo di questa organizzazione segnala attualmente questo prodotto con questo stato.",
     "statusActive": "Attivo",
     "statusInstalled": "Installato",
-    "statusUnknown": "Sconosciuto"
+    "statusUnknown": "Sconosciuto",
+    "subtitleDetected": "Quali prodotti l'ultima scansione ha trovato sui tuoi dispositivi e quali dispositivi non sono stati scansionati di recente.",
+    "productDetected": "Prodotto rilevato",
+    "noneDetectedHint": "La scansione non ha trovato alcun prodotto di questa categoria. Verifica che questi dispositivi siano coperti.",
+    "unknownCaveat": "Nessun rilevamento, ma questo non dice nulla dei dispositivi senza una scansione recente: {{unknown}}.",
+    "progressDetected_one": "{{count}} con un prodotto rilevato",
+    "progressDetected_other": "{{count}} con un prodotto rilevato",
+    "progressNoneDetected_one": "{{count}} senza prodotti rilevati",
+    "progressNoneDetected_other": "{{count}} senza prodotti rilevati",
+    "scanListEmpty": "Nessun dispositivo appartiene ora a questo insieme.",
+    "presetStale_one": "Ultima scansione più di {{count}} giorno fa",
+    "presetStale_other": "Ultima scansione più di {{count}} giorni fa",
+    "neverScannedNeutralHint": "Breeze non sa ancora cosa è in esecuzione su questi dispositivi. Verifica che siano registrati e online."
   },
   "uninstallState": {
     "pending": "Disinstallazione dell'agent in coda — scade {{when}}",
@@ -4077,7 +4078,8 @@
       "type-conflict": "Conflitto di tipo",
       "key-shadowed": "Chiave già usata nell'altro ambito",
       "org-not-found": "Organizzazione non trovata",
-      "partner-wide-denied": "Non puoi creare campi per tutte le organizzazioni"
+      "partner-wide-denied": "Non puoi creare campi per tutte le organizzazioni",
+      "invalid-options": "Impossibile salvare le opzioni"
     },
     "summary": "{{created}} creati, {{skipped}} saltati, {{failed}} falliti"
   },
@@ -5495,7 +5497,26 @@
   },
   "deviceAssetRecord": {
     "title": "Scheda asset",
-    "description": "Chi contattare, dove si trova e chi lo paga."
+    "description": "Chi contattare, in quali gruppi di dispositivi si trova, dov’è e chi lo paga."
+  },
+  "deviceGroupsCard": {
+    "title": "Gruppi di dispositivi",
+    "empty": "Nessun gruppo di dispositivi da mostrare",
+    "openPage": "Apri Gruppi di dispositivi",
+    "showAll": "Mostra tutti e {{count}}",
+    "siteLimited": "Sono mostrati solo i gruppi dei tuoi siti.",
+    "loadError": "Impossibile caricare i gruppi di dispositivi",
+    "selectAllOrgs": "Apri il gruppo, poi seleziona Tutte le organizzazioni per esaminarlo",
+    "line": {
+      "run": "I job di questo gruppo vengono eseguiti su questo dispositivo.",
+      "proposed": "In attesa dell’esame di una persona. I job di questo gruppo non vengono eseguiti su questo dispositivo.",
+      "removalProposed": "La regola non corrisponde più. I job di questo gruppo vengono ancora eseguiti su questo dispositivo finché una persona non lo rimuove.",
+      "dismissed": "Una persona lo ha scartato. I job di questo gruppo non vengono eseguiti su questo dispositivo.",
+      "pinnedUnmatched": "Fissato al gruppo, ma la regola non corrisponde. I job di questo gruppo non vengono eseguiti su questo dispositivo finché una persona non lo ammette.",
+      "notAdmitted": "I job di questo gruppo non vengono eseguiti su questo dispositivo.",
+      "refused": "Su questo gruppo non vengono eseguiti job a causa di come è configurato.",
+      "managedByPartner": "Gestito dal tuo fornitore di servizi, che decide se i suoi job vengono eseguiti su questo dispositivo."
+    }
   },
   "tpmKeyPanel": {
     "title": "Chiave TPM",
@@ -5785,14 +5806,20 @@
       "hostTitle_other": "Host della VM: {{count}} VM guest in questa pagina",
       "hidden_one": "{{count}} VM guest nascosta: fai clic per espandere",
       "hidden_other": "{{count}} VM guest nascoste: fai clic per espandere",
-      "guestOf": "VM guest di {{host}}"
+      "guestOf": "VM guest di {{host}}",
+      "missing_one": "+{{count}} non in questa pagina",
+      "missing_other": "+{{count}} non in questa pagina",
+      "fullList_one": "Host della VM {{host}}: {{count}} VM guest. Apri l'elenco completo.",
+      "fullList_other": "Host della VM {{host}}: {{count}} VM guest. Apri l'elenco completo."
     },
+    "foldedOutOfView_one": "Include {{formatted}} dispositivo compresso in questa pagina",
+    "foldedOutOfView_other": "Include {{formatted}} dispositivi compressi in questa pagina",
     "multiboot": {
       "inactive": "· inattivo",
       "expectedOffline": "Offline previsto",
       "lastSeen": "Ultimo contatto {{time}}",
       "agentVersion": "Versione dell'agent {{version}}",
-      "allOffline": "Profilo multi-boot collegato — tutti i profili di avvio di questa macchina sono offline.",
+      "allOffline": "Profilo multi-boot collegato — tutti i profili di avvio che puoi vedere per questa macchina sono offline.",
       "profileOf": "Profilo di avvio collegato di {{name}}",
       "show_one": "Mostra il profilo di {{name}} previsto offline",
       "show_other": "Mostra i {{count}} profili di {{name}} previsti offline",

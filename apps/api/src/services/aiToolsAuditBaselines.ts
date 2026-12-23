@@ -30,6 +30,7 @@ import type { AiTool } from './aiTools';
 import { verifyDeviceAccess } from './aiTools';
 import { resolveWritableToolOrgId } from './aiToolWriteOrg';
 import { getTemplateSettings } from './auditBaselineService';
+import { lockAuditBaselines, switchedOffDetails, switchOffActiveBaselines } from './auditBaselineActivation';
 import { baselineApplyRecord } from './auditBaselineApplyBinding';
 import { enqueueAuditDriftEvaluation } from '../jobs/auditBaselineJobs';
 import { siteScopeCondition } from './aiToolsSiteScope';
@@ -216,13 +217,12 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
     if (!settings || Object.keys(settings).length === 0) return jsonError('settings are required for a custom profile', 'VALIDATION_ERROR');
     const isActive = input.isActive !== false;
     const now = new Date();
-    const [created] = await db.transaction(async (tx) => {
-      if (isActive) {
-        await tx.update(auditBaselines).set({ isActive: false, updatedAt: now }).where(and(
-          eq(auditBaselines.orgId, resolved.orgId!), eq(auditBaselines.osType, osType as (typeof OS_TYPES)[number]), eq(auditBaselines.isActive, true),
-        ));
-      }
-      return tx.insert(auditBaselines).values({
+    const { created, switchedOff } = await db.transaction(async (tx) => {
+      await lockAuditBaselines(tx, resolved.orgId!);
+      const switchedOff = isActive
+        ? await switchOffActiveBaselines(tx, { orgId: resolved.orgId!, osType: osType as (typeof OS_TYPES)[number], now })
+        : [];
+      const [created] = await tx.insert(auditBaselines).values({
         orgId: resolved.orgId!,
         name: String(input.name),
         osType: osType as (typeof OS_TYPES)[number],
@@ -232,11 +232,12 @@ async function handle(input: Record<string, unknown>, auth: AuthContext): Promis
         createdBy: auth.user.id,
         updatedAt: now,
       }).returning();
+      return { created, switchedOff };
     });
     if (!created) return jsonError('Failed to create baseline');
     auditToolWrite(auth, {
       orgId: created.orgId, action: 'audit.baseline.create', resourceType: 'audit_baseline', resourceId: created.id, resourceName: created.name,
-      details: { osType: created.osType, profile: created.profile, isActive: created.isActive },
+      details: { osType: created.osType, profile: created.profile, isActive: created.isActive, ...switchedOffDetails(switchedOff) },
     });
     let driftEvaluation: 'queued' | 'not_queued' | 'inactive' = 'inactive';
     if (created.isActive) {

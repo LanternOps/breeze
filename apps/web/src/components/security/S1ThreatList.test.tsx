@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import S1ThreatList from './S1ThreatList';
 
 function ok(body: unknown) {
@@ -338,6 +339,23 @@ describe('S1ThreatList device display name (#14589)', () => {
     expect(await view.findByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/dev-1');
     expect(view.getByRole('link', { name: 'Workstation 2' })).toHaveAttribute('href', '/devices/dev-2');
     expect(view.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
+    expect(view.getByText('Workstation 1')).toHaveAttribute('title', 'Workstation 1');
     expect(view.getAllByText('-').length).toBeGreaterThan(0);
+  });
+});
+
+describe('S1ThreatList in another language', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('starts with the value "all", not the translated word, so the first list is not filtered', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    expect(i18n.t('security:securityS1ThreatList.all')).not.toMatch(/^all$/i);
+    routeFetch([]);
+    render(<S1ThreatList />);
+    await waitFor(() => expect(getS1ThreatUrls().length).toBeGreaterThan(0));
+    for (const url of getS1ThreatUrls()) expect(url).not.toMatch(/severity=|status=/);
+    expect(screen.getByTestId('s1-filter-severity')).toHaveValue('all');
+    expect(screen.getByTestId('s1-filter-status')).toHaveValue('all');
   });
 });

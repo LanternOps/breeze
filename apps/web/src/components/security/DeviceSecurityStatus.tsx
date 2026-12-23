@@ -15,6 +15,8 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { friendlyFetchError } from "@/lib/utils";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
+import { encryptionStatusLabel } from "./encryptionLabels";
 // Provider 'unknown' = collection failed (#8538): render the localized
 // unknown-provider copy instead of the server's English fallback name.
 function knownProvider<T extends { id?: string }>(p: T | null): T | null {
@@ -23,6 +25,7 @@ function knownProvider<T extends { id?: string }>(p: T | null): T | null {
 type DeviceSecurity = {
   deviceId: string;
   deviceName: string;
+  deviceDisplayName?: string | null;
   provider: {
     id?: string;
     name: string;
@@ -36,7 +39,10 @@ type DeviceSecurity = {
   // null = unknown: the agent's collector failed or never reported (#8252).
   realTimeProtection: boolean | null;
   firewallEnabled: boolean | null;
-  encryptionStatus: "encrypted" | "partial" | "unencrypted";
+  // "unknown": the report's state could not be read.
+  encryptionStatus: "encrypted" | "partial" | "unencrypted" | "unknown";
+  // false: the device never sent a security report.
+  reported?: boolean;
   gatekeeperEnabled?: boolean | null;
   status: "protected" | "at_risk" | "unprotected" | "offline";
   threatsDetected: number;
@@ -148,6 +154,10 @@ export default function DeviceSecurityStatus({
       </div>
     );
   }
+  const encryptionLabel =
+    data.reported === false
+      ? t("securityDeviceList.notReported")
+      : encryptionStatusLabel(data.encryptionStatus, t);
   const baseProtectionItems = [
     {
       id: "realtime",
@@ -174,8 +184,11 @@ export default function DeviceSecurityStatus({
     {
       id: "encryption",
       label: t("securityDeviceSecurityStatus.diskEncryption"),
-      enabled: data.encryptionStatus !== "unencrypted",
-      detail: data.encryptionStatus,
+      enabled:
+        data.reported === false || data.encryptionStatus === "unknown"
+          ? null
+          : data.encryptionStatus !== "unencrypted",
+      detail: encryptionLabel,
     },
   ];
   const hasGatekeeper = typeof data.gatekeeperEnabled === "boolean";
@@ -209,7 +222,7 @@ export default function DeviceSecurityStatus({
             <h2 className="text-lg font-semibold">
               {t("securityDeviceSecurityStatus.deviceSecurityStatus")}
             </h2>
-            <p className="text-sm text-muted-foreground">{data.deviceName}</p>
+            <p className="text-sm text-muted-foreground">{deviceLabelWithHostname(data.deviceDisplayName, data.deviceName)}</p>
           </div>
         </div>
 
@@ -245,8 +258,8 @@ export default function DeviceSecurityStatus({
             <p className="text-xs uppercase text-muted-foreground">
               {t("securityDeviceSecurityStatus.diskEncryption")}
             </p>
-            <p className="mt-2 text-sm font-medium capitalize">
-              {data.encryptionStatus}
+            <p className="mt-2 text-sm font-medium" data-testid="device-security-encryption">
+              {encryptionLabel}
             </p>
           </div>
           {hasGatekeeper && (
@@ -283,7 +296,7 @@ export default function DeviceSecurityStatus({
               {t("securityDeviceSecurityStatus.deviceSecurityStatus")}
             </h2>
             <p className="text-sm text-muted-foreground">
-              {data.deviceName} -{" "}
+              {deviceLabelWithHostname(data.deviceDisplayName, data.deviceName)} -{" "}
               {knownProvider(data.provider)?.name ??
                 t("securityDeviceSecurityStatus.unknownProvider")}
             </p>
@@ -329,11 +342,12 @@ export default function DeviceSecurityStatus({
         {protectionItems.map((item) => (
           <div
             key={item.id}
+            data-testid={`device-security-item-${item.id}`}
             className="flex items-center justify-between rounded-md border bg-background px-4 py-3"
           >
             <div>
               <p className="text-sm font-medium">{item.label}</p>
-              <p className="text-xs capitalize text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {item.detail}
               </p>
             </div>

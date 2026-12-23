@@ -61,6 +61,9 @@ export interface DatasetRequest {
   runTargets: string[] | null;
   siteId: string | null;
   pageSize: number;
+  /** The export's row cap. A dataset read in one query asks for one row more,
+   *  so the writer can still tell that the export was cut. */
+  maxRows: number;
   /**
    * Wisp analysis sessions W02 — the run's frozen export grants: always the
    * effective set, never absent (`LEGACY_EXPORT_GRANTS` for a run admitted
@@ -178,7 +181,7 @@ async function agentInventoryPager(req: DatasetRequest, software: boolean): Prom
     conditions.push(inArray(devices.osType, req.filters.osTypes as Array<'windows' | 'macos' | 'linux'>));
   }
   return singlePagePager(() => software
-    ? readSoftwareInventoryRows(req.orgId, conditions)
+    ? readSoftwareInventoryRows(req.orgId, conditions, req.maxRows + 1)
     : readDeviceInventoryRows(req.orgId, conditions));
 }
 
@@ -373,7 +376,7 @@ const softwareInventoryAdapter: DatasetAdapter = {
           ...(restrictTo && restrictTo.length > 0 ? { deviceIds: restrictTo } : {}),
           ...(req.siteId ? { siteIds: [req.siteId] } : {}),
         },
-      }, authority);
+      }, authority, { rowLimit: req.maxRows + 1 });
       return (result.rows ?? []) as Array<Record<string, unknown>>;
     });
   },

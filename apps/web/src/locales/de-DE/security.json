@@ -22,7 +22,6 @@
     "denials": "Ablehnungen",
     "discovery": "Tool-Erkennung",
     "proposals": "Skriptvorschläge",
-    "failedToLoadData": "Daten konnten nicht geladen werden",
     "failedToLoadToolExecutions": "Tool-Ausführungen konnten nicht geladen werden",
     "guardrails": "Leitplanken",
     "rateLimits": "Ratenbeschränkungen",
@@ -33,7 +32,13 @@
     "updated": "Aktualisiert {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Diese Zahlen und Listen gelten für eine einzelne Organisation. Wählen Sie eine aus, um zu sehen, was ihre KI getan hat.",
+    "newestOnly": "Es werden die neuesten {{shown}} angezeigt. Ältere Einträge dieses Zeitraums fehlen in der Liste. Grenzen Sie sie mit einem kürzeren Zeitraum oder einem Status ein.",
+    "failedToLoadRequests": "Die Aktionsanfragen konnten nicht geladen werden",
+    "requestsScope": "Diese Liste enthält Tool-Aufrufe aus Sitzungen und die Aktionsanfragen, die Ihnen unter „Aktionsfreigaben“ angezeigt werden. Anfragen, die nur andere Personen sehen können, sind nicht enthalten.",
+    "openApprovals": "Aktionsfreigaben öffnen",
+    "openRequest": "Anfrage öffnen"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Skriptvorschläge",
@@ -46,7 +51,9 @@
     "laneOpen": "Offen (nach wiederholt fehlgeschlagenen Prüfungen pausiert)",
     "laneClosed": "Geschlossen",
     "laneNotConfigured": "Für diese Organisation nicht konfiguriert",
-    "noData": "Keine Skriptvorschläge in diesem Zeitraum"
+    "noData": "Keine Skriptvorschläge in diesem Zeitraum",
+    "loadFailed": "Die Skriptvorschläge konnten nicht geladen werden",
+    "featureOff": "Die KI-Skripterstellung ist auf diesem Server ausgeschaltet."
   },
   "aiRiskToolDiscovery": {
     "title": "Tool-Erkennung",
@@ -86,7 +93,7 @@
     "approved": "Genehmigt",
     "error": "Fehler",
     "exec": "Geschäftsführer: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Es wurden keine Werkzeugausführungen der Stufe 3 gefunden.",
+    "noTier3ToolExecutionsFound": "Keine genehmigungspflichtigen Aktionen in diesem Zeitraum unter den Tool-Aufrufen und Anfragen, die Sie sehen können.",
     "pending": "Ausstehend",
     "rejected": "Abgelehnt",
     "status": {
@@ -95,7 +102,9 @@
       "executing": "Wird ausgeführt",
       "completed": "Abgeschlossen",
       "failed": "Fehlgeschlagen",
-      "rejected": "Abgelehnt"
+      "rejected": "Abgelehnt",
+      "expired": "Abgelaufen",
+      "cancelled": "Abgebrochen"
     },
     "session": "Sitzung: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "Das temporäre Passwort wurde bereits angezeigt.",
@@ -107,7 +116,7 @@
     "tempPasswordRevealFailed": "Temporäres Passwort konnte nicht angezeigt werden",
     "tempPasswordShownOnce": "Jetzt speichern — es wird nicht erneut angezeigt. Der Benutzer muss es bei der nächsten Anmeldung ändern.",
     "tempPasswordTitle": "Temporäres Passwort",
-    "tier3ApprovalHistory": "Tier-3-Zulassungshistorie",
+    "tier3ApprovalHistory": "Aktionen, die eine Genehmigung brauchen",
     "toolInput": "Werkzeugeingabe",
     "wait": "Warten Sie: {{duration}}"
   },
@@ -134,7 +143,7 @@
     "denied": "Blockiert",
     "error": "Fehler",
     "failed": "Fehlgeschlagen",
-    "noRejectionsOrDenialsFound": "Keine abgelehnten, blockierten oder fehlgeschlagenen Aktionen gefunden.",
+    "noRejectionsOrDenialsFound": "Keine abgelehnten, blockierten oder fehlgeschlagenen Aktionen unter den Aufrufen und Anfragen gefunden, die Sie sehen können.",
     "rejected": "Abgelehnt",
     "rejectionsAndDenials": "Abgelehnt und blockiert",
     "stopped": "Gestoppt",
@@ -439,7 +448,9 @@
     "status": "Status",
     "totalDevices": "Gesamtzahl der Geräte",
     "windows": "Windows",
-    "details": "Einzelheiten"
+    "details": "Einzelheiten",
+    "unknown": "Unbekannt",
+    "unknownFilterChip": "Compliance ist Unbekannt"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Die Empfehlung konnte nicht aktualisiert werden.",
@@ -481,7 +492,10 @@
     "categoryFilterLabel": "Kategorie",
     "statusFilterLabel": "Bearbeitungsstatus",
     "remediationSteps_one": "{{count}} Abhilfeschritt",
-    "remediationSteps_other": "{{count}} Abhilfeschritte"
+    "remediationSteps_other": "{{count}} Abhilfeschritte",
+    "noData": "Keine Daten: {{value}}",
+    "noDataByCategory": "Geräte ohne Daten nach Kategorie: {{list}}",
+    "noDataDevices": "Geräte ohne Daten"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Es wird ein neues BitLocker-Wiederherstellungskennwort generiert und hinterlegt; Der alte wird entfernt, nachdem der neue Schlüssel angebracht wurde.",
@@ -1295,7 +1309,8 @@
       "load": "Regeln konnten nicht geladen werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
-      "reapproveRule": "Regel konnte nicht erneut genehmigt werden"
+      "reapproveRule": "Regel konnte nicht erneut genehmigt werden",
+      "loadDefaultVerdict": "Das Standardurteil konnte nicht geladen werden"
     },
     "toasts": {
       "defaultVerdictSet": "Standardurteil auf {{verdict}} gesetzt",
@@ -1316,7 +1331,8 @@
       "label": "Standardurteil",
       "requireApproval": "Genehmigung erforderlich",
       "autoDeny": "Automatische Ablehnung",
-      "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht."
+      "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
+      "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
     },
     "loading": "Regeln werden geladen…",
     "empty": {
@@ -1585,10 +1601,12 @@
       "placeholder": "Geben Sie das zweite Genehmigungstoken ein"
     },
     "result": {
+      "failedList": "Fehlgeschlagen:",
+      "nothingQueued": "Es wurde nichts in die Warteschlange gestellt.",
+      "partial": "Die Behebung wurde nur teilweise eingeleitet.",
+      "queuedOf": "In der Warteschlange: {{queued}} von {{total}}",
       "success": "Die Behebung wurde erfolgreich eingeleitet.",
-      "updated": "{{count}} Befund(e) aktualisiert",
-      "queued": "{{count}} Befehl(e) in der Warteschlange",
-      "failed": "{{count}} fehlgeschlagen"
+      "updated": "{{count}} Befund(e) aktualisiert"
     }
   },
   "sensitiveDataScansTab": {
@@ -1745,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Die Übersicht konnte nicht geladen werden"
+      "countsFailed": "Die Abfragezahlen konnten nicht geladen werden.",
+      "loadFailed": "Die Übersicht konnte nicht geladen werden",
+      "topBlockedFailed": "Die am häufigsten blockierten Domains konnten nicht geladen werden."
     },
     "stats": {
       "totalQueries": "Gesamtzahl der Abfragen",
@@ -1944,7 +1964,8 @@
     "failingDevices": "Fehlerhafte Geräte",
     "activeBaselines": "Aktive Baselines",
     "pendingRemediations": "Ausstehende Abhilfemaßnahmen",
-    "pendingRemediationsTooltip": "Automatisierte Korrekturen warten auf Genehmigung. Überprüfen Sie diese vor der Anwendung. Einige Änderungen können sich auf das Systemverhalten auswirken."
+    "pendingRemediationsTooltip": "Automatisierte Korrekturen warten auf Genehmigung. Überprüfen Sie diese vor der Anwendung. Einige Änderungen können sich auf das Systemverhalten auswirken.",
+    "notScannedYet": "Noch nichts gescannt"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Hostnamen oder Baseline suchen...",
@@ -2187,7 +2208,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Baselines konnten nicht abgerufen werden",
-      "deleteFailed": "Baseline konnte nicht gelöscht werden",
       "toggleFailed": "Baseline konnte nicht umgeschaltet werden",
       "genericError": "Es ist ein Fehler aufgetreten"
     },
@@ -2195,10 +2215,7 @@
     "actions": {
       "tryAgain": "Versuchen Sie es erneut",
       "newBaseline": "Neue Baseline",
-      "edit": "Bearbeiten",
-      "delete": "Löschen",
-      "cancel": "Abbrechen",
-      "deleting": "Löschen..."
+      "edit": "Bearbeiten"
     },
     "baselineCount": "{{count}} Baselines",
     "baselineCount_one": "{{count}} Baseline",
@@ -2225,11 +2242,6 @@
     "status": {
       "active": "Aktiv",
       "inactive": "Inaktiv"
-    },
-    "deleteModal": {
-      "title": "Baseline löschen",
-      "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
-      "confirmSuffix": "? Dadurch werden auch alle Compliance-Ergebnisse entfernt. Diese Aktion kann nicht rückgängig gemacht werden."
     }
   },
   "auditBaselinesBaselineDetailPage": {

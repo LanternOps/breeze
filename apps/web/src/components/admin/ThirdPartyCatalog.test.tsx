@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ThirdPartyCatalog from './ThirdPartyCatalog';
@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -83,6 +84,78 @@ describe('ThirdPartyCatalog', () => {
     const note = await screen.findByTestId('catalog-scope-note');
     expect(note).toHaveTextContent(/does not decide which apps are updated/i);
     expect(note).toHaveTextContent(/per-user winget installs/i);
+  });
+
+  it('a failed read is an error with Retry, not an empty catalog with 0 entries', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ error: 'Service unavailable' }, false, 503));
+    render(<ThirdPartyCatalog />);
+    expect(await screen.findByTestId('catalog-load-error')).toHaveTextContent('Service unavailable');
+    expect(screen.queryByTestId('catalog-empty')).toBeNull();
+    expect(screen.getByTestId('catalog-total')).not.toHaveTextContent('0');
+
+    fireEvent.click(screen.getByTestId('catalog-load-error-retry'));
+    expect(await screen.findByTestId('catalog-row-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-load-error')).toBeNull();
+    expect(screen.getByTestId('catalog-total')).toHaveTextContent('3');
+  });
+
+  it('a failed read of another search does not show the rows of the search before', async () => {
+    render(<ThirdPartyCatalog />);
+    await screen.findByTestId('catalog-row-1');
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'zoom' } });
+    expect(await screen.findByTestId('catalog-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-row-1')).toBeNull();
+    expect(screen.queryByTestId('catalog-empty')).toBeNull();
+  });
+
+  it('a failed Refresh keeps the rows and says that the read failed', async () => {
+    render(<ThirdPartyCatalog />);
+    await screen.findByTestId('catalog-row-1');
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
+    fireEvent.click(screen.getByTestId('catalog-refresh'));
+    expect(await screen.findByTestId('catalog-load-error')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-row-1')).toBeInTheDocument();
+  });
+
+  it('Refresh clears the message of an action that failed', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<ThirdPartyCatalog />);
+    await screen.findByTestId('catalog-row-1');
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
+    fireEvent.click(screen.getByTestId('catalog-row-1-delete'));
+    await screen.findByText('Failed to delete entry');
+    fireEvent.click(screen.getByTestId('catalog-refresh'));
+    await waitFor(() => expect(screen.queryByText('Failed to delete entry')).toBeNull());
+    confirmSpy.mockRestore();
+  });
+
+  it('a read that takes longer than the poll of a running test still lands', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('121.0');
+    try {
+      render(<ThirdPartyCatalog />);
+      await screen.findByTestId('catalog-row-1');
+      fetchMock.mockImplementation((_url, init) => (init as RequestInit | undefined)?.method === 'POST'
+        ? Promise.resolve(makeJsonResponse({ testId: 'rt' }))
+        : new Promise((resolve) => { setTimeout(() => resolve(makeJsonResponse({ items: sampleItems, total: 3 })), 7000); }));
+      fireEvent.click(screen.getByTestId('catalog-row-1-retest'));
+      await screen.findByTestId('catalog-notice');
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(screen.queryByTestId('catalog-row-1')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(7500); });
+      expect(screen.getByTestId('catalog-row-1')).toBeInTheDocument();
+    } finally {
+      promptSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('an answer without a list is a failed read', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({}));
+    render(<ThirdPartyCatalog />);
+    expect(await screen.findByTestId('catalog-load-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-empty')).toBeNull();
   });
 
   it('renders entries with vendor, package name, and winget id', async () => {

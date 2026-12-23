@@ -25,7 +25,7 @@ import {
   withoutCisBaselineAuthority,
 } from '../services/cisBaselineScheduleAuthority';
 import { extractFailedCheckIds, normalizeCisSchedule } from '../services/cisHardening';
-import { averageCisScore } from '../services/cisScore';
+import { averageCisScore, cisDeviceScore } from '../services/cisScore';
 import { writeRouteAudit } from '../services/auditEvents';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { resolveOrgId } from './networkShared';
@@ -675,7 +675,7 @@ cisHardeningRoutes.get(
           data: [],
           summary: {
             devicesAudited: 0,
-            averageScore: 100,
+            averageScore: null,
             failingDevices: 0,
             compliantDevices: 0,
           },
@@ -744,11 +744,17 @@ cisHardeningRoutes.get(
       .where(and(...latestConditions));
 
     // Shared with the posture report (#9606): average the latest per-device scores.
+    // A scan that evaluated no checks has no score (it is stored as 100). Null
+    // when nothing is left: nothing was measured, so there is no average.
     const scoreRows = await db
-      .select({ score: rankedResults.score })
+      .select({
+        score: rankedResults.score,
+        passedChecks: rankedResults.passedChecks,
+        totalChecks: rankedResults.totalChecks,
+      })
       .from(rankedResults)
       .where(and(...latestConditions));
-    const averageScore = averageCisScore(scoreRows.map((r) => r.score)) ?? 100;
+    const averageScore = averageCisScore(scoreRows.map(cisDeviceScore).filter((score) => score !== null));
 
     const rows = await db
       .select({

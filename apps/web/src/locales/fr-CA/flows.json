@@ -22,6 +22,12 @@
     "deleteDraft": "Supprimer le brouillon",
     "deleteDraftMessage_one": "Supprimer {{count}} brouillon? Cette action est irréversible.",
     "deleteDraftMessage_other": "Supprimer {{count}} brouillons? Cette action est irréversible.",
+    "enableTitle": "Activer les flux",
+    "enableReadFailed": "Le flux n'a pas pu être chargé et n'a donc pas été activé.",
+    "enableWaiting_one": "{{waiting}} des {{total}} flux sélectionnés comporte une étape qui nécessite une approbation. Il y attendra une personne à chaque exécution. Pour approuver des étapes à l'avance, activez le flux séparément.",
+    "enableWaiting_other": "{{waiting}} des {{total}} flux sélectionnés comportent une étape qui nécessite une approbation. Ils y attendront une personne à chaque exécution. Pour approuver des étapes à l'avance, activez chaque flux séparément.",
+    "enableNoneWaiting": "Aucun des {{total}} flux sélectionnés ne comporte d'étape qui nécessite une approbation.",
+    "webhookSecretCleared": "L'activation a effacé le secret du webhook des flux ci-dessous. Toutes leurs requêtes sont refusées jusqu'à ce que vous créiez un nouveau secret et le donniez à l'expéditeur.",
     "alreadyEnabled": "Déjà activé",
     "notEnabled": "Non activé",
     "notDraft": "Seul un brouillon jamais publié peut être supprimé",
@@ -76,6 +82,10 @@
     "deleteConfirmMessage": "Le brouillon est supprimé définitivement. Cette action est irréversible.",
     "deleteHasHistory": "Ce flux a été activé ou déplacé depuis une tâche, il ne peut donc plus être supprimé. Désactivez-le à la place.",
     "deleteHasHistoryLink": "Ouvrir la tâche"
+  },
+  "flowRecord": {
+    "object": "flux",
+    "slug": "Identifiant"
   },
   "step": {
     "tool": "Outil",
@@ -810,6 +820,10 @@
       "convertAll": "Démarrer le mode fantôme pour toutes les tâches convertibles",
       "converting": "Démarrage…",
       "bulkSummary": "{{created}} démarré(s), {{skipped}} ignoré(s).",
+      "bulkFailedJobs_one": "Échec de {{count}} tâche. Réessayez.",
+      "bulkFailedJobs_other": "Échec de {{count}} tâches. Réessayez.",
+      "bulkNotAttempted_one": "{{count}} tâche n'a pas été tentée, car les données sont en cours d'utilisation. Réessayez plus tard.",
+      "bulkNotAttempted_other": "{{count}} tâches n'ont pas été tentées, car les données sont en cours d'utilisation. Réessayez plus tard.",
       "newJobOpensFlows": "Nouveau flux"
     }
   },

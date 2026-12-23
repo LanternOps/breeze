@@ -16,6 +16,7 @@ import type { DeviceAction } from '../devices/list/deviceActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import type { ActionTargets } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
 import { PatchComplianceSummaryBar, EMPTY_SUMMARY, parseComplianceSummary, type ComplianceSummary } from './PatchComplianceSummaryBar';
 import { queuePatchInstall, queuePatchScan, type PatchInstallOutcome } from './patchBulkRequests';
 import {
@@ -29,7 +30,7 @@ import {
   patchFilterFields,
   patchInclude,
 } from './patchDeviceList';
-import { COMPLIANCE_LIST_HASH_PREFIX } from './patchesHash';
+import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS } from './patchesHash';
 import { usePatchComplianceExport } from './usePatchComplianceExport';
 
 export interface PatchComplianceDeviceListProps {
@@ -160,6 +161,8 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
     setPending(null);
     return () => { actionScope.current += 1; };
   }, [currentOrgId, ringId]);
+  // Nor devices chosen under another filter of the list.
+  useListSetChange(() => setPending(null), { hashPrefix: COMPLIANCE_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
   useEffect(() => setInstall(null), [currentOrgId]);
 
   // One request at a time: the rows stay ticked until it answers, and a second

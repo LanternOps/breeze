@@ -8,7 +8,7 @@ import MonitoringAssetsDashboard from './MonitoringAssetsDashboard';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo } from '@/lib/navigation';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('../../stores/orgStore', () => ({ useOrgStore: (sel: (s: unknown) => unknown) => sel({ currentOrgId: 'org-1' }) }));
@@ -230,5 +230,77 @@ describe('MonitoringAssetsDashboard — showAllInitially (#11824)', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const reads = fetchMock.mock.calls.map(([url]) => String(url)).filter((u) => u.startsWith('/monitoring/assets'));
     expect(reads[0]).toContain('includeUnconfigured=true');
+  });
+});
+
+describe('MonitoringAssetsDashboard — an action that outlives the site filter (#14512)', () => {
+  it.each(['pause', 'disable'])('%s started under the site refreshes the full list once the site is gone', async (action) => {
+    let finish!: (r: Response) => void;
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => (init?.method
+      ? new Promise<Response>((resolve) => { finish = resolve; })
+      : Promise.resolve(res({ data: [baseAsset] }))));
+    const { rerender } = render(<MonitoringAssetsDashboard siteId="site-1" />);
+    fireEvent.click((await screen.findAllByTestId(`monitoring-asset-${action}-asset-1`))[0]!);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    rerender(<MonitoringAssetsDashboard />);
+    await waitFor(() => expect(fetchMock.mock.lastCall![0]).toBe('/monitoring/assets?orgId=org-1'));
+    const before = fetchMock.mock.calls.length;
+    finish(res({ success: true }));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
+    expect(fetchMock.mock.calls.slice(before).map(([url]) => url)).toEqual(['/monitoring/assets?orgId=org-1']);
+  });
+});
+
+describe('MonitoringAssetsDashboard — a read that failed', () => {
+  const failing = (status = 500) => fetchMock.mockImplementation(() => Promise.resolve(res({}, status)));
+  const summary = () => screen.queryByTestId('monitoring-assets-summary');
+
+  it('says so in place of the figures and the list, and reads again on Retry', async () => {
+    failing();
+    render(<MonitoringAssetsDashboard />);
+    const state = await screen.findByTestId('monitoring-assets-load-error');
+    expect(summary()).toBeNull();
+    expect(screen.queryByText('No assets found.')).toBeNull();
+    expect(screen.queryByTestId('responsive-table')).toBeNull();
+    wire();
+    fireEvent.click(within(state).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findAllByText('core-sw-01')).not.toHaveLength(0);
+    expect(summary()).toBeInTheDocument();
+    expect(screen.queryByTestId('monitoring-assets-load-error')).toBeNull();
+  });
+
+  it('a refusal offers no Retry', async () => {
+    failing(403);
+    render(<MonitoringAssetsDashboard />);
+    const state = await screen.findByTestId('monitoring-assets-load-error');
+    expect(within(state).queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(summary()).toBeNull();
+  });
+
+  it('an answer without a list is a failure, not an empty list', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(res({})));
+    render(<MonitoringAssetsDashboard />);
+    expect(await screen.findByTestId('monitoring-assets-load-error')).toBeInTheDocument();
+  });
+
+  it('a failed refresh keeps the rows below the failure', async () => {
+    wire();
+    render(<MonitoringAssetsDashboard />);
+    await screen.findAllByText('core-sw-01');
+    failing();
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByTestId('monitoring-assets-load-error')).toBeInTheDocument();
+    expect(screen.getAllByText('core-sw-01')).not.toHaveLength(0);
+  });
+
+  it('a failed read of all assets does not leave the monitored ones as the answer', async () => {
+    wire();
+    render(<MonitoringAssetsDashboard />);
+    await screen.findAllByText('core-sw-01');
+    failing();
+    fireEvent.click(screen.getByRole('button', { name: 'Showing monitored assets' }));
+    expect(await screen.findByTestId('monitoring-assets-load-error')).toBeInTheDocument();
+    expect(screen.queryByText('core-sw-01')).toBeNull();
+    expect(summary()).toBeNull();
   });
 });

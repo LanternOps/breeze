@@ -26,18 +26,17 @@
       "loadingComplianceStatus": "Caricamento stato di conformità...",
       "complianceStatus": "Stato di conformità",
       "perDeviceEvaluationOfThisPolicyS": "Valutazione per dispositivo delle regole di conformità di questo criterio (rivalutata automaticamente).",
-      "showingTheFirst": "Visualizzazione dei primi",
-      "of": "di",
-      "resultsTheSummaryBelowReflectsThisPage": "risultati: il riepilogo sotto riflette solo questa pagina.",
+      "coverageNote": "I numeri sono gli ultimi risultati delle regole attuali del criterio. Un dispositivo a cui il criterio non si applica più conserva qui il suo ultimo risultato.",
       "total": "Totale",
       "compliant": "Conforme",
       "nonCompliant": "Non conforme",
       "check": "Controllo",
       "lastChecked": "Ultimo controllo",
       "noComplianceResultsYetAssignThisPolicy": "Non ci sono ancora risultati di conformità. Assegna questo criterio ai dispositivi e aggiungi regole di conformità; lo stato apparirà dopo la prossima valutazione.",
-      "summary": "Visualizzazione dei primi {{shown}} di {{total}} risultati: il riepilogo sotto riflette solo questa pagina.",
+      "summary": "L'elenco mostra i primi {{shown}} di {{total}} risultati. I numeri comprendono tutti i risultati.",
       "notCollectedProbeLimit": "Non raccolto (limite di rilevamenti)",
-      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio."
+      "notCollectedProbeLimitHint": "L'elenco dei rilevamenti di conformità di questa organizzazione è pieno, quindi almeno un controllo qui non viene raccolto. Non viene valutato, segnalato né corretto finché l'elenco non ha spazio.",
+      "notAvailableForMspManagedPolicy": "Lo stato di conformità non è disponibile qui per un criterio gestito dall'MSP. Per vedere i risultati di un dispositivo per questo criterio, apra la scheda Conformità del dispositivo."
     },
     "configPolicyDetailPage": {
       "archived": "Archiviato",
@@ -596,8 +595,6 @@
         "deploySoftware": "Distribuisci software",
         "change": "Modifica",
         "selectARemediationScript": "Seleziona uno script di correzione...",
-        "change2": "Modifica",
-        "selectSoftwareToDeploy": "Seleziona il software da distribuire...",
         "enforcementLevel": "Livello di applicazione",
         "checkIntervalMinutes": "Intervallo di controllo (minuti)",
         "untitledRuleSet": "Set di regole senza titolo",
@@ -605,15 +602,14 @@
         "s": "s",
         "script": "script",
         "scriptId": "scriptId",
-        "softwareDeploy": "software_deploy",
-        "catalogId": "catalogId",
         "requiredSoftware2": "required_software",
         "prohibitedSoftware2": "prohibited_software",
         "diskSpaceMinimum2": "disk_space_minimum",
         "osVersion": "os_version",
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
-        "none": "none"
+        "none": "none",
+        "notAvailableYetOnlyReports": "Non ancora disponibile, segnala soltanto."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Elimina definitivamente i dispositivi rimossi",
@@ -771,16 +767,13 @@
         "theTimeOfDayEachWindowOpensIn": "L'ora del giorno in cui si apre ogni finestra di manutenzione, nel fuso orario selezionato. Il valore predefinito è mezzanotte (00:00).",
         "durationHours": "Durata (ore)",
         "timezone": "Fuso orario",
-        "notifyBeforeMinutes": "Notifica prima (minuti)",
         "suppressionDuringWindow": "Soppressione durante la finestra",
         "actionsDuringWindow": "Azioni durante la finestra",
-        "notifications": "Notifiche",
         "recurrence2": "recurrence",
         "once2": "once",
         "windowStart": "windowStart",
         "durationHours2": "durationHours",
         "timezone2": "timezone",
-        "notifyBeforeMinutes2": "notifyBeforeMinutes",
         "suppressAlerts": "Sopprimi avvisi",
         "muteAlertNotificationsDuringWindow": "Durante la finestra non vengono create nuove segnalazioni.",
         "suppressAlerts2": "suppressAlerts",
@@ -796,12 +789,6 @@
         "rebootIfARebootIsPending": "Riavvia se è presente un riavvio in sospeso",
         "duringTheWindowRebootDevicesThatHave": "Durante la finestra, riavvia i dispositivi con un riavvio in sospeso. Il periodo di avviso deriva dal ritardo di riavvio del criterio di patch del dispositivo. macOS non è supportato.",
         "rebootIfPending": "rebootIfPending",
-        "notifyOnStart": "Notifica all'inizio",
-        "sendNotificationWhenWindowOpens": "Invia una notifica all'apertura della finestra.",
-        "notifyOnStart2": "notifyOnStart",
-        "notifyOnEnd": "Notifica alla fine",
-        "sendNotificationWhenWindowCloses": "Invia una notifica alla chiusura della finestra.",
-        "notifyOnEnd2": "notifyOnEnd",
         "dayOfWeek": "Giorno della settimana",
         "dayOfWeekHint": "Il giorno in cui si apre ogni finestra settimanale, nel fuso orario selezionato.",
         "dayOfMonth": "Giorno del mese",
@@ -954,7 +941,8 @@
         "rebootPreviewRestartNow": "Riavvia ora",
         "rebootPreviewPostponeUntil": "Rinvia alle {{time}}",
         "rebootPreviewDeadline": "Posticipare non sposta mai il riavvio oltre le {{time}}.",
-        "rebootPreviewOk": "OK"
+        "rebootPreviewOk": "OK",
+        "linkedRingKept": "L'anello collegato a questo criterio viene mantenuto."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Collega criterio periferiche",
@@ -968,7 +956,8 @@
         "noExistingPoliciesFound": "Nessun criterio esistente trovato.",
         "selectAPolicy": "Seleziona un criterio...",
         "clearSelection": "Cancella selezione",
-        "allOrgs": "Tutte le org"
+        "allOrgs": "Tutte le org",
+        "currentChoiceKept": "La scelta attuale viene mantenuta."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -1157,27 +1146,6 @@
         "manual2": "manual",
         "timezone2": "timezone",
         "enter": "Invio"
-      },
-      "softwareCatalogPicker": {
-        "failedToFetchSoftwareCatalog": "Impossibile recuperare il catalogo software",
-        "failedToFetchVersions": "Impossibile recuperare le versioni",
-        "searchSoftwareVendor": "Cerca software, fornitore...",
-        "allCategories": "Tutte le categorie",
-        "latest": "Ultima",
-        "alwaysDeployTheMostRecentVersionAvailable": "Distribuisci sempre la versione più recente disponibile",
-        "v": "v",
-        "latest2": "Ultima",
-        "released": "Rilasciata",
-        "noSpecificVersionsAvailableSelectLatestAbove": "Nessuna versione specifica disponibile. Seleziona \"Ultima\" sopra.",
-        "managed": "Gestito",
-        "selectSoftwarePackage": "Seleziona pacchetto software",
-        "chooseASpecificVersionOrSelectLatest": "Scegli una versione specifica o seleziona l'ultima",
-        "chooseSoftwareToDeployWhenThisRule": "Scegli il software da distribuire quando questa regola non rispetta la conformità",
-        "noSoftwarePackagesAvailable": "Nessun pacchetto software disponibile",
-        "noPackagesMatchYourSearch": "Nessun pacchetto corrisponde alla ricerca",
-        "selectVersionTitle": "Seleziona versione — {{software}}",
-        "versionsAvailable": "{{count}} versione/i disponibile/i",
-        "packagesAvailable": "{{count}} pacchetto/i disponibile/i"
       },
       "softwarePolicyTab": {
         "linkSoftwarePolicy": "Collega criterio software",
@@ -1737,7 +1705,6 @@
       "deactivateAction": "Disattiva",
       "archiveAction": "Archivia",
       "restoreAction": "Ripristina",
-      "restoreHint": "Ripristina il criterio come Inattivo.",
       "deactivateConfirmTitle": "Disattivare questo criterio?",
       "deactivateConfirmMessage": "Smette di applicare le sue impostazioni ai dispositivi che ha come destinazione diretta. Puoi riattivarlo in seguito.",
       "deactivateImpactDirect": "Ha come destinazione diretta {{devices}}: smettono di ricevere le sue impostazioni.",
@@ -2470,7 +2437,10 @@
       "theWinningConfigPolicy": "il criterio di configurazione che prevale",
       "nowOverridesPolicies": "\"{{policy}}\" ora prevale su {{names}} sui dispositivi di questa organizzazione.",
       "defaultListNotLinked": "\"{{policy}}\" è stata salvata, ma non è stata collegata al criterio di configurazione predefinito di questa organizzazione: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" aggiunto all’elenco consentiti",
+      "addedToAllowlist": "\"{{name}}\" approvato e consentito",
+      "takenOffBlocklist": "\"{{name}}\" rimosso dall’elenco bloccati. Non è stato aggiunto all’elenco consentiti perché sui dispositivi di questa organizzazione vale un’altra policy software.",
+      "stillCovered": "\"{{name}}\" è ancora coperto da un'altra regola dell'elenco bloccati predefinito: {{rules}}. Può ancora essere rimosso.",
+      "stillBlocked": "\"{{name}}\" è ancora bloccato da un'altra regola dell'elenco bloccati predefinito: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" aggiunto all’elenco bloccati",
       "statusCleared": "Stato del criterio di \"{{name}}\" cancellato",
       "clearKeepRemovingTitleOne": "Cancellare lo stato di \"{{name}}\"?",
@@ -2483,8 +2453,14 @@
         "codeNotFound": "non presente nell'inventario di questa organizzazione",
         "codeGovernedByOtherPolicy": "ancora regolato da un'altra policy software",
         "codeMovedFromOtherList": "rimosso dall'altro elenco predefinito",
+        "codeTakenOffBlocklist": "solo rimosso dall'elenco bloccati predefinito",
+        "codeAllowlistWouldNotApply": "l'elenco consentiti predefinito non si applicherebbe a nessun dispositivo",
         "governedDetail": "{{formatted}} ancora regolati da un'altra policy software",
         "movedDetail": "{{formatted}} rimossi da \"{{policy}}\"",
+        "allowedDetail": "{{formatted}} approvati e consentiti",
+        "takenOffBlocklistDetail": "{{formatted}} rimossi dall'elenco bloccati predefinito, non aggiunti all'elenco consentiti predefinito",
+        "stillCovered": "Titoli approvati ancora coperti da un'altra regola dell'elenco bloccati predefinito: {{formatted}}. Regole: {{rules}}. Questi titoli possono ancora essere rimossi.",
+        "stillBlocked": "Titoli approvati ancora bloccati da un'altra regola dell'elenco bloccati predefinito: {{formatted}}. Regole: {{rules}}.",
         "resolveFailed": "Impossibile contare i titoli corrispondenti. Riprova.",
         "confirmApproveTitle": "Approvare i titoli corrispondenti?",
         "confirmDenyTitle": "Negare i titoli corrispondenti?",
@@ -2619,7 +2595,9 @@
         "failed": "{{formatted}} non riuscite",
         "expired": "{{formatted}} scadute",
         "cancelled": "{{formatted}} annullate"
-      }
+      },
+      "waitingForWindow": "{{formatted}} in attesa di una finestra di manutenzione",
+      "waitingForWindowUntil": "{{formatted}} in attesa di una finestra di manutenzione (termina: {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserisci una variabile di distribuzione",
@@ -2791,13 +2769,16 @@
         "failed": "Non riuscita",
         "expired": "Scaduta",
         "cancelled": "Annullata",
-        "skipped": "Saltata"
+        "skipped": "Saltata",
+        "waitingForWindow": "In attesa di una finestra di manutenzione"
       },
       "automatic": {
         "label": "Disinstallazione automatica",
         "queued": "Disinstallazione automatica in coda",
         "running": "Disinstallazione automatica in esecuzione",
-        "failed": "Disinstallazione automatica non riuscita"
+        "failed": "Disinstallazione automatica non riuscita",
+        "waiting": "Disinstallazione automatica in attesa di una finestra di manutenzione",
+        "windowEnds": "La finestra termina: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Nessun programma di disinstallazione silenzioso: rimuovila manualmente o con uno script",
@@ -2815,7 +2796,14 @@
       "stopped_one": "Rimozione interrotta: {{count}} disinstallazione annullata.",
       "stopped_other": "Rimozione interrotta: {{count}} disinstallazioni annullate.",
       "stopFailed": "Impossibile interrompere la rimozione",
-      "summaryFailed": "Impossibile leggere l'avanzamento della rimozione."
+      "summaryFailed": "Impossibile leggere l'avanzamento della rimozione.",
+      "replacesWaiting_one": "Su {{count}} dispositivo una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende.",
+      "replacesWaiting_other": "Su {{count}} dispositivi una disinstallazione automatica attende la fine di una finestra di manutenzione. Questa rimozione la sostituisce e non attende."
     }
+  },
+  "policyRecord": {
+    "object": "criterio di configurazione",
+    "changingState": "È in corso la modifica dello stato del criterio.",
+    "unsavedKept": "Le modifiche non salvate vengono mantenute."
   }
 }

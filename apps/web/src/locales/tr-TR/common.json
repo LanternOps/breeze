@@ -312,14 +312,15 @@
     "refresh": "Kontrol panelini yenile",
     "stats": {
       "totalDevices": "Toplam Cihaz Sayısı",
-      "warnings": "Uyarılar",
       "critical": "Kritik",
       "openTickets": "Açık biletler",
       "unassignedCount": "{{count}} atanmamış",
       "unassignedCount_one": "{{count}} atanmamış",
       "unassignedCount_other": "{{count}} atanmamış",
       "patchCompliance": "Yama uyumluluğu",
-      "loadFailed": "Yüklenemedi"
+      "loadFailed": "Yüklenemedi",
+      "high": "Yüksek",
+      "medium": "Orta"
     },
     "emptyDevices": {
       "title": "Henüz kayıtlı cihaz yok",
@@ -374,7 +375,8 @@
       "noDevicesTitle": "Henüz veri gönderen cihaz yok",
       "noDevicesHint": "Bir cihaz kaydedildiğinde uyarılar burada görünecek.",
       "noActiveAlerts": "Etkin uyarı yok",
-      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor."
+      "deviceStatusUnavailable": "Cihaz durumu kullanılamıyor: filo kapsamı doğrulanamıyor.",
+      "shownOfTotal": "{{shown}} / {{total}}"
     },
     "customizer": {
       "title": "Kontrol Paneli Özelleştirici",
@@ -845,9 +847,9 @@
     },
     "search": {
       "prompt": "Ara Breeze",
-      "placeholder": "Cihazları, komut dosyalarını, uyarıları, ayarları arayın…",
+      "placeholder": "Cihazları, biletleri, komut dosyalarını, uyarıları, ayarları arayın…",
       "searching": "Aranıyor…",
-      "startTyping": "Cihazlar, komut dosyaları, uyarılar ve ayarlar arasında arama yapmak için yazmaya başlayın.",
+      "startTyping": "Cihazlar, biletler, komut dosyaları, uyarılar ve ayarlar arasında arama yapmak için yazmaya başlayın.",
       "noResults": "Sonuç bulunamadı. Farklı bir sorgu deneyin.",
       "navigationHint": "Gezinmek için okları kullanın, açmak için Enter'ı kullanın",
       "closeHint": "Esc kapatılacak",
@@ -1012,7 +1014,10 @@
         },
         "noResults": "Eşleşen katalog öğesi yok.",
         "placeholder": "Kataloğu ada veya SKU'ya göre arayın",
-        "noPriceInCurrency": "{{currency}} fiyatı yok"
+        "noPriceInCurrency": "{{currency}} fiyatı yok",
+        "searching": "Katalog aranıyor…",
+        "searchFailed": "Katalogda arama yapılamadı.",
+        "more": "İlk {{count}} eşleşme gösteriliyor; daraltmak için yazmaya devam edin."
       },
       "PolishButton": {
         "actions": {
@@ -1108,9 +1113,13 @@
           "action": "Monitör oluştur.",
           "prefix": "Henüz ağ denetimi yok."
         },
+        "emptySite": {
+          "filteredTitle": "Bu sitedeki hiçbir ağ denetimi diğer filtrelerle eşleşmiyor",
+          "hint": "Tüm organizasyonlar için çalışan denetimler ile sitesi ve varlığı olmayan denetimler burada listelenmez.",
+          "title": "Bu site için gösterilecek ağ denetimi yok"
+        },
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
-          "generic": "Bir hata oluştu",
           "triggerCheck": "Denetim tetiklenemedi"
         },
         "filters": {
@@ -1145,7 +1154,8 @@
           "icmpPing": "ICMP Ping'i",
           "tcpPort": "TCP Bağlantı Noktası"
         },
-        "notConverted": "Dönüştürülmedi"
+        "notConverted": "Dönüştürülmedi",
+        "regionLabel": "Ağ denetimi sonuçları"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} ağ denetimi inceleme bekliyor.",
@@ -1388,7 +1398,8 @@
           "saveConnection": "Bağlantı kaydedilemedi",
           "startSync": "Senkronizasyon başlatılamadı",
           "testFailed": "Test başarısız oldu",
-          "updateStatus": "Bağlantı durumu güncellenemedi"
+          "updateStatus": "Bağlantı durumu güncellenemedi",
+          "loadDetails": "{{name}} ayrıntıları yüklenemedi, bu nedenle düzenlenemiyor"
         },
         "loading": "PSA bağlantıları yükleniyor...",
         "modal": {
@@ -1951,7 +1962,8 @@
         "errors": {
           "bulkApprovalFailed": "Toplu onay başarısız oldu. Tekrar dene.",
           "saveEntryFailed": "Giriş kaydedilemedi. Tekrar dene.",
-          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi. Tekrar dene.",
+          "loadTimesheetFailed": "Zaman çizelgesi yüklenemedi.",
+          "refreshTimesheetFailed": "Zaman çizelgesi yenilenemedi. Aşağıdaki girişler güncel olmayabilir.",
           "deleteEntryFailed": "Giriş silinemedi. Tekrar dene."
         },
         "toasts": {
@@ -2029,7 +2041,6 @@
         },
         "oidList": "OID listesi",
         "oidListDescription": "Ölçümleri ve eşikleri destekleyen OID'leri yapılandırın.",
-        "importFromFile": "Dosyadan içe aktar",
         "addOid": "OID ekle",
         "emptyOids": "Yapılandırılmış OID yok. Başlamak için \"OID Ekle\"yi tıklayın.",
         "oid": "OID",
@@ -2055,9 +2066,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "SNMP şablonları getirilemedi",
           "loadTemplates": "SNMP şablonları yüklenemedi",
-          "deleteTemplate": "Şablon silinemedi"
+          "deleteTemplate": "Şablon silinemedi",
+          "loadUsage": "Şablonların kullanımı okunamadı",
+          "templateInUse": "\"{{name}}\" silinmedi: SNMP cihazları hâlâ bunu kullanıyor. Önce onlar için başka bir şablon seçin."
         },
         "toasts": {
           "templateDeleted": "\"{{name}}\" şablonu silindi"
@@ -2076,7 +2088,9 @@
           "title": "SNMP Şablonunu Sil",
           "message": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz? Bu şablonu kullanan tüm cihazların yeniden atanması gerekecektir.",
           "confirmLabel": "Şablonu Sil"
-        }
+        },
+        "usageUnknown": "Kullanım okunamadı",
+        "deleteHeld": "Bu şablonu kaç cihazın kullandığı bilinmiyor, bu nedenle şu anda silinemez"
       }
     },
     "monitoring": {
@@ -2136,6 +2150,11 @@
         "snmp": "SNMP",
         "networkChecks": "Ağ Kontrolleri",
         "emptyAssets": "Hiçbir öğe bulunamadı.",
+        "emptySite": {
+          "allTitle": "Bu sitede ağ varlığı yok",
+          "monitoredHint": "Bu sitede bulunan ancak izlenmeyen varlıklar dahil değildir. Görmek için keşfedilen tüm varlıkları gösterin.",
+          "monitoredTitle": "Bu sitede izlenen varlık yok"
+        },
         "lastSeen": "Son görülme {{time}}",
         "activeRatio": "{{active}}/{{total}} aktif",
         "loadingDetails": "İzleme ayrıntıları yükleniyor...",
@@ -2579,7 +2598,20 @@
         "empty": "Mevcut filtrelerle eşleşen günlük yok.",
         "pageCount": "Sayfa {{page}} / {{totalPages}}",
         "currentPage": "Sayfa {{page}}",
-        "previous": "Önceki"
+        "previous": "Önceki",
+        "timeRange": "Zaman aralığı",
+        "endIsNow": "Siz bir bitiş belirleyene kadar şimdi",
+        "ranges": {
+          "lastHour": "Son 1 saat",
+          "last24Hours": "Son 24 saat",
+          "last7Days": "Son 7 gün",
+          "last30Days": "Son 30 gün",
+          "custom": "Özel"
+        },
+        "resultsCountEstimate": "Yaklaşık {{total}} kayıttan {{shown}} gösteriliyor (tahmini)",
+        "pageCountEstimate": "Sayfa {{page}} / yaklaşık {{totalPages}}",
+        "exportShown_one": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)",
+        "exportShown_other": "Gösterilen {{formattedCount}} satırı dışa aktar (CSV)"
       }
     },
     "oauth": {
@@ -2635,7 +2667,7 @@
           },
           "search": {
             "title": "İstediğiniz şeyi arayın",
-            "description": "Cihazları, komut dosyalarını, uyarıları veya ayarları anında bulmak için Cmd+K tuşlarına basın."
+            "description": "Cihazları, biletleri, komut dosyalarını, uyarıları veya ayarları anında bulmak için Cmd+K tuşlarına basın."
           },
           "switchOrgs": {
             "title": "Kuruluşları değiştir",
@@ -3155,17 +3187,11 @@
       "pageSize": "Sayfa başına satır"
     },
     "states": {
-      "loading": "Yükleniyor…",
       "emptyTitle": "Henüz burada bir şey yok",
-      "noMatchTitle": "Eşleşen sonuç yok",
-      "noMatchDescription": "Başka bir filtre veya arama deneyin.",
       "clearFilters": "Filtreleri temizle",
       "errorTitle": "Liste yüklenemedi",
-      "retry": "Yeniden dene",
       "timeoutTitle": "Listenin yüklenmesi çok uzun sürdü",
-      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin.",
-      "orgRequiredTitle": "Bir kuruluş seçin",
-      "orgRequiredDescription": "Bu liste aynı anda tek bir kuruluşu gösterir. Sayfanın üstündeki kuruluş seçiciyle birini seçin."
+      "timeoutDescription": "Filtreyi daraltın veya yeniden deneyin."
     },
     "sort": {
       "label": "Sıralama ölçütü",
@@ -3200,5 +3226,76 @@
       "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
       "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
     }
+  },
+  "stateParts": {
+    "loading": "Yükleniyor…",
+    "error": {
+      "title": "Bu içerik yüklenemedi",
+      "timeoutTitle": "Yükleme çok uzun sürdü",
+      "timeoutHint": "Birazdan yeniden deneyin.",
+      "retry": "Yeniden dene"
+    },
+    "noMatch": {
+      "title": "Eşleşen sonuç yok",
+      "titleFor": "Eşleşme yok: {{object}}",
+      "description": "Bir filtreyi kaldırmayı veya aramayı değiştirmeyi deneyin.",
+      "clearFilters": "Filtreleri temizle"
+    },
+    "notFound": {
+      "title": "Bulunamadı: {{object}}",
+      "description": "Silinmiş olabilir veya bağlantı güncel olmayabilir.",
+      "home": "Listeye git"
+    },
+    "missing": {
+      "notReported": "Bildirilmedi",
+      "notApplicable": "Uygulanamaz",
+      "unknown": "Bilinmiyor",
+      "none": "Yok"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Filtre ekle",
+    "advanced": "Gelişmiş",
+    "clear": "Filtreleri temizle",
+    "filters": "Filtreler",
+    "filtersActive_one": "Filtreler ({{formatted}} etkin)",
+    "filtersActive_other": "Filtreler ({{formatted}} etkin)",
+    "quickFilters": "Hızlı filtreler",
+    "scrollLeft": "Filtreleri sola kaydır",
+    "scrollRight": "Filtreleri sağa kaydır",
+    "remove": "Filtreyi kaldır: {{filter}}",
+    "operator": "{{field}} karşılaştırma biçimi",
+    "or": "veya",
+    "values_one": "{{formatted}} değer",
+    "values_other": "{{formatted}} değer",
+    "nested_one": "{{formatted}} koşullu grup",
+    "nested_other": "{{formatted}} koşullu grup",
+    "openInAdvanced": "Gelişmiş bölümünde aç",
+    "notApplied": "{{field}}: henüz değer yok",
+    "unknownField": "Bilinmeyen alan: {{field}}",
+    "refused": "Burada kullanılamaz:",
+    "announce": {
+      "added": "Filtre eklendi: {{filter}}",
+      "removed": "Filtre kaldırıldı",
+      "cleared": "Filtreler temizlendi"
+    },
+    "unreadable": {
+      "title": "Bu bağlantının filtresi burada uygulanamıyor",
+      "description": "Filtrenin dışarıda bıraktığı satırları görmemeniz için hiçbir şey yüklenmedi. Listeyi yüklemek için filtreyi temizleyin veya yeni bir filtre belirleyin.",
+      "chip": "Filtre okunamıyor"
+    }
+  },
+  "recordPage": {
+    "moreActions": "Diğer işlemler",
+    "tabsLabel": "Bu kaydın bölümleri",
+    "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+    "refreshFailed": "Bu sayfa yenilenemedi. Daha önce yüklenen bilgileri gösteriyor.",
+    "confirm": {
+      "message": "{{name}}: Bu işlem geri alınamaz.",
+      "gone": "{{action}} artık {{name}} için kullanılamıyor.",
+      "blocked": "{{action}} çalıştırılmadı: {{reason}}"
+    },
+    "siteObject": "site"
   }
 }

@@ -22,7 +22,6 @@
     "denials": "Rifiuti",
     "discovery": "Individuazione strumenti",
     "proposals": "Proposte di script",
-    "failedToLoadData": "Impossibile caricare i dati",
     "failedToLoadToolExecutions": "Impossibile caricare le esecuzioni degli strumenti",
     "guardrails": "Guardrail",
     "rateLimits": "Limiti di frequenza",
@@ -33,7 +32,13 @@
     "updated": "Aggiornato {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Questi dati ed elenchi riguardano una sola organizzazione. Scegline una per vedere che cosa ha fatto la sua IA.",
+    "newestOnly": "Sono mostrate le {{shown}} più recenti. Quelle meno recenti di questo periodo non sono nell'elenco: scegli un periodo più breve o uno stato per restringerlo.",
+    "failedToLoadRequests": "Impossibile caricare le richieste di azione",
+    "requestsScope": "Questo elenco contiene le chiamate agli strumenti effettuate in una sessione e le richieste di azione che la pagina Approvazioni di azioni ti mostra. Le richieste visibili solo ad altre persone non sono incluse.",
+    "openApprovals": "Apri Approvazioni di azioni",
+    "openRequest": "Apri richiesta"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Proposte di script",
@@ -46,7 +51,9 @@
     "laneOpen": "Aperta (sospesa dopo verifiche fallite ripetute)",
     "laneClosed": "Chiusa",
     "laneNotConfigured": "Non configurata per questa organizzazione",
-    "noData": "Nessuna proposta di script in questo periodo"
+    "noData": "Nessuna proposta di script in questo periodo",
+    "loadFailed": "Impossibile caricare le proposte di script",
+    "featureOff": "La creazione di script con IA è disattivata su questo server."
   },
   "aiRiskToolDiscovery": {
     "title": "Individuazione degli strumenti",
@@ -86,7 +93,7 @@
     "approved": "Approvato",
     "error": "Errore",
     "exec": "Exec: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Nessuna esecuzione di strumenti Tier 3 trovata.",
+    "noTier3ToolExecutionsFound": "Nessuna azione che richiede approvazione in questo periodo, tra le chiamate agli strumenti e le richieste che puoi vedere.",
     "pending": "In sospeso",
     "rejected": "Negato",
     "status": {
@@ -95,10 +102,12 @@
       "executing": "In esecuzione",
       "completed": "Completato",
       "failed": "Non riuscito",
-      "rejected": "Negato"
+      "rejected": "Negato",
+      "expired": "Scaduta",
+      "cancelled": "Annullata"
     },
     "session": "Sessione: {{sessionId}}",
-    "tier3ApprovalHistory": "Cronologia approvazioni Tier 3",
+    "tier3ApprovalHistory": "Azioni che richiedono approvazione",
     "toolInput": "Input strumento",
     "wait": "Attesa: {{duration}}",
     "tempPasswordAlreadyRevealed": "La password temporanea è già stata rivelata.",
@@ -134,7 +143,7 @@
     "denied": "Bloccato",
     "error": "Errore",
     "failed": "Fallito",
-    "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita trovata.",
+    "noRejectionsOrDenialsFound": "Nessuna azione negata, bloccata o non riuscita tra le chiamate e le richieste che puoi vedere.",
     "rejected": "Negato",
     "rejectionsAndDenials": "Negati e bloccati",
     "stopped": "Interrotto",
@@ -439,7 +448,9 @@
     "status": "Stato",
     "totalDevices": "Dispositivi totali",
     "windows": "Windows",
-    "details": "Dettagli"
+    "details": "Dettagli",
+    "unknown": "Sconosciuto",
+    "unknownFilterChip": "Conformità è Sconosciuto"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Impossibile aggiornare la raccomandazione.",
@@ -481,7 +492,10 @@
     "categoryFilterLabel": "Categoria",
     "statusFilterLabel": "Stato del suggerimento",
     "remediationSteps_one": "{{count}} passaggio di correzione",
-    "remediationSteps_other": "{{count}} passaggi di correzione"
+    "remediationSteps_other": "{{count}} passaggi di correzione",
+    "noData": "Nessun dato: {{value}}",
+    "noDataByCategory": "Dispositivi senza dati, per categoria: {{list}}",
+    "noDataDevices": "Dispositivi senza dati"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Verrà generata e depositata una nuova password di ripristino BitLocker; quella precedente verrà rimossa dopo l'attivazione della nuova chiave.",
@@ -1295,7 +1309,8 @@
       "load": "Impossibile caricare le regole",
       "updateRule": "Impossibile aggiornare la regola",
       "deleteRule": "Impossibile eliminare la regola",
-      "reapproveRule": "Impossibile riapprovare la regola"
+      "reapproveRule": "Impossibile riapprovare la regola",
+      "loadDefaultVerdict": "Impossibile caricare il verdetto predefinito"
     },
     "toasts": {
       "defaultVerdictSet": "Verdetto predefinito impostato su {{verdict}}",
@@ -1316,7 +1331,8 @@
       "label": "Verdetto predefinito",
       "requireApproval": "Richiedi approvazione",
       "autoDeny": "Nega automaticamente",
-      "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola."
+      "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola.",
+      "orgRequired": "Il verdetto predefinito è impostato per organizzazione. Selezionane una per vederlo e modificarlo."
     },
     "loading": "Caricamento regole…",
     "empty": {
@@ -1585,10 +1601,12 @@
       "placeholder": "Inserisci secondo token di approvazione"
     },
     "result": {
+      "failedList": "Non riusciti:",
+      "nothingQueued": "Nulla è stato accodato.",
+      "partial": "La remediation è stata avviata solo in parte.",
+      "queuedOf": "Accodati: {{queued}} di {{total}}",
       "success": "Remediation avviata correttamente.",
-      "updated": "{{count}} rilevamento/i aggiornati",
-      "queued": "{{count}} comando/i accodati",
-      "failed": "{{count}} falliti"
+      "updated": "{{count}} rilevamento/i aggiornati"
     }
   },
   "sensitiveDataScansTab": {
@@ -1745,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Impossibile caricare la panoramica"
+      "countsFailed": "Impossibile caricare i conteggi delle query.",
+      "loadFailed": "Impossibile caricare la panoramica",
+      "topBlockedFailed": "Impossibile caricare i domini bloccati principali."
     },
     "stats": {
       "totalQueries": "Query totali",
@@ -1944,7 +1964,8 @@
     "failingDevices": "Dispositivi non conformi",
     "activeBaselines": "Baseline attive",
     "pendingRemediations": "Remediation in sospeso",
-    "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema."
+    "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema.",
+    "notScannedYet": "Nessuna scansione eseguita"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Cerca hostname o baseline...",
@@ -2187,7 +2208,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossibile recuperare le baseline",
-      "deleteFailed": "Impossibile eliminare la baseline",
       "toggleFailed": "Impossibile attivare/disattivare la baseline",
       "genericError": "Si è verificato un errore"
     },
@@ -2195,10 +2215,7 @@
     "actions": {
       "tryAgain": "Riprova",
       "newBaseline": "Nuova baseline",
-      "edit": "Modifica",
-      "delete": "Elimina",
-      "cancel": "Annulla",
-      "deleting": "Eliminazione..."
+      "edit": "Modifica"
     },
     "baselineCount": "{{count}} baseline",
     "baselineCount_one": "{{count}} baseline",
@@ -2225,11 +2242,6 @@
     "status": {
       "active": "Attiva",
       "inactive": "Inattiva"
-    },
-    "deleteModal": {
-      "title": "Elimina baseline",
-      "confirmPrefix": "Vuoi davvero eliminare",
-      "confirmSuffix": "? Verranno rimossi anche tutti i risultati di conformità. Questa azione non può essere annullata."
     }
   },
   "auditBaselinesBaselineDetailPage": {

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, MoreHorizontal } from 'lucide-react';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
@@ -8,6 +8,9 @@ export interface ActionMenuItem {
   label: string;
   /** Second, muted line under the label (e.g. a contact's email and phone). */
   description?: string;
+  /** What the item does, one muted line under the label. Unlike `description`,
+   *  which is read as part of the name, it is the item's accessible description. */
+  hint?: string;
   /** Renders the item as a real link (`<a role="menuitem">`) so `mailto:`/`tel:`
    *  and record links stay middle-clickable. `onSelect` is optional then. */
   href?: string;
@@ -50,7 +53,9 @@ export interface ActionMenuProps {
  * menu-button pattern: trigger carries `aria-haspopup="menu"` + `aria-expanded`,
  * the popup is `role="menu"` of `role="menuitem"`s, the first item takes focus
  * on open, Arrow/Home/End move between items, Tab and an outside click close,
- * and Escape closes and returns focus to the trigger. Renders nothing when there
+ * and Escape closes and returns focus to the trigger. On the trigger itself
+ * ArrowDown opens the menu too, except in a list row, where the arrow keys move
+ * between the rows (`useRovingRows`). Renders nothing when there
  * are no items, so callers can pass a permission-filtered list without
  * guarding the trigger themselves.
  *
@@ -66,6 +71,7 @@ const MENU_GAP_PX = 4;
 
 export function ActionMenu({ label, items, testId, triggerClassName, triggerTabIndex, trigger }: ActionMenuProps) {
   const [open, setOpen] = useState(false);
+  const menuId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -144,10 +150,27 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
     onMenuKeyDown(event);
   };
 
+  // Enter and Space reach the trigger as its click. A key taken here is not for
+  // the page around it: one that opens the menu itself would close it again.
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'Escape' && open) {
+      setOpen(false);
+    } else if (event.key === 'ArrowDown' && !event.currentTarget.closest('tr[data-row-index]')) {
+      // An open menu took focus when it opened; it is asked for again.
+      if (open) onMenuKeyDown(event);
+      else setOpen(true);
+    } else {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
   if (items.length === 0) return null;
 
   const itemClass = (item: ActionMenuItem) =>
-    `block w-full whitespace-nowrap px-3 py-1.5 text-left text-sm hover:bg-accent focus-visible:bg-accent ${
+    `block w-full px-3 [overflow-wrap:anywhere] py-1.5 text-left text-sm hover:bg-accent focus-visible:bg-accent ${
       item.tone === 'destructive' ? 'text-destructive' : ''
     } ${item.disabled ? 'cursor-not-allowed opacity-50' : ''}`;
 
@@ -178,6 +201,7 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
         title={label}
         tabIndex={triggerTabIndex}
         onClick={() => setOpen((value) => !value)}
+        onKeyDown={handleTriggerKeyDown}
         className={
           triggerClassName ??
           'inline-flex h-9 items-center justify-center rounded-md border bg-background px-2.5 text-sm font-medium transition hover:bg-muted'
@@ -192,15 +216,24 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
           aria-label={label}
           onKeyDown={handleKeyDown}
           style={menuStyle}
-          className="z-50 min-w-44 overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
+          className="z-50 w-max min-w-44 max-w-[min(28rem,calc(100vw-1rem))] overflow-x-hidden overflow-y-auto overscroll-contain rounded-md border bg-popover py-1 shadow-md"
         >
           {items.map((item) => {
-            const text = (
+            const name = (
               <>
                 {item.label}
-                {item.description && <span className="block text-xs text-muted-foreground">{item.description}</span>}
+                {item.description && <span className="block max-w-80 text-xs text-muted-foreground">{item.description}</span>}
               </>
             );
+            const nameId = `${menuId}-${item.id}-name`;
+            const hintId = `${menuId}-${item.id}-hint`;
+            const text = item.hint ? (
+              <>
+                <span id={nameId}>{name}</span>
+                <span id={hintId} className="block max-w-80 text-xs text-muted-foreground">{item.hint}</span>
+              </>
+            ) : name;
+            const described = item.hint ? { 'aria-labelledby': nameId, 'aria-describedby': hintId } : undefined;
             // An on/off option keeps its label in line with the others and draws the check mark in a gutter.
             const body =
               item.checked === undefined ? (
@@ -215,12 +248,13 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
               <Fragment key={item.id}>
                 {item.separatorBefore && <div role="separator" className="my-1 border-t" />}
                 {item.href ? (
-                  <a {...item.dataAttributes} role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
+                  <a {...item.dataAttributes} {...described} role="menuitem" tabIndex={-1} href={item.href} data-testid={item.testId} aria-disabled={item.disabled ? 'true' : undefined} onClick={(e) => activate(item, e)} className={itemClass(item)}>
                     {body}
                   </a>
                 ) : (
                   <button
                     {...item.dataAttributes}
+                    {...described}
                     type="button"
                     role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
                     aria-checked={item.checked === undefined ? undefined : item.checked}

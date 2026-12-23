@@ -26,18 +26,17 @@
       "loadingComplianceStatus": "Uyumluluk durumu yükleniyor...",
       "complianceStatus": "Uyumluluk Durumu",
       "perDeviceEvaluationOfThisPolicyS": "Bu politikanın uyumluluk kurallarına ilişkin cihaz başına değerlendirme (otomatik olarak yeniden değerlendirilir).",
-      "showingTheFirst": "İlki gösteriliyor",
-      "of": "arasında",
-      "resultsTheSummaryBelowReflectsThisPage": "sonuçlar — aşağıdaki özet yalnızca bu sayfayı yansıtmaktadır.",
+      "coverageNote": "Sayılar, politikanın geçerli kurallarının son sonuçlarıdır. Politikadan çıkan bir cihaz son sonucunu burada korur.",
       "total": "Toplam",
       "compliant": "Uyumlu",
       "nonCompliant": "Uyumlu değil",
       "check": "Kontrol et",
       "lastChecked": "Son Kontrol Edildi",
       "noComplianceResultsYetAssignThisPolicy": "Henüz uyumluluk sonucu yok. Bu politikayı cihazlara atayın ve uyumluluk kuralları ekleyin; durum bir sonraki değerlendirmeden sonra görünür.",
-      "summary": "{{total}} sonuçlarının ilk {{shown}}'si gösteriliyor — aşağıdaki özet yalnızca bu sayfayı yansıtmaktadır.",
+      "summary": "Liste, {{total}} sonuçtan ilk {{shown}} tanesini gösteriyor. Sayılar tüm sonuçları kapsar.",
       "notCollectedProbeLimit": "Toplanmadı (yoklama sınırı)",
-      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez."
+      "notCollectedProbeLimitHint": "Bu kuruluşun uyumluluk yoklama listesi dolu, bu nedenle buradaki en az bir denetim toplanmıyor. Listede yer açılana kadar değerlendirilmez, uyarı oluşturmaz ve düzeltilmez.",
+      "notAvailableForMspManagedPolicy": "MSP tarafından yönetilen bir politika için uyumluluk durumu burada kullanılamıyor. Bir cihazın bu politikaya ait sonuçlarını görmek için cihazın Uyumluluk sekmesini açın."
     },
     "configPolicyDetailPage": {
       "archived": "Arşivlendi",
@@ -596,8 +595,6 @@
         "deploySoftware": "Yazılımı Dağıtın",
         "change": "Değiştir",
         "selectARemediationScript": "Bir düzeltme komut dosyası seçin...",
-        "change2": "Değiştir",
-        "selectSoftwareToDeploy": "Dağıtılacak yazılımı seçin...",
         "enforcementLevel": "Yaptırım Düzeyi",
         "checkIntervalMinutes": "Kontrol Aralığı (dakika)",
         "untitledRuleSet": "Başlıksız Kural Seti",
@@ -605,15 +602,14 @@
         "s": "s",
         "script": "komut dosyası",
         "scriptId": "komut dosyası kimliği",
-        "softwareDeploy": "software_deploy",
-        "catalogId": "katalog kimliği",
         "requiredSoftware2": "required_software",
         "prohibitedSoftware2": "prohibited_software",
         "diskSpaceMinimum2": "disk_space_minimum",
         "osVersion": "os_version",
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
-        "none": "yok"
+        "none": "yok",
+        "notAvailableYetOnlyReports": "Henüz kullanılamıyor, yalnızca raporlar."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Kaldırılan cihazları kalıcı olarak sil",
@@ -771,16 +767,13 @@
         "theTimeOfDayEachWindowOpensIn": "Her bakım aralığının seçilen saat diliminde açıldığı günün saati. Varsayılan olarak gece yarısıdır (00:00).",
         "durationHours": "Süre (saat)",
         "timezone": "Saat Dilimi",
-        "notifyBeforeMinutes": "Önce bildir (dakika)",
         "suppressionDuringWindow": "Pencere Sırasında Bastırma",
         "actionsDuringWindow": "Pencere Sırasındaki Eylemler",
-        "notifications": "Bildirimler",
         "recurrence2": "yineleme",
         "once2": "bir kez",
         "windowStart": "windowStart",
         "durationHours2": "süreSaat",
         "timezone2": "saat dilimi",
-        "notifyBeforeMinutes2": "notifyBeforeMinutes",
         "suppressAlerts": "Uyarıları bastır",
         "muteAlertNotificationsDuringWindow": "Pencere sırasında yeni uyarı oluşturulmaz.",
         "suppressAlerts2": "Uyarıları bastır",
@@ -796,12 +789,6 @@
         "rebootIfARebootIsPending": "Yeniden başlatma bekleniyorsa yeniden başlat",
         "duringTheWindowRebootDevicesThatHave": "Pencere sırasında, yeniden başlatması bekleyen cihazları yeniden başlatır. Uyarı süresi, cihazın yama ilkesindeki yeniden başlatma gecikmesinden gelir. macOS desteklenmez.",
         "rebootIfPending": "yeniden başlatma IfPending",
-        "notifyOnStart": "Başlangıçta bildir",
-        "sendNotificationWhenWindowOpens": "Pencere açıldığında bildirim gönder.",
-        "notifyOnStart2": "notifyOnStart",
-        "notifyOnEnd": "Sonunda bildir",
-        "sendNotificationWhenWindowCloses": "Pencere kapatıldığında bildirim gönder.",
-        "notifyOnEnd2": "notifyOnEnd",
         "dayOfWeek": "Haftanın günü",
         "dayOfWeekHint": "Her haftalık pencerenin açıldığı gün, seçilen saat diliminde.",
         "dayOfMonth": "Ayın günü",
@@ -954,7 +941,8 @@
         "rebootPreviewRestartNow": "Şimdi yeniden başlat",
         "rebootPreviewPostponeUntil": "{{time}} saatine ertele",
         "rebootPreviewDeadline": "Erteleme, yeniden başlatmayı hiçbir zaman {{time}} saatinden sonraya taşımaz.",
-        "rebootPreviewOk": "Tamam"
+        "rebootPreviewOk": "Tamam",
+        "linkedRingKept": "Bu politikaya bağlı halka korunur."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Bağlantı Çevre Birimi Politikası",
@@ -968,7 +956,8 @@
         "noExistingPoliciesFound": "Mevcut politika bulunamadı.",
         "selectAPolicy": "Bir politika seçin...",
         "clearSelection": "Seçimi temizle",
-        "allOrgs": "Tüm kuruluşlar"
+        "allOrgs": "Tüm kuruluşlar",
+        "currentChoiceKept": "Mevcut seçim korunur."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -1157,27 +1146,6 @@
         "manual2": "manuel",
         "timezone2": "saat dilimi",
         "enter": "Girin"
-      },
-      "softwareCatalogPicker": {
-        "failedToFetchSoftwareCatalog": "Yazılım kataloğu getirilemedi",
-        "failedToFetchVersions": "Sürümler getirilemedi",
-        "searchSoftwareVendor": "Arama yazılımı, satıcı...",
-        "allCategories": "Tüm Kategoriler",
-        "latest": "En son",
-        "alwaysDeployTheMostRecentVersionAvailable": "Her zaman mevcut en yeni sürümü dağıtın",
-        "v": "v",
-        "latest2": "En son",
-        "released": "Yayınlandı",
-        "noSpecificVersionsAvailableSelectLatestAbove": "Belirli bir sürüm mevcut değil. Yukarıda \"En Son\"u seçin.",
-        "managed": "Yönetilen",
-        "selectSoftwarePackage": "Yazılım Paketini Seçin",
-        "chooseASpecificVersionOrSelectLatest": "Belirli bir sürümü seçin veya en son sürümü seçin",
-        "chooseSoftwareToDeployWhenThisRule": "Bu kuralın uyumlulukta başarısız olması durumunda dağıtılacak yazılımı seçin",
-        "noSoftwarePackagesAvailable": "Yazılım paketi mevcut değil",
-        "noPackagesMatchYourSearch": "Aramanızla eşleşen paket yok",
-        "selectVersionTitle": "Sürümü Seçin — {{software}}",
-        "versionsAvailable": "{{count}} sürüm(ler) mevcut",
-        "packagesAvailable": "{{count}} paket(ler)i mevcut"
       },
       "softwarePolicyTab": {
         "linkSoftwarePolicy": "Bağlantı Yazılım Politikası",
@@ -1737,7 +1705,6 @@
       "deactivateAction": "Devre dışı bırak",
       "archiveAction": "Arşivle",
       "restoreAction": "Geri yükle",
-      "restoreHint": "Politikayı Etkin değil olarak geri yükler.",
       "deactivateConfirmTitle": "Bu politika devre dışı bırakılsın mı?",
       "deactivateConfirmMessage": "Doğrudan hedeflediği cihazlara ayarlarını uygulamayı durdurur. Daha sonra yeniden etkinleştirebilirsiniz.",
       "deactivateImpactDirect": "Doğrudan hedefi: {{devices}}. Bu cihazlar artık ayarlarını almaz.",
@@ -2470,7 +2437,10 @@
       "theWinningConfigPolicy": "geçerli yapılandırma ilkesi",
       "nowOverridesPolicies": "\"{{policy}}\" artık bu kuruluşun cihazlarında {{names}} yerine geçerlidir.",
       "defaultListNotLinked": "\"{{policy}}\" kaydedildi, ancak bu kuruluşun varsayılan yapılandırma ilkesine bağlanmadı: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" izin listesine eklendi",
+      "addedToAllowlist": "\"{{name}}\" onaylandı ve izin verildi",
+      "takenOffBlocklist": "\"{{name}}\" engelleme listesinden çıkarıldı. Bu kuruluşun cihazlarında başka bir yazılım ilkesi geçerli olduğu için izin listesine eklenmedi.",
+      "stillCovered": "\"{{name}}\" hâlâ varsayılan engelleme listesindeki başka bir kuralın kapsamında: {{rules}}. Yine de kaldırılabilir.",
+      "stillBlocked": "\"{{name}}\" hâlâ varsayılan engelleme listesindeki başka bir kural tarafından engelleniyor: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" engelleme listesine eklendi",
       "statusCleared": "\"{{name}}\" ilke durumu temizlendi",
       "clearKeepRemovingTitleOne": "\"{{name}}\" durumu temizlensin mi?",
@@ -2483,8 +2453,14 @@
         "codeNotFound": "bu kuruluşun envanterinde yok",
         "codeGovernedByOtherPolicy": "hâlâ başka bir yazılım ilkesine tabi",
         "codeMovedFromOtherList": "diğer varsayılan listeden çıkarıldı",
+        "codeTakenOffBlocklist": "yalnızca varsayılan engelleme listesinden çıkarıldı",
+        "codeAllowlistWouldNotApply": "varsayılan izin listesi hiçbir cihaza uygulanmaz",
         "governedDetail": "{{formatted}} hâlâ başka bir yazılım ilkesine tabi",
         "movedDetail": "{{formatted}} \"{{policy}}\" listesinden çıkarıldı",
+        "allowedDetail": "{{formatted}} onaylandı ve izin verildi",
+        "takenOffBlocklistDetail": "{{formatted}} varsayılan engelleme listesinden çıkarıldı, varsayılan izin listesine eklenmedi",
+        "stillCovered": "Hâlâ varsayılan engelleme listesindeki başka bir kuralın kapsamında olan onaylanmış yazılımlar: {{formatted}}. Kurallar: {{rules}}. Bu yazılımlar yine de kaldırılabilir.",
+        "stillBlocked": "Hâlâ varsayılan engelleme listesindeki başka bir kural tarafından engellenen onaylanmış yazılımlar: {{formatted}}. Kurallar: {{rules}}.",
         "resolveFailed": "Eşleşen başlıklar sayılamadı. Yeniden deneyin.",
         "confirmApproveTitle": "Eşleşen başlıklar onaylansın mı?",
         "confirmDenyTitle": "Eşleşen başlıklar reddedilsin mi?",
@@ -2619,7 +2595,9 @@
         "failed": "{{formatted}} başarısız",
         "expired": "{{formatted}} süresi doldu",
         "cancelled": "{{formatted}} iptal edildi"
-      }
+      },
+      "waitingForWindow": "{{formatted}} bakım penceresini bekliyor",
+      "waitingForWindowUntil": "{{formatted}} bakım penceresini bekliyor (bitiş: {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",
@@ -2791,13 +2769,16 @@
         "failed": "Başarısız",
         "expired": "Süresi doldu",
         "cancelled": "İptal edildi",
-        "skipped": "Atlandı"
+        "skipped": "Atlandı",
+        "waitingForWindow": "Bakım penceresi bekleniyor"
       },
       "automatic": {
         "label": "Otomatik kaldırma",
         "queued": "Otomatik kaldırma kuyrukta",
         "running": "Otomatik kaldırma çalışıyor",
-        "failed": "Otomatik kaldırma başarısız"
+        "failed": "Otomatik kaldırma başarısız",
+        "waiting": "Otomatik kaldırma bakım penceresini bekliyor",
+        "windowEnds": "Pencerenin bitişi: {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Sessiz kaldırıcı yok: elle veya bir betikle kaldırın",
@@ -2815,7 +2796,14 @@
       "stopped_one": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
       "stopped_other": "Kaldırma durduruldu: {{count}} kaldırma işlemi iptal edildi.",
       "stopFailed": "Kaldırma işlemi durdurulamadı",
-      "summaryFailed": "Kaldırma ilerlemesi okunamadı."
+      "summaryFailed": "Kaldırma ilerlemesi okunamadı.",
+      "replacesWaiting_one": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
+      "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez."
     }
+  },
+  "policyRecord": {
+    "object": "yapılandırma politikası",
+    "changingState": "Politika durumu değiştiriliyor.",
+    "unsavedKept": "Kaydedilmemiş değişiklikleriniz korunuyor."
   }
 }

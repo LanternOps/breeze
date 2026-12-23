@@ -22,7 +22,6 @@
     "denials": "Reddediliyor",
     "discovery": "Araç keşfi",
     "proposals": "Komut Dosyası Önerileri",
-    "failedToLoadData": "Veri yüklenemedi",
     "failedToLoadToolExecutions": "Araç uygulamaları yüklenemedi",
     "guardrails": "Korkuluklar",
     "rateLimits": "Hız Limitleri",
@@ -33,7 +32,13 @@
     "updated": "Güncellendi {{time}}",
     "value24h": "24 saat",
     "value30d": "30g",
-    "value7d": "7g"
+    "value7d": "7g",
+    "chooseOrganization": "Bu rakamlar ve listeler tek bir kuruluşa aittir. Yapay zekâsının ne yaptığını görmek için bir kuruluş seçin.",
+    "newestOnly": "En yeni {{shown}} kayıt gösteriliyor. Bu dönemin daha eski kayıtları listede yok; daraltmak için daha kısa bir dönem veya bir durum seçin.",
+    "failedToLoadRequests": "Eylem istekleri yüklenemedi",
+    "requestsScope": "Bu liste, oturumlarda yapılan araç çağrılarını ve Eylem Onayları sayfasının size gösterdiği eylem isteklerini içerir. Yalnızca başkalarının görebildiği istekler bu listede yer almaz.",
+    "openApprovals": "Eylem Onayları'nı aç",
+    "openRequest": "İsteği aç"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Komut Dosyası Önerileri",
@@ -46,7 +51,9 @@
     "laneOpen": "Açık (tekrarlanan doğrulama hatalarından sonra duraklatıldı)",
     "laneClosed": "Kapalı",
     "laneNotConfigured": "Bu kuruluş için yapılandırılmadı",
-    "noData": "Bu dönemde komut dosyası önerisi yok"
+    "noData": "Bu dönemde komut dosyası önerisi yok",
+    "loadFailed": "Komut dosyası önerileri yüklenemedi",
+    "featureOff": "Yapay zekâ ile komut dosyası yazma bu sunucuda kapalı."
   },
   "aiRiskToolDiscovery": {
     "title": "Araç keşfi",
@@ -86,7 +93,7 @@
     "approved": "Onaylandı",
     "error": "Hata",
     "exec": "Yönetici: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "Seviye 3 araç uygulaması bulunamadı.",
+    "noTier3ToolExecutionsFound": "Bu dönemde, görebildiğiniz araç çağrıları ve istekler arasında onay gerektiren eylem yok.",
     "pending": "Beklemede",
     "rejected": "Reddedildi",
     "status": {
@@ -95,7 +102,9 @@
       "executing": "Yürütülüyor",
       "completed": "Tamamlandı",
       "failed": "Başarısız",
-      "rejected": "Reddedildi"
+      "rejected": "Reddedildi",
+      "expired": "Süresi doldu",
+      "cancelled": "İptal edildi"
     },
     "session": "Oturum: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "Geçici şifre zaten açıklandı.",
@@ -107,7 +116,7 @@
     "tempPasswordRevealFailed": "Geçici şifre ortaya çıkarılamadı",
     "tempPasswordShownOnce": "Şimdi kaydedin; bir daha gösterilmeyecektir. Kullanıcının bir sonraki oturum açma işleminde bunu değiştirmesi gerekir.",
     "tempPasswordTitle": "Geçici şifre",
-    "tier3ApprovalHistory": "Kademe 3 Onay Geçmişi",
+    "tier3ApprovalHistory": "Onay gerektiren eylemler",
     "toolInput": "Araç Girişi",
     "wait": "Bekle: {{duration}}"
   },
@@ -134,7 +143,7 @@
     "denied": "Engellendi",
     "error": "Hata",
     "failed": "Başarısız",
-    "noRejectionsOrDenialsFound": "Reddedilen, engellenen veya başarısız eylem bulunamadı.",
+    "noRejectionsOrDenialsFound": "Görebildiğiniz çağrılar ve istekler arasında reddedilen, engellenen veya başarısız olan eylem bulunamadı.",
     "rejected": "Reddedildi",
     "rejectionsAndDenials": "Reddedilenler ve engellenenler",
     "stopped": "Durduruldu",
@@ -439,7 +448,9 @@
     "status": "Durum",
     "totalDevices": "Toplam Cihaz Sayısı",
     "windows": "Windows",
-    "details": "Ayrıntılar"
+    "details": "Ayrıntılar",
+    "unknown": "Bilinmiyor",
+    "unknownFilterChip": "Uyumluluk Bilinmiyor"
   },
   "securityRecommendationsPage": {
     "actionFailed": "Öneri güncellenemedi.",
@@ -481,7 +492,10 @@
     "categoryFilterLabel": "Kategori",
     "statusFilterLabel": "Öneri durumu",
     "remediationSteps_one": "{{count}} düzeltme adımı",
-    "remediationSteps_other": "{{count}} düzeltme adımı"
+    "remediationSteps_other": "{{count}} düzeltme adımı",
+    "noData": "Veri yok: {{value}}",
+    "noDataByCategory": "Kategoriye göre verisi olmayan cihazlar: {{list}}",
+    "noDataDevices": "Verisi olmayan cihazlar"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Yeni bir BitLocker kurtarma şifresi oluşturulacak ve emanet edilecektir; yeni anahtar yerleştirildikten sonra eskisi çıkarılır.",
@@ -1295,7 +1309,8 @@
       "load": "Kurallar yüklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
-      "reapproveRule": "Kural yeniden onaylanamadı"
+      "reapproveRule": "Kural yeniden onaylanamadı",
+      "loadDefaultVerdict": "Varsayılan karar yüklenemedi"
     },
     "toasts": {
       "defaultVerdictSet": "Varsayılan karar {{verdict}} olarak ayarlandı",
@@ -1316,7 +1331,8 @@
       "label": "Varsayılan karar",
       "requireApproval": "Onay gerektir",
       "autoDeny": "Otomatik reddet",
-      "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin."
+      "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin.",
+      "orgRequired": "Varsayılan karar kuruluş başına ayarlanır. Görmek ve değiştirmek için bir kuruluş seçin."
     },
     "loading": "Kurallar yükleniyor…",
     "empty": {
@@ -1585,10 +1601,12 @@
       "placeholder": "İkinci onay jetonunu girin"
     },
     "result": {
+      "failedList": "Başarısız olanlar:",
+      "nothingQueued": "Hiçbir şey sıraya alınmadı.",
+      "partial": "Düzeltmenin yalnızca bir kısmı başlatıldı.",
+      "queuedOf": "Sıraya alınan: {{queued}} / {{total}}",
       "success": "Düzeltme başarıyla başlatıldı.",
-      "updated": "{{count}} bulgu(lar) güncellendi",
-      "queued": "{{count}} komutları sıraya alındı",
-      "failed": "{{count}} başarısız oldu"
+      "updated": "{{count}} bulgu(lar) güncellendi"
     }
   },
   "sensitiveDataScansTab": {
@@ -1745,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "Genel bakış yüklenemedi"
+      "countsFailed": "Sorgu sayıları yüklenemedi.",
+      "loadFailed": "Genel bakış yüklenemedi",
+      "topBlockedFailed": "En çok engellenen alan adları yüklenemedi."
     },
     "stats": {
       "totalQueries": "Toplam sorgu",
@@ -1944,7 +1964,8 @@
     "failingDevices": "Arızalı Cihazlar",
     "activeBaselines": "Aktif Temel Hatlar",
     "pendingRemediations": "Bekleyen Düzeltmeler",
-    "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir."
+    "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir.",
+    "notScannedYet": "Henüz tarama yapılmadı"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Ana bilgisayar adını veya taban çizgisini arayın...",
@@ -2187,7 +2208,6 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Taban çizgileri getirilemedi",
-      "deleteFailed": "Taban çizgisi silinemedi",
       "toggleFailed": "Taban çizgisi değiştirilemedi",
       "genericError": "Bir hata oluştu"
     },
@@ -2195,10 +2215,7 @@
     "actions": {
       "tryAgain": "Tekrar deneyin",
       "newBaseline": "Yeni Temel",
-      "edit": "Düzenle",
-      "delete": "Sil",
-      "cancel": "İptal",
-      "deleting": "Siliniyor..."
+      "edit": "Düzenle"
     },
     "baselineCount": "{{count}} taban çizgileri",
     "baselineCount_one": "{{count}} temel çizgi",
@@ -2225,11 +2242,6 @@
     "status": {
       "active": "Aktif",
       "inactive": "Etkin değil"
-    },
-    "deleteModal": {
-      "title": "Taban Çizgisini Sil",
-      "confirmPrefix": "Silmek istediğinizden emin misiniz?",
-      "confirmSuffix": "? Bu aynı zamanda tüm uyumluluk sonuçlarını da kaldıracaktır. Bu eylem geri alınamaz."
     }
   },
   "auditBaselinesBaselineDetailPage": {

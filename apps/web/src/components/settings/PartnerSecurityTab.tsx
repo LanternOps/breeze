@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { InheritableSecuritySettings, IpAllowlistStatus, SecurityLimitKey } from '@breeze/shared';
 import { SECURITY_LIMIT_BOUNDS, SECURITY_LIMIT_KEYS, isValidSecurityLimit } from '@breeze/shared';
 import { Trans, useTranslation } from 'react-i18next';
@@ -105,6 +106,11 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
   };
 
   const list = data.ipAllowlist ?? [];
+  // The box as typed (a new line, a space), shown for as long as it still says
+  // what the draft holds; any other change to the list shows the list.
+  const [allowlistText, setAllowlistText] = useState<string | null>(null);
+  const shownAllowlist =
+    allowlistText !== null && parseAllowlistInput(allowlistText).join('\n') === list.join('\n') ? allowlistText : list.join('\n');
   const currentIp = status?.currentIp ?? null;
   const alreadyListed = currentIp ? list.includes(currentIp) : true;
 
@@ -242,8 +248,9 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
         <textarea
           id="partner-security-ip-allowlist"
           aria-describedby="partner-security-ip-allowlist-help"
-          value={list.join('\n')}
+          value={shownAllowlist}
           onChange={e => {
+            setAllowlistText(e.target.value);
             const lines = parseAllowlistInput(e.target.value);
             // Explicit [] (not undefined): the API keeps the stored list when
             // the key is omitted, so clearing must send the empty array.

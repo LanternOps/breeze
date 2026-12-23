@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import {
   automationPolicies,
@@ -31,9 +31,31 @@ import {
   getConfigPolicyComplianceStats,
   getConfigPolicyNonCompliantDevices,
   getConfigPolicyComplianceForDevice,
+  currentConfigRuleResult,
 } from './helpers';
 
 export const complianceRoutes = new Hono();
+
+/**
+ * Status counts over every result that matches, not over one page of them.
+ * `joinDevices` when the condition reads a `devices` column.
+ */
+async function countResultsByStatus(where: SQL | undefined, joinDevices: boolean) {
+  const counts = { status: automationPolicyCompliance.status, count: sql<number>`count(*)` };
+  const rows = joinDevices
+    ? await db
+      .select(counts)
+      .from(automationPolicyCompliance)
+      .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
+      .where(where)
+      .groupBy(automationPolicyCompliance.status)
+    : await db
+      .select(counts)
+      .from(automationPolicyCompliance)
+      .where(where)
+      .groupBy(automationPolicyCompliance.status);
+  return buildComplianceSummary(rows);
+}
 
 // GET /policies/compliance/stats (legacy analytics shape)
 complianceRoutes.get(
@@ -338,7 +360,9 @@ complianceRoutes.get(
     const policyIdSet = new Set(policyIds);
     let nonCompliantDevices: Array<{
       deviceId: string;
+      /** The hostname; consumers may match on it. `displayName` is the name to show. */
       deviceName: string;
+      displayName: string | null;
       siteName?: string;
       status: 'non_compliant';
       violationCount: number;
@@ -360,6 +384,7 @@ complianceRoutes.get(
           lastCheckedAt: automationPolicyCompliance.lastCheckedAt,
           deviceId: devices.id,
           hostname: devices.hostname,
+          displayName: devices.displayName,
         })
         .from(automationPolicyCompliance)
         .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
@@ -375,6 +400,7 @@ complianceRoutes.get(
       const deviceMap = new Map<string, {
         deviceId: string;
         deviceName: string;
+        displayName: string | null;
         status: 'non_compliant';
         violations: Array<{
           policyId: string;
@@ -393,6 +419,7 @@ complianceRoutes.get(
         const existing = deviceMap.get(row.deviceId) ?? {
           deviceId: row.deviceId,
           deviceName: row.hostname,
+          displayName: row.displayName,
           status: 'non_compliant' as const,
           violations: [],
           lastCheckedAt: row.lastCheckedAt?.toISOString() ?? new Date().toISOString(),
@@ -666,18 +693,8 @@ complianceRoutes.get(
 
       const whereCondition = and(...conditions);
 
-      const countResult = perms?.allowedSiteIds
-        ? await db
-          .select({ count: sql<number>`count(*)` })
-          .from(automationPolicyCompliance)
-          .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
-          .where(whereCondition)
-        : await db
-          .select({ count: sql<number>`count(*)` })
-          .from(automationPolicyCompliance)
-          .where(whereCondition);
-
-      const total = Number(countResult[0]?.count ?? 0);
+      const compliance = await countResultsByStatus(whereCondition, Boolean(perms?.allowedSiteIds));
+      const total = compliance.total;
 
       const rows = await db
         .select({
@@ -703,13 +720,6 @@ complianceRoutes.get(
         .limit(limit)
         .offset(offset);
 
-      const compliance = buildComplianceSummary([
-        { status: 'compliant', count: rows.filter((row) => row.status === 'compliant').length },
-        { status: 'non_compliant', count: rows.filter((row) => row.status === 'non_compliant').length },
-        { status: 'pending', count: rows.filter((row) => row.status === 'pending').length },
-        { status: 'error', count: rows.filter((row) => row.status === 'error').length },
-      ]);
-
       const overall = {
         total: compliance.total,
         compliant: compliance.compliant,
@@ -729,6 +739,7 @@ complianceRoutes.get(
           return {
             deviceId: row.deviceId,
             deviceName: row.deviceHostname,
+            displayName: row.deviceDisplayName,
             status: 'non_compliant' as const,
             violationCount: violations.length,
             violations,
@@ -796,8 +807,11 @@ complianceRoutes.get(
 
     // Build conditions for config policy compliance rows
     const configConditions: SQL[] = [
-      isNull(automationPolicyCompliance.policyId),
-      isNotNull(automationPolicyCompliance.configPolicyId),
+      // Results of a removed or renamed rule stay in the table (#12187).
+      currentConfigRuleResult(),
+      // An inherited link is shared with the sibling policies of its parent, so
+      // the link alone does not say whose devices the results belong to.
+      eq(devices.orgId, configPolicy.orgId),
     ];
 
     if (featureLinkIds.length > 0) {
@@ -875,18 +889,8 @@ complianceRoutes.get(
 
     const configWhereCondition = and(...configConditions);
 
-    const configCountResult = perms?.allowedSiteIds
-      ? await db
-        .select({ count: sql<number>`count(*)` })
-        .from(automationPolicyCompliance)
-        .innerJoin(devices, eq(automationPolicyCompliance.deviceId, devices.id))
-        .where(configWhereCondition)
-      : await db
-        .select({ count: sql<number>`count(*)` })
-        .from(automationPolicyCompliance)
-        .where(configWhereCondition);
-
-    const configTotal = Number(configCountResult[0]?.count ?? 0);
+    const configCompliance = await countResultsByStatus(configWhereCondition, true);
+    const configTotal = configCompliance.total;
 
     const configRows = await db
       .select({
@@ -911,13 +915,6 @@ complianceRoutes.get(
       .orderBy(desc(automationPolicyCompliance.updatedAt), desc(automationPolicyCompliance.id))
       .limit(limit)
       .offset(offset);
-
-    const configCompliance = buildComplianceSummary([
-      { status: 'compliant', count: configRows.filter((row) => row.status === 'compliant').length },
-      { status: 'non_compliant', count: configRows.filter((row) => row.status === 'non_compliant').length },
-      { status: 'pending', count: configRows.filter((row) => row.status === 'pending').length },
-      { status: 'error', count: configRows.filter((row) => row.status === 'error').length },
-    ]);
 
     const configOverall = {
       total: configCompliance.total,
@@ -956,6 +953,7 @@ complianceRoutes.get(
         return {
           deviceId: row.deviceId,
           deviceName: row.deviceHostname,
+          displayName: row.deviceDisplayName,
           status: 'non_compliant' as const,
           violationCount: violations.length,
           violations,

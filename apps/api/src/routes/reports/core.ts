@@ -2,8 +2,9 @@ import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq, isNull, isNotNull, or, sql, desc, inArray, getTableColumns, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { organizations, reports, reportRuns, reportSeries } from '../../db/schema';
+import { organizations, partners, reports, reportRuns, reportSeries } from '../../db/schema';
 import type { ReportDeliveryStatus } from '../../services/reportDelivery';
+import { reportScheduleZone, reportZoneColumns, reportZonePartnerJoin } from '../../services/reportScheduleZone';
 import {
   authMiddleware,
   requirePermission,
@@ -466,9 +467,11 @@ coreRoutes.get(
         // Partner-axis RLS: an org token's join yields null here while
         // seriesId stays set (W03's "Managed by your MSP" badge).
         seriesName: reportSeries.name,
+        ...reportZoneColumns(),
       })
       .from(reports)
       .leftJoin(organizations, eq(organizations.id, reports.orgId))
+      .leftJoin(partners, reportZonePartnerJoin())
       .leftJoin(reportSeries, eq(reportSeries.id, reports.seriesId))
       .where(whereCondition)
       .orderBy(desc(reports.updatedAt), desc(reports.id))
@@ -476,7 +479,13 @@ coreRoutes.get(
       .offset(offset);
 
     return c.json({
-      data: reportsList,
+      data: reportsList.map(({ zoneOrgId, zoneOrg, zonePartnerId, zonePartner, zonePartnerSetting, ...report }) => ({
+        ...report,
+        // The zone "Next" is worked out in; null when the caller cannot read it.
+        scheduleTimezone: reportScheduleZone({
+          orgId: report.orgId, zoneOrgId, zoneOrg, zonePartnerId, zonePartner, zonePartnerSetting,
+        }),
+      })),
       pagination: { page, limit, total }
     });
   }

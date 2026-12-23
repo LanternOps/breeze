@@ -22,6 +22,12 @@
     "deleteDraft": "Delete draft",
     "deleteDraftMessage_one": "Delete {{count}} draft? This cannot be undone.",
     "deleteDraftMessage_other": "Delete {{count}} drafts? This cannot be undone.",
+    "enableTitle": "Enable flows",
+    "enableReadFailed": "Could not load the flow, so it was not enabled.",
+    "enableWaiting_one": "{{waiting}} of the {{total}} selected flows has a step that needs approval. It will wait for a person at that step on every run. To approve steps in advance, enable the flow on its own.",
+    "enableWaiting_other": "{{waiting}} of the {{total}} selected flows have a step that needs approval. They will wait for a person at that step on every run. To approve steps in advance, enable each flow on its own.",
+    "enableNoneWaiting": "None of the {{total}} selected flows has a step that needs approval.",
+    "webhookSecretCleared": "Enabling cleared the webhook secret of the flows below. Every request to them is refused until you create a new secret and give it to the sender.",
     "alreadyEnabled": "Already enabled",
     "notEnabled": "Not enabled",
     "notDraft": "Only a draft that was never published can be deleted",
@@ -76,6 +82,10 @@
     "deleteConfirmMessage": "The draft is removed permanently. This cannot be undone.",
     "deleteHasHistory": "This flow has been enabled or moved from a job, so it can no longer be deleted. Disable it instead.",
     "deleteHasHistoryLink": "Open the job"
+  },
+  "flowRecord": {
+    "object": "flow",
+    "slug": "Slug"
   },
   "step": {
     "tool": "Tool",
@@ -810,6 +820,10 @@
       "convertAll": "Start shadow for all convertible",
       "converting": "Starting…",
       "bulkSummary": "Started {{created}}, skipped {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} job failed. Try again.",
+      "bulkFailedJobs_other": "{{count}} jobs failed. Try again.",
+      "bulkNotAttempted_one": "{{count}} job was not attempted because the data is busy. Try again later.",
+      "bulkNotAttempted_other": "{{count}} jobs were not attempted because the data is busy. Try again later.",
       "newJobOpensFlows": "New flow"
     }
   },

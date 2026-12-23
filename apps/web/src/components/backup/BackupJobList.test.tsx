@@ -1742,6 +1742,16 @@ describe('BackupJobList device cell', () => {
     expect(await screen.findByRole('link', { name: 'Gamma Laptop' })).toHaveAttribute('href', '/devices/device-2');
   });
 
+  it('shows the hostname under the device name, and the search matches both (#14760)', async () => {
+    serve([partialJob({ deviceHostname: 'gl-07' }), partialJob({ id: 'job-other', deviceId: 'device-9', deviceName: 'Other', deviceHostname: 'zz-01' })]);
+    render(<BackupJobList />);
+    expect(await screen.findByRole('link', { name: 'Gamma Laptop' })).toBeInTheDocument();
+    expect(screen.getByText('gl-07')).toHaveAttribute('title', 'gl-07');
+    fireEvent.change(screen.getByTestId('backup-job-search'), { target: { value: 'gl-07' } });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'Other' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'Gamma Laptop' })).toBeInTheDocument();
+  });
+
   it('keeps the shortened id as the link text when the job has no device name', async () => {
     serve([partialJob({ deviceId: 'abcdef1234567890', deviceName: null })]);
     render(<BackupJobList />);

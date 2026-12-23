@@ -188,6 +188,22 @@ describe('PATCH /devices/:id — custom field value validation (#3257 W04)', () 
     expect(vi.mocked(persistDeviceCustomFieldValues)).not.toHaveBeenCalled();
   });
 
+  it('a stored value that breaks a newer rule may be sent back, a changed one may not', async () => {
+    mockVisibleDefinitions([{ fieldKey: 'asset_tag', type: 'text', options: { minLength: 4 } }]);
+    const device = { ...ACCESSIBLE_DEVICE, customFields: { asset_tag: 'OLD' } };
+    const send = (asset_tag: string) => {
+      rigDeviceLookup(device);
+      rigPlainUpdate(device);
+      return app.request(`/devices/${DEVICE_ID}`, {
+        method: 'PATCH',
+        headers: { Authorization: 'Bearer t', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customFields: { asset_tag } }),
+      });
+    };
+    expect((await send('OLD')).status).toBe(200);
+    expect((await send('NEW')).status).toBe(400);
+  });
+
   it('rejects the WHOLE PATCH — including a valid displayName — when customFields fails', async () => {
     // The 400 must fire before `updates` is even built, so a valid sibling
     // field in the same PATCH must not sneak through either.

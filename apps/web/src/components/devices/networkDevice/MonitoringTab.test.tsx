@@ -8,7 +8,7 @@ import { useAssetMonitoring } from './useAssetMonitoring';
 vi.mock('./useAssetMonitoring', () => ({ useAssetMonitoring: vi.fn() }));
 vi.mock('./MetricHistoryCharts', () => ({ MetricHistoryCharts: () => <div data-testid="network-detail-charts" /> }));
 const reload = vi.fn();
-const state = { collection: null, snmpDevice: null, templateName: null, checks: [], thresholds: [], loading: false, error: null, reload, checksError: false, thresholdsError: false, templateError: false };
+const state = { collection: null, snmpDevice: null, templateName: null, checks: [], thresholds: [], loading: false, loaded: true, error: null, loadError: null, reload, checksError: false, thresholdsError: false, templateError: false };
 
 describe('MonitoringTab', () => {
   beforeEach(() => { vi.clearAllMocks(); });

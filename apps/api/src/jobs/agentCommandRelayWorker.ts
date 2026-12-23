@@ -8,6 +8,7 @@ import { readAgentPresence } from '../services/agentPresence';
 import { captureException } from '../services/sentry';
 import { workerReadinessRegistry } from '../services/workerReadinessRegistry';
 import { localAgentSockets } from '../services/localAgentSockets';
+import { NOT_RECORDED } from '../services/commandDeliveryOrder';
 import { earlierFollowUps } from '../services/commandResultFollowUp';
 import {
   agentCommandRelayQueueName,
@@ -237,24 +238,36 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
   }
   // A command that needs a delivery record (#14621) waits for it here, and the
   // write is then made only on this same connection, before the deadline.
-  const written = await writeCommandToLocalSocket(d.agentId, command, () => Date.now() < d.expiresAt);
+  const written = await writeCommandToLocalSocket(d.agentId, command, {
+    recordUnder: d.recordUnderMs === undefined ? undefined : new Date(d.recordUnderMs),
+    stillWanted: () => Date.now() < d.expiresAt,
+  });
   switch (written) {
     case 'written':
-      await markRelaySendComplete(d.agentId, d.commandId);
-      return ack({ status: 'sent', via: 'relay' });
+      try {
+        await markRelaySendComplete(d.agentId, d.commandId);
+      } catch (err) {
+        // The write happened, and the `claimed` state still blocks another one.
+        reportAfterWrite(d, 'marking the send claim sent', err);
+      }
+      return ackAfterWrite(d, { status: 'sent', via: 'relay' });
     case 'write_failed':
       // The frame may have been partly written: the claim is kept, so neither
       // a stalled re-run of this job nor a relay of the same command can
       // write it again while it holds.
-      return ack({ status: 'send_failed' });
+      return ackAfterWrite(d, { status: 'send_failed' });
     case 'not_connected':
     case 'superseded':
     case 'refused':
-    case 'not_recorded':
       // Nothing was written: give the claim back so a later delivery of this
       // command (the heartbeat) can take it.
       await releaseRelaySendClaim(d.agentId, d.commandId);
       return ack({ status: 'offline' });
+    case 'not_recorded':
+      // As a local send answers it (`dispatchUnguarded`, #14948). The socket is
+      // there, so not `offline`, which a caller may try again under the same claim.
+      await releaseRelaySendClaim(d.agentId, d.commandId);
+      return ack(NOT_RECORDED);
     case 'withdrawn':
       await releaseRelaySendClaim(d.agentId, d.commandId);
       return ack({ status: 'expired' });
@@ -262,6 +275,27 @@ async function sendRelayed(d: RelayJobData): Promise<void> {
       written satisfies never;
       return ack({ status: 'send_failed' });
   }
+}
+
+/**
+ * Nothing may throw once the frame has, or may have, gone out (#14816): a send
+ * behind a follow-up answers a throw with "nothing was sent", the caller gives
+ * its claim back, and the heartbeat delivers the command again. No answer at all
+ * is `indeterminate` to the producer, which keeps the claim.
+ */
+async function ackAfterWrite(d: RelayJobData, outcome: RelaySendAck): Promise<void> {
+  try {
+    await writeRelayAckPayload(d.relayId, outcome);
+  } catch (err) {
+    reportAfterWrite(d, 'its answer', err);
+  }
+}
+
+function reportAfterWrite(d: RelayJobData, what: string, err: unknown): void {
+  console.error(`[AgentCommandRelayWorker] ${what} failed after the command was written`, {
+    relayId: d.relayId, commandId: d.commandId, error: err instanceof Error ? err.message : String(err),
+  });
+  captureException(err instanceof Error ? err : new Error(String(err)));
 }
 
 /**
@@ -348,7 +382,7 @@ async function processRelaySendOnceJob(raw: unknown): Promise<void> {
   const lease = await verifyOneShotLease(binding);
   if (lease !== 'holds') return ack({ status: 'not_sent', reason: lease });
 
-  const written = await sendCommandToAgentOnce(binding, command, clock);
+  const written = sendCommandToAgentOnce(binding, command, clock);
   switch (written.outcome) {
     case 'written':
       try {

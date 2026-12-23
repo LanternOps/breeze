@@ -22,6 +22,12 @@
     "deleteDraft": "Taslağı sil",
     "deleteDraftMessage_one": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
     "deleteDraftMessage_other": "{{count}} taslak silinsin mi? Bu işlem geri alınamaz.",
+    "enableTitle": "Akışları etkinleştir",
+    "enableReadFailed": "Akış yüklenemediği için etkinleştirilmedi.",
+    "enableWaiting_one": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi bekler. Adımları önceden onaylamak için akışı tek başına etkinleştirin.",
+    "enableWaiting_other": "Seçilen {{total}} akıştan {{waiting}} tanesinde onay gerektiren bir adım var. Her çalıştırmada o adımda bir kişiyi beklerler. Adımları önceden onaylamak için her akışı tek başına etkinleştirin.",
+    "enableNoneWaiting": "Seçilen {{total}} akışın hiçbirinde onay gerektiren bir adım yok.",
+    "webhookSecretCleared": "Etkinleştirme, aşağıdaki akışların webhook gizli anahtarını sildi. Yeni bir anahtar oluşturup göndericiye verene kadar bu akışlara gelen her istek reddedilir.",
     "alreadyEnabled": "Zaten etkin",
     "notEnabled": "Etkin değil",
     "notDraft": "Yalnızca hiç yayımlanmamış bir taslak silinebilir",
@@ -76,6 +82,10 @@
     "deleteConfirmMessage": "Taslak kalıcı olarak kaldırılır. Bu işlem geri alınamaz.",
     "deleteHasHistory": "Bu akış etkinleştirildi veya bir işten taşındı, bu nedenle artık silinemez. Bunun yerine devre dışı bırakın.",
     "deleteHasHistoryLink": "İşi aç"
+  },
+  "flowRecord": {
+    "object": "akış",
+    "slug": "Kısa ad"
   },
   "step": {
     "tool": "Araç",
@@ -810,6 +820,10 @@
       "convertAll": "Dönüştürülebilir tümü için gölge başlat",
       "converting": "Başlatılıyor…",
       "bulkSummary": "{{created}} başlatıldı, {{skipped}} atlandı.",
+      "bulkFailedJobs_one": "{{count}} iş başarısız oldu. Tekrar deneyin.",
+      "bulkFailedJobs_other": "{{count}} iş başarısız oldu. Tekrar deneyin.",
+      "bulkNotAttempted_one": "Veriler kullanımda olduğu için {{count}} iş denenmedi. Daha sonra tekrar deneyin.",
+      "bulkNotAttempted_other": "Veriler kullanımda olduğu için {{count}} iş denenmedi. Daha sonra tekrar deneyin.",
       "newJobOpensFlows": "Yeni akış"
     }
   },

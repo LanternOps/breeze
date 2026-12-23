@@ -221,18 +221,16 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
   };
 
   /**
-   * `''` means "inherit". Only `monthlyBudgetCents`/`dailyBudgetCents` can
-   * express that over the wire (`null` clears the column); the PUT schema has
-   * no null for the others, so clearing one of those is a no-op rather than a
-   * write that would pin the default back on.
+   * `''` means "back to the default": every field sends it as `null`, and the
+   * API puts the shipped default back.
    */
   const serialize = (field: AiBudgetField): unknown => {
     const raw = draft[field].trim();
     switch (field) {
       case 'enabled':
-        return raw === '' ? undefined : raw === 'true';
+        return raw === '' ? null : raw === 'true';
       case 'approvalMode':
-        return raw === '' ? undefined : raw;
+        return raw === '' ? null : raw;
       case 'monthlyBudgetCents':
       case 'dailyBudgetCents': {
         if (raw === '') return null;
@@ -248,8 +246,9 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
       case 'alertThresholdPercents':
         return thresholds ?? null;
       default: {
+        if (raw === '') return null;
         const n = parseInt(raw, 10);
-        return raw === '' || Number.isNaN(n) ? undefined : n;
+        return Number.isNaN(n) ? undefined : n;
       }
     }
   };
@@ -382,10 +381,6 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
   const selectedApprovalMode = (draft.approvalMode || AI_BUDGET_DEFAULTS.approvalMode) as keyof typeof APPROVAL_MODE_HELP_KEYS;
 
   if (section === 'approvals') {
-    // PUT /ai/budget has no null for approvalMode, so once the org has its own
-    // mode "Default" cannot be saved (serialize drops it): offering it would
-    // toast "saved" and snap back on reload.
-    const approvalModeIsOrgSet = aiBudgetSource('approvalMode', effective, locked) === 'organization';
     return (
       <section className="rounded-lg border bg-card p-6 shadow-xs" data-testid="org-ai-approval-mode-settings">
         <div className="flex items-center gap-2">
@@ -411,7 +406,7 @@ export default function OrgAiBudgetSettings({ orgId, section = 'budget' }: Props
               aria-invalid={fieldErrors?.approvalMode ? true : undefined}
               className={inputClass('approvalMode')}
             >
-              <option value="" disabled={approvalModeIsOrgSet}>
+              <option value="">
                 {t('aiUsagePage.defaultValue', { value: approvalModeDefaultLabel })}
               </option>
               <option value="per_step">{t('aiUsagePage.perStepDefault')}</option>

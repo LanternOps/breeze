@@ -113,8 +113,8 @@ const ACTION_GUARD_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([
   // `apply_cis_remediation:` this file's own allowlist entry covers. Both
   // values (and the omitted/default case) reach the identical unguarded
   // `approvedBy`/`requestedBy` insert, so all three keys are required.
-  ['services/aiToolsCisBenchmark.ts:508', ['', 'apply', 'rollback']],
-  ['services/aiToolsCisBenchmark.ts:511', ['', 'apply', 'rollback']],
+  ['services/aiToolsCisBenchmark.ts:510', ['', 'apply', 'rollback']],
+  ['services/aiToolsCisBenchmark.ts:513', ['', 'apply', 'rollback']],
   // aiToolsEdr.ts (#8167 W03): edr_endpoint_action has ONE write site — the
   // `requestedBy: auth.user.id` handed to dispatchEdrAction, which writes
   // edr_actions.requested_by for EVERY action. There is no `if (action === …)`

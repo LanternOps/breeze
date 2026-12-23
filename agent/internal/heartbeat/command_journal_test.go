@@ -186,7 +186,7 @@ func TestSetWebSocketClient_HandOffClearsOnlyTheExecutingDelivery(t *testing.T) 
 	// An execution still running (journaled, past dedupe, not yet returned).
 	const runningID = "0c6e9a3e-6a3f-4d7e-9a43-1b2f3c4d5e71"
 	running := Command{ID: runningID, Type: tools.CmdInstallPatches}
-	h.markCommandSeen(runningID)
+	h.handled.add(runningID)
 	h.commandJournal.Begin(running)
 
 	dup := h.HandleCommand(websocket.Command{ID: runningID, Type: tools.CmdInstallPatches})
@@ -334,7 +334,7 @@ func TestNewWithVersion_RecoversInterruptedCommands(t *testing.T) {
 	}
 	newCommandJournal(commandJournalDir(outboxRoot)).Begin(Command{ID: journalTestCmdID, Type: tools.CmdInstallPatches})
 
-	_ = NewWithVersion(&config.Config{AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t"}, "test", nil, nil)
+	_ = newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: "http://127.0.0.1:1", AuthToken: "t"}, "test", nil, nil)
 
 	got := flushAll(t, newResultOutbox(outboxRoot))
 	if len(got) != 1 || got[0].CommandID != journalTestCmdID || got[0].Error != interruptedCommandError {

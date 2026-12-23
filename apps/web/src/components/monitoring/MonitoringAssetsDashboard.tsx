@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -16,12 +16,13 @@ import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import { OrgLoadFailedState } from '../shared/OrgLoadFailedState';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { EmptyState } from '../shared/EmptyState';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError } from '@/lib/runAction';
 import { useNetworkAssetMutations } from '../devices/networkDevice/settings/useNetworkAssetMutations';
 import { buildDetailHash } from '../devices/networkDevice/settings/settingsHash';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { typeConfig, type DiscoveredAssetType } from '../discovery/DiscoveredAssetList';
 
 /** W01 (spec §4.2). Absent on a pre-W01 API — treat every field as optional. */
@@ -133,11 +134,16 @@ type Props = {
   onOpenChecks?: () => void;
   /** Start on "all discovered assets", e.g. after adding an unmonitored one (#11824). */
   showAllInitially?: boolean;
+  /** Only the assets at this site (#14512). */
+  siteId?: string;
+  /** Drops the site filter; offered when the site has nothing to show. */
+  onClearSite?: () => void;
 };
 
-export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks, showAllInitially = false }: Props) {
+const NO_ASSETS: MonitoringAsset[] = [];
+
+export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks, showAllInitially = false, siteId, onClearSite }: Props) {
   const { t } = useTranslation('common');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   // Monitoring assets are scoped to a single org; the API returns 400
   // ("orgId is required when partner has multiple organizations") for a
@@ -146,41 +152,57 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
   // failure (retry) and the transient pre-hydration frame (spinner) — never
   // collapsing a failure into a confident "no assets" empty state.
   const scope = useOrgScope();
-  const [assets, setAssets] = useState<MonitoringAsset[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // The rows of the last read that answered, and the question it answered. Null until one did.
+  const [loaded, setLoaded] = useState<{ query: string; rows: MonitoringAsset[] } | null>(null);
+  const assets = loaded?.rows ?? NO_ASSETS;
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [showAll, setShowAll] = useState(showAllInitially);
 
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string>();
 
+  // The site can be dropped while a read for it is in flight: only the newest
+  // read may answer, and rows read for one organization or site never stand in for another's.
+  const readSeq = useRef(0);
+  const rowsScope = useRef(`${currentOrgId}|${siteId}`);
+
   const fetchAssets = useCallback(async () => {
+    const seq = ++readSeq.current;
+    const rowsFor = `${currentOrgId}|${siteId}`;
+    if (rowsScope.current !== rowsFor) {
+      rowsScope.current = rowsFor;
+      setLoaded(null);
+    }
+    setLoadError(null);
     // Don't fire a per-org request with no org — it 400s. The render gate above
     // shows the right non-org state (prompt / retry / spinner) in this case, so
     // bailing here must NOT leave a confident empty asset list behind.
     if (!currentOrgId) {
-      setAssets([]);
-      setError(undefined);
-      setLoading(false);
+      setLoaded(null);
       return;
     }
+    const params = new URLSearchParams();
     try {
-      setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams();
       if (showAll) params.set('includeUnconfigured', 'true');
       params.set('orgId', currentOrgId);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetchWithAuth(`/monitoring/assets${qs}`);
-      if (!res.ok) throw new Error(stableT('longTail.monitoring.MonitoringAssetsDashboard.errors.fetchAssets'));
-      const data = await res.json();
-      setAssets(data.data ?? []);
+      if (siteId) params.set('siteId', siteId);
+      const query = params.toString();
+      const res = await fetchWithAuth(`/monitoring/assets?${query}`);
+      const data = await res.json().catch(() => null);
+      if (seq !== readSeq.current) return;
+      if (!res.ok) throw loadErrorFromStatus(res.status, data);
+      if (!Array.isArray(data?.data)) throw new Error('No list in the answer of /monitoring/assets');
+      setLoaded({ query, rows: data.data });
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
-    } finally {
-      setLoading(false);
+      if (seq !== readSeq.current) return;
+      setLoadError(loadErrorFromThrown(err));
+      // A failed refresh keeps its rows; the rows of another question do not answer this one.
+      setLoaded((prev) => (prev?.query === params.toString() ? prev : null));
     }
-  }, [showAll, currentOrgId, stableT]);
+  }, [showAll, currentOrgId, siteId]);
+  // An action refreshes the list as it is when the action ends, not as it was when it started.
+  const refetchAssets = useRef(fetchAssets);
+  refetchAssets.current = fetchAssets;
 
   useEffect(() => {
     fetchAssets();
@@ -209,7 +231,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     setActionError(undefined);
     try {
       await patchSnmp(assetId, { isActive: nextActive });
-      await fetchAssets();
+      await refetchAssets.current();
     } catch (err) {
       if (err instanceof ActionError) return; // 401 redirects; everything else was toasted
       setActionError(t('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
@@ -223,7 +245,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     setActionError(undefined);
     try {
       await disableMonitoring(assetId);
-      await fetchAssets();
+      await refetchAssets.current();
     } catch (err) {
       if (err instanceof ActionError) return;
       setActionError(t('longTail.monitoring.MonitoringAssetsDashboard.errors.generic'));
@@ -368,6 +390,27 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     );
   };
 
+  // Under a site filter an empty list is about the site, and only once a read answered.
+  const renderEmpty = () => {
+    if (!siteId) return t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets');
+    return (
+      <EmptyState
+        size="sm"
+        variant="plain"
+        testId="monitoring-assets-site-empty"
+        title={showAll
+          ? t('longTail.monitoring.MonitoringAssetsDashboard.emptySite.allTitle')
+          : t('longTail.monitoring.MonitoringAssetsDashboard.emptySite.monitoredTitle')}
+        description={showAll ? undefined : t('longTail.monitoring.MonitoringAssetsDashboard.emptySite.monitoredHint')}
+        action={onClearSite && (
+          <button type="button" onClick={onClearSite} className="rounded-md border px-3 text-sm font-medium hover:bg-muted">
+            {t('shared.siteScope.remove')}
+          </button>
+        )}
+      />
+    );
+  };
+
   if (scope.status === 'error') {
     return <OrgLoadFailedState error={scope.error} />;
   }
@@ -380,27 +423,15 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
     );
   }
 
-  // scope.status === 'loading' (context still resolving) falls through to the
-  // spinner below alongside the normal per-org loading frame.
-  if (scope.status === 'loading' || (loading && assets.length === 0)) {
-    return (
-      <div className="flex items-center justify-center rounded-lg border bg-card p-10 shadow-xs">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.loadingAssets')}</p>
-        </div>
-      </div>
-    );
-  }
+  const loadingAssets = (
+    <div className="flex items-center justify-center rounded-lg border bg-card p-10 shadow-xs">
+      <LoadingState layout="block" label={t('longTail.monitoring.MonitoringAssetsDashboard.loadingAssets')} testId="monitoring-assets-loading" />
+    </div>
+  );
+  if (scope.status === 'loading') return loadingAssets;
 
   return (
     <div className="space-y-6">
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {actionError && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {actionError}
@@ -436,8 +467,20 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
         </button>
       </div>
 
+      <StateRegion label={t('longTail.monitoring.MonitoringAssetsDashboard.assets')} className="space-y-6">
+      {loadError && (
+        <LoadErrorState
+          error={loadError}
+          onRetry={() => void fetchAssets()}
+          title={t('longTail.monitoring.MonitoringAssetsDashboard.errors.fetchAssets')}
+          testId="monitoring-assets-load-error"
+        />
+      )}
+      {!loaded && !loadError && loadingAssets}
+      {loaded && (
+      <>
       {/* Summary */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5" data-testid="monitoring-assets-summary">
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
@@ -526,7 +569,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
                 {assets.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                      {t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets')}
+                      {renderEmpty()}
                     </td>
                   </tr>
                 ) : (
@@ -560,7 +603,7 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
           cards={
             assets.length === 0 ? (
               <DataCard>
-                <p className="py-2 text-center text-sm text-muted-foreground">{t('longTail.monitoring.MonitoringAssetsDashboard.emptyAssets')}</p>
+                <div className="py-2 text-center text-sm text-muted-foreground">{renderEmpty()}</div>
               </DataCard>
             ) : (
               assets.map((asset) => (
@@ -603,7 +646,9 @@ export default function MonitoringAssetsDashboard({ initialAssetId, onOpenChecks
           }
         />
       </div>
-
+      </>
+      )}
+      </StateRegion>
     </div>
   );
 }

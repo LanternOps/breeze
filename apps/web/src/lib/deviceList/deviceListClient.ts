@@ -6,6 +6,7 @@ import { isDeviceListSortKey } from '@breeze/shared';
 import type { DeviceListClass, DeviceListCountsRequest, FilterConditionGroup } from '@breeze/shared';
 import { withoutIncompleteConditions } from '@/lib/filterConditionCompleteness';
 import { throwIfNotOk } from '@/lib/httpError';
+import { supportsAnyFilter } from '@/components/shared/filter/types';
 import type { ListLoadError, ListQueryState, ListSource, Page } from '@/components/shared/list/types';
 import { i18n } from '@/lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
@@ -231,6 +232,7 @@ export function createDeviceListSource(
 ): ListSource<DeviceRow, DeviceListQuery> {
   return {
     kind: 'server',
+    supports: supportsAnyFilter,
     toServerQuery: (s) => toDeviceListQuery(s, opts.context, opts),
     load: loadDevicePage,
   };

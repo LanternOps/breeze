@@ -6,17 +6,16 @@ import type { CisSummary } from './types';
 import HelpTooltip from '../shared/HelpTooltip';
 
 interface CisSummaryCardsProps {
-  summary: CisSummary | null;
+  summary: CisSummary;
   baselinesCount: number;
   pendingRemediations: number;
 }
 
 export default function CisSummaryCards({ summary, baselinesCount, pendingRemediations }: CisSummaryCardsProps) {
   const { t } = useTranslation('security');
-  const score = summary?.averageScore ?? 0;
-  const scoreColor = score >= 80 ? 'text-emerald-600' : score >= 60 ? 'text-amber-600' : 'text-red-600';
-  const barColor = score >= 80 ? 'bg-emerald-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500';
-  const failingDevices = summary?.failingDevices ?? 0;
+  const score = summary.averageScore;
+  const scoreColor = score === null ? 'text-muted-foreground' : score >= 80 ? 'text-emerald-600' : score >= 60 ? 'text-amber-600' : 'text-red-600';
+  const failingDevices = summary.failingDevices;
 
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -30,12 +29,22 @@ export default function CisSummaryCards({ summary, baselinesCount, pendingRemedi
               {t('cisHardeningCisSummaryCards.averageScore')}
               <HelpTooltip text={t('cisHardeningCisSummaryCards.averageScoreTooltip')} />
             </p>
-            <p data-testid="cis-summary-average-score" className={cn('text-xl font-semibold', scoreColor)}>{Math.round(score)}%</p>
+            <p
+              data-testid="cis-summary-average-score"
+              className={cn('font-semibold', score === null ? 'text-sm' : 'text-xl', scoreColor)}
+            >
+              {score === null ? t('cisHardeningCisSummaryCards.notScannedYet') : `${Math.round(score)}%`}
+            </p>
           </div>
         </div>
-        <div className="mt-3 h-1.5 w-full rounded-full bg-muted">
-          <div className={cn('h-1.5 rounded-full', barColor)} style={{ width: `${score}%` }} />
-        </div>
+        {score !== null && (
+          <div data-testid="cis-summary-score-bar" className="mt-3 h-1.5 w-full rounded-full bg-muted">
+            <div
+              className={cn('h-1.5 rounded-full', score >= 80 ? 'bg-emerald-500' : score >= 60 ? 'bg-amber-500' : 'bg-red-500')}
+              style={{ width: `${score}%` }}
+            />
+          </div>
+        )}
       </div>
 
       <div className="rounded-lg border bg-card p-4 shadow-xs">

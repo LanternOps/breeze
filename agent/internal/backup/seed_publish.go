@@ -25,14 +25,20 @@ type seedPublishTime struct {
 	Remaining                                         int64
 	ErrorCount                                        int
 	Partial                                           bool
+	EmptyRoot                                         string `json:",omitempty"`
 	FilesCoveredOnly                                  *int64 `json:",omitempty"`
 	Outcomes                                          seedOutcomes
 	Inventoried, InventoryBytes, Unknown, Outstanding int64
 }
 
-func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time) (err error) {
+func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time, jobID string) (err error) {
 	if (s.CoverageKind != checkpointKind && (s.CoverageKind != selectionComplete || c.reconcile == nil)) || s.Coverage != &c.coverage {
 		return errors.New("unmarked seed checkpoint")
+	}
+	if c.autoSlice() {
+		if err := c.crashes.replaceBytes("directories", c.reconcile.volumes); err != nil {
+			return err
+		}
 	}
 	if ended.Before(c.coverage.CaptureStartedAt) {
 		ended = c.coverage.CaptureStartedAt
@@ -41,7 +47,9 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if err != nil {
 		return err
 	}
-	inputs := fmt.Sprintf("%x:%x", prefixDigest, sha256.Sum256(tail))
+	// A takeover can produce the same files under the same snapshot ID.
+	// Only a retry of this job may reuse its end time and saved counts.
+	inputs := fmt.Sprintf("%x:%x:%s", prefixDigest, sha256.Sum256(tail), jobID)
 	const name = "publish-time.json"
 	dir := c.state
 	unlock, err := lockSeedFile(dir, "series.lock")
@@ -78,7 +86,10 @@ func (c *seedCheckpoint) seal(s *Snapshot, prefixDigest []byte, ended time.Time)
 	if c.reconcile != nil {
 		record.Remaining = c.reconcile.remaining
 		record.ErrorCount = c.reconcile.scanErrors + int(c.outstandingCount)
-		record.Partial = classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
+		if s.CoverageKind == selectionComplete {
+			record.EmptyRoot = c.reconcile.emptyRoot
+		}
+		record.Partial = record.EmptyRoot != "" || classifyCompletionStatus(c.reconcile.protected, c.inventoryBytes, record.ErrorCount, c.reconcile.entries+c.reconcile.scanErrors) == jobStatusPartial
 	}
 	if c.dispatch != nil {
 		record.StopReason = c.dispatch.reason
@@ -137,6 +148,7 @@ func (r *SeedResult) adopt(state *seedState, s *Snapshot, count int) error {
 		return errors.New("missing seed checkpoint counts")
 	}
 	r.BytesRemaining, r.adoptErrors, r.adoptPartial = record.Remaining, record.ErrorCount, record.Partial
+	r.adoptEmptyRoot = record.EmptyRoot
 	r.StopReason = record.StopReason
 	r.FilesInventoried, r.BytesInventoried = record.Inventoried, record.InventoryBytes
 	r.UnknownSubtrees, r.OutstandingFiles = record.Unknown, record.Outstanding

@@ -26,18 +26,17 @@
       "loadingComplianceStatus": "Statut de conformité au chargement...",
       "complianceStatus": "Statut de conformité",
       "perDeviceEvaluationOfThisPolicyS": "Évaluation par appareil des règles de conformité de cette politique (réévaluée automatiquement).",
-      "showingTheFirst": "Affichage du premier",
-      "of": "de",
-      "resultsTheSummaryBelowReflectsThisPage": "Résultats — Le résumé ci-dessous reflète uniquement cette page.",
+      "coverageNote": "Les chiffres sont les derniers résultats des règles actuelles de la politique. Un appareil qui n’est plus visé par la politique garde ici son dernier résultat.",
       "total": "Total",
       "compliant": "Conformes",
       "nonCompliant": "Non conforme",
       "check": "Vérifié",
       "lastChecked": "Dernière vérification",
       "noComplianceResultsYetAssignThisPolicy": "Aucun résultat de conformité pour l’instant. Attribuer cette politique aux dispositifs et ajouter des règles de conformité ; Le statut apparaît après la prochaine évaluation.",
-      "summary": "Affichage du premier {{shown}} de {{total}} Résultats — Le résumé ci-dessous reflète uniquement cette page.",
+      "summary": "La liste affiche les {{shown}} premiers résultats sur {{total}}. Les chiffres portent sur tous les résultats.",
       "notCollectedProbeLimit": "Non collecté (limite de sondes)",
-      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place."
+      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place.",
+      "notAvailableForMspManagedPolicy": "Le statut de conformité n'est pas disponible ici pour une politique gérée par le MSP. Pour voir les résultats d'un appareil pour cette politique, ouvrez l'onglet Conformité de l'appareil."
     },
     "configPolicyDetailPage": {
       "archived": "Archivé",
@@ -596,8 +595,6 @@
         "deploySoftware": "Déployer un logiciel",
         "change": "Changement",
         "selectARemediationScript": "Sélectionnez un script de remédiation...",
-        "change2": "Changement",
-        "selectSoftwareToDeploy": "Sélectionner le logiciel à déployer...",
         "enforcementLevel": "Niveau d’application",
         "checkIntervalMinutes": "Intervalle de vérification (minutes)",
         "untitledRuleSet": "Ensemble de règles sans titre",
@@ -605,15 +602,14 @@
         "s": "s",
         "script": "Script",
         "scriptId": "scriptId",
-        "softwareDeploy": "software_deploy",
-        "catalogId": "Identifiant du catalogue",
         "requiredSoftware2": "required_software",
         "prohibitedSoftware2": "prohibited_software",
         "diskSpaceMinimum2": "disk_space_minimum",
         "osVersion": "os_version",
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
-        "none": "aucun"
+        "none": "aucun",
+        "notAvailableYetOnlyReports": "Pas encore disponible, signale seulement."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Supprimer définitivement les appareils retirés",
@@ -771,16 +767,13 @@
         "theTimeOfDayEachWindowOpensIn": "L’heure à laquelle chaque fenêtre de maintenance s’ouvre, dans le fuseau horaire sélectionné. Minuit (00:00) par défaut.",
         "durationHours": "Durée (heures)",
         "timezone": "Fuse horaire",
-        "notifyBeforeMinutes": "Notifier avant (minutes)",
         "suppressionDuringWindow": "Suppression pendant la fenêtre",
         "actionsDuringWindow": "Actions pendant la fenêtre",
-        "notifications": "Notifications",
         "recurrence2": "Récidive",
         "once2": "Une fois",
         "windowStart": "WindowStart",
         "durationHours2": "Durée Heures",
         "timezone2": "Fuseau horaire",
-        "notifyBeforeMinutes2": "notifyBeforeMinutes",
         "suppressAlerts": "Masquer les alertes",
         "muteAlertNotificationsDuringWindow": "Pendant la fenêtre, aucune nouvelle alerte n’est créée.",
         "suppressAlerts2": "suppressAlerts",
@@ -796,12 +789,6 @@
         "rebootIfARebootIsPending": "Redémarrer si un redémarrage est en attente",
         "duringTheWindowRebootDevicesThatHave": "Pendant la fenêtre, redémarrez les appareils ayant un redémarrage en attente. Le délai d’avertissement provient du délai de redémarrage de la politique de correctifs de l’appareil. macOS n’est pas pris en charge.",
         "rebootIfPending": "rebootIfPending",
-        "notifyOnStart": "Prévenez dès le départ",
-        "sendNotificationWhenWindowOpens": "Envoyez une notification lorsque la fenêtre s’ouvre.",
-        "notifyOnStart2": "notifyOnStart",
-        "notifyOnEnd": "Prévenez en fin de vie",
-        "sendNotificationWhenWindowCloses": "Envoyez une notification lorsque la fenêtre se ferme.",
-        "notifyOnEnd2": "notifyOnEnd",
         "dayOfWeek": "Jour de la semaine",
         "dayOfWeekHint": "Le jour où s’ouvre chaque fenêtre hebdomadaire, dans le fuseau horaire sélectionné.",
         "dayOfMonth": "Jour du mois",
@@ -954,7 +941,8 @@
         "rebootPreviewRestartNow": "Redémarrer maintenant",
         "rebootPreviewPostponeUntil": "Reporter à {{time}}",
         "rebootPreviewDeadline": "Reporter ne repousse jamais le redémarrage après {{time}}.",
-        "rebootPreviewOk": "OK"
+        "rebootPreviewOk": "OK",
+        "linkedRingKept": "L'anneau lié à cette politique est conservé."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Politique de périphériques de lien",
@@ -968,7 +956,8 @@
         "noExistingPoliciesFound": "Aucune stratégie existante n’a été trouvée.",
         "selectAPolicy": "Choisissez une stratégie...",
         "clearSelection": "Effacer la sélection",
-        "allOrgs": "Toutes les orgs"
+        "allOrgs": "Toutes les orgs",
+        "currentChoiceKept": "Le choix actuel est conservé."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -1157,27 +1146,6 @@
         "manual2": "manuel",
         "timezone2": "Fuseau horaire",
         "enter": "Alors"
-      },
-      "softwareCatalogPicker": {
-        "failedToFetchSoftwareCatalog": "Impossible d’accéder au catalogue logiciel",
-        "failedToFetchVersions": "Impossible de récupérer des versions",
-        "searchSoftwareVendor": "Rechercher un logiciel ou un fournisseur...",
-        "allCategories": "Toutes les catégories",
-        "latest": "Dernières nouvelles",
-        "alwaysDeployTheMostRecentVersionAvailable": "Déployez toujours la version la plus récente disponible",
-        "v": "v",
-        "latest2": "Dernières nouvelles",
-        "released": "Sortie",
-        "noSpecificVersionsAvailableSelectLatestAbove": "Aucune version spécifique n’est disponible. Sélectionnez « Dernières dernières » ci-dessus.",
-        "managed": "Géré",
-        "selectSoftwarePackage": "Logiciel Select",
-        "chooseASpecificVersionOrSelectLatest": "Choisissez une version spécifique ou sélectionnez la plus récente",
-        "chooseSoftwareToDeployWhenThisRule": "Choisissez un logiciel à déployer lorsque cette règle ne respecte pas la conformité",
-        "noSoftwarePackagesAvailable": "Aucun logiciel disponible",
-        "noPackagesMatchYourSearch": "Aucun paquet ne correspond à votre recherche",
-        "selectVersionTitle": "Sélection de la version — {{software}}",
-        "versionsAvailable": "{{count}} version(s) disponible",
-        "packagesAvailable": "{{count}} forfait(s) disponibles"
       },
       "softwarePolicyTab": {
         "linkSoftwarePolicy": "Associer une stratégie logicielle",
@@ -1737,7 +1705,6 @@
       "deactivateAction": "Désactiver",
       "archiveAction": "Archiver",
       "restoreAction": "Restaurer",
-      "restoreHint": "Restaure la politique comme Inactive.",
       "deactivateConfirmTitle": "Désactiver cette politique?",
       "deactivateConfirmMessage": "Elle cesse d’appliquer ses paramètres aux appareils qu’elle cible directement. Vous pouvez la réactiver plus tard.",
       "deactivateImpactDirect": "Elle cible directement {{devices}}: ils ne reçoivent plus ses paramètres.",
@@ -2470,7 +2437,10 @@
       "theWinningConfigPolicy": "la stratégie de configuration qui l'emporte",
       "nowOverridesPolicies": "« {{policy}} » prévaut désormais sur {{names}} sur les appareils de cette organisation.",
       "defaultListNotLinked": "« {{policy}} » a été enregistrée, mais n'a pas été liée à la politique de configuration par défaut de cette organisation : {{reason}}",
-      "addedToAllowlist": "« {{name}} » ajouté à la liste d’autorisation",
+      "addedToAllowlist": "« {{name}} » approuvé et permis",
+      "takenOffBlocklist": "« {{name}} » retiré de la liste de blocage. Il n’a pas été ajouté à la liste d’autorisation, car une autre politique logicielle s’applique aux appareils de cette organisation.",
+      "stillCovered": "« {{name}} » est toujours visé par une autre règle de la liste de blocage par défaut : {{rules}}. Il peut encore être supprimé.",
+      "stillBlocked": "« {{name}} » est toujours bloqué par une autre règle de la liste de blocage par défaut : {{rules}}.",
       "addedToBlocklist": "« {{name}} » ajouté à la liste de blocage",
       "statusCleared": "Statut de stratégie de « {{name}} » effacé",
       "clearKeepRemovingTitleOne": "Effacer le statut de « {{name}} »?",
@@ -2483,8 +2453,14 @@
         "codeNotFound": "absent de l'inventaire de cette organisation",
         "codeGovernedByOtherPolicy": "toujours régi par une autre politique logicielle",
         "codeMovedFromOtherList": "retiré de l'autre liste par défaut",
+        "codeTakenOffBlocklist": "seulement retiré de la liste de blocage par défaut",
+        "codeAllowlistWouldNotApply": "la liste d’autorisation par défaut ne s’appliquerait à aucun appareil",
         "governedDetail": "{{formatted}} toujours régis par une autre politique logicielle",
         "movedDetail": "{{formatted}} retirés de « {{policy}} »",
+        "allowedDetail": "{{formatted}} approuvés et permis",
+        "takenOffBlocklistDetail": "{{formatted}} retirés de la liste de blocage par défaut, non ajoutés à la liste d’autorisation par défaut",
+        "stillCovered": "Titres approuvés toujours visés par une autre règle de la liste de blocage par défaut : {{formatted}}. Règles : {{rules}}. Ces titres peuvent encore être supprimés.",
+        "stillBlocked": "Titres approuvés toujours bloqués par une autre règle de la liste de blocage par défaut : {{formatted}}. Règles : {{rules}}.",
         "resolveFailed": "Les titres correspondants n'ont pas pu être comptés. Réessayez.",
         "confirmApproveTitle": "Approuver les titres correspondants?",
         "confirmDenyTitle": "Refuser les titres correspondants?",
@@ -2619,7 +2595,9 @@
         "failed": "{{formatted}} en échec",
         "expired": "{{formatted}} expirées",
         "cancelled": "{{formatted}} annulées"
-      }
+      },
+      "waitingForWindow": "{{formatted}} en attente d'une fenêtre de maintenance",
+      "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",
@@ -2791,13 +2769,16 @@
         "failed": "Échec",
         "expired": "Expirée",
         "cancelled": "Annulée",
-        "skipped": "Ignorée"
+        "skipped": "Ignorée",
+        "waitingForWindow": "En attente d'une fenêtre de maintenance"
       },
       "automatic": {
         "label": "Désinstallation automatique",
         "queued": "Désinstallation automatique en file d'attente",
         "running": "Désinstallation automatique en cours",
-        "failed": "Échec de la désinstallation automatique"
+        "failed": "Échec de la désinstallation automatique",
+        "waiting": "Désinstallation automatique en attente d'une fenêtre de maintenance",
+        "windowEnds": "Fin de la fenêtre : {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "Pas de désinstallateur silencieux : supprimez-la manuellement ou avec un script",
@@ -2815,7 +2796,14 @@
       "stopped_one": "Suppression arrêtée : {{count}} désinstallation annulée.",
       "stopped_other": "Suppression arrêtée : {{count}} désinstallations annulées.",
       "stopFailed": "Impossible d'arrêter la suppression",
-      "summaryFailed": "Impossible de lire la progression de la suppression."
+      "summaryFailed": "Impossible de lire la progression de la suppression.",
+      "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
+      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
     }
+  },
+  "policyRecord": {
+    "object": "politique de configuration",
+    "changingState": "L’état de la politique est en cours de modification.",
+    "unsavedKept": "Vos modifications non enregistrées sont conservées."
   }
 }

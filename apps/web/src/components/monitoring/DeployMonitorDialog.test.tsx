@@ -267,3 +267,39 @@ describe('DeployMonitorDialog (#5289)', () => {
     });
   });
 });
+
+describe('DeployMonitorDialog policy list (#14905)', () => {
+  const policies = (count: number) => Array.from({ length: count }, (_, i) => ({ id: `cp${i + 1}`, name: `Policy ${i + 1}` }));
+  /** 25 per answer by default and at most 100, as the API pages policies. */
+  const pageOf = (url: string, count: number) => {
+    const query = new URL(url, 'http://x').searchParams;
+    const limit = Math.min(100, Number(query.get('limit') ?? 25));
+    const page = Number(query.get('page') ?? 1);
+    return json({ data: policies(count).slice((page - 1) * limit, page * limit), pagination: { page, limit, total: count } });
+  };
+  const open = () => render(<DeployMonitorDialog monitorId="m1" open onClose={vi.fn()} onDeployed={vi.fn()} />);
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('offers the policies of every page', async () => {
+    fetchMock.mockImplementation(async (input: string) =>
+      input.startsWith('/configuration-policies') ? pageOf(input, 130) : json({ data: [] }));
+    open();
+    await waitFor(() => expect(screen.getByTestId('deploy-monitor-existing-select')).toHaveTextContent('Policy 130'));
+    expect(screen.getByTestId('deploy-monitor-existing-select').querySelectorAll('option')).toHaveLength(131);
+  });
+
+  it('says that the policies could not be loaded, with Retry', async () => {
+    let failing = true;
+    fetchMock.mockImplementation(async (input: string) => {
+      if (!input.startsWith('/configuration-policies')) return json({ data: [] });
+      return failing ? json({}, false, 500) : pageOf(input, 1);
+    });
+    open();
+    expect(await screen.findByTestId('deploy-monitor-policies-failed')).toHaveAttribute('role', 'alert');
+    failing = false;
+    fireEvent.click(screen.getByTestId('deploy-monitor-policies-retry'));
+    await waitFor(() => expect(screen.getByTestId('deploy-monitor-existing-select')).toHaveTextContent('Policy 1'));
+    expect(screen.queryByTestId('deploy-monitor-policies-failed')).toBeNull();
+  });
+});

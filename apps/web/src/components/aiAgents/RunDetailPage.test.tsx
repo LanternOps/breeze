@@ -295,7 +295,7 @@ beforeEach(() => {
   mockCanWriteAgents = true;
   vi.mocked(showToast).mockReset();
   exportReportMock.mockReset();
-  exportReportMock.mockResolvedValue(undefined);
+  exportReportMock.mockResolvedValue('pdf');
 });
 
 describe('RunDetailPage', () => {
@@ -1987,8 +1987,9 @@ describe('RunDetailPage evidence absent-string leak and device fallback', () => 
     await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
     const first = screen.getByTestId('ai-agent-run-sweep-finding-0-device');
     expect(first).toHaveTextContent('Front desk');
-    expect(first).not.toHaveTextContent('WKS-01');
+    expect(first.querySelector('a')).toHaveTextContent('Front desk');
     expect(first.querySelector('a')).toHaveAttribute('href', '/devices/d1');
+    expect(within(first).getByText('WKS-01')).toHaveAttribute('title', 'WKS-01');
     expect(screen.getByTestId('ai-agent-run-sweep-finding-1-device')).toHaveTextContent('WKS-02');
   });
 
@@ -2975,6 +2976,26 @@ describe('RunDetailPage stop control', () => {
     await waitFor(() => expect(screen.queryByTestId('run-stop-button')).not.toBeInTheDocument());
     expect(vi.mocked(showToast).mock.calls.some(([toast]) => toast.type === 'error')).toBe(false);
     expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped because the agent was switched off');
+  });
+
+  it.each([
+    ['failed', 'stalled', 'Why this run failed', 'It stopped responding and was ended.'],
+    ['failed', 'some_new_code', 'Why this run failed', 'Error code: some_new_code'],
+    ['failed', null, 'Why this run failed', 'No reason was recorded.'],
+    ['blocked', 'model_refused', 'Why this run was blocked', 'The AI model turned this request down.'],
+  ])('a %s run with code %s says why', async (status, errorCode, title, reason) => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status, errorCode } });
+    render(<RunDetailPage runId="run-1" />);
+    const box = await screen.findByTestId('run-detail-failure-reason');
+    expect(box).toHaveTextContent(title);
+    expect(box).toHaveTextContent(reason);
+  });
+
+  it('a completed run shows no failure reason', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'completed', errorCode: null } });
+    render(<RunDetailPage runId="run-1" />);
+    await screen.findByTestId('run-detail-page');
+    expect(screen.queryByTestId('run-detail-failure-reason')).not.toBeInTheDocument();
   });
 
   it('shows no stop reason for a run that ended any other way', async () => {

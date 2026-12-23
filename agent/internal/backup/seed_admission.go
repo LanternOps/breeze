@@ -12,6 +12,7 @@ import (
 // Only the file pass makes decisions and updates the transfer sample.
 // The deadline watcher can read deadline and expired concurrently.
 type seedAdmission struct {
+	autoSlice               bool
 	now                     func() time.Time
 	session                 providers.SessionWindow
 	budget                  interface{ SeedAdmissionError() error }
@@ -34,7 +35,7 @@ type seedAdmission struct {
 }
 
 func newSeedAdmission(block *SeedBlock, provider any, now func() time.Time) *seedAdmission {
-	a := &seedAdmission{now: now, span: time.Duration(block.SliceMaxSeconds) * time.Second, reserve: time.Duration(block.ReserveSeconds) * time.Second}
+	a := &seedAdmission{autoSlice: block.AutoSlice, now: now, span: time.Duration(block.SliceMaxSeconds) * time.Second, reserve: time.Duration(block.ReserveSeconds) * time.Second}
 	if a.span == 0 {
 		a.span = 8 * time.Hour
 	}
@@ -42,6 +43,11 @@ func newSeedAdmission(block *SeedBlock, provider any, now func() time.Time) *see
 		a.window = block.WindowClosesAt.Round(0)
 	}
 	a.budget, _ = provider.(interface{ SeedAdmissionError() error })
+	// A brokered plan can contain already-paid URLs. Its per-request
+	// charge is authoritative for both resume checks and uploads.
+	if _, ok := provider.(autoSliceBudget); ok && block.AutoSlice {
+		a.budget = nil
+	}
 	a.session, _ = provider.(providers.SessionWindow)
 	a.capacity = 24*time.Hour - a.reserve
 	if a.session != nil {
@@ -102,6 +108,9 @@ func (a *seedAdmission) expired() string {
 // Avoid starting a checkpoint for the tail of a closing window. This
 // floor only applies before work begins, never to an active file pass.
 func (a *seedAdmission) minimum() string {
+	if a.autoSlice {
+		return a.expired()
+	}
 	const minimum = 10 * time.Second
 	now := a.now()
 	stop, session := a.limits(now)
@@ -236,7 +245,7 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 	// Compare seconds without converting an unbounded estimate to Duration.
 	// Before the first sample allow a probe under the ordinary hard stop.
 	// A previous slice's rate only selects a dedicated first transfer.
-	if !check && size > uploadStagedBytesBudget && a.largeRate > 0 && float64(size)/a.largeRate > a.capacity.Seconds() {
+	if !a.autoSlice && !check && size > uploadStagedBytesBudget && a.largeRate > 0 && float64(size)/a.largeRate > a.capacity.Seconds() {
 		return "too_large_for_session"
 	}
 	dedicated := !check && !a.admitted && (deferred || a.needsDedicated(size, now))
@@ -247,7 +256,10 @@ func (a *seedAdmission) decide(size int64, check, deferred bool) string {
 		if !a.window.IsZero() {
 			a.dedicatedBudget = min(a.dedicatedBudget, a.window.Sub(now))
 		}
-	} else if a.rate() > 0 || a.files > 0 {
+	} else if !a.autoSlice && (a.rate() > 0 || a.files > 0) {
+		// Only an open series can skip ahead on an estimate. For an
+		// incremental, slow samples and in-flight charges cannot prove
+		// the next upload will miss the deadline. Enforce actual limits.
 		need := a.cost(size)
 		for _, n := range a.inFlight {
 			need += a.cost(n)

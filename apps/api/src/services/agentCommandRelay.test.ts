@@ -502,9 +502,9 @@ describe('dispatchCommandToAgent facade', () => {
     it('a follow-up whose turn runs out during the wait for its delivery record is not written either (#14621)', async () => {
       let recorded!: () => void;
       const wrote: string[] = [];
-      vi.mocked(writeCommandToLocalSocket).mockImplementationOnce(async (_agentId, command, stillWanted) => {
+      vi.mocked(writeCommandToLocalSocket).mockImplementationOnce(async (_agentId, command, opts) => {
         await new Promise<void>((resolve) => { recorded = resolve; });
-        if (!stillWanted!()) return 'withdrawn';
+        if (!opts!.stillWanted!()) return 'withdrawn';
         wrote.push(command.id);
         return 'written';
       });
@@ -527,7 +527,7 @@ describe('dispatchCommandToAgent facade', () => {
       expect(breezeRole).toHaveBeenCalledTimes(1);
       await expect(answer).resolves.toEqual({ status: 'sent', via: 'local' });
       expect(vi.mocked(isAgentConnected).mock.calls).toEqual([['agent-1']]);
-      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, expect.any(Function)]]);
+      expect(vi.mocked(writeCommandToLocalSocket).mock.calls).toEqual([['agent-1', LATER, { recordUnder: undefined, stillWanted: expect.any(Function) }]]);
       expect(timers).not.toHaveBeenCalled();
       expect(readAgentPresence).not.toHaveBeenCalled();
       for (const command of Object.values(redisMock)) expect(command).not.toHaveBeenCalled();
@@ -619,6 +619,19 @@ describe('dispatchCommandToAgent facade', () => {
     expect(data.sealedCommand).not.toContain('sup3r-s3cret');
     expect(data.expiresAt).toBeGreaterThanOrEqual(before + RELAY_DELIVERY_DEADLINE_MS);
     expect(data.expiresAt).toBeLessThanOrEqual(Date.now() + RELAY_DELIVERY_DEADLINE_MS);
+  });
+
+  it('names the claim the delivery is recorded under, and only when it has one (#14621)', async () => {
+    vi.mocked(isAgentConnected).mockReturnValue(false);
+    vi.mocked(readAgentPresence).mockResolvedValue({ instanceId: 'inst-9', connectionToken: 'tok-9' });
+    redisMock.get.mockImplementationOnce(sealedAckFor({ status: 'sent', via: 'relay' }));
+    await dispatchCommandToAgent('agent-1', command, { recordUnder: new Date(1_800_000_000_123) });
+    redisMock.get.mockImplementationOnce(sealedAckFor({ status: 'sent', via: 'relay' }));
+    await dispatchCommandToAgent('agent-1', command);
+
+    const [recorded, unrecorded] = fakeQueue.add.mock.calls.map(([, data]) => data);
+    expect(recorded.recordUnderMs).toBe(1_800_000_000_123);
+    expect(unrecorded).not.toHaveProperty('recordUnderMs');
   });
 
   it('default priority (no opts) enqueues at priority 10', async () => {

@@ -54,6 +54,7 @@ import { restrictedReferenceReach, type ScriptReadExecutor } from './ownedRefere
 import { ownerForFlowRow, takenFlowSlugs } from './repository';
 import { triggerTypesJson } from './definitionSql';
 import { adoptFlowTriggerIds, storedFlowTriggers, storedWebhookTrigger } from './triggerIds';
+import { lockFlowSlugsForPartner } from './slugLock';
 
 const FLOW_SLUG_MAX = 48;
 const EDITABLE_STATUSES: readonly FlowStatus[] = ['draft', 'disabled', 'paused'];
@@ -194,14 +195,7 @@ function suffixedSlug(base: string, n: number): string {
   return `${base.slice(0, FLOW_SLUG_MAX - suffix.length).replace(/_+$/, '')}${suffix}`;
 }
 
-/**
- * Serializes slug check-and-insert per partner. One lock per partner covers
- * both shadow directions (org vs partner-wide). Transaction-scoped: released
- * when the caller's DB context commits.
- */
-export async function lockFlowSlugsForPartner(partnerId: string): Promise<void> {
-  await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`flows_slug:${partnerId}`}, 0))`);
-}
+export { lockFlowSlugsForPartner };
 
 /**
  * True when `slug` is free for `owner` under the shadow rule (see

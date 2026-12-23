@@ -166,7 +166,8 @@
       "generic": "Something went wrong",
       "invalidCondition": "Some condition values are missing or out of range. Nothing was saved.",
       "invalidResponses": "Some response settings are missing or out of range. Nothing was saved.",
-      "restartServiceRequiresName": "Restart service requires a service name."
+      "restartServiceRequiresName": "Restart service requires a service name.",
+      "attachments": "The list of policies could not be refreshed."
     },
     "saved": "Monitor saved",
     "deleted": "Monitor deleted",
@@ -246,6 +247,18 @@
       "replaceCustom": "Replace",
       "invalid": "One of the recovery condition's values isn't valid.",
       "customUnusable": "This condition can't be evaluated, so this monitor's alerts won't auto-resolve. Replace it to fix this."
+    },
+    "load": {
+      "notFound": "This monitor was not found. It may have been deleted.",
+      "noAccess": "You do not have access to this monitor.",
+      "reloadFailed": "The monitor could not be loaded again. Your changes are still in the form."
+    },
+    "pickers": {
+      "scriptsFailed": "The scripts could not be loaded.",
+      "softwareFailed": "The software titles could not be loaded.",
+      "aiAgentsFailed": "The AI agents could not be loaded.",
+      "truncated": "Only the first {{shown}} entries are listed.",
+      "unknownPolicy": "Unknown escalation policy ({{id}})"
     }
   },
   "kinds": {
@@ -419,7 +432,8 @@
       "attach": "Failed to attach monitor",
       "detach": "Failed to detach monitor",
       "linkedFeature": "This policy's monitors come from a shared feature policy. Edit that policy or choose another one.",
-      "loadMonitors": "Couldn't load monitors."
+      "loadMonitors": "Couldn't load monitors.",
+      "loadPolicies": "Couldn't load configuration policies."
     },
     "partnerWideGroups": "All orgs (partner-wide)",
     "organizationGroups": "Organization groups"
@@ -465,7 +479,8 @@
     "errors": {
       "fetch": "Failed to load alert rules",
       "convert": "Failed to convert rule"
-    }
+    },
+    "truncated": "Not every rule is listed. Convert the rules shown here, then open this list again to see the rest."
   },
   "builtInRules": {
     "title": "Built-in alerts",
@@ -825,7 +840,8 @@
       "days_many": "~{{count}} days",
       "capped": "180+ days",
       "basis": "{{from}} % to {{to}} % over {{days}} days",
-      "learning": "Needs at least 7 days of readings"
+      "learning": "Needs at least 7 days of readings",
+      "historyTooLong": "The supply history is too long to read"
     },
     "actions": {
       "setUp": "Set up monitoring",
@@ -835,7 +851,8 @@
     "empty": {
       "noPrinters": "No printers found yet",
       "noPrintersHint": "Run a network discovery to find printers",
-      "noMatch": "No printers match these filters"
+      "noMatch": "No printers match these filters",
+      "runsOutUnknown": "It is not known which printers run out in 14 days"
     },
     "truncated": "Showing the first {{count}} printers. Pick an organization to see the rest.",
     "error": "Could not load printers",
@@ -843,7 +860,8 @@
       "forbidden": "You don't have access to printers in this scope."
     },
     "export": {
-      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest."
+      "truncated": "This export holds the first {{count}} printers only. Narrow the organization or site to export the rest.",
+      "noEstimates": "This export is without run-out estimates: the supply history is too long to read."
     },
     "usage": {
       "period": {
@@ -909,6 +927,7 @@
       "partial": "Partial period",
       "replaced": "Supplies replaced",
       "notes": "Counter notes"
-    }
+    },
+    "estimatesMissing": "The supply history is too long to read, so no run-out estimate is shown. Low supplies are counted by their level alone. Pick an organization or a site to see the estimates."
   }
 }

@@ -121,6 +121,9 @@ function routeFetch(list: Row[], sites: StoreSite[] = []) {
       try { body = JSON.parse(opts.body); } catch { /* non-JSON body */ }
     }
     calls.push({ url, method, body });
+    if (url.startsWith('/enrollment-keys/purge-expired') && method === 'GET') {
+      return Promise.resolve(jsonRes({ total: 2, expiredBefore: PAST, organizations: [{ orgId: 'org-1', name: 'Org One', count: 2 }] }));
+    }
     if (url.startsWith('/enrollment-keys/purge-expired') && method === 'POST') {
       return Promise.resolve(jsonRes({ success: true, deletedCount: 2 }));
     }
@@ -261,7 +264,8 @@ describe('EnrollmentKeyManager — delete expired', () => {
     expect(btn.disabled).toBe(false);
     fireEvent.click(btn);
 
-    // ConfirmDialog appears; confirm it.
+    // ConfirmDialog appears; confirm it once it has counted.
+    await screen.findByText(/2 expired enrollment keys/);
     fireEvent.click(await screen.findByTestId('confirm-delete-expired-keys'));
 
     await waitFor(() => {

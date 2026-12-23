@@ -121,7 +121,7 @@ import {
   type DesktopStreamStartActivation,
 } from '../services/desktopStreamStartActivation';
 import { getActiveTrustKeyset } from '../services/manifestSigning';
-import { AGENT_SESSION_HEADER, ERROR_CODES, nextAgentUpdateAttempt } from '@breeze/shared';
+import { AGENT_SESSION_HEADER, COMMAND_RECONCILE_CAPABILITY, ERROR_CODES, nextAgentUpdateAttempt } from '@breeze/shared';
 import { resolvePendingAgentCommand } from '../services/agentCommandAwait';
 import {
   reconcileSoftwareInstallResult,
@@ -202,14 +202,15 @@ import { registerConnectedAgentSource } from '../services/capacityMetrics';
 import { registerLocalAgentSockets } from '../services/localAgentSockets';
 import {
   commandDeliveryRecordTtlMs,
+  countWithheldDelivery,
   deviceHasOpenSentCommands,
-  isRecordableCommandId,
   parseAgentSessionHeader,
   recordCommandDeliveries,
   trackAgentSessionConnection,
 } from '../services/commandDeliveryRecord';
+import { deliveryHeld, inDeliveryTurn } from '../services/commandDeliveryOrder';
 import { commandReconcileEnabledForOrg } from '../services/commandReconcileRollout';
-import { verifyOneShotLease } from '../services/agentCommandOneShotGuard';
+import { AgentReconcile, isReconcileFrame } from './agentWsReconcile';
 import { agentOnlineWriteSettled, agentReconnectedHere } from '../services/agentReconnectGrace';
 import { deliverAgentStopUntilTaken, noteAgentStopAnswer } from '../services/agentStopDelivery';
 import { apiSlotsConfigured } from '../services/apiSlots';
@@ -1132,6 +1133,8 @@ export interface AgentCommand {
   id: string;
   type: string;
   payload: Record<string, unknown>;
+  /** Only on a reconcile re-send (#14621): the request whose answer proved that the command was never accepted. */
+  redeliveryOf?: string;
 }
 
 type AgentDbContext = {
@@ -2374,6 +2377,8 @@ export async function processOrphanedCommandResult(
             snapshot: backupData?.snapshot,
             attestation: backupData?.attestation,
             ...(backupData && Object.keys(backupData).some(key => key.startsWith('seed')) ? {
+              ...(backupData.jobId ? {jobId: backupData.jobId} : {}),
+              seedFit: backupData.seedFit,
               seedCoverageKind: backupData.seedCoverageKind,
               seedSeriesId: backupData.seedSeriesId,
               seedOrdinal: backupData.seedOrdinal,
@@ -3463,6 +3468,23 @@ function buildAgentWsHandlers(
     : null;
   const isLiveSocket = (): boolean =>
     !socketClosed && openedWs !== null && activeConnections.get(agentId)?.ws === openedWs;
+  // #14621: also absent while the switch is off, so the welcome offers nothing and a hello is ignored.
+  const reconcile = commandReconcileEnabledForOrg(agentDb.orgId)
+    ? new AgentReconcile({
+        agentId,
+        deviceId: agentDb.deviceId,
+        orgId: agentDb.orgId,
+        installIncarnation: agentDb.installIncarnation,
+        connectionToken: socket.connectionToken,
+        sessionId: agentSessionId,
+        epoch: () => socket.epoch,
+        isCurrent: () => {
+          const conn = activeConnections.get(agentId);
+          return isLiveSocket() && conn !== undefined && !conn.superseded && isSocketOpen(conn);
+        },
+        send: (frame) => openedWs!.send(frame),
+      })
+    : null;
   const closeSuperseded = (ws: WSContext): void => {
     socketClosed = true;
     const conn = activeConnections.get(agentId);
@@ -3810,13 +3832,14 @@ function buildAgentWsHandlers(
               // #11013: read on this row so a connect with no missed backup,
               // nearly all of them, pays no extra query (partial index).
               hasBackupCatchUp: deviceHasBackupCatchUp(),
-              // #14621: read here for the same reason. Nothing acts on it yet.
-              ...(commandReconcileEnabledForOrg(agentDb.orgId) ? { hasOpenSentCommands: deviceHasOpenSentCommands() } : {}),
+              // #14621: read here for the same reason. Before the welcome, so before any hello.
+              ...(reconcile ? { hasOpenSentCommands: deviceHasOpenSentCommands() } : {}),
             })
               .from(devices)
               .where(eq(devices.agentId, agentId))
               .limit(1)
           );
+          if (deviceInfo?.hasOpenSentCommands) reconcile?.noteOpenCommands();
           // #11013: run the backups this device missed while it was off. Not
           // awaited, as the check-schedules sweep retries a failure, and outside
           // the agent's context because the enqueue opens system contexts.
@@ -3882,7 +3905,7 @@ function buildAgentWsHandlers(
         type: 'connected',
         agentId,
         timestamp: Date.now(),
-        capabilities: [...AGENT_WS_CAPABILITIES],
+        capabilities: [...AGENT_WS_CAPABILITIES, ...(reconcile ? [COMMAND_RECONCILE_CAPABILITY] : [])],
       }));
 
       // Asked again after the reads above. No ping loop either: its interval
@@ -4102,6 +4125,12 @@ function buildAgentWsHandlers(
             sessionId,
             decodedOutput,
           );
+          return;
+        }
+
+        // #14621: ignored without an error where reconcile is off for the organization.
+        if (isReconcileFrame(message?.type)) {
+          await reconcile?.onFrame(message);
           return;
         }
 
@@ -5126,6 +5155,7 @@ function buildAgentWsHandlers(
 onClose: async (_event: unknown, ws: WSContext) => {
       socketClosed = true;
       sessionMarkers?.closed();
+      reconcile?.closed();
       // A heartbeat frame still waiting behind a running one must not mark
       // the device online after this close marks it offline.
       heartbeatFrames.close();
@@ -5171,6 +5201,7 @@ onClose: async (_event: unknown, ws: WSContext) => {
     onError: (event: unknown, ws: WSContext) => {
       socketClosed = true;
       sessionMarkers?.closed();
+      reconcile?.closed();
       console.error(`WebSocket error for agent ${agentId}:`, event);
       // Clean up ping interval — ONLY this ws's own ping state (Finding #4), so a
       // superseded orphan erroring out can't clobber the live socket's state.
@@ -6024,20 +6055,12 @@ function assertSocketLocalDispatchAllowed(fn: string): void {
  * a connected agent via WebSocket, in the caller's tick. True if it was sent,
  * false if the agent is not connected here.
  *
- * It cannot wait for a delivery record, so a command that needs one (#14621: a
- * `device_commands` row while the switch is on) is refused. Those go through
- * services/agentRouting.ts.
+ * A command that has a `device_commands` row goes through
+ * services/agentRouting.ts with its claim, which records the delivery (#14621).
  */
 export function sendCommandToAgent(agentId: string, command: AgentCommand): boolean {
   const found = connectionForWrite(agentId, command);
-  if (typeof found === 'string') return false;
-  if (needsDeliveryRecord(found, command)) {
-    const err = new Error(`${command.type} command needs a delivery record and was sent without waiting for one; nothing was written`);
-    console.error('[AgentWs] sendCommandToAgent refused:', err.message);
-    captureException(err);
-    return false;
-  }
-  return writeAdmittedCommand(agentId, found, command) === 'written';
+  return typeof found !== 'string' && writeAdmittedCommand(agentId, found, command) === 'written';
 }
 
 /**
@@ -6050,60 +6073,137 @@ export function sendCommandToAgent(agentId: string, command: AgentCommand): bool
  *     Nothing was written.
  *   - `write_failed`: `ws.send` (or the expectation record after it) threw.
  *     The frame may have been partly written; the socket is evicted.
- *   - `not_recorded`: the delivery record (#14621) could not be written.
- *     Nothing was sent; the socket stays.
- *   - `withdrawn`: `stillWanted` said no once the record was written. Nothing
- *     was sent.
+ *   - `not_recorded`: the delivery record (#14621) could not be written, or a
+ *     write before this one was given back. Nothing was sent; the socket stays.
+ *   - `withdrawn`: the caller's own check said no once the record was written
+ *     (its deadline, or a re-send's `confirm`). Nothing was sent.
  */
 export type LocalCommandWrite =
   | 'written' | 'not_connected' | 'superseded' | 'refused' | 'write_failed' | 'not_recorded' | 'withdrawn';
+
+export interface LocalWriteOptions {
+  /**
+   * The claim a row's command goes out under, when its deliveries are recorded
+   * (#14621, `PushClaimOutcome`). The claim settled that, not this process's
+   * switch. Backup and discovery jobs have no row, though their ids look the
+   * same; a record would only make them depend on Redis.
+   */
+  recordUnder?: Date;
+  /** The caller's own check, made again once the record is written: its deadline. */
+  stillWanted?: () => boolean;
+  /**
+   * This connection or none (a reconcile re-send, #14621). `confirm` is asked
+   * once the delivery is recorded; only the write follows it.
+   */
+  only?: { connectionToken: string; confirm: () => Promise<boolean> };
+}
 
 /**
  * Write a command to the agent's socket here. In the caller's tick, unless the
  * command needs a delivery record (#14621): then the record is written first
  * (bounded by COMMAND_DELIVERY_RECORD_WAIT_MS), and every check that was true
  * before the wait is made again, with nothing awaited between it and the write.
- * `stillWanted` is the caller's own check of that kind: its deadline.
  */
 export function writeCommandToLocalSocket(
   agentId: string,
   command: AgentCommand,
-  stillWanted: () => boolean = () => true,
+  opts: LocalWriteOptions = {},
 ): LocalCommandWrite | Promise<LocalCommandWrite> {
   const found = connectionForWrite(agentId, command);
   if (typeof found === 'string') return found;
-  return needsDeliveryRecord(found, command)
-    ? recordThenWrite(agentId, found, command, stillWanted)
-    : writeAdmittedCommand(agentId, found, command);
+  if (opts.only && found.connectionToken !== opts.only.connectionToken) return 'not_connected';
+  if (opts.recordUnder) return recordThenWrite(agentId, found, command, opts.recordUnder, opts);
+  // A re-send without a record of it could be taken for lost again.
+  return opts.only ? 'not_recorded' : writeAdmittedCommand(agentId, found, command);
 }
 
-async function recordThenWrite(
+/** A `confirm` that takes longer counts as a no: the writes behind it wait for it. */
+const CONFIRM_WAIT_MS = 2_000;
+
+/**
+ * Record the delivery, then write, in the order the writes to this agent began
+ * (services/commandDeliveryOrder.ts): each waits until the one before it was
+ * written or given up. A command is given up when Redis does not take its record
+ * in time (counted and logged there), or when its deadline passed or its
+ * connection ended in that wait. It arrives later, with a heartbeat as a rule, so
+ * those of its group already waiting behind it go to the heartbeat, also when they
+ * were to go out on the socket that took its place: written now, they would reach
+ * the agent before it. Commands that only read hold up nothing.
+ *
+ * A re-send (`only`) gives nothing back: its row stays `sent` whatever becomes
+ * of it. So it holds up nothing. Nor does a command that was given back hold it
+ * up: that one was queued after it, and the agent has already disowned the
+ * re-sent command, so there is no second chance for it.
+ */
+function recordThenWrite(
   agentId: string,
   conn: ActiveAgentConnection,
   command: AgentCommand,
-  stillWanted: () => boolean,
+  claimedAt: Date,
+  { stillWanted, only }: LocalWriteOptions,
 ): Promise<LocalCommandWrite> {
-  if (!(await recordSocketDelivery(agentId, conn, command))) return 'not_recorded';
-  if (conn.superseded) return 'superseded';
+  if (!only && deliveryHeld(agentId, command)) {
+    countWithheldDelivery();
+    return Promise.resolve('not_recorded');
+  }
   // The record names this connection's session. A socket that took its place has its own.
-  if (activeConnections.get(agentId) !== conn || !isSocketOpen(conn)) return 'not_connected';
-  if (!stillWanted()) return 'withdrawn';
-  return writeAdmittedCommand(agentId, conn, command);
+  const gone = (): 'superseded' | 'not_connected' | null => {
+    if (conn.superseded) return 'superseded';
+    return activeConnections.get(agentId) !== conn || !isSocketOpen(conn) ? 'not_connected' : null;
+  };
+  return inDeliveryTurn(agentId, command, async ({ ahead, giveBack }): Promise<LocalCommandWrite> => {
+    const recorded = await recordSocketDelivery(agentId, conn, command, claimedAt);
+    const behindGivenBack = (await ahead) === true;
+    if (only) {
+      if (behindGivenBack) giveBack(); // for those behind both
+      if (!recorded) return 'not_recorded';
+      const already = gone();
+      if (already) return already;
+      if (!(await confirmed(command.id, only.confirm))) return 'withdrawn';
+    } else if (behindGivenBack || !recorded) {
+      if (recorded) countWithheldDelivery();
+      giveBack();
+      return 'not_recorded';
+    }
+    // From here to the write nothing is awaited.
+    const why = gone() ?? (stillWanted?.() === false ? 'withdrawn' as const : null);
+    if (why) {
+      if (!only) giveBack();
+      return why;
+    }
+    return writeAdmittedCommand(agentId, conn, command);
+  });
 }
 
-/**
- * Whether the command must have a delivery record before it goes out on this
- * connection (#14621). Session-bound frames and probes have no row to
- * reconcile and prefixed ids; every id a row can have is recorded, whatever
- * its type, so no list of types here can fall behind the agent's.
- */
-function needsDeliveryRecord(conn: ActiveAgentConnection, command: AgentCommand): boolean {
-  return isRecordableCommandId(command.id) && commandReconcileEnabledForOrg(conn.identity?.orgId);
+async function confirmed(commandId: string, confirm: () => Promise<boolean>): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let gaveUp = false;
+  const answer = confirm().catch((err: unknown) => {
+    console.error(`[AgentWs] the last check before the re-send of command ${commandId} failed; nothing was sent:`, err);
+    captureException(err instanceof Error ? err : new Error(String(err)));
+    return false;
+  });
+  // Its write may still go through. The row then says it was re-sent, and ends at its deadline.
+  void answer.then((yes) => {
+    if (gaveUp && yes) console.error(`[AgentWs] command ${commandId} was marked as re-sent too late to be written; it ends at its deadline`);
+  });
+  try {
+    return await Promise.race([
+      answer,
+      new Promise<false>((resolve) => { timer = setTimeout(() => { gaveUp = true; resolve(false); }, CONFIRM_WAIT_MS); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-/** False when Redis did not take the record in time (counted and logged there): then nothing may be sent. */
-async function recordSocketDelivery(agentId: string, conn: ActiveAgentConnection, command: AgentCommand): Promise<boolean> {
-  const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload) }];
+async function recordSocketDelivery(
+  agentId: string,
+  conn: ActiveAgentConnection,
+  command: AgentCommand,
+  claimedAt: Date,
+): Promise<boolean> {
+  const deliveries = [{ id: command.id, ttlMs: commandDeliveryRecordTtlMs(command.type, command.payload), claimedAt }];
   try {
     await recordCommandDeliveries(
       agentId,
@@ -6223,9 +6323,8 @@ function writeCommandFrame(agentId: string, conn: ActiveAgentConnection, command
  * reading plus the local monotonic time elapsed since the read was issued
  * (`databaseTimeUpperBound`), so this process's wall clock never decides it.
  *
- * A command that needs a delivery record (#14621) is recorded first. That wait
- * makes the caller's lease check stale, so the lease is read again after it and
- * before the checks above.
+ * It makes no delivery record (#14621), so its command can never be shown to
+ * have been lost and is never sent a second time.
  *
  * Unlike `sendCommandToAgent`, a `stop_desktop` does not cut the desktop relay
  * here: no one-shot sender sends one.
@@ -6234,20 +6333,8 @@ export function sendCommandToAgentOnce(
   binding: OneShotBinding,
   command: AgentCommand,
   clock: DatabaseClockReading,
-): OneShotWriteOutcome | Promise<OneShotWriteOutcome> {
+): OneShotWriteOutcome {
   assertSocketLocalDispatchAllowed('sendCommandToAgentOnce');
-  const conn = activeConnections.get(binding.agentId);
-  if (conn?.connectionToken !== binding.connectionToken || !needsDeliveryRecord(conn, command)) {
-    return writeOnceIfBound(binding, command, clock);
-  }
-  return (async () => {
-    if (!(await recordSocketDelivery(binding.agentId, conn, command))) return { outcome: 'not_sent', reason: 'not_recorded' };
-    const lease = await verifyOneShotLease(binding);
-    return lease === 'holds' ? writeOnceIfBound(binding, command, clock) : { outcome: 'not_sent', reason: lease };
-  })();
-}
-
-function writeOnceIfBound(binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading): OneShotWriteOutcome {
   const notSent = (reason: OneShotNotSentReason): OneShotWriteOutcome => ({ outcome: 'not_sent', reason });
   const conn = activeConnections.get(binding.agentId);
   if (!conn || !isSocketOpen(conn)) return notSent('no_connection');

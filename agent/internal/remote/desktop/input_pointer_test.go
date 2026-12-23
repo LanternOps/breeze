@@ -101,21 +101,54 @@ func TestX11ButtonCode(t *testing.T) {
 	}
 }
 
-func TestX11ScrollLegacyUnchanged(t *testing.T) {
-	// Before W2c: button 4 repeated delta times for delta >= 0, button 5 for
-	// delta < 0 (and nothing for 0).
+func TestX11ScrollVertical(t *testing.T) {
+	// Button 5 (down) for delta > 0, button 4 (up) for delta < 0, nothing for 0.
+	// Until #15002 this was the other way round and pinned here as such.
 	cases := []struct {
 		delta int
 		want  []x11ScrollClick
 	}{
-		{3, []x11ScrollClick{{Button: 4, Count: 3}}},
-		{-2, []x11ScrollClick{{Button: 5, Count: 2}}},
+		{3, []x11ScrollClick{{Button: 5, Count: 3}}},
+		{-2, []x11ScrollClick{{Button: 4, Count: 2}}},
 		{0, nil},
 	}
 	for _, tc := range cases {
 		if got := x11ScrollClicksFor(tc.delta, 0); !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("delta %d: got %+v, want %+v", tc.delta, got, tc.want)
 		}
+	}
+}
+
+// TestScrollDirectionAllPlatforms pins the sign of both axes for the three
+// platforms next to each other, from the viewer's convention
+// (packages/remote-desktop-ui/src/wheel.ts, DesktopViewer.tsx onWheel):
+// delta > 0 scrolls down and deltaX > 0 scrolls right.
+func TestScrollDirectionAllPlatforms(t *testing.T) {
+	const wheelV, wheelH = 0x0800, 0x1000 // MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL
+	cases := []struct {
+		name          string
+		delta, deltaX int
+		windows       winMouseWheel  // WHEEL + = up; HWHEEL + = right
+		macOS         macScroll      // wheel1 + = up; wheel2 + = left
+		linux         x11ScrollClick // 4 up, 5 down, 6 left, 7 right
+	}{
+		{"down", 1, 0, winMouseWheel{wheelV, wheelData(-1)}, macScroll{Axes: 1, Wheel1: -1}, x11ScrollClick{5, 1}},
+		{"up", -1, 0, winMouseWheel{wheelV, wheelData(1)}, macScroll{Axes: 1, Wheel1: 1}, x11ScrollClick{4, 1}},
+		{"right", 0, 1, winMouseWheel{wheelH, wheelData(1)}, macScroll{Axes: 2, Wheel2: -1}, x11ScrollClick{7, 1}},
+		{"left", 0, -1, winMouseWheel{wheelH, wheelData(-1)}, macScroll{Axes: 2, Wheel2: 1}, x11ScrollClick{6, 1}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := winScrollInputs(tc.delta, tc.deltaX); !reflect.DeepEqual(got, []winMouseWheel{tc.windows}) {
+				t.Errorf("windows: got %+v, want %+v", got, tc.windows)
+			}
+			if got := macScrollFor(tc.delta, tc.deltaX); got != tc.macOS {
+				t.Errorf("macOS: got %+v, want %+v", got, tc.macOS)
+			}
+			if got := x11ScrollClicksFor(tc.delta, tc.deltaX); !reflect.DeepEqual(got, []x11ScrollClick{tc.linux}) {
+				t.Errorf("linux: got %+v, want %+v", got, tc.linux)
+			}
+		})
 	}
 }
 
@@ -127,7 +160,7 @@ func TestX11ScrollHorizontal(t *testing.T) {
 		t.Fatalf("left: %+v", got)
 	}
 	want := []x11ScrollClick{{Button: 5, Count: 1}, {Button: 7, Count: 1}}
-	if got := x11ScrollClicksFor(-1, 1); !reflect.DeepEqual(got, want) {
+	if got := x11ScrollClicksFor(1, 1); !reflect.DeepEqual(got, want) {
 		t.Fatalf("both: %+v, want %+v", got, want)
 	}
 }

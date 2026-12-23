@@ -41,7 +41,7 @@ import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { captureException } from './sentry';
 import { INSTANCE_ID } from './instanceIdentity';
 import { instanceOwnerKey, provenPeerInstances, readInstanceLiveness } from './instanceRegistry';
-import type { AgentCommand, AgentWsDisconnectResult, LocalCommandWrite } from '../routes/agentWs';
+import type { AgentCommand, AgentWsDisconnectResult, LocalCommandWrite, LocalWriteOptions } from '../routes/agentWs';
 import { recordAgentRelayOutcome, type AgentRelayOutcome } from './agentRelayMetrics';
 import {
   databaseTimeUpperBound,
@@ -54,12 +54,13 @@ import {
 } from './agentCommandOneShot';
 import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneShotGuard';
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
+import { NOT_RECORDED } from './commandDeliveryOrder';
 import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 
 interface SocketLocal {
   isAgentConnected: (agentId: string) => boolean;
-  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, stillWanted?: () => boolean) => LocalCommandWrite | Promise<LocalCommandWrite>;
-  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome | Promise<OneShotWriteOutcome>;
+  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, opts?: LocalWriteOptions) => LocalCommandWrite | Promise<LocalCommandWrite>;
+  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome;
   disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
 }
 
@@ -248,7 +249,8 @@ export type DispatchOutcome =
   | { status: 'expired' }
   | { status: 'owner_mismatch' }
   | { status: 'indeterminate' }
-  | { status: 'infrastructure_error'; message: string };
+  /** `reason`: `not_recorded` when only the delivery record was missing (`NOT_RECORDED`). An older relay consumer leaves it out. */
+  | { status: 'infrastructure_error'; message: string; reason?: 'not_recorded' };
 
 /**
  * How a caller holding a delivery claim must treat a {@link DispatchOutcome}
@@ -339,6 +341,8 @@ export interface RelayJobData {
   connectionToken: string;
   expiresAt: number;
   sealedCommand: string;
+  /** {@link DispatchOptions.recordUnder} in epoch ms. */
+  recordUnderMs?: number;
 }
 
 // The BullMQ payload persists in Redis (and its AOF/snapshots, failed-job
@@ -676,7 +680,23 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-type DispatchOptions = { priority?: 'probe' | 'normal'; forceRelay?: boolean };
+export type DispatchOptions = {
+  priority?: 'probe' | 'normal';
+  forceRelay?: boolean;
+  /**
+   * For a command that has a `device_commands` row: its claim's `recordUnder`
+   * (`PushClaimOutcome`). With it the delivery is recorded under that claim
+   * before anything is written (#14621). A caller that leaves it out only keeps
+   * the command from ever being sent a second time.
+   */
+  recordUnder?: Date;
+  /**
+   * Write on this one connection, held by this process, or not at all: never on
+   * another socket and never relayed (a reconcile re-send, #14621). `confirm` is
+   * asked once the delivery is recorded, with nothing but the write after it.
+   */
+  only?: { connectionToken: string; confirm: () => Promise<boolean> };
+};
 
 /**
  * Cross-process-safe agent command dispatch (wave 3.5b, #4084).
@@ -732,12 +752,13 @@ async function dispatchUnguarded(
   opts: DispatchOptions,
   progress: { enqueueIssued: boolean },
 ): Promise<DispatchOutcome> {
+  if (opts.only) return writeOnOneConnection(agentId, command, opts);
   if (!opts.forceRelay && breezeRole() !== 'worker') {
     const local = await socketLocal();
     if (local.isAgentConnected(agentId)) {
       const turn = ownFollowUpTurn();
       if (turn?.expired) return followUpExpired(command);
-      switch (await local.writeCommandToLocalSocket(agentId, command, () => !turn?.expired)) {
+      switch (await local.writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, stillWanted: () => !turn?.expired })) {
         case 'written':
           return { status: 'sent', via: 'local' };
         case 'superseded':
@@ -755,7 +776,7 @@ async function dispatchUnguarded(
         case 'not_recorded':
           // Without its delivery record nothing was written (#14621): the
           // caller gives its claim back and the heartbeat tries again.
-          return { status: 'infrastructure_error', message: 'the delivery record could not be written; nothing was sent' };
+          return NOT_RECORDED;
         case 'withdrawn':
           return followUpExpired(command);
         default:
@@ -819,6 +840,19 @@ async function dispatchUnguarded(
     // The re-read is a Redis round trip: the delivery deadline may have passed in it.
     if (Date.now() >= expiresAt) return result.outcome;
     target = next;
+  }
+}
+
+async function writeOnOneConnection(agentId: string, command: AgentCommand, opts: DispatchOptions): Promise<DispatchOutcome> {
+  const written = breezeRole() !== 'worker'
+    ? await (await socketLocal()).writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, only: opts.only })
+    : 'not_connected';
+  switch (written) {
+    case 'written': return { status: 'sent', via: 'local' };
+    case 'write_failed': return { status: 'indeterminate' };
+    case 'withdrawn': return { status: 'expired' };
+    case 'not_recorded': return NOT_RECORDED;
+    default: return { status: 'offline' };
   }
 }
 
@@ -903,6 +937,7 @@ async function relayToOwner(
     relayId, agentId, commandId: command.id,
     targetInstanceId: target.instanceId, connectionToken: target.connectionToken,
     expiresAt, sealedCommand,
+    ...(opts.recordUnder ? { recordUnderMs: opts.recordUnder.getTime() } : {}),
   };
   if (ownFollowUpTurn()?.expired) return answer(followUpExpired(command));
   let added: Promise<unknown>;
@@ -1054,13 +1089,12 @@ async function dispatchOnceUnguarded(
     // this instance and the bound token (a reconnect elsewhere replaces the
     // lease and closes nothing here). Read to refuse, never to re-bind. The
     // socket module is loaded first, so nothing yields between the lease check
-    // and the write. (A command that is recorded first, #14621, has its lease
-    // read again after that wait, inside the call.)
+    // and the synchronous write.
     const local = await socketLocal();
     const lease = await verifyOneShotLease(binding);
     if (lease !== 'holds') return notSent(lease);
     progress.left = true;
-    const written = await local.sendCommandToAgentOnce(binding, command, clock);
+    const written = local.sendCommandToAgentOnce(binding, command, clock);
     switch (written.outcome) {
       case 'written':
         return { kind: 'written', via: 'local' };

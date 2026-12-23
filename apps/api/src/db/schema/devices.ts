@@ -973,10 +973,17 @@ export const deviceCommands = pgTable('device_commands', {
   bitlockerSuspend: boolean('bitlocker_suspend').notNull().default(false),
   // #14621 -- when the server delivered this row a second time, after the agent
   // proved it never accepted the first delivery. NULL = delivered at most once.
-  // The reconcile re-send's compare-and-set sets it, so a row is re-sent once
-  // at most; unread until that exchange exists. See
+  // The reconcile re-send's compare-and-set sets it (services/commandReconcile.ts),
+  // so a row is re-sent once at most. See
   // 2027-02-26-100000-device-commands-redelivered-at.sql.
-  redeliveredAt: timestamp('redelivered_at', { withTimezone: true })
+  redeliveredAt: timestamp('redelivered_at', { withTimezone: true }),
+  // #5137 -- who queued this row in their own session and the permission it
+  // needs, re-checked when the device claims it. One user id, a permission name
+  // and the session scope, nothing else; NULL = none recorded.
+  // Written by queueCommand, read by partitionClaimable. See
+  // services/commandAuthorizationSubject.ts and
+  // 2027-02-28-150000-device-commands-authorization-subject.sql.
+  authorizationSubject: jsonb('authorization_subject')
 }, (table) => ({
   // #4342 W1 retention (2027-01-23-101000, built CONCURRENTLY). The job's
   // terminal-age scan, and its keep-newest-per-reader probe
@@ -988,6 +995,12 @@ export const deviceCommands = pgTable('device_commands', {
   keepNewestIdx: index('idx_device_commands_keep_newest')
     .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
     .where(sql`${table.type} IN ('patch_scan', 'set_log_level', 'self_uninstall', 'oem_update_run', 'oem_update_release')`),
+  // #14948: the look for a newer command of the type before a reconcile re-send
+  // (services/commandReconcile.ts notSuperseded). set_log_level is served by
+  // keepNewestIdx. See 2027-02-28-170000 (built CONCURRENTLY).
+  latestWinsIdx: index('idx_device_commands_latest_wins')
+    .on(table.deviceId, table.type, sql`${table.createdAt} DESC`)
+    .where(sql`${table.type} IN ('set_auto_update', 'apply_browser_policy', 'peripheral_policy_sync', 'peripheral_policy_sync_v2')`),
 }));
 
 export const connectionProtocolEnum = pgEnum('connection_protocol', ['tcp', 'tcp6', 'udp', 'udp6']);

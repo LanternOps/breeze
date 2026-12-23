@@ -26,18 +26,17 @@
       "loadingComplianceStatus": "Loading compliance status...",
       "complianceStatus": "Compliance Status",
       "perDeviceEvaluationOfThisPolicyS": "Per-device evaluation of this policy's compliance rules (re-evaluated automatically).",
-      "showingTheFirst": "Showing the first",
-      "of": "of",
-      "resultsTheSummaryBelowReflectsThisPage": "results — the summary below reflects this page only.",
+      "coverageNote": "The numbers are the last results of the policy's current rules. A device that left the policy keeps its last result here.",
       "total": "Total",
       "compliant": "Compliant",
       "nonCompliant": "Non-compliant",
       "check": "Check",
       "lastChecked": "Last Checked",
       "noComplianceResultsYetAssignThisPolicy": "No compliance results yet. Assign this policy to devices and add compliance rules; status appears after the next evaluation.",
-      "summary": "Showing the first {{shown}} of {{total}} results — the summary below reflects this page only.",
+      "summary": "The list shows the first {{shown}} of {{total}} results. The numbers cover all of them.",
       "notCollectedProbeLimit": "Not collected (probe limit)",
-      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room."
+      "notCollectedProbeLimitHint": "This organization's compliance probe list is full, so at least one check here is not collected. It is not evaluated, alerted on or remediated until the list has room.",
+      "notAvailableForMspManagedPolicy": "Compliance status is not available here for a policy managed by the MSP. To see a device's results for this policy, open the device's Compliance tab."
     },
     "configPolicyDetailPage": {
       "archived": "Archived",
@@ -596,8 +595,6 @@
         "deploySoftware": "Deploy Software",
         "change": "Change",
         "selectARemediationScript": "Select a remediation script...",
-        "change2": "Change",
-        "selectSoftwareToDeploy": "Select software to deploy...",
         "enforcementLevel": "Enforcement Level",
         "checkIntervalMinutes": "Check Interval (minutes)",
         "untitledRuleSet": "Untitled Rule Set",
@@ -605,15 +602,14 @@
         "s": "s",
         "script": "script",
         "scriptId": "scriptId",
-        "softwareDeploy": "software_deploy",
-        "catalogId": "catalogId",
         "requiredSoftware2": "required_software",
         "prohibitedSoftware2": "prohibited_software",
         "diskSpaceMinimum2": "disk_space_minimum",
         "osVersion": "os_version",
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
-        "none": "none"
+        "none": "none",
+        "notAvailableYetOnlyReports": "Not available yet, only reports."
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Permanently delete removed devices",
@@ -771,16 +767,13 @@
         "theTimeOfDayEachWindowOpensIn": "The time of day each maintenance window opens, in the selected timezone. Defaults to midnight (00:00).",
         "durationHours": "Duration (hours)",
         "timezone": "Timezone",
-        "notifyBeforeMinutes": "Notify before (minutes)",
         "suppressionDuringWindow": "Suppression During Window",
         "actionsDuringWindow": "Actions During Window",
-        "notifications": "Notifications",
         "recurrence2": "recurrence",
         "once2": "once",
         "windowStart": "windowStart",
         "durationHours2": "durationHours",
         "timezone2": "timezone",
-        "notifyBeforeMinutes2": "notifyBeforeMinutes",
         "suppressAlerts": "Suppress alerts",
         "muteAlertNotificationsDuringWindow": "No new alerts are created during the window.",
         "suppressAlerts2": "suppressAlerts",
@@ -796,12 +789,6 @@
         "rebootIfARebootIsPending": "Reboot if a reboot is pending",
         "duringTheWindowRebootDevicesThatHave": "During the window, reboot devices that have a pending reboot. The warning period comes from the device's patch policy reboot delay. macOS is not supported.",
         "rebootIfPending": "rebootIfPending",
-        "notifyOnStart": "Notify on start",
-        "sendNotificationWhenWindowOpens": "Send notification when window opens.",
-        "notifyOnStart2": "notifyOnStart",
-        "notifyOnEnd": "Notify on end",
-        "sendNotificationWhenWindowCloses": "Send notification when window closes.",
-        "notifyOnEnd2": "notifyOnEnd",
         "dayOfWeek": "Day of week",
         "dayOfWeekHint": "The day each weekly window opens, in the selected timezone.",
         "dayOfMonth": "Day of month",
@@ -954,7 +941,8 @@
         "rebootPreviewRestartNow": "Restart now",
         "rebootPreviewPostponeUntil": "Postpone until {{time}}",
         "rebootPreviewDeadline": "Postponing never moves the restart later than {{time}}.",
-        "rebootPreviewOk": "OK"
+        "rebootPreviewOk": "OK",
+        "linkedRingKept": "The ring linked to this policy is kept."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Link Peripheral Policy",
@@ -968,7 +956,8 @@
         "noExistingPoliciesFound": "No existing policies found.",
         "selectAPolicy": "Select a policy...",
         "clearSelection": "Clear selection",
-        "allOrgs": "All orgs"
+        "allOrgs": "All orgs",
+        "currentChoiceKept": "The current choice is kept."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -1157,27 +1146,6 @@
         "manual2": "manual",
         "timezone2": "timezone",
         "enter": "Enter"
-      },
-      "softwareCatalogPicker": {
-        "failedToFetchSoftwareCatalog": "Failed to fetch software catalog",
-        "failedToFetchVersions": "Failed to fetch versions",
-        "searchSoftwareVendor": "Search software, vendor...",
-        "allCategories": "All Categories",
-        "latest": "Latest",
-        "alwaysDeployTheMostRecentVersionAvailable": "Always deploy the most recent version available",
-        "v": "v",
-        "latest2": "Latest",
-        "released": "Released",
-        "noSpecificVersionsAvailableSelectLatestAbove": "No specific versions available. Select \"Latest\" above.",
-        "managed": "Managed",
-        "selectSoftwarePackage": "Select Software Package",
-        "chooseASpecificVersionOrSelectLatest": "Choose a specific version or select latest",
-        "chooseSoftwareToDeployWhenThisRule": "Choose software to deploy when this rule fails compliance",
-        "noSoftwarePackagesAvailable": "No software packages available",
-        "noPackagesMatchYourSearch": "No packages match your search",
-        "selectVersionTitle": "Select Version — {{software}}",
-        "versionsAvailable": "{{count}} version(s) available",
-        "packagesAvailable": "{{count}} package(s) available"
       },
       "softwarePolicyTab": {
         "linkSoftwarePolicy": "Link Software Policy",
@@ -1737,7 +1705,6 @@
       "deactivateAction": "Deactivate",
       "archiveAction": "Archive",
       "restoreAction": "Restore",
-      "restoreHint": "Restores the policy as Inactive.",
       "deactivateConfirmTitle": "Deactivate this policy?",
       "deactivateConfirmMessage": "It stops applying its settings to the devices it targets directly. You can activate it again later.",
       "deactivateImpactDirect": "It targets {{devices}} directly: they stop receiving its settings.",
@@ -2470,7 +2437,10 @@
       "theWinningConfigPolicy": "the winning configuration policy",
       "nowOverridesPolicies": "\"{{policy}}\" now takes precedence over {{names}} on this organization's devices.",
       "defaultListNotLinked": "\"{{policy}}\" was saved, but it was not linked to this organization's default configuration policy: {{reason}}",
-      "addedToAllowlist": "\"{{name}}\" added to allowlist",
+      "addedToAllowlist": "\"{{name}}\" approved and allowed",
+      "takenOffBlocklist": "\"{{name}}\" taken off the blocklist. It was not added to the allowlist, because another software policy decides for this organization's devices.",
+      "stillCovered": "\"{{name}}\" is still covered by another rule on the Default Blocklist: {{rules}}. It can still be removed.",
+      "stillBlocked": "\"{{name}}\" is still blocked by another rule on the Default Blocklist: {{rules}}.",
       "addedToBlocklist": "\"{{name}}\" added to blocklist",
       "statusCleared": "\"{{name}}\" policy status cleared",
       "clearKeepRemovingTitleOne": "Clear the status of \"{{name}}\"?",
@@ -2483,8 +2453,14 @@
         "codeNotFound": "not in this organization's inventory",
         "codeGovernedByOtherPolicy": "still governed by another software policy",
         "codeMovedFromOtherList": "taken off the other default list",
+        "codeTakenOffBlocklist": "taken off the Default Blocklist only",
+        "codeAllowlistWouldNotApply": "the Default Allowlist would apply to no devices",
         "governedDetail": "{{formatted}} still governed by another software policy",
         "movedDetail": "{{formatted}} taken off \"{{policy}}\"",
+        "allowedDetail": "{{formatted}} approved and allowed",
+        "takenOffBlocklistDetail": "{{formatted}} taken off the Default Blocklist, not added to the Default Allowlist",
+        "stillCovered": "Approved titles still covered by another rule on the Default Blocklist: {{formatted}}. Rules: {{rules}}. These titles can still be removed.",
+        "stillBlocked": "Approved titles still blocked by another rule on the Default Blocklist: {{formatted}}. Rules: {{rules}}.",
         "resolveFailed": "The matching titles could not be counted. Try again.",
         "confirmApproveTitle": "Approve the matching titles?",
         "confirmDenyTitle": "Deny the matching titles?",
@@ -2619,7 +2595,9 @@
         "failed": "{{formatted}} failed",
         "expired": "{{formatted}} expired",
         "cancelled": "{{formatted}} cancelled"
-      }
+      },
+      "waitingForWindow": "{{formatted}} waiting for a maintenance window",
+      "waitingForWindowUntil": "{{formatted}} waiting for a maintenance window (ends {{time}})"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",
@@ -2791,13 +2769,16 @@
         "failed": "Failed",
         "expired": "Expired",
         "cancelled": "Cancelled",
-        "skipped": "Skipped"
+        "skipped": "Skipped",
+        "waitingForWindow": "Waiting for a maintenance window"
       },
       "automatic": {
         "label": "Automatic uninstall",
         "queued": "Automatic uninstall queued",
         "running": "Automatic uninstall running",
-        "failed": "Automatic uninstall failed"
+        "failed": "Automatic uninstall failed",
+        "waiting": "Automatic uninstall waiting for a maintenance window",
+        "windowEnds": "Window ends {{time}}"
       },
       "hints": {
         "noSilentUninstaller": "No silent uninstaller: remove it by hand or with a script",
@@ -2815,7 +2796,14 @@
       "stopped_one": "Removal stopped: {{count}} uninstall cancelled.",
       "stopped_other": "Removal stopped: {{count}} uninstalls cancelled.",
       "stopFailed": "Could not stop the removal",
-      "summaryFailed": "Could not read the removal progress."
+      "summaryFailed": "Could not read the removal progress.",
+      "replacesWaiting_one": "On {{count}} device an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
+      "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait."
     }
+  },
+  "policyRecord": {
+    "object": "configuration policy",
+    "changingState": "The policy state is being changed.",
+    "unsavedKept": "Your unsaved changes are kept."
   }
 }
