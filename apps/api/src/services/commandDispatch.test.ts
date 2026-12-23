@@ -101,6 +101,7 @@ vi.mock('./softwareRemoval/outcomes', () => ({ syncOpenRemovalTargets: syncOpenR
 import { gt, inArray, isNull, notInArray, or } from 'drizzle-orm';
 
 import { db } from '../db';
+import { TYPES_DELIVERED_IN_ORDER } from './commandReconcilePolicy';
 import {
   claimPendingCommandForDelivery,
   claimPendingCommandsForDevice,
@@ -296,7 +297,8 @@ describe('command dispatch helpers', () => {
     expect(claimed).toHaveLength(1);
     expect(claimed[0]?.id).toBe('cmd-1');
     // No drain allowlist → no type filter applied.
-    expect(vi.mocked(inArray)).not.toHaveBeenCalledWith('deviceCommands.type', expect.anything());
+    const typeLists = vi.mocked(inArray).mock.calls.filter(([column]) => (column as unknown) === 'deviceCommands.type').map(([, types]) => types);
+    expect(typeLists).toEqual([TYPES_DELIVERED_IN_ORDER]); // in the ORDER BY only
   });
 
   // #8318 §6.4 (review of wave 1b-1): the batch flip re-checks the agent_id

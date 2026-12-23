@@ -3,20 +3,24 @@
  * the two paths that push a command as soon as it is queued:
  * `dispatchDeviceCommand` and `executeCommand` (#14401, #14978).
  *
- * The agent keeps the last restart schedule, setting or policy it receives. An
- * older one that was not written (the device was away, its push failed or ran
- * out of its turn) goes out with the heartbeat. Pushed now, a newer one would
- * arrive before it and be replaced by it, so it waits there too: the heartbeat
- * claims in the order of creation. It does not depend on the older one, which may
- * as well expire or be cancelled.
+ * The agent keeps the last restart schedule, setting or policy it receives.
+ * Pushed while an older one may still arrive, a newer one would be replaced by
+ * it. The older one waits for the heartbeat itself (the device was away, its push
+ * failed or ran out of its turn), or was claimed a moment ago and may be on its
+ * way (#15086). The newer one stays `pending`: the heartbeat claims in the order
+ * of creation. It does not depend on the older one, which may as well expire or be
+ * cancelled, and one that is never answered holds it back for `inFlightWindowMs`
+ * (a restart that is due soon, not at all).
  *
- * An older one that is claimed at this moment is not seen: whether it goes out
- * is not known yet.
+ * The claim asks by the same rule (services/commandOlderInFlight.ts), and that is
+ * what holds under concurrency. Asked here first, a command that must wait is not
+ * locked for it, and waits for the follow-ups this process owes the agent.
  *
- * `executeCommand` waits for the answer, so it asks again while it does
- * (`mustStillWaitBehindOlder`) and pushes the command once the older one has ended.
+ * `executeCommand` waits for the answer, so it asks again while it does, and
+ * pushes the command once the older one has ended.
  */
-import { hasOlderPendingCommand } from './commandDispatch';
+import { db, withSystemDbAccessContext } from '../db';
+import { commandsBehindOlder } from './commandOlderInFlight';
 import { typesDeliveredInOrder } from './commandReconcilePolicy';
 import { earlierFollowUps, hasExpiredFollowUp } from './commandResultFollowUp';
 
@@ -24,23 +28,10 @@ type OrderedCommand = { id: string; type: string; agentId: string };
 
 /** Called after the command's row has been written, before it is claimed. A type whose order does not matter asks nothing. */
 export async function mustWaitBehindOlder(command: OrderedCommand): Promise<boolean> {
-  return waitsBehindOlder(command, false);
-}
-
-/**
- * Asked again about a command that had to wait. An older one that a heartbeat has
- * taken in the meantime is seen until it is answered: its response may still be on
- * the way, and the command would overtake it.
- */
-export async function mustStillWaitBehindOlder(command: OrderedCommand): Promise<boolean> {
-  return waitsBehindOlder(command, true);
-}
-
-async function waitsBehindOlder(command: OrderedCommand, orUnanswered: boolean): Promise<boolean> {
-  const inOrderWith = typesDeliveredInOrder(command.type);
-  if (inOrderWith.length === 0) return false;
+  if (typesDeliveredInOrder(command.type).length === 0) return false;
   const followUps = earlierFollowUps(command.agentId);
   if (followUps) await followUps;
   // The expired push is asked about first: it releases its row before it ends.
-  return hasExpiredFollowUp(command.agentId) || hasOlderPendingCommand(command.id, inOrderWith, { orUnanswered });
+  if (hasExpiredFollowUp(command.agentId)) return true;
+  return withSystemDbAccessContext(async () => (await commandsBehindOlder(db, [command], { now: new Date() })).has(command.id));
 }

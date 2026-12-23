@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { cn, paddingLeftPxClass } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { taskTriggerText, type TaskTriggerInfo } from './taskTriggers';
 import { ErrorState, LoadingState, MissingValue, StateRegion } from '@/components/shared/states';
 import { UnverifiedOperationError } from './fileOperations';
 import { useTranslation } from 'react-i18next';
@@ -30,10 +31,7 @@ import '@/lib/i18n';
 // Types
 export type TaskStatus = 'ready' | 'running' | 'disabled' | 'queued' | 'unknown';
 
-export type TaskTrigger = {
-  description: string;
-  enabled: boolean;
-};
+export type TaskTrigger = TaskTriggerInfo & { enabled: boolean };
 
 export type TaskAction = {
   /** The device's own word; `execute` starts a program. */
@@ -52,7 +50,7 @@ export type ScheduledTask = {
   nextRun?: string;
   author?: string;
   description?: string;
-  triggers: string[];
+  triggers: TaskTriggerInfo[];
 };
 
 export type TaskDetails = {
@@ -156,7 +154,7 @@ function formatDateTime(dateString: string): string {
 
 // Build folder tree from tasks
 function buildFolderTree(tasks: ScheduledTask[]): FolderNode {
-  const root: FolderNode = { name: 'Task Scheduler Library', path: '\\', children: [] };
+  const root: FolderNode = { name: '', path: '\\', children: [] };
   const folderMap = new Map<string, FolderNode>();
   folderMap.set('\\', root);
 
@@ -201,6 +199,7 @@ function FolderTree({
   onSelect: (path: string) => void;
   level?: number;
 }) {
+  const { t } = useTranslation('remote');
   const [expanded, setExpanded] = useState(level === 0);
   const hasChildren = node.children.length > 0;
   const isSelected = selectedFolder === node.path;
@@ -234,7 +233,7 @@ function FolderTree({
         ) : (
           <Folder className="h-4 w-4 shrink-0 text-yellow-600" />
         )}
-        <span className="truncate">{node.name}</span>
+        <span className="truncate">{node.name || t('scheduledTasks.rootFolder')}</span>
       </button>
       {expanded && hasChildren && (
         <div>
@@ -473,7 +472,7 @@ function TaskDetailPanel({
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
                       <Zap className={cn('h-4 w-4', trigger.enabled ? 'text-blue-600' : 'text-muted-foreground')} />
-                      <span className="text-sm font-medium text-foreground">{trigger.description}</span>
+                      <span className="text-sm font-medium text-foreground">{taskTriggerText(t, trigger)}</span>
                     </div>
                     <span
                       className={cn(
@@ -931,7 +930,7 @@ export default function ScheduledTasks({
                       </td>
                       <td className="px-4 py-3 hidden lg:table-cell">
                         <span className="text-sm text-muted-foreground">
-                          {task.triggers.length > 0 ? task.triggers[0] : '-'}
+                          {task.triggers[0] ? taskTriggerText(t, task.triggers[0]) : '-'}
                           {task.triggers.length > 1 && (
                             <span className="text-xs text-muted-foreground ml-1">
                               +{task.triggers.length - 1}
