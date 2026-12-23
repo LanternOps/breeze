@@ -226,11 +226,11 @@ func TestRecoveryLinks_AnotherJunctionOnTheWayStays(t *testing.T) {
 	r.each = func(visit func(recordedLink) error) error {
 		return visit(recordedLink{Entry: e, orig: dest, dest: dest, target: old, junction: &junctionAction{display: dest, relative: dest, target: old}})
 	}
-	place := dest
-	if place, err = filepath.EvalSymlinks(root); err != nil {
+	folder, err := filepath.EvalSymlinks(root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	place = filepath.Join(place, "J")
+	place := filepath.Join(folder, "J")
 	if err := r.putLinkAt(place); err != nil {
 		t.Fatal(err)
 	}
