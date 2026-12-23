@@ -61,7 +61,7 @@ export default function TicketSituationColumn({
     patchAlert: (id, patch) => {
       if (typeof patch.status !== 'string') return;
       const status = patch.status;
-      endpoint?.dropAlert?.(id);
+      endpoint?.patchAlert?.(id, status);
       // The ticket shows its linked alerts only: any other leaves it as it was.
       ticketDone.current = true;
       if (!ticket.alertLinks.some((l) => l.alertId === id)) return;

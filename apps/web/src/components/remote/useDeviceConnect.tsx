@@ -26,7 +26,11 @@ export function useDeviceConnect(): { open: (target: ConnectTarget, how?: 'start
   const open = useCallback((target: ConnectTarget, how: 'start' | 'choose' = 'start') => {
     setRequest((current) => current ?? { target, how });
   }, []);
-  const close = useCallback(() => setRequest(null), []);
+  const [tabOpened, setTabOpened] = useState(false);
+  const close = useCallback(() => {
+    setRequest(null);
+    setTabOpened(false);
+  }, []);
 
   const dialog = request && (
     // A React event in the dialog would bubble to the row or card that holds the host.
@@ -53,8 +57,19 @@ export function useDeviceConnect(): { open: (target: ConnectTarget, how?: 'start
               autoStart={request.how === 'start'}
               showReason
               onPreparingChange={onPreparingChange}
-              onConnected={close}
+              onConnected={(how) => {
+                // The press was some requests ago, so the browser may have kept the
+                // tab from opening: the dialog stays for another press.
+                if (how === 'tab' && request.how === 'start' && !tabOpened) setTabOpened(true);
+                // One that was given up on comes through: another device's dialog may be open by now.
+                else setRequest((current) => (current === request ? null : current));
+              }}
             />
+            {tabOpened && (
+              <p role="status" className="text-sm text-muted-foreground" data-testid="connect-device-tab-hint">
+                {t('connectDevice.tabHint')}
+              </p>
+            )}
           </div>
         )}
       </DeviceSessionDialog>

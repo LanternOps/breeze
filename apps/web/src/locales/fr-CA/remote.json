@@ -846,7 +846,8 @@
   },
   "connectDevice": {
     "title": "Se connecter",
-    "chooseTitle": "Se connecter avec…"
+    "chooseTitle": "Se connecter avec…",
+    "tabHint": "L’outil s’ouvre dans un nouvel onglet. Si aucun ne s’est ouvert, le navigateur l’a bloqué : appuyez de nouveau sur le bouton de connexion."
   },
   "sessionHistoryPage": {
     "detailsTitle": "Détails de la session",

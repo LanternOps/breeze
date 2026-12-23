@@ -115,7 +115,7 @@ interface Props {
    */
   autoStart?: boolean;
   /** The viewer has connected, or a tool or a browser tab was opened: nothing is left to show here. */
-  onConnected?: () => void;
+  onConnected?: (how?: 'tab') => void;
   /** Shows why the full-size button cannot be used as text, not only to a screen reader. */
   showReason?: boolean;
 }
@@ -371,13 +371,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       const url = body?.launchUrl;
       if (typeof url === 'string' && isAllowedLauncherScheme(url)) {
         setStatus('launching');
-        if (/^https?:\/\//i.test(url)) {
+        const inTab = /^https?:\/\//i.test(url);
+        if (inTab) {
           window.open(url, '_blank', 'noopener,noreferrer');
         } else {
           tryDeepLink(url);
         }
         setTimeout(() => setStatus('idle'), 1500);
-        onConnectedRef.current?.();
+        onConnectedRef.current?.(inTab ? 'tab' : undefined);
         return;
       }
       // Defense in depth: server should have returned 422, but the

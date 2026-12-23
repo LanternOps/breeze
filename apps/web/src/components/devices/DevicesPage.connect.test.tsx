@@ -36,12 +36,18 @@ const NO_TOOL = { remoteAccessProviders: [], remoteAccessDefaultProviderId: null
 let rows: ReturnType<typeof summary>[];
 let device: object;
 let sessionStatus: string;
+let launchUrl: string;
+let statusReads: number;
+let holdStatus: Promise<string> | null;
 
 beforeEach(() => {
   state.denied = '';
   rows = [summary(1), summary(2, { status: 'offline' })];
   device = NO_TOOL;
   sessionStatus = 'pending';
+  launchUrl = 'rustdesk://1';
+  statusReads = 0;
+  holdStatus = null;
   useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: '*', action: '*' }] } } as never);
   useOrgStore.setState({ currentOrgId: null, allOrgs: true, organizationsLoaded: true, organizations: [] } as never);
   fetchMock.mockReset().mockImplementation(async (url, init) => {
@@ -50,11 +56,14 @@ beforeEach(() => {
       return Response.json({ data: rows, pagination: { page: 1, pageSize: 25, total: rows.length }, appliedSort: null, evaluatedAt: new Date().toISOString() });
     }
     const one = /^\/devices\/([0-9a-f-]{36})$/.exec(path);
-    if (one) return Response.json({ id: one[1], hostname: 'pc-1', status: 'online', osType: 'windows', orgId: 'org', orgName: 'Org', ...device });
-    if (path.endsWith('/remote-access-launch')) return Response.json({ launchUrl: 'rustdesk://1', scheme: 'rustdesk' });
+    if (one) return Response.json({ id: one[1], hostname: `pc-${Number(one[1]!.slice(-12))}`, status: 'online', osType: 'windows', orgId: 'org', orgName: 'Org', ...device });
+    if (path.endsWith('/remote-access-launch')) return Response.json({ launchUrl, scheme: launchUrl.split(':')[0] });
     if (path === '/remote/sessions' && init?.method === 'POST') return Response.json({ id: 's-1' }, { status: 201 });
     if (path.endsWith('/desktop-connect-code')) return Response.json({ code: 'abc' });
-    if (path === '/remote/sessions/s-1') return Response.json({ id: 's-1', status: sessionStatus });
+    if (path === '/remote/sessions/s-1') {
+      statusReads += 1;
+      return Response.json({ id: 's-1', status: holdStatus ? await holdStatus : sessionStatus });
+    }
     return Response.json({}, { status: 404 });
   });
 });
@@ -121,6 +130,34 @@ describe('Connect in a row of the device list', () => {
     await waitFor(() => expect(calls((p, m) => p === `/devices/${id(1)}/remote-access-launch` && m === 'POST')).toHaveLength(1));
     expect(sessions()).toEqual([]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('stays open for a tool that opens in a new tab, which a browser may block', async () => {
+    device = { remoteAccessProviders: [{ id: 'web', label: 'Web tool', kind: 'web' }], remoteAccessDefaultProviderId: 'web', hasRemoteAccessLauncher: true, remoteAccessLaunchSkipReason: null };
+    launchUrl = 'https://tool.example.com/x';
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(list());
+    fireEvent.click(await connectOf(1));
+    expect(await screen.findByTestId('connect-device-tab-hint')).toHaveTextContent(/new tab/i);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    opened.mockRestore();
+  });
+
+  it('leaves the dialog of another device open when a connection given up on comes through', async () => {
+    rows = [summary(1), summary(2)];
+    render(list());
+    fireEvent.click(await connectOf(1));
+    let late!: () => void;
+    holdStatus = new Promise((resolve) => { late = () => resolve('active'); });
+    await screen.findByText(/launching viewer/i);
+    await waitFor(() => expect(statusReads).toBeGreaterThan(0), { timeout: 4000 });
+    fireEvent.click(screen.getByTestId('connect-device-close'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(await connectOf(2));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('pc-2'));
+    await act(async () => { late(); await new Promise((r) => setTimeout(r, 20)); });
+    expect(screen.getByRole('dialog')).toHaveTextContent('pc-2');
   });
 
   it('offers the other tools without starting one', async () => {

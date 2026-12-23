@@ -24,7 +24,7 @@ export function IncidentAffectedDevices({
   const [limit, setLimit] = useState(FIRST_SHOWN);
   const ids = [...new Set(deviceIds)];
   const shown = ids.slice(0, limit);
-  const factsOf = useDeviceFacts(shown, orgId, read);
+  const factsOf = useDeviceFacts(shown, orgId, read, true);
   const connect = useDeviceConnect();
 
   return (

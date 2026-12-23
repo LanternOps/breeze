@@ -846,7 +846,8 @@
   },
   "connectDevice": {
     "title": "Conectar",
-    "chooseTitle": "Conectar com…"
+    "chooseTitle": "Conectar com…",
+    "tabHint": "A ferramenta abre em uma nova guia. Se nenhuma abriu, o navegador a bloqueou: pressione novamente o botão de conexão."
   },
   "sessionHistoryPage": {
     "detailsTitle": "Detalhes da sessão",

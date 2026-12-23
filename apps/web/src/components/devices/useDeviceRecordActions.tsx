@@ -34,6 +34,13 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
 import "../../lib/i18n";
 
+/**
+ * Devices whose removal waits for Undo or is being sent. A second one would
+ * have an Undo of its own, and undoing one would not stop the other. Shared by
+ * every menu of the page, and by one that comes back while the first waits.
+ */
+const removing = new Map<string, "undo" | "sending">();
+
 export interface DeviceRecordActionsHost {
   deviceId: string;
   /** The device as the host last read it; null until then. */
@@ -76,9 +83,6 @@ export function useDeviceRecordActions({
     actionInProgress.current = on;
     setSending(on);
   };
-  // Devices whose removal waits for Undo or is being sent. A second one would
-  // have an Undo of its own, and undoing one would not stop the other.
-  const removing = useRef(new Map<string, "undo" | "sending">());
   const refuse = (message: string): false => {
     showToast({ type: "warning", message });
     return false;
@@ -204,7 +208,7 @@ export function useDeviceRecordActions({
     }
     if (actionInProgress.current) return refuseBusy();
     const removes = action === "decommission" || action === "permanent-delete";
-    const removal = removes && removing.current.get(device.id);
+    const removal = removes && removing.get(device.id);
     if (removal) return removal === "undo" ? refuse(t("deviceRecord.removalPending")) : refuseBusy();
 
     try {
@@ -426,14 +430,14 @@ export function useDeviceRecordActions({
         case "decommission": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let cancelled = false;
-          removing.current.set(device.id, "undo");
+          removing.set(device.id, "undo");
           showToast({
             type: "undo",
             message: `Removing "${device.hostname}"...`,
             duration: 5000,
             onUndo: () => {
               cancelled = true;
-              removing.current.delete(device.id);
+              removing.delete(device.id);
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.decommissionCancelled"),
@@ -443,7 +447,7 @@ export function useDeviceRecordActions({
           });
           setTimeout(async () => {
             if (cancelled) return;
-            removing.current.set(device.id, "sending");
+            removing.set(device.id, "sending");
             try {
               await decommissionDevice(device.id, { uninstallAgent: opts?.uninstallAgent ?? true });
               showToast({
@@ -460,7 +464,7 @@ export function useDeviceRecordActions({
                     : `Failed to remove ${device.hostname}`,
               });
             } finally {
-              removing.current.delete(device.id);
+              removing.delete(device.id);
             }
           }, 5000);
           return;
@@ -491,14 +495,14 @@ export function useDeviceRecordActions({
         case "permanent-delete": {
           // Deferred execution with undo — gives the user 5 seconds to cancel
           let pdCancelled = false;
-          removing.current.set(device.id, "undo");
+          removing.set(device.id, "undo");
           showToast({
             type: "undo",
             message: `Permanently deleting "${device.hostname}"...`,
             duration: 5000,
             onUndo: () => {
               pdCancelled = true;
-              removing.current.delete(device.id);
+              removing.delete(device.id);
               showToast({
                 type: "success",
                 message: t("deviceDetailPage.permanentDeleteCancelled"),
@@ -508,9 +512,9 @@ export function useDeviceRecordActions({
           });
           setTimeout(async () => {
             if (pdCancelled) return;
-            removing.current.set(device.id, "sending");
+            removing.set(device.id, "sending");
             await runPermanentDelete(device, false);
-            removing.current.delete(device.id);
+            removing.delete(device.id);
           }, 5000);
           return;
         }

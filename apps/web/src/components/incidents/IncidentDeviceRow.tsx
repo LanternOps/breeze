@@ -29,8 +29,10 @@ export function IncidentDeviceRow({ deviceId, facts, onConnect }: {
   const { t } = useTranslation(['devices', 'common']);
   const { can } = usePermissions();
   const reasonId = useId();
-  // What the menu read about the device is newer than the list; `null`: it is gone.
-  const [device, setDevice] = useState<Device | null | undefined>(undefined);
+  // What the menu read about the device is newer than the list it was read
+  // beside, not than a later one. `null`: the device is gone.
+  const [answer, setAnswer] = useState<{ beside: typeof facts; device: Device | null } | null>(null);
+  const device = answer && answer.beside === facts ? answer.device : undefined;
   const status = device === undefined ? facts?.status ?? null : device?.status ?? null;
   const name = facts?.name ?? null;
   // A device the list request left out is not this person's to act on.
@@ -70,7 +72,7 @@ export function IncidentDeviceRow({ deviceId, facts, onConnect }: {
           name={name ?? deviceId.slice(0, 8)}
           testId={`incident-device-menu-${deviceId}`}
           leaveOut={OWN_SECTION}
-          onRead={setDevice}
+          onRead={(read) => setAnswer({ beside: facts, device: read })}
         />
       )}
     </li>

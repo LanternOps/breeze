@@ -846,7 +846,8 @@
   },
   "connectDevice": {
     "title": "Verbinden",
-    "chooseTitle": "Verbinden mit…"
+    "chooseTitle": "Verbinden mit…",
+    "tabHint": "Das Tool wird in einem neuen Tab geöffnet. Wenn sich keiner geöffnet hat, hat der Browser ihn blockiert: Klicken Sie erneut auf die Schaltfläche zum Verbinden."
   },
   "sessionHistoryPage": {
     "detailsTitle": "Sitzungsdetails",

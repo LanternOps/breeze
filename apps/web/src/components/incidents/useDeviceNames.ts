@@ -35,22 +35,32 @@ async function readFacts(ids: string[], orgId: string | null): Promise<Map<strin
  * `orgId`: the organization that holds the devices, whichever one is selected;
  * `null` asks in every organization the caller can see.
  * `read`: a value that changes with each read of the list (the answer itself).
+ * `everyRead`: the states matter too, so every read of the list asks again.
  */
 export function useDeviceFacts(
   ids: readonly string[],
   orgId: string | null,
   read?: unknown,
+  everyRead = false,
 ): (id: string) => DeviceFacts | null | undefined {
   const [facts, setFacts] = useState<ReadonlyMap<string, DeviceFacts | null>>(new Map());
   const askedRef = useRef(new Set<string>());
   const key = [...new Set(ids)].join(',');
+  // The read that each id was last asked with: an answer to an older one is dropped.
+  const turnRef = useRef({ read, turn: 0 });
 
   useEffect(() => {
+    if (everyRead && turnRef.current.read !== read) {
+      turnRef.current = { read, turn: turnRef.current.turn + 1 };
+      askedRef.current = new Set();
+    }
+    const { turn } = turnRef.current;
     const fresh = key.split(',').filter((id) => id && !askedRef.current.has(id));
     if (fresh.length === 0) return;
     fresh.forEach((id) => askedRef.current.add(id));
     const settle = (batch: string[], found: ReadonlyMap<string, DeviceFacts>) =>
       setFacts((current) => {
+        if (turn !== turnRef.current.turn) return current;
         const next = new Map(current);
         batch.forEach((id) => next.set(id, found.get(id) ?? null));
         return next;
@@ -65,19 +75,21 @@ export function useDeviceFacts(
         (found) => settle(batch, found),
         (err: unknown) => {
           console.warn('[useDeviceNames] device names could not be read:', err);
+          if (turn !== turnRef.current.turn) return;
           batch.forEach((id) => askedRef.current.delete(id));
-          settle(batch, new Map());
+          // What an earlier read brought stays on screen.
+          setFacts((current) => new Map([...batch.map((id) => [id, null] as const), ...current]));
         },
       );
     }
-  }, [key, orgId, read]);
+  }, [key, orgId, read, everyRead]);
 
   return (id) => facts.get(id);
 }
 
 /** Only the names: `undefined` while they load, `null` when there is none to be had. */
-export function useDeviceNames(...args: Parameters<typeof useDeviceFacts>): (id: string) => string | null | undefined {
-  const factsOf = useDeviceFacts(...args);
+export function useDeviceNames(ids: readonly string[], orgId: string | null, read?: unknown): (id: string) => string | null | undefined {
+  const factsOf = useDeviceFacts(ids, orgId, read);
   return (id) => {
     const facts = factsOf(id);
     return facts && facts.name;

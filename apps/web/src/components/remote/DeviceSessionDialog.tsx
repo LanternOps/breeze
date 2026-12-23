@@ -81,7 +81,8 @@ interface DesktopConnectProps {
   onPreparingChange: (preparing: boolean) => void;
   /** The press that opened the dialog was already the press on Connect. */
   autoStart?: boolean;
-  onConnected?: () => void;
+  /** `tab`: a tool was opened in a new tab, and nothing says whether the browser let it. */
+  onConnected?: (how?: 'tab') => void;
   /** Shows why no desktop session is possible as text beside the button. */
   showReason?: boolean;
 }

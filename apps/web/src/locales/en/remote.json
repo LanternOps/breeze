@@ -846,7 +846,8 @@
   },
   "connectDevice": {
     "title": "Connect",
-    "chooseTitle": "Connect with…"
+    "chooseTitle": "Connect with…",
+    "tabHint": "The tool opens in a new tab. If none opened, your browser blocked it: press the connect button again."
   },
   "sessionHistoryPage": {
     "detailsTitle": "Session details",

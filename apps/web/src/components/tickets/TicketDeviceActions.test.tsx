@@ -14,7 +14,7 @@ vi.mock('../../stores/auth', () => ({
   fetchWithAuth,
   registerOrgIdProvider: vi.fn(),
   handleSessionExpired: vi.fn(),
-  useAuthStore: Object.assign((select: (s: object) => unknown) => select({ tokens: null, user: undefined }), { getState: () => ({ tokens: null, user: undefined }) }),
+  useAuthStore: Object.assign((select: (s: object) => unknown) => select({ tokens: null, user: undefined }), { subscribe: vi.fn(), getState: () => ({ tokens: null, user: undefined, sessionGeneration: 1 }) }),
 }));
 const denied = vi.hoisted(() => new Set<string>());
 vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ permissions: [], can: (r: string, a: string) => !denied.has(`${r}:${a}`) }) }));
@@ -28,6 +28,7 @@ vi.mock('./TicketDetailsSections', () => ({ default: () => null }));
 import { useState } from 'react';
 import TicketEndpointLine from './TicketEndpointLine';
 import TicketSituationColumn from './TicketSituationColumn';
+import TicketWorkbench from './TicketWorkbench';
 import { useTicketEndpoint } from './useTicketEndpoint';
 import type { TicketDetail } from './ticketConfig';
 
@@ -164,6 +165,20 @@ describe('the device of a ticket', () => {
     expect(screen.getByTestId('ticket-endpoint-status')).toHaveTextContent('Maintenance');
   });
 
+  it('removes the device once, whichever of its menus is pressed', async () => {
+    answers['DELETE /devices/dev-1'] = () => ({ success: true });
+    await show();
+    pick(await openMenu(), 'decommission');
+    fireEvent.click(screen.getByTestId('device-actions-remove-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('device-actions-remove-confirm')).toBeNull());
+    pick(await openMenu('ticket-endpoint-line-menu'), 'decommission');
+    fireEvent.click(screen.getByTestId('device-actions-remove-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+    const undo = showToast.mock.calls.map(([toast]) => toast).filter((toast) => toast.type === 'undo');
+    expect(undo).toHaveLength(1);
+    act(() => undo[0].onUndo());
+  });
+
   it('has the same menu beside the narrow line', async () => {
     await show();
     expect(actionIds(await openMenu('ticket-endpoint-line-menu'))).toContain('reboot');
@@ -195,6 +210,48 @@ describe('the alerts of a ticket', () => {
     expect(screen.queryByTestId('ticket-alert-ack-a1')).toBeNull();
     expect(screen.getByTestId('ticket-alert-resolve-a1')).toBeInTheDocument();
     expect(reads('/devices/dev-1/alerts?status=active&limit=3')).toBe(2);
+  });
+
+  it('shows the only alert as acknowledged until the list is read again', async () => {
+    answers['POST /alerts/a1/acknowledge'] = () => ({ id: 'a1', status: 'acknowledged' });
+    await show();
+    answers['GET /devices/dev-1/alerts?status=active&limit=3'] = () => new Promise(() => {});
+    fireEvent.click(screen.getByTestId('ticket-endpoint-alert-ack-a1'));
+    await waitFor(() => expect(screen.getByTestId('ticket-endpoint-alert-a1')).toHaveTextContent('Acknowledged'));
+    expect(screen.queryByTestId('ticket-endpoint-alert-ack-a1')).toBeNull();
+    expect(screen.queryByTestId('ticket-endpoint-line-alerts')).toBeNull();
+  });
+
+  it('never paints the alerts of one ticket on the next', async () => {
+    const ticket = (id: string, alert: string) => ({ data: {
+      id, internalNumber: id, subject: id, status: 'open', priority: 'normal', source: 'portal', orgId: 'org-1', orgName: 'Acme', deviceId: null, deviceHostname: null,
+      assignedTo: null, tags: [], createdAt: '2026-06-01T10:00:00Z', updatedAt: '2026-06-01T10:00:00Z', comments: [], alertLinks: [link(alert)],
+    } });
+    answers['GET /tickets/t-a'] = () => ticket('t-a', 'a1');
+    answers['GET /tickets/t-b'] = () => ticket('t-b', 'b1');
+    let accept!: (v: unknown) => void;
+    answers['POST /alerts/a1/acknowledge'] = () => new Promise((resolve) => { accept = resolve; });
+    const { rerender } = render(<TicketWorkbench ticketId="t-a" />);
+    fireEvent.click(await screen.findByTestId('ticket-alert-ack-a1'));
+    await waitFor(() => expect(accept).toBeDefined());
+    rerender(<TicketWorkbench ticketId="t-b" />);
+    await screen.findByTestId('ticket-alert-b1');
+    await act(async () => { accept({ id: 'a1', status: 'acknowledged' }); });
+    expect(screen.getByTestId('ticket-alert-b1')).toHaveTextContent('Active');
+    expect(screen.queryByTestId('ticket-alert-a1')).toBeNull();
+  });
+
+  it('paints an acknowledged alert on its ticket and reads the ticket again', async () => {
+    let status = 'active';
+    answers['GET /tickets/t-a'] = () => ({ data: {
+      id: 't-a', internalNumber: 't-a', subject: 't-a', status: 'open', priority: 'normal', source: 'portal', orgId: 'org-1', orgName: 'Acme', deviceId: null, deviceHostname: null,
+      assignedTo: null, tags: [], createdAt: '2026-06-01T10:00:00Z', updatedAt: '2026-06-01T10:00:00Z', comments: [], alertLinks: [link('a1', { alertStatus: status })],
+    } });
+    answers['POST /alerts/a1/acknowledge'] = () => { status = 'acknowledged'; return { id: 'a1', status }; };
+    render(<TicketWorkbench ticketId="t-a" />);
+    fireEvent.click(await screen.findByTestId('ticket-alert-ack-a1'));
+    await waitFor(() => expect(screen.getByTestId('ticket-alert-a1')).toHaveTextContent('Acknowledged'));
+    await waitFor(() => expect(reads('/tickets/t-a')).toBe(2));
   });
 
   it('resolves through the dialog of the alerts list', async () => {

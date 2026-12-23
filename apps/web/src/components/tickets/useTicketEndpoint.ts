@@ -31,7 +31,7 @@ export interface EndpointDevice {
   noDefaultRemoteTool?: boolean;
 }
 
-export type ActiveAlert = { id: string; title: string; severity: string };
+export type ActiveAlert = { id: string; title: string; severity: string; /** Set once it was acted on here; as read, it is active. */ status?: string };
 
 export type DeviceState =
   | { kind: 'loading' }
@@ -48,8 +48,8 @@ export interface TicketEndpoint {
   refreshDevice?: () => Promise<void>;
   /** Reads the active alerts again, in place. */
   refreshAlerts?: () => Promise<void>;
-  /** An alert that is no longer active leaves the list before the next read. */
-  dropAlert?: (alertId: string) => void;
+  /** Shows the status an alert was given here until the next read. */
+  patchAlert?: (alertId: string, status: string) => void;
 }
 
 const LOADING: DeviceState = { kind: 'loading' };
@@ -97,10 +97,13 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
   // end of the panel and a change made here take one too, so that an answer
   // from before them is dropped.
   const deviceTurn = useRef(0);
+  // An action can answer after its ticket was left: what it then asks for is not wanted.
+  const shownId = useRef(deviceId);
+  shownId.current = deviceId;
   const alertsTurn = useRef(0);
 
   const readDevice = useCallback(async (again: boolean) => {
-    if (!deviceId || !enabled) return;
+    if (!deviceId || !enabled || shownId.current !== deviceId) return;
     const turn = ++deviceTurn.current;
     const settle = (next: DeviceState) => { if (turn === deviceTurn.current) setDevice({ forId: deviceId, state: next }); };
     // The state on screen was true a moment ago: it stays, and the person is told.
@@ -135,8 +138,10 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
   // answered, so a 403 never fans out into two more refusals.
   const readyId = state.kind === 'ready' ? state.device.id : null;
 
+  const readyIdRef = useRef(readyId);
+  readyIdRef.current = readyId;
   const readAlerts = useCallback(async () => {
-    if (!readyId) return;
+    if (!readyId || readyIdRef.current !== readyId) return;
     const turn = ++alertsTurn.current;
     try {
       const res = await fetchWithAuth(`/devices/${readyId}/alerts?status=active&limit=3`);
@@ -175,13 +180,13 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
     };
   }, [readyId, readAlerts]);
 
-  const dropAlert = useCallback((alertId: string) => {
+  const patchAlert = useCallback((alertId: string, status: string) => {
+    if (readyIdRef.current !== readyId) return;
     alertsTurn.current += 1;
-    // The last row waits for the read that follows: only the server may say that there is none.
-    setAlerts((now) => (now && Array.isArray(now.value) && now.value.length > 1
-      ? { ...now, value: now.value.filter((a) => a.id !== alertId) }
+    setAlerts((now) => (now && Array.isArray(now.value)
+      ? { ...now, value: now.value.map((a) => (a.id === alertId ? { ...a, status } : a)) }
       : now));
-  }, []);
+  }, [readyId]);
 
   return {
     state,
@@ -189,6 +194,6 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
     alerts: readyId && alerts?.forId === readyId ? alerts.value : null,
     refreshDevice: useCallback(() => readDevice(true), [readDevice]),
     refreshAlerts: readAlerts,
-    dropAlert,
+    patchAlert,
   };
 }

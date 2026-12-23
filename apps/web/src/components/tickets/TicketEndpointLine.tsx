@@ -32,9 +32,10 @@ export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint,
   const online = status === 'online';
   const lastSeen = device?.lastSeenAt && !Number.isNaN(new Date(device.lastSeenAt).getTime()) ? device.lastSeenAt : null;
   const user = endpoint.session?.value?.username ?? null;
-  const alertCount = Array.isArray(endpoint.alerts) ? endpoint.alerts.length : 0;
+  const active = Array.isArray(endpoint.alerts) ? endpoint.alerts.filter((a) => (a.status ?? 'active') === 'active') : [];
+  const alertCount = active.length;
   // The count takes the colour of its worst alert (status colour for status).
-  const severities = Array.isArray(endpoint.alerts) ? endpoint.alerts.map((a) => a.severity) : [];
+  const severities = active.map((a) => a.severity);
   const alertTone = severities.includes('critical') ? 'text-destructive-ink'
     : severities.some((v) => v === 'high' || v === 'medium') ? 'text-warning-ink'
     : 'text-foreground';

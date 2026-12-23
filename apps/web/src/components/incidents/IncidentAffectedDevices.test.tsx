@@ -71,6 +71,19 @@ describe('the devices of an incident', () => {
     expect(calls('GET').filter((u) => u === `/devices/${A}`)).toHaveLength(1);
   });
 
+  it('shows the state that the next read of the incident brings', async () => {
+    const { rerender } = render(<IncidentAffectedDevices deviceIds={[B]} orgId="org-b" read={1} />);
+    await waitFor(() => expect(screen.getByTestId(`incident-device-connect-${B}`)).toHaveAttribute('aria-disabled', 'true'));
+    const before = LIST[B]!;
+    LIST[B] = { ...before, status: 'online' };
+    try {
+      rerender(<IncidentAffectedDevices deviceIds={[B]} orgId="org-b" read={2} />);
+      expect(screen.getByText('ws-02')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId(`incident-device-status-${B}`)).toHaveTextContent('Online'));
+      expect(screen.getByTestId(`incident-device-connect-${B}`)).not.toHaveAttribute('aria-disabled');
+    } finally { LIST[B] = before; }
+  });
+
   it('offers no Connect without the permission', async () => {
     denied.add('remote:access');
     await show();

@@ -204,7 +204,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
               {alerts.map((a) => (
                 <TicketAlertRow
                   key={a.id}
-                  alert={{ ...a, status: 'active' }}
+                  alert={{ ...a, status: a.status ?? 'active' }}
                   fallbackTitle={t('ticketFocus.endpoint.untitledAlert')}
                   testId="ticket-endpoint-alert"
                   actions={alertActions}

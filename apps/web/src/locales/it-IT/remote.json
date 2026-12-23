@@ -846,7 +846,8 @@
   },
   "connectDevice": {
     "title": "Connetti",
-    "chooseTitle": "Connetti con…"
+    "chooseTitle": "Connetti con…",
+    "tabHint": "Lo strumento si apre in una nuova scheda. Se non se ne è aperta nessuna, il browser l’ha bloccata: premi di nuovo il pulsante di connessione."
   },
   "sessionHistoryPage": {
     "detailsTitle": "Dettagli della sessione",
