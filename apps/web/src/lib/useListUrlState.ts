@@ -31,6 +31,9 @@ export interface ListUrlState<F extends FilterValues> extends UrlState<F> {
 const DEFAULT_PAGE_SIZE: ListPageSize = 50;
 const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
+/** What the routes take, without the half character a plain cut can leave (the link could not hold it). */
+const cut = (search: string) => search.slice(0, LIST_SEARCH_MAX).replace(/[\uD800-\uDBFF]$/, '');
+
 interface Options<F extends FilterValues> {
   /** The tab ids the page's hash may start with. */
   tabs: readonly string[];
@@ -52,7 +55,7 @@ function parse<F extends FilterValues>(hash: string, { tabs, filters: known, pag
   const page = Number(params.page?.[0]);
   const size = Number(params.size?.[0]);
   return {
-    search: (params.q?.join(',') ?? '').slice(0, LIST_SEARCH_MAX),
+    search: cut(params.q?.join(',') ?? ''),
     filters,
     page: Number.isSafeInteger(page) && page >= 1 ? page : 1,
     pageSize: (pageSizes as readonly number[]).includes(size) ? (size as ListPageSize) : DEFAULT_PAGE_SIZE,
@@ -99,7 +102,7 @@ export function useListUrlState<F extends FilterValues>(options: Options<F>): Li
   return {
     ...state,
     ready,
-    setSearch: (search) => update({ search: search.slice(0, LIST_SEARCH_MAX) }),
+    setSearch: (search) => update({ search: cut(search) }),
     setFilter: (name, value) => update({ filters: { ...state.filters, [name]: value } }),
     setPage: (page) => update({ page }),
     setPageSize: (pageSize) => update({ pageSize }),

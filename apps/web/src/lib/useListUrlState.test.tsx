@@ -63,6 +63,9 @@ describe('useListUrlState', () => {
     expect(window.location.hash).toBe('#q=alpha%2C%20b&os=linux');
     type('x'.repeat(130));
     expect(state()[1]).toHaveLength(100);
+    // Never half a character: the link could not hold it.
+    type(`${'x'.repeat(99)}😀`);
+    expect(state()[1]).toBe('x'.repeat(99));
     fireEvent.click(screen.getByText('clear'));
     expect(state()).toEqual([true, '', null, 1, 50]);
     expect(window.location.hash).toBe('');

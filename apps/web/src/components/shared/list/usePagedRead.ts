@@ -1,7 +1,16 @@
 import { useEffect, useRef } from 'react';
 import { fetchWithAuth } from '@/stores/auth';
+import { lastPage } from './ListPager';
 import { readBody, useRead } from '../states/useRead';
 import type { LoadError } from '../states/loadError';
+
+/**
+ * The page a pager shows. While another page loads, `total` is still that of
+ * the rows on screen, so it must not call the page asked for "past the end".
+ */
+export function shownPage(page: number, pageSize: number, total: number | null, loading: boolean): number {
+  return loading && total !== null ? Math.min(page, lastPage(total, pageSize)) : page;
+}
 
 export interface PagedRead<T> {
   /** The latest answer; while another page or filter loads, the one before it. */

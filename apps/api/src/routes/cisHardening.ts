@@ -37,7 +37,8 @@ export const cisHardeningRoutes = new Hono();
 const osTypeSchema = z.enum(['windows', 'macos', 'linux']);
 const baselineLevelSchema = z.enum(['l1', 'l2', 'custom']);
 
-const listSearchSchema = z.string().trim().min(1).max(100).optional();
+// Postgres text holds no null character.
+const listSearchSchema = z.string().trim().min(1).max(100).refine((value) => !value.includes('\0')).optional();
 
 /** The text appears in one of the columns, in any case; `%`, `_` and `\\` in it are text. */
 function searchCondition(search: string, columns: AnyColumn[]): SQL {

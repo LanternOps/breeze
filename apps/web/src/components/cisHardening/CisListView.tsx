@@ -4,6 +4,7 @@ import '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { SearchBox } from '../shared/filter/SearchBox';
 import { ListPager } from '../shared/list';
+import { shownPage } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
 import type { CisList } from './useCisList';
 
@@ -72,7 +73,7 @@ export function CisListView<Row, F extends Record<string, readonly string[]>>({
           </table>
         </div>
         <ListPager
-          page={view.page}
+          page={shownPage(view.page, view.pageSize, total, read.loading)}
           pageSize={view.pageSize}
           total={total}
           pageRowCount={rows.length}

@@ -5212,7 +5212,8 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           { $ref: '#/components/parameters/idParam' },
           { $ref: '#/components/parameters/pageParam' },
           { $ref: '#/components/parameters/limitParam' },
-          { name: 'status', in: 'query', schema: { type: 'string', enum: ['compliant', 'non_compliant', 'pending', 'error'] } }
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['compliant', 'non_compliant', 'pending', 'error'] } },
+          { name: 'orgId', in: 'query', description: 'Only the devices of this organization; read for a partner-wide configuration policy', schema: { type: 'string', format: 'uuid' } }
         ],
         responses: {
           '200': {
@@ -5224,7 +5225,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   properties: {
                     data: { type: 'array', items: { $ref: '#/components/schemas/PolicyCompliance' } },
                     pagination: { $ref: '#/components/schemas/Pagination' },
-                    overall: { type: 'object' },
+                    overall: { type: 'object', description: 'Numbers of the results that match status' },
+                    totals: { type: 'object', description: 'Numbers of all results; configuration policies only' },
+                    hasRules: { type: 'boolean', description: 'Configuration policies only' },
+                    coverage: { type: 'object', description: 'Partner-wide configuration policies only' },
                     trend: { type: 'array', items: { type: 'object' } },
                     policies: { type: 'array', items: { type: 'object' } },
                     nonCompliantDevices: { type: 'array', items: { type: 'object' } }

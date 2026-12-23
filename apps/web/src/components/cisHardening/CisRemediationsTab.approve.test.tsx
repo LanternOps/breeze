@@ -161,6 +161,17 @@ describe('CisRemediationsTab approve/reject (#9605)', () => {
     await waitFor(() => expect(listCalls()).toBe(before + 1));
   });
 
+  it('takes no decision from a row while the list is read again', async () => {
+    mockApi();
+    const { rerender } = render(<CisRemediationsTab refreshKey={0} />);
+    await screen.findByText('host-pending');
+    expect(within(row('host-pending')).getByRole('button', { name: /approve/i })).toBeEnabled();
+    fetchWithAuth.mockImplementation(() => new Promise(() => {}));
+    rerender(<CisRemediationsTab refreshKey={1} />);
+    expect(within(row('host-pending')).getByRole('button', { name: /approve/i })).toBeDisabled();
+    expect(within(row('host-pending')).getByRole('button', { name: /reject/i })).toBeDisabled();
+  });
+
   it('keeps the dialog and note open after a server error so the user can retry', async () => {
     mockApi(() => json({ error: 'Failed to queue remediation actions, approval rolled back' }, 500));
     render(<CisRemediationsTab refreshKey={0} />);

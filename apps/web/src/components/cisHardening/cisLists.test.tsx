@@ -111,6 +111,25 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     expect(screen.queryByText(text(51))).toBeNull();
   });
 
+  it('goes to the page of a link that is followed inside the open list, and to the last page past the end', async () => {
+    const answerFor = (total: (search: string | null) => number) => fetchMock.mockImplementation(async (url) => {
+      const params = new URL(String(url), 'http://x').searchParams;
+      const offset = Number(params.get('offset'));
+      const all = total(params.get('search'));
+      return answer({ data: offset < all ? [row(offset + 1)] : [], pagination: { total: all } });
+    });
+    answerFor((search) => (search ? 1 : 540));
+    window.history.replaceState(null, '', '#q=x');
+    render(draw());
+    await screen.findByText(text(1));
+    window.location.hash = '#page=3';
+    expect(await screen.findByText(text(101))).toBeInTheDocument();
+    expect(window.location.hash).toBe('#page=3');
+    window.location.hash = '#page=99';
+    expect(await screen.findByText(text(501))).toBeInTheDocument();
+    expect(window.location.hash).toBe('#page=11');
+  });
+
   it('shows a failed read with Retry in place of the rows', async () => {
     fetchMock.mockResolvedValue(answer({}, 500));
     render(draw());

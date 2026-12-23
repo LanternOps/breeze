@@ -285,7 +285,8 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
             </td>
             {canDecide && (
               <td className="px-4 py-3 text-right">
-                {isDecidable(rem) && (() => {
+                {/* No decision from a row that is being read again: it may be decided already. */}
+              {isDecidable(rem) && (() => {
                   // Maker/checker: the route refuses to let the requester
                   // approve their own action (rejecting it is allowed).
                   const ownRequest = !!currentUserId && rem.requestedBy === currentUserId;
@@ -297,7 +298,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                         <button
                           type="button"
                           onClick={() => openDecision(rem, true)}
-                          disabled={ownRequest}
+                          disabled={ownRequest || list.read.loading}
                           aria-label={ownRequest
                             ? `${t('cisHardeningCisRemediationsTab.decision.approve')}: ${t('cisHardeningCisRemediationsTab.decision.ownRequest')}`
                             : undefined}
@@ -311,8 +312,9 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
                       <button
                         type="button"
                         onClick={() => openDecision(rem, false)}
+                        disabled={list.read.loading}
                         data-testid={`cis-remediation-reject-${rem.id}`}
-                        className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+                        className="inline-flex h-8 items-center gap-1 rounded-md border px-2.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:pointer-events-none disabled:opacity-50"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                         {t('cisHardeningCisRemediationsTab.decision.reject')}

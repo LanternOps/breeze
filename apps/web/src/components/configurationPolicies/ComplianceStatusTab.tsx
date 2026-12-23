@@ -11,7 +11,7 @@ import { useListUrlState } from '@/lib/useListUrlState';
 import { cn } from '@/lib/utils';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { DeviceCell, ListPager } from '../shared/list';
-import { usePagedRead } from '../shared/list/usePagedRead';
+import { shownPage, usePagedRead } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
 
 const STATUSES = ['compliant', 'non_compliant', 'pending', 'error'] as const;
@@ -201,7 +201,7 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
           </table>
         </div>
         <ListPager
-          page={view.page}
+          page={shownPage(view.page, view.pageSize, total, read.loading)}
           pageSize={view.pageSize}
           pageSizes={PAGE_SIZES}
           total={total}
