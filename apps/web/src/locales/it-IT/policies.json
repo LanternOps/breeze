@@ -2094,7 +2094,6 @@
       "software": "Software",
       "progress": "Avanzamento",
       "createdBy": "Creato da",
-      "noDeploymentsMatchYourFilters": "Nessuna distribuzione corrisponde ai filtri.",
       "running3": "running",
       "pending": "pending",
       "inProgress": "In corso",
@@ -2147,11 +2146,14 @@
       "retryStarted": "Nuovo tentativo avviato",
       "failedToRetryDeployment": "Impossibile ripetere la distribuzione",
       "failedToLoadDeployment": "Impossibile caricare la distribuzione",
+      "failedToLoadResults": "Impossibile caricare i risultati dei dispositivi",
+      "resultsNotRefreshed": "Impossibile rileggere i risultati. I dati visualizzati potrebbero non essere aggiornati.",
       "loadingDeployment": "Caricamento della distribuzione…",
       "devicesFinished": "{{finished}} dispositivi su {{total}} completati",
       "setupNeeded": "Configurazione necessaria",
       "managerUnavailableSummary_one": "Su {{count}} dispositivo manca il gestore di pacchetti. È una configurazione una tantum del dispositivo: installa winget (Windows) o Homebrew (macOS); fino ad allora ogni distribuzione tramite gestore di pacchetti fallirà.",
       "managerUnavailableSummary_other": "Su {{count}} dispositivi manca il gestore di pacchetti. È una configurazione una tantum dei dispositivi: installa winget (Windows) o Homebrew (macOS); fino ad allora ogni distribuzione tramite gestore di pacchetti fallirà.",
+      "countedOnThisPage": "Conteggio relativo solo a questa pagina.",
       "deviceOutputTail": "Output del dispositivo (ultime righe)"
     },
     "deploymentWizard": {

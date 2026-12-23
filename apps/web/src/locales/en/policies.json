@@ -2094,7 +2094,6 @@
       "software": "Software",
       "progress": "Progress",
       "createdBy": "Created by",
-      "noDeploymentsMatchYourFilters": "No deployments match your filters.",
       "running3": "running",
       "pending": "pending",
       "inProgress": "In progress",
@@ -2147,11 +2146,14 @@
       "retryStarted": "Retry started",
       "failedToRetryDeployment": "Failed to retry deployment",
       "failedToLoadDeployment": "Failed to load deployment",
+      "failedToLoadResults": "The device results could not be loaded",
+      "resultsNotRefreshed": "The results could not be read again. What is shown may be out of date.",
       "loadingDeployment": "Loading deployment…",
       "devicesFinished": "{{finished}} of {{total}} devices finished",
       "setupNeeded": "Setup needed",
       "managerUnavailableSummary_one": "{{count}} device is missing its package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) there; until then every package-manager deployment to it will fail.",
       "managerUnavailableSummary_other": "{{count}} devices are missing their package manager. This is a one-time device setup task — install winget (Windows) or Homebrew (macOS) on them; until then every package-manager deployment to them will fail.",
+      "countedOnThisPage": "Counted on this page only.",
       "deviceOutputTail": "Device output (last lines)"
     },
     "deploymentWizard": {

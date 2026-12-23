@@ -2094,7 +2094,6 @@
       "software": "Logiciels",
       "progress": "Progrès",
       "createdBy": "Créé par",
-      "noDeploymentsMatchYourFilters": "Aucun déploiement ne correspond à vos filtres.",
       "running3": "En cours",
       "pending": "En attente",
       "inProgress": "En cours",
@@ -2147,11 +2146,14 @@
       "retryStarted": "Nouvelle tentative lancée",
       "failedToRetryDeployment": "Échec de la nouvelle tentative du déploiement",
       "failedToLoadDeployment": "Échec du chargement du déploiement",
+      "failedToLoadResults": "Impossible de charger les résultats des appareils",
+      "resultsNotRefreshed": "Impossible de relire les résultats. Ce qui est affiché n’est peut-être plus à jour.",
       "loadingDeployment": "Chargement du déploiement…",
       "devicesFinished": "{{finished}} appareils sur {{total}} terminés",
       "setupNeeded": "Configuration requise",
       "managerUnavailableSummary_one": "Le gestionnaire de paquets est absent sur {{count}} appareil. Il s'agit d'une configuration ponctuelle : installez-y winget (Windows) ou Homebrew (macOS); d'ici là, tout déploiement par gestionnaire de paquets échouera.",
       "managerUnavailableSummary_other": "Le gestionnaire de paquets est absent sur {{count}} appareils. Il s'agit d'une configuration ponctuelle : installez-y winget (Windows) ou Homebrew (macOS); d'ici là, tout déploiement par gestionnaire de paquets échouera.",
+      "countedOnThisPage": "Compté sur cette page seulement.",
       "deviceOutputTail": "Sortie de l’appareil (dernières lignes)"
     },
     "deploymentWizard": {

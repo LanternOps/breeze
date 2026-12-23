@@ -2094,7 +2094,6 @@
       "software": "Software",
       "progress": "Progreso",
       "createdBy": "Creado por",
-      "noDeploymentsMatchYourFilters": "Ninguna implementación coincide con sus filtros.",
       "running3": "en ejecución",
       "pending": "pendiente",
       "inProgress": "En curso",
@@ -2147,11 +2146,14 @@
       "retryStarted": "Reintento iniciado",
       "failedToRetryDeployment": "No se pudo reintentar la implementación",
       "failedToLoadDeployment": "No se pudo cargar la implementación",
+      "failedToLoadResults": "No se pudieron cargar los resultados de los dispositivos",
+      "resultsNotRefreshed": "No se pudieron volver a leer los resultados. Lo que se muestra puede estar desactualizado.",
       "loadingDeployment": "Cargando implementación…",
       "devicesFinished": "{{finished}} de {{total}} dispositivos finalizados",
       "setupNeeded": "Requiere configuración",
       "managerUnavailableSummary_one": "A {{count}} dispositivo le falta su gestor de paquetes. Es una tarea de configuración única del dispositivo: instala winget (Windows) o Homebrew (macOS) allí; hasta entonces, todas las implementaciones con gestor de paquetes fallarán.",
       "managerUnavailableSummary_other": "A {{count}} dispositivos les falta su gestor de paquetes. Es una tarea de configuración única del dispositivo: instala winget (Windows) o Homebrew (macOS) en ellos; hasta entonces, todas las implementaciones con gestor de paquetes fallarán.",
+      "countedOnThisPage": "Contados solo en esta página.",
       "deviceOutputTail": "Salida del dispositivo (últimas líneas)"
     },
     "deploymentWizard": {

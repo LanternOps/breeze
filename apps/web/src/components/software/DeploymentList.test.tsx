@@ -8,6 +8,7 @@ import { fetchWithAuth } from "../../stores/auth";
 vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -211,22 +212,129 @@ describe("DeploymentList", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  /** The parameters of each read of the list, first to last. */
+  const listReads = () => fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.startsWith("/software/deployments?"))
+    .map((url) => Object.fromEntries(new URLSearchParams(url.split("?")[1])));
+
   it.each([
     // West and east of UTC, so that a day read in UTC gives another result.
-    ["America/Los_Angeles", "2026-07-20", ["2026-07-20T06:59:59.999Z", "2026-07-20T07:00:00Z", "2026-07-21T06:59:59.999Z", "2026-07-21T07:00:00Z"]],
-    ["Asia/Tokyo", "2026-07-20", ["2026-07-19T14:59:59.999Z", "2026-07-19T15:00:00Z", "2026-07-20T14:59:59.999Z", "2026-07-20T15:00:00Z"]],
+    ["America/Los_Angeles", "2026-07-20", "2026-07-20T07:00:00.000Z", "2026-07-21T07:00:00.000Z"],
+    ["Asia/Tokyo", "2026-07-20", "2026-07-19T15:00:00.000Z", "2026-07-20T15:00:00.000Z"],
     // The clock goes back at midnight: 4 April has 25 hours there.
-    ["America/Santiago", "2026-04-04", ["2026-04-04T02:59:59.999Z", "2026-04-04T03:00:00Z", "2026-04-05T03:30:00Z", "2026-04-05T04:00:00Z"]],
+    ["America/Santiago", "2026-04-04", "2026-04-04T03:00:00.000Z", "2026-04-05T04:00:00.000Z"],
     // The clock goes forward at midnight: 6 September starts at 01:00 there.
-    ["America/Santiago", "2026-09-06", ["2026-09-06T03:59:59.999Z", "2026-09-06T04:00:00Z", "2026-09-07T02:59:59.999Z", "2026-09-07T03:00:00Z"]],
-  ])("includes the whole chosen day in the reader's own time: %s, %s", async (zone, day, times) => {
+    ["America/Santiago", "2026-09-06", "2026-09-06T04:00:00.000Z", "2026-09-07T03:00:00.000Z"],
+  ])("asks for the whole chosen day in the reader's own time: %s, %s", async (zone, day, createdFrom, createdBefore) => {
     process.env.TZ = zone;
-    const names = ["Evening before", "First minute", "Last minute", "Next day"];
-    fetchMock.mockResolvedValue(jsonResponse(listPayload(names.map((name, i) => ({ ...DEP_COMPLETED, id: name, name, createdAt: times[i]! })))));
+    fetchMock.mockImplementation(async () => jsonResponse(listPayload([DEP_COMPLETED])));
     const { container } = render(<DeploymentList />);
-    await screen.findByText("First minute");
+    await screen.findByText("Firefox Patch");
     for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: day } });
-    expect(names.filter((name) => screen.queryByText(name))).toEqual(["First minute", "Last minute"]);
+    await waitFor(() => expect(listReads().at(-1)).toEqual({ page: "1", limit: "20", createdFrom, createdBefore }));
+  });
+
+  describe("filters", () => {
+    const answers = (answer: (params: URLSearchParams) => unknown) =>
+      fetchMock.mockImplementation(async (url: string) => jsonResponse(answer(new URLSearchParams(url.split("?")[1]))));
+    const choose = (testId: string, value: string) =>
+      fireEvent.change(screen.getByTestId(testId), { target: { value } });
+
+    it("asks the server, goes to page 1 and shows the server's total", async () => {
+      answers((params) => params.has("status")
+        ? { ...listPayload([DEP_COMPLETED], 31) }
+        : { ...listPayload([DEP_IN_PROGRESS], 45) });
+      render(<DeploymentList />);
+      await screen.findByText("Chrome Rollout");
+      expect(screen.getByTestId("deployment-list-count")).toHaveTextContent("45 deployments found.");
+      fireEvent.click(screen.getByTestId("deployment-page-next"));
+      await waitFor(() => expect(listReads().at(-1)).toEqual({ page: "2", limit: "20" }));
+
+      choose("deployment-status-filter", "completed");
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+      expect(listReads().at(-1)).toEqual({ page: "1", limit: "20", status: "completed" });
+      expect(screen.getByTestId("deployment-list-count")).toHaveTextContent("31 deployments found.");
+
+      choose("deployment-type-filter", "scheduled");
+      await waitFor(() => expect(listReads().at(-1)).toEqual({ page: "1", limit: "20", status: "completed", scheduleType: "scheduled" }));
+      // Never one read of the old page with the new filter.
+      expect(listReads()).toHaveLength(4);
+    });
+
+    it("does not show the rows or the number of one filter as those of the next, and drops a late answer", async () => {
+      const pending: Record<string, (value: Response) => void> = {};
+      fetchMock.mockImplementation((url: string) => {
+        const status = new URLSearchParams(url.split("?")[1]).get("status") ?? "all";
+        if (status === "all") return Promise.resolve(jsonResponse(listPayload([DEP_PENDING])));
+        return new Promise((resolve) => { pending[status] = resolve; });
+      });
+      render(<DeploymentList />);
+      await screen.findByText("Zoom Update");
+
+      choose("deployment-status-filter", "in_progress");
+      expect(screen.queryByText("Zoom Update")).not.toBeInTheDocument();
+      expect(screen.getByTestId("deployment-list-count")).not.toHaveTextContent(/\d/);
+      expect(await screen.findByTestId("deployment-list-loading")).toBeInTheDocument();
+      choose("deployment-status-filter", "completed");
+      pending.completed!(jsonResponse(listPayload([DEP_COMPLETED])));
+      await screen.findByText("Firefox Patch");
+      pending.in_progress!(jsonResponse(listPayload([DEP_IN_PROGRESS])));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByText("Chrome Rollout")).not.toBeInTheDocument();
+      expect(screen.getByText("Firefox Patch")).toBeInTheDocument();
+    });
+
+    it("tells no match from no deployment at all, and clears the filters", async () => {
+      answers((params) => listPayload(params.has("status") ? [] : [DEP_COMPLETED]));
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      choose("deployment-status-filter", "failed");
+      expect(await screen.findByTestId("deployment-list-no-match")).toBeInTheDocument();
+      expect(screen.queryByTestId("deployment-list-empty")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("deployment-list-no-match-clear-filters"));
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+      expect(screen.getByTestId("deployment-status-filter")).toHaveValue("all");
+    });
+
+    it("shows a failed filtered read as an error with Retry, not as none", async () => {
+      let fail = true;
+      fetchMock.mockImplementation(async (url: string) => {
+        if (!url.includes("status=")) return jsonResponse(listPayload([DEP_COMPLETED]));
+        return fail ? jsonResponse({}, false) : jsonResponse(listPayload([DEP_IN_PROGRESS]));
+      });
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      choose("deployment-status-filter", "in_progress");
+      const retry = await screen.findByTestId("deployment-list-retry");
+      expect(screen.queryByText("Firefox Patch")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("deployment-list-no-match")).not.toBeInTheDocument();
+      fail = false;
+      fireEvent.click(retry);
+      expect(await screen.findByText("Chrome Rollout")).toBeInTheDocument();
+    });
+
+    it("goes to the last page when the list became shorter than the page on screen", async () => {
+      let total = 21;
+      answers((params) => ({ data: params.get("page") === "2" && total < 21 ? [] : [DEP_COMPLETED], pagination: { total } }));
+      const { rerender } = render(<DeploymentList refreshToken={0} />);
+      await screen.findByText("Firefox Patch");
+      fireEvent.click(screen.getByTestId("deployment-page-next"));
+      await waitFor(() => expect(listReads().at(-1)!.page).toBe("2"));
+      await screen.findByText("Firefox Patch");
+      total = 20;
+      rerender(<DeploymentList refreshToken={1} />);
+      await waitFor(() => expect(listReads().at(-1)!.page).toBe("1"));
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+      expect(screen.queryByTestId("deployment-list-empty")).not.toBeInTheDocument();
+    });
+  });
+
+  it("does not take an answer without a list for an empty list", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
+    render(<DeploymentList />);
+    expect(await screen.findByTestId("deployment-list-retry")).toBeInTheDocument();
+    expect(screen.queryByTestId("deployment-list-empty")).not.toBeInTheDocument();
   });
 
   async function cancelWith(answer: () => Response | Promise<Response>, after: Record<string, unknown> = DEP_PENDING) {
@@ -304,22 +412,6 @@ describe("DeploymentList", () => {
 
     rerender(<DeploymentList refreshToken={1} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-  });
-
-  it("filters client-side on canonical status values", async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse(listPayload([DEP_IN_PROGRESS, DEP_COMPLETED])),
-    );
-
-    render(<DeploymentList />);
-    await screen.findByText("Chrome Rollout");
-
-    fireEvent.change(screen.getByTestId("deployment-status-filter"), {
-      target: { value: "completed" },
-    });
-
-    expect(screen.queryByText("Chrome Rollout")).not.toBeInTheDocument();
-    expect(screen.getByText("Firefox Patch")).toBeInTheDocument();
   });
 
   it("shows an error state with retry when the fetch fails", async () => {
