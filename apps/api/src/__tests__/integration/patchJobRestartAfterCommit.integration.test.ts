@@ -309,6 +309,33 @@ describe('the restart a patch install owes, from the per-device patch task (#144
     expect(await restarts(fx.deviceId)).toHaveLength(1);
   }, 30_000);
 
+  // Given back, it would reach the agent after the newer one and replace it (#15086).
+  it.each([
+    ['a newer one was answered: left as it is', { status: 'completed', completedAt: new Date() }, 'sent'],
+    ['a newer one is with the agent: left as it is', { status: 'sent' }, 'sent'],
+    ['the agent refused a newer one: given back', { status: 'failed', completedAt: new Date() }, 'pending'],
+    ['an older one was answered: given back', { status: 'completed', completedAt: new Date(), createdAt: new Date(0) }, 'pending'],
+    ['a newer command of another type is with the agent: given back', { type: 'refresh_inventory', status: 'sent' }, 'pending'],
+    // The heartbeat takes both in the order they were created.
+    ['a newer one still waits: given back, to go before it', { status: 'pending', executedAt: null }, 'pending'],
+  ] as const)('a retried task and a stranded restart, when %s', async (_label, other, expected) => {
+    const fx = await fixture();
+    transport.restartPushThrows = true;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const old = new Date(Date.now() - 5 * 60_000);
+    const [stranded] = await getTestDb().update(deviceCommands).set({ executedAt: old })
+      .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, 'schedule_reboot')))
+      .returning({ id: deviceCommands.id });
+    await getTestDb().insert(deviceCommands).values({
+      deviceId: fx.deviceId, type: 'schedule_reboot', payload: { reason: 'other' }, executedAt: new Date(), ...other,
+    });
+
+    await runDeviceTask(fx.jobId, fx.deviceId);
+    const [row] = await getTestDb().select({ status: deviceCommands.status }).from(deviceCommands).where(eq(deviceCommands.id, stranded!.id));
+    expect(row!.status).toBe(expected);
+  }, 30_000);
+
   // Only a restart the agent never answered, and only this job's.
   it('a retried task leaves an answered restart, and another job\'s, as they are', async () => {
     const fx = await fixture();
