@@ -31,6 +31,7 @@ import {
 
 // xterm.js will be loaded dynamically
 type XTermInstance = {
+  getSelection: () => string;
   loadAddon: (addon: unknown) => void;
   open: (container: HTMLElement) => void;
   write: (data: string) => void;
@@ -822,13 +823,20 @@ export default function RemoteTerminal({
 
   // Copy terminal content to clipboard
   const copyToClipboard = useCallback(async () => {
-    if (!terminalContainerRef.current) return;
-
-    const selection = window.getSelection();
-    if (selection && selection.toString()) {
-      await navigator.clipboard.writeText(selection.toString());
+    // The terminal keeps its own selection; the document's does not hold it.
+    const selection = terminalRef.current?.getSelection();
+    if (!selection) {
+      showToast({ type: 'warning', message: stableT('remoteTerminal.copy.nothingSelected') });
+      return;
     }
-  }, []);
+    try {
+      await navigator.clipboard.writeText(selection);
+      showToast({ type: 'success', message: stableT('remoteTerminal.copy.copied') });
+    } catch (err) {
+      console.warn('[RemoteTerminal] Copy failed:', err);
+      showToast({ type: 'error', message: stableT('remoteTerminal.copy.failed') });
+    }
+  }, [stableT]);
 
   // Toggle fullscreen
   const toggleFullscreen = useCallback(() => {

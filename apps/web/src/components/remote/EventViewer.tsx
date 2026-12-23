@@ -21,7 +21,7 @@ import {
   HelpCircle
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
+import { formatDate as formatUserDate, formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { ErrorState } from '@/components/shared/states';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
@@ -226,7 +226,7 @@ function formatRelativeTime(dateString: string, translate: (key: string, options
   if (diffMins < 60) return translate('eventViewer.time.minutesAgo', { count: diffMins });
   if (diffHours < 24) return translate('eventViewer.time.hoursAgo', { count: diffHours });
   if (diffDays < 7) return translate('eventViewer.time.daysAgo', { count: diffDays });
-  return date.toLocaleDateString();
+  return formatUserDate(date);
 }
 
 function truncateMessage(message: string, maxLength: number = 80): string {
