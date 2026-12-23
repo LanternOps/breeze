@@ -187,6 +187,14 @@ describe('Recent violations: the policy and the applications of a row', () => {
     await waitFor(() => expect(screen.getByTestId('violation-row-pol-off-d1')).toHaveTextContent('Stopped Policy'));
   });
 
+  it('does not say that an active policy cannot be shown when the active ones could not be read', async () => {
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) =>
+      url === '/software-policies?limit=100&isActive=true' ? Promise.resolve(json({}, 500)) : serve(url));
+    render(<ComplianceDashboard />);
+    await waitFor(() => expect(screen.getByTestId('violation-row-pol-1-d1')).toHaveTextContent('No Games'));
+  });
+
   it('shows the first applications of a long list, and all of them on request', async () => {
     stored = [violation(1, 'pol-1', Array.from({ length: 9 }, (_, i) => ({ type: 'unauthorized', software: { name: `App ${i}` } })))];
     render(<ComplianceDashboard />);
@@ -251,6 +259,37 @@ describe('Recent violations: opening a policy', () => {
     expect(screen.queryByText('Edit Software Policy')).toBeNull();
   });
 
+  it('leaves an open form alone when the answer to a closed question comes late', async () => {
+    let deactivated!: (response: Response) => void;
+    const serve = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'DELETE' ? new Promise((resolve) => { deactivated = resolve; }) : serve(url, init));
+    render(<ComplianceDashboard />);
+    await screen.findByTestId('violation-row-pol-2-d2');
+    fireEvent.click(screen.getAllByTitle('Deactivate')[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Deactivate' }).at(-1)!);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(button('violation-row-pol-2-d2', 'No Torrents'));
+    await answer('pol-2', 'No Torrents');
+    fireEvent.change(nameField(), { target: { value: 'No Torrents at all' } });
+    deactivated(json({ success: true }));
+    await settle();
+    expect(nameField()).toHaveValue('No Torrents at all');
+  });
+
+  it('asks nothing about switching on when another policy was pressed after it', async () => {
+    window.history.replaceState(null, '', '/software-policies#policyStatus=all');
+    render(<ComplianceDashboard />);
+    fireEvent.click(await screen.findByTestId('policy-switch-on-pol-off'));
+    await screen.findByTestId('violation-row-pol-1-d1');
+    fireEvent.click(button('violation-row-pol-1-d1', 'No Games'));
+    answers.get('pol-off')!(json({ data: policy('pol-off', 'Stopped Policy', { isActive: false }) }));
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await answer('pol-1', 'No Games');
+    expect(nameField()).toHaveValue('No Games');
+  });
+
   it('gives no open button for a policy that a configuration policy manages', async () => {
     active = { data: [policy('pol-1', 'No Games', { managedByLinkId: 'link-1' })], pagination: { total: 1 } };
     stored = [violation(1, 'pol-1')];
@@ -278,6 +317,16 @@ describe('Recent violations: opening a policy', () => {
       expect(await screen.findByText('Edit Software Policy')).toBeInTheDocument();
       expect(nameField()).toHaveValue('No Torrents Far');
       expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('No Torrents Far');
+    });
+
+    it('shows the new name after it was changed in the form', async () => {
+      onePolicy = (id) => json({ data: policy(id, 'No Torrents Far', { rules: { software: [{ name: 'Torrent' }] } }) });
+      await pressIt();
+      await screen.findByText('Edit Software Policy');
+      fireEvent.change(nameField(), { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Update Policy$/i }));
+      await waitFor(() => expect(screen.queryByText('Edit Software Policy')).toBeNull());
+      await waitFor(() => expect(screen.getByTestId('violation-row-pol-far-d1')).toHaveTextContent('Renamed'));
     });
 
     it('says that it cannot be shown when the server does not have it for this person', async () => {

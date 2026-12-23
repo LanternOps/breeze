@@ -182,6 +182,8 @@ export default function ComplianceDashboard({
   useTranslation("policies");
   const { t: tSecurity } = useTranslation("security");
   const [activePolicies, setActivePolicies] = useState<PolicyPage>({ rows: [], total: 0 });
+  // False until the active ones were read: an empty list then says nothing.
+  const [activeRead, setActiveRead] = useState(false);
   const [policyStatus, setPolicyStatus] = useHashState<PolicyStatusChoice>(
     "active",
     parsePolicyStatusHash,
@@ -222,7 +224,7 @@ export default function ComplianceDashboard({
   const knownPolicies = [...(inactivePolicies.data?.rows ?? []), ...activePolicies.rows];
   const knownIds = new Set(knownPolicies.map((policy) => policy.id));
   const namesMissing = !loading && (violations.rows ?? []).some((row) => !knownIds.has(row.compliance.policyId));
-  const activeListed = activePolicies.total === activePolicies.rows.length;
+  const activeListed = activeRead && activePolicies.total === activePolicies.rows.length;
   const morePolicies = useRead(
     namesMissing ? [INACTIVE_NAMES_URL, ...(activeListed ? [] : [ACTIVE_NAMES_URL])].join(" ") : null,
     readPolicyNames,
@@ -380,6 +382,7 @@ export default function ComplianceDashboard({
         overviewRes.json(),
       ]);
       setActivePolicies(toPolicyPage(policiesData));
+      setActiveRead(true);
       setOverview({
         total: Number(overviewData.total ?? 0),
         compliant: Number(overviewData.compliant ?? 0),
@@ -478,6 +481,7 @@ export default function ComplianceDashboard({
     if (press !== newestPress.current) return;
     setOpeningKey(null);
     if (failure) showToast({ type: "error", message: failure });
+    else remember(policy.id, latest);
     setSelectedPolicy(latest);
     setModalMode("edit");
   };
@@ -537,6 +541,7 @@ export default function ComplianceDashboard({
 
   const handleFormSubmit = async (values: PolicyFormValues) => {
     setSubmitting(true);
+    const shown = newestPress.current;
     const isEdit = modalMode === "edit" && selectedPolicy;
     const storedOptions = isEdit ? selectedPolicy.remediationOptions : null;
     // An edit of an enforced policy with no grace period writes one only when
@@ -624,8 +629,9 @@ export default function ComplianceDashboard({
       return;
     }
     setSubmitting(false);
-    setModalMode("closed");
-    setSelectedPolicy(null);
+    // The lists can lack the policy: its name in the violations comes from here.
+    if (isEdit && readById.has(selectedPolicy.id)) remember(selectedPolicy.id, { ...selectedPolicy, name: values.name });
+    if (shown === newestPress.current) closeModal();
     // refresh() surfaces its own failures via setError()'s banner and does not
     // rethrow, so this catch is belt-and-braces rather than the operative error
     // path — it exists only so that if refresh() ever starts throwing, the save
@@ -646,6 +652,8 @@ export default function ComplianceDashboard({
   const handleConfirmDelete = async () => {
     if (!selectedPolicy) return;
     setSubmitting(true);
+    // Closed meanwhile, or another form opened: the answer closes nothing.
+    const shown = newestPress.current;
     try {
       const res = await fetchWithAuth(
         `/software-policies/${selectedPolicy.id}`,
@@ -664,8 +672,7 @@ export default function ComplianceDashboard({
         type: "success",
         message: `Policy "${selectedPolicy.name}" deactivated`,
       });
-      setModalMode("closed");
-      setSelectedPolicy(null);
+      if (shown === newestPress.current) closeModal();
       await refresh();
     } catch (err) {
       showToast({
@@ -758,7 +765,7 @@ export default function ComplianceDashboard({
       return;
     } finally {
       setSwitchingOn(false);
-      setSwitchOnPolicy(null);
+      setSwitchOnPolicy((shown) => (shown === policy ? null : shown));
     }
     await refresh();
   };
@@ -831,7 +838,8 @@ export default function ComplianceDashboard({
     autoUninstall: policy.remediationOptions?.autoUninstall ?? false,
     autoInstall: policy.remediationOptions?.autoInstall ?? false,
   });
-  if (loading) {
+  // Not over an open form: what was typed would be gone.
+  if (loading && modalMode === "closed") {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="text-center">
@@ -1259,7 +1267,7 @@ export default function ComplianceDashboard({
         headingRef={violationsHeading}
         violations={violations}
         policyOf={(id) => namedPolicies.get(id)}
-        policiesRead={!namesMissing || morePolicies.data !== null}
+        policiesRead={!loading && (!namesMissing || morePolicies.data !== null)}
         onRetryPolicies={morePolicies.error ? morePolicies.reload : undefined}
         notShown={(id) => readById.get(id) === null || morePolicies.data?.complete === true}
         openingKey={openingKey}

@@ -83,4 +83,15 @@ describe('useScriptRun', () => {
     expect(screen.queryByTestId('confirm-fleet-action')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('says so, and opens nothing later, when it is started without the permission', async () => {
+    allow(['devices', 'read']);
+    const { rerender } = render(<Host />);
+    fireEvent.click(screen.getByText('Open'));
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    allow(['scripts', 'execute']);
+    rerender(<Host />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText('Choose Cleanup')).toBeNull();
+  });
 });

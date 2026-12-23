@@ -2819,6 +2819,7 @@
       "scriptQueueFailed": "No se pudo poner el script en cola",
       "scriptOutcomeNotKnown": "El servidor no respondió, por lo que no se sabe si el script se puso en cola. La lista de ejecuciones del script lo muestra.",
       "openScriptRuns": "Abrir la lista de ejecuciones",
+      "scriptNotPermitted": "No tiene permiso para ejecutar scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" en cola para {{count}} dispositivos",
       "scriptQueuedOne": "Script \"{{script}}\" en cola para {{hostname}}",
       "selectDeviceForScript": "Seleccione al menos un dispositivo para ejecutar un script",

@@ -2824,6 +2824,7 @@
       "scriptQueueFailed": "Falha ao enfileirar o script",
       "scriptOutcomeNotKnown": "O servidor não respondeu, por isso não se sabe se o script foi colocado na fila. A lista de execuções do script mostra isso.",
       "openScriptRuns": "Abrir a lista de execuções",
+      "scriptNotPermitted": "Você não tem permissão para executar scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" enfileirado para {{count}} dispositivos",
       "scriptQueuedOne": "Script \"{{script}}\" enfileirado para {{hostname}}",
       "selectDeviceForScript": "Selecione pelo menos um dispositivo para executar um script",

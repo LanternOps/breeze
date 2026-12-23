@@ -74,6 +74,10 @@ export function useScriptRun({ scopeKey, orgId, canAct = () => true, busy, setBu
   }, [picking]);
 
   const open = (devices: ScriptTarget[]) => {
+    if (forbidden) {
+      showToast({ type: 'error', message: t('devicesPage.toasts.scriptNotPermitted') });
+      return;
+    }
     if (devices.length === 0) {
       showToast({ type: 'error', message: t('devicesPage.toasts.selectDeviceForScript') });
       return;
