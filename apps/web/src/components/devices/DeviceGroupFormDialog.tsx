@@ -235,7 +235,8 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   // loaded yet" and keeps the chooser disabled (#3615).
   const [baselineDeviceIds, setBaselineDeviceIds] = useState<string[] | undefined>(mode === "create" ? [] : undefined);
   const [membershipLoading, setMembershipLoading] = useState(false);
-  const [membershipError, setMembershipError] = useState<string>();
+  /** The last membership read failed; `message` is the server's own, when it sent one. */
+  const [membershipError, setMembershipError] = useState<{ message?: string }>();
   const membershipRequestId = useRef(0);
   // A save answered with review changes to confirm; `again` when a confirmed resend was.
   const [reviewPrompt, setReviewPrompt] = useState<{ changes: GroupReviewChange[]; again: boolean } | null>(null);
@@ -306,7 +307,10 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       try {
         const response = await fetchWithAuth(`/device-groups/${groupId}/devices`);
         const body: unknown = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(extractApiError(body, t("deviceGroupsPage.failedToLoadGroupMembership")));
+        if (!response.ok) {
+          if (isCurrent()) setMembershipError({ message: extractApiError(body, "") || undefined });
+          return;
+        }
         const memberIds = asList<{ deviceId: string }>(body, "devices")
           .map((member) => member.deviceId)
           .filter((id): id is string => typeof id === "string");
@@ -315,13 +319,13 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
         // A re-sync after a failed save keeps the user's unsaved picks.
         if (seedSelection) setForm((prev) => ({ ...prev, deviceIds: memberIds }));
       } catch (err) {
-        if (!isCurrent()) return;
-        setMembershipError(err instanceof Error ? err.message : t("deviceGroupsPage.failedToLoadGroupMembership"));
+        console.error("[DeviceGroupFormDialog] membership read failed", err);
+        if (isCurrent()) setMembershipError({});
       } finally {
         if (isCurrent()) setMembershipLoading(false);
       }
     },
-    [t],
+    [],
   );
 
   // Each open starts from the props: a fresh create, or the group as listed.
@@ -788,7 +792,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
                 <div className="mt-3">
                   <ErrorState
                     title={t("deviceGroupsPage.failedToLoadGroupMembership")}
-                    message={membershipError === t("deviceGroupsPage.failedToLoadGroupMembership") ? undefined : membershipError}
+                    message={membershipError.message}
                     onRetry={() => {
                       // Picks made before a failed save stay; a first read that failed starts from the server's.
                       if (group) void fetchGroupMembership(group.id, { seedSelection: baselineDeviceIds === undefined, showLoading: true });
