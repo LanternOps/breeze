@@ -238,5 +238,6 @@
       "cancelled": "İptal edildi"
     }
   },
-  "ticketLink": "Talep {{number}}"
+  "ticketLink": "Talep {{number}}",
+  "linkedLoadError": "Bu bağlantıdaki istek yüklenemedi"
 }

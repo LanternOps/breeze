@@ -101,7 +101,8 @@ export type DefinitionAnnotation =
   | 'type-conflict'
   | 'key-shadowed'
   | 'org-not-found'
-  | 'partner-wide-denied';
+  | 'partner-wide-denied'
+  | 'invalid-options';
 
 export interface AnnotatedDefinitionRow {
   index: number;

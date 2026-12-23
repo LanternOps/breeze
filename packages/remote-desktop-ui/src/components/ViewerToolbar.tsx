@@ -115,6 +115,8 @@ interface Props {
   /** Screenshot of the current frame, kept on this machine. */
   onCopyScreenshot?: () => void;
   onSaveScreenshot?: () => void;
+  /** Gives the keyboard focus back to the remote screen. Called after a mouse click that leaves no menu open. */
+  onReturnFocus?: () => void;
 }
 
 interface KeyCombo {
@@ -242,6 +244,7 @@ export default function ViewerToolbar({
   keyboardMode = 'text',
   keyboardModeSupport,
   onKeyboardModeChange,
+  onReturnFocus,
 }: Props) {
   const MonitorIcon = Monitor as unknown as ComponentType<{ className?: string }>;
   const ConnectedIcon = Wifi as unknown as ComponentType<{ className?: string }>;
@@ -285,6 +288,24 @@ export default function ViewerToolbar({
   const transportDropdownRef = useRef<HTMLDivElement>(null);
   const moreDropdownRef = useRef<HTMLDivElement>(null);
   const qualityDropdownRef = useRef<HTMLDivElement>(null);
+
+  // A clicked button keeps the browser's focus, so the next letters would be
+  // lost and the space bar would press it again (#15023). After a mouse click
+  // the focus goes back to the remote screen, unless a menu is open. An
+  // operator who works with the keyboard keeps their place in the toolbar.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const usingPointerRef = useRef(false);
+  const [focusReturns, setFocusReturns] = useState(0);
+  const returnFocusAfterPointer = () => {
+    if (usingPointerRef.current) setFocusReturns((n) => n + 1);
+  };
+  const onReturnFocusRef = useRef(onReturnFocus);
+  onReturnFocusRef.current = onReturnFocus;
+  // In an effect: the click's own state change (a menu opening or closing) is on the page by then.
+  useEffect(() => {
+    if (focusReturns === 0 || rootRef.current?.querySelector('[aria-expanded="true"]')) return;
+    onReturnFocusRef.current?.();
+  }, [focusReturns]);
 
   // Update duration every second
   useEffect(() => {
@@ -361,6 +382,7 @@ export default function ViewerToolbar({
         setTransportDropdownOpen(false);
         setMoreOpen(false);
         setQualityOpen(false);
+        returnFocusAfterPointer();
       }
     }
     document.addEventListener('keydown', onKeyDown);
@@ -418,7 +440,19 @@ export default function ViewerToolbar({
   const hasQualityControls = transportHasQualityControls(transport, capabilities);
 
   return (
-    <div className="flex items-center gap-3 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none">
+    <div
+      ref={rootRef}
+      className="flex items-center gap-3 px-3 py-1.5 bg-gray-800 border-b border-gray-700 text-sm select-none"
+      onPointerDownCapture={() => { usingPointerRef.current = true; }}
+      onKeyDownCapture={(e) => { if (e.key !== 'Escape') usingPointerRef.current = false; }}
+      onClick={(e) => {
+        // detail 0: the button was pressed with Enter, Space or an assistive tool.
+        if (e.detail === 0) return;
+        // A list or a slider is still in use after the click on it.
+        if ((e.target as Element).closest('select, input, label')) return;
+        returnFocusAfterPointer();
+      }}
+    >
       {/* Connection info */}
       <div className="flex items-center gap-2">
         <MonitorIcon className="w-4 h-4 text-gray-400" />
@@ -444,6 +478,7 @@ export default function ViewerToolbar({
                     : 'bg-blue-900/50 text-blue-400 border-blue-800 hover:bg-blue-900/70'
                 }`}
                 title="Switch transport"
+                aria-expanded={transportDropdownOpen}
               >
                 <span className="flex items-center gap-1">{renderTransport(transport)}</span>
                 <ChevronDownIcon className="w-3 h-3" />
@@ -761,6 +796,7 @@ export default function ViewerToolbar({
           disabled={viewOnly}
           className="flex items-center gap-1 px-2 py-1 text-xs text-gray-300 hover:text-white hover:bg-gray-700 rounded disabled:opacity-40 disabled:cursor-not-allowed"
           title={viewOnly ? 'Unavailable in view-only mode' : 'Send key combination'}
+          aria-expanded={keysOpen}
         >
           <KeyboardIcon className="w-3.5 h-3.5" />
           <span>Send Keys</span>

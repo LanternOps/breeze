@@ -153,7 +153,7 @@ describe('manage_backup_verification (W17)', () => {
     await run(verification, { action: 'health' }, restricted);
     expect(service.getBackupHealthSummary).toHaveBeenCalledWith(ORG, [SITE]);
     await run(verification, { action: 'readiness' }, restricted);
-    expect(service.listRecoveryReadiness).toHaveBeenCalledWith(ORG, [SITE]);
+    expect(service.listRecoveryReadiness).toHaveBeenCalledWith(ORG, [SITE], expect.any(Function));
     await run(verification, { action: 'list' }, restricted);
     expect(service.listBackupVerifications).toHaveBeenCalledWith(ORG, expect.objectContaining({ allowedSiteIds: [SITE] }));
 
@@ -176,6 +176,19 @@ describe('manage_backup_verification (W17)', () => {
     expect((await run(verification, { action: 'health' })).status).toBe('critical');
     service.getBackupHealthSummary.mockResolvedValue({ ...SUMMARY, readiness: { averageScore: 95, lowReadinessCount: 0, criticalDevicesAtRisk: 0 } });
     expect((await run(verification, { action: 'health' })).status).toBe('healthy');
+  });
+
+  it.each([
+    ['list', 'listBackupVerifications', 1],
+    ['readiness', 'listRecoveryReadiness', 2],
+  ] as const)('%s says that the read failed instead of an empty history', async (action, method, at) => {
+    service[method].mockImplementationOnce(async (...args: any[]) => {
+      (action === 'list' ? args[at].onDbReadFailure : args[at])();
+      return [];
+    });
+    const out = await run(verification, { action });
+    expect(out).toMatchObject({ readFailed: true, note: expect.stringContaining('could not be read') });
+    expect(await run(verification, { action })).not.toHaveProperty('readFailed');
   });
 
   it('no input reaches recalculateReadinessScores', async () => {

@@ -190,16 +190,43 @@
     "offlineSkipped_one": "{{count}} çevrimdışı cihaz atlanacak.",
     "offlineSkipped_other": "{{count}} çevrimdışı cihazlar atlanacak.",
     "cancel": "İptal",
-    "runBackups": "Yedeklemeleri çalıştır"
+    "runBackups": "Yedeklemeleri çalıştır",
+    "overdueUnknown": "Breeze hangi cihazların geciktiğini denetleyemedi. Bu, geciken cihaz olmadığı anlamına gelmez.",
+    "attentionUnknown": "Breeze yedekleme sorunlarını denetleyemedi. Bu, sorun olmadığı anlamına gelmez.",
+    "attentionPartial": "Bazı denetimler yapılamadı. Bu listede görünenden daha fazla sorun olabilir.",
+    "run": {
+      "startFailed": "Yedeklemeler başlatılamadı. Lütfen yeniden deneyin.",
+      "started": "{{count}} yedekleme işi başlatıldı.",
+      "started_one": "{{count}} yedekleme işi başlatıldı.",
+      "started_other": "{{count}} yedekleme işi başlatıldı.",
+      "noneStarted": "Hiçbir yedekleme işi başlatılmadı.",
+      "notStartedHeading": "Başlatılmayanlar:",
+      "group": "{{reason}}: {{count}}",
+      "more": "ve {{count}} tane daha",
+      "reason": {
+        "offline": "Cihaz çevrimdışı",
+        "already_running": "Zaten çalışan bir yedekleme var",
+        "broken_profile": "Yedekleme profilinde kullanılabilir veri kaynağı yok",
+        "no_config": "Yedekleme hedefi ayarlanmamış",
+        "create_failed": "Breeze işi oluşturamadı",
+        "dispatch_failed": "İş cihaza gönderilemedi",
+        "request_failed": "İstek başarısız oldu",
+        "seed_not_due": "İlk yedeklemenin sonraki bölümünün zamanı henüz gelmedi"
+      },
+      "leftOutHeading": "Dışarıda kalanlar:",
+      "overdueNotStarted": "{{count}} gecikmiş cihaz başlatılmadı.",
+      "overdueNotStarted_one": "{{count}} gecikmiş cihaz başlatılmadı.",
+      "overdueNotStarted_other": "{{count}} gecikmiş cihaz başlatılmadı.",
+      "overdueNotListed": "Bunların {{count}} tanesi bu sayfadaki listede yok. Yedeklemelerini cihaz sayfasından başlatabilirsiniz."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Doğrulamaya genel bakış yükleniyor...",
-    "tryAgain": "Tekrar deneyin",
     "avgReadiness": "Ortalama Hazırlık",
     "highReadiness": "Yüksek Hazırlık",
     "lowReadiness": "Düşük Hazırlıklılık",
     "recentFailures": "Son Arızalar",
-    "failedVerificationChecksAcrossAllDevices": "Tüm cihazlarda doğrulama kontrolleri başarısız oldu.",
+    "failedVerificationChecksAcrossAllDevices": "Aynı yedeğin veya aynı verilerin daha yeni bir yedeğinin sonraki başarılı bir denetiminin yerini almadığı başarısız denetimler.",
     "noFailedVerificationsAllChecksPassing": "Başarısız doğrulama yok. Tüm kontroller geçiyor.",
     "device": "Cihaz",
     "type": "Tür",
@@ -214,11 +241,13 @@
     "estRpo": "Tah. RPO",
     "riskFactors": "Risk Faktörleri",
     "reason": "Neden",
-    "noDevicesScoredYet": "Henüz hiçbir cihazın hazırlık puanı yok."
+    "noDevicesScoredYet": "Henüz hiçbir cihazın hazırlık puanı yok.",
+    "neverVerified": "Henüz hiçbir yedekleme doğrulanmadı; bu nedenle bu yedeklemelerin geri yüklenip yüklenemeyeceği bilinmiyor.",
+    "healthUnknown": "Breeze doğrulama durumunu belirleyemedi. Buradaki değerler gerçekte olduğundan düşük olabilir.",
+    "failuresShown": "{{total}} başarısız denetimden {{shown}} tanesi gösteriliyor, en yeniler önce."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Doğrulama verileri yükleniyor...",
-    "tryAgain": "Tekrar deneyin",
     "recoveryReadiness": "Kurtarma Hazırlığı",
     "score0100": "Puan (0-100)",
     "estRtoMin": "Tah. RTO (dak)",
@@ -240,7 +269,9 @@
     "filesOk": "Dosyalar TAMAM",
     "filesFailed": "Dosyalar Başarısız",
     "size": "Boyut",
-    "simulated": "simüle edildi"
+    "simulated": "simüle edildi",
+    "historyNotRead": "Doğrulama geçmişi okunamadı",
+    "readinessNotRead": "Kurtarma hazırlığı okunamadı"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Yedekleme verileri yükleniyor...",
@@ -468,7 +499,15 @@
     "tde": "TDE",
     "enabled": "Etkin",
     "off": "Kapalı",
-    "backupNow": "Şimdi Yedekle"
+    "backupNow": "Şimdi Yedekle",
+    "discoveryFailed": "SQL Server keşfi başarısız oldu. Lütfen yeniden deneyin.",
+    "discoveryUnreadable": "Keşif çalıştı, ancak Breeze cihazdan gelen sonucu okuyamadı. Liste güncellenmedi.",
+    "discoveryNotStored": "Keşif çalıştı, ancak Breeze sonucu kaydedemedi. Liste güncellenmedi.",
+    "discoveryNothingFound": "Keşif tamamlandı ve bu cihazda SQL Server örneği bulunamadı.",
+    "discoveryFound": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
+    "discoveryFound_one": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
+    "discoveryFound_other": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
+    "discoveryNoAnswer": "Cihaz zamanında yanıt vermedi. Liste güncellenmedi."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Kurtarma önyükleme araçları yükleniyor...",
@@ -573,7 +612,6 @@
     "failedToLoadBootableRecoveryMedia": "Önyüklenebilir kurtarma ortamı yüklenemedi",
     "failedToLoadSnapshots": "Anlık görüntüler yüklenemedi",
     "failedToLoadRecoveryTokens": "Kurtarma belirteçleri yüklenemedi",
-    "failedToRefreshRecoveryArtifacts": "Kurtarma yapıları yenilenemedi",
     "failedToCreateRecoveryToken": "Kurtarma belirteci oluşturulamadı",
     "failedToLoadToken": "Belirteç yüklenemedi",
     "failedToRefreshToken": "Belirteç yenilenemedi",
@@ -590,7 +628,11 @@
     "copyCommand": "Kopyala komutu",
     "noRecoveryTokensFound": "Kurtarma belirteci bulunamadı",
     "tokensLoadedCount_one": "{{count}} jetonu yüklendi",
-    "tokensLoadedCount_other": "{{count}} jetonları yüklendi"
+    "tokensLoadedCount_other": "{{count}} jetonları yüklendi",
+    "tokensShownOfTotal": "{{total}} belirteçten {{shown}} tanesi yüklendi",
+    "listIsCut": "Bu liste tam değil. Arama ve filtreler yalnızca şimdiye kadar yüklenen belirteçleri kapsar.",
+    "loadMoreTokens": "Daha fazla belirteç yükle",
+    "failedToLoadMoreTokens": "Daha fazla kurtarma belirteci yüklenemedi"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Geri yükleme seçenekleri yükleniyor...",
@@ -688,7 +730,9 @@
     "cancelRestore": "Geri yüklemeyi iptal et",
     "cancellingRestore": "İptal ediliyor...",
     "restoreCancelled": "Geri yükleme iptal edildi.",
-    "cancelRestoreFailed": "Geri yükleme iptal edilemedi."
+    "cancelRestoreFailed": "Geri yükleme iptal edilemedi.",
+    "historyLoadFailed": "Geri yükleme geçmişi okunamadı; bu nedenle Breeze hangi geri yüklemelerin çalıştığını söyleyemiyor.",
+    "filesLoadFailed": "Bu klasördeki dosyalar okunamadı."
   },
   "sLAConfigDialog": {
     "seedGrace": "İlk yedekleme için ek süre (gün)",
@@ -709,7 +753,9 @@
     "active": "Aktif",
     "enableSlaMonitoring": "SLA izlemeyi etkinleştir",
     "cancel": "İptal",
-    "scopeRequired": "En az bir cihaz veya cihaz grubu seçin."
+    "scopeRequired": "En az bir cihaz veya cihaz grubu seçin.",
+    "deviceGroupsFailed": "Cihaz grupları yüklenemedi.",
+    "deviceGroupsLoading": "Cihaz grupları yükleniyor..."
   },
   "sLADashboard": {
     "rpoBreach": "RPO ihlali",
@@ -743,7 +789,11 @@
     "noSlaConfiguredPrompt": "Yapılandırılmış SLA yok. Yedekleme uyumluluğunu ölçmeye başlamak için bir SLA yapılandırması ekleyin.",
     "noTargetedConfigsPrompt": "Etkin hiçbir SLA yapılandırması bir cihazı veya grubu hedeflemiyor, bu nedenle hiçbir şey ölçülmüyor.",
     "unscopedConfigsWarning": "{{count}} SLA yapılandırması hiçbir cihazı veya grubu hedeflemiyor. Ölçülmezler ve uyumluluğa dahil edilmezler. Kapsam seçmek için düzenleyin.",
-    "noTargets": "Hedef yok"
+    "noTargets": "Hedef yok",
+    "figuresFailed": "SLA değerleri yüklenemedi.",
+    "configsFailed": "SLA yapılandırmaları yüklenemedi.",
+    "eventsFailed": "İhlal olayları yüklenemedi.",
+    "updateFailed": "SLA yapılandırması değiştirilemedi. Lütfen yeniden deneyin."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Anlık görüntüler yükleniyor...",
@@ -804,7 +854,8 @@
     "name": "Ad",
     "size2": "Boyut",
     "modified": "Değiştirildi",
-    "noSnapshotsYetFilesAppearHere": "Henüz anlık görüntü yok. Dosyalar, ilk yedekleme tamamlandıktan sonra burada görünür."
+    "noSnapshotsYetFilesAppearHere": "Henüz anlık görüntü yok. Dosyalar, ilk yedekleme tamamlandıktan sonra burada görünür.",
+    "filesLoadFailed": "Bu klasördeki dosyalar okunamadı."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "İncele ve onayla",
@@ -828,7 +879,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Sanal makine için kaynakları yapılandırın. Yedek donanım profilinden önceden doldurulmuştur.",
     "memoryMb": "Bellek (MB)",
     "cpuCount": "CPU Sayısı",
-    "diskGb": "Disk (GB)"
+    "diskGb": "Disk (GB)",
+    "configureResourcesForTheVirtualMachine": "Sanal makinenin kaynaklarını yapılandırın.",
+    "readingHardware": "Yedeklenen makinenin donanımı okunuyor…",
+    "suggestedNotMeasured": "Bellek, CPU ve disk yalnızca öneridir, yedeklenen makinenin ölçülmüş değerleri değildir. Başlamadan önce bunları kontrol edin."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "VM geri yükleme seçenekleri yükleniyor...",
@@ -885,7 +939,9 @@
     "rebuildErrorHostNotFound": "Seçilen yeniden oluşturma ana bilgisayarı artık mevcut değil. Başka bir ana bilgisayar seçin.",
     "enterAVmNameToContinue": "Devam etmek için bir VM adı girin.",
     "enterAVmNameOnTheVmNameStep": "Geri yüklemeyi başlatmak için “VM Adı” adımında bir VM adı girin.",
-    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin."
+    "noRestoreModeAvailable": "Bu anlık görüntü VM olarak geri yüklenemez. Yalnızca yeniden oluşturma motoru kullanılabilir ve bu motor bare-metal geri yüklenebilir olarak işaretlenmiş bir tam makine anlık görüntüsü gerektirir. Bu türden bir anlık görüntü seçin.",
+    "snapshotsLoadFailed": "Anlık görüntüler yüklenemedi.",
+    "waitingForEstimate": "Geri yükleme, yedeklenen makinenin boyutu okunduktan sonra başlayabilir."
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -914,7 +970,6 @@
     "type": "Tür",
     "status": "Durum",
     "lastSync": "Son Senkronizasyon",
-    "snapshots": "Anlık Görüntüler",
     "size": "Boyut",
     "actions": "Eylemler",
     "sync": "Senkronizasyon",
@@ -1197,7 +1252,9 @@
       "rebooted": "Yeniden başlatıldı",
       "checked_in": "Giriş yapıldı",
       "completed": "Tamamlandı"
-    }
+    },
+    "fileIndexFailed": "Bu anlık görüntünün dosya dizini oluşturulamadı. Dizin olmadan önceki yedeklerde tutulan dosyalar geri yüklenemez.",
+    "fileIndexNotMade": "Bu anlık görüntü için henüz doğrulanmış bir dosya dizini oluşturulmadı. Breeze, makine kurtarma ortamından başlatıldığında dizini ister."
   },
   "backupHealth": {
     "title": "Yedekleme durumu",

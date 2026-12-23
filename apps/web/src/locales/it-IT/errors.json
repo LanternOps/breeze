@@ -91,5 +91,7 @@
   "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Una distribuzione di flotta parte subito o a un orario stabilito. Non è disponibile una finestra di manutenzione.",
   "DEPLOYMENT_REQUEST_ID_REUSED": "Questa richiesta è già stata usata per un altro pacchetto o mittente. Avvia una nuova distribuzione.",
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Questa richiesta è ancora in corso. Attendi un momento e riinviala.",
-  "FLEET_DEPLOYMENT_NOT_CREATED": "Nessuna organizzazione ha ricevuto una distribuzione. Invia di nuovo la richiesta per riprovare."
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Nessuna organizzazione ha ricevuto una distribuzione. Invia di nuovo la richiesta per riprovare.",
+  "PARTNER_MEMBER_USE_MOVE": "Questa persona fa già parte del tuo team. Usa Sposta nell’organizzazione.",
+  "MEMBER_OF_ANOTHER_ORG": "Questa persona è già membro di un’altra delle tue organizzazioni."
 }

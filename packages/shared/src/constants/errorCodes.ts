@@ -200,6 +200,13 @@ export const ERROR_CODES = {
   // The software policy changed after the write's checks read it (its
   // approval generation moved), so nothing was saved; reload and retry. 409.
   SOFTWARE_POLICY_CHANGED: 'SOFTWARE_POLICY_CHANGED',
+  // A partner-side invite into an organization (#12683,
+  // POST /orgs/:orgId/users/invite) named someone already on the partner
+  // team; move them instead. 409.
+  PARTNER_MEMBER_USE_MOVE: 'PARTNER_MEMBER_USE_MOVE',
+  // The same invite named someone already in another organization of the
+  // partner, suspended ones included. 409.
+  MEMBER_OF_ANOTHER_ORG: 'MEMBER_OF_ANOTHER_ORG',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

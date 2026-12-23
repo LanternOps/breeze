@@ -1801,6 +1801,10 @@
         "selectOrganization": "Selecione uma organização…",
         "siteClearedOnClone": "O site é limpo ao iniciar a partir de um orçamento existente.",
         "siteOptional": "Site (opcional)",
+        "sourceSearch": "Buscar número, título ou cliente…",
+        "sourceSearching": "Buscando…",
+        "sourceNoMatch": "Nenhuma cotação correspondente.",
+        "sourceFailed": "Não foi possível buscar as cotações.",
         "startBlank": "Orçamento em branco",
         "startFrom": "Começar a partir de (opcional)",
         "submit": "Criar rascunho",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Pesquisar organizações…",
       "noResults": "Nenhuma organização correspondente.",
       "capNote": "Mostrando as primeiras {{count}} correspondências — continue digitando para refinar."
+    },
+    "listFooter": {
+      "shown": "Mostrando {{shown}} de {{total}}",
+      "shownOnly": "Mostrando {{shown}}",
+      "loadMore": "Carregar mais",
+      "loadingMore": "Carregando…",
+      "moreFailed": "Não foi possível carregar mais. Os registros acima continuam corretos.",
+      "retry": "Tentar novamente"
+    },
+    "totals": {
+      "failed": "Não foi possível carregar o total."
     }
   },
   "bulk": {

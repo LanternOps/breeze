@@ -13,6 +13,7 @@ const STATUS_KEYS: Record<string, string> = {
   encrypted: "securityEncryptionPage.encrypted",
   partial: "securityEncryptionPage.partial",
   unencrypted: "securityEncryptionPage.unencrypted",
+  unknown: "securityEncryptionPage.unknown",
   fully_encrypted: "securityEncryptionPage.fullyEncrypted",
 };
 

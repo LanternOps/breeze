@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -179,6 +180,106 @@ describe('TrustQueue', () => {
 
     expect(await screen.findByText('Beta IT')).toBeTruthy();
     expect(screen.getByText('Acme MSP')).toBeTruthy();
+  });
+
+  describe('with a further page', () => {
+    const FIRST = '/admin/trust/queue?limit=50&card=1';
+    const second = { ...row, id: 'partner-2', name: 'Beta IT', slug: 'beta-it' };
+    const third = { ...row, id: 'partner-3', name: 'Gamma IT', slug: 'gamma-it' };
+    const reads = () => fetchWithAuth.mock.calls.filter(([, options]) => !options).map(([url]) => url);
+
+    /** Pages by cursor; a function decides anew on each read. Approve always succeeds. */
+    function serve(pages: Record<string, () => Response>) {
+      fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') return Promise.resolve(jsonResponse({ success: true }));
+        const page = pages[url.slice(FIRST.length).replace('&cursor=', '')];
+        if (!page) throw new Error(`Unexpected request: GET ${url}`);
+        return Promise.resolve(page());
+      });
+    }
+
+    async function approveOnlyRow() {
+      vi.spyOn(window, 'prompt').mockReturnValue('known partner');
+      render(<TrustQueue />);
+      await screen.findByText('Acme MSP');
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    }
+
+    it('reads on when the last loaded partner leaves the queue', async () => {
+      serve({ '': () => queueResponse([row], 'c2'), c2: () => queueResponse([second]) });
+      await approveOnlyRow();
+      expect(await screen.findByText('Beta IT')).toBeInTheDocument();
+      expect(screen.queryByTestId('trust-queue-empty')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+    });
+
+    it('reads past a page that comes back empty', async () => {
+      serve({ '': () => queueResponse([], 'c2'), c2: () => queueResponse([], 'c3'), c3: () => queueResponse([third]) });
+      render(<TrustQueue />);
+      expect(await screen.findByText('Gamma IT')).toBeInTheDocument();
+      expect(screen.queryByTestId('trust-queue-empty')).toBeNull();
+    });
+
+    it('says the queue is empty only once no page is left', async () => {
+      serve({ '': () => queueResponse([row], 'c2'), c2: () => queueResponse([]) });
+      await approveOnlyRow();
+      expect(await screen.findByTestId('trust-queue-empty')).toBeInTheDocument();
+    });
+
+    it('does not say the queue is empty, and does not read in a loop, when reading on fails', async () => {
+      let fail = true;
+      serve({ '': () => queueResponse([row], 'c2'), c2: () => (fail ? jsonResponse({}, 500) : queueResponse([second])) });
+      await approveOnlyRow();
+      const retry = await screen.findByTestId('trust-queue-more-error-retry');
+      expect(screen.queryByTestId('trust-queue-empty')).toBeNull();
+      expect(reads()).toEqual([FIRST, `${FIRST}&cursor=c2`]);
+
+      fail = false;
+      fireEvent.click(retry);
+      expect(await screen.findByText('Beta IT')).toBeInTheDocument();
+    });
+
+    it.each([[500, {}], [403, { error: 'forbidden' }]])('a Load more that fails with %i keeps the rows', async (status, body) => {
+      serve({ '': () => queueResponse([row], 'c2'), c2: () => jsonResponse(body, status) });
+      render(<TrustQueue />);
+      await screen.findByText('Acme MSP');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      expect(await screen.findByTestId('trust-queue-more-error')).toBeInTheDocument();
+      expect(screen.getByText('Acme MSP')).toBeInTheDocument();
+    });
+
+    it('reads a page once when the last row leaves while Load more is under way', async () => {
+      let answer: (page: Response) => void = () => {};
+      fetchWithAuth.mockImplementation((url: string, options?: RequestInit) => {
+        if (options?.method === 'POST') return Promise.resolve(jsonResponse({ success: true }));
+        if (url === FIRST) return Promise.resolve(queueResponse([row], 'c2'));
+        return new Promise<Response>((resolve) => { answer = resolve; });
+      });
+      vi.spyOn(window, 'prompt').mockReturnValue('known partner');
+      render(<TrustQueue />);
+      await screen.findByText('Acme MSP');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      await waitFor(() => expect(screen.queryByText('Acme MSP')).toBeNull());
+      answer(queueResponse([second]));
+      expect(await screen.findByText('Beta IT')).toBeInTheDocument();
+      expect(reads()).toEqual([FIRST, `${FIRST}&cursor=c2`]);
+    });
+
+    it('Retry after a failed Load more reads the same page, not the first one', async () => {
+      let fail = true;
+      serve({ '': () => queueResponse([row], 'c2'), c2: () => (fail ? jsonResponse({}, 500) : queueResponse([second])) });
+      render(<TrustQueue />);
+      await screen.findByText('Acme MSP');
+      fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+      const retry = await screen.findByTestId('trust-queue-more-error-retry');
+      fail = false;
+      fireEvent.click(retry);
+      expect(await screen.findByText('Beta IT')).toBeInTheDocument();
+      expect(screen.getByText('Acme MSP')).toBeInTheDocument();
+      expect(screen.queryByTestId('trust-queue-more-error')).toBeNull();
+      expect(reads()).toEqual([FIRST, `${FIRST}&cursor=c2`, `${FIRST}&cursor=c2`]);
+    });
   });
 
   it('shows the platform-admin message for a 403', async () => {

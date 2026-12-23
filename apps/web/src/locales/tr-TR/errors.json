@@ -91,5 +91,7 @@
   "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Filo dağıtımı hemen veya belirli bir saatte çalışır. Bakım penceresi kullanılamaz.",
   "DEPLOYMENT_REQUEST_ID_REUSED": "Bu istek daha önce başka bir paket veya gönderen için kullanıldı. Yeni bir dağıtım başlatın.",
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Bu istek hâlâ çalışıyor. Biraz bekleyip yeniden gönderin.",
-  "FLEET_DEPLOYMENT_NOT_CREATED": "Hiçbir kuruluşa dağıtım oluşturulmadı. Yeniden denemek için isteği tekrar gönderin."
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Hiçbir kuruluşa dağıtım oluşturulmadı. Yeniden denemek için isteği tekrar gönderin.",
+  "PARTNER_MEMBER_USE_MOVE": "Bu kişi zaten ekibinizde. Kuruluşa taşı seçeneğini kullanın.",
+  "MEMBER_OF_ANOTHER_ORG": "Bu kişi zaten kuruluşlarınızdan başka birinin üyesi."
 }

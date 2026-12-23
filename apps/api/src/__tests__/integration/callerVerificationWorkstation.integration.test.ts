@@ -13,18 +13,20 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
-import './setup';
+import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { getTestDb } from './setup';
 import { createOrganization, createSite, createUser, setupTestEnvironment } from './db-utils';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import { contacts } from '../../db/schema/contacts';
 import { auditLogs } from '../../db/schema/audit';
-import { devices, deviceCommands } from '../../db/schema';
+import { devices, deviceCommands, m365Connections } from '../../db/schema';
 import { callerVerifications as v, callerVerificationSubjectBindings as b } from '../../db/schema/callerVerification';
 import * as service from '../../services/callerVerification/service';
 import { recordWorkstationCapabilities } from '../../services/callerVerification/workstationCapabilities';
 import { deliverWorkstation } from '../../services/callerVerification/deliverers/workstation';
 import { handleCallerVerifyResult, persistCallerNotMeReceipt } from '../../services/callerVerification/workstationResult';
+import { syncDirectory } from '../../services/callerVerification/directory';
+import { finishBindingMerge } from '../../services/callerVerification/merge';
 import { deviceSuggestions } from '../../services/callerVerification/deviceSuggestions';
 import { reconcileCallerVerifications } from '../../jobs/callerVerificationReconciliation';
 import { publishCallerVerificationEffects } from '../../jobs/callerVerificationPublisher';
@@ -33,7 +35,9 @@ import * as agentWs from '../../routes/agentWs';
 import { setAgentPresence } from '../../services/agentPresence';
 import { acquireRelayShard } from '../../services/agentCommandRelayShard';
 import { callerVerificationPorts } from '../../services/callerVerification/ports';
-import { claimPendingCommandsForDevice } from '../../services/commandDispatch';
+import { claimPendingCommandForDelivery, claimPendingCommandsForDevice, releaseClaimedCommandDelivery } from '../../services/commandDispatch';
+import { runInstallIncarnationBoundary } from '../../services/deviceInstallBoundary';
+import { cascadeDeleteOrg } from '../../services/tenantCascade';
 import { INSTANCE_ID } from '../../services/instanceIdentity';
 import { getRedis } from '../../services/redis';
 import type { CallerVerificationActor } from '../../services/callerVerification/types';
@@ -43,6 +47,9 @@ vi.mock('../../services/agentCommandRelay', async (orig) => ({
   ...await orig<typeof import('../../services/agentCommandRelay')>(),
   dispatchCommandToAgent: dispatch,
 }));
+
+const directoryRead = vi.hoisted(() => vi.fn());
+vi.mock('../../services/m365ControlPlane/readActionService', () => ({ executeM365ReadAction: directoryRead }));
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const sys = <T>(fn: () => Promise<T>) => withSystemDbAccessContext(fn, 'callerVerification.workstation.integration');
@@ -587,4 +594,160 @@ describe('a verification that is cancelled while its command is being sent', () 
       await sys(() => db.delete(v).where(eq(v.id, t.id))); // the hourly limit on attempts
     }
   });
+});
+
+describe('a caller verification command is no longer delivered once its verification has ended', () => {
+  /** The device's own request, in the scope the agent routes give it. */
+  const polled = (f: Fixture) => withDbAccessContext({ ...f.orgContext, userId: null }, () => claimPendingCommandsForDevice(
+    { deviceId: f.device.id, agentId: f.device.agentId!, installIncarnation: f.device.installIncarnation }, 10, 'agent',
+  ));
+  const CLAIMS = [
+    ['a heartbeat', async (f: Fixture, _id: string) => (await polled(f)).map(({ id }) => id)],
+    ['the socket', async (_f: Fixture, id: string) => {
+      const claim = await claimPendingCommandForDelivery(id);
+      return claim.status === 'claimed' ? [claim.id] : [];
+    }],
+  ] as const;
+
+  const ENDINGS: Array<[string, string | undefined, (f: Fixture, t: Awaited<ReturnType<typeof begin>>) => Promise<unknown>]> = [
+    ['cancel', 'cancelled', async (f, t) => {
+      const claim = await claimPendingCommandForDelivery(t.command!.id);
+      if (claim.status !== 'claimed') throw new Error(claim.status);
+      await withDbAccessContext(f.context, () => service.cancel(f.actor, f.org.id, t.id));
+      await sys(() => releaseClaimedCommandDelivery(t.command!.id, claim.executedAt));
+    }],
+    ['directory sync', 'revoked', async (f) => {
+      await sys(() => db.insert(m365Connections).values({
+        orgId: f.org.id, userId: null, tenantId: f.binding.entraTenantId!, consentAttemptId: randomUUID(), clientId: randomUUID(), clientSecret: null,
+        profile: 'customer-graph-read', authMode: 'application-certificate', credentialDomain: 'customer-graph-read',
+        vaultRef: 'akv://vault.example/test-certificate/version', credentialVersion: 'test-version', permissionManifestVersion: 1, status: 'active',
+      }));
+      directoryRead.mockResolvedValue({ ok: true, kind: 'collection', items: [], truncated: false });
+      const auth = { scope: 'system', user: { id: f.user.id }, allowedSiteIds: null } as never;
+      expect(await syncDirectory(auth, f.org.id, [])).toMatchObject({ revoked: 1, complete: true });
+    }],
+    ['organization merge', 'expired', (f) => sys(() => finishBindingMerge([f.contact.id], f.org.id))],
+    ['expiry', 'expired', async (_f, t) => {
+      await sys(() => db.update(v).set({ expiresAt: new Date(Date.now() - 1_000) }).where(eq(v.id, t.id)));
+      await publishCallerVerificationEffects();
+    }],
+    ['deletion', undefined, (_f, t) => sys(() => db.delete(v).where(eq(v.id, t.id)))],
+  ];
+
+  it.each(ENDINGS.flatMap(([how, status, end]) => CLAIMS.map(([by, claim]) => [how, by, status, end, claim] as const)))(
+    '%s, then %s', async (_how, _by, status, end, claim) => {
+      const f = await fixture();
+      const t = await begin(f);
+      await end(f, t);
+      const commandId = t.command!.id;
+      const read = () => sys(async () => ({
+        verification: (await db.select().from(v).where(eq(v.id, t.id)))[0],
+        command: (await db.select().from(deviceCommands).where(eq(deviceCommands.id, commandId)))[0],
+      }));
+      const before = await read();
+      expect([before.verification?.status, before.command!.status]).toEqual([status, 'pending']);
+      expect(before.command!.deliverBy!.getTime()).toBeGreaterThan(Date.now());
+
+      expect(await claim(f, commandId)).toEqual([]);
+      const after = await read();
+      expect(after.verification?.status).toBe(status);
+      expect(after.command).toMatchObject({
+        status: 'cancelled', executedAt: null, completedAt: expect.any(Date), result: { status: 'cancelled', reason: 'caller_verification_ended' },
+      });
+      expect(await claim(f, commandId)).toEqual([]);
+    });
+
+  it('is held, and the rest of the batch delivered, when the verification cannot be read', async () => {
+    const f = await fixture();
+    const t = await begin(f);
+    const [other] = await sys(() => db.insert(deviceCommands).values({ deviceId: f.device.id, type: 'refresh_inventory', payload: {}, status: 'pending' }).returning());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The API's own role; the tables belong to the test connection's.
+    await getTestDb().execute(sql`REVOKE SELECT ON caller_verifications FROM breeze_app`);
+    try {
+      expect((await polled(f)).map(({ id }) => id)).toEqual([other!.id]);
+    } finally {
+      await getTestDb().execute(sql`GRANT SELECT ON caller_verifications TO breeze_app`);
+    }
+    expect((await loaded(t.id)).command).toMatchObject({ status: 'pending', executedAt: null });
+    expect((await polled(f)).map(({ id }) => id)).toEqual([t.command!.id]);
+  });
+
+  it.each(CLAIMS)('one that is still pending is delivered (%s)', async (_by, claim) => {
+    const f = await fixture();
+    const t = await begin(f);
+    expect(await claim(f, t.command!.id)).toEqual([t.command!.id]);
+    expect((await loaded(t.id))).toMatchObject({ row: { status: 'pending' }, command: { status: 'sent' } });
+  });
+});
+
+describe('consistent lock order of a caller verification and its command', () => {
+  const cancel = (f: Fixture, id: string) => withDbAccessContext(f.context, () => service.cancel(f.actor, f.org.id, id));
+
+  /** Sessions of this database that wait for a lock. */
+  const waiting = async () => {
+    const [row] = await getTestDb().execute(sql`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`) as unknown as Array<{ n: number }>;
+    return row!.n;
+  };
+  /**
+   * Runs `first` until it waits for `held`, then `second` until it waits for `first`, then lets go. Postgres ends
+   * the one of two crossed waits that began last: `second`, or `first` when `second` has waited over a second.
+   */
+  async function crossed(held: SQL, first: () => Promise<unknown>, second: () => Promise<unknown>, holdMs = 0) {
+    const running: Array<Promise<unknown>> = [];
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(held);
+      for (const [i, run] of [first, second].entries()) {
+        running.push(run());
+        running[i]!.catch(() => {});
+        await vi.waitFor(async () => expect(await waiting()).toBe(i + 1), { timeout: 10_000, interval: 20 });
+      }
+      await sleep(holdMs);
+    });
+    return Promise.allSettled(running);
+  }
+  const reattach = (f: Fixture) => sys(() => runInstallIncarnationBoundary({
+    deviceId: f.device.id, expectedIncarnation: f.device.installIncarnation, actorUserId: f.user.id,
+  }));
+  // Taken by the boundary after it has ended the commands of the old install.
+  const HELD_BY_GRANTS = sql`LOCK TABLE diagnostic_access_grants IN ACCESS EXCLUSIVE MODE`;
+
+  it.each([0, 1_300])('a reattach and a cancel at the same time both succeed (held %i ms)', async (holdMs) => {
+    const f = await fixture();
+    const t = await begin(f);
+    const settled = await crossed(HELD_BY_GRANTS, () => reattach(f), () => cancel(f, t.id), holdMs);
+    expect(settled.map((outcome) => (outcome.status === 'rejected' ? String(outcome.reason?.cause ?? outcome.reason) : 'ok'))).toEqual(['ok', 'ok']);
+    expect(await loaded(t.id)).toMatchObject({
+      row: { status: 'expired' }, command: { status: 'cancelled', result: { reason: 'superseded_by_reattach' } },
+    });
+  }, 30_000);
+
+  it.each([0, 1_300])('so do a reattach and a delivery that gives its command back (held %i ms)', async (holdMs) => {
+    const f = await fixture();
+    const t = await begin(f);
+    let giveBack!: () => void;
+    dispatch.mockImplementation(async () => { await new Promise<void>((resolve) => { giveBack = resolve; }); return { status: 'offline' }; });
+    const delivered = deliverWorkstation(t.id);
+    await vi.waitFor(() => expect(giveBack).toBeTypeOf('function'));
+    const settled = await crossed(HELD_BY_GRANTS, () => reattach(f), () => { giveBack(); return delivered; }, holdMs);
+    expect(settled.map((outcome) => (outcome.status === 'rejected' ? String(outcome.reason?.cause ?? outcome.reason) : 'ok'))).toEqual(['ok', 'ok']);
+    expect(await loaded(t.id)).toMatchObject({
+      row: { status: 'expired' }, command: { status: 'cancelled', result: { reason: 'superseded_by_reattach' } },
+    });
+  }, 30_000);
+
+  it('an erasure of the organization that loses to a cancel is tried again', async () => {
+    const f = await fixture();
+    const t = await begin(f);
+    const last = await sys(() => db.insert(deviceCommands).values({ deviceId: f.device.id, type: 'refresh_inventory', payload: {}, status: 'pending' }).returning());
+    const settled = await crossed(
+      sql`SELECT id FROM device_commands WHERE id = ${last[0]!.id}::uuid FOR UPDATE`,
+      () => cascadeDeleteOrg(f.org.id, f.user.id, 'erasure@example.com'),
+      () => cancel(f, t.id),
+      1_300,
+    );
+    expect(settled.map((outcome) => (outcome.status === 'rejected' ? String(outcome.reason?.cause ?? outcome.reason) : 'ok'))).toEqual(['ok', 'ok']);
+    expect(await sys(() => db.select().from(v).where(eq(v.id, t.id)))).toEqual([]);
+  }, 60_000);
 });

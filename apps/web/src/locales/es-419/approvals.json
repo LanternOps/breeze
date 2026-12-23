@@ -238,5 +238,6 @@
       "cancelled": "Cancelada"
     }
   },
-  "ticketLink": "Ticket n.º {{number}}"
+  "ticketLink": "Ticket n.º {{number}}",
+  "linkedLoadError": "No se pudo cargar la solicitud de este enlace"
 }
