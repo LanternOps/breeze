@@ -82,6 +82,10 @@ async function whileUnreadable<T>(work: () => Promise<T>, what = RESOLVER): Prom
     await getTestDb().execute(sql`GRANT ${what} TO breeze_app`);
   }
 }
+/**
+ * What the process runs meanwhile. Audit rows are written behind the back of the caller, so
+ * a test waits for those it causes (`audited`, `dispatched`): else they count in a later one.
+ */
 async function measured(work: () => Promise<unknown>): Promise<string[]> {
   recorder.statements = [];
   recorder.recording = true;
@@ -109,6 +113,12 @@ function added(none: string[], one: string[]): string[] {
 const normalized = (query: string) => query.replace(/\s+/g, ' ').trim();
 const auditsOf = (id: string) => getTestDb().select().from(auditLogs)
   .where(and(eq(auditLogs.resourceType, 'device_command'), eq(auditLogs.resourceId, id)));
+/** The audit row of a cancel or a re-send is there. */
+const audited = (id: string) => vi.waitFor(async () => expect(await auditsOf(id)).toHaveLength(1), { timeout: 5_000 });
+/** The audit row of the dispatch is there. */
+const dispatched = (id: string) => vi.waitFor(async () => expect(
+  await getTestDb().select({ id: auditLogs.id }).from(auditLogs).where(sql`${auditLogs.details}->>'commandId' = ${id}`),
+).toHaveLength(1), { timeout: 5_000 });
 
 describe('the push', () => {
   const context = (): DbAccessContext => ({
@@ -122,6 +132,7 @@ describe('the push', () => {
       deviceId: device.deviceId, type: 'rollback_patches', payload: { patchIds: [] }, userId: user.id, ...input,
     }));
     if (!res.ok) throw new Error(`dispatch refused: ${res.code}`);
+    await dispatched(res.command.id);
     return res;
   };
   /** Queued while the device is away, so that the test decides when it is claimed. */
@@ -147,7 +158,7 @@ describe('the push', () => {
       status: 'cancelled', executedAt: null,
       result: { status: 'cancelled', reason: 'authorization_revoked', cancelledBy: 'claim_eligibility' },
     });
-    await vi.waitFor(async () => expect(await auditsOf(id)).toHaveLength(1), { timeout: 5_000 });
+    await audited(id);
     expect((await auditsOf(id))[0]).toMatchObject({
       orgId: device.orgId, action: 'device_command.claim_cancelled', result: 'denied',
       details: { commandType: 'rollback_patches', deviceId: device.deviceId, requesterId: user.id, reason: 'authorization_revoked' },
@@ -165,6 +176,7 @@ describe('the push', () => {
     expect(after).toMatchObject({
       status: 'failed', summary: { dispatch: { error: expect.stringContaining('(authorization_revoked)') } },
     });
+    await audited(id);
   });
 
   it('the person who just clicked is told that it was cancelled, and why, and the agent gets nothing', async () => {
@@ -178,6 +190,7 @@ describe('the push', () => {
       expect(refused).toMatchObject({ delivery: 'cancelled', cancelReason: 'authorization_revoked', command: { status: 'cancelled' } });
       expect(cancelledCommandError(refused.cancelReason)).toContain('authorization_revoked');
       expect(socket.commands()).toHaveLength(1);
+      await audited(refused.command.id);
     } finally {
       await socket.close();
     }
@@ -301,6 +314,7 @@ describe('the re-send after a reconnect, with the switch on', () => {
     await vi.waitFor(async () => expect(gained(counted, await outcomeCounts())).toEqual({ [outcome]: 1 }), { timeout: 5_000 });
     expect(socket.commands()).toHaveLength(sent);
     expect((await rowOf(id)).redeliveredAt !== null).toBe(sent === 1);
+    if (sent === 1) await audited(id);
     expect(rechecks.waiting()).toBe(0);
   });
 
@@ -365,7 +379,7 @@ describe('the re-send after a reconnect, with the switch on', () => {
   });
 
   it('the delivery records could not be read at the second try: tried once more', async () => {
-    const { socket, request } = await asking();
+    const { id, socket, request } = await asking();
     const rechecks = holdRechecks();
     await whileUnreadable(() => socket.answer(request, 'never_accepted'));
     const pipelines = vi.spyOn(getRedis()!, 'pipeline').mockImplementation(() => { throw new Error('injected Redis error'); });
@@ -376,6 +390,7 @@ describe('the re-send after a reconnect, with the switch on', () => {
     expect(socket.commands()).toEqual([]);
     rechecks.run();
     await vi.waitFor(() => expect(socket.commands()).toHaveLength(1), { timeout: 5_000 });
+    await audited(id);
   });
 
   it('costs one read with a stored requester, and none without', async () => {

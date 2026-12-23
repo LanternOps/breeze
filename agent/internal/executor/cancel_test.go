@@ -240,7 +240,11 @@ func TestCancelReportsKillFailedWhenContainmentWasNeverEstablished(t *testing.T)
 	if outcome != CancelKillFailed {
 		t.Fatalf("outcome = %q, want kill_failed for an uncontained execution", outcome)
 	}
-	<-done
+	// The server takes the marker for proof, so it must not say more than the
+	// answer. That the script was killed is still on its result.
+	if res := <-done; res.Cancelled || res.CancelledByCommandID != "" || res.Error != "execution cancelled" || res.ExitCode != -1 {
+		t.Fatalf("result %+v, want an unmarked \"execution cancelled\"", res)
+	}
 }
 
 func TestDuplicateExecuteCannotUnblockACancelOnTheOriginal(t *testing.T) {
