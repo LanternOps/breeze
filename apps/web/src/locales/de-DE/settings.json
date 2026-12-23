@@ -1041,7 +1041,8 @@
       "AR": "Argentinien",
       "CL": "Chile",
       "CO": "Kolumbien"
-    }
+    },
+    "nameRequired": "Geben Sie einen Firmennamen ein."
   },
   "partnerBranding": {
     "trayIcon": "Assist-Symbol im Infobereich",
@@ -2238,9 +2239,7 @@
     "slack": {
       "title": "Slack-Integration",
       "webhookUrl": "Webhook URL",
-      "defaultChannel": "Standardkanal",
-      "test": "Testen",
-      "testSent": "Test an {{channel}} gesendet."
+      "defaultChannel": "Standardkanal"
     },
     "webhooks": {
       "title": "Webhook-Benachrichtigungen",
@@ -2264,7 +2263,8 @@
         "updates": "Agentenaktualisierungen",
         "billing": "Rechnungshinweise"
       }
-    }
+    },
+    "notSet": "Nicht festgelegt"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2529,7 +2529,9 @@
       "reactivated": "Benutzer reaktiviert",
       "disabled": "Benutzer deaktiviert",
       "removed": "Benutzer entfernt",
-      "browserAccessGranted": "Browserzugriff erteilt"
+      "browserAccessGranted": "Browserzugriff erteilt",
+      "resendEmailFailed": "Die Einladungs-E-Mail konnte nicht gesendet werden.",
+      "pendingInvitedPartly": "Gesendete Einladungen: {{sent}}. E-Mail nicht gesendet: {{failed}}. Übersprungen: {{skipped}}."
     },
     "errors": {
       "load": "Portalbenutzer konnten nicht geladen werden.",
@@ -2549,12 +2551,8 @@
     "sites": {
       "title": "Standorte",
       "empty": "(Keine Standorte in dieser Organisation)",
-      "activeCount": "{{count}} aktiv"
-    },
-    "policy": {
-      "title": "Effektive Richtlinie",
-      "edit": "Richtlinie bearbeiten",
-      "empty": "(Keine RAS-Richtlinie zugewiesen)"
+      "activeCount": "{{count}} aktiv",
+      "search": "Standorte suchen"
     },
     "allowlist": {
       "title": "Ziel-Zulassungsliste",
@@ -2573,7 +2571,12 @@
         "discovery": "Entdeckung",
         "policy": "Richtlinie",
         "manual": "Manuell"
-      }
+      },
+      "added": "Regel hinzugefügt",
+      "updated": "Regel aktualisiert",
+      "deleted": "Regel gelöscht",
+      "deleteTitle": "Diese Regel löschen?",
+      "deleteMessage": "Das Ziel {{pattern}} wird durch diese Regel nicht mehr zugelassen."
     },
     "tunnels": {
       "title": "Aktive Tunnel",
@@ -2587,26 +2590,27 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Ziel",
-        "viaAgent": "Über Agent",
-        "duration": "Dauer",
-        "bytes": "Bytes"
-      }
+        "duration": "Dauer"
+      },
+      "openDevice": "Gerät öffnen",
+      "closed": "Tunnel geschlossen",
+      "closeTitle": "Diesen Tunnel schließen?",
+      "closeMessage": "Die Verbindung zu {{target}} endet sofort für die Person, die sie nutzt."
     },
     "errors": {
       "loadAllowlist": "Die Zulassungsliste konnte nicht geladen werden",
       "loadActiveTunnels": "Aktive Tunnel konnten nicht geladen werden",
-      "loadTunnels": "Tunnel konnten nicht geladen werden",
       "addRule": "Die Regel konnte nicht hinzugefügt werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
-      "closeTunnel": "Tunnel konnte nicht geschlossen werden"
+      "closeTunnel": "Tunnel konnte nicht geschlossen werden",
+      "loadSites": "Die Standorte konnten nicht geladen werden"
+    },
+    "policy": {
+      "note": "Konfigurationsrichtlinien legen fest, welche Arten des Fernzugriffs ein Gerät zulässt.",
+      "link": "Richtlinien dieses Standorts"
     }
   },
   "accessReviewForm": {
@@ -7806,7 +7810,9 @@
     "ownerScope": {
       "legend": "Gilt für",
       "allOrganizations": "Alle Organisationen (partnerweit)",
-      "thisOrganizationOnly": "Nur diese Organisation"
+      "thisOrganizationOnly": "Nur diese Organisation",
+      "oneOrganizationOnly": "Nur eine Organisation",
+      "chooseOrganization": "Organisation wählen"
     },
     "actions": {
       "add": "Benutzerdefiniertes Feld hinzufügen",
@@ -7823,9 +7829,12 @@
       "nameRequired": "Name ist erforderlich",
       "keyRequired": "Feldschlüssel ist erforderlich",
       "keyFormat": "Der Feldschlüssel muss mit einem Buchstaben beginnen und darf nur Kleinbuchstaben, Zahlen und Unterstriche enthalten",
-      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten",
+      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten mit Bezeichnung und Wert",
       "save": "Das benutzerdefinierte Feld konnte nicht gespeichert werden",
-      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden"
+      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden",
+      "organizationRequired": "Wählen Sie die Organisation, für die dieses Feld gilt.",
+      "organizationUnknown": "Die Organisation konnte nicht ermittelt werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "limitsContradict": "Das Minimum darf nicht größer als das Maximum sein."
     },
     "empty": {
       "filtered": "Keine benutzerdefinierten Felder entsprechen Ihren Filtern",
@@ -7890,7 +7899,8 @@
       "deviceTypesHelp": "Leer lassen, um es auf allen Gerätetypen anzuzeigen",
       "requiredField": "Erforderliches Feld",
       "scriptWrite": "Skripten erlauben, dieses Feld zu beschreiben",
-      "scriptWriteHelp": "Skripte, die auf einem Gerät ausgeführt werden, können dieses Feld setzen, indem sie ::breeze:custom-fields:: {\"key\": \"value\"} ausgeben. Der Wert erscheint auch in der gespeicherten Ausgabe des Skripts – schreiben Sie damit niemals ein Geheimnis."
+      "scriptWriteHelp": "Skripte, die auf einem Gerät ausgeführt werden, können dieses Feld setzen, indem sie ::breeze:custom-fields:: {\"key\": \"value\"} ausgeben. Der Wert erscheint auch in der gespeicherten Ausgabe des Skripts – schreiben Sie damit niemals ein Geheimnis.",
+      "minLength": "Minimale Länge (optional)"
     },
     "delete": {
       "title": "Benutzerdefiniertes Feld löschen",
@@ -9513,5 +9523,10 @@
       "saveError": "Hinweis konnte nicht gespeichert werden",
       "loadFailed": "Hinweis konnte nicht geladen werden"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen werden über die Benachrichtigungskanäle versendet.",
+    "link": "Warnungszustellung öffnen",
+    "partnerText": "Die Einstellungen für Absender, Mailserver und Slack werden hier gespeichert, aber noch nicht verwendet: Breeze versendet nichts damit. Die Pushover-Einstellungen werden verwendet. Warnungen werden über die Benachrichtigungskanäle versendet."
   }
 }

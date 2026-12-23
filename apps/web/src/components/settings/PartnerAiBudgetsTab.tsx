@@ -25,18 +25,46 @@ type Props = {
   onThresholdsTextChange?: (text: string) => void;
 };
 
+/** Cents as dollars for display; null/undefined → '' */
+const centsToDollars = (cents: number | null | undefined): string => (cents != null ? (cents / 100).toFixed(2) : '');
+
+/** A dollar input as cents for storage; empty is "not set". */
+const dollarsToCents = (text: string): number | undefined => (text === '' ? undefined : Math.round(Number(text) * 100));
+
+/**
+ * An amount kept in cents and typed in dollars. It shows what is typed, and
+ * writes the amount with two decimals only once the field is left.
+ */
+function DollarInput({ id, cents, onChange, placeholder }: {
+  id: string;
+  cents: number | null | undefined;
+  onChange: (cents: number | undefined) => void;
+  placeholder: string;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const shown = typed !== null && dollarsToCents(typed) === (cents ?? undefined) ? typed : centsToDollars(cents);
+  return (
+    <input
+      id={id}
+      type="number"
+      step="0.01"
+      min={0}
+      value={shown}
+      onChange={e => {
+        setTyped(e.target.value);
+        onChange(dollarsToCents(e.target.value));
+      }}
+      onBlur={() => setTyped(null)}
+      placeholder={placeholder}
+      className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+    />
+  );
+}
+
 export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, onThresholdsTextChange }: Props) {
   const { t } = useTranslation('settings');
   const set = (patch: Partial<InheritableAiBudgetSettings>) =>
     onChange({ ...data, ...patch });
-
-  /** Convert cents to dollars for display; null/undefined → '' */
-  const centsToDollars = (cents: number | null | undefined): string =>
-    cents != null ? (cents / 100).toFixed(2) : '';
-
-  /** Convert dollar input back to cents for storage */
-  const dollarsToCents = (val: string): number | null | undefined =>
-    val === '' ? undefined : Math.round(Number(val) * 100);
 
   // #9666: `enabled` is the AI on/off switch, not "budget enforcement". A
   // partner value wins over every organization's own AI switch and locks it,
@@ -109,30 +137,22 @@ export default function PartnerAiBudgetsTab({ data, onChange, thresholdsText, on
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-monthly-budget" fieldId="aiBudgets.monthlyBudgetCents">{t('partnerAiBudgets.monthlyBudget')}</FieldLabel>
-          <input
+          <DollarInput
             id="partner-ai-budget-monthly-budget"
-            type="number"
-            step="0.01"
-            min={0}
-            value={centsToDollars(data.monthlyBudgetCents)}
-            onChange={e => set({ monthlyBudgetCents: dollarsToCents(e.target.value) as number | undefined })}
+            cents={data.monthlyBudgetCents}
+            onChange={monthlyBudgetCents => set({ monthlyBudgetCents })}
             placeholder={t('partnerAiBudgets.notSet')}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           />
           <InheritanceLine fieldId="aiBudgets.monthlyBudgetCents" />
         </div>
 
         <div className="space-y-2">
           <FieldLabel htmlFor="partner-ai-budget-daily-budget" fieldId="aiBudgets.dailyBudgetCents">{t('partnerAiBudgets.dailyBudget')}</FieldLabel>
-          <input
+          <DollarInput
             id="partner-ai-budget-daily-budget"
-            type="number"
-            step="0.01"
-            min={0}
-            value={centsToDollars(data.dailyBudgetCents)}
-            onChange={e => set({ dailyBudgetCents: dollarsToCents(e.target.value) as number | undefined })}
+            cents={data.dailyBudgetCents}
+            onChange={dailyBudgetCents => set({ dailyBudgetCents })}
             placeholder={t('partnerAiBudgets.notSet')}
-            className="h-10 w-full rounded-md border bg-background px-3 text-sm"
           />
           <InheritanceLine fieldId="aiBudgets.dailyBudgetCents" />
         </div>

@@ -109,9 +109,13 @@ describe('organization settings: one section, merged on the server', () => {
     expect((await patch('defaults', { maintenanceWindow: 'whenever' })).status).toBe(400);
     expect((await patch('security', {})).status).toBe(400);
     expect((await patch('security', ['minLength'])).status).toBe(400);
-    expect((await patch('security', { complexity: 'standard' })).status).toBe(403);
+    expect((await patch('security', { complexity: 'passphrase' })).status).toBe(403);
     // Also by the older name of the same field.
     expect((await patch('security', { allowedMfaMethods: { sms: true } })).status).toBe(403);
+    expect(await storedSettings(orgId)).toEqual(before);
+
+    // The locked field exactly as the organization has it stored changes nothing, so it is accepted.
+    expect((await patch('security', { complexity: 'standard' })).status).toBe(200);
     expect(await storedSettings(orgId)).toEqual(before);
 
     // A partner-locked field elsewhere in the section does not hold up this one.

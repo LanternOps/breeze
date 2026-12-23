@@ -1801,6 +1801,10 @@
         "selectOrganization": "Select an organization…",
         "siteClearedOnClone": "Site is cleared when starting from an existing quote.",
         "siteOptional": "Site (optional)",
+        "sourceSearch": "Search number, title or customer…",
+        "sourceSearching": "Searching…",
+        "sourceNoMatch": "No matching quotes.",
+        "sourceFailed": "Couldn't search the quotes.",
         "startBlank": "Blank quote",
         "startFrom": "Start from (optional)",
         "submit": "Create draft",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Search organizations…",
       "noResults": "No matching organizations.",
       "capNote": "Showing the first {{count}} matches — keep typing to narrow."
+    },
+    "listFooter": {
+      "shown": "Showing {{shown}} of {{total}}",
+      "shownOnly": "Showing {{shown}}",
+      "loadMore": "Load more",
+      "loadingMore": "Loading…",
+      "moreFailed": "Couldn't load more. The records above are still correct.",
+      "retry": "Retry"
+    },
+    "totals": {
+      "failed": "Total couldn't be loaded."
     }
   },
   "bulk": {
