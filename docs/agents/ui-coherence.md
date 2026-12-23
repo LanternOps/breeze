@@ -459,7 +459,7 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
    shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
    a new offender or a stale entry fails): `no-window-confirm`,
-   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the table-of-devices guard
    (waits for the list component), the retired-noun guard, and the local date

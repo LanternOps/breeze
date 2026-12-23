@@ -440,13 +440,7 @@
     "selectPlaceholder": "Select…"
   },
   "ticketFilters": {
-    "category": "Ticket",
-    "fields": {
-      "type": "Type",
-      "priority": "Priority",
-      "category": "Category",
-      "assignee": "Assignee"
-    },
+    "assignee": "Assignee",
     "nameNotKnown": "{{field}}: name not known",
     "refused": {
       "nested": "Conditions on tickets can only be joined with AND, outside a group",

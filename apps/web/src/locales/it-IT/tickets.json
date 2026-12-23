@@ -440,13 +440,7 @@
     "selectPlaceholder": "Seleziona..."
   },
   "ticketFilters": {
-    "category": "Ticket",
-    "fields": {
-      "type": "Tipo",
-      "priority": "Priorità",
-      "category": "Categoria",
-      "assignee": "Assegnatario"
-    },
+    "assignee": "Assegnatario",
     "nameNotKnown": "{{field}}: nome sconosciuto",
     "refused": {
       "nested": "Le condizioni sui ticket possono essere unite solo con E, fuori da un gruppo",

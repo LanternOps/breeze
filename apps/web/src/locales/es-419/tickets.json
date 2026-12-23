@@ -440,13 +440,7 @@
     "selectPlaceholder": "Seleccionar…"
   },
   "ticketFilters": {
-    "category": "Ticket",
-    "fields": {
-      "type": "Tipo",
-      "priority": "Prioridad",
-      "category": "Categoría",
-      "assignee": "Responsable"
-    },
+    "assignee": "Responsable",
     "nameNotKnown": "{{field}}: nombre desconocido",
     "refused": {
       "nested": "Las condiciones sobre los tickets solo se pueden unir con Y, fuera de un grupo",

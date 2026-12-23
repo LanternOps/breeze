@@ -440,13 +440,7 @@
     "selectPlaceholder": "Seçin…"
   },
   "ticketFilters": {
-    "category": "Bilet",
-    "fields": {
-      "type": "Tür",
-      "priority": "Öncelik",
-      "category": "Kategori",
-      "assignee": "Atanan"
-    },
+    "assignee": "Atanan",
     "nameNotKnown": "{{field}}: ad bilinmiyor",
     "refused": {
       "nested": "Biletlerle ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",

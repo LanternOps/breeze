@@ -440,13 +440,7 @@
     "selectPlaceholder": "Wählen Sie…"
   },
   "ticketFilters": {
-    "category": "Ticket",
-    "fields": {
-      "type": "Typ",
-      "priority": "Priorität",
-      "category": "Kategorie",
-      "assignee": "Beauftragter"
-    },
+    "assignee": "Beauftragter",
     "nameNotKnown": "{{field}}: Name nicht bekannt",
     "refused": {
       "nested": "Bedingungen für Tickets können nur mit UND und außerhalb einer Gruppe verknüpft werden",

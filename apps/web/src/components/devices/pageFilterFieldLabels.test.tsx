@@ -22,6 +22,7 @@ import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { postureFilterFields } from './fleetPostureList';
 import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
+import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
 import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
 import { PageFilterFieldsContext } from './pageFilterFields';
@@ -44,6 +45,7 @@ type Factory = (t: never) => FilterFieldDefinition[];
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
+  ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
@@ -175,7 +177,7 @@ describe('every page builds its filter fields from a listed factory', () => {
     ['fields it does not name', '<FilterBar state={s} {...rest} />'],
     ['inline fields', '<FilterBar state={s} fields={[{ key: "x", label: "x" }]} testId="b" />'],
     ['a list made on the page', 'const fields = [{ key: "x", label: "x" }];\n<FilterBar state={s}\n  fields={fields} />'],
-    ['a factory that is not listed', 'const fields = useMemo(() => ticketFilterFields(t), [t]);\n<FilterBar fields={fields} />'],
+    ['a factory that is not listed', 'const fields = useMemo(() => unlistedFilterFields(t), [t]);\n<FilterBar fields={fields} />'],
     ['a hook that is not listed', 'const fields = useTicketFilterFields();\n<FilterBar fields={fields} />'],
   ])('refuses a bar with %s', (_case, source) => {
     expect(uncheckedBarFields(source)).toHaveLength(1);

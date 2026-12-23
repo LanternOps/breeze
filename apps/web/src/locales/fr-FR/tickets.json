@@ -440,13 +440,7 @@
     "selectPlaceholder": "Sélectionner..."
   },
   "ticketFilters": {
-    "category": "Ticket",
-    "fields": {
-      "type": "Type",
-      "priority": "Priorité",
-      "category": "Catégorie",
-      "assignee": "Assigné"
-    },
+    "assignee": "Assigné",
     "nameNotKnown": "{{field}} : nom inconnu",
     "refused": {
       "nested": "Les conditions sur les tickets ne peuvent être reliées que par ET, en dehors d’un groupe",

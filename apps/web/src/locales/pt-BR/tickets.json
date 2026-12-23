@@ -440,13 +440,7 @@
     "selectPlaceholder": "Selecionar…"
   },
   "ticketFilters": {
-    "category": "Chamado",
-    "fields": {
-      "type": "Tipo",
-      "priority": "Prioridade",
-      "category": "Categoria",
-      "assignee": "Responsável"
-    },
+    "assignee": "Responsável",
     "nameNotKnown": "{{field}}: nome desconhecido",
     "refused": {
       "nested": "As condições sobre os chamados só podem ser unidas com E, fora de um grupo",

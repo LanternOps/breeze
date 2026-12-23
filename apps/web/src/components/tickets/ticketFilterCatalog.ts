@@ -26,16 +26,16 @@ const SOME_ID = '00000000-0000-4000-8000-000000000000';
 
 /** What a ticket can be filtered by. The page gives category and assignee their names (`TicketFilterBar`). */
 export function ticketFilterFields(t: T): FilterFieldDefinition[] {
-  const own = { category: 'ticket', categoryLabel: t('tickets:ticketFilters.category') };
-  const category = t('tickets:ticketFilters.fields.category');
-  const assignee = t('tickets:ticketFilters.fields.assignee');
+  const own = { category: 'ticket', categoryLabel: t('tickets:ticketsPage.title') };
+  const category = t('tickets:createTicketPage.category');
+  const assignee = t('tickets:ticketFilters.assignee');
   return [
     {
-      ...own, key: 'priority', label: t('tickets:ticketFilters.fields.priority'), type: 'enum', operators: ['equals'],
+      ...own, key: 'priority', label: t('tickets:createTicketPage.priority'), type: 'enum', operators: ['equals'],
       ...labelled(PRIORITY_ORDER, (v) => t(/* i18n-dynamic */ `tickets:ticketsPage.priority.${v}`)),
     },
     {
-      ...own, key: 'type', label: t('tickets:ticketFilters.fields.type'), type: 'enum', operators: ['equals', 'in'],
+      ...own, key: 'type', label: t('tickets:createTicketPage.type'), type: 'enum', operators: ['equals', 'in'],
       ...labelled(TICKET_TYPE_ORDER, (v) => t(/* i18n-dynamic */ `tickets:${ticketTypeLabelKey(v as (typeof TICKET_TYPE_ORDER)[number])}`)),
     },
     // Text fields, so that adding one waits for a choice instead of taking the first name.
