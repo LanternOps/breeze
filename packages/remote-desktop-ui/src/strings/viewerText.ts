@@ -22,6 +22,11 @@ export function resolveText(text: string | ViewerText, strings: ViewerStrings): 
   return typeof text === 'function' ? text(strings) : String(text);
 }
 
+/** What a server said, or `fallback` when it said nothing: a missing, empty or blank text. */
+export function serverTextOr<Fallback>(text: string | null | undefined, fallback: Fallback): string | Fallback {
+  return text == null || (typeof text === 'string' && text.trim() === '') ? fallback : text;
+}
+
 /** What to show for something that was thrown. */
 export function errorText(err: unknown, strings: ViewerStrings): string {
   if (err instanceof ViewerTextError) return resolveText(err.text, strings);

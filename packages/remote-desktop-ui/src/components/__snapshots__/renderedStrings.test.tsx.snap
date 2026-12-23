@@ -166,6 +166,16 @@ exports[`cards > WebSocket: an error of the API 1`] = `
 ]
 `;
 
+exports[`cards > WebSocket: an error of the API with a blank text 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop error",
+  "button: Retry",
+  "button: Close",
+  "onError: Remote desktop error",
+]
+`;
+
 exports[`cards > WebSocket: an error of the API without a text 1`] = `
 [
   "p: Connection Error",
@@ -226,6 +236,15 @@ exports[`cards > a failure without a text 1`] = `
 `;
 
 exports[`cards > already ended 1`] = `
+[
+  "p: Session ended",
+  "p: This remote session has ended. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: This remote session has ended. Relaunch it from the Breeze dashboard.",
+]
+`;
+
+exports[`cards > already ended, with a blank reason 1`] = `
 [
   "p: Session ended",
   "p: This remote session has ended. Relaunch it from the Breeze dashboard.",
@@ -537,6 +556,16 @@ exports[`cards > isolated, the relay is rejected 1`] = `
 ]
 `;
 
+exports[`cards > isolated, with a blank reason 1`] = `
+[
+  "p: Connection Error",
+  "p: Remote desktop needs the TURN relay while this device is isolated",
+  "button: Retry",
+  "button: Close",
+  "onError: Remote desktop needs the TURN relay while this device is isolated",
+]
+`;
+
 exports[`cards > isolated, with the reason of the API 1`] = `
 [
   "p: Connection Error",
@@ -633,6 +662,15 @@ exports[`cards > not approved on the device 1`] = `
 ]
 `;
 
+exports[`cards > not approved, with a blank reason 1`] = `
+[
+  "p: Session ended",
+  "p: The remote session was not approved on the device. Relaunch it from the Breeze dashboard.",
+  "button: Close",
+  "onError: The remote session was not approved on the device. Relaunch it from the Breeze dashboard.",
+]
+`;
+
 exports[`cards > not approved, with the reason of the API 1`] = `
 [
   "p: Session ended",
@@ -652,6 +690,15 @@ exports[`cards > switch to VNC not answered 1`] = `
 `;
 
 exports[`cards > switch to VNC refused 1`] = `
+[
+  "span: Could not switch to VNC: Downgrade to VNC failed (500)",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
+exports[`cards > switch to VNC refused, with a blank reason 1`] = `
 [
   "span: Could not switch to VNC: Downgrade to VNC failed (500)",
   "button[title]: Dismiss",
@@ -705,6 +752,15 @@ exports[`cards > switch to WebRTC refused 1`] = `
 ]
 `;
 
+exports[`cards > switch to WebRTC refused, with a blank reason 1`] = `
+[
+  "span: Could not switch to WebRTC: Upgrade to WebRTC failed (500)",
+  "button[title]: Dismiss",
+  "button[aria-label]: Dismiss switch notice",
+  "button: ✕",
+]
+`;
+
 exports[`cards > the WebSocket handshake was refused 1`] = `
 [
   "p: Connection Error",
@@ -716,6 +772,15 @@ exports[`cards > the WebSocket handshake was refused 1`] = `
 `;
 
 exports[`cards > the agent could not start 1`] = `
+[
+  "p: Session ended",
+  "p: Remote desktop failed to start on agent. The session has ended. Start it again from the Breeze dashboard.",
+  "button: Close",
+  "onError: Remote desktop failed to start on agent",
+]
+`;
+
+exports[`cards > the agent could not start, with a blank reason 1`] = `
 [
   "p: Session ended",
   "p: Remote desktop failed to start on agent. The session has ended. Start it again from the Breeze dashboard.",
@@ -767,6 +832,13 @@ exports[`cards > the login window could not be left: VNC did not come up 1`] = `
 ]
 `;
 
+exports[`notices > Ctrl+Alt+Del did not happen 1`] = `
+[
+  "span[title]: Ctrl+Alt+Del did not work on the remote.",
+  "span: Ctrl+Alt+Del did not work on the remote.",
+]
+`;
+
 exports[`notices > Ctrl+V: the clipboard cannot be read 1`] = `
 [
   "span[title]: Nothing pasted — your clipboard is empty or holds something that can't be sent to the remote (such as a file). Copy text or an image and paste again.",
@@ -810,6 +882,54 @@ exports[`notices > Ctrl+V: the remote does not confirm 1`] = `
   "span: Nothing pasted — the remote did not confirm it received your clipboard.",
   "button[title]: Remote → local: On
 Local → remote: On",
+]
+`;
+
+exports[`notices > Lock did not happen 1`] = `
+[
+  "span[title]: The remote could not be locked.",
+  "span: The remote could not be locked.",
+]
+`;
+
+exports[`notices > a click while the picture changes 1`] = `
+[
+  "span[title]: One moment: the picture is changing. Click again.",
+  "span: One moment: the picture is changing. Click again.",
+]
+`;
+
+exports[`notices > a key held since before the picture 1`] = `
+[
+  "span[title]: Not sent. Let go of all keys, then press them again.",
+  "span: Not sent. Let go of all keys, then press them again.",
+]
+`;
+
+exports[`notices > a key the device does not take 1`] = `
+[
+  "span[title]: This key does not work on the remote.",
+  "span: This key does not work on the remote.",
+]
+`;
+
+exports[`notices > a mouse button the device does not take 1`] = `
+[
+  "span[title]: This mouse button does not work on the remote.",
+  "span: This mouse button does not work on the remote.",
+]
+`;
+
+exports[`notices > a paste over the WebSocket was cut short 1`] = `
+[
+  "span: Reconnecting… (30s)",
+  "span: Pasting 6/100",
+  "button[title]: Cancel paste",
+  "span[title]: Some input did not arrive. Check what was typed.",
+  "span: Some input did not arrive. Check what was typed.",
+  "p: Reconnecting...",
+  "p: Retrying connection (30s remaining)",
+  "button: Cancel",
 ]
 `;
 
@@ -1037,6 +1157,13 @@ exports[`notices > paste: part of it rejected, with the reason of the agent 1`] 
 ]
 `;
 
+exports[`notices > paste: stopped by a new picture 1`] = `
+[
+  "span[title]: The paste stopped too early. Check the text, then paste again.",
+  "span: The paste stopped too early. Check the text, then paste again.",
+]
+`;
+
 exports[`notices > paste: the remote takes no input 1`] = `
 [
   "span[title]: Paste failed: the remote machine is not accepting input right now (it may be at the login window).",
@@ -1111,6 +1238,21 @@ exports[`notices > screenshot: saved 1`] = `
 [
   "span[title]: Screenshot saved to /pictures/shot.png",
   "span: Screenshot saved to /pictures/shot.png",
+]
+`;
+
+exports[`notices > some input was refused by the server 1`] = `
+[
+  "span[title]: Input is not arriving at the moment. Wait, then check what was typed.",
+  "span: Input is not arriving at the moment. Wait, then check what was typed.",
+]
+`;
+
+exports[`notices > text begun before the picture 1`] = `
+[
+  "span[title]: Not sent. Type it again.",
+  "span: Not sent. Type it again.",
+  "textarea[aria-label]: Keyboard input to the remote computer",
 ]
 `;
 

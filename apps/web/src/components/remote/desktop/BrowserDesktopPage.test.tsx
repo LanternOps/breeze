@@ -103,6 +103,12 @@ const ends = () => count('end') + count('viewer-end');
 const flush = () => act(async () => { for (let i = 0; i < 30; i += 1) await Promise.resolve(); });
 /** Lets the card take clicks. */
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(SETTLE_MS); });
+/** What the page announces. The viewer's toolbar has a place of its own for its notices. */
+const announced = () => {
+  const own = screen.getAllByRole('status').filter((el) => el.dataset.testid !== 'input-notice');
+  expect(own).toHaveLength(1);
+  return own[0]!;
+};
 const click = async (id: string) => { fireEvent.click(screen.getByTestId(id)); await flush(); };
 
 /** A reply the test sends later. */
@@ -474,7 +480,7 @@ describe('no session stays behind', () => {
     await openReady();
     await click('browser-desktop-connect');
     screen.getByTestId('browser-desktop-connected');
-    expect(screen.getByRole('status')).toHaveTextContent(text.connected.problem);
+    expect(announced()).toHaveTextContent(text.connected.problem);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await flush();
     expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'lost');
@@ -493,7 +499,7 @@ describe('an error while the component renders', () => {
     await flush();
     expect(screen.getByTestId('browser-desktop-ended')).toHaveAttribute('data-reason', 'crashed');
     expect(screen.getByTestId('browser-desktop-connect-again')).toHaveFocus();
-    expect(screen.getByRole('status')).toHaveTextContent(text.ended.crashedTitle);
+    expect(announced()).toHaveTextContent(text.ended.crashedTitle);
     expect(document.title).toBe('Remote Desktop | Breeze RMM');
     expect(ends()).toBe(1);
     // Whatever follows does not end it again.
@@ -675,7 +681,7 @@ describe('a connection that is lost for good', () => {
     mocks.connectWebRTC.mockRejectedValue(new Error('RAW PROSE'));
     act(() => { webrtc.at(-1)!.onDisconnected(); });
     await act(async () => { await vi.advanceTimersByTimeAsync(40_000); });
-    expect(screen.getByRole('status')).toHaveTextContent(text.connected.problem);
+    expect(announced()).toHaveTextContent(text.connected.problem);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await flush();
     const card = screen.getByTestId('browser-desktop-ended');
@@ -706,7 +712,7 @@ describe('an error the component recovered from', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
     await act(async () => { webrtc.at(-1)!.onConnected(); });
     await flush();
-    expect(screen.getByRole('status')).not.toHaveTextContent(text.connected.problem);
+    expect(announced()).not.toHaveTextContent(text.connected.problem);
     act(() => { webrtc.at(-1)!.onDisconnected(); });
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -835,18 +841,18 @@ describe('keyboard and screen reader', () => {
 
     await click('browser-desktop-connect');
     expect(heading()).toHaveTextContent(text.connecting.title);
-    expect(screen.getByRole('status')).toHaveTextContent(text.connecting.title);
+    expect(announced()).toHaveTextContent(text.connecting.title);
     expect(screen.getByTestId('browser-desktop-cancel')).toHaveFocus();
 
     await mint.send(json({ code: CODE }));
     expect(heading()).toHaveTextContent('PC-1');
-    expect(screen.getByRole('status')).toHaveTextContent('PC-1');
+    expect(announced()).toHaveTextContent('PC-1');
     expect(heading()).toHaveFocus();
 
     act(() => { otherTab(); });
     await flush();
     expect(heading()).toHaveTextContent(text.ended.replacedTitle);
-    expect(screen.getByRole('status')).toHaveTextContent(text.ended.replacedTitle);
+    expect(announced()).toHaveTextContent(text.ended.replacedTitle);
     expect(screen.getByTestId('browser-desktop-connect-again')).toHaveFocus();
   });
 

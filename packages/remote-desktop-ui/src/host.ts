@@ -88,7 +88,8 @@ export interface RemoteDesktopHost {
   dropUntrustedInput?: boolean;
   /**
    * Texts to show instead of the English ones; see strings/en.ts for the keys
-   * and their placeholders. Read once per host object.
+   * and their placeholders. Another object on the same host, for example after
+   * a change of the language, shows from the next render on; the session goes on.
    */
   strings?: ViewerStringOverrides;
 }
