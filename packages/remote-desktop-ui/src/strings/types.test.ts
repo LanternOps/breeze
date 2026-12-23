@@ -26,6 +26,15 @@ describe('formatViewerString', () => {
   });
 });
 
+// "every text of the remote session" cannot reach these; see NEVER_SEEN there.
+it('says the texts that no recorded state shows', () => {
+  expect(formatViewerString(ENGLISH.switchRestored, { name: 'max' })).toBe('Failed to switch to max. Restored previous session.');
+  expect(formatViewerString(ENGLISH.switchNotRestored, { name: 'max' }))
+    .toBe('Failed to switch to max and could not restore previous session');
+  expect(ENGLISH.physicalKeysNotConnected).toBe('Not connected');
+  expect(ENGLISH.physicalKeysNotOnVnc).toBe('Keyboard mode does not apply to VNC sessions: VNC sends keys its own way.');
+});
+
 describe('viewerStrings', () => {
   it('puts the texts of the host over the English ones, and an undefined one does not count', () => {
     expect(viewerStrings({ close: 'Schließen', retry: undefined })).toEqual({ ...en, close: 'Schließen' });
@@ -49,6 +58,12 @@ describe('errorText', () => {
     expect(errorText(new ViewerTextError('E_API 1'), german)).toBe('E_API 1');
     expect(errorText(new Error('E_API 2'), german)).toBe('E_API 2');
     expect(errorText('E_API 3', german)).toBe('E_API 3');
+  });
+
+  it('takes a reply of the API whose text is no string, like every other error does', () => {
+    const err = new ViewerTextError({ code: 'E_API 4' } as unknown as string);
+    expect(errorText(err, german)).toBe('[object Object]');
+    expect(err.message).toBe('[object Object]');
   });
 });
 

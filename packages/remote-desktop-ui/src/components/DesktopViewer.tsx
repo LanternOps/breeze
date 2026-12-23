@@ -2041,7 +2041,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
               clearTimeout(blockLocalInputTimerRef.current);
               blockLocalInputTimerRef.current = null;
             }
-            setBlockLocalInput(state => applyBlockLocalInputResult(state, result, strings));
+            setBlockLocalInput(state => applyBlockLocalInputResult(state, result, stringsRef.current));
             break;
           }
           // #10421: the agent is about to stop this session on purpose. Go
@@ -2049,7 +2049,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           // network blip and fed to the reconnect loop.
           case 'session_ending': {
             const notice = parseSessionEndingMessage(msg);
-            if (notice) enterSessionEnded(sessionEndingText(notice, strings));
+            if (notice) enterSessionEnded(sessionEndingText(notice, stringsRef.current));
             break;
           }
           case 'input_capabilities':
@@ -2065,7 +2065,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
           // completes on send, not on delivery, so without this the operator
           // could not tell a dropped paste from a successful one.
           case 'type_text_result':
-            if (msg.ok === false) setPasteNotice(pasteFailureMessage(msg, strings));
+            if (msg.ok === false) setPasteNotice(pasteFailureMessage(msg, stringsRef.current));
             break;
           // Agent's live WebRTC control-channel event uses `'loginwindow'` (no underscore).
           // The persisted DesktopAccessMode enum uses `'login_window'` (with underscore).
@@ -3040,7 +3040,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     if (ne.code) heldKeyNameByCodeRef.current.set(ne.code, key);
     if (keyFields.code) heldCodeByKeyRef.current.set(key, keyFields.code);
     sendInputFn({ type: 'key_down', key, capsLock, ...keyFields });
-  }, [sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
+  }, [strings, sendInputFn, pressAlt, optionHold, handlePasteAsKeystrokes, releaseAllKeys, handleReleaseStuckKeys, noteModifiersReleasedByKeyPress, remapCmdCtrl, keyNameMode, remoteOs, reliableInput, inputBlocked, keepKeyLocal]);
 
   const handleKeyUp = useCallback((e: React.KeyboardEvent) => {
     e.preventDefault();
@@ -3234,7 +3234,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
     if (!inputBlocked()) return false;
     setInputNotice(strings.inputWaitsForPicture);
     return true;
-  }, [inputBlocked]);
+  }, [strings, inputBlocked]);
 
   const handleSendKeys = useCallback((key: string, modifiers: string[]) => {
     if (viewOnlyRef.current) return;
@@ -3419,7 +3419,7 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       blockLocalInputTimerRef.current = null;
       setBlockLocalInput(state => blockLocalInputTimedOut(state, strings));
     }, BLOCK_LOCAL_INPUT_REPLY_TIMEOUT_MS);
-  }, [blockLocalInput.blocked, blockLocalInput.pending]);
+  }, [strings, blockLocalInput.blocked, blockLocalInput.pending]);
 
   // #11931 / #12129: closing the window (title-bar close, Close Window, and
   // the close that handleDisconnect ends with) is how a technician usually

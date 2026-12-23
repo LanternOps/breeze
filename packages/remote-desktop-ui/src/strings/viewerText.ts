@@ -18,7 +18,8 @@ export class ViewerTextError extends Error {
 }
 
 export function resolveText(text: string | ViewerText, strings: ViewerStrings): string {
-  return typeof text === 'string' ? text : text(strings);
+  // The text of an API reply is not checked: String() is what `new Error()` makes of anything else.
+  return typeof text === 'function' ? text(strings) : String(text);
 }
 
 /** What to show for something that was thrown. */

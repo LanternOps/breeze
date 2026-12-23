@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { act, cleanup, fireEvent, render as renderPlain, screen } from '@testing-library/react';
+import type { ComponentProps, ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  API_URL, FakeChannel, authorized, connected, deepLink, fakeHost, fakeLifecycle, renderViewer, stubWebRTC, type FakePeer,
+  API_URL, FakeChannel, authorized, connected, deepLink, fakeHost as harnessHost, fakeLifecycle, renderViewer, stubWebRTC, type FakePeer,
 } from '../__tests__/viewerHarness';
 import { renderedTexts } from '../__tests__/renderedTexts';
 
@@ -57,7 +57,8 @@ import {
 } from '../__tests__/viewerApi';
 import { keyboardModeSupport } from '../keyboardMode';
 import { en } from '../strings/en';
-import { ENGLISH, type ViewerStringKey } from '../strings/types';
+import { ViewerStringsProvider } from '../strings/StringsContext';
+import type { ViewerStringKey } from '../strings/types';
 import { capabilitiesFor } from '../transports/types';
 import { ClipboardChip } from './ClipboardChip';
 import CredentialsPromptModal from './CredentialsPromptModal';
@@ -91,7 +92,15 @@ afterEach(() => {
 // ── Driving the component ────────────────────────────────────────────
 
 const NATIVE = { kind: 'tauri', transports: { websocketFallback: true, vncSwitch: true } } as const;
-type HostOverrides = Parameters<typeof fakeHost>[0];
+type HostOverrides = Parameters<typeof harnessHost>[0];
+
+/** What the host passes as `strings`: nothing, or a key in place of every text. */
+let strings: Record<ViewerStringKey, string> | undefined;
+/** The texts on the screen, to find a control by. */
+let catalog: Record<ViewerStringKey, string> = en;
+const fakeHost = (over: HostOverrides = {}) => harnessHost(strings ? { strings, ...over } : over);
+/** A component without the viewer around it, which passes the host's texts on. */
+const render = (ui: ReactElement) => renderPlain(<ViewerStringsProvider host={{ strings }}>{ui}</ViewerStringsProvider>);
 
 const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const realSetTimeout = globalThis.setTimeout;
@@ -274,7 +283,7 @@ const toolbarScenarios: Record<string, Scenario> = {
   },
   'Ctrl+Alt+Del was sent': async () => {
     const before = await toolbar();
-    await click(screen.getByText(en.actionSecurityScreen));
+    await click(screen.getByText(catalog.actionSecurityScreen));
     return added(before);
   },
   'fullscreen': async () => {
@@ -330,7 +339,7 @@ const notice = (cause: (s: Awaited<ReturnType<typeof desktop>>) => Promise<unkno
   return added(s.before);
 };
 const openMore = async (testId: string) => {
-  if (!screen.queryByTestId(testId)) await click(screen.getByTitle(en.moreOptions));
+  if (!screen.queryByTestId(testId)) await click(screen.getByTitle(catalog.moreOptions));
   await click(screen.getByTestId(testId));
 };
 const hasNotice = () => document.querySelector('span[title]') !== null;
@@ -339,10 +348,10 @@ const sendClipboard = async () => {
   await click(screen.getByTestId('clipboard-send-remote'));
   await until(hasNotice);
 };
-const paste = async () => { await click(screen.getByText(en.pasteText)); await wait(600); };
+const paste = async () => { await click(screen.getByText(catalog.pasteText)); await wait(600); };
 const releaseStuckKeys = async () => {
-  await click(screen.getByTitle(en.moreOptions));
-  await click(screen.getByText(en.releaseStuckKeys));
+  await click(screen.getByTitle(catalog.moreOptions));
+  await click(screen.getByText(catalog.releaseStuckKeys));
 };
 const pressKey = (s: { video(): HTMLElement }) => act(async () => { fireEvent.keyDown(s.video(), { key: 'a', code: 'KeyA' }); });
 const CLIPBOARD_STATUS = { type: 'status', hostToViewer: true, viewerToHost: true, chunked: true, maxTextBytes: 10, maxImageBytes: 10 };
@@ -374,7 +383,7 @@ const noticeScenarios: Record<string, Scenario> = {
   }, { readPasteText: async () => 'hello' }),
   'paste under way': notice(async (s) => {
     await typesText(s.peers[0]);
-    await click(screen.getByText(en.pasteText));
+    await click(screen.getByText(catalog.pasteText));
   }, { readPasteText: async () => 'x'.repeat(5000) }),
   'clipboard: empty': notice(sendClipboard),
   'clipboard: remote copy failed': notice(async (s) => {
@@ -406,7 +415,7 @@ const noticeScenarios: Record<string, Scenario> = {
     }
     await act(async () => { s.peers[0].clipboard.receive({ ...CLIPBOARD_STATUS, viewerToHost: false }); });
     await act(async () => { read(null); });
-    await until(() => document.querySelector(`span[title*="${en.clipboardFailureDisabled}"]`) !== null);
+    await until(() => document.querySelector(`span[title*="${catalog.clipboardFailureDisabled}"]`) !== null);
     return added(s.before);
   },
   'Ctrl+V: the clipboard cannot be read': pasteFails(null),
@@ -497,7 +506,7 @@ const noticeScenarios: Record<string, Scenario> = {
     await renderViewer(DesktopViewer, { connection: { ...authorized(), osType: 'windows' }, host: fakeHost({ media: { attach: () => noop } }).host });
     await connected(peers[0]);
     const before = texts();
-    await click(screen.getByText(en.pasteText));
+    await click(screen.getByText(catalog.pasteText));
     return added(before);
   },
 };
@@ -549,7 +558,7 @@ const sessionScenarios: Record<string, Scenario> = {
     const s = await desktop();
     await typesText(s.peers[0]);
     await openMore('toggle-stats-overlay');
-    if (!screen.queryByTestId('toggle-view-only')) await click(screen.getByTitle(en.moreOptions));
+    if (!screen.queryByTestId('toggle-view-only')) await click(screen.getByTitle(catalog.moreOptions));
     await click(screen.getByTestId('toggle-view-only'));
     return texts();
   },
@@ -608,7 +617,7 @@ const sessionScenarios: Record<string, Scenario> = {
     const before = texts();
     let refuse!: (v: null) => void;
     mocks.connectWebRTC.mockReturnValue(new Promise((r) => { refuse = r; }));
-    await act(async () => { fireEvent.change(screen.getByLabelText(en.session), { target: { value: '3' } }); });
+    await act(async () => { fireEvent.change(screen.getByLabelText(catalog.session), { target: { value: '3' } }); });
     const during = added(before);
     await act(async () => { refuse(null); });
     return during;
@@ -637,7 +646,7 @@ const sessionScenarios: Record<string, Scenario> = {
 };
 const openStats = () => openMore('toggle-stats-overlay');
 async function switchTo(name: 'WebRTC' | 'VNC') {
-  await click(screen.getByTitle(en.switchTransport));
+  await click(screen.getByTitle(catalog.switchTransport));
   const options = screen.getAllByText(name);
   await click(options[options.length - 1]);
   await wait();
@@ -1020,14 +1029,18 @@ const NEVER_SEEN: Partial<Record<ViewerStringKey, string>> = {
 };
 
 describe('a key in place of every text', () => {
-  const texts = { ...en };
+  const keys = Object.keys(en) as ViewerStringKey[];
   const seen = new Set<string>();
-  const use = (catalog: Record<string, string>) => {
-    Object.assign(en, catalog);
-    Object.assign(ENGLISH, catalog);
-  };
-  beforeEach(() => use(Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, keyInstead(key, text)]))));
-  afterEach(() => use(texts));
+  // Through the host, with the English catalog as it is: a text taken from
+  // there, such as the `message` of an error, shows up as English.
+  beforeEach(() => {
+    strings = Object.fromEntries(keys.map((key) => [key, keyInstead(key, en[key])])) as Record<ViewerStringKey, string>;
+    catalog = strings;
+  });
+  afterEach(() => {
+    strings = undefined;
+    catalog = en;
+  });
 
   const all = Object.values(SCENARIOS).flatMap((scenarios) => Object.entries(scenarios));
   it.each(all)('%s', async (_name, run) => {
@@ -1039,7 +1052,7 @@ describe('a key in place of every text', () => {
 
   // Needs the scenarios above, so it fails when it runs alone.
   it('shows every text of the catalog', () => {
-    expect(Object.keys(texts).filter((key) => !seen.has(key)).sort()).toEqual(Object.keys(NEVER_SEEN).sort());
+    expect(keys.filter((key) => !seen.has(key)).sort()).toEqual(Object.keys(NEVER_SEEN).sort());
   });
 });
 
