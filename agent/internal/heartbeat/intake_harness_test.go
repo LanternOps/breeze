@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ const intakeAgent = "agent-1"
 // stop the process at.
 type hookedStore struct {
 	*cmdstore.Store
+	degraded atomic.Bool // the store says so, whatever its last write did
 
 	mu sync.Mutex
 	// before runs before a call reaches the store. An error takes its place.
@@ -72,6 +74,15 @@ func (s *hookedStore) Acked(id string) (err error) {
 		return hooked
 	}
 	return err
+}
+
+func (s *hookedStore) Degraded() bool { return s.degraded.Load() || s.Store.Degraded() }
+
+func (s *hookedStore) Disown(id, requestID string) (identity cmdstore.Identity, err error) {
+	if hooked := s.around("Disown", id, func() { identity, err = s.Store.Disown(id, requestID) }); hooked != nil {
+		return cmdstore.Identity{}, hooked
+	}
+	return identity, err
 }
 
 func (s *hookedStore) Renew() (err error) {

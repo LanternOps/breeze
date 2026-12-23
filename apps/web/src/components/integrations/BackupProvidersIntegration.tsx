@@ -12,6 +12,9 @@ import BackupProviderConnectionCard, {
 } from "./BackupProviderConnectionCard";
 import BackupProviderCustomerMapping, { type BackupProviderCustomer } from "./BackupProviderCustomerMapping";
 import { BACKUP_PROVIDER_FORMS, canSubmitCreate, createCredentials, getBackupProviderForm } from "./backupProviderForms";
+import { ErrorState } from "../shared/states/ErrorState";
+import { StateRegion } from "../shared/states/StateRegion";
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import "@/lib/i18n";
 
 const emptyForm = { provider: "cove", name: "", baseUrl: "", showInPortal: false, values: {} as Record<string, string> };
@@ -25,6 +28,8 @@ export default function BackupProvidersIntegration() {
 
   const [connections, setConnections] = useState<BackupProviderConnection[]>([]);
   const [customers, setCustomers] = useState<Record<string, BackupProviderCustomer[]>>({});
+  const [customerErrors, setCustomerErrors] = useState<Record<string, LoadError | null>>({});
+  const [retrying, setRetrying] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<(BackupProviderTestResult & { provider: string }) | null>(null);
@@ -34,6 +39,27 @@ export default function BackupProvidersIntegration() {
   const providerForm = getBackupProviderForm(form.provider);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // A failed read is never an empty list: an empty grid reads as "nothing to
+  // map", a false all-clear.
+  const loadCustomers = useCallback(async (connectionId: string) => {
+    setRetrying((r) => ({ ...r, [connectionId]: true }));
+    let error: LoadError | null = null;
+    try {
+      const res = await fetchWithAuth(`/backup/providers/connections/${connectionId}/customers`);
+      const body = await res.json().catch(() => null);
+      if (res.ok && Array.isArray(body?.data)) {
+        setCustomers((c) => ({ ...c, [connectionId]: body.data }));
+      } else {
+        error = loadErrorFromStatus(res.ok ? 500 : res.status, body);
+      }
+    } catch (err) {
+      console.error("[BackupProvidersIntegration] customers:", err);
+      error = loadErrorFromThrown(err);
+    }
+    setCustomerErrors((e) => ({ ...e, [connectionId]: error }));
+    setRetrying((r) => ({ ...r, [connectionId]: false }));
+  }, []);
 
   const load = useCallback(async () => {
     if (isOrgScoped) return;
@@ -46,20 +72,8 @@ export default function BackupProvidersIntegration() {
       const rows: BackupProviderConnection[] = Array.isArray(payload?.data) ? payload.data : [];
       setConnections(rows);
 
-      const grids = await Promise.all(
-        rows.map(async (row) => {
-          const res = await fetchWithAuth(`/backup/providers/connections/${row.id}/customers`);
-          // Do not map a failed fetch to an empty array here: an empty grid reads
-          // as "nothing to map" to BackupProviderCustomerMapping, which is a false
-          // all-clear indistinguishable from a genuinely fully-mapped connection.
-          // Throwing routes the failure through the outer catch below, which sets
-          // loadError and surfaces the banner instead of a silently-empty grid.
-          if (!res.ok) throw new Error(`${res.status}`);
-          const body = await res.json();
-          return [row.id, Array.isArray(body?.data) ? body.data : []] as const;
-        }),
-      );
-      setCustomers(Object.fromEntries(grids));
+      // Each connection answers for itself: one that fails keeps its own error.
+      await Promise.all(rows.map((row) => loadCustomers(row.id)));
     } catch (err) {
       console.error("[BackupProvidersIntegration] load:", err);
       // Never fall through to the empty state: "no provider connected" and
@@ -69,7 +83,7 @@ export default function BackupProvidersIntegration() {
     } finally {
       setLoading(false);
     }
-  }, [isOrgScoped, t]);
+  }, [isOrgScoped, loadCustomers, t]);
 
   useEffect(() => {
     void load();
@@ -222,12 +236,25 @@ export default function BackupProvidersIntegration() {
         connections.map((connection) => (
           <div key={connection.id}>
             <BackupProviderConnectionCard connection={connection} onChanged={() => void load()} onTestResult={(result) => setTestResult({ ...result, provider: connection.provider })} />
-            <BackupProviderCustomerMapping
-              connectionId={connection.id}
-              provider={connection.provider}
-              customers={customers[connection.id] ?? []}
-              onChanged={() => void load()}
-            />
+            <StateRegion label={connection.name}>
+              {customerErrors[connection.id] ? (
+                <ErrorState
+                  size="sm"
+                  testId={`backup-customers-error-${connection.id}`}
+                  title={t("backupProviders.errorLoadCustomers")}
+                  message={customerErrors[connection.id]?.message}
+                  busy={retrying[connection.id]}
+                  onRetry={customerErrors[connection.id]?.retryable ? () => void loadCustomers(connection.id) : undefined}
+                />
+              ) : customers[connection.id] ? (
+                <BackupProviderCustomerMapping
+                  connectionId={connection.id}
+                  provider={connection.provider}
+                  customers={customers[connection.id] ?? []}
+                  onChanged={() => void load()}
+                />
+              ) : null}
+            </StateRegion>
           </div>
         ))
       )}

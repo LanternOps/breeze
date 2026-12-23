@@ -669,6 +669,7 @@ func TestOtherCommandsKeepTheirShutdownResult(t *testing.T) {
 			release := blockHandler(t, cmdType)
 			srv, root := newVendorAPI(t), t.TempDir()
 			p := startAgentProcess(t, srv, root)
+			release.endBeforeTheTestDoes(t, p.h)
 			srv.send <- map[string]any{"id": journalTestCmdID, "type": cmdType, "payload": map[string]any{}}
 			waitClosed(t, release.running, "the command")
 
@@ -689,6 +690,7 @@ func TestOtherCommandsKeepTheirShutdownResult(t *testing.T) {
 			release := blockHandler(t, cmdType)
 			srv := newVendorAPI(t)
 			p := startAgentProcess(t, srv, t.TempDir())
+			release.endBeforeTheTestDoes(t, p.h)
 			got := make(chan websocket.CommandResult, 1)
 			go func() { got <- p.h.HandleCommand(websocket.Command{ID: journalTestCmdID, Type: cmdType}) }()
 			waitClosed(t, release.running, "the command")
@@ -701,14 +703,22 @@ func TestOtherCommandsKeepTheirShutdownResult(t *testing.T) {
 	}
 }
 
-type blockedHandler struct{ running chan struct{} }
+type blockedHandler struct {
+	running chan struct{}
+	end     func()
+	// submitted closes once the agent has logged that a result went over REST,
+	// the last line it writes for one.
+	submitted *logSignal
+}
 
 // blockHandler replaces cmdType's handler with one that runs until the test
 // ends.
 func blockHandler(t *testing.T, cmdType string) blockedHandler {
 	t.Helper()
-	b := blockedHandler{running: make(chan struct{})}
 	release := make(chan struct{})
+	b := blockedHandler{running: make(chan struct{}), end: sync.OnceFunc(func() { close(release) }),
+		submitted: &logSignal{text: "command completed", seen: make(chan struct{})}}
+	logging.Init("text", "info", b.submitted)
 	prev, had := handlerRegistry[cmdType]
 	handlerRegistry[cmdType] = func(*Heartbeat, Command) tools.CommandResult {
 		close(b.running)
@@ -716,7 +726,8 @@ func blockHandler(t *testing.T, cmdType string) blockedHandler {
 		return tools.CommandResult{Status: "completed"}
 	}
 	t.Cleanup(func() {
-		close(release)
+		b.end()
+		logging.Init("text", "info", nil)
 		if had {
 			handlerRegistry[cmdType] = prev
 		} else {
@@ -724,6 +735,27 @@ func blockHandler(t *testing.T, cmdType string) blockedHandler {
 		}
 	})
 	return b
+}
+
+// endBeforeTheTestDoes has the test wait at its end until the released command
+// is done and the result sent for it is submitted. Both happen on goroutines
+// nobody else waits for, and they log: into the next test's buffer, if it has
+// one.
+func (b blockedHandler) endBeforeTheTestDoes(t *testing.T, h *Heartbeat) {
+	t.Helper()
+	t.Cleanup(func() {
+		b.end()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		h.pool.StopAccepting()
+		h.pool.Drain(ctx)
+		if ctx.Err() != nil {
+			t.Error("the released command never ended")
+		}
+		if !t.Failed() { // or there may have been no result
+			waitClosed(t, b.submitted.seen, "the result to be submitted")
+		}
+	})
 }
 
 func waitClosed(t *testing.T, ch <-chan struct{}, what string) {

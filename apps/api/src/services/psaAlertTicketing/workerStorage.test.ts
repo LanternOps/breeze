@@ -135,6 +135,10 @@ describe('PSA worker storage recovery', () => {
     expect(h.set).toHaveBeenLastCalledWith(expect.objectContaining({
       lastError: 'claim_rejected', nextAttemptAt: new Date(f.now().getTime() + 30000),
     }));
+    // The mark of a row that waited for Resume is replaced here, so its new deadline is set here too.
+    const deadline = new PgDialect().sqlToQuery(h.set.mock.calls.at(-1)![0].deadlineAt);
+    expect(deadline.sql).toMatch(/^CASE WHEN .*"last_error" = \$1 THEN \$2::timestamptz ELSE .*"deadline_at" END$/);
+    expect(deadline.params).toEqual(['connection_inactive:connection_paused', new Date(f.now().getTime() + 86400000).toISOString()]);
     expect(predicate().sql).toContain('lease_until');
     expect(warning).toHaveBeenCalledWith('[psa-ticketing] claim rejected', expect.objectContaining({ mappingId: 'mapping', connectionId: 'connection' }));
     warning.mockRestore();

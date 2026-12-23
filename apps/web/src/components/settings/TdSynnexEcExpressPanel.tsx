@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Plug, Search } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
+import { sellPriceDefault } from '../../lib/api/distributors';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { isApiFailure, extractApiError } from '../../lib/apiError';
 import { showToast } from '../shared/Toast';
@@ -10,7 +11,7 @@ import { ErrorState } from '../shared/states/ErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
-import { computeMarginBreakdown, priceFromCostMarkup, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
+import { computeMarginBreakdown, formatMarginSummary, feedCurrencyCode, marginGuard } from './marginMath';
 import { formatNumber } from '@/lib/i18n/format';
 
 const MASKED = '********';
@@ -86,16 +87,6 @@ function toMoney(value: string): number | null {
   return Number.isFinite(parsed) ? Number(parsed.toFixed(2)) : null;
 }
 
-function sellPriceDefault(product: EcProduct, defaultMarkupPct: number | null): string {
-  // Prefer the partner default markup (over cost) when we have a cost;
-  // otherwise fall back to MSRP, then cost.
-  if (defaultMarkupPct != null && product.cost != null && Number.isFinite(product.cost)) {
-    return priceFromCostMarkup(product.cost, defaultMarkupPct).toFixed(2);
-  }
-  const value = product.msrp ?? product.cost;
-  return value === null || value === undefined ? '' : value.toFixed(2);
-}
-
 function TdSynnexEcExpressPanel() {
   const { t } = useTranslation('settings');
   const [status, setStatus] = useState<EcStatus | null>(null);
@@ -117,7 +108,8 @@ function TdSynnexEcExpressPanel() {
   // price (no conversion). No 'USD' fallback; null = unknown → no preview.
   const [partnerCurrency, setPartnerCurrency] = useState<string | null>(null);
   // Partner policy: do newly imported (hardware) items default to taxable?
-  const [autoTaxHardware, setAutoTaxHardware] = useState(true);
+  // null = not read, and then the server decides.
+  const [autoTaxHardware, setAutoTaxHardware] = useState<boolean | null>(null);
 
   // `quiet` refreshes only the status beside a form that is already filled: it
   // keeps unsaved edits, and a failure leaves what was read before.
@@ -255,13 +247,17 @@ function TdSynnexEcExpressPanel() {
       }
       const results = body?.data ?? [];
       setProducts(results);
-      setSellPrices(Object.fromEntries(results.map((p) => [p.synnexSku, sellPriceDefault(p, defaultMarkupPct)])));
+      // A price in another currency than the partner's is not a start price.
+      const currency = partnerCurrency ?? '';
+      setSellPrices(Object.fromEntries(results.map((p) => [
+        p.synnexSku, marginGuard(p.currency, currency) ? sellPriceDefault(p, defaultMarkupPct, currency) : '',
+      ])));
     } catch (err) {
       showToast({ message: err instanceof Error ? err.message : t('tdSynnexEcExpressPanel.tDSYNNEXPricingLookupFailed'), type: 'error' });
     } finally {
       setSearching(false);
     }
-  }, [query, defaultMarkupPct]);
+  }, [query, defaultMarkupPct, partnerCurrency]);
 
   const importProduct = useCallback(async (product: EcProduct) => {
     const sellPrice = toMoney(sellPrices[product.synnexSku] ?? '');
@@ -286,7 +282,7 @@ function TdSynnexEcExpressPanel() {
               costBasis: product.cost !== null && Number.isFinite(product.cost)
                 ? Number(product.cost.toFixed(2))
                 : null,
-              taxable: autoTaxHardware,
+              ...(autoTaxHardware === null ? {} : { taxable: autoTaxHardware }),
             },
           }),
         }),
@@ -514,8 +510,8 @@ function TdSynnexEcExpressPanel() {
                   </button>
                 </div>
                 {(() => {
-                  const breakdown = computeMarginBreakdown(product.cost, toMoney(sellPrices[product.synnexSku] ?? ''));
-                  if (!breakdown || partnerCurrency === null) return null;
+                  if (partnerCurrency === null || product.cost === null) return null;
+                  // Also while the price is blank: it says why nothing was filled in.
                   if (!marginGuard(product.currency, partnerCurrency)) {
                     return (
                       <p className="text-xs font-medium text-muted-foreground" data-testid={`td-synnex-ec-margin-unavailable-${product.synnexSku}`}>
@@ -523,6 +519,8 @@ function TdSynnexEcExpressPanel() {
                       </p>
                     );
                   }
+                  const breakdown = computeMarginBreakdown(product.cost, toMoney(sellPrices[product.synnexSku] ?? ''));
+                  if (!breakdown) return null;
                   const negative = breakdown.profit < 0;
                   return (
                     <p
