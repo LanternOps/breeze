@@ -6,8 +6,8 @@
 import { classifyAnswerPoll, resolveAnswerTimeoutMs } from './answerPoll';
 import { apiFetch, fetchFromAgentOwner, slotApiUrl } from './api';
 import { createIceTrickle } from './iceTrickle';
-import { formatViewerString } from './strings/types';
-import { ViewerTextError, type ViewerText } from './strings/viewerText';
+import { formatViewerString, type ViewerStrings } from './strings/types';
+import { ViewerTextError, serverTextOr, type ViewerText } from './strings/viewerText';
 
 /**
  * Error thrown when the remote agent reports a session failure
@@ -17,7 +17,7 @@ import { ViewerTextError, type ViewerText } from './strings/viewerText';
  */
 export class AgentSessionError extends ViewerTextError {
   constructor(text: string | ViewerText) {
-    super(text);
+    super(typeof text === 'string' ? serverTextOr(text, (s: ViewerStrings) => s.agentStartFailed) : text);
     this.name = 'AgentSessionError';
   }
 }
@@ -28,8 +28,8 @@ export class AgentSessionError extends ViewerTextError {
  * specific refusal instead of a generic connection failure or automatic retry.
  */
 export class RelayRequiredError extends AgentSessionError {
-  constructor(text: string | ViewerText = (s) => s.relayRequired) {
-    super(text);
+  constructor(text?: string | ViewerText) {
+    super(typeof text === 'function' ? text : serverTextOr(text, (s: ViewerStrings) => s.relayRequired));
     this.name = 'RelayRequiredError';
   }
 }
@@ -53,12 +53,12 @@ function relayRequiredErrorFromResponse(data: unknown): RelayRequiredError | und
  * caller looked one up (fetchSessionEndedReason) and the API had one to give
  * — e.g. the no-video watchdog's swallowed capture error — so a mid-session
  * failure can be shown the same way a failed start already is (#5284/#5295).
- * Defaults to the generic text of the catalog when no such reason exists, so a
+ * Defaults to the generic text of the catalog when no such reason exists or it is blank, so a
  * caller can tell the two apart by the type of `text`.
  */
 export class SessionEndedError extends ViewerTextError {
-  constructor(text: string | ViewerText = (s) => s.sessionEnded) {
-    super(text);
+  constructor(text?: string | ViewerText) {
+    super(typeof text === 'function' ? text : serverTextOr(text, (s: ViewerStrings) => s.sessionEnded));
     this.name = 'SessionEndedError';
   }
 }
@@ -582,12 +582,12 @@ async function pollForAnswer(
       // attempt on this session. Never reconnect using stale signaling data.
       const verdict = classifyAnswerPoll(data);
       if (verdict.kind === 'failed') {
-        throw new AgentSessionError(verdict.message || ((s) => s.agentStartFailed));
+        throw new AgentSessionError(verdict.message ?? ((s) => s.agentStartFailed));
       }
       if (verdict.kind === 'denied') {
         // The consent gate refused the start and the API revoked the viewer
         // token, so this sessionId can never connect: terminal, no fallback.
-        throw new SessionEndedError(verdict.message ?? ((s) => s.consentDenied));
+        throw new SessionEndedError(serverTextOr(verdict.message, (s: ViewerStrings) => s.consentDenied));
       }
       if (verdict.kind === 'ended') {
         throw new SessionEndedError();

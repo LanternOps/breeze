@@ -12,6 +12,7 @@ import { PasteHold, type PasteHoldEvent } from '../pasteHold';
 import type { TransportSession } from './types';
 import { capabilitiesFor } from './types';
 import type { ViewerStrings } from '../strings/types';
+import { serverTextOr } from '../strings/viewerText';
 
 export interface WebSocketDeps {
   strings: ViewerStrings;
@@ -22,6 +23,10 @@ export interface WebSocketDeps {
   onError: (message: string) => void;
   /** #14258: the agent moved to another API process; the session is over for good. Fires at most once. */
   onAgentMoved: () => void;
+  /** The server began to refuse clicks and keys, and goes on for a while. The session goes on. */
+  onInputRefused: () => void;
+  /** A paste, or keys typed during one, will not be sent any more. */
+  onInputLost: () => void;
   // Frames
   onFrame: (data: ArrayBuffer) => void;
 }
@@ -78,7 +83,7 @@ export async function connectWebSocket(
     if (ws.readyState !== WebSocket.OPEN) return false;
     ws.send(JSON.stringify({ type: 'input', event }));
     return true;
-  });
+  }, deps.onInputLost);
 
   const clearPing = () => {
     if (pingInterval !== null) {
@@ -142,8 +147,9 @@ export async function connectWebSocket(
         case 'pong':
           break;
         case 'notice':
-          // The session goes on, e.g. INPUT_OVERFLOW: some input was refused.
           console.warn('Server notice:', msg.code, msg.message);
+          // Sent for more than one reason; the text of the viewer fits them all.
+          if (msg.code === 'INPUT_OVERFLOW') deps.onInputRefused();
           break;
         case 'error': {
           if (msg.code === 'AGENT_MOVED') {
@@ -153,7 +159,7 @@ export async function connectWebSocket(
           console.error('Server error:', msg.message);
           hadError = true;
           cleanup();
-          deps.onError((msg.message as string) || deps.strings.remoteDesktopError);
+          deps.onError(serverTextOr(msg.message as string | undefined, deps.strings.remoteDesktopError));
           break;
         }
       }

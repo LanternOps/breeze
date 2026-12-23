@@ -52,7 +52,7 @@ export function parseBlockLocalInputResult(msg: unknown): BlockLocalInputResult 
     supported: m.supported,
     blocked: m.blocked,
     ok: m.ok,
-    error: typeof m.error === 'string' && m.error ? m.error : undefined,
+    error: typeof m.error === 'string' && m.error.trim() ? m.error : undefined,
   };
 }
 
