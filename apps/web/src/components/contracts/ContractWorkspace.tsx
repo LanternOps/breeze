@@ -7,6 +7,7 @@ import '@/lib/i18n';
 import ContractEditor from './ContractEditor';
 import ContractDetail from './ContractDetail';
 import { usePermissions } from '../../lib/permissions';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
 import RecordSignedAgreementDialog from '../agreements/RecordSignedAgreementDialog';
 import SendAgreementDialog from '../agreements/SendAgreementDialog';
 import {
@@ -17,7 +18,9 @@ import {
 import { listContractDocuments, type ContractDocument } from '../../lib/api/contractDocuments';
 import { StatusPill } from '../billing/shared/StatusPill';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { EntityLink } from '@/components/shared/EntityLink';
 import HashLink from '@/components/shared/HashLink';
+import { useOrgStore } from '../../stores/orgStore';
 import WispTalkButton from '@/components/wisp/WispTalkButton';
 import { usePageItemName } from '../layout/usePageItemName';
 import { showToast } from '../shared/Toast';
@@ -44,6 +47,9 @@ export default function ContractWorkspace({ contractId }: Props) {
     undefined,
     (h) => new URLSearchParams(h).get('orgId') ?? undefined,
   );
+
+  // A new contract starts with the organization chosen at the top of the page.
+  const currentOrgId = useOrgStore((s) => s.currentOrgId);
 
   const [detail, setDetail] = useState<ContractDetailData | null>(null);
   usePageItemName(detail?.contract.name);
@@ -118,8 +124,10 @@ export default function ContractWorkspace({ contractId }: Props) {
   const [sourceQuote, setSourceQuote] = useState<{ id: string; number: string } | null>(null);
   const [recordOpen, setRecordOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
-  // Bumped after a recording so the pill below re-reads the agreement list.
+  // Bumped after a recording or a sending, so that the pill and the section read again.
   const [recordedTick, setRecordedTick] = useState(0);
+  // A request that was just sent stands under "Awaiting signature", a recorded one under "Signed".
+  const [agreementsView, setAgreementsView] = useState<StatusView>('signed');
   useEffect(() => {
     if (isNew || !contractId) return;
     let cancelled = false;
@@ -152,12 +160,7 @@ export default function ContractWorkspace({ contractId }: Props) {
           <a href="/contracts" className="text-xs text-muted-foreground hover:underline">{t('contracts.contractWorkspace.backToContracts')}</a>
           <h1 className="text-xl font-semibold" data-testid="contract-workspace-title">{t('contracts.contractWorkspace.newContract')}</h1>
         </div>
-        {/* ContractEditor seeds its org select from presetOrgId in a useState
-            initializer, so it must remount when the hash-derived value arrives
-            post-mount (#2421) — otherwise the deep-linked org (the "New
-            contract" CTA on the org Contracts tab) is silently dropped and the
-            picker comes up empty. */}
-        <ContractEditor key={presetOrgId ?? 'new'} presetOrgId={presetOrgId} />
+        <ContractEditor presetOrgId={presetOrgId ?? currentOrgId ?? undefined} />
       </div>
     );
   }
@@ -184,6 +187,20 @@ export default function ContractWorkspace({ contractId }: Props) {
   }
 
   const { contract } = detail;
+  // The mark's link opens the signed view (SignedAgreementsPage follows the hash), but
+  // a browser reports no change when the page's address already ends in it.
+  const showSignedAgain = () => {
+    if (window.location.hash === '#signed-agreements') window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  // An agreement was recorded or sent, or no answer came: both dialogs close, and the
+  // contract and its agreements are read again, so the page shows what is true.
+  const readAgreementsAgain = (view: StatusView) => {
+    setAgreementsView(view);
+    setRecordOpen(false);
+    setSendOpen(false);
+    setRecordedTick((n) => n + 1);
+    void load();
+  };
   // #10361: a quote with no agreement block files no executed document, so the
   // agreement-derived link above is absent; fall back to the contract's own
   // source_quote_id link (named by GET /contracts/:id). Same pill, same rule:
@@ -208,7 +225,7 @@ export default function ContractWorkspace({ contractId }: Props) {
               className={CONTRACT_STATUS_ROLES[contract.status].className}
             />
             {firstAgreement && (
-              <HashLink hash="signed-agreements" data-testid="contract-under-agreement-pill"
+              <HashLink hash="signed-agreements" onClick={showSignedAgain} data-testid="contract-under-agreement-pill"
                  className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground hover:bg-muted/70">
                 {t('agreements.contractPill.under', {
                   template: firstAgreement.templateName,
@@ -223,6 +240,11 @@ export default function ContractWorkspace({ contractId }: Props) {
               </a>
             )}
           </div>
+          {detail.organization && (
+            <p className="text-sm text-muted-foreground" data-testid="contract-workspace-org">
+              <EntityLink kind="org" id={detail.organization.id} name={detail.organization.name} tone="muted" />
+            </p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-2">
         <WispTalkButton kind="contract" id={contract.id} orgId={contract.orgId} label={contract.name} size="sm" />
@@ -264,11 +286,8 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setRecordOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onRecorded={() => {
-            setRecordOpen(false);
-            setRecordedTick((n) => n + 1);
-            void load();
-          }}
+          onRecorded={() => readAgreementsAgain('signed')}
+          onResultUnknown={() => readAgreementsAgain('signed')}
         />
       )}
       {canSendAgreement && (
@@ -277,16 +296,13 @@ export default function ContractWorkspace({ contractId }: Props) {
           onClose={() => setSendOpen(false)}
           lockedOrgId={contract.orgId}
           lockedContractId={contract.id}
-          onSent={() => {
-            setSendOpen(false);
-            void load();
-          }}
+          onSent={(view = 'pending') => readAgreementsAgain(view)}
         />
       )}
       {showEditor ? (
-        <ContractEditor detail={detail} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
+        <ContractEditor detail={detail} agreementsVersion={recordedTick} agreementsView={agreementsView} autopayEnabled={detail.autopayEnabled} onChanged={() => void load()} />
       ) : (
-        <ContractDetail detail={detail} onChanged={() => void load()} />
+        <ContractDetail detail={detail} agreementsVersion={recordedTick} agreementsView={agreementsView} onChanged={() => void load()} />
       )}
     </div>
   );

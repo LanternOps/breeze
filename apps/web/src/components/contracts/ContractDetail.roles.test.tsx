@@ -120,6 +120,7 @@ describe('ContractDetail — per_device_role (#3205)', () => {
     }));
     render(<ContractDetail detail={{ ...detail, lines: [roleLine] }} onChanged={vi.fn()} />);
     fireEvent.click(await screen.findByTestId('generate-now-btn'));
+    fireEvent.click(await screen.findByTestId('contract-generate-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
     const warn = showToast.mock.calls.find((c) => (c[0] as { type: string }).type === 'warning')![0] as { message: string };
     expect(warn.message).toContain('2 Unknown');

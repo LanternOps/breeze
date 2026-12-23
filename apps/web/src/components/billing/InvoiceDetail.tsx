@@ -1,4 +1,4 @@
-import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey, STEP_UP_UNAVAILABLE } from './autopayReason';
+import { autopayReasonKey, chargeBlockedKey, chargeNowAttempted, chargeNowFailureKey, chargeNowResultUnknown, chargeNowSuccessKey, excludeBlockedReason, STEP_UP_UNAVAILABLE } from './autopayReason';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
@@ -8,6 +8,7 @@ import { runAction, handleActionError, ActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { EntityLink } from '../shared/EntityLink';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import ReadFailed from '../shared/ReadFailed';
 import { ErrorState } from '../shared/states/ErrorState';
@@ -285,6 +286,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
   const canVoid = invoice.status !== 'void' && invoice.status !== 'draft' && invoice.status !== 'refunded';
   // Same statuses the collection service accepts; a paid or void invoice has nothing to charge.
   const autopayChargeable = ['sent', 'partially_paid', 'overdue'].includes(invoice.status) && Number(invoice.balance) > 0;
+  const excludeBlocked = excludeBlockedReason(detail, can('invoices', 'write'));
   const autopayStateText = detail.autopay ? t(/* i18n-dynamic */ `autopay.states.${detail.autopay.state}`, { defaultValue: detail.autopay.state }) : '';
   const autopayReasonText = detail.autopay?.reason ? t(/* i18n-dynamic */ autopayReasonKey(detail.autopay.reason), {nsSeparator:false}) : '';
 
@@ -563,7 +565,7 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
                         data-testid={`invoice-detail-line-ticket-${l.id}`}
                         className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 font-medium text-primary"
                       >
-                        {t('invoiceDocument.ticketHeader', { number: l.ticketNumber })}
+                        <EntityLink kind="ticket" id={l.ticketId ?? ''} name={t('invoiceDocument.ticketHeader', { number: l.ticketNumber })} />
                       </span>
                     </div>
                   )}
@@ -619,8 +621,14 @@ export default function InvoiceDetail({ detail, onChanged, actionsInHeader = fal
             {autopayReasonText && autopayReasonText !== autopayStateText && <p className="text-sm text-muted-foreground">{autopayReasonText}</p>}
             {detail.autopay.collectOn && <p className="text-sm">{t('autopay.chargeDate', { date: formatDate(detail.autopay.collectOn) })}</p>}
             <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" data-testid="autopay-invoice-excluded"
-              checked={detail.autopay.excluded} disabled={autopaySaving || !can('invoices', 'write') || !detail.autopay.canExclude}
+              checked={detail.autopay.excluded} disabled={autopaySaving || excludeBlocked !== null}
+              aria-describedby={excludeBlocked ? 'autopay-invoice-excluded-reason' : undefined}
               onChange={event => void setAutopayExcluded(event.target.checked)} />{t('autopay.excludeInvoice')}</label>
+            {excludeBlocked && (
+              <p id="autopay-invoice-excluded-reason" className="text-xs text-muted-foreground" data-testid="autopay-invoice-excluded-reason">
+                {t(/* i18n-dynamic */ `autopay.excludeBlocked.${excludeBlocked}`)}
+              </p>
+            )}
             {autopayChargeable && <button type="button" data-testid="autopay-charge-now" className="rounded-md border px-3 py-2 text-sm disabled:opacity-50"
               disabled={chargePending || !can('invoices', 'write') || !detail.autopay.canChargeNow || !detail.autopay.chargePreview}
               onClick={() => setChargeConfirmOpen(true)}>{t('autopay.chargeNow')}</button>}
