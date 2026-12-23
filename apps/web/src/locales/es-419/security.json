@@ -2005,7 +2005,9 @@
     },
     "messages": {
       "triggerScanFailed": "No se pudo activar el escaneo",
-      "triggerScanQueued": "Escaneo en cola para {{name}}"
+      "triggerScanQueued": "Escaneo en cola para {{name}}",
+      "scanNoneEligible": "No se inició ningún escaneo para {{name}}: ningún dispositivo es apto para esta línea base.",
+      "scanUnknown": "La respuesta no indica si se puso en cola un escaneo para {{name}}."
     },
     "table": {
       "name": "Nombre",
@@ -2374,7 +2376,12 @@
       "createApprovalFailed": "No se pudo crear la solicitud de aprobación",
       "processDecisionFailed": "No se pudo procesar la decisión",
       "applyFailed": "No se pudo aplicar la línea de base",
-      "genericError": "Se produjo un error"
+      "genericError": "Se produjo un error",
+      "approved": "La solicitud está aprobada.",
+      "rejected": "La solicitud está rechazada.",
+      "executed": "Dispositivos a los que se pidió aplicar la línea base: {{asked}}. Omitidos: {{leftOut}}. Con error: {{failed}}.",
+      "executedNone": "No se solicitó a ningún dispositivo aplicar la línea base. Omitidos: {{leftOut}}. Con error: {{failed}}.",
+      "executedUnknown": "El servidor aceptó la solicitud, pero su respuesta no indica a cuántos dispositivos se les pidió."
     },
     "steps": {
       "select": "1. Seleccionar dispositivos",
@@ -2890,5 +2897,9 @@
     "secretHidden": "oculto (secreto)",
     "variableWithheld": "definido por su variable del inquilino",
     "stale": "Esta solicitud ya no coincide con la sugerencia, su script o un valor que lee. Aprobarla no permitirá que se ejecute; pida una nueva solicitud."
+  },
+  "cisHardeningListCap": {
+    "notice": "Se muestran {{shown}} de {{total}} filas.",
+    "searchHint": "La búsqueda y el orden abarcan solo estas filas."
   }
 }

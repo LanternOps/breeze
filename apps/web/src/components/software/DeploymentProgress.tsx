@@ -13,6 +13,8 @@ import ProgressBar from "../shared/ProgressBar";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
+import { cancelDeployment } from "./cancelDeployment";
+import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 import { runAction, handleActionError } from "../../lib/runAction";
 import type {
   SoftwareDeploymentAggregateStatus,
@@ -189,6 +191,7 @@ export default function DeploymentProgress({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [retrying, setRetrying] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
   const fetchData = useCallback(async () => {
@@ -241,6 +244,12 @@ export default function DeploymentProgress({
     return () => clearInterval(interval);
   }, [isPolling, fetchData]);
 
+  // A deployment that ended under the open question takes the question with it;
+  // a retry must not bring it back.
+  useEffect(() => {
+    if (!isPolling) setCancelOpen(false);
+  }, [isPolling]);
+
   const mutationUrl = useCallback(
     (action: "retry" | "cancel") => {
       const base = `/software/deployments/${deploymentId}/${action}`;
@@ -275,29 +284,13 @@ export default function DeploymentProgress({
   const handleCancel = useCallback(async () => {
     try {
       setCancelling(true);
-      await runAction({
-        request: () =>
-          fetchWithAuth(mutationUrl("cancel"), {
-            method: "POST",
-            body: JSON.stringify({}),
-          }),
-        errorFallback: i18n.t(
-          "policies:software.deploymentProgress.failedToCancelDeployment",
-        ),
-        successMessage: i18n.t(
-          "policies:software.deploymentProgress.deploymentCancelled",
-        ),
-      });
+      await cancelDeployment(mutationUrl("cancel"), deployment?.counts.cancelled ?? 0);
       await fetchData();
-    } catch (err) {
-      handleActionError(
-        err,
-        i18n.t("policies:software.deploymentProgress.failedToCancelDeployment"),
-      );
     } finally {
       setCancelling(false);
+      setCancelOpen(false);
     }
-  }, [mutationUrl, fetchData]);
+  }, [mutationUrl, fetchData, deployment?.counts.cancelled]);
 
   if (loading && !deployment) {
     return (
@@ -489,7 +482,7 @@ export default function DeploymentProgress({
               type="button"
               data-testid="deployment-cancel"
               disabled={cancelling}
-              onClick={() => void handleCancel()}
+              onClick={() => setCancelOpen(true)}
               className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >
               {i18n.t("common:actions.cancel")}
@@ -684,6 +677,16 @@ export default function DeploymentProgress({
           </table>
         </div>
       </div>
+
+      {cancelOpen && cancellable && (
+        <CancelDeploymentDialog
+          name={deployment.name}
+          pendingCount={counts.pending}
+          isLoading={cancelling}
+          onClose={() => setCancelOpen(false)}
+          onConfirm={() => void handleCancel()}
+        />
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Search,
   ChevronLeft,
@@ -24,6 +24,7 @@ import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/Res
 import { FilterSelect } from '../shared/FilterSelect';
 import { formatDateOnly } from '../../lib/dateOnly';
 import { usePatchSelection } from './usePatchSelection';
+import { PatchBulkApproveDialog } from './PatchBulkApproveDialog';
 import { PatchBulkDeclineDialog, type DeclineScope } from './PatchBulkDeclineDialog';
 import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopover';
 
@@ -88,10 +89,11 @@ type PatchListProps = {
    * approval modal preselected on 'decline', distinct from onReview (which
    * opens on 'approve' and is only offered for non-approved rows). */
   onUnapprove?: (patch: Patch) => void;
+  /** Runs after the confirmation, which names the ring or the partner it counts for. */
   onBulkApprove?: (patchIds: string[]) => Promise<void>;
   /** Runs after the confirmation; `allRings` is the choice made there. */
   onBulkDecline?: (patchIds: string[], scope: DeclineScope) => Promise<void>;
-  /** Name of the selected update ring, for the decline confirmation. */
+  /** Name of the selected update ring, for the approve and decline confirmations. */
   ring?: { id: string; name: string | null } | null;
   /** Set when the viewer may read patches but not approve, decline or defer
    *  them (#14047, #14309): bulk approve/decline and row Unapprove render disabled,
@@ -322,6 +324,13 @@ export default function PatchList({
 
   const [bulkError, setBulkError] = useState<string>();
 
+  const [approveOpen, setApproveOpen] = useState(false);
+  // A question whose patches are gone is over: it must not come back by itself
+  // about others that are ticked later.
+  useEffect(() => {
+    if (selectedApprovableIds.length === 0) setApproveOpen(false);
+  }, [selectedApprovableIds.length]);
+
   const handleBulkApprove = useCallback(async () => {
     if (!onBulkApprove || selectedApprovableIds.length === 0) return;
     setBulkLoading(true);
@@ -333,10 +342,14 @@ export default function PatchList({
       setBulkError(err instanceof Error ? err.message : t('patchList.errors.approvePatches'));
     } finally {
       setBulkLoading(false);
+      setApproveOpen(false);
     }
   }, [onBulkApprove, selectedApprovableIds, clearSelection, t]);
 
   const [declineOpen, setDeclineOpen] = useState(false);
+  useEffect(() => {
+    if (selectedDeclinableIds.length === 0) setDeclineOpen(false);
+  }, [selectedDeclinableIds.length]);
 
   const handleBulkDecline = useCallback(async (scope: DeclineScope) => {
     if (!onBulkDecline || selectedDeclinableIds.length === 0) return;
@@ -696,7 +709,7 @@ export default function PatchList({
           {onBulkApprove && selectedApprovableIds.length > 0 && (
             <button
               type="button"
-              onClick={handleBulkApprove}
+              onClick={() => setApproveOpen(true)}
               disabled={bulkLoading || approvalDisabledReason !== undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
@@ -741,13 +754,24 @@ export default function PatchList({
         </div>
       )}
 
+      {approveOpen && selectedApprovableIds.length > 0 && (
+        <PatchBulkApproveDialog
+          count={selectedApprovableIds.length}
+          ring={ring}
+          isLoading={bulkLoading}
+          // Escape does not end a run either; its result is said here.
+          onClose={() => { if (!bulkLoading) setApproveOpen(false); }}
+          onConfirm={() => void handleBulkApprove()}
+        />
+      )}
+
       {declineOpen && selectedDeclinableIds.length > 0 && (
         <PatchBulkDeclineDialog
           count={selectedDeclinableIds.length}
           approvedCount={selectedApprovedIds.length}
           ring={ring}
           isLoading={bulkLoading}
-          onClose={() => setDeclineOpen(false)}
+          onClose={() => { if (!bulkLoading) setDeclineOpen(false); }}
           onConfirm={(scope) => void handleBulkDecline(scope)}
         />
       )}

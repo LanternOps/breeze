@@ -14,6 +14,8 @@ type PolicyOption = {
 type PolicyLinkSelectorProps = {
   fetchUrl: string;
   selectedId: string | null;
+  /** The name of the selected policy, when the page knows it and the list may not hold it. */
+  selectedName?: string;
   onSelect: (id: string | null) => void;
   onPolicyNameResolved?: (name: string) => void;
   /** Filter out this ID from the options (e.g. to exclude the current policy) */
@@ -22,6 +24,7 @@ type PolicyLinkSelectorProps = {
 export default function PolicyLinkSelector({
   fetchUrl,
   selectedId,
+  selectedName,
   onSelect,
   onPolicyNameResolved,
   excludeId,
@@ -29,6 +32,8 @@ export default function PolicyLinkSelector({
   useTranslation("policies");
   const { markDirty } = useFeatureDirty();
   const [options, setOptions] = useState<PolicyOption[]>([]);
+  // Set only when the server has more policies than it sent.
+  const [partial, setPartial] = useState<{ shown: number; total: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -51,10 +56,17 @@ export default function PolicyLinkSelector({
           name: p.name,
           ownerScope: p.ownerScope === "partner" || p.ownerScope === "organization" ? p.ownerScope : undefined,
         }));
-        if (!cancelled)
+        const total = json.pagination?.total;
+        if (!cancelled) {
           setOptions(
             excludeId ? mapped.filter((o) => o.id !== excludeId) : mapped,
           );
+          setPartial(
+            typeof total === "number" && total > mapped.length
+              ? { shown: mapped.length, total }
+              : null,
+          );
+        }
       } catch (err) {
         console.error("[PolicyLinkSelector] policies could not be read:", err);
         if (!cancelled) {
@@ -118,7 +130,8 @@ export default function PolicyLinkSelector({
       </div>
     );
   }
-  if (options.length === 0) {
+  const unlisted = !!selectedId && !options.some((o) => o.id === selectedId);
+  if (options.length === 0 && !unlisted) {
     return (
       <p className="text-sm text-muted-foreground">
         {i18n.t(
@@ -144,6 +157,13 @@ export default function PolicyLinkSelector({
             "policies:configurationPolicies.featureTabs.policyLinkSelector.selectAPolicy",
           )}
         </option>
+        {unlisted && (
+          <option value={selectedId}>
+            {selectedName || i18n.t(
+                "policies:configurationPolicies.featureTabs.storedChoice.notInList",
+              )}
+          </option>
+        )}
         {options.map((opt) => (
           <option key={opt.id} value={opt.id}>
             {opt.ownerScope === "partner"
@@ -170,6 +190,14 @@ export default function PolicyLinkSelector({
         </button>
       )}
     </div>
+    {partial && (
+      <p data-testid="policy-link-selector-partial" className="mt-1 text-xs text-muted-foreground">
+        {i18n.t(
+          "policies:configurationPolicies.featureTabs.policyLinkSelector.partial",
+          partial,
+        )}
+      </p>
+    )}
     <MspTradeNote />
     </>
   );

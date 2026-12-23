@@ -2005,7 +2005,9 @@
     },
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
-      "triggerScanQueued": "Scan mis en file d’attente pour {{name}}"
+      "triggerScanQueued": "Scan mis en file d’attente pour {{name}}",
+      "scanNoneEligible": "Aucun scan n’a été lancé pour {{name}} : aucun appareil n’est éligible pour cette référence.",
+      "scanUnknown": "La réponse n’indique pas si un scan a été mis en file d’attente pour {{name}}."
     },
     "table": {
       "name": "Nom",
@@ -2374,7 +2376,12 @@
       "createApprovalFailed": "Impossible de créer une demande d’approbation",
       "processDecisionFailed": "Impossible de traiter la décision",
       "applyFailed": "Impossible de faire la demande de référence",
-      "genericError": "Une erreur s’est produite"
+      "genericError": "Une erreur s’est produite",
+      "approved": "La demande est approuvée.",
+      "rejected": "La demande est rejetée.",
+      "executed": "Appareils sollicités pour appliquer la référence : {{asked}}. Laissés de côté : {{leftOut}}. En échec : {{failed}}.",
+      "executedNone": "Aucun appareil n’a été sollicité pour appliquer la référence. Laissés de côté : {{leftOut}}. En échec : {{failed}}.",
+      "executedUnknown": "Le serveur a accepté la demande, mais sa réponse n’indique pas combien d’appareils ont été sollicités."
     },
     "steps": {
       "select": "1. Sélectionner les appareils",
@@ -2890,5 +2897,9 @@
     "secretHidden": "masqué (secret)",
     "variableWithheld": "défini par sa variable du locataire",
     "stale": "Cette demande ne correspond plus à la suggestion, à son script ou à une valeur qu’il lit. L’approuver ne permettra pas de la lancer ; demandez une nouvelle demande."
+  },
+  "cisHardeningListCap": {
+    "notice": "Affichage de {{shown}} lignes sur {{total}}.",
+    "searchHint": "La recherche et le tri ne portent que sur ces lignes."
   }
 }

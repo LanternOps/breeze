@@ -6,12 +6,13 @@ import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestati
 import { pgErrorCode } from '../utils/pgErrors';
 import { attestationJoinColumns, evaluateRestoreIntegrity, joinedAttestation } from './backupRestoreIntegrity';
 import { restoreGateRefusesSnapshot } from './backupRestoreGate';
-import { backupJobs, backupSeedSeries, backupSnapshots, restoreJobs, IN_FLIGHT_BACKUP_JOB_STATUSES, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema';
+import { backupJobs, backupSeedSeries, backupSnapshots, restoreJobs, IN_FLIGHT_BACKUP_JOB_STATUSES } from '../db/schema';
 import { recoveryTokens } from '../db/schema/recoveryTokens';
 import { backupChains } from '../db/schema/applicationBackup';
 import { resolveBackupPublishMarginMs, resolveBackupRestorePinLingerMs } from './backupGcKnobs';
 import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { laterSeriesSql } from './backupSeedBlock';
+import { completeBackupSql } from './backupSeedProtection';
 
 type Checkpoint = Pick<typeof backupSnapshots.$inferSelect,
   'id' | 'orgId' | 'deviceId' | 'configId' | 'jobId' | 'seedSeriesId' | 'seedOrdinal' |
@@ -110,12 +111,7 @@ async function closedCheckpointDue(
       sql`${backupJobs.backupMode} IS NOT DISTINCT FROM ${row.backupMode}`,
       gt(backupSnapshots.timestamp, captureEnd),
       afterId ? gt(backupSnapshots.id, afterId) : undefined,
-      isNull(backupSnapshots.seedDroppedAt),
-      or(
-        and(isNull(backupSnapshots.coverageKind), inArray(backupJobs.status, ['completed', 'completed_with_errors'])),
-        and(eq(backupSnapshots.coverageKind, 'selection_complete'), isNotNull(backupSnapshots.seedPromotedAt),
-          inArray(backupJobs.status, RESTORABLE_BACKUP_JOB_STATUSES)),
-      ),
+      completeBackupSql(),
     )).orderBy(backupSnapshots.id).limit(1).for('share', { of: backupSnapshots, skipLocked: true });
   let [candidate] = await readLater();
   while (candidate) {

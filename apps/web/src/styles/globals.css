@@ -37,6 +37,9 @@
    components' utilities (and the probe class the built-CSS test looks for)
    would otherwise never be emitted. */
 @source '../../../../packages/document-ui/src/**/*.{ts,tsx}';
+/* The browser remote desktop: without it the video's fit and actual-size
+   classes are missing with every test green. */
+@source '../../../../packages/remote-desktop-ui/src/**/*.{ts,tsx}';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -92,6 +95,15 @@
   --color-info-foreground: hsl(var(--info-foreground));
 
   --color-chart-neutral: hsl(var(--chart-neutral));
+
+  /* Only for the browser remote desktop (.remote-desktop-viewer). Names and
+     values are those of apps/viewer/src/index.css. */
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: #60a5fa;
+  --color-ok: #4ade80;
+  --color-pending: #facc15;
+  --color-retry: #fb923c;
+  --color-danger: #f87171;
 
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
@@ -34770,4 +34782,12 @@ main:has(> * > [data-wisp-shell]),
 main:has(> [data-wisp-shell]) {
   display: flex;
   flex-direction: column;
+}
+
+/* The shared remote desktop component is dark in both themes and brings the
+   native viewer's names: its `accent` is the blue of a main button, where the
+   dashboard's is a pale hover wash that would leave white labels unreadable. */
+.remote-desktop-viewer {
+  --accent: 221 83% 53%;
+  --border: 220 13% 91%;
 }

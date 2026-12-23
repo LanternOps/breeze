@@ -11,6 +11,8 @@ import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBa
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type PolicySummary = {
+  /** The policy it was read for: the selection can have moved on. */
+  id: string;
   name: string;
   mode: string;
   rules?: {
@@ -59,6 +61,7 @@ export default function SoftwarePolicyTab({
           const data = json.data ?? json;
           if (!cancelled) {
             setLinkedPolicySummary({
+              id: selectedPolicyId,
               name: data.name,
               mode: data.mode,
               rules: data.rules,
@@ -131,6 +134,11 @@ export default function SoftwarePolicyTab({
             <PolicyLinkSelector
               fetchUrl={meta.fetchUrl}
               selectedId={selectedPolicyId}
+              selectedName={
+                linkedPolicySummary?.id === selectedPolicyId
+                  ? linkedPolicySummary?.name
+                  : undefined
+              }
               onSelect={setSelectedPolicyId}
             />
           )}

@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Proxy de rede",
     "remoteQuickSupport": "Suporte rápido",
     "remoteSessions": "Histórico de sessões",
+    "remoteDesktopDevice": "Área de trabalho remota",
     "remoteTerminalDevice": "Terminal remoto",
     "remoteTerminal": "Iniciar sessão de terminal",
     "remoteTools": "Ferramentas remotas",
@@ -363,6 +364,9 @@
   "remoteToolsPage": {
     "loading": "Carregando ferramentas remotas...",
     "loadingHint": "Selecione um dispositivo para acessar as ferramentas de gerenciamento remoto"
+  },
+  "remoteDesktopPage": {
+    "loading": "Carregando a área de trabalho remota..."
   },
   "remoteTerminalPage": {
     "loading": "Carregando terminal remoto...",

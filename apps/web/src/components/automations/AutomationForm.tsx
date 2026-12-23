@@ -874,7 +874,10 @@ export default function AutomationForm({
 
       {/* On Failure Behavior */}
       <div className="rounded-md border bg-muted/20 p-4">
-        <h3 className="text-sm font-semibold mb-4">{t('automationForm.sections.onFailure')}</h3>
+        <h3 className="text-sm font-semibold">{t('automationForm.sections.onFailure')}</h3>
+        <p className="mb-4 mt-1 text-xs text-muted-foreground" data-testid="automation-failed-step-meaning">
+          {t('automationForm.failure.meaning')}
+        </p>
         <Controller
           name="onFailure"
           control={control}

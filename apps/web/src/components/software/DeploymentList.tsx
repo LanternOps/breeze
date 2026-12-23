@@ -11,12 +11,30 @@ import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
-import { runAction, handleActionError } from "../../lib/runAction";
 import {
   listFleetRequests,
   type FleetRequestRow,
 } from "../../lib/api/softwareDeploymentRequests";
 import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode";
+import { cancelDeployment } from "./cancelDeployment";
+import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
+
+/** The start of a day (YYYY-MM-DD) in the reader's own time; `new Date(day)` would be its start in UTC. */
+function startOfDay(day: string, daysLater = 0): number {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year!, month! - 1, date! + daysLater).getTime();
+}
+
+/** Both chosen days whole: up to the start of the next day, however long the last day is. */
+function chosenPeriod(from: string, to: string): (createdAt: string) => boolean {
+  const start = from ? startOfDay(from) : -Infinity;
+  const end = to ? startOfDay(to, 1) : Infinity;
+  return (createdAt) => {
+    if (!from && !to) return true;
+    const time = new Date(createdAt).getTime();
+    return time >= start && time < end;
+  };
+}
 
 /** Aggregate deployment status computed by the API over deployment_results. */
 export type SoftwareDeploymentAggregateStatus =
@@ -185,6 +203,8 @@ export default function DeploymentList({
     void fetchDeployments();
   }, [fetchDeployments, refreshToken]);
 
+  // The deployment whose cancellation is being asked about.
+  const [cancelItem, setCancelItem] = useState<DeploymentRow | null>(null);
   const handleCancel = useCallback(
     async (item: DeploymentRow) => {
       const url = item.orgId
@@ -192,56 +212,36 @@ export default function DeploymentList({
         : `/software/deployments/${item.id}/cancel`;
       try {
         setCancellingId(item.id);
-        await runAction({
-          request: () =>
-            fetchWithAuth(url, { method: "POST", body: JSON.stringify({}) }),
-          errorFallback: i18n.t(
-            "policies:software.deploymentList.failedToCancelDeployment",
-          ),
-          successMessage: i18n.t(
-            "policies:software.deploymentList.deploymentCancelled",
-          ),
-        });
+        await cancelDeployment(url, item.counts?.cancelled ?? 0);
         await fetchDeployments();
-      } catch (err) {
-        handleActionError(
-          err,
-          i18n.t("policies:software.deploymentList.failedToCancelDeployment"),
-        );
       } finally {
         setCancellingId(null);
+        setCancelItem(null);
       }
     },
     [fetchDeployments],
   );
 
   const filteredDeployments = useMemo(() => {
+    const inPeriod = chosenPeriod(dateFrom, dateTo);
     return deployments.filter((item) => {
       const matchesStatus =
         statusFilter === "all" ? true : item.status === statusFilter;
       const matchesType =
         typeFilter === "all" ? true : item.scheduleType === typeFilter;
-      const itemDate = new Date(item.createdAt).getTime();
-      const fromDate = dateFrom ? new Date(dateFrom).getTime() : null;
-      const toDate = dateTo ? new Date(dateTo).getTime() : null;
-      const matchesFrom = fromDate ? itemDate >= fromDate : true;
-      const matchesTo = toDate ? itemDate <= toDate : true;
-      return matchesStatus && matchesType && matchesFrom && matchesTo;
+      return matchesStatus && matchesType && inPeriod(item.createdAt);
     });
   }, [deployments, statusFilter, typeFilter, dateFrom, dateTo]);
 
   const filteredFleetRows = useMemo(
-    () =>
-      fleetRows.filter((item) => {
-        const itemDate = new Date(item.createdAt).getTime();
-        const fromDate = dateFrom ? new Date(dateFrom).getTime() : null;
-        const toDate = dateTo ? new Date(dateTo).getTime() : null;
-        return (
+    () => {
+      const inPeriod = chosenPeriod(dateFrom, dateTo);
+      return fleetRows.filter(
+        (item) =>
           (statusFilter === "all" || item.status === statusFilter) &&
-          (fromDate ? itemDate >= fromDate : true) &&
-          (toDate ? itemDate <= toDate : true)
-        );
-      }),
+          inPeriod(item.createdAt),
+      );
+    },
     [fleetRows, statusFilter, dateFrom, dateTo],
   );
   const shownCount = fleetView
@@ -609,7 +609,7 @@ export default function DeploymentList({
                               disabled={cancellingId === item.id}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                void handleCancel(item);
+                                setCancelItem(item);
                               }}
                               className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                             >
@@ -663,6 +663,16 @@ export default function DeploymentList({
           </div>
         )}
       </div>
+
+      {cancelItem && (
+        <CancelDeploymentDialog
+          name={cancelItem.name}
+          pendingCount={cancelItem.counts.pending}
+          isLoading={cancellingId === cancelItem.id}
+          onClose={() => setCancelItem(null)}
+          onConfirm={() => void handleCancel(cancelItem)}
+        />
+      )}
     </div>
   );
 }

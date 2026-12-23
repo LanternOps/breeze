@@ -2005,7 +2005,9 @@
     },
     "messages": {
       "triggerScanFailed": "Failed to trigger scan",
-      "triggerScanQueued": "Scan queued for {{name}}"
+      "triggerScanQueued": "Scan queued for {{name}}",
+      "scanNoneEligible": "No scan was started for {{name}}: no device is eligible for this baseline.",
+      "scanUnknown": "The answer does not say whether a scan was queued for {{name}}."
     },
     "table": {
       "name": "Name",
@@ -2374,7 +2376,12 @@
       "createApprovalFailed": "Failed to create approval request",
       "processDecisionFailed": "Failed to process decision",
       "applyFailed": "Failed to apply baseline",
-      "genericError": "An error occurred"
+      "genericError": "An error occurred",
+      "approved": "The request is approved.",
+      "rejected": "The request is rejected.",
+      "executed": "Devices asked to apply the baseline: {{asked}}. Left out: {{leftOut}}. Failed: {{failed}}.",
+      "executedNone": "No device was asked to apply the baseline. Left out: {{leftOut}}. Failed: {{failed}}.",
+      "executedUnknown": "The server took the request, but its answer does not say how many devices were asked."
     },
     "steps": {
       "select": "1. Select Devices",
@@ -2890,5 +2897,9 @@
     "secretHidden": "hidden (secret)",
     "variableWithheld": "set by its tenant variable",
     "stale": "This request no longer matches the suggestion, its script or a value it reads. Approving it will not let it run; ask for a new request."
+  },
+  "cisHardeningListCap": {
+    "notice": "Showing {{shown}} of {{total}} rows.",
+    "searchHint": "The search and the order cover only these rows."
   }
 }
