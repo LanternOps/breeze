@@ -296,3 +296,7 @@ describe('sendPasteText over the WebSocket', () => {
     expect(new Set(sentAt)).toEqual(new Set([0]));
   });
 });
+
+it('a blank reason of the agent counts as none', () => {
+  expect(pasteFailureMessage({ reason: 'injection_failed', error: '  ' }, ENGLISH)).toBe(ENGLISH.pasteIncomplete);
+});
