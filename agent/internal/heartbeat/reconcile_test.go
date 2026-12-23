@@ -699,6 +699,7 @@ func TestRedeliveryForThisRequestRunsOnce(t *testing.T) {
 		api.writeFrame(t, map[string]any{"id": id, "type": deliveryTestType, "redeliveryOf": req.RequestID})
 	}
 	awaitCond(t, "the result", func() bool { return len(api.framesFor(id)) >= 1 })
+	p.awaitOver(t, id) // a second delivery can send the stored result before the record is closed
 	wantStates(t, api.ask(t, newRequest(deliveryTestType, id)), finished)
 	p.wantRuns(t, id, 1)
 }
