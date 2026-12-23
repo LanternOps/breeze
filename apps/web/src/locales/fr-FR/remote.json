@@ -844,6 +844,11 @@
       "preparing": "La connexion est en cours de préparation et ne peut plus être annulée. Vous pourrez fermer cette fenêtre dans un instant."
     }
   },
+  "connectDevice": {
+    "title": "Se connecter",
+    "chooseTitle": "Se connecter avec…",
+    "tabHint": "L’outil s’ouvre dans un nouvel onglet. Si aucun ne s’est ouvert, le navigateur l’a bloqué : cliquez de nouveau sur le bouton de connexion."
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Détails de la session",
     "errors": {

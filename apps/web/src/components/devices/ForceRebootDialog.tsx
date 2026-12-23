@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { forceRebootArgv, forceRebootChangesBehavior } from '@breeze/shared';
@@ -15,6 +15,8 @@ import '../../lib/i18n';
 export interface ForceRebootDialogDevice {
   id: string;
   hostname: string;
+  /** What the page calls it; the hostname is what is typed. */
+  name?: string;
   os: OSType;
 }
 
@@ -23,6 +25,10 @@ export interface ForceRebootDialogProps {
   device: ForceRebootDialogDevice;
   onClose: () => void;
   onCompleted: (result: unknown) => void;
+  /** The device's state does not allow it, or is being read. */
+  blocked?: boolean;
+  /** Why, in words. */
+  note?: ReactNode;
 }
 
 type Phase = 'confirm' | 'stepUp';
@@ -44,7 +50,7 @@ const OS_LABELS: Record<OSType, string> = { windows: 'Windows', macos: 'macOS', 
  * The grant is bound to `{ deviceId }`. The typed hostname is locked once the
  * factor step opens.
  */
-export default function ForceRebootDialog({ open, device, onClose, onCompleted }: ForceRebootDialogProps) {
+export default function ForceRebootDialog({ open, device, onClose, onCompleted, blocked = false, note }: ForceRebootDialogProps) {
   const { t } = useTranslation('devices');
   // A scope change can unmount this dialog while step-up proof is pending.
   const live = useRef(false);
@@ -163,6 +169,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
   const canSubmit =
     hostnameConfirmed &&
     argv !== null &&
+    !blocked &&
     !submitting &&
     !noUsableFactor &&
     (phase === 'confirm' || tier === 'passkey' || code.length === 6);
@@ -177,7 +184,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold text-foreground">{t('forceRebootDialog.title')}</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {t('forceRebootDialog.description', { hostname: device.hostname })}
+              {t('forceRebootDialog.description', { hostname: device.name ?? device.hostname })}
             </p>
           </div>
         </div>
@@ -272,6 +279,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
           )
         )}
 
+        {note}
         {error != null && (
           <p className="mt-4 flex items-start gap-2 text-sm text-destructive" role="alert" data-testid="force-reboot-error">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

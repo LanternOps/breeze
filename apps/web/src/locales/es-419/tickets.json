@@ -439,6 +439,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seleccionar…"
   },
+  "ticketFilters": {
+    "assignee": "Responsable",
+    "assigneeHeld": {
+      "title": "Esta pestaña ya define el responsable",
+      "description": "Su filtro también indica un responsable, por lo que no se cargó nada. Quite esa condición para cargar la lista. Los demás filtros y la búsqueda se conservan.",
+      "remove": "Quitar filtro de responsable"
+    },
+    "nameNotKnown": "{{field}}: nombre desconocido",
+    "refused": {
+      "nested": "Las condiciones sobre los tickets solo se pueden unir con Y, fuera de un grupo",
+      "twice": "La lista admite una sola condición en este campo",
+      "notHere": "La lista de tickets no se puede filtrar por esto"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Respuestas sin leer",
     "waitingForTechnician": "En espera de un técnico",
@@ -448,13 +462,7 @@
     "reviewQueue": "Cola de revisión",
     "archived": "Archivado",
     "searchPlaceholder": "Buscar tickets",
-    "filterByPriority": "Filtrar por prioridad",
-    "allPriorities": "Todas las prioridades",
-    "filterByCategory": "Filtrar por categoría",
-    "allCategories": "Todas las categorias",
     "assigneeLockedTitle": "La pestaña ya filtra por persona asignada",
-    "filterByAssignee": "Filtrar por cesionario",
-    "allAssignees": "Todos los cesionarios",
     "sortTickets": "ordenar tickets",
     "loadFailed": "Los tickets no se pudieron cargar.",
     "selectAll": "Seleccionar los {{count}} que se muestran",
@@ -469,6 +477,7 @@
     "clearSelection": "Limpiar",
     "noSelection": "Seleccione un ticket. Utilice j/k para moverse, Enter para expandir.",
     "ticketNotInView": "El ticket {{number}} no está en esta vista.",
+    "ticketNotLoaded": "No se pudo cargar el ticket {{number}}.",
     "ticketNotOnPage": "El ticket {{number}} no está en esta página.",
     "movedToClosed": {
       "message": "{{status}} — ahora en {{tab}}",
@@ -476,7 +485,7 @@
     },
     "ticketingSettings": "Configuración de gestión de tickets",
     "assignFailed": "La asignación falló. Reintentar.",
-    "assignedToYou": "Asignado a usted",
+    "assignedToYou": "Ticket {{number}} asignado a usted",
     "restoreFailed": "La restauración falló. Reintentar.",
     "ticketRestored": "Ticket restaurado",
     "tabs": {
@@ -557,8 +566,6 @@
       "message": "Esto los oculta de todas las colas; un administrador puede restaurarlos desde Archivados.",
       "confirm": "Eliminar entradas"
     },
-    "filterByType": "Filtrar por tipo",
-    "allTypes": "Todos los tipos",
     "showMerged": "Mostrar fusionados",
     "shortcutsButton": "Atajos",
     "announce": {

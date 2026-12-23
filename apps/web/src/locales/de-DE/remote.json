@@ -844,6 +844,11 @@
       "preparing": "Die Verbindung wird vorbereitet und lässt sich jetzt nicht mehr abbrechen. Sie können dieses Fenster gleich schließen."
     }
   },
+  "connectDevice": {
+    "title": "Verbinden",
+    "chooseTitle": "Verbinden mit…",
+    "tabHint": "Das Tool wird in einem neuen Tab geöffnet. Wenn sich keiner geöffnet hat, hat der Browser ihn blockiert: Klicken Sie erneut auf die Schaltfläche zum Verbinden."
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Sitzungsdetails",
     "errors": {

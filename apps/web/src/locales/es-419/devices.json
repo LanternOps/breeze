@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Instalar Homebrew",
-        "message": "Instala Homebrew como el usuario que tiene la sesión iniciada, usando una copia fija y verificada por suma de comprobación del instalador oficial. Requiere una sesión de consola con permisos de administrador y una credencial de sudo activa o sin contraseña; de lo contrario, la instalación falla y el error se informa de vuelta.",
+        "message": "Instala Homebrew en {{hostname}} como el usuario que tiene la sesión iniciada, usando una copia fija y verificada por suma de comprobación del instalador oficial. Requiere una sesión de consola con permisos de administrador y una credencial de sudo activa o sin contraseña; de lo contrario, la instalación falla y el error se informa de vuelta.",
         "confirm": "Instalar Homebrew"
       },
       "restartAgent": {
@@ -5585,6 +5585,7 @@
       "restore": "Restaurar",
       "permanentDelete": "Eliminar permanentemente",
       "connect": "Conectar",
+      "connectWith": "Conectar con…",
       "view": "Ver",
       "edit": "Editar",
       "reasons": {
@@ -5770,6 +5771,9 @@
     "notFoundDetail": "No se encontró el dispositivo. Es posible que se haya eliminado o que el enlace esté desactualizado.",
     "remoteToolsPolicy": "Herramientas remotas deshabilitadas por una política",
     "remoteToolsPolicyNamed": "Herramientas remotas deshabilitadas por la política \"{{name}}\"",
+    "checkingState": "Leyendo el estado actual del dispositivo…",
+    "notPossibleNow": "El estado actual del dispositivo ya no permite esta acción.",
+    "notStarted": "No se inició {{action}} en {{hostname}} porque pasaste a otra cosa mientras se leía su estado.",
     "actionBusy": "Todavía se está enviando otra acción. Vuelve a intentarlo en un momento.",
     "removalPending": "Este dispositivo ya se está quitando. Usa \"Deshacer\" para detenerlo."
   }

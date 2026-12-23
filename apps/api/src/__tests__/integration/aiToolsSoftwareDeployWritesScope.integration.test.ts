@@ -29,7 +29,7 @@ vi.mock('../../services/softwareDeployment', async (importOriginal) => ({
 import type { DbAccessContext } from '../../db';
 import { db, withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
-  deploymentResults, devices, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions,
+  deploymentResults, devices, maintenanceWindows, softwareCatalog, softwareDeployments, softwareInstallMethods, softwareVersions,
 } from '../../db/schema';
 import { executeTool } from '../../services/aiTools';
 import { checkGuardrails } from '../../services/aiGuardrails';
@@ -207,6 +207,45 @@ describe('manage_software_deployments:create', () => {
     const rows = await deploymentsOf(f.orgA);
     expect(rows).toHaveLength(1);
     expect(rows[0]!.createdBy).toBeNull();
+  });
+});
+
+describe('manage_software_deployments:create for a maintenance window', () => {
+  const HOUR = 3_600_000;
+  async function seedWindow(from: number, to: number, status: 'scheduled' | 'cancelled' = 'scheduled'): Promise<string> {
+    const [row] = await getTestDb().insert(maintenanceWindows).values({
+      orgId: f.orgA, name: 'W12 window', startTime: new Date(Date.now() + from), endTime: new Date(Date.now() + to),
+      targetType: 'all', status,
+    }).returning({ id: maintenanceWindows.id });
+    return row!.id;
+  }
+  const create = (extra: Record<string, unknown>) => ({
+    action: 'create', name: 'W12 window deploy', softwareVersionId: f.v1, deviceIds: [f.devA], ...extra,
+  });
+
+  runDb('a window that has ended or is cancelled is refused and writes nothing (CONTROL: an open and a future one wait for dispatch)', async () => {
+    const ended = await seedWindow(-2 * HOUR, -60_000);
+    const cancelled = await seedWindow(-HOUR, HOUR, 'cancelled');
+    const refusedEnded = await runSelf(f.auth.orgAdmin, create({ scheduleType: 'maintenance', maintenanceWindowId: ended }));
+    expect(refusedEnded.body.error, refusedEnded.raw).toMatch(/already ended/i);
+    const refusedCancelled = await runSelf(f.auth.orgAdmin, create({ scheduleType: 'maintenance', maintenanceWindowId: cancelled }));
+    expect(refusedCancelled.body.error, refusedCancelled.raw).toMatch(/is cancelled/i);
+    expect(await deploymentsOf(f.orgA)).toHaveLength(0);
+
+    const usable = [await seedWindow(-HOUR, 60_000), await seedWindow(HOUR, 2 * HOUR)];
+    for (const maintenanceWindowId of usable) {
+      const ok = await runSelf(f.auth.orgAdmin, create({ scheduleType: 'maintenance', maintenanceWindowId }));
+      expect(ok.body.error, ok.raw).toBeUndefined();
+    }
+    const rows = await deploymentsOf(f.orgA);
+    expect(rows.map((r) => r.maintenanceWindowId).sort()).toEqual([...usable].sort());
+    for (const row of rows) expect(row).toMatchObject({ scheduleType: 'maintenance', dispatchedAt: null });
+  });
+
+  runDb('a window without a schedule type is refused instead of installing at once', async () => {
+    const out = await runSelf(f.auth.orgAdmin, create({ maintenanceWindowId: await seedWindow(HOUR, 2 * HOUR) }));
+    expect(out.body.error, out.raw).toMatch(/scheduleType/);
+    expect(await deploymentsOf(f.orgA)).toHaveLength(0);
   });
 });
 

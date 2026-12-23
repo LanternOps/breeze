@@ -26,21 +26,3 @@ export const TICKET_TYPE_CHIP_CLASS: Record<TicketType, string> = {
   problem: `bg-muted ${NEUTRAL_CHIP_TEXT}`,
   change: `bg-muted ${NEUTRAL_CHIP_TEXT}`,
 };
-
-const TYPE_PREFIX = 'type=';
-
-/**
- * The `type=` segment of a tickets-page hash (`#<selection>&sort=<s>&type=<t>`),
- * or null when absent/invalid. Shared by TicketsPage.parseHash and the sidebar
- * so both agree on what a typed hash means. Unknown values are ignored, never
- * thrown on: the hash is user-editable input.
- */
-export function ticketTypeFromHash(hash: string): TicketType | null {
-  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
-  for (const part of raw.split('&')) {
-    if (!part.startsWith(TYPE_PREFIX)) continue;
-    const value = part.slice(TYPE_PREFIX.length);
-    if (isTicketType(value)) return value;
-  }
-  return null;
-}

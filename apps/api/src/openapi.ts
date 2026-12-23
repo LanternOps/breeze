@@ -4689,6 +4689,22 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         }
       }
     },
+    '/alerts/channels/{id}': {
+      get: {
+        operationId: 'getNotificationChannel',
+        tags: ['Alerts'],
+        summary: 'Get one notification channel',
+        description: 'Returns a channel that the channel list shows to the caller, in the same form: secret values are redacted.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The channel',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/NotificationChannel' } } }
+          },
+          '404': { description: 'Notification channel not found' }
+        }
+      }
+    },
     '/alerts/channels/{id}/test': {
       post: {
         operationId: 'testNotificationChannel',
