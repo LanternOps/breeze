@@ -1,4 +1,4 @@
-import { useId, type JSX } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type JSX } from 'react';
 import { FolderOpen, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
@@ -20,16 +20,29 @@ export function connectAgainPermission(type: SessionType): string {
 /**
  * Connect again to the device of an ended session. The history does not know
  * the device's present state, so it is read when this opens. Nothing starts
- * before the button in here is pressed.
+ * before the button in here is pressed. A desktop connect cannot be taken back
+ * once it is being prepared, so the dialog stays open until that is over.
  */
 export function ConnectAgainDialog({ session, onClose }: { session: RemoteSession; onClose: () => void }): JSX.Element {
   const { t } = useTranslation(['remote', 'devices']);
   const headingId = useId();
+  const holdId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const [connect, setConnect] = useState<'none' | 'preparing' | 'done'>('none');
+  const preparing = connect === 'preparing';
+  const onPreparingChange = useCallback((now: boolean) => setConnect(now ? 'preparing' : 'done'), []);
+  const close = () => {
+    if (!preparing) onClose();
+  };
+  // The connect button is disabled meanwhile and would drop the focus out of the dialog.
+  useEffect(() => {
+    if (preparing) closeRef.current?.focus();
+  }, [preparing]);
   const read = useRemoteDevice(session.deviceId);
   const name = deviceDisplayLabel(session.deviceDisplayName, session.deviceHostname, session.deviceId);
 
   return (
-    <Dialog open onClose={onClose} title={t('sessionHistory.connectAgain.title')} labelledBy={headingId} maxWidth="md" className="space-y-4 p-6">
+    <Dialog open onClose={close} title={t('sessionHistory.connectAgain.title')} labelledBy={headingId} maxWidth="md" className="space-y-4 p-6">
       <h2 id={headingId} className="text-lg font-semibold">{t('sessionHistory.connectAgain.title')}</h2>
       <ReadRegion
         read={read}
@@ -39,18 +52,35 @@ export function ConnectAgainDialog({ session, onClose }: { session: RemoteSessio
         testId="connect-again"
         size="sm"
       >
-        {(device) => <ConnectTo device={device} type={session.type} />}
+        {(device) => <ConnectTo device={device} type={session.type} onPreparingChange={onPreparingChange} />}
       </ReadRegion>
-      <div className="flex justify-end">
-        <button type="button" onClick={onClose} className="rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
-          {t('common:actions.cancel')}
+      <div className="flex items-center justify-end gap-3">
+        {preparing && (
+          <p id={holdId} role="status" className="text-sm text-muted-foreground" data-testid="connect-again-preparing">
+            {t('sessionHistory.connectAgain.preparing')}
+          </p>
+        )}
+        <button
+          ref={closeRef}
+          type="button"
+          onClick={close}
+          aria-disabled={preparing || undefined}
+          aria-describedby={preparing ? holdId : undefined}
+          className="shrink-0 rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          data-testid="connect-again-close"
+        >
+          {connect === 'done' ? t('common:actions.close') : t('common:actions.cancel')}
         </button>
       </div>
     </Dialog>
   );
 }
 
-function ConnectTo({ device, type }: { device: RemoteDevice; type: SessionType }) {
+function ConnectTo({ device, type, onPreparingChange }: {
+  device: RemoteDevice;
+  type: SessionType;
+  onPreparingChange: (preparing: boolean) => void;
+}) {
   const { t } = useTranslation(['remote', 'devices']);
   const reasonId = useId();
   const notOnline = deviceLiveSessionReason(device.status ?? '', t);
@@ -88,6 +118,9 @@ function ConnectTo({ device, type }: { device: RemoteDevice; type: SessionType }
           helperLifecycleMode={device.helperLifecycleMode}
           remoteAccessProviders={device.remoteAccessProviders}
           remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
+          onPreparingChange={onPreparingChange}
+          // Its messages open below the button; in here they would lie on the button that closes the dialog.
+          className="[&>.absolute]:static [&>.absolute]:w-full"
         />
       ) : (
         <button

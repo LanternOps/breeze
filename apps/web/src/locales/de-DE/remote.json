@@ -835,7 +835,8 @@
       "title": "Erneut verbinden",
       "readFailed": "Der aktuelle Zustand von {{device}} konnte nicht gelesen werden",
       "openTerminal": "Terminal öffnen",
-      "openFiles": "Dateimanager öffnen"
+      "openFiles": "Dateimanager öffnen",
+      "preparing": "Die Verbindung wird vorbereitet und lässt sich jetzt nicht mehr abbrechen. Sie können dieses Fenster gleich schließen."
     }
   },
   "sessionHistoryPage": {

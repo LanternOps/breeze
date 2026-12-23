@@ -835,7 +835,8 @@
       "title": "Connect again",
       "readFailed": "The present state of {{device}} could not be read",
       "openTerminal": "Open terminal",
-      "openFiles": "Open file manager"
+      "openFiles": "Open file manager",
+      "preparing": "The connection is being prepared and cannot be taken back now. You can close this in a moment."
     }
   },
   "sessionHistoryPage": {

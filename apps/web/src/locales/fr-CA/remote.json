@@ -835,7 +835,8 @@
       "title": "Se reconnecter",
       "readFailed": "L’état actuel de {{device}} n’a pas pu être lu",
       "openTerminal": "Ouvrir le terminal",
-      "openFiles": "Ouvrir le gestionnaire de fichiers"
+      "openFiles": "Ouvrir le gestionnaire de fichiers",
+      "preparing": "La connexion est en préparation et ne peut plus être annulée. Vous pourrez fermer cette fenêtre dans un instant."
     }
   },
   "sessionHistoryPage": {

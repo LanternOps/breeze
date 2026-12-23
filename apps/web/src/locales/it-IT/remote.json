@@ -835,7 +835,8 @@
       "title": "Connetti di nuovo",
       "readFailed": "Impossibile leggere lo stato attuale di {{device}}",
       "openTerminal": "Apri terminale",
-      "openFiles": "Apri gestione file"
+      "openFiles": "Apri gestione file",
+      "preparing": "La connessione è in preparazione e non può più essere annullata. Tra un momento potrai chiudere questa finestra."
     }
   },
   "sessionHistoryPage": {

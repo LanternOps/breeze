@@ -835,7 +835,8 @@
       "title": "Conectar novamente",
       "readFailed": "Não foi possível ler o estado atual de {{device}}",
       "openTerminal": "Abrir terminal",
-      "openFiles": "Abrir gerenciador de arquivos"
+      "openFiles": "Abrir gerenciador de arquivos",
+      "preparing": "A conexão está sendo preparada e não pode mais ser cancelada. Você poderá fechar esta janela em instantes."
     }
   },
   "sessionHistoryPage": {

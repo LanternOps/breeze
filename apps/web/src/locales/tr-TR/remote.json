@@ -835,7 +835,8 @@
       "title": "Yeniden bağlan",
       "readFailed": "{{device}} cihazının güncel durumu okunamadı",
       "openTerminal": "Terminali aç",
-      "openFiles": "Dosya yöneticisini aç"
+      "openFiles": "Dosya yöneticisini aç",
+      "preparing": "Bağlantı hazırlanıyor ve artık iptal edilemez. Bu pencereyi birazdan kapatabilirsiniz."
     }
   },
   "sessionHistoryPage": {
