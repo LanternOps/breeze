@@ -78,6 +78,8 @@ export interface DeviceTargetSelectorProps {
    */
   onUnavailableGroupsChange?: (groupIds: string[]) => void;
   onCanSubmitChange?: (canSubmit: boolean) => void;
+  /** Whether a list this picker offers (groups, or devices while they are chosen) could not be read. Must be stable. */
+  onReadFailedChange?: (failed: boolean) => void;
   className?: string;
 }
 
@@ -133,6 +135,7 @@ export function DeviceTargetSelector({
   groupOwnerScope = 'organization',
   onUnavailableGroupsChange,
   onCanSubmitChange,
+  onReadFailedChange,
   className = ''
 }: DeviceTargetSelectorProps) {
   const partnerGroups = groupOwnerScope === 'partner';
@@ -146,6 +149,9 @@ export function DeviceTargetSelector({
   // The owner scope the fetched `groups` were listed for. After the owner
   // changes, the previous owner's groups are not offered while the new list loads.
   const [groupsScope, setGroupsScope] = useState(groupOwnerScope);
+  // Likewise for the organization they were listed for.
+  const [groupsOrg, setGroupsOrg] = useState(orgId);
+  const [groupsFailed, setGroupsFailed] = useState(false);
   const [saveAsGroupOpen, setSaveAsGroupOpen] = useState(false);
   // A group saved from the filter that the server would skip: the target stays
   // on the filter and the reason is shown here.
@@ -160,7 +166,7 @@ export function DeviceTargetSelector({
   const filterConditions = value.filter ?? EMPTY_FILTER;
   const { preview, loading: previewLoading, error: previewError, refresh } = useFilterPreview(
     activeMode === 'filter' ? filterConditions : null,
-    { enabled: showPreview && activeMode === 'filter' }
+    { enabled: showPreview && activeMode === 'filter', orgId }
   );
 
   const fetchedDeviceOptions = useDeviceOptions({
@@ -223,6 +229,7 @@ export function DeviceTargetSelector({
       : orgId ? `/device-groups?orgId=${encodeURIComponent(orgId)}` : '/device-groups';
     let active = true;
     setGroupsLoaded(false);
+    setGroupsFailed(false);
     // A partner group's member count spans the partner's organizations; the
     // header-selected organization would narrow it to one, so it is not sent.
     const request = partnerGroups ? fetchWithAuth(url, { skipOrgIdInjection: true }) : fetchWithAuth(url);
@@ -232,13 +239,17 @@ export function DeviceTargetSelector({
         if (!active) return;
         setGroups(asList(data, 'groups'));
         setGroupsScope(partnerGroups ? 'partner' : 'organization');
+        setGroupsOrg(orgId);
         setGroupsLoaded(true);
-      }
-    }).catch(() => {});
+      } else if (active) setGroupsFailed(true);
+    }).catch(() => { if (active) setGroupsFailed(true); });
     return () => { active = false; };
   }, [propGroups, orgId, partnerGroups]);
 
-  const listedGroups = propGroups || groupsScope === groupOwnerScope ? groups : [];
+  const listedGroups = propGroups || (groupsScope === groupOwnerScope && (partnerGroups || groupsOrg === orgId)) ? groups : [];
+
+  const readFailed = (modes.includes('groups') && groupsFailed) || (activeMode === 'manual' && deviceOptions.state === 'error');
+  useEffect(() => onReadFailedChange?.(readFailed), [readFailed, onReadFailedChange]);
 
   // Selected ids the partner list does not hold. Never dropped silently: they
   // stay selected, are shown as not available, and are reported to the caller.

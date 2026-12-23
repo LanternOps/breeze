@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} dos {{total}} fluxos selecionados têm uma etapa que precisa de aprovação. Eles esperarão por uma pessoa nessa etapa em cada execução. Para aprovar etapas com antecedência, ative cada fluxo separadamente.",
     "enableNoneWaiting": "Nenhum dos {{total}} fluxos selecionados tem uma etapa que precise de aprovação.",
     "webhookSecretCleared": "A ativação apagou o segredo do webhook dos fluxos abaixo. Todas as solicitações a eles são recusadas até você criar um novo segredo e entregá-lo ao remetente.",
+    "webhookSecretUnread": "Os fluxos abaixo foram ativados, mas não foi possível ler se isso apagou o segredo do webhook deles. Se apagou, as solicitações a eles são recusadas até você criar um novo segredo.",
     "alreadyEnabled": "Já ativado",
     "notEnabled": "Não ativado",
     "notDraft": "Só é possível excluir um rascunho que nunca foi publicado",
@@ -380,8 +381,13 @@
     "draftDeleted": "Rascunho excluído"
   },
   "disable": {
-    "title": "Desativar fluxo",
-    "message": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois."
+    "title_one": "Desativar fluxo",
+    "title_other": "Desativar {{count}} fluxos",
+    "message_one": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois.",
+    "message_other": "Desativar interrompe novas execuções destes fluxos e cancela as que estão em andamento. Você pode ativar os fluxos novamente depois.",
+    "leftOut_one": "{{count}} dos fluxos selecionados fica de fora porque não está ativado.",
+    "leftOut_other": "{{count}} dos fluxos selecionados ficam de fora porque não estão ativados.",
+    "none": "Nenhum dos fluxos selecionados está ativado, portanto não há nada para desativar."
   },
   "webhook": {
     "title": "Webhook",
@@ -839,7 +845,9 @@
     "owner": {
       "title": "Proprietário",
       "organization": "Somente esta organização",
-      "partner": "Todas as organizações"
+      "oneOrganization": "Uma organização",
+      "partner": "Todas as organizações",
+      "unset": "Antes de salvar, escolha se este fluxo é para uma organização ou para todas."
     },
     "enabledReadOnly": "Este fluxo está ativado, então não pode ser editado. Desative-o para fazer alterações e ative-o novamente depois.",
     "disableAndEdit": "Desativar e editar",
@@ -983,6 +991,7 @@
     "shadowLine": "Este fluxo está em modo sombra para um job. Ele entra em produção pela troca do job, não por aqui.",
     "triggersInvalid": "Corrija os gatilhos marcados acima antes de salvar.",
     "targetUnset": "Escolha os dispositivos na seção Dispositivos antes de salvar.",
+    "orgUnset": "Escolha a organização à qual este fluxo pertence antes de salvar.",
     "validation": {
       "name": "Dê um nome ao fluxo (até 120 caracteres).",
       "steps": "Um fluxo precisa de pelo menos uma ação, sem passar do limite.",

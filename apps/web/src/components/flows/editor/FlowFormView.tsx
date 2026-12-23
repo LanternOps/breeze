@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { isFlowFormDeviceAction, triggersAllowTriggerDevice, type FlowFormAction, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues, type FlowIssue } from '@breeze/shared';
 import { FlowTriggerList } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
+import { nameWithOrg, type OrgNamer } from '@/lib/nameWithOrg';
 import { useFlowLookup } from '../flowLookups';
 import { ActionsSection } from './ActionsSection';
 import { OnFailureSection } from './OnFailureSection';
@@ -16,8 +17,12 @@ export interface FlowFormViewProps {
   /** Live validation issues, for inline hints (e.g. event delivery not durable). */
   issues: FlowIssue[];
   readOnly?: boolean;
-  /** The owning org, to scope pickers. Undefined for a partner-wide flow. */
+  /** The owning org, to scope pickers. Undefined for a partner-wide flow, and while a new flow has none. */
   orgId?: string;
+  /** Names an organization, so that entries of several organizations can be told apart. */
+  orgName?: OrgNamer;
+  /** Whether a list the form offers could not be read. Must be stable. */
+  onListsFailedChange?: (failed: boolean) => void;
 }
 
 /**
@@ -44,12 +49,17 @@ const logPickerError = (reason: unknown) => console.error('[FlowFormView] could 
  * script / notification / alert actions and an on-failure rule. Every change
  * is handed up as values; the editor compiles them into the document.
  */
-export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId }: FlowFormViewProps) {
+export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId, orgName, onListsFailedChange }: FlowFormViewProps) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
-  const { rows: scripts, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError);
-  const { rows: channels, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError);
+  const { rows: scriptRows, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
+  const { rows: channelRows, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError, orgId ?? null);
+  const scripts = nameWithOrg(scriptRows, orgId ? undefined : orgName);
+  const channels = nameWithOrg(channelRows, orgId ? undefined : orgName);
   const listsFailed = scriptsFailed || channelsFailed;
+  const [targetReadFailed, setTargetReadFailed] = useState(false);
+  const anyFailed = listsFailed || targetReadFailed;
+  useEffect(() => onListsFailedChange?.(anyFailed), [anyFailed, onListsFailedChange]);
   // Set when a device action is added to a flow that had none and kept a target from before: that target is only a default.
   const [targetNeedsChoice, setTargetNeedsChoice] = useState(false);
 
@@ -128,6 +138,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
           readOnly={readOnly}
           needsChoice={targetNeedsChoice}
           onConfirm={() => setTargetNeedsChoice(false)}
+          onReadFailedChange={setTargetReadFailed}
         />
       )}
 

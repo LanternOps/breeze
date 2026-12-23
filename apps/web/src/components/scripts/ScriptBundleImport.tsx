@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CheckCircle2, Download, ExternalLink, Loader2, Upload, X } from 'lucide-react';
 import { navigateTo } from '@/lib/navigation';
@@ -7,6 +7,9 @@ import { useOrgStore } from '../../stores/orgStore';
 import { getJwtClaims } from '@/lib/authScope';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { loadErrorFromStatus, ReadRegion, useRead } from '../shared/states';
+import { fetchAllScripts } from '@/lib/scriptsFetch';
+import { formatNumber } from '@/lib/i18n/format';
 import { asList } from '@/lib/asList';
 import {
   filesToBundle,
@@ -66,6 +69,21 @@ function writtenEntries(result: ImportResult): ImportResultEntry[] {
 
 export type ExportableScript = { id: string; name: string; language?: string; category?: string };
 
+/** Every script that can be exported. A page that fails fails the read: a part is never offered as the whole. */
+async function loadExportableScripts(): Promise<{ scripts: ExportableScript[]; complete: boolean }> {
+  let truncated = false;
+  try {
+    const { data, total } = await fetchAllScripts<ExportableScript>({ onTruncated: () => { truncated = true; } });
+    if (data.length === 0 && total === undefined) throw new Error('The scripts came without a list');
+    return {
+      scripts: data.map(({ id, name, language }) => ({ id, name, language })),
+      complete: !truncated && (total === undefined || data.length >= total),
+    };
+  } catch (err) {
+    throw err instanceof Response ? loadErrorFromStatus(err.status, await err.json().catch(() => null)) : err;
+  }
+}
+
 export function ScriptBundleExportModal({
   isOpen,
   onClose
@@ -76,39 +94,8 @@ export function ScriptBundleExportModal({
   const { t } = useTranslation('scripts');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [exporting, setExporting] = useState(false);
-  const [scripts, setScripts] = useState<ExportableScript[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
-
-  // The Scripts page keeps only the first page of GET /scripts (default limit
-  // 50) — fetch the full library here so every script is offered for export.
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    (async () => {
-      setLoadingList(true);
-      try {
-        const all: ExportableScript[] = [];
-        // API caps limit at 100/page; walk pages (bounded) until exhausted.
-        for (let page = 1; page <= 10; page++) {
-          const response = await fetchWithAuth(`/scripts?limit=100&page=${page}`);
-          if (!response.ok) break;
-          const data = await response.json();
-          const rows = asList(data, 'scripts') as ExportableScript[];
-          all.push(...rows.map(s => ({ id: s.id, name: s.name, language: s.language })));
-          const total = (data as { pagination?: { total?: number } })?.pagination?.total;
-          if (rows.length === 0 || (typeof total === 'number' && all.length >= total)) break;
-        }
-        if (!cancelled) setScripts(all);
-      } catch {
-        // List failure leaves an empty modal; the empty-state copy covers it.
-      } finally {
-        if (!cancelled) setLoadingList(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
+  const list = useRead(isOpen ? 'scripts' : null, loadExportableScripts);
+  const scripts = list.data?.scripts ?? [];
 
   if (!isOpen) return null;
 
@@ -163,50 +150,65 @@ export function ScriptBundleExportModal({
           </button>
         </div>
 
-        <div className="border-b px-6 py-2">
-          <button
-            type="button"
-            className="text-sm text-primary hover:underline"
-            onClick={() =>
-              setSelected(prev =>
-                prev.size === scripts.length ? new Set() : new Set(scripts.map(s => s.id))
-              )
-            }
-            data-testid="bundle-export-select-all"
-          >
-            {selected.size === scripts.length ? t('bundle.clearSelection') : t('bundle.selectAll')}
-          </button>
-        </div>
+        {scripts.length > 0 && (
+          <div className="border-b px-6 py-2">
+            <button
+              type="button"
+              className="text-sm text-primary hover:underline"
+              onClick={() =>
+                setSelected(prev =>
+                  prev.size === scripts.length ? new Set() : new Set(scripts.map(s => s.id))
+                )
+              }
+              data-testid="bundle-export-select-all"
+            >
+              {selected.size === scripts.length ? t('bundle.clearSelection') : t('bundle.selectAll')}
+            </button>
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4">
-          {loadingList ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
-          ) : scripts.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">
-              {t('bundle.exportEmpty')}
-            </p>
-          ) : (
-            <ul className="space-y-1">
-              {scripts.map(script => (
-                <li key={script.id}>
-                  <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-                    <input
-                      type="checkbox"
-                      checked={selected.has(script.id)}
-                      onChange={() => toggle(script.id)}
-                      data-testid={`bundle-export-check-${script.id}`}
-                    />
-                    <span className="flex-1 truncate">{script.name}</span>
-                    {script.language && (
-                      <span className="text-xs text-muted-foreground">{script.language}</span>
-                    )}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
+          <ReadRegion
+            read={list}
+            label={t('bundle.exportTitle')}
+            errorTitle={t('bundle.loadFailed')}
+            layout="block"
+            testId="bundle-export"
+          >
+            {({ complete }) => (
+              scripts.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  {t('bundle.exportEmpty')}
+                </p>
+              ) : (
+                <>
+                  {!complete && (
+                    <p role="status" className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink" data-testid="bundle-export-incomplete">
+                      {t('bundle.incomplete', { shown: formatNumber(scripts.length) })}
+                    </p>
+                  )}
+                  <ul className="space-y-1">
+                    {scripts.map(script => (
+                      <li key={script.id}>
+                        <label className="flex cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
+                          <input
+                            type="checkbox"
+                            checked={selected.has(script.id)}
+                            onChange={() => toggle(script.id)}
+                            data-testid={`bundle-export-check-${script.id}`}
+                          />
+                          <span className="flex-1 truncate">{script.name}</span>
+                          {script.language && (
+                            <span className="text-xs text-muted-foreground">{script.language}</span>
+                          )}
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )
+            )}
+          </ReadRegion>
         </div>
 
         <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
@@ -225,7 +227,7 @@ export function ScriptBundleExportModal({
           <button
             type="button"
             onClick={handleExport}
-            disabled={selected.size === 0 || overLimit || exporting}
+            disabled={list.data === null || selected.size === 0 || overLimit || exporting}
             className="inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
             data-testid="bundle-export-submit"
           >

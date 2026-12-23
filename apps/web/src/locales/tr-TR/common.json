@@ -3070,6 +3070,10 @@
     "overriding": "{{source}} değerini geçersiz kılıyor",
     "overridingWithValue": "{{source}} değerini geçersiz kılıyor ({{value}})"
   },
+  "newRecordOrg": {
+    "elsewhere": "Üst bilgide başka bir seçim görünse de bu, {{organization}} için kaydedilir. Değiştirmek için burada başka bir kuruluş seçin.",
+    "listsFailed": "Bu formun sunduğu her şey {{organization}} için okunamadı, bu nedenle şu anda kaydedilemiyor."
+  },
   "fixMemoryPage": {
     "title": "Düzeltme belleği",
     "subtitle": "Ekibinizin uyguladığı düzeltmeler ve bunların gerçekten ne sıklıkla kalıcı olduğu.",

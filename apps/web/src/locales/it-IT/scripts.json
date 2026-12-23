@@ -155,7 +155,8 @@
       "title": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
       "partnerWide": "(automazione a livello di partner)",
-      "organizationOnly": "Solo questa organizzazione"
+      "organizationOnly": "Solo questa organizzazione",
+      "orgUnset": "Prima di salvare, scegli l’organizzazione a cui appartiene questa attività."
     },
     "fields": {
       "name": "Nome automazione",
@@ -424,6 +425,13 @@
       "on-demand": "Su richiesta",
       "webhooks": "Webhook",
       "event-rules": "Flussi degli avvisi"
+    },
+    "run": {
+      "started": "Esecuzione di “{{name}}” avviata.",
+      "starting": "Avvio in corso…",
+      "view": "Visualizza esecuzione",
+      "noAnswer": "Nessuna risposta per l’esecuzione di “{{name}}”. Potrebbe essere stata avviata: controlla la cronologia delle esecuzioni prima di eseguirla di nuovo.",
+      "viewHistory": "Visualizza cronologia esecuzioni"
     }
   },
   "executionDetails": {
@@ -1235,6 +1243,7 @@
       "description": "Importa script nella tua organizzazione",
       "searchPlaceholder": "Cerca script di sistema...",
       "empty": "Nessuno script di sistema disponibile",
+      "loadFailed": "Impossibile caricare la libreria degli script",
       "noMatches": "Nessuno script corrisponde alla ricerca",
       "imported": "Importato",
       "import": "Importa",
@@ -1250,6 +1259,8 @@
     "clearSelection": "Annulla selezione",
     "exportSelected": "Esporta {{count}} selezionati",
     "exportEmpty": "Nessuno script disponibile per l'esportazione.",
+    "incomplete": "Questo elenco non è completo: mostra {{shown}} script e ce ne sono altri. “Seleziona tutto” prende solo gli script mostrati.",
+    "loadFailed": "Impossibile caricare gli script",
     "exportFailed": "Impossibile esportare gli script",
     "importTitle": "Importa bundle di script",
     "importDescription": "Carica un bundle (.json) o singoli file di script (.ps1, .sh, .py, .bat).",
@@ -1346,6 +1357,14 @@
     "statusLabel": "Stato",
     "riskTierLabel": "Livello di rischio",
     "reviewSummaryLabel": "Riepilogo del revisore",
+    "noReview": "Per questo script non è registrata alcuna revisione IA.",
+    "dangerousPatterns": "Modelli pericolosi trovati nello script",
+    "scanHits": "Perché la scansione di sicurezza ha rifiutato lo script",
+    "runs": "Esecuzioni",
+    "noRuns": "Questo script non è stato eseguito su nessun dispositivo che puoi vedere.",
+    "noDevices": "Nessun dispositivo di destinazione che puoi vedere.",
+    "visibleDevicesOnly": "Qui e in Esecuzioni sono elencati solo i dispositivi di destinazione che puoi vedere. Potrebbero essercene altri.",
+    "deviceUnnamed": "Dispositivo senza nome",
     "riskLow": "Basso",
     "riskMedium": "Medio",
     "riskHigh": "Alto",

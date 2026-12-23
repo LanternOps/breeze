@@ -3070,6 +3070,10 @@
     "overriding": "Anula {{source}}",
     "overridingWithValue": "Anula {{source}} ({{value}})"
   },
+  "newRecordOrg": {
+    "elsewhere": "Esto se guarda para {{organization}}, aunque el encabezado muestre otra cosa. Para cambiarlo, elige aquí otra organización.",
+    "listsFailed": "No se pudo leer todo lo que ofrece este formulario para {{organization}}, por lo que ahora no se puede guardar."
+  },
   "fixMemoryPage": {
     "title": "Memoria de correcciones",
     "subtitle": "Correcciones que su equipo ejecutó y con qué frecuencia realmente se mantuvieron resueltas.",

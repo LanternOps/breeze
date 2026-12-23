@@ -3070,6 +3070,10 @@
     "overriding": "Substitui {{source}}",
     "overridingWithValue": "Substitui {{source}} ({{value}})"
   },
+  "newRecordOrg": {
+    "elsewhere": "Isto é salvo para {{organization}}, mesmo que o cabeçalho mostre outra coisa. Para mudar, escolha outra organização aqui.",
+    "listsFailed": "Nem tudo o que este formulário oferece pôde ser lido para {{organization}}, por isso não é possível salvar agora."
+  },
   "fixMemoryPage": {
     "title": "Memória de correções",
     "subtitle": "Correções que sua equipe executou e com que frequência elas realmente se mantiveram resolvidas.",

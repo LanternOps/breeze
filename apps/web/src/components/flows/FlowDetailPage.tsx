@@ -12,6 +12,7 @@ import { showToast } from '../shared/Toast';
 import { RecordPage, RecordState, useRecordSource, type RecordTab } from '../shared/record';
 import { StateRegion } from '../shared/states';
 import { deleteFlowDraft, disableFlow, getFlow } from './api';
+import { FlowDisableDialog } from './FlowDisableDialog';
 import { FlowEnableDialog } from './FlowEnableDialog';
 import { useFlowListActions } from './flowListActions';
 import { FlowOverviewTab } from './FlowOverviewTab';
@@ -225,15 +226,11 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
       {flow && runOpen && <FlowRunDialog open flow={flow} onClose={() => setRunOpen(false)} />}
       {flow && (
         <>
-          <ConfirmDialog
+          <FlowDisableDialog
             open={disableOpen}
+            isLoading={disabling}
             onClose={() => setDisableOpen(false)}
             onConfirm={() => void confirmDisable()}
-            title={t('disable.title')}
-            message={t('disable.message')}
-            confirmLabel={t('actions.disable')}
-            isLoading={disabling}
-            confirmTestId="flow-disable-confirm"
           />
           <ConfirmDialog
             open={deleteVersion !== null}

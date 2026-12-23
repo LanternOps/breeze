@@ -155,7 +155,8 @@
       "title": "Périmètre",
       "allOrganizations": "Toutes les organisations",
       "partnerWide": "(automatisation à l’échelle du partenaire)",
-      "organizationOnly": "Cette organisation uniquement"
+      "organizationOnly": "Cette organisation uniquement",
+      "orgUnset": "Avant d’enregistrer, choisissez l’organisation à laquelle appartient cette tâche."
     },
     "fields": {
       "name": "Nom de l’automatisation",
@@ -424,6 +425,13 @@
       "on-demand": "Sur demande",
       "webhooks": "Webhooks",
       "event-rules": "Flux d'alertes"
+    },
+    "run": {
+      "started": "L’exécution de « {{name}} » a démarré.",
+      "starting": "Démarrage…",
+      "view": "Voir l’exécution",
+      "noAnswer": "Aucune réponse n’a été reçue pour l’exécution de « {{name}} ». Elle a peut-être démarré : consultez son historique d’exécution avant de la relancer.",
+      "viewHistory": "Voir l’historique d’exécution"
     }
   },
   "executionDetails": {
@@ -1235,6 +1243,7 @@
       "description": "Importez des scripts dans votre organisation",
       "searchPlaceholder": "Rechercher des scripts système...",
       "empty": "Aucun script système disponible",
+      "loadFailed": "La bibliothèque de scripts n’a pas pu être chargée",
       "noMatches": "Aucun script ne correspond à votre recherche",
       "imported": "Importé",
       "import": "Importer",
@@ -1250,6 +1259,8 @@
     "clearSelection": "Effacer la sélection",
     "exportSelected": "Exporter {{count}} sélectionnés",
     "exportEmpty": "Aucun script disponible à exporter.",
+    "incomplete": "Cette liste n’est pas complète : elle affiche {{shown}} scripts et il y en a d’autres. « Tout sélectionner » ne prend que les scripts affichés.",
+    "loadFailed": "Les scripts n’ont pas pu être chargés",
     "exportFailed": "Échec de l'exportation des scripts",
     "importTitle": "Importer un bundle de scripts",
     "importDescription": "Téléversez un bundle (.json) ou des fichiers de script isolés (.ps1, .sh, .py, .bat).",
@@ -1346,6 +1357,14 @@
     "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",
     "reviewSummaryLabel": "Résumé du réviseur",
+    "noReview": "Aucune revue par l’IA de ce script n’est enregistrée.",
+    "dangerousPatterns": "Motifs dangereux trouvés dans le script",
+    "scanHits": "Pourquoi l’analyse de sécurité a rejeté le script",
+    "runs": "Exécutions",
+    "noRuns": "Ce script ne s’est exécuté sur aucun appareil que vous pouvez voir.",
+    "noDevices": "Aucun appareil ciblé que vous pouvez voir.",
+    "visibleDevicesOnly": "Seuls les appareils ciblés que vous pouvez voir sont répertoriés, ici et sous Exécutions. Il peut y en avoir d’autres.",
+    "deviceUnnamed": "Appareil sans nom",
     "riskLow": "Faible",
     "riskMedium": "Moyen",
     "riskHigh": "Élevé",
