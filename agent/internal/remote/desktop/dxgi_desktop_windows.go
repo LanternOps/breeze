@@ -288,12 +288,16 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 			c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		} else if !onSecure && c.gdiFallback != nil {
 			// Recover DXGI if we're back on Default but still in fallback mode.
+			fallbackOrigin := c.gdiFallback.region.Min
 			c.closeGDIFallbackLocked()
 			if err := c.initDXGI(); err != nil {
 				slog.Warn("DXGI reinit failed while leaving fallback mode", "error", err.Error())
 				c.switchToGDI()
-			} else {
-				// The fallback may have held input on the main display.
+			} else if fallbackOrigin != c.outputRect.Min {
+				// The fallback held input on the main display, or the display
+				// moved: have the session set the offset again. Not on every
+				// recovery, because a switch releases held input and a failing
+				// GPU can recover twice a second.
 				c.desktopSwitchFlag.Store(true)
 			}
 		}
@@ -454,6 +458,9 @@ func (c *dxgiCapturer) logDesktopCheckSkip(reason string) {
 // thread already being locked and desktop-attached (e.g. by the watchdog
 // calling switchThreadToInputDesktop before this method).
 func (c *dxgiCapturer) ForceReattach() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	c.releaseDXGI()
 	c.closeGDIFallbackLocked()
 	c.gdiNoFrameCount = 0
@@ -492,13 +499,26 @@ func (c *dxgiCapturer) ForceReattach() {
 // how it follows a display that moves, changes size or is unplugged.
 // Caller holds c.mu (or is the constructor).
 func (c *dxgiCapturer) newGDIFallbackLocked() *gdiCapturer {
-	region, err := gdiFallbackRegion(c.secureDesktopFlag.Load(), c.config.DisplayIndex, ListMonitors)
+	region, err := gdiFallbackRegion(c.secureDesktopFlag.Load(), c.config.DisplayIndex, c.listMonitorsForFallback)
 	if err != nil && time.Since(c.lastRegionLog) >= 30*time.Second {
 		c.lastRegionLog = time.Now()
 		slog.Warn("GDI fallback cannot find the selected display; capturing the main display",
 			"display", c.config.DisplayIndex, "error", err.Error())
 	}
 	return &gdiCapturer{config: c.config, region: region}
+}
+
+// listMonitorsForFallback is ListMonitors, except that the output DXGI last
+// duplicated is asked for its rectangle directly while its monitor is still
+// there. ListMonitors needs a D3D11 device, which can be the very thing that
+// failed.
+func (c *dxgiCapturer) listMonitorsForFallback() ([]MonitorInfo, error) {
+	if c.outputMonitor != 0 {
+		if r, ok := monitorRect(c.outputMonitor); ok {
+			return []MonitorInfo{{Index: c.config.DisplayIndex, X: r.Min.X, Y: r.Min.Y, Width: r.Dx(), Height: r.Dy()}}, nil
+		}
+	}
+	return ListMonitors()
 }
 
 // GDIFallbackOrigin implements gdiFallbackOriginReporter.

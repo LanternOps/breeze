@@ -203,7 +203,17 @@ func TestDisplaySwitchOntoFallbackAlignsInput(t *testing.T) {
 
 // Secure to normal desktop while DXGI still fails.
 func TestSecureToNormalOnFallbackAlignsInput(t *testing.T) {
-	for _, region := range []image.Rectangle{image.Rect(-1920, 0, 0, 1080), {}} {
+	cases := []struct {
+		region       image.Rectangle
+		captureFirst bool // the frame that saw the change comes before its handling
+	}{
+		{image.Rect(-1920, 0, 0, 1080), true},
+		{image.Rect(-1920, 0, 0, 1080), false},
+		{image.Rectangle{}, true},
+		{image.Rectangle{}, false},
+	}
+	for _, tc := range cases {
+		region := tc.region
 		cap := &gdiFallbackModel{secure: true}
 		cap.setRegion(image.Rectangle{})
 		s, assertOffset, announced := fallbackSession(t, cap)
@@ -216,6 +226,10 @@ func TestSecureToNormalOnFallbackAlignsInput(t *testing.T) {
 
 		cap.setRegion(region)
 		cap.secure, cap.switched = false, true
+		if tc.captureFirst {
+			s.captureAndSendFrame(frameTime)
+			assertOffset(region.Min)
+		}
 		s.handleDesktopSwitch()
 		assertOffset(region.Min)
 		s.captureAndSendFrame(frameTime)
