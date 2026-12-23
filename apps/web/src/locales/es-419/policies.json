@@ -216,7 +216,8 @@
         "stopHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo.",
         "continueHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes se ejecutan igualmente en ese dispositivo.",
         "stopAndNotify": "Detener y notificar",
-        "stopAndNotifyHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo y se avisa a los canales de los pasos «Enviar notificación» de esta automatización. Sin un paso de ese tipo, no se notifica a nadie."
+        "stopAndNotifyHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo y se avisa a los canales de los pasos «Enviar notificación» de esta automatización. Sin un paso de ese tipo, no se notifica a nadie.",
+        "failedStepMeaning": "Solo cuenta como fallido un paso que no se puede iniciar o enviar; un paso omitido no, y lo que un paso haga después en el dispositivo no detiene nada ni notifica a nadie."
       },
       "backupTab": {
         "daily": "A diario",
@@ -543,7 +544,7 @@
         "lockDestinationsUnread": "No se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
         "lockDestinationsDenied": "No tiene permiso para leer los destinos de respaldo, así que no se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
         "providerLockOnceRead": "Se sabrá si se puede elegir el WORM aplicado por el proveedor cuando se hayan leído los destinos de respaldo.",
-        "destinationsNotReadNotSaved": "No se guardó: los destinos de respaldo no se han leído, por lo que no se pueden comprobar el destino ni el bloqueo elegidos.",
+        "destinationsNotReadNotSaved": "Los destinos de respaldo no se habían leído cuando pulsó Guardar, por lo que no se pudieron comprobar el destino ni el bloqueo elegidos. Guarde de nuevo cuando se hayan leído.",
         "lockPerOrganization": "El destino predeterminado de cada organización determina si su proveedor admite el bloqueo elegido. Aquí no se comprueba."
       },
       "complianceTab": {
@@ -618,8 +619,9 @@
         "anyVersion": "Cualquier versión",
         "ruleValueRequired": "Ingrese un valor. Sin él, esta regla falla en todos los dispositivos.",
         "ruleVersionRequired": "Ingrese una versión o elija «Cualquier versión».",
-        "ruleNumberRequired": "Ingrese un número mayor que 0. Sin él, esta regla falla en todos los dispositivos.",
-        "rulesIncomplete": "No se guardó: a una regla le falta un dato necesario y solo podría fallar. Complete los campos marcados."
+        "ruleNumberRequired": "Ingrese un número. Sin él, esta regla falla en todos los dispositivos.",
+        "rulesIncomplete": "A una regla de «{{name}}» le falta un dato necesario y solo podría fallar. Complete los campos marcados.",
+        "ruleSetIncomplete": "Incompleto"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Eliminar permanentemente los dispositivos retirados",

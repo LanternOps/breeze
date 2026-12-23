@@ -216,7 +216,8 @@
         "stopHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz.",
         "continueHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda yine de çalışır.",
         "stopAndNotify": "Durdur ve bildir",
-        "stopAndNotifyHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz ve bu otomasyonun “Bildirim Gönder” adımlarındaki kanallara haber verilir. Böyle bir adım yoksa kimseye bildirim gönderilmez."
+        "stopAndNotifyHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz ve bu otomasyonun “Bildirim Gönder” adımlarındaki kanallara haber verilir. Böyle bir adım yoksa kimseye bildirim gönderilmez.",
+        "failedStepMeaning": "Yalnızca başlatılamayan veya gönderilemeyen bir adım başarısız sayılır; atlanan bir adım sayılmaz ve bir adımın sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
       },
       "backupTab": {
         "daily": "Günlük",
@@ -543,7 +544,7 @@
         "lockDestinationsUnread": "Sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
         "lockDestinationsDenied": "Yedekleme hedeflerini okuma izniniz yok, bu nedenle sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
         "providerLockOnceRead": "Sağlayıcı tarafından uygulanan WORM’un seçilip seçilemeyeceği, yedekleme hedefleri okunduktan sonra belli olur.",
-        "destinationsNotReadNotSaved": "Kaydedilmedi: Yedekleme hedefleri okunmadı, bu nedenle seçilen hedef ve kilit denetlenemiyor.",
+        "destinationsNotReadNotSaved": "Kaydet’e bastığınızda yedekleme hedefleri okunmamıştı, bu nedenle seçilen hedef ve kilit denetlenemedi. Hedefler okunduktan sonra yeniden kaydedin.",
         "lockPerOrganization": "Sağlayıcının seçilen kilidi destekleyip desteklemediğini her kuruluşun varsayılan hedefi belirler. Bu burada denetlenmez."
       },
       "complianceTab": {
@@ -618,8 +619,9 @@
         "anyVersion": "Herhangi bir sürüm",
         "ruleValueRequired": "Bir değer girin. Değer olmadan bu kural her cihazda başarısız olur.",
         "ruleVersionRequired": "Bir sürüm girin veya “Herhangi bir sürüm” seçeneğini belirleyin.",
-        "ruleNumberRequired": "0’dan büyük bir sayı girin. Sayı olmadan bu kural her cihazda başarısız olur.",
-        "rulesIncomplete": "Kaydedilmedi: Bir kuralda gerekli bir bilgi eksik ve kural yalnızca başarısız olabilir. İşaretli alanları doldurun."
+        "ruleNumberRequired": "Bir sayı girin. Sayı olmadan bu kural her cihazda başarısız olur.",
+        "rulesIncomplete": "“{{name}}” içindeki bir kuralda gerekli bir bilgi eksik ve kural yalnızca başarısız olabilir. İşaretli alanları doldurun.",
+        "ruleSetIncomplete": "Eksik"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Kaldırılan cihazları kalıcı olarak sil",

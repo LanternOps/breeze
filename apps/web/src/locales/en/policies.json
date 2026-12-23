@@ -216,7 +216,8 @@
         "stopHelp": "If a step cannot be started on a device, the remaining steps do not run on that device.",
         "continueHelp": "If a step cannot be started on a device, the remaining steps still run on that device.",
         "stopAndNotify": "Stop and notify",
-        "stopAndNotifyHelp": "If a step cannot be started on a device, the remaining steps do not run on that device, and the channels of this automation’s Send Notification steps are told. Without such a step, nobody is notified."
+        "stopAndNotifyHelp": "If a step cannot be started on a device, the remaining steps do not run on that device, and the channels of this automation’s Send Notification steps are told. Without such a step, nobody is notified.",
+        "failedStepMeaning": "Only a step that cannot be started or sent counts as failed; a skipped step does not, and what a step does on the device afterwards stops nothing and notifies nobody."
       },
       "backupTab": {
         "daily": "Daily",
@@ -543,7 +544,7 @@
         "lockDestinationsUnread": "It is not known whether the provider supports the chosen lock. The lock stays as it is stored.",
         "lockDestinationsDenied": "You are not allowed to read the backup destinations, so it is not known whether the provider supports the chosen lock. The lock stays as it is stored.",
         "providerLockOnceRead": "Whether provider-enforced WORM can be chosen is known once the backup destinations are read.",
-        "destinationsNotReadNotSaved": "Not saved: the backup destinations are not read, so the chosen destination and lock cannot be checked.",
+        "destinationsNotReadNotSaved": "The backup destinations were not read when you pressed Save, so the chosen destination and lock could not be checked. Save again once they are read.",
         "lockPerOrganization": "The default destination of each organization decides whether its provider supports the chosen lock. This is not checked here."
       },
       "complianceTab": {
@@ -618,8 +619,9 @@
         "anyVersion": "Any version",
         "ruleValueRequired": "Enter a value. Without it, this rule fails on every device.",
         "ruleVersionRequired": "Enter a version, or choose “Any version”.",
-        "ruleNumberRequired": "Enter a number above 0. Without it, this rule fails on every device.",
-        "rulesIncomplete": "Not saved: a rule lacks what it needs and could only fail. Complete the marked fields."
+        "ruleNumberRequired": "Enter a number. Without it, this rule fails on every device.",
+        "rulesIncomplete": "A rule in “{{name}}” lacks what it needs and could only fail. Complete the marked fields.",
+        "ruleSetIncomplete": "Incomplete"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Permanently delete removed devices",

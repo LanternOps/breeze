@@ -141,7 +141,8 @@
         "alsoNotified": "También se notifica a:",
         "unknownChannel": "Canal desconocido ({{id}})",
         "removeChannel": "Dejar de notificar a {{name}}"
-      }
+      },
+      "meaning": "Solo cuenta como fallida una acción que no se puede iniciar o enviar; una acción omitida no, y lo que una acción haga después en el dispositivo no detiene nada ni notifica a nadie."
     },
     "actions": {
       "saveAutomation": "Guardar automatización",

@@ -141,7 +141,8 @@
         "alsoNotified": "Ebenfalls benachrichtigt:",
         "unknownChannel": "Unbekannter Kanal ({{id}})",
         "removeChannel": "{{name}} nicht mehr benachrichtigen"
-      }
+      },
+      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen; eine übersprungene Aktion nicht, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
     },
     "actions": {
       "saveAutomation": "Automatisierung speichern",

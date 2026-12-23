@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ComplianceTab from './ComplianceTab';
 import { FeatureDirtyReporterContext, FeatureReadOnlyContext } from './featureEditing';
 
@@ -295,7 +295,7 @@ describe('ComplianceTab', () => {
       expect(screen.getByLabelText('Minimum GB')).toHaveValue(null);
       save();
       expect(saveMock).not.toHaveBeenCalled();
-      expect(screen.getByLabelText('Minimum GB')).toHaveAccessibleDescription(/number above 0/i);
+      expect(screen.getByLabelText('Minimum GB')).toHaveAccessibleDescription(/enter a number/i);
     });
 
     it('shows the value the server reads from the older disk space field, and lets it be cleared', () => {
@@ -352,6 +352,107 @@ describe('ComplianceTab', () => {
         expect(screen.getByLabelText(label)).not.toBeInvalid();
       }
       expect(screen.queryByText(/marked fields/i)).toBeNull();
+    });
+
+    it.each([
+      [{ type: 'disk_space_minimum', minGb: 0 }, 0],
+      [{ type: 'disk_space_minimum', minGb: null, diskSpaceGB: 20 }, 20],
+      [{ type: 'disk_space_minimum', minGb: 10, diskSpaceGB: 0 }, 10],
+      [{ type: 'disk_space_minimum', minGb: '20' }, 20],
+    ])('shows and keeps %j, which the server can pass', async (rule, shown) => {
+      open(rule);
+      expect(screen.getByLabelText('Minimum GB')).toHaveValue(shown);
+      fireEvent.change(screen.getByLabelText('Description (optional)'), { target: { value: 'note' } });
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()[0]).toEqual({ ...rule, description: 'note' });
+    });
+
+    const complete = { type: 'os_version', osType: 'any' };
+    const sets = (...rules: unknown[][]) => ({
+      id: 'link-1',
+      featureType: 'compliance',
+      inlineSettings: { items: rules.map((r, i) => ({ name: `Set ${i + 1}`, rules: r, enforcementLevel: 'warn', checkIntervalMinutes: 60 })) },
+    }) as unknown as FeatureTabProps['existingLink'];
+    const later = () => act(() => new Promise<void>((r) => setTimeout(r, 80)));
+
+    it('leads to the field of the rule, also far down in a folded set, at every Save', async () => {
+      render(<ComplianceTab {...baseProps} existingLink={sets([complete], [complete, complete, { type: 'registry_check', registryPath: 'HKLM' }])} />);
+      save();
+      await later();
+      const field = screen.getByLabelText('Value Name');
+      expect(field).toHaveFocus();
+      expect(screen.getByTestId('save-blocked-hint')).toHaveTextContent(/^Not saved: Enter a value/);
+      expect(screen.getByTestId('feature-tab-error')).toHaveTextContent('Set 2');
+
+      // Again with the focus elsewhere, and again with the set folded.
+      act(() => field.blur());
+      save();
+      await later();
+      expect(screen.getByLabelText('Value Name')).toHaveFocus();
+      fireEvent.click(screen.getByRole('button', { name: /Set 2/ }));
+      expect(screen.queryByLabelText('Value Name')).toBeNull();
+      save();
+      await later();
+      expect(screen.getByLabelText('Value Name')).toHaveFocus();
+      expect(saveMock).not.toHaveBeenCalled();
+    });
+
+    it('marks every folded set that has an incomplete rule, and only those', async () => {
+      render(<ComplianceTab {...baseProps} existingLink={sets([{ type: 'config_check' }], [complete], [{ type: 'disk_space_minimum' }])} />);
+      const header = (n: number) => screen.getByRole('button', { name: new RegExp(`Set ${n}`) });
+      expect(header(3)).not.toHaveTextContent('Incomplete');
+      save();
+      await later();
+      expect(header(1)).toHaveTextContent('Incomplete');
+      expect(header(2)).not.toHaveTextContent('Incomplete');
+      expect(header(3)).toHaveTextContent('Incomplete');
+    });
+
+    it('still puts the focus on the name of a set that the person opens', async () => {
+      render(<ComplianceTab {...baseProps} existingLink={sets([complete])} />);
+      fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+      await later();
+      expect(screen.getByDisplayValue('Set 1')).toHaveFocus();
+    });
+
+    it('says "Not saved" once', async () => {
+      render(<ComplianceTab {...baseProps} existingLink={sets([{ type: 'config_check' }])} />);
+      save();
+      await later();
+      expect(screen.getByTestId('feature-tab-error')).not.toHaveTextContent(/not saved/i);
+    });
+
+    it('opens with an entry that is no rule, and keeps it in its place on save', async () => {
+      const stored = [null, { type: 'disk_space_minimum', minGb: 5 }, null, 'x'];
+      render(<ComplianceTab {...baseProps} existingLink={sets(stored)} />);
+      expect(screen.getByRole('button', { name: /Set 1/ })).toHaveTextContent(/1\s*rule(?!s)/);
+      fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+      expect(screen.getAllByLabelText('Rule Type')).toHaveLength(1);
+      fireEvent.change(screen.getByLabelText('Minimum GB'), { target: { value: '7' } });
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()).toEqual([null, { type: 'disk_space_minimum', minGb: 7 }, null, 'x']);
+    });
+
+    it('gives the older script of a set to its first real rule', async () => {
+      const link = sets([null, complete]);
+      (link!.inlineSettings as { items: Record<string, unknown>[] }).items[0]!.remediationScriptId = 's1';
+      fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 's1', name: 'Fix' }) } as unknown as Response);
+      render(<ComplianceTab {...baseProps} existingLink={link} />);
+      save();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(savedRules()).toEqual([null, { ...complete, remediation: { type: 'script', scriptId: 's1' } }]);
+    });
+
+    it('reads the name of a script once for all rules that run it', async () => {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 's1', name: 'Fix' }) } as unknown as Response);
+      const rule = { ...complete, remediation: { type: 'script', scriptId: 's1' } };
+      render(<ComplianceTab {...baseProps} existingLink={sets([rule, rule, rule])} />);
+      fireEvent.click(screen.getByRole('button', { name: /Set 1/ }));
+      expect(await screen.findAllByText('Fix')).toHaveLength(3);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('opens the rule set that holds the incomplete rule', () => {

@@ -309,6 +309,12 @@ describe('AutomationTab — what a failed step does', () => {
     expect(choice('notify')).toMatch(/remaining steps do not run on that device/i);
     expect(choice('notify')).toMatch(/without such a step, nobody is notified/i);
     expect(choice('notify')).not.toMatch(/continue/i);
+
+    // True for all three, so said once above them.
+    const meaning = screen.getByTestId('automation-failed-step-meaning');
+    expect(meaning).toHaveTextContent(/only a step that cannot be started or sent counts as failed/i);
+    expect(meaning).toHaveTextContent(/a skipped step does not/i);
+    expect(meaning).toHaveTextContent(/afterwards stops nothing and notifies nobody/i);
   });
 });
 
@@ -848,13 +854,13 @@ describe('AutomationTab — run history labels and unknown legacy trigger type (
 });
 
 describe('AutomationTab — a stored choice outside of the lists', () => {
-  const open = (action: Record<string, unknown>) => {
+  const open = (...actions: Record<string, unknown>[]) => {
     render(
       <AutomationTab
         policyId="policy-1"
         existingLink={{
           id: 'link-1', featureType: 'automation', featurePolicyId: null,
-          inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggers: [], actions: [action], onFailure: 'stop' }] },
+          inlineSettings: { items: [{ name: 'Nightly', enabled: true, triggers: [], actions, onFailure: 'stop' }] },
         }}
         linkedPolicyId={null}
         onLinkChanged={vi.fn()}
@@ -892,6 +898,23 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
     open(action);
     await waitFor(() => expect(picker()).toHaveTextContent(text));
     expect(await savedAction()).toEqual(action);
+  });
+
+  it('reads one list and one name once, however many steps use them', async () => {
+    const step = { type: 'run_script', scriptId: 's9' };
+    open(step, step, step, step, { type: 'run_script', scriptId: 's8' });
+    await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
+    const reads = (url: string) => fetchMock.mock.calls.filter(([input]) => String(input) === url).length;
+    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts/s9')).toBe(1);
+    expect(reads('/scripts/s8')).toBe(1);
+
+    // Folding and opening the automation again reads nothing new.
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /Nightly/ })[0]!);
+    await waitFor(() => expect(screen.getAllByText('Far script')).toHaveLength(4));
+    expect(reads('/scripts?limit=200')).toBe(1);
+    expect(reads('/scripts/s9')).toBe(1);
   });
 
   it('a new choice replaces the stored one under every spelling', async () => {

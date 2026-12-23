@@ -18,6 +18,7 @@ import FeatureTabShell from "./FeatureTabShell";
 import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import InlineEntityPicker from "./InlineEntityPicker";
+import { EntityReads } from "./entityReads";
 import HashLink from "@/components/shared/HashLink";
 import AutomationRunHistory, {
   type RunHistorySource,
@@ -482,6 +483,7 @@ export default function AutomationTab({
   const meta = FEATURE_META.automation;
   return (
     <>
+    <EntityReads>
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
@@ -986,6 +988,12 @@ export default function AutomationTab({
                         "policies:configurationPolicies.featureTabs.automationTab.onFailure",
                       )}
                     </label>
+                    <p
+                      data-testid="automation-failed-step-meaning"
+                      className="mt-1 text-xs text-muted-foreground"
+                    >
+                      {t("configurationPolicies.featureTabs.automationTab.failedStepMeaning")}
+                    </p>
                     <div className="mt-1.5 grid gap-2 sm:grid-cols-3">
                       {onFailureOptions.map((opt) => (
                         <label
@@ -1023,6 +1031,7 @@ export default function AutomationTab({
         })}
       </div>
     </FeatureTabShell>
+    </EntityReads>
     {/* Outside the shell, so filtering the history never marks the tab changed. */}
     {historySource && (
       <AutomationRunHistory

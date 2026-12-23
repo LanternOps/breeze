@@ -1,11 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Search, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fetchWithAuth } from "../../../stores/auth";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
 import MspTradeNote from "./MspTradeNote";
+import { useReadEntity } from "./entityReads";
 import { useStoredName } from "./useStoredName";
 type EntityOption = {
   id: string;
@@ -43,6 +43,7 @@ export default function InlineEntityPicker({
 }: InlineEntityPickerProps) {
   useTranslation("policies");
   const { markDirty } = useFeatureDirty();
+  const readEntity = useReadEntity();
   const [options, setOptions] = useState<EntityOption[]>([]);
   // Set only when the server has more rows than it sent.
   const [partial, setPartial] = useState<{ shown: number; total: number } | null>(null);
@@ -58,9 +59,9 @@ export default function InlineEntityPicker({
     setLoading(true);
     setFetchError(undefined);
     try {
-      const res = await fetchWithAuth(endpoint);
+      const res = await readEntity(endpoint);
       if (!res.ok) throw new Error(i18n.t("policies:configurationPolicies.featureTabs.inlineEntityPicker.failedToLoadHttp", { status: res.status }));
-      const data = await res.json();
+      const data = res.body;
       const items = Array.isArray(data.data)
         ? data.data
         : Array.isArray(data)
@@ -82,7 +83,7 @@ export default function InlineEntityPicker({
     } finally {
       setLoading(false);
     }
-  }, [endpoint]);
+  }, [endpoint, readEntity]);
   useEffect(() => {
     fetchOptions();
   }, [fetchOptions]);

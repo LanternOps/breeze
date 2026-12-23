@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { fetchWithAuth } from "../../../stores/auth";
+import { useReadEntity } from "./entityReads";
 
 export type StoredName =
   | { status: "loading" }
@@ -13,6 +13,7 @@ export type StoredName =
  */
 export function useStoredName(itemEndpoint: string | undefined, id: string): StoredName {
   const url = itemEndpoint && id ? `${itemEndpoint}/${encodeURIComponent(id)}` : null;
+  const readEntity = useReadEntity();
   const [read, setRead] = useState<{ url: string; answer: StoredName } | null>(null);
   useEffect(() => {
     if (!url) return;
@@ -22,13 +23,12 @@ export function useStoredName(itemEndpoint: string | undefined, id: string): Sto
     };
     void (async () => {
       try {
-        const res = await fetchWithAuth(url);
+        const res = await readEntity(url);
         if (!res.ok) {
           answer({ status: "unknown", missing: res.status === 404 });
           return;
         }
-        const json = await res.json();
-        const name = (json?.data ?? json)?.name;
+        const name = (res.body?.data ?? res.body)?.name;
         answer(typeof name === "string" && name ? { status: "known", name } : { status: "unknown", missing: false });
       } catch (err) {
         console.error("[useStoredName] the stored choice could not be read:", err);
@@ -38,7 +38,7 @@ export function useStoredName(itemEndpoint: string | undefined, id: string): Sto
     return () => {
       cancelled = true;
     };
-  }, [url]);
+  }, [url, readEntity]);
   if (!url) return { status: "unknown", missing: false };
   // An answer for another id says nothing about this one.
   return read?.url === url ? read.answer : { status: "loading" };

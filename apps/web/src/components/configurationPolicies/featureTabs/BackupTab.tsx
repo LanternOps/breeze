@@ -715,8 +715,8 @@ export default function BackupTab({
     useState<ConfigFormState>(emptyConfigForm);
   const [configSaving, setConfigSaving] = useState(false);
   const [configError, setConfigError] = useState<string>();
-  // A save refused because the destinations were not read. Shown only while
-  // that holds, so a Retry that succeeds takes the message away.
+  // A save refused because the destinations were not read. Nothing was saved,
+  // so it stays when they arrive, until the person saves or edits.
   const [unreadRefusal, setUnreadRefusal] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [testStatus, setTestStatus] = useState<TestStatus>("idle");
@@ -1482,7 +1482,7 @@ export default function BackupTab({
     (mode === "create" || mode === "edit") &&
     destinationPrefixError(configForm) !== null;
   const combinedError =
-    unreadRefusal && !destinationsKnown
+    unreadRefusal
       ? i18n.t(
           "policies:configurationPolicies.featureTabs.backupTab.destinationsNotReadNotSaved",
         )
@@ -1611,6 +1611,7 @@ export default function BackupTab({
       saveDisabled={destinationPrefixInvalid}
       error={combinedError}
       onSave={handleSave}
+      onEdit={() => setUnreadRefusal(false)}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
       {...change.shellProps}

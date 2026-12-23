@@ -216,7 +216,8 @@
         "stopHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo.",
         "continueHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti vengono comunque eseguiti su quel dispositivo.",
         "stopAndNotify": "Interrompi e notifica",
-        "stopAndNotifyHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo e vengono avvisati i canali dei passaggi «Invia notifica» di questa automazione. Senza un passaggio di questo tipo, nessuno viene avvisato."
+        "stopAndNotifyHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo e vengono avvisati i canali dei passaggi «Invia notifica» di questa automazione. Senza un passaggio di questo tipo, nessuno viene avvisato.",
+        "failedStepMeaning": "Conta come non riuscito solo un passaggio che non può essere avviato o inviato; un passaggio saltato no, e ciò che un passaggio fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
       },
       "backupTab": {
         "daily": "Giornaliero",
@@ -543,7 +544,7 @@
         "lockDestinationsUnread": "Non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
         "lockDestinationsDenied": "Non hai l’autorizzazione a leggere le destinazioni di backup, quindi non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
         "providerLockOnceRead": "Si saprà se il WORM applicato dal provider può essere scelto dopo la lettura delle destinazioni di backup.",
-        "destinationsNotReadNotSaved": "Non salvato: le destinazioni di backup non sono state lette, quindi la destinazione e il blocco scelti non possono essere verificati.",
+        "destinationsNotReadNotSaved": "Le destinazioni di backup non erano ancora lette al momento del salvataggio, quindi la destinazione e il blocco scelti non sono stati verificati. Salva di nuovo quando sono state lette.",
         "lockPerOrganization": "La destinazione predefinita di ogni organizzazione determina se il suo provider supporta il blocco scelto. Qui non viene verificato."
       },
       "complianceTab": {
@@ -618,8 +619,9 @@
         "anyVersion": "Qualsiasi versione",
         "ruleValueRequired": "Inserisci un valore. Senza, questa regola fallisce su ogni dispositivo.",
         "ruleVersionRequired": "Inserisci una versione o scegli «Qualsiasi versione».",
-        "ruleNumberRequired": "Inserisci un numero maggiore di 0. Senza, questa regola fallisce su ogni dispositivo.",
-        "rulesIncomplete": "Non salvato: a una regola manca un dato necessario e potrebbe solo fallire. Compila i campi contrassegnati."
+        "ruleNumberRequired": "Inserisci un numero. Senza, questa regola fallisce su ogni dispositivo.",
+        "rulesIncomplete": "A una regola di «{{name}}» manca un dato necessario e potrebbe solo fallire. Compila i campi contrassegnati.",
+        "ruleSetIncomplete": "Incompleto"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Elimina definitivamente i dispositivi rimossi",

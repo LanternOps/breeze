@@ -18,9 +18,13 @@ import { featureEditProps } from "./featureEditAction";
 import { useFeatureReadOnly } from "./featureEditing";
 import {
   complianceRuleProblems,
+  evaluatedRuleType,
+  isRuleEntry,
+  minimumFreeGb,
   shownVersionOperator,
   type RuleProblem,
 } from "./complianceRuleProblems";
+import { EntityReads } from "./entityReads";
 import { useStoredName } from "./useStoredName";
 import FeatureDirtyBridge from "./FeatureDirtyBridge";
 import RemediationScriptPicker, {
@@ -220,11 +224,16 @@ const problemText = (problem: RuleProblem): string => {
       );
   }
 };
+/** A stored text as the evaluator reads it: any other value counts as none. */
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const isIncomplete = (rule: ComplianceRule): boolean =>
+  isRuleEntry(rule) && Object.keys(complianceRuleProblems(rule)).length > 0;
 /** Under the field it is about; the field names it with aria-describedby. */
 function FieldProblem({ id, problem }: { id: string; problem?: RuleProblem }) {
   if (!problem) return null;
   return (
-    <p id={`${id}-problem`} role="alert" className="mt-1 text-xs text-destructive">
+    // `data-field-error`: a refused Save brings the shell to the field before it.
+    <p id={`${id}-problem`} data-field-error role="alert" className="mt-1 text-xs text-destructive">
       {problemText(problem)}
     </p>
   );
@@ -276,12 +285,15 @@ function loadItems(
         item = { ...item, rules: [...defaultItem.rules] };
       if (item.remediationScriptId && item.rules.length > 0) {
         const hasAnyRemediation = item.rules.some(
-          (r) => r.remediation && r.remediation.type !== "none",
+          (r) => r?.remediation && r.remediation.type !== "none",
         );
+        const first = item.rules.findIndex(isRuleEntry);
+        // No rule to give the script to: it stays where it is stored.
+        if (first < 0) return item;
         if (!hasAnyRemediation) {
           const rules = [...item.rules];
-          rules[0] = {
-            ...rules[0],
+          rules[first] = {
+            ...rules[first]!,
             remediation: { type: "script", scriptId: item.remediationScriptId },
           };
           const { remediationScriptId: _, ...rest } = item;
@@ -359,15 +371,27 @@ export default function ComplianceTab({
   // not saved. The marks go as soon as the fields are filled in.
   const [showRuleProblems, setShowRuleProblems] = useState(false);
   const firstIncompleteItem = items.findIndex((item) =>
-    item.rules.some((rule) => Object.keys(complianceRuleProblems(rule)).length > 0),
+    item.rules.some(isIncomplete),
   );
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+  // An open rule set with marks of its own comes first: Save stays on it.
+  const shownIncompleteItem =
+    expandedIndex !== null && items[expandedIndex]?.rules.some(isIncomplete)
+      ? expandedIndex
+      : firstIncompleteItem;
   const rulesError =
     showRuleProblems && firstIncompleteItem >= 0
       ? i18n.t(
           "policies:configurationPolicies.featureTabs.complianceTab.rulesIncomplete",
+          {
+            name:
+              items[shownIncompleteItem]!.name ||
+              i18n.t(
+                "policies:configurationPolicies.featureTabs.complianceTab.untitledRuleSet",
+              ),
+          },
         )
       : undefined;
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   // The shell's markDirty, reached through a child bridge (see FeatureDirtyBridge).
   const markDirtyRef = useRef<() => void>(() => {});
   // A read-only viewer's body sits in a disabled fieldset, so the expand toggle
@@ -375,6 +399,9 @@ export default function ComplianceTab({
   const readOnly = useFeatureReadOnly();
   const idPrefix = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
+  // Set when a refused Save opens a rule set: the focus is for the field that
+  // lacks something, not for the name.
+  const openedForProblem = useRef(false);
   const [scriptPickerRule, setScriptPickerRule] = useState<{
     itemIndex: number;
     ruleIndex: number;
@@ -391,7 +418,9 @@ export default function ComplianceTab({
     setItems(loadItems(existingLink ?? parentLink));
   }, [existingLink, parentLink]);
   useEffect(() => {
-    if (expandedIndex !== null) {
+    const forProblem = openedForProblem.current;
+    openedForProblem.current = false;
+    if (expandedIndex !== null && !forProblem) {
       const t = setTimeout(() => nameInputRef.current?.focus(), 50);
       return () => clearTimeout(t);
     }
@@ -538,10 +567,10 @@ export default function ComplianceTab({
     }
     if (firstIncompleteItem >= 0) {
       setShowRuleProblems(true);
-      // Stay on an open rule set that has marks of its own.
-      const open = expandedIndex === null ? undefined : items[expandedIndex];
-      if (!open?.rules.some((rule) => Object.keys(complianceRuleProblems(rule)).length > 0))
-        setExpandedIndex(firstIncompleteItem);
+      if (expandedIndex !== shownIncompleteItem) {
+        openedForProblem.current = true;
+        setExpandedIndex(shownIncompleteItem);
+      }
       return;
     }
     setShowRuleProblems(false);
@@ -564,6 +593,7 @@ export default function ComplianceTab({
   };
   const meta = FEATURE_META.compliance;
   return (
+    <EntityReads>
     <FeatureTabShell
       title={meta.label}
       description={meta.description}
@@ -629,6 +659,7 @@ export default function ComplianceTab({
       <div className="mt-3 space-y-2">
         {items.map((item, index) => {
           const isExpanded = readOnly || expandedIndex === index;
+          const ruleCount = item.rules.filter(isRuleEntry).length;
           return (
             <div key={index} className="rounded-md border bg-muted/10">
               {/* Collapsed header */}
@@ -652,16 +683,23 @@ export default function ComplianceTab({
                   </span>
                   {enforcementPill(item.enforcementLevel)}
                   <span className="text-xs text-muted-foreground">
-                    {item.rules.length}
+                    {ruleCount}
                     {i18n.t(
                       "policies:configurationPolicies.featureTabs.complianceTab.rule",
                     )}
-                    {item.rules.length !== 1
+                    {ruleCount !== 1
                       ? i18n.t(
                           "policies:configurationPolicies.featureTabs.complianceTab.s",
                         )
                       : ""}
                   </span>
+                  {showRuleProblems && item.rules.some(isIncomplete) && (
+                    <span className="rounded-full border border-destructive/40 bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                      {i18n.t(
+                        "policies:configurationPolicies.featureTabs.complianceTab.ruleSetIncomplete",
+                      )}
+                    </span>
+                  )}
                 </div>
                 <button
                   type="button"
@@ -720,6 +758,9 @@ export default function ComplianceTab({
                     </div>
                     <div className="mt-2 space-y-2">
                       {item.rules.map((rule, ri) => {
+                        // Not a rule (a stored `null`): nothing to show, kept as it is.
+                        if (!isRuleEntry(rule)) return null;
+                        const ruleType = evaluatedRuleType(rule);
                         const isDragOver =
                           dragOverIndex?.item === index &&
                           dragOverIndex?.rule === ri &&
@@ -763,7 +804,7 @@ export default function ComplianceTab({
                                   </label>
                                   <select
                                     id={fieldId("type")}
-                                    value={rule.type}
+                                    value={ruleType ?? ""}
                                     onChange={(e) => {
                                       const newType = e.target
                                         .value as RuleType;
@@ -772,8 +813,7 @@ export default function ComplianceTab({
                                       };
                                       if (
                                         newType === "disk_space_minimum" &&
-                                        rule.minGb === undefined &&
-                                        rule.diskSpaceGB === undefined
+                                        minimumFreeGb(rule) === null
                                       )
                                         patch.minGb = DEFAULT_MIN_GB;
                                       const cur = rule.remediation;
@@ -812,7 +852,7 @@ export default function ComplianceTab({
                                   </label>
                                   <input
                                     id={fieldId("description")}
-                                    value={rule.description ?? ""}
+                                    value={text(rule.description)}
                                     onChange={(e) =>
                                       updateRule(index, ri, {
                                         description: e.target.value,
@@ -825,7 +865,7 @@ export default function ComplianceTab({
                                   />
                                 </div>
 
-                                {rule.type === "required_software" && (
+                                {ruleType === "required_software" && (
                                   <div className="grid gap-2 sm:grid-cols-3">
                                     <div>
                                       <label
@@ -839,7 +879,7 @@ export default function ComplianceTab({
                                       <input
                                         id={fieldId("softwareName")}
                                         {...problemProps("softwareName")}
-                                        value={rule.softwareName ?? ""}
+                                        value={text(rule.softwareName)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             softwareName: e.target.value,
@@ -867,7 +907,7 @@ export default function ComplianceTab({
                                         value={
                                           shownVersionOperator(rule.versionOperator) === "any"
                                             ? ""
-                                            : (rule.softwareVersion ?? "")
+                                            : text(rule.softwareVersion)
                                         }
                                         disabled={shownVersionOperator(rule.versionOperator) === "any"}
                                         onChange={(e) =>
@@ -912,7 +952,7 @@ export default function ComplianceTab({
                                   </div>
                                 )}
 
-                                {rule.type === "prohibited_software" && (
+                                {ruleType === "prohibited_software" && (
                                   <div>
                                     <label
                                       htmlFor={fieldId("prohibitedName")}
@@ -925,7 +965,7 @@ export default function ComplianceTab({
                                     <input
                                       id={fieldId("prohibitedName")}
                                       {...problemProps("prohibitedName")}
-                                      value={rule.prohibitedName ?? rule.softwareName ?? ""}
+                                      value={text(rule.prohibitedName ?? rule.softwareName)}
                                       onChange={(e) =>
                                         updateRule(index, ri, {
                                           prohibitedName: e.target.value,
@@ -940,7 +980,7 @@ export default function ComplianceTab({
                                   </div>
                                 )}
 
-                                {rule.type === "disk_space_minimum" && (
+                                {ruleType === "disk_space_minimum" && (
                                   <div className="grid gap-2 sm:grid-cols-2">
                                     <div>
                                       <label
@@ -955,8 +995,8 @@ export default function ComplianceTab({
                                         id={fieldId("minGb")}
                                         {...problemProps("minGb")}
                                         type="number"
-                                        min={1}
-                                        value={rule.minGb ?? rule.diskSpaceGB ?? ""}
+                                        min={0}
+                                        value={minimumFreeGb(rule) ?? ""}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             minGb:
@@ -981,7 +1021,7 @@ export default function ComplianceTab({
                                       </label>
                                       <input
                                         id={fieldId("diskPath")}
-                                        value={rule.diskPath ?? ""}
+                                        value={text(rule.diskPath)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             diskPath: e.target.value,
@@ -996,7 +1036,7 @@ export default function ComplianceTab({
                                   </div>
                                 )}
 
-                                {rule.type === "os_version" && (
+                                {ruleType === "os_version" && (
                                   <div className="grid gap-2 sm:grid-cols-2">
                                     <div>
                                       <label
@@ -1009,7 +1049,7 @@ export default function ComplianceTab({
                                       </label>
                                       <select
                                         id={fieldId("osType")}
-                                        value={rule.osType?.toLowerCase() ?? "any"}
+                                        value={text(rule.osType).trim().toLowerCase() || "any"}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             osType: e.target.value,
@@ -1035,7 +1075,7 @@ export default function ComplianceTab({
                                       </label>
                                       <input
                                         id={fieldId("minOsVersion")}
-                                        value={rule.minOsVersion ?? rule.osMinVersion ?? ""}
+                                        value={text(rule.minOsVersion ?? rule.osMinVersion)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             minOsVersion: e.target.value,
@@ -1048,7 +1088,7 @@ export default function ComplianceTab({
                                   </div>
                                 )}
 
-                                {rule.type === "registry_check" && (
+                                {ruleType === "registry_check" && (
                                   <div className="grid gap-2 sm:grid-cols-3">
                                     <div>
                                       <label
@@ -1062,7 +1102,7 @@ export default function ComplianceTab({
                                       <input
                                         id={fieldId("registryPath")}
                                         {...problemProps("registryPath")}
-                                        value={rule.registryPath ?? ""}
+                                        value={text(rule.registryPath)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             registryPath: e.target.value,
@@ -1087,7 +1127,7 @@ export default function ComplianceTab({
                                       <input
                                         id={fieldId("registryValueName")}
                                         {...problemProps("registryValueName")}
-                                        value={rule.registryValueName ?? ""}
+                                        value={text(rule.registryValueName)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             registryValueName: e.target.value,
@@ -1108,7 +1148,7 @@ export default function ComplianceTab({
                                       </label>
                                       <input
                                         id={fieldId("registryExpectedValue")}
-                                        value={rule.registryExpectedValue ?? ""}
+                                        value={text(rule.registryExpectedValue)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             registryExpectedValue:
@@ -1121,7 +1161,7 @@ export default function ComplianceTab({
                                   </div>
                                 )}
 
-                                {rule.type === "config_check" && (
+                                {ruleType === "config_check" && (
                                   <div className="grid gap-2 sm:grid-cols-3">
                                     <div>
                                       <label
@@ -1138,7 +1178,7 @@ export default function ComplianceTab({
                                       <input
                                         id={fieldId("configFilePath")}
                                         {...problemProps("configFilePath")}
-                                        value={rule.configFilePath ?? ""}
+                                        value={text(rule.configFilePath)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             configFilePath: e.target.value,
@@ -1161,7 +1201,7 @@ export default function ComplianceTab({
                                       <input
                                         id={fieldId("configKey")}
                                         {...problemProps("configKey")}
-                                        value={rule.configKey ?? ""}
+                                        value={text(rule.configKey)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             configKey: e.target.value,
@@ -1185,7 +1225,7 @@ export default function ComplianceTab({
                                       </label>
                                       <input
                                         id={fieldId("configExpectedValue")}
-                                        value={rule.configExpectedValue ?? ""}
+                                        value={text(rule.configExpectedValue)}
                                         onChange={(e) =>
                                           updateRule(index, ri, {
                                             configExpectedValue: e.target.value,
@@ -1442,5 +1482,6 @@ export default function ComplianceTab({
         onSelect={handleScriptSelected}
       />
     </FeatureTabShell>
+    </EntityReads>
   );
 }

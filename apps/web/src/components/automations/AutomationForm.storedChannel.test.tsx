@@ -84,6 +84,10 @@ describe('what a failed action does', () => {
     expect(choice(/notify/i)).toMatch(/^Stop & Notify/);
     expect(choice(/notify/i)).toMatch(/remaining actions do not run on that device/i);
     expect(choice(/notify/i)).not.toMatch(/continue/i);
+    const meaning = screen.getByTestId('automation-failed-step-meaning');
+    expect(meaning).toHaveTextContent(/only an action that cannot be started or sent counts as failed/i);
+    expect(meaning).toHaveTextContent(/a skipped action does not/i);
+    expect(meaning).toHaveTextContent(/afterwards stops nothing and notifies nobody/i);
   });
 });
 
