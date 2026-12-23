@@ -568,6 +568,10 @@
     "protectedWindowsDevice": "Korumalı Windows cihaz",
     "selectAProtectedWindowsDevice": "Korumalı bir Windows cihazı seçin",
     "runDiscovery": "Keşfi çalıştır",
+    "discoverInstances": "Örnekleri keşfet",
+    "deviceToDiscover": "Keşfedilecek cihaz",
+    "offlineOption": "{{name}} — çevrimdışı",
+    "noProtectedDevices": "Hiçbir cihazda SQL Server yedekleme ilkesi yok",
     "aProtectedTargetExistsButDiscoveryRequiresThe": "Korunan bir hedef mevcut ancak keşif için cihazın çevrimiçi olması gerekiyor.",
     "sqlServerBackup": "SQL Server Yedekleme",
     "manageMssqlInstancesDatabasesAndBackupChains": "MSSQL örneklerini, veritabanlarını ve yedekleme zincirlerini yönetin.",
@@ -598,7 +602,8 @@
     "discoveryFound": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
     "discoveryFound_one": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
     "discoveryFound_other": "Keşif tamamlandı: {{count}} SQL Server örneği bulundu.",
-    "discoveryNoAnswer": "Cihaz zamanında yanıt vermedi. Liste güncellenmedi."
+    "discoveryNoAnswer": "Cihaz zamanında yanıt vermedi. Liste güncellenmedi.",
+    "discoveryUnknown": "Yanıt gelmedi, bu yüzden sonuç bilinmiyor. Liste yeniden okundu."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Kurtarma önyükleme araçları yükleniyor...",
@@ -1347,6 +1352,17 @@
     "codeInstructions": "Breeze kurtarma ortamı sorduğunda bu kodu girin. Kod 15 dakika içinde sona erer ve yalnızca bir kez kullanılabilir.",
     "codeExpires": "Şu saatte sona erer: {{time}}",
     "overdueNotice": "Henüz bir onay yok — kurtarma konsoluna bakın.",
+    "subject": {
+      "title": "Son kurtarma",
+      "device": "Cihaz",
+      "snapshot": "Anlık görüntü zamanı",
+      "unnamedDevice": "Cihaz {{id}}",
+      "deviceUnknown": "Cihaz bilinmiyor",
+      "timeUnknown": "Zaman bilinmiyor",
+      "notListed": "Bilinmiyor: {{id}} anlık görüntüsü, okunan anlık görüntü listesinde yok",
+      "listUnread": "Bilinmiyor: anlık görüntü listesi okunamadı",
+      "noSnapshot": "Bilinmiyor: kurtarma, anlık görüntüsünü belirtmiyor"
+    },
     "fileIndexPreparing": "Anlık görüntüler arası referanslar için dosya dizini hazırlanıyor…",
     "snapshotsLoadFailed": "Anlık görüntüler yüklenemedi. Tekrar denemek için sayfayı yenileyin.",
     "noSnapshots": "Henüz bare-metal ile geri yüklenebilir anlık görüntü yok. Bare-metal geri yüklenebilir olarak işaretlenmiş tam makine yedeği gerekir.",

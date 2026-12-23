@@ -568,6 +568,10 @@
     "protectedWindowsDevice": "Dispositivo Windows protegido",
     "selectAProtectedWindowsDevice": "Seleccione un dispositivo Windows protegido",
     "runDiscovery": "Ejecutar descubrimiento",
+    "discoverInstances": "Descubrir instancias",
+    "deviceToDiscover": "Dispositivo que descubrir",
+    "offlineOption": "{{name}} — sin conexión",
+    "noProtectedDevices": "Ningún dispositivo tiene una política de respaldo de SQL Server",
     "aProtectedTargetExistsButDiscoveryRequiresThe": "Existe un objetivo protegido, pero el descubrimiento requiere que el dispositivo esté en línea.",
     "sqlServerBackup": "Copia de seguridad del SQL Server",
     "manageMssqlInstancesDatabasesAndBackupChains": "Administre instancias, bases de datos y cadenas de respaldo de MSSQL.",
@@ -598,7 +602,8 @@
     "discoveryFound": "Detección terminada: se encontraron {{count}} instancias de SQL Server.",
     "discoveryFound_one": "Detección terminada: se encontró {{count}} instancia de SQL Server.",
     "discoveryFound_other": "Detección terminada: se encontraron {{count}} instancias de SQL Server.",
-    "discoveryNoAnswer": "El dispositivo no respondió a tiempo. La lista no se actualizó."
+    "discoveryNoAnswer": "El dispositivo no respondió a tiempo. La lista no se actualizó.",
+    "discoveryUnknown": "No llegó respuesta, por lo que el resultado no se conoce. La lista se leyó de nuevo."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Cargando herramientas de arranque de recuperación...",
@@ -1347,6 +1352,17 @@
     "codeInstructions": "Ingrese este código cuando el medio de recuperación de Breeze se lo solicite. Caduca en 15 minutos y solo puede usarse una vez.",
     "codeExpires": "Caduca a las {{time}}",
     "overdueNotice": "Aún sin confirmación — revise la consola de recuperación.",
+    "subject": {
+      "title": "Última recuperación",
+      "device": "Dispositivo",
+      "snapshot": "Instantánea tomada",
+      "unnamedDevice": "Dispositivo {{id}}",
+      "deviceUnknown": "Dispositivo desconocido",
+      "timeUnknown": "Hora desconocida",
+      "notListed": "Se desconoce: la instantánea {{id}} no está en la lista de instantáneas leída",
+      "listUnread": "Se desconoce: no se pudo leer la lista de instantáneas",
+      "noSnapshot": "Se desconoce: la recuperación no indica su instantánea"
+    },
     "fileIndexPreparing": "Preparando el índice de archivos para referencias entre instantáneas…",
     "snapshotsLoadFailed": "No se pudieron cargar las instantáneas. Recargue la página para volver a intentarlo.",
     "noSnapshots": "Aún no hay instantáneas restaurables en bare-metal. Se necesita una copia de seguridad completa del equipo marcada como restaurable en bare-metal.",

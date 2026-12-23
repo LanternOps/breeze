@@ -20,6 +20,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
+import { EntityLink } from '../shared/EntityLink';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -68,6 +69,16 @@ interface CreatedRecovery extends RecoverySummary {
 
 const POLL_INTERVAL_MS = 10_000;
 
+const formatSnapshotTime = (timestamp: string) =>
+  formatDateTime(timestamp, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -86,7 +97,7 @@ function parseSnapshotOptions(payload: unknown): RecoverySnapshotOption[] {
       coverageKind: toText(item.coverageKind),
       deviceId: toText(item.deviceId),
       label: toText(item.label),
-      deviceName: toText(item.deviceName),
+      deviceName: toText(item.deviceName) ?? toText(item.deviceHostname),
       timestamp: toText(item.createdAt) ?? toText(item.timestamp),
     });
   }
@@ -289,6 +300,23 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       : active
         ? TIMELINE_STATUSES.indexOf(active.status)
         : -1;
+  // The name of a device as the list of snapshots gives it; a recovery carries only the id.
+  const deviceLabel = (deviceId: string | null, name?: string | null): string => {
+    const known = name ?? (deviceId ? snapshots.find((s) => s.deviceId === deviceId && s.deviceName)?.deviceName : null);
+    if (known) return known;
+    return deviceId
+      ? t('bareMetalRecovery.subject.unnamedDevice', { id: deviceId.slice(0, 8) })
+      : t('bareMetalRecovery.subject.deviceUnknown');
+  };
+  const snapshotTime = ({ snapshotId }: RecoverySummary): string => {
+    if (!snapshotId) return t('bareMetalRecovery.subject.noSnapshot');
+    const snapshot = snapshots.find((s) => s.id === snapshotId);
+    if (snapshot) return snapshot.timestamp ? formatSnapshotTime(snapshot.timestamp) : t('bareMetalRecovery.subject.timeUnknown');
+    if (snapshotsState === 'loading') return t('common:stateParts.loading');
+    return snapshotsState === 'error'
+      ? t('bareMetalRecovery.subject.listUnread')
+      : t('bareMetalRecovery.subject.notListed', { id: snapshotId.slice(0, 8) });
+  };
   const isFailedOrRefused = active?.status === 'failed' || active?.status === 'refused';
 
   return (
@@ -316,16 +344,13 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               {snapshots.map((s) => (
                 <option key={s.id} value={s.id} disabled={isIncomplete(s)}
                   data-testid={isIncomplete(s) ? 'bare-metal-incomplete-backup' : undefined}>
-                  {recoveryOptionLabel(t, s, [s.deviceName, s.label ?? s.id].filter(Boolean).join(' — ')) + (s.timestamp
-                    ? ` — ${formatDateTime(s.timestamp, {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })}`
-                    : '')}
+                  {recoveryOptionLabel(
+                    t,
+                    s,
+                    [deviceLabel(s.deviceId, s.deviceName), s.label ?? s.id, s.timestamp && formatSnapshotTime(s.timestamp)]
+                      .filter(Boolean)
+                      .join(' — '),
+                  )}
                 </option>
               ))}
             </select>
@@ -409,6 +434,19 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
 
       {active && (
         <div className="space-y-2" data-testid="bare-metal-recovery-status">
+          <div className="text-sm" data-testid="bare-metal-recovery-subject">
+            <p className="font-medium">{t('bareMetalRecovery.subject.title')}</p>
+            <p className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
+              {t('bareMetalRecovery.subject.device')}:{' '}
+              {active.deviceId
+                ? <EntityLink kind="device" id={active.deviceId} name={deviceLabel(active.deviceId)} />
+                : t('bareMetalRecovery.subject.deviceUnknown')}
+            </p>
+            <p className="text-muted-foreground">
+              {t('bareMetalRecovery.subject.snapshot')}: {snapshotTime(active)}
+            </p>
+          </div>
+
           {active.overdue && (
             <div
               className="flex items-center gap-2 rounded border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-800"

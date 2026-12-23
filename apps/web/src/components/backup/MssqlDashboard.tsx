@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -20,7 +20,8 @@ import { formatBytes, formatTime } from './backupDashboardHelpers';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
-import { handleActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
+import { isUnknownOutcome } from '@/lib/unknownOutcome';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -72,13 +73,23 @@ type DiscoveryResponse = {
   discovery?: { outcome: 'stored' | 'not_stored' | 'unreadable'; found?: number };
 };
 
-type DiscoveryNotice = { tone: 'success' | 'info' | 'error'; text: string };
+type DiscoveryNotice = { tone: 'success' | 'info' | 'warning' | 'error'; text: string };
 
 const NOTICE_CLASS: Record<DiscoveryNotice['tone'], string> = {
   success: 'border-success/40 bg-success/10 text-success',
   info: 'bg-muted/40 text-foreground',
+  warning: 'border-warning/40 bg-warning/10 text-foreground',
   error: 'border-destructive/40 bg-destructive/10 text-destructive',
 };
+
+/** The route waits up to 60 seconds for the device, longer than a request normally may take. */
+const DISCOVERY_TIMEOUT_MS = 75_000;
+
+/** No answer that says how the discovery ended. A device that did not answer the API is known. */
+const isDiscoveryUnknown = (status: number, code: string | undefined, body: unknown): boolean =>
+  code !== 'command_timeout' && isUnknownOutcome(status, code, body);
+
+const deviceName = (device: DeviceSummary) => device.displayName ?? device.hostname ?? device.id;
 
 type InstanceStatus = 'online' | 'offline' | 'unknown';
 
@@ -98,7 +109,12 @@ function normalizeInstanceStatus(status?: string): InstanceStatus {
 
 // ── Component ─────────────────────────────────────────────────────
 
-export default function MssqlDashboard() {
+interface MssqlDashboardProps {
+  /** The organization the page shows: every request goes to it, also when the choice at the top changes meanwhile. */
+  orgId?: string;
+}
+
+export default function MssqlDashboard({ orgId }: MssqlDashboardProps) {
   const { t } = useTranslation('backup');
   const [instances, setInstances] = useState<MssqlInstance[]>([]);
   const [chains, setChains] = useState<BackupChain[]>([]);
@@ -110,18 +126,24 @@ export default function MssqlDashboard() {
   const [expandedInstanceId, setExpandedInstanceId] = useState<string | null>(null);
   const [discoveringDeviceId, setDiscoveringDeviceId] = useState<string | null>(null);
   const [backingUpDb, setBackingUpDb] = useState<string | null>(null);
-  const [emptyDiscoveryDeviceId, setEmptyDiscoveryDeviceId] = useState('');
+  const [discoveryDeviceId, setDiscoveryDeviceId] = useState('');
   const [query, setQuery] = useState('');
+  const discoveryInFlight = useRef(false);
+  const latestRead = useRef(0);
 
   const fetchData = useCallback(async () => {
+    const read = ++latestRead.current;
     try {
       setLoading(true);
       setError(undefined);
       const [instRes, chainRes, deviceRes] = await Promise.all([
-        fetchWithAuth('/backup/mssql/instances'),
-        fetchWithAuth('/backup/mssql/chains'),
-        fetchWithAuth('/backup/mssql/discovery-targets'),
+        fetchWithAuth('/backup/mssql/instances', { orgIdOverride: orgId }),
+        fetchWithAuth('/backup/mssql/chains', { orgIdOverride: orgId }),
+        fetchWithAuth('/backup/mssql/discovery-targets', { orgIdOverride: orgId }),
       ]);
+
+      // A newer read has begun: its answer counts, not this one.
+      if (read !== latestRead.current) return;
 
       if (instRes.ok) {
         const payload = await instRes.json();
@@ -138,7 +160,7 @@ export default function MssqlDashboard() {
         const data = asList(payload);
         const targets = Array.isArray(data) ? data as DeviceSummary[] : [];
         setDiscoveryTargets(targets);
-        setEmptyDiscoveryDeviceId((current) => {
+        setDiscoveryDeviceId((current) => {
           if (current && targets.some((device) => device.id === current)) {
             return current;
           }
@@ -154,47 +176,59 @@ export default function MssqlDashboard() {
         setError(`Failed to load: ${failures.join(', ')}`);
       }
     } catch (err) {
+      if (read !== latestRead.current) return;
       console.error('[MssqlDashboard] fetchData:', err);
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
-  }, []);
+  }, [orgId]);
 
   useEffect(() => {
     fetchData();
   }, [fetchData]);
 
   const handleDiscover = useCallback(async (deviceId: string) => {
+    // Read at the press: a second press comes before the next render.
+    if (discoveryInFlight.current) return;
+    discoveryInFlight.current = true;
+    // The device as it was at the press; the choice can change while it answers.
+    const target = discoveryTargets.find((device) => device.id === deviceId);
+    const notify = (tone: DiscoveryNotice['tone'], text: string) =>
+      setDiscoveryNotice({ tone, text: target ? `${deviceName(target)}: ${text}` : text });
     try {
       setDiscoveringDeviceId(deviceId);
       setError(undefined);
       setMessage(undefined);
       setDiscoveryNotice(undefined);
       const { data, discovery } = await runAction<DiscoveryResponse>({
-        request: () => fetchWithAuth(`/backup/mssql/discover/${deviceId}`, { method: 'POST' }),
+        request: () => fetchWithAuth(`/backup/mssql/discover/${deviceId}`, {
+          method: 'POST',
+          orgIdOverride: orgId,
+          signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+        }),
         errorFallback: t('mssqlDashboard.discoveryFailed'),
         friendly: (code) => (code === 'command_timeout' ? t('mssqlDashboard.discoveryNoAnswer') : undefined),
+        suppressErrorToast: isDiscoveryUnknown,
         parseSuccess: (body) => (body ?? {}) as DiscoveryResponse,
       });
       const outcome = discovery?.outcome ?? (Array.isArray(data) ? 'stored' : 'unreadable');
       const found = discovery?.found ?? (Array.isArray(data) ? data.length : 0);
       if (outcome === 'stored') await fetchData();
-      setDiscoveryNotice(
-        outcome === 'unreadable'
-          ? { tone: 'error', text: t('mssqlDashboard.discoveryUnreadable') }
-          : outcome === 'not_stored'
-            ? { tone: 'error', text: t('mssqlDashboard.discoveryNotStored') }
-            : found === 0
-              ? { tone: 'info', text: t('mssqlDashboard.discoveryNothingFound') }
-              : { tone: 'success', text: t('mssqlDashboard.discoveryFound', { count: found }) },
-      );
+      if (outcome === 'unreadable') notify('error', t('mssqlDashboard.discoveryUnreadable'));
+      else if (outcome === 'not_stored') notify('error', t('mssqlDashboard.discoveryNotStored'));
+      else if (found === 0) notify('info', t('mssqlDashboard.discoveryNothingFound'));
+      else notify('success', t('mssqlDashboard.discoveryFound', { count: found }));
     } catch (err) {
-      handleActionError(err, t('mssqlDashboard.discoveryFailed'));
+      if (err instanceof ActionError && isDiscoveryUnknown(err.status, err.code, err.body)) {
+        await fetchData();
+        notify('warning', t('mssqlDashboard.discoveryUnknown'));
+      } else handleActionError(err, t('mssqlDashboard.discoveryFailed'));
     } finally {
+      discoveryInFlight.current = false;
       setDiscoveringDeviceId(null);
     }
-  }, [fetchData, t]);
+  }, [discoveryTargets, fetchData, orgId, t]);
 
   const handleBackupDb = useCallback(async (instance: MssqlInstance, databaseName: string) => {
     const key = `${instance.id}:${databaseName}`;
@@ -204,6 +238,7 @@ export default function MssqlDashboard() {
       setMessage(undefined);
       const response = await fetchWithAuth('/backup/mssql/backup', {
         method: 'POST',
+        orgIdOverride: orgId,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           deviceId: instance.deviceId,
@@ -223,7 +258,7 @@ export default function MssqlDashboard() {
     } finally {
       setBackingUpDb(null);
     }
-  }, [fetchData]);
+  }, [fetchData, orgId]);
 
   const filteredInstances = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -236,11 +271,6 @@ export default function MssqlDashboard() {
     );
   }, [instances, query]);
 
-  const selectedDiscoveryTarget = useMemo(
-    () => discoveryTargets.find((device) => device.id === emptyDiscoveryDeviceId) ?? null,
-    [discoveryTargets, emptyDiscoveryDeviceId]
-  );
-
   const eligibleDiscoveryTargets = useMemo(
     () => discoveryTargets.filter((device) => device.eligible),
     [discoveryTargets]
@@ -248,6 +278,13 @@ export default function MssqlDashboard() {
 
   const singleEligibleDiscoveryTarget =
     eligibleDiscoveryTargets.length === 1 ? eligibleDiscoveryTargets[0] ?? null : null;
+  // One device that can answer is shown without a choice; the button must then mean that one.
+  const selectedDiscoveryTarget =
+    singleEligibleDiscoveryTarget ?? discoveryTargets.find((device) => device.id === discoveryDeviceId) ?? null;
+  const canDiscover = !!selectedDiscoveryTarget?.eligible && discoveringDeviceId === null;
+  const discoverSelected = () => {
+    if (selectedDiscoveryTarget) void handleDiscover(selectedDiscoveryTarget.id);
+  };
 
   const emptyStateTitle = discoveryTargets.length === 0
     ? 'No SQL discovery targets available'
@@ -274,7 +311,8 @@ export default function MssqlDashboard() {
     </div>
   );
 
-  if (loading) {
+  // Only the first read has nothing to show; a later one keeps the page.
+  if (loading && instances.length === 0 && !discoveringDeviceId) {
     return (
       <div className="flex items-center justify-center py-16">
         <div className="text-center">
@@ -321,8 +359,8 @@ export default function MssqlDashboard() {
             ) : (
               <select
                 className="min-w-64 rounded-md border bg-background px-3 py-2 text-sm"
-                value={emptyDiscoveryDeviceId}
-                onChange={(event) => setEmptyDiscoveryDeviceId(event.target.value)}
+                value={discoveryDeviceId}
+                onChange={(event) => setDiscoveryDeviceId(event.target.value)}
               >
                 <option value="">{t('mssqlDashboard.selectAProtectedWindowsDevice')}</option>
                 {discoveryTargets.map((device) => (
@@ -334,11 +372,11 @@ export default function MssqlDashboard() {
             )}
             <button
               type="button"
-              onClick={() => void handleDiscover(emptyDiscoveryDeviceId)}
-              disabled={!emptyDiscoveryDeviceId || discoveringDeviceId === emptyDiscoveryDeviceId || !selectedDiscoveryTarget?.eligible}
+              onClick={discoverSelected}
+              disabled={!canDiscover}
               className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {discoveringDeviceId === emptyDiscoveryDeviceId ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+              {discoveringDeviceId ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               {t('mssqlDashboard.runDiscovery')} </button>
           </div>
         )}
@@ -359,13 +397,44 @@ export default function MssqlDashboard() {
           <p className="text-sm text-muted-foreground">
             {t('mssqlDashboard.manageMssqlInstancesDatabasesAndBackupChains')} </p>
         </div>
-        <button
-          type="button"
-          onClick={fetchData}
-          className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          {t('mssqlDashboard.refresh')} </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {discoveryTargets.length === 0 ? (
+            <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+              {t('mssqlDashboard.noProtectedDevices')}
+            </div>
+          ) : singleEligibleDiscoveryTarget ? (
+            <div className="rounded-md border bg-muted/30 px-3 py-1.5 text-xs">{deviceName(singleEligibleDiscoveryTarget)}</div>
+          ) : (
+            <select
+              aria-label={t('mssqlDashboard.deviceToDiscover')}
+              className="h-9 min-w-56 rounded-md border bg-background px-3 text-xs"
+              value={discoveryDeviceId}
+              onChange={(event) => setDiscoveryDeviceId(event.target.value)}
+            >
+              <option value="">{t('mssqlDashboard.selectAProtectedWindowsDevice')}</option>
+              {discoveryTargets.map((device) => (
+                <option key={device.id} value={device.id}>
+                  {device.eligible ? deviceName(device) : t('mssqlDashboard.offlineOption', { name: deviceName(device) })}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            onClick={discoverSelected}
+            disabled={!canDiscover}
+            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+          >
+            {discoveringDeviceId ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+            {t('mssqlDashboard.discoverInstances')} </button>
+          <button
+            type="button"
+            onClick={fetchData}
+            className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            {t('mssqlDashboard.refresh')} </button>
+        </div>
       </div>
 
       {error && (

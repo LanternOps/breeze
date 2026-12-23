@@ -568,6 +568,10 @@
     "protectedWindowsDevice": "Protected Windows device",
     "selectAProtectedWindowsDevice": "Select a protected Windows device",
     "runDiscovery": "Run discovery",
+    "discoverInstances": "Discover instances",
+    "deviceToDiscover": "Device to discover",
+    "offlineOption": "{{name}} — offline",
+    "noProtectedDevices": "No device has an SQL Server backup policy",
     "aProtectedTargetExistsButDiscoveryRequiresThe": "A protected target exists, but discovery requires the device to be online.",
     "sqlServerBackup": "SQL Server Backup",
     "manageMssqlInstancesDatabasesAndBackupChains": "Manage MSSQL instances, databases, and backup chains.",
@@ -598,7 +602,8 @@
     "discoveryFound": "Discovery finished: {{count}} SQL Server instances found.",
     "discoveryFound_one": "Discovery finished: {{count}} SQL Server instance found.",
     "discoveryFound_other": "Discovery finished: {{count}} SQL Server instances found.",
-    "discoveryNoAnswer": "The device did not answer in time. The list was not updated."
+    "discoveryNoAnswer": "The device did not answer in time. The list was not updated.",
+    "discoveryUnknown": "No answer came, so the result is not known. The list was read again."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Loading recovery bootstrap tools...",
@@ -1347,6 +1352,17 @@
     "codeInstructions": "Enter this code when prompted by the Breeze recovery media. It expires in 15 minutes and can only be used once.",
     "codeExpires": "Expires at {{time}}",
     "overdueNotice": "No check-in yet — look at the recovery console.",
+    "subject": {
+      "title": "Last recovery",
+      "device": "Device",
+      "snapshot": "Snapshot taken",
+      "unnamedDevice": "Device {{id}}",
+      "deviceUnknown": "Device not known",
+      "timeUnknown": "Time not known",
+      "notListed": "Not known: snapshot {{id}} is not in the list of snapshots that was read",
+      "listUnread": "Not known: the list of snapshots could not be read",
+      "noSnapshot": "Not known: the recovery does not name its snapshot"
+    },
     "fileIndexPreparing": "Preparing file index for cross-snapshot references…",
     "snapshotsLoadFailed": "Could not load snapshots. Reload the page to try again.",
     "noSnapshots": "No bare-metal restorable snapshots yet. A whole-machine backup marked bare-metal restorable is required.",

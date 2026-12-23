@@ -607,4 +607,62 @@ describe('BareMetalRecoveryPanel', () => {
     await flush();
     expect(screen.getByTestId('bare-metal-recovery-timeline-checked_in')).toHaveTextContent('Checked in');
   });
+
+  describe('the last recovery names its device and its snapshot (F16)', () => {
+    const recovery = (over: Record<string, unknown> = {}) => ({
+      id: RECOVERY_ID, deviceId: 'device-1', snapshotId: SNAPSHOT_ID, identity: 'original', status: 'restoring',
+      overdue: false, codeExpiresAt: '2026-03-28T10:15:00Z', failureReason: null, ...over,
+    });
+    const listed = { id: SNAPSHOT_ID, deviceId: 'device-1', deviceName: 'SRV01', label: 'Nightly', createdAt: '2026-09-20T20:08:10.000Z' };
+    const other = { id: 'snapshot-2', deviceId: 'device-2', deviceName: 'SRV02', label: 'Other', createdAt: '2026-01-02T03:04:05.000Z' };
+    const show = async (last: unknown, snapshots: unknown[] | null) => {
+      fetchMock.mockImplementation(async (input) => (String(input).startsWith('/backup/snapshots?')
+        ? makeJsonResponse(snapshots ? { data: snapshots } : { error: 'x' }, snapshots !== null)
+        : makeJsonResponse({ data: [last] })));
+      render(<BareMetalRecoveryPanel />);
+      await flush();
+      return screen.getByTestId('bare-metal-recovery-subject');
+    };
+
+    it('links the device and gives the time of its snapshot', async () => {
+      const subject = await show(recovery(), [other, listed]);
+      const link = screen.getByRole('link', { name: 'SRV01' });
+      expect(subject).toContainElement(link);
+      expect(link).toHaveAttribute('href', '/devices/device-1');
+      expect(subject).toHaveTextContent(/Sep \d{1,2}, 2026/);
+      expect(subject).not.toHaveTextContent('SRV02');
+    });
+
+    it('says that the snapshot is not in the list, and shows no other one', async () => {
+      const subject = await show(recovery({ snapshotId: 'gone-snapshot' }), [listed, other]);
+      expect(screen.getByRole('link', { name: 'SRV01' })).toHaveAttribute('href', '/devices/device-1');
+      expect(subject).toHaveTextContent('not in the list of snapshots');
+      expect(subject).not.toHaveTextContent('2026');
+    });
+
+    it('says that the time is not known when the list was not read', async () => {
+      const subject = await show(recovery(), null);
+      expect(subject).toHaveTextContent('could not be read');
+      expect(screen.getByRole('link', { name: 'Device device-1' })).toHaveAttribute('href', '/devices/device-1');
+    });
+
+    it('says that a recovery names no snapshot', async () => {
+      const subject = await show(recovery({ snapshotId: null }), [listed]);
+      expect(subject).toHaveTextContent('does not name its snapshot');
+      expect(subject).not.toHaveTextContent('2026');
+    });
+
+    it('names a device in every choice, also one without a name', async () => {
+      await show(recovery(), [
+        listed,
+        { ...other, deviceName: null, deviceHostname: 'srv02.host' },
+        { ...other, id: 'snapshot-3', label: 'Third', deviceName: null },
+        { id: 'snapshot-4', label: 'Fourth', createdAt: other.createdAt },
+      ]);
+      expect(screen.getByRole('option', { name: /SRV01 — Nightly/ })).toBeTruthy();
+      expect(screen.getByRole('option', { name: /srv02\.host — Other/ })).toBeTruthy();
+      expect(screen.getByRole('option', { name: /srv02\.host — Third/ })).toBeTruthy();
+      expect(screen.getByRole('option', { name: /Device not known — Fourth/ })).toBeTruthy();
+    });
+  });
 });

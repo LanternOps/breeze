@@ -568,6 +568,10 @@
     "protectedWindowsDevice": "Dispositivo Windows protetto",
     "selectAProtectedWindowsDevice": "Seleziona un dispositivo Windows protetto",
     "runDiscovery": "Esegui rilevamento",
+    "discoverInstances": "Rileva istanze",
+    "deviceToDiscover": "Dispositivo da rilevare",
+    "offlineOption": "{{name}} — non in linea",
+    "noProtectedDevices": "Nessun dispositivo ha un criterio di backup di SQL Server",
     "aProtectedTargetExistsButDiscoveryRequiresThe": "Esiste una destinazione protetta, ma il rilevamento richiede che il dispositivo sia online.",
     "sqlServerBackup": "Backup SQL Server",
     "manageMssqlInstancesDatabasesAndBackupChains": "Gestisci istanze MSSQL, database e catene di backup.",
@@ -598,7 +602,8 @@
     "discoveryFound": "Rilevamento terminato: {{count}} istanze di SQL Server trovate.",
     "discoveryFound_one": "Rilevamento terminato: {{count}} istanza di SQL Server trovata.",
     "discoveryFound_other": "Rilevamento terminato: {{count}} istanze di SQL Server trovate.",
-    "discoveryNoAnswer": "Il dispositivo non ha risposto in tempo. L’elenco non è stato aggiornato."
+    "discoveryNoAnswer": "Il dispositivo non ha risposto in tempo. L’elenco non è stato aggiornato.",
+    "discoveryUnknown": "Non è arrivata alcuna risposta, quindi il risultato non è noto. L’elenco è stato riletto."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Caricamento strumenti di bootstrap ripristino...",
@@ -1347,6 +1352,17 @@
     "codeInstructions": "Inserisci questo codice quando richiesto dal supporto di ripristino Breeze. Scade tra 15 minuti e può essere usato una sola volta.",
     "codeExpires": "Scade alle {{time}}",
     "overdueNotice": "Nessun check-in ancora — controlla la console di ripristino.",
+    "subject": {
+      "title": "Ultimo ripristino",
+      "device": "Dispositivo",
+      "snapshot": "Snapshot acquisito",
+      "unnamedDevice": "Dispositivo {{id}}",
+      "deviceUnknown": "Dispositivo non noto",
+      "timeUnknown": "Ora non nota",
+      "notListed": "Non noto: lo snapshot {{id}} non è nell’elenco degli snapshot letto",
+      "listUnread": "Non noto: impossibile leggere l’elenco degli snapshot",
+      "noSnapshot": "Non noto: il ripristino non indica il suo snapshot"
+    },
     "fileIndexPreparing": "Preparazione dell'indice dei file per i riferimenti tra snapshot…",
     "snapshotsLoadFailed": "Impossibile caricare gli snapshot. Ricarica la pagina per riprovare.",
     "noSnapshots": "Nessuno snapshot ripristinabile bare-metal per ora. È necessario un backup completo della macchina contrassegnato come ripristinabile bare-metal.",

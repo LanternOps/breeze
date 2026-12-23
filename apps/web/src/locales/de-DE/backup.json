@@ -568,6 +568,10 @@
     "protectedWindowsDevice": "Geschütztes Windows-Gerät",
     "selectAProtectedWindowsDevice": "Wählen Sie ein geschütztes Windows-Gerät aus",
     "runDiscovery": "Führen Sie die Erkennung aus",
+    "discoverInstances": "Instanzen ermitteln",
+    "deviceToDiscover": "Gerät für die Ermittlung",
+    "offlineOption": "{{name}} – offline",
+    "noProtectedDevices": "Kein Gerät hat eine SQL-Server-Backup-Richtlinie",
     "aProtectedTargetExistsButDiscoveryRequiresThe": "Es ist ein geschütztes Ziel vorhanden, für die Erkennung muss das Gerät jedoch online sein.",
     "sqlServerBackup": "SQL Server-Backup",
     "manageMssqlInstancesDatabasesAndBackupChains": "Verwalten Sie MSSQL Instanzen, Datenbanken und Backup-Ketten.",
@@ -598,7 +602,8 @@
     "discoveryFound": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
     "discoveryFound_one": "Erkennung abgeschlossen: {{count}} SQL Server-Instanz gefunden.",
     "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
-    "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert."
+    "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert.",
+    "discoveryUnknown": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste wurde neu gelesen."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",
@@ -1347,6 +1352,17 @@
     "codeInstructions": "Geben Sie diesen Code ein, wenn Sie von den Breeze-Wiederherstellungsmedien dazu aufgefordert werden. Er läuft in 15 Minuten ab und kann nur einmal verwendet werden.",
     "codeExpires": "Läuft ab um {{time}}",
     "overdueNotice": "Noch keine Rückmeldung — prüfen Sie die Wiederherstellungskonsole.",
+    "subject": {
+      "title": "Letzte Wiederherstellung",
+      "device": "Gerät",
+      "snapshot": "Snapshot erstellt",
+      "unnamedDevice": "Gerät {{id}}",
+      "deviceUnknown": "Gerät nicht bekannt",
+      "timeUnknown": "Zeit nicht bekannt",
+      "notListed": "Nicht bekannt: Snapshot {{id}} ist nicht in der gelesenen Liste der Snapshots",
+      "listUnread": "Nicht bekannt: Die Liste der Snapshots konnte nicht gelesen werden",
+      "noSnapshot": "Nicht bekannt: Die Wiederherstellung nennt ihren Snapshot nicht"
+    },
     "fileIndexPreparing": "Dateiindex für snapshot-übergreifende Verweise wird vorbereitet…",
     "snapshotsLoadFailed": "Snapshots konnten nicht geladen werden. Laden Sie die Seite neu, um es erneut zu versuchen.",
     "noSnapshots": "Noch keine Snapshots, die sich per Bare-Metal wiederherstellen lassen. Erforderlich ist eine Komplettsicherung des Geräts, die als Bare-Metal-wiederherstellbar markiert ist.",

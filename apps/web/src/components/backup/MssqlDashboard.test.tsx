@@ -134,7 +134,7 @@ describe('MssqlDashboard', () => {
     it('says how many instances were found', async () => {
       serve({ data: [{}], discovery: { outcome: 'stored', found: 1 } }, mockInstances);
       render(<MssqlDashboard />);
-      fireEvent.click(await screen.findByRole('button', { name: /Discover/ }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Discover' }));
       const notice = await screen.findByTestId('mssql-discovery-result');
       expect(notice).toHaveTextContent('1 SQL Server instance found');
       expect(notice).toHaveAttribute('data-tone', 'success');
@@ -210,5 +210,108 @@ describe('MssqlDashboard', () => {
       })
     ));
     expect(await screen.findByText('Backup started for AppDb.')).toBeTruthy();
+  });
+
+  describe('Discover in the header (F31)', () => {
+    const targets = [
+      { id: 'device-1', displayName: 'Server 01', eligible: true },
+      { id: 'device-2', displayName: 'Server 02', eligible: true },
+      { id: 'device-3', displayName: 'Server 03', eligible: false },
+    ];
+    let discover: () => Promise<Response>;
+    let list: unknown[];
+    const calls = (part: string) => fetchMock.mock.calls.filter(([url]) => String(url).includes(part));
+    beforeEach(() => {
+      list = targets;
+      discover = async () => makeJsonResponse({ data: [{}, {}], discovery: { outcome: 'stored', found: 2 } });
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('/discover/')) return discover();
+        if (url === '/backup/mssql/instances') return makeJsonResponse({ data: mockInstances });
+        if (url === '/backup/mssql/discovery-targets') return makeJsonResponse({ data: list });
+        return makeJsonResponse({ data: [] });
+      });
+    });
+    const choose = async (id: string) => {
+      const select = await screen.findByLabelText('Device to discover');
+      fireEvent.change(select, { target: { value: id } });
+    };
+    const button = () => screen.getByRole('button', { name: 'Discover instances' });
+
+    it('discovers a second device although an instance is known, once for two presses, in the organization of the page', async () => {
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      fireEvent.click(button());
+      const notice = await screen.findByTestId('mssql-discovery-result');
+      expect(notice).toHaveTextContent('Server 02');
+      expect(notice).toHaveTextContent('2 SQL Server instances found');
+      expect(calls('/discover/')).toHaveLength(1);
+      const [url, init] = calls('/discover/')[0]!;
+      expect(url).toBe('/backup/mssql/discover/device-2');
+      expect(init).toMatchObject({ method: 'POST', orgIdOverride: 'org-1' });
+      // The route waits longer for the device than a request normally may take.
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+      expect(calls('/mssql/instances')).toHaveLength(2);
+      expect(calls('/mssql/instances').every(([, options]) => (options as { orgIdOverride?: string }).orgIdOverride === 'org-1')).toBe(true);
+    });
+
+    it('keeps the page while the instances are read again', async () => {
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      const search = screen.getByLabelText('Search instances');
+      fetchMock.mockImplementation(() => new Promise(() => {}));
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(screen.getByLabelText('Search instances')).toBe(search);
+      expect(screen.getByText('MSSQLSERVER')).toBeTruthy();
+    });
+
+    it('cannot be pressed for a device that is offline, and shows one device without a choice', async () => {
+      const { unmount } = render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-3');
+      expect(button()).toBeDisabled();
+      unmount();
+      list = targets.slice(1);
+      render(<MssqlDashboard orgId="org-1" />);
+      await screen.findByText('MSSQLSERVER');
+      expect(screen.queryByLabelText('Device to discover')).toBeNull();
+      expect(screen.getByText('Server 02')).toBeTruthy();
+      expect(button()).toBeEnabled();
+    });
+
+    it('does not call a device that did not answer a success', async () => {
+      discover = async () => makeJsonResponse({ error: 'timed out', code: 'command_timeout' }, false, 503);
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The device did not answer in time. The list was not updated.' })));
+      expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+      expect(screen.queryByTestId('mssql-discovery-result')).toBeNull();
+    });
+
+    it.each([
+      ['a lost connection', async () => { throw new TypeError('Failed to fetch'); }],
+      ['a gateway page', async () => makeJsonResponse(null, false, 502)],
+    ])('says that the result is not known after %s, reads again and does not repeat', async (_name, answer) => {
+      discover = answer as () => Promise<Response>;
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      const notice = await screen.findByTestId('mssql-discovery-result');
+      expect(notice).toHaveTextContent('Server 02');
+      expect(notice).toHaveTextContent('result is not known');
+      expect(notice).toHaveAttribute('data-tone', 'warning');
+      expect(calls('/mssql/instances')).toHaveLength(2);
+      expect(calls('/discover/')).toHaveLength(1);
+    });
+
+    it('shows the server\'s message when the discovery failed', async () => {
+      discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off' }, false, 500);
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The SQL Browser service is off' })));
+      expect(screen.queryByTestId('mssql-discovery-result')).toBeNull();
+    });
   });
 });
