@@ -97,7 +97,7 @@ None.
 
 ## Decisions for the owner
 
-1. `hostname in ["web", ""]` can mean "web, or no value". By the rule in point 2 it now waits, and an edit drops the blank. "Is empty" stays the way to ask for no value.
+1. `hostname in ["web", ""]` can mean "web, or no value". By the rule in point 2 it now waits, and an edit drops the blank. The operator for a missing value (`isNull`) matches a value that was never set, not an empty text, so no filter asks for an empty text any more. `notIn` and `hasAll` lists keep their blank.
 2. `software/titles/StatusFilter.tsx` still replaces the whole filter of the Software titles list, as noted in round 2.
 
 ## Private notes
