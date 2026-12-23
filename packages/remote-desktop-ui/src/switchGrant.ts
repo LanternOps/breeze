@@ -1,3 +1,5 @@
+import { ViewerTextError } from './strings/viewerText';
+
 /**
  * #14990: a transport switch asks for the new session first and keeps the old
  * one until it is granted. This bounds that request, so an answer that never
@@ -11,7 +13,7 @@ export function grantWithin<T>(request: Promise<T>, limitMs: number, release: (g
     let late = false;
     const timer = setTimeout(() => {
       late = true;
-      reject(new Error('The server did not answer in time.'));
+      reject(new ViewerTextError((s) => s.switchNoAnswer));
     }, limitMs);
     request.then(
       (grant) => {

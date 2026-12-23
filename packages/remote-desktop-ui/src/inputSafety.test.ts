@@ -17,6 +17,7 @@ import {
   modifiersReleasedByKeyPress,
   keysDownForRouting,
 } from './inputSafety';
+import { ENGLISH } from './strings/types';
 
 describe('detectViewerOs', () => {
   it.each([
@@ -254,8 +255,8 @@ describe('viewerShortcut', () => {
   });
 
   it('labels the prefix for the viewer OS', () => {
-    expect(shortcutLabel('V', 'windows')).toBe('Ctrl+Alt+Shift+V');
-    expect(shortcutLabel('F', 'macos')).toBe('⌃⌥⌘F');
+    expect(shortcutLabel('V', 'windows', ENGLISH)).toBe('Ctrl+Alt+Shift+V');
+    expect(shortcutLabel('F', 'macos', ENGLISH)).toBe('⌃⌥⌘F');
   });
 });
 

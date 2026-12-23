@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import {
-  WEBRTC_UNSUPPORTED_HINT,
   webrtcSwitchUnavailableReason,
   shouldShowWebRTCSwitchPill,
 } from './transportAvailability';
@@ -13,19 +12,19 @@ describe('webrtcSwitchUnavailableReason', () => {
   it('blocks the switch when the WebView has no WebRTC', () => {
     expect(
       webrtcSwitchUnavailableReason({ webrtcSupported: false, desktopState: 'user_session' }),
-    ).toBe(WEBRTC_UNSUPPORTED_HINT);
+    ).toBe('webrtcUnsupportedHint');
   });
 
   it('still blocks at the login window when WebRTC is supported', () => {
     expect(
       webrtcSwitchUnavailableReason({ webrtcSupported: true, desktopState: 'loginwindow' }),
-    ).toMatch(/login window/);
+    ).toBe('webrtcLoginWindowHint');
   });
 
   it('reports the WebView gap ahead of the login window — the WebView one is permanent', () => {
     expect(
       webrtcSwitchUnavailableReason({ webrtcSupported: false, desktopState: 'loginwindow' }),
-    ).toBe(WEBRTC_UNSUPPORTED_HINT);
+    ).toBe('webrtcUnsupportedHint');
   });
 
   it('allows the switch when WebRTC works and a user is logged in', () => {

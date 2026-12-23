@@ -3,6 +3,9 @@
  * the native viewer, so no host other than the viewer can import it from here.
  */
 
+import { formatViewerString } from './strings/types';
+import { ViewerTextError } from './strings/viewerText';
+
 export interface DesktopConnectionParams {
   mode: 'desktop';
   sessionId: string;
@@ -36,7 +39,7 @@ export function buildWsUrl(apiUrl: string, sessionId: string, ticket: string): s
   const u = new URL(apiUrl);
   if (u.protocol === 'https:') u.protocol = 'wss:';
   else if (u.protocol === 'http:') u.protocol = 'ws:';
-  else throw new Error(`Unsupported API protocol for WebSocket: ${u.protocol}`);
+  else throw new ViewerTextError((s) => formatViewerString(s.webSocketAddressUnsupported, { protocol: u.protocol }));
 
   u.pathname = joinPaths(u.pathname, `/api/v1/desktop-ws/${sessionId}/ws`);
   u.search = new URLSearchParams({ ticket }).toString();

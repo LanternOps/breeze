@@ -3,11 +3,12 @@ import { isServiceModeRefusal, serviceModeRefusalMessage } from '../serviceModeR
 // apps/viewer has no React harness (see DesktopViewer.capsLock.test.ts), so the
 // wiring is guarded over the source text.
 import source from './DesktopViewer.tsx?raw';
+import { ENGLISH } from '../strings/types';
 
 describe('DesktopViewer wiring', () => {
   it('maps the WebSocket transport error through the service-mode refusal helpers', () => {
     expect(source).toMatch(
-      /const message = isServiceModeRefusal\(rawMessage\)\s*\?\s*serviceModeRefusalMessage\(webrtcUsableRef\.current\)\s*:\s*rawMessage;/,
+      /const message = isServiceModeRefusal\(rawMessage\)\s*\?\s*serviceModeRefusalMessage\(webrtcUsableRef\.current, strings\)\s*:\s*rawMessage;/,
     );
     // The mapped text, not the raw agent text, must reach the UI and the host.
     expect(source).toContain('setErrorMessage(message);\n        onError(message);');
@@ -41,11 +42,11 @@ describe('isServiceModeRefusal', () => {
 
 describe('serviceModeRefusalMessage', () => {
   it('explains the missing WebRTC and what to do when this viewer has none', () => {
-    const msg = serviceModeRefusalMessage(false);
+    const msg = serviceModeRefusalMessage(false, ENGLISH);
     expect(msg).toMatch(/needs WebRTC/i);
     expect(msg).toMatch(/does not support WebRTC/i);
   });
   it('does not blame the viewer when WebRTC is available', () => {
-    expect(serviceModeRefusalMessage(true)).not.toMatch(/does not support WebRTC/i);
+    expect(serviceModeRefusalMessage(true, ENGLISH)).not.toMatch(/does not support WebRTC/i);
   });
 });
