@@ -121,7 +121,8 @@
     "tryAgain": "Intentar otra vez",
     "activeInstantBoots": "Botas instantáneas activas",
     "monitorInstantBootSessionsThatAreStillPending": "Supervise las sesiones de arranque instantáneo que aún están pendientes o en ejecución.",
-    "tabsNeedOrganization": "La tabla de arriba incluye todas las organizaciones. Las instantáneas, las restauraciones, SQL Server, Hyper-V, las bóvedas, el SLA y las demás pestañas de copia de seguridad funcionan para una organización a la vez. Elija una para abrirlas."
+    "tabsNeedOrganization": "La tabla de arriba incluye todas las organizaciones. Las instantáneas, las restauraciones, SQL Server, Hyper-V, las bóvedas, el SLA y las demás pestañas de copia de seguridad funcionan para una organización a la vez. Elija una para abrirlas.",
+    "tabNeedsOrganization": "La pestaña {{tab}} funciona para una organización a la vez. Elija una para abrirla."
   },
   "backupJobList": {
     "loadingBackupJobs": "Cargando trabajos de copia de seguridad...",
@@ -236,13 +237,18 @@
     "cancel": "Cancelar",
     "runBackups": "Ejecutar copias de seguridad",
     "overdueShown": "Se muestran {{shown}} de {{total}} dispositivos atrasados.",
+    "overdueSeeAll": "Ver todos",
+    "overdueAllTitle": "Dispositivos atrasados",
+    "runOverdueTitle": "¿Iniciar respaldos en {{count}} dispositivos?",
+    "runOverdueTitle_one": "¿Iniciar un respaldo en {{count}} dispositivo?",
+    "runOverdueTitle_other": "¿Iniciar respaldos en {{count}} dispositivos?",
     "attentionShown": "Se muestran {{shown}} de {{total}} alertas.",
     "attentionShownAtLeast": "Se muestran {{shown}} de al menos {{total}} alertas.",
-    "runOverdueTitle": "¿Ejecutar las copias de seguridad atrasadas?",
     "runOverdueMessage": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivos. Se omiten los que están sin conexión o ya ejecutan un respaldo.",
     "runOverdueMessage_one": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivo. Se omite si está sin conexión o ya ejecuta un respaldo.",
     "runOverdueMessage_other": "Breeze intenta iniciar un respaldo ahora en {{count}} dispositivos. Se omiten los que están sin conexión o ya ejecutan un respaldo.",
-    "runOverdueCut": "Hay {{total}} dispositivos atrasados. Solo se inician los que aparecen en esta página.",
+    "runOverdueIncomplete": "Breeze no pudo leer la lista completa ({{read}} de {{total}}). No se inicia ningún respaldo en los dispositivos que faltan en ella.",
+    "runOverdueUnread": "Breeze no pudo leer qué dispositivos están atrasados. No se inició ningún respaldo.",
     "overdueUnknown": "Breeze no pudo comprobar qué dispositivos están atrasados. Esto no significa que no haya ninguno.",
     "attentionUnknown": "Breeze no pudo comprobar si hay problemas de copia de seguridad. Esto no significa que no los haya.",
     "attentionPartial": "No se pudieron hacer algunas comprobaciones. Puede haber más problemas de los que muestra esta lista.",
@@ -252,6 +258,14 @@
       "started_one": "Se inició {{count}} trabajo de copia de seguridad.",
       "started_other": "Se iniciaron {{count}} trabajos de copia de seguridad.",
       "noneStarted": "No se inició ningún trabajo de copia de seguridad.",
+      "noneOverdue": "Ya no hay ningún dispositivo atrasado.",
+      "overdueDevices": "Dispositivos atrasados: {{started}} iniciados, {{refused}} rechazados, {{unknown}} sin confirmar.",
+      "overdueNotRead": "{{count}} más no estaban en la lista y no se iniciaron.",
+      "overdueNotRead_one": "{{count}} más no estaba en la lista y no se inició.",
+      "overdueNotRead_other": "{{count}} más no estaban en la lista y no se iniciaron.",
+      "unknown": "No hubo respuesta para {{count}} dispositivos; es posible que sus respaldos se hayan iniciado:",
+      "unknown_one": "No hubo respuesta para {{count}} dispositivo; es posible que su respaldo se haya iniciado:",
+      "unknown_other": "No hubo respuesta para {{count}} dispositivos; es posible que sus respaldos se hayan iniciado:",
       "notStartedHeading": "No iniciados:",
       "group": "{{reason}}: {{count}}",
       "more": "y {{count}} más",
@@ -265,11 +279,7 @@
         "request_failed": "La solicitud falló",
         "seed_not_due": "La siguiente parte de la primera copia de seguridad aún no corresponde"
       },
-      "leftOutHeading": "Quedan fuera:",
-      "overdueNotStarted": "{{count}} dispositivos atrasados no se iniciaron.",
-      "overdueNotStarted_one": "{{count}} dispositivo atrasado no se inició.",
-      "overdueNotStarted_other": "{{count}} dispositivos atrasados no se iniciaron.",
-      "overdueNotListed": "{{count}} de ellos no están en la lista de esta página. Puede iniciar su copia de seguridad desde la página del dispositivo."
+      "leftOutHeading": "Quedan fuera:"
     }
   },
   "backupVerificationOverview": {

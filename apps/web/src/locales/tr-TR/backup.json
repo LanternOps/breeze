@@ -121,7 +121,8 @@
     "tryAgain": "Tekrar deneyin",
     "activeInstantBoots": "Aktif anlık önyüklemeler",
     "monitorInstantBootSessionsThatAreStillPending": "Halen beklemede veya çalışmakta olan anlık önyükleme oturumlarını izleyin.",
-    "tabsNeedOrganization": "Yukarıdaki tablo tüm kuruluşları kapsar. Anlık görüntüler, geri yüklemeler, SQL Server, Hyper-V, kasalar, SLA ve diğer yedekleme sekmeleri her seferinde tek bir kuruluş için çalışır. Açmak için birini seçin."
+    "tabsNeedOrganization": "Yukarıdaki tablo tüm kuruluşları kapsar. Anlık görüntüler, geri yüklemeler, SQL Server, Hyper-V, kasalar, SLA ve diğer yedekleme sekmeleri her seferinde tek bir kuruluş için çalışır. Açmak için birini seçin.",
+    "tabNeedsOrganization": "{{tab}} sekmesi her seferinde tek bir kuruluş için çalışır. Açmak için birini seçin."
   },
   "backupJobList": {
     "loadingBackupJobs": "Yedekleme işleri yükleniyor...",
@@ -236,13 +237,18 @@
     "cancel": "İptal",
     "runBackups": "Yedeklemeleri çalıştır",
     "overdueShown": "Gecikmiş {{total}} cihazdan {{shown}} tanesi gösteriliyor.",
+    "overdueSeeAll": "Tümünü göster",
+    "overdueAllTitle": "Geciken cihazlar",
+    "runOverdueTitle": "{{count}} cihazda yedekleme başlatılsın mı?",
+    "runOverdueTitle_one": "{{count}} cihazda yedekleme başlatılsın mı?",
+    "runOverdueTitle_other": "{{count}} cihazda yedekleme başlatılsın mı?",
     "attentionShown": "{{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
     "attentionShownAtLeast": "En az {{total}} uyarıdan {{shown}} tanesi gösteriliyor.",
-    "runOverdueTitle": "Gecikmiş yedeklemeler çalıştırılsın mı?",
     "runOverdueMessage": "Breeze şimdi {{count}} cihazda yedekleme başlatmayı dener. Çevrimdışı olan veya zaten yedekleme yapan cihazlar atlanır.",
     "runOverdueMessage_one": "Breeze şimdi {{count}} cihazda yedekleme başlatmayı dener. Cihaz çevrimdışıysa veya zaten yedekleme yapıyorsa atlanır.",
     "runOverdueMessage_other": "Breeze şimdi {{count}} cihazda yedekleme başlatmayı dener. Çevrimdışı olan veya zaten yedekleme yapan cihazlar atlanır.",
-    "runOverdueCut": "{{total}} cihaz gecikmiş durumda. Yalnızca bu sayfada listelenenler başlatılır.",
+    "runOverdueIncomplete": "Breeze listenin tamamını okuyamadı ({{read}}/{{total}}). Listede eksik olan cihazlarda yedekleme başlatılmaz.",
+    "runOverdueUnread": "Breeze hangi cihazların geciktiğini okuyamadı. Hiçbir yedekleme başlatılmadı.",
     "overdueUnknown": "Breeze hangi cihazların geciktiğini denetleyemedi. Bu, geciken cihaz olmadığı anlamına gelmez.",
     "attentionUnknown": "Breeze yedekleme sorunlarını denetleyemedi. Bu, sorun olmadığı anlamına gelmez.",
     "attentionPartial": "Bazı denetimler yapılamadı. Bu listede görünenden daha fazla sorun olabilir.",
@@ -252,6 +258,14 @@
       "started_one": "{{count}} yedekleme işi başlatıldı.",
       "started_other": "{{count}} yedekleme işi başlatıldı.",
       "noneStarted": "Hiçbir yedekleme işi başlatılmadı.",
+      "noneOverdue": "Artık geciken cihaz yok.",
+      "overdueDevices": "Geciken cihazlar: {{started}} başlatıldı, {{refused}} reddedildi, {{unknown}} bilinmiyor.",
+      "overdueNotRead": "{{count}} cihaz daha listede yoktu ve başlatılmadı.",
+      "overdueNotRead_one": "{{count}} cihaz daha listede yoktu ve başlatılmadı.",
+      "overdueNotRead_other": "{{count}} cihaz daha listede yoktu ve başlatılmadı.",
+      "unknown": "{{count}} cihaz için yanıt alınamadı; yedeklemeler başlamış olabilir:",
+      "unknown_one": "{{count}} cihaz için yanıt alınamadı; yedekleme başlamış olabilir:",
+      "unknown_other": "{{count}} cihaz için yanıt alınamadı; yedeklemeler başlamış olabilir:",
       "notStartedHeading": "Başlatılmayanlar:",
       "group": "{{reason}}: {{count}}",
       "more": "ve {{count}} tane daha",
@@ -265,11 +279,7 @@
         "request_failed": "İstek başarısız oldu",
         "seed_not_due": "İlk yedeklemenin sonraki bölümünün zamanı henüz gelmedi"
       },
-      "leftOutHeading": "Dışarıda kalanlar:",
-      "overdueNotStarted": "{{count}} gecikmiş cihaz başlatılmadı.",
-      "overdueNotStarted_one": "{{count}} gecikmiş cihaz başlatılmadı.",
-      "overdueNotStarted_other": "{{count}} gecikmiş cihaz başlatılmadı.",
-      "overdueNotListed": "Bunların {{count}} tanesi bu sayfadaki listede yok. Yedeklemelerini cihaz sayfasından başlatabilirsiniz."
+      "leftOutHeading": "Dışarıda kalanlar:"
     }
   },
   "backupVerificationOverview": {

@@ -121,7 +121,8 @@
     "tryAgain": "Versuchen Sie es erneut",
     "activeInstantBoots": "Aktive Sofortstiefel",
     "monitorInstantBootSessionsThatAreStillPending": "Überwachen Sie Instant-Boot-Sitzungen, die noch ausstehen oder ausgeführt werden.",
-    "tabsNeedOrganization": "Die Tabelle oben umfasst alle Organisationen. Snapshots, Wiederherstellungen, SQL Server, Hyper-V, Tresore, SLA und die übrigen Backup-Registerkarten gelten jeweils für eine Organisation. Wählen Sie eine aus, um sie zu öffnen."
+    "tabsNeedOrganization": "Die Tabelle oben umfasst alle Organisationen. Snapshots, Wiederherstellungen, SQL Server, Hyper-V, Tresore, SLA und die übrigen Backup-Registerkarten gelten jeweils für eine Organisation. Wählen Sie eine aus, um sie zu öffnen.",
+    "tabNeedsOrganization": "Die Registerkarte {{tab}} gilt jeweils für eine Organisation. Wählen Sie eine aus, um sie zu öffnen."
   },
   "backupJobList": {
     "loadingBackupJobs": "Sicherungsjobs werden geladen...",
@@ -236,13 +237,18 @@
     "cancel": "Abbrechen",
     "runBackups": "Führen Sie Backups durch",
     "overdueShown": "{{shown}} von {{total}} überfälligen Geräten werden angezeigt.",
+    "overdueSeeAll": "Alle anzeigen",
+    "overdueAllTitle": "Überfällige Geräte",
+    "runOverdueTitle": "Backups auf {{count}} Geräten starten?",
+    "runOverdueTitle_one": "Backup auf {{count}} Gerät starten?",
+    "runOverdueTitle_other": "Backups auf {{count}} Geräten starten?",
     "attentionShown": "{{shown}} von {{total}} Warnungen werden angezeigt.",
     "attentionShownAtLeast": "{{shown}} von mindestens {{total}} Warnungen werden angezeigt.",
-    "runOverdueTitle": "Überfällige Backups starten?",
     "runOverdueMessage": "Breeze versucht, jetzt auf {{count}} Geräten ein Backup zu starten. Geräte, die offline sind oder bereits ein Backup ausführen, werden übersprungen.",
     "runOverdueMessage_one": "Breeze versucht, jetzt auf {{count}} Gerät ein Backup zu starten. Es wird übersprungen, wenn es offline ist oder bereits ein Backup ausführt.",
     "runOverdueMessage_other": "Breeze versucht, jetzt auf {{count}} Geräten ein Backup zu starten. Geräte, die offline sind oder bereits ein Backup ausführen, werden übersprungen.",
-    "runOverdueCut": "{{total}} Geräte sind überfällig. Gestartet werden nur die auf dieser Seite aufgeführten.",
+    "runOverdueIncomplete": "Breeze konnte nicht die vollständige Liste lesen ({{read}} von {{total}}). Auf Geräten, die darin fehlen, wird kein Backup gestartet.",
+    "runOverdueUnread": "Breeze konnte nicht lesen, welche Geräte überfällig sind. Es wurde kein Backup gestartet.",
     "overdueUnknown": "Breeze konnte nicht prüfen, welche Geräte überfällig sind. Das heißt nicht, dass nichts überfällig ist.",
     "attentionUnknown": "Breeze konnte nicht nach Backup-Problemen suchen. Das heißt nicht, dass es keine gibt.",
     "attentionPartial": "Einige Prüfungen waren nicht möglich. Es kann mehr Probleme geben, als diese Liste zeigt.",
@@ -252,6 +258,14 @@
       "started_one": "{{count}} Backup-Job gestartet.",
       "started_other": "{{count}} Backup-Jobs gestartet.",
       "noneStarted": "Es wurde kein Backup-Job gestartet.",
+      "noneOverdue": "Kein Gerät ist mehr überfällig.",
+      "overdueDevices": "Überfällige Geräte: {{started}} gestartet, {{refused}} abgelehnt, {{unknown}} ungewiss.",
+      "overdueNotRead": "{{count}} weitere waren nicht in der Liste und wurden nicht gestartet.",
+      "overdueNotRead_one": "{{count}} weiteres war nicht in der Liste und wurde nicht gestartet.",
+      "overdueNotRead_other": "{{count}} weitere waren nicht in der Liste und wurden nicht gestartet.",
+      "unknown": "{{count}} Geräte blieben ohne Antwort; die Backups können gestartet sein:",
+      "unknown_one": "{{count}} Gerät blieb ohne Antwort; das Backup kann gestartet sein:",
+      "unknown_other": "{{count}} Geräte blieben ohne Antwort; die Backups können gestartet sein:",
       "notStartedHeading": "Nicht gestartet:",
       "group": "{{reason}}: {{count}}",
       "more": "und {{count}} weitere",
@@ -265,11 +279,7 @@
         "request_failed": "Die Anfrage ist fehlgeschlagen",
         "seed_not_due": "Der nächste Teil des ersten Backups ist noch nicht fällig"
       },
-      "leftOutHeading": "Ausgelassen:",
-      "overdueNotStarted": "{{count}} überfällige Geräte wurden nicht gestartet.",
-      "overdueNotStarted_one": "{{count}} überfälliges Gerät wurde nicht gestartet.",
-      "overdueNotStarted_other": "{{count}} überfällige Geräte wurden nicht gestartet.",
-      "overdueNotListed": "{{count}} davon stehen nicht in der Liste auf dieser Seite. Deren Backup können Sie auf der Geräteseite starten."
+      "leftOutHeading": "Ausgelassen:"
     }
   },
   "backupVerificationOverview": {

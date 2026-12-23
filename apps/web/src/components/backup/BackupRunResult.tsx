@@ -12,8 +12,11 @@ export type NotStartedGroup = { reason: string; count: number; names: string[] }
 export type BackupRunOutcome = {
   started: number;
   notStarted: NotStartedGroup[];
-  /** "Run overdue" only: the overdue devices without a new backup, and how many of them the page does not list. */
-  overdue?: { notStarted: number; notListed: number };
+  /**
+   * "Run overdue" only, in devices: how many started and were refused, the names
+   * of those that gave no answer, and how many the list did not have.
+   */
+  overdue?: { started: number; refused: number; unknown: string[]; notRead: number };
 };
 /** `leftOut` is absent when the API only counts. */
 export type RunAllPreview = {
@@ -95,12 +98,14 @@ export function NotStartedList({ groups }: { groups: readonly NotStartedGroup[] 
 export default function BackupRunResult({ outcome, testId }: { outcome: BackupRunOutcome; testId: string }) {
   const { t } = useTranslation('backup');
   const { started, notStarted, overdue } = outcome;
-  const tone = notStarted.length === 0 && !overdue?.notListed
+  const uncertain = Boolean(overdue && (overdue.notRead > 0 || overdue.unknown.length > 0));
+  const asked = overdue ? overdue.started + overdue.refused + overdue.unknown.length : null;
+  const tone = notStarted.length === 0 && !uncertain
     ? started > 0 ? 'success' : 'neutral'
     // A backup that already runs is no failure of this one.
-    : !overdue?.notListed && notStarted.every((group) => group.reason === 'already_running')
+    : !uncertain && notStarted.every((group) => group.reason === 'already_running')
       ? started > 0 ? 'success' : 'neutral'
-      : started > 0 ? 'warning' : 'destructive';
+      : started > 0 || overdue?.unknown.length ? 'warning' : 'destructive';
 
   return (
     <div
@@ -116,14 +121,23 @@ export default function BackupRunResult({ outcome, testId }: { outcome: BackupRu
       )}
     >
       <p className="font-medium">
-        {started > 0
-          ? t('backupOverviewContent.run.started', { count: started })
-          : t('backupOverviewContent.run.noneStarted')}
+        {started > 0 && t('backupOverviewContent.run.started', { count: started })}
+        {started === 0 && asked !== 0 && t('backupOverviewContent.run.noneStarted')}
+        {asked === 0 && t('backupOverviewContent.run.noneOverdue')}
       </p>
-      {overdue && overdue.notStarted > 0 && (
+      {overdue && asked !== 0 && (
         <p className="mt-1">
-          {t('backupOverviewContent.run.overdueNotStarted', { count: overdue.notStarted })}
-          {overdue.notListed > 0 && ` ${t('backupOverviewContent.run.overdueNotListed', { count: overdue.notListed })}`}
+          {t('backupOverviewContent.run.overdueDevices', {
+            started: overdue.started, refused: overdue.refused, unknown: overdue.unknown.length,
+          })}
+          {overdue.notRead > 0 && ` ${t('backupOverviewContent.run.overdueNotRead', { count: overdue.notRead })}`}
+        </p>
+      )}
+      {overdue && overdue.unknown.length > 0 && (
+        <p className="mt-1" data-testid="backup-run-unknown">
+          {t('backupOverviewContent.run.unknown', { count: overdue.unknown.length })}
+          {` ${overdue.unknown.slice(0, NAMES_SHOWN).join(', ')}`}
+          {overdue.unknown.length > NAMES_SHOWN && ` ${t('backupOverviewContent.run.more', { count: overdue.unknown.length - NAMES_SHOWN })}`}
         </p>
       )}
       {notStarted.length > 0 && (

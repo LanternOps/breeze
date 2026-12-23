@@ -121,7 +121,8 @@
     "tryAgain": "Riprova",
     "activeInstantBoots": "Avvii istantanei attivi",
     "monitorInstantBootSessionsThatAreStillPending": "Monitora le sessioni di avvio istantaneo ancora in sospeso o in esecuzione.",
-    "tabsNeedOrganization": "La tabella qui sopra comprende tutte le organizzazioni. Snapshot, ripristini, SQL Server, Hyper-V, vault, SLA e le altre schede di backup riguardano una sola organizzazione alla volta. Scegline una per aprirle."
+    "tabsNeedOrganization": "La tabella qui sopra comprende tutte le organizzazioni. Snapshot, ripristini, SQL Server, Hyper-V, vault, SLA e le altre schede di backup riguardano una sola organizzazione alla volta. Scegline una per aprirle.",
+    "tabNeedsOrganization": "La scheda {{tab}} riguarda una sola organizzazione alla volta. Scegline una per aprirla."
   },
   "backupJobList": {
     "loadingBackupJobs": "Caricamento processi di backup...",
@@ -236,13 +237,18 @@
     "cancel": "Annulla",
     "runBackups": "Esegui backup",
     "overdueShown": "Sono mostrati {{shown}} dispositivi in ritardo su {{total}}.",
+    "overdueSeeAll": "Mostra tutti",
+    "overdueAllTitle": "Dispositivi in ritardo",
+    "runOverdueTitle": "Avviare i backup su {{count}} dispositivi?",
+    "runOverdueTitle_one": "Avviare un backup su {{count}} dispositivo?",
+    "runOverdueTitle_other": "Avviare i backup su {{count}} dispositivi?",
     "attentionShown": "Sono mostrati {{shown}} avvisi su {{total}}.",
     "attentionShownAtLeast": "Sono mostrati {{shown}} avvisi su almeno {{total}}.",
-    "runOverdueTitle": "Eseguire i backup in ritardo?",
     "runOverdueMessage": "Breeze prova ad avviare ora un backup su {{count}} dispositivi. Quelli offline o con un backup già in corso vengono saltati.",
     "runOverdueMessage_one": "Breeze prova ad avviare ora un backup su {{count}} dispositivo. Viene saltato se è offline o ha già un backup in corso.",
     "runOverdueMessage_other": "Breeze prova ad avviare ora un backup su {{count}} dispositivi. Quelli offline o con un backup già in corso vengono saltati.",
-    "runOverdueCut": "{{total}} dispositivi sono in ritardo. Vengono avviati solo quelli elencati in questa pagina.",
+    "runOverdueIncomplete": "Breeze non ha potuto leggere l’elenco completo ({{read}} di {{total}}). Sui dispositivi che mancano non viene avviato alcun backup.",
+    "runOverdueUnread": "Breeze non ha potuto leggere quali dispositivi sono in ritardo. Nessun backup è stato avviato.",
     "overdueUnknown": "Breeze non ha potuto verificare quali dispositivi sono in ritardo. Questo non significa che non ce ne siano.",
     "attentionUnknown": "Breeze non ha potuto cercare problemi di backup. Questo non significa che non ce ne siano.",
     "attentionPartial": "Alcuni controlli non sono stati possibili. Potrebbero esserci più problemi di quelli in questo elenco.",
@@ -252,6 +258,14 @@
       "started_one": "{{count}} processo di backup avviato.",
       "started_other": "{{count}} processi di backup avviati.",
       "noneStarted": "Nessun processo di backup è stato avviato.",
+      "noneOverdue": "Nessun dispositivo è più in ritardo.",
+      "overdueDevices": "Dispositivi in ritardo: {{started}} avviati, {{refused}} rifiutati, {{unknown}} non noti.",
+      "overdueNotRead": "Altri {{count}} non erano nell’elenco e non sono stati avviati.",
+      "overdueNotRead_one": "{{count}} altro non era nell’elenco e non è stato avviato.",
+      "overdueNotRead_other": "Altri {{count}} non erano nell’elenco e non sono stati avviati.",
+      "unknown": "Nessuna risposta per {{count}} dispositivi; i backup potrebbero essere stati avviati:",
+      "unknown_one": "Nessuna risposta per {{count}} dispositivo; il backup potrebbe essere stato avviato:",
+      "unknown_other": "Nessuna risposta per {{count}} dispositivi; i backup potrebbero essere stati avviati:",
       "notStartedHeading": "Non avviati:",
       "group": "{{reason}}: {{count}}",
       "more": "e altri {{count}}",
@@ -265,11 +279,7 @@
         "request_failed": "La richiesta non è riuscita",
         "seed_not_due": "La prossima parte del primo backup non è ancora prevista"
       },
-      "leftOutHeading": "Esclusi:",
-      "overdueNotStarted": "{{count}} dispositivi in ritardo non sono stati avviati.",
-      "overdueNotStarted_one": "{{count}} dispositivo in ritardo non è stato avviato.",
-      "overdueNotStarted_other": "{{count}} dispositivi in ritardo non sono stati avviati.",
-      "overdueNotListed": "{{count}} di questi non sono nell’elenco di questa pagina. Puoi avviarne il backup dalla pagina del dispositivo."
+      "leftOutHeading": "Esclusi:"
     }
   },
   "backupVerificationOverview": {

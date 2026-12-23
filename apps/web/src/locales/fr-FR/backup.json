@@ -121,7 +121,8 @@
     "tryAgain": "Réessayer",
     "activeInstantBoots": "Démarrages instantanés actifs",
     "monitorInstantBootSessionsThatAreStillPending": "Surveillez les sessions de démarrage instantané qui sont encore en attente ou en cours.",
-    "tabsNeedOrganization": "Le tableau ci-dessus couvre toutes les organisations. Les instantanés, les restaurations, SQL Server, Hyper-V, les coffres, le SLA et les autres onglets de sauvegarde concernent une seule organisation à la fois. Choisissez-en une pour les ouvrir."
+    "tabsNeedOrganization": "Le tableau ci-dessus couvre toutes les organisations. Les instantanés, les restaurations, SQL Server, Hyper-V, les coffres, le SLA et les autres onglets de sauvegarde concernent une seule organisation à la fois. Choisissez-en une pour les ouvrir.",
+    "tabNeedsOrganization": "L’onglet {{tab}} concerne une seule organisation à la fois. Choisissez-en une pour l’ouvrir."
   },
   "backupJobList": {
     "loadingBackupJobs": "Chargement des tâches de sauvegarde...",
@@ -236,13 +237,18 @@
     "cancel": "Annuler",
     "runBackups": "Faire des sauvegardes",
     "overdueShown": "{{shown}} appareils en retard affichés sur {{total}}.",
+    "overdueSeeAll": "Tout afficher",
+    "overdueAllTitle": "Appareils en retard",
+    "runOverdueTitle": "Lancer des sauvegardes sur {{count}} appareils ?",
+    "runOverdueTitle_one": "Lancer une sauvegarde sur {{count}} appareil ?",
+    "runOverdueTitle_other": "Lancer des sauvegardes sur {{count}} appareils ?",
     "attentionShown": "{{shown}} alertes affichées sur {{total}}.",
     "attentionShownAtLeast": "{{shown}} alertes affichées sur au moins {{total}}.",
-    "runOverdueTitle": "Lancer les sauvegardes en retard ?",
     "runOverdueMessage": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareils. Ceux qui sont hors ligne ou dont une sauvegarde est déjà en cours sont ignorés.",
     "runOverdueMessage_one": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareil. Il est ignoré s’il est hors ligne ou si une sauvegarde est déjà en cours.",
     "runOverdueMessage_other": "Breeze tente de lancer maintenant une sauvegarde sur {{count}} appareils. Ceux qui sont hors ligne ou dont une sauvegarde est déjà en cours sont ignorés.",
-    "runOverdueCut": "{{total}} appareils sont en retard. Seuls ceux affichés sur cette page sont lancés.",
+    "runOverdueIncomplete": "Breeze n’a pas pu lire la liste complète ({{read}} sur {{total}}). Aucune sauvegarde n’est lancée sur les appareils qui y manquent.",
+    "runOverdueUnread": "Breeze n’a pas pu lire quels appareils sont en retard. Aucune sauvegarde n’a été lancée.",
     "overdueUnknown": "Breeze n'a pas pu vérifier quels appareils sont en retard. Cela ne signifie pas qu'il n'y en a aucun.",
     "attentionUnknown": "Breeze n'a pas pu rechercher les problèmes de sauvegarde. Cela ne signifie pas qu'il n'y en a aucun.",
     "attentionPartial": "Certaines vérifications n'ont pas pu être faites. Il peut y avoir plus de problèmes que n'en montre cette liste.",
@@ -252,6 +258,14 @@
       "started_one": "{{count}} tâche de sauvegarde démarrée.",
       "started_other": "{{count}} tâches de sauvegarde démarrées.",
       "noneStarted": "Aucune tâche de sauvegarde n'a été démarrée.",
+      "noneOverdue": "Plus aucun appareil n’est en retard.",
+      "overdueDevices": "Appareils en retard : {{started}} lancés, {{refused}} refusés, {{unknown}} sans réponse.",
+      "overdueNotRead": "{{count}} autres n’étaient pas dans la liste et n’ont pas été lancés.",
+      "overdueNotRead_one": "{{count}} autre n’était pas dans la liste et n’a pas été lancé.",
+      "overdueNotRead_other": "{{count}} autres n’étaient pas dans la liste et n’ont pas été lancés.",
+      "unknown": "Aucune réponse pour {{count}} appareils ; leurs sauvegardes ont peut-être été lancées :",
+      "unknown_one": "Aucune réponse pour {{count}} appareil ; sa sauvegarde a peut-être été lancée :",
+      "unknown_other": "Aucune réponse pour {{count}} appareils ; leurs sauvegardes ont peut-être été lancées :",
       "notStartedHeading": "Non démarrées :",
       "group": "{{reason}} : {{count}}",
       "more": "et {{count}} de plus",
@@ -265,11 +279,7 @@
         "request_failed": "La requête a échoué",
         "seed_not_due": "La prochaine partie de la première sauvegarde n’est pas encore due"
       },
-      "leftOutHeading": "Non inclus :",
-      "overdueNotStarted": "{{count}} appareils en retard n’ont pas été lancés.",
-      "overdueNotStarted_one": "{{count}} appareil en retard n’a pas été lancé.",
-      "overdueNotStarted_other": "{{count}} appareils en retard n’ont pas été lancés.",
-      "overdueNotListed": "{{count}} d’entre eux ne figurent pas dans la liste de cette page. Vous pouvez lancer leur sauvegarde depuis la page de l’appareil."
+      "leftOutHeading": "Non inclus :"
     }
   },
   "backupVerificationOverview": {

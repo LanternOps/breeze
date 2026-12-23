@@ -14,6 +14,9 @@ import { formatDate } from '@/lib/dateTimeFormat';
 import BackupHealthOverview from './BackupHealthOverview';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import BackupJobList from './BackupJobList';
+import { OverdueDeviceRow } from './OverdueDeviceRow';
+import { OverdueDevicesDialog } from './OverdueDevicesDialog';
+import type { OverdueRun } from './useOverdueRun';
 import { ErrorState } from '../shared/states/ErrorState';
 import BackupRunResult, { type BackupRunOutcome, groupDevices, NotStartedList, type RunAllPreview } from './BackupRunResult';
 import {
@@ -153,13 +156,11 @@ export type BackupOverviewContentProps = {
   runAllResult?: BackupRunOutcome;
   runAllLoading: boolean;
   runAllPreview: RunAllPreview | null;
-  runOverdueResult?: BackupRunOutcome;
-  runOverdueLoading: boolean;
+  overdueRun: OverdueRun;
   runAllDialogRef: RefObject<HTMLDialogElement | null>;
   handleRunAllClick: () => void;
   handleRunAllConfirm: () => void;
   handleRunAllCancel: () => void;
-  handleRunOverdueClick: () => void;
   overdueTotal: number;
   attentionTotal: { count: number; atLeast: boolean };
   resolveChangeType: (stat: BackupStat) => StatChangeType;
@@ -176,14 +177,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
   const {
     stats, recentJobs, overdueDevices, storageProviders, usageHistory,
     usageHistoryError, attentionItems, overdueUnknown, attentionUnknown, showAllJobs, setShowAllJobs, error,
-    runAllResult, runAllLoading, runAllPreview, runOverdueResult, runOverdueLoading, runAllDialogRef,
-    handleRunAllClick, handleRunAllConfirm, handleRunAllCancel, handleRunOverdueClick,
+    runAllResult, runAllLoading, runAllPreview, overdueRun, runAllDialogRef,
+    handleRunAllClick, handleRunAllConfirm, handleRunAllCancel,
     resolveChangeType, resolveStatIcon, resolveJobStatus, resolveProviderPercent,
     fetchOverview, healthOrgId, overdueTotal, attentionTotal
   } = props;
-  const [confirmOverdue, setConfirmOverdue] = useState(false);
-  // What "Run overdue" starts: the devices listed, not all that are overdue.
-  const overdueToStart = overdueDevices.filter((device) => Boolean(device.id)).length;
+  const [showAllOverdue, setShowAllOverdue] = useState(false);
+  const { question } = overdueRun;
   const runAllLeftOut = runAllPreview?.leftOut && runAllPreview.leftOut.length > 0 && (
     <div className="mt-3 text-sm text-muted-foreground" data-testid="backup-run-all-left-out">
       <p>{t('backupOverviewContent.run.leftOutHeading')}</p>
@@ -212,7 +212,14 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
 
       {runAllResult && <BackupRunResult outcome={runAllResult} testId="backup-run-all-result" />}
 
-      {runOverdueResult && <BackupRunResult outcome={runOverdueResult} testId="backup-run-overdue-result" />}
+      {overdueRun.result && <BackupRunResult outcome={overdueRun.result} testId="backup-run-overdue-result" />}
+      {overdueRun.unread && (
+        <ErrorState
+          testId="backup-run-overdue-unread"
+          title={t('backupOverviewContent.runOverdueUnread')}
+          onRetry={overdueRun.press}
+        />
+      )}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -418,7 +425,15 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               <p className="text-sm text-muted-foreground">{t('backupOverviewContent.overdueBasedOnSchedule')}</p>
               {overdueTotal > overdueDevices.length && (
                 <p data-testid="backup-overdue-shown" className="mt-1 text-sm font-medium text-foreground">
-                  {t('backupOverviewContent.overdueShown', { shown: overdueDevices.length, total: overdueTotal })}
+                  {t('backupOverviewContent.overdueShown', { shown: overdueDevices.length, total: overdueTotal })}{' '}
+                  <button
+                    type="button"
+                    data-testid="backup-overdue-all"
+                    onClick={() => setShowAllOverdue(true)}
+                    className="font-medium text-primary hover:underline"
+                  >
+                    {t('backupOverviewContent.overdueSeeAll')}
+                  </button>
                 </p>
               )}
             </div>
@@ -436,34 +451,17 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
                 {t('backupOverviewContent.allDevicesAreOnScheduleNothingOverdue')} </div>
             ) : (
-              overdueDevices.map((device) => (
-                <div
-                  key={device.id ?? device.name}
-                  className="flex items-center justify-between gap-3 rounded-md bg-muted/20 px-4 py-3"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{device.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {device.owner ?? 'Unassigned'} {device.schedule ? `- ${device.schedule}` : ''}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-xs text-muted-foreground">{t('backupOverviewContent.lastBackup')}</p>
-                    <p className="text-sm font-medium text-destructive">
-                      {device.lastBackup ?? '--'}
-                    </p>
-                  </div>
-                </div>
-              ))
+              overdueDevices.map((device) => <OverdueDeviceRow key={device.id ?? device.name} device={device} />)
             )}
           </div>
           <button
             type="button"
-            onClick={() => setConfirmOverdue(true)}
-            disabled={runOverdueLoading || overdueToStart === 0}
+            data-testid="backup-run-overdue"
+            onClick={overdueRun.press}
+            disabled={overdueRun.busy || overdueDevices.length === 0}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-md border bg-card px-4 py-2 text-sm font-medium hover:bg-accent disabled:opacity-50"
           >
-            {runOverdueLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
+            {overdueRun.busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <PlayCircle className="h-4 w-4" />}
             {t('backupOverviewContent.runOverdueBackups')} </button>
         </div>
 
@@ -564,23 +562,23 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       </div>
 
       <ConfirmDialog
-        open={confirmOverdue}
-        onClose={() => setConfirmOverdue(false)}
-        onConfirm={() => {
-          setConfirmOverdue(false);
-          handleRunOverdueClick();
-        }}
+        open={question !== null}
+        onClose={overdueRun.dismiss}
+        onConfirm={overdueRun.confirm}
         variant="warning"
-        title={t('backupOverviewContent.runOverdueTitle')}
-        message={t('backupOverviewContent.runOverdueMessage', { count: overdueToStart })}
+        title={t('backupOverviewContent.runOverdueTitle', { count: question?.rows.length ?? 0 })}
+        message={t('backupOverviewContent.runOverdueMessage', { count: question?.rows.length ?? 0 })}
         confirmLabel={t('backupOverviewContent.runBackups')}
         confirmTestId="backup-run-overdue-confirm"
         dialogTestId="backup-run-overdue-dialog"
       >
-        {overdueTotal > overdueToStart && (
-          <p className="text-sm text-muted-foreground">{t('backupOverviewContent.runOverdueCut', { total: overdueTotal })}</p>
+        {question && question.end !== 'complete' && (
+          <p className="text-sm text-muted-foreground">
+            {t('backupOverviewContent.runOverdueIncomplete', { read: question.rows.length, total: question.total })}
+          </p>
         )}
       </ConfirmDialog>
+      {showAllOverdue && <OverdueDevicesDialog onClose={() => setShowAllOverdue(false)} />}
 
       <dialog
         ref={runAllDialogRef}

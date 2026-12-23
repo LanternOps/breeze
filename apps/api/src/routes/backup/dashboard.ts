@@ -1,6 +1,7 @@
 import { laterCheckpointSql, unpromotedPartSql } from '../../services/backupSeedProtection';
 import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
+import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { eq, and, sql, gte, lte, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
@@ -454,12 +455,18 @@ async function resolveAttentionItems(
  */
 const OVERDUE_MAX_ITEMS = 20;
 
+const overdueDevicesQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(OVERDUE_MAX_ITEMS),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
 type OverdueDevice = { id: string; name: string; lastBackup: string | null; seeding?: boolean };
 
 async function resolveOverdueDevices(
   orgId: string,
   assignedDeviceIds: string[],
   nameByDeviceId: ReadonlyMap<string, string>,
+  { limit, offset }: { limit: number; offset: number } = { limit: OVERDUE_MAX_ITEMS, offset: 0 },
 ): Promise<{ devices: OverdueDevice[]; total: number }> {
   if (assignedDeviceIds.length === 0) return { devices: [], total: 0 };
   const firstParty = await getFirstPartyCoverageForDevices(orgId, assignedDeviceIds);
@@ -467,11 +474,12 @@ async function resolveOverdueDevices(
   const overdue: OverdueDevice[] = [];
   // The list is cut; the total is what the page says beside it.
   let total = 0;
-  for (const deviceId of assignedDeviceIds) {
+  // By id: the assignments come in no fixed order, and pages must not overlap.
+  for (const deviceId of [...assignedDeviceIds].sort()) {
     if (firstParty.get(deviceId)?.covered) continue;
     if (provider.get(deviceId)?.covered) continue;
     total += 1;
-    if (overdue.length >= OVERDUE_MAX_ITEMS) continue;
+    if (total <= offset || overdue.length >= limit) continue;
     overdue.push({
       id: deviceId,
       name: nameByDeviceId.get(deviceId) ?? deviceId.slice(0, 8),
@@ -595,6 +603,33 @@ dashboardRoutes.get(
       },
     });
   }
+);
+
+/**
+ * Every overdue device, page by page: the list that /dashboard starts. A read
+ * that fails is an error here, because an empty page would say that nothing is overdue.
+ */
+dashboardRoutes.get(
+  '/overdue-devices',
+  requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ),
+  zValidator('query', overdueDevicesQuerySchema),
+  async (c) => {
+    const orgId = resolveScopedOrgId(c.get('auth'), c.req.query('orgId'));
+    if (!orgId) {
+      return c.json({ error: 'orgId is required for this scope' }, 400);
+    }
+
+    const { limit, offset } = c.req.valid('query');
+    const allowedDeviceIds = await resolveSiteAllowedDeviceIds(orgId, c.get('permissions') as UserPermissions | undefined);
+    const assigned = (await resolveAllBackupAssignedDevices(orgId)).map((a) => a.deviceId);
+    const { devices: data, total } = await resolveOverdueDevices(
+      orgId,
+      allowedDeviceIds ? assigned.filter((id) => allowedDeviceIds.includes(id)) : assigned,
+      new Map(),
+      { limit, offset },
+    );
+    return c.json({ data, pagination: { limit, offset, total } });
+  },
 );
 
 dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ), async (c) => {

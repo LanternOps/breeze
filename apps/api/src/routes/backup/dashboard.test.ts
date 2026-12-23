@@ -1727,6 +1727,78 @@ describe('backup dashboard routes', () => {
       expect(data.overdueTotal).toBe(23);
     });
 
+    describe('GET /overdue-devices', () => {
+      const assigned = (n: number) => Array.from({ length: n }, (_, i) => ({
+        deviceId: `overdue-${String(i).padStart(3, '0')}`, configId: 'config-1', featureLinkId: 'feature-1',
+      }));
+      const ids = (rows: { id: string }[]) => rows.map((row) => row.id);
+      const read = async (query: string) => {
+        const res = await app.request(`/backup/overdue-devices${query}`);
+        return { status: res.status, body: await res.json() };
+      };
+
+      it('gives the whole set in pages, in one order whatever the resolver answers', async () => {
+        resolveAllBackupAssignedDevicesMock
+          .mockResolvedValueOnce(assigned(130))
+          .mockResolvedValueOnce(assigned(130).reverse());
+        const first = await read('?limit=100&offset=0');
+        const second = await read('?limit=100&offset=100');
+        expect(first.body.pagination).toEqual({ limit: 100, offset: 0, total: 130 });
+        expect(second.body.pagination).toEqual({ limit: 100, offset: 100, total: 130 });
+        expect([...ids(first.body.data), ...ids(second.body.data)]).toEqual(assigned(130).map((a) => a.deviceId));
+      });
+
+      it('starts with the devices the overview lists', async () => {
+        resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(assigned(30).reverse()).mockResolvedValueOnce(assigned(30));
+        const overview = await (await app.request('/backup/dashboard')).json();
+        const { body } = await read('');
+        expect(body.data).toEqual(overview.data.overdueDevices);
+        expect(body.pagination).toEqual({ limit: 20, offset: 0, total: overview.data.overdueTotal });
+      });
+
+      it('leaves out a covered device, and one of a site the caller may not see', async () => {
+        permissionsState = { allowedSiteIds: [SITE_A] };
+        selectMock.mockReturnValueOnce(chainMock([
+          { id: DEVICE_ID, siteId: SITE_A }, { id: FAILING_DEVICE_ID, siteId: SITE_A }, { id: OTHER_DEVICE_ID, siteId: SITE_B },
+        ]));
+        resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(
+          [DEVICE_ID, FAILING_DEVICE_ID, OTHER_DEVICE_ID].map((deviceId) => ({ deviceId })),
+        );
+        getProviderCoverageMock.mockResolvedValueOnce(new Map([[FAILING_DEVICE_ID, { covered: true, health: 'healthy' }]]));
+        const { body } = await read('');
+        expect(ids(body.data)).toEqual([DEVICE_ID]);
+        expect(body.pagination.total).toBe(1);
+      });
+
+      it.each(['limit=0', 'limit=101', 'limit=x', 'offset=-1', 'offset=1.5'])('refuses %s', async (query) => {
+        expect((await read(`?${query}`)).status).toBe(400);
+      });
+
+      it.each([
+        ['the assigned devices', () => resolveAllBackupAssignedDevicesMock.mockRejectedValueOnce(new Error('down'))],
+        ['the coverage', () => {
+          resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(assigned(1));
+          getFirstPartyCoverageMock.mockRejectedValueOnce(new Error('down'));
+        }],
+      ])('is an error, never an empty list, when %s cannot be read', async (_what, fail) => {
+        fail();
+        app.onError((_err, c) => c.json({ error: 'x' }, 500));
+        const { status, body } = await read('');
+        expect(status).toBe(500);
+        expect(body).not.toHaveProperty('data');
+      });
+
+      it('needs an organization', async () => {
+        const all = new Hono();
+        all.use('*', async (c: any, next) => {
+          c.set('auth', { scope: 'partner', partnerId: 'p', orgId: null, accessibleOrgIds: [], canAccessOrg: () => false });
+          await next();
+        });
+        all.route('/backup', dashboardRoutes);
+        expect((await all.request('/backup/overdue-devices')).status).toBe(400);
+      });
+    });
+
     it('does not call the alert total exact when a read behind it failed (F17)', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderAttentionItemsMock.mockRejectedValueOnce(new Error('down'));
