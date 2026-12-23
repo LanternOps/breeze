@@ -14,8 +14,9 @@ export interface ProcessInfo {
 export interface ServiceInfo {
   name: string;
   displayName: string;
-  status: 'running' | 'stopped' | 'paused' | 'starting' | 'stopping';
-  startType: 'auto' | 'manual' | 'disabled' | 'auto_delayed' | 'masked';
+  /** `unknown`: the device sent no state, or one Breeze has no word for. */
+  status: 'running' | 'stopped' | 'paused' | 'starting' | 'stopping' | 'failed' | 'unknown';
+  startType: 'auto' | 'manual' | 'disabled' | 'auto_delayed' | 'masked' | 'unknown';
   account: string;
   description: string;
   path: string;
@@ -33,7 +34,12 @@ export interface RegistryKey {
 export interface RegistryValue {
   name: string;
   type: 'REG_SZ' | 'REG_EXPAND_SZ' | 'REG_BINARY' | 'REG_DWORD' | 'REG_QWORD' | 'REG_MULTI_SZ';
+  /** Never a rounded number: a REG_QWORD above 2^53 is its decimal digits as text. */
   data: string | number | string[] | number[];
+  /** False when the agent could not send the whole value (cut, left out, unknown type). It must not be written back. */
+  exact: boolean;
+  /** REG_QWORD only: the exact decimal digits, or null when they are not known. */
+  dataText?: string | null;
 }
 
 export interface EventLogInfo {
@@ -49,7 +55,9 @@ export interface EventLogInfo {
 export interface EventLogEntry {
   recordId: number;
   timeCreated: string;
-  level: 'information' | 'warning' | 'error' | 'critical' | 'verbose';
+  level: 'information' | 'warning' | 'error' | 'critical' | 'verbose' | 'unknown';
+  /** The device's own word for a level that is `unknown` here, for example in its language. */
+  levelText?: string;
   source: string;
   eventId: number;
   message: string;

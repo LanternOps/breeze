@@ -6,11 +6,29 @@
  */
 import { and, desc, eq, inArray, lt, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
-import { devices, endpointMessageDeliveries, endpointMessageReceipts, endpointMessages } from '../../db/schema';
+import { deviceCommands, devices, endpointMessageDeliveries, endpointMessageReceipts, endpointMessages } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import type { UserPermissions } from '../permissions';
 
 export const HISTORY_PAGE_MAX = 100;
+
+/**
+ * What the device answered to a retract. A delivery is marked `retracted` when
+ * the operator asks; only `confirmed` means that the message is gone.
+ */
+export type RetractState = 'confirmed' | 'waiting' | 'failed' | 'unknown';
+
+/** Null unless the delivery is retracted. Needs `device_commands` joined on `retract_command_id`. */
+const retractState = sql<RetractState | null>`CASE
+  WHEN ${endpointMessageDeliveries.status} <> 'retracted' THEN NULL
+  WHEN ${endpointMessageDeliveries.errorCode} = 'retract_failed' THEN 'failed'
+  WHEN ${endpointMessageDeliveries.retractCommandId} IS NULL THEN 'confirmed'
+  WHEN ${deviceCommands.id} IS NULL THEN 'unknown'
+  WHEN ${deviceCommands.status} = 'completed' THEN 'confirmed'
+  WHEN ${deviceCommands.status} IN ('failed', 'cancelled', 'timeout', 'expired') THEN 'failed'
+  ELSE 'waiting'
+END`;
+const joinRetractCommand = () => eq(deviceCommands.id, endpointMessageDeliveries.retractCommandId);
 
 type Auth = Pick<AuthContext, 'orgCondition' | 'canAccessOrg'>;
 type SitePerms = Pick<UserPermissions, 'allowedSiteIds'> | undefined;
@@ -65,6 +83,8 @@ export interface MessageListItem {
   resendOfId: string | null;
   deviceCount: number;
   statusCounts: Record<string, number>;
+  /** Of the retracted deliveries, those whose device has not confirmed it. */
+  retractOpen: number;
 }
 
 export async function listEndpointMessages(args: {
@@ -119,15 +139,18 @@ export async function listEndpointMessages(args: {
 
   const page = rows.slice(0, limit);
   const counts = new Map<string, Record<string, number>>();
+  const openRetracts = new Map<string, number>();
   if (page.length > 0) {
     const grouped = await db
       .select({
         messageId: endpointMessageDeliveries.endpointMessageId,
         status: endpointMessageDeliveries.status,
         n: sql<number>`count(*)::int`,
+        retractOpen: sql<number>`(count(*) FILTER (WHERE ${retractState} <> 'confirmed'))::int`,
       })
       .from(endpointMessageDeliveries)
       .innerJoin(devices, eq(devices.id, endpointMessageDeliveries.deviceId))
+      .leftJoin(deviceCommands, joinRetractCommand())
       .where(and(
         inArray(endpointMessageDeliveries.endpointMessageId, page.map((r) => r.id)),
         siteFilter(args.permissions),
@@ -138,6 +161,7 @@ export async function listEndpointMessages(args: {
       const c = counts.get(g.messageId) ?? {};
       c[g.status] = Number(g.n);
       counts.set(g.messageId, c);
+      openRetracts.set(g.messageId, (openRetracts.get(g.messageId) ?? 0) + Number(g.retractOpen));
     }
   }
 
@@ -159,6 +183,7 @@ export async function listEndpointMessages(args: {
       resendOfId: r.resendOfId,
       deviceCount: Object.values(statusCounts).reduce((a, b) => a + b, 0),
       statusCounts,
+      retractOpen: openRetracts.get(r.id) ?? 0,
     };
   });
   const last = page[page.length - 1];
@@ -197,6 +222,7 @@ export interface MessageDetail extends MessageListItem {
     acknowledgedAt: string | null;
     dismissedAt: string | null;
     retractedAt: string | null;
+    retractState: RetractState | null;
     receipts: Array<{ sessionUsername: string | null; eventType: string; occurredAt: string }>;
   }>;
 }
@@ -234,9 +260,11 @@ export async function getEndpointMessageDetail(args: {
       acknowledgedAt: endpointMessageDeliveries.acknowledgedAt,
       dismissedAt: endpointMessageDeliveries.dismissedAt,
       retractedAt: endpointMessageDeliveries.retractedAt,
+      retractState,
     })
     .from(endpointMessageDeliveries)
     .innerJoin(devices, eq(devices.id, endpointMessageDeliveries.deviceId))
+    .leftJoin(deviceCommands, joinRetractCommand())
     .where(and(eq(endpointMessageDeliveries.endpointMessageId, m.id), siteFilter(args.permissions)))
     .orderBy(devices.hostname);
 
@@ -279,6 +307,7 @@ export async function getEndpointMessageDetail(args: {
     resendOfId: m.resendOfId,
     deviceCount: rows.length,
     statusCounts,
+    retractOpen: rows.filter((r) => r.retractState && r.retractState !== 'confirmed').length,
     deliveries: rows.map((r) => ({
       id: r.id,
       deviceId: r.deviceId,
@@ -293,6 +322,7 @@ export async function getEndpointMessageDetail(args: {
       acknowledgedAt: iso(r.acknowledgedAt),
       dismissedAt: iso(r.dismissedAt),
       retractedAt: iso(r.retractedAt),
+      retractState: r.retractState ?? null,
       receipts: receiptsByDelivery.get(r.id) ?? [],
     })),
   };
