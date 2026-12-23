@@ -1252,7 +1252,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           reason: unavailable ? unavailableTitle : disabled ? disabledTitle : progress,
           start: handleClick,
         })}
-        <p role="status" className="w-full text-xs text-muted-foreground empty:hidden">{progress}</p>
+        {/* Always there, so that a screen reader hears the text arrive. */}
+        <p role="status" className={progress ? 'w-full text-xs text-muted-foreground' : 'sr-only'}>{progress}</p>
         {error && (
           <p role="alert" className="w-full text-xs text-destructive">
             {t('connectDesktopButton.errors.connectionFailed')}: {error}

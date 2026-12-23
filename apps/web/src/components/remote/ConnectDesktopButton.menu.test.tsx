@@ -54,3 +54,15 @@ it('says that a session is being made, starts one only, and shows a failure in t
   expect(await screen.findByRole('alert')).toHaveTextContent(/^Connection failed: ./);
   expect(screen.getByRole('status')).toBeEmptyDOMElement();
 });
+
+it('shows a refused session beside the menu', async () => {
+  fetchMock.mockImplementation(async (url) => {
+    if (url === '/remote/sessions') return Response.json({ id: 'sess-1' });
+    if (url === '/remote/sessions/sess-1/desktop-connect-code') return Response.json({ code: 'code' });
+    if (url === '/remote/sessions/sess-1') return Response.json({ status: 'denied' });
+    return Response.json({ desktopAccess: null, hasRemoteAccessLauncher: false });
+  });
+  mount();
+  fireEvent.click(screen.getByRole('button'));
+  expect(await screen.findByText('The user denied the remote connection.', {}, { timeout: 4000 })).toBeInTheDocument();
+});

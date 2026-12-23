@@ -66,8 +66,7 @@ type DeviceDetailPageProps = {
 export default function DeviceDetailPage(props: DeviceDetailPageProps) {
   return (
     <IslandErrorBoundary island="device-detail">
-      {/* Another device starts afresh: a question still open here was about this one (#14902). */}
-      <DeviceDetailPageInner key={props.deviceId} {...props} />
+      <DeviceDetailPageInner {...props} />
     </IslandErrorBoundary>
   );
 }
@@ -101,6 +100,19 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   const [scriptPickerOpen, setScriptPickerOpen] = useState(false);
   const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
   const [moveOrgDialogOpen, setMoveOrgDialogOpen] = useState(false);
+  // A question still open when the page shows another device was about the one
+  // before: it closes unanswered, before anything is drawn (#14902).
+  const [askingFor, setAskingFor] = useState(deviceId);
+  if (askingFor !== deviceId) {
+    setAskingFor(deviceId);
+    setPendingRemove(null);
+    setPendingPermanentDelete(null);
+    setForceDelete(null);
+    setChangeSiteOpen(false);
+    setScriptPickerOpen(false);
+    setMaintenanceDialogOpen(false);
+    setMoveOrgDialogOpen(false);
+  }
 
   // Track every in-flight wake watcher so that navigating away aborts the
   // long-running poll loop. Without this, watchWakeOutcome keeps polling

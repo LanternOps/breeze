@@ -158,8 +158,33 @@ describe('More actions is the shared menu (#14902)', () => {
     await userEvent.keyboard('{ArrowDown}');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(trigger.closest('[aria-busy="true"]')).not.toBeNull();
+    expect(trigger).toHaveAttribute('aria-disabled', 'true');
     await act(async () => finish());
+    expect(trigger).not.toHaveAttribute('aria-disabled');
     await userEvent.click(trigger);
     expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+
+  it('Power stays the same button, with focus, when the device goes offline and comes back', () => {
+    const view = render(<DeviceActions device={device} />);
+    const power = screen.getByTestId('device-power-menu');
+    power.focus();
+    view.rerender(<DeviceActions device={{ ...device, status: 'offline' } as Device} />);
+    expect(screen.getByTestId('device-power-menu')).toBe(power);
+    expect(power).toHaveFocus();
+    expect(power).toHaveAttribute('aria-disabled', 'true');
+    expect(power).toHaveAttribute('title', 'Device is offline');
+    expect(power).toHaveAccessibleDescription('Device is offline');
+    view.rerender(<DeviceActions device={device} />);
+    expect(power).not.toHaveAttribute('aria-disabled');
+    expect(power).not.toHaveAttribute('aria-describedby');
+    expect(power).toHaveAttribute('title', 'Power');
+  });
+
+  it('at phone width the trigger is named by the word on it', () => {
+    h.phone = true;
+    render(<DeviceActions device={device} />);
+    const trigger = screen.getByTestId('device-actions-menu');
+    expect(trigger).toHaveAccessibleName(trigger.textContent!.trim());
   });
 });

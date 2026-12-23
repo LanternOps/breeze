@@ -184,6 +184,20 @@ describe.each(STATUSES)('a %s agent: the record page gives the list\'s reason', 
   });
 });
 
+describe.each(STATUSES)('a %s agent at phone width', (status) => {
+  it('live actions and the power commands give the reason the list\'s Connect gives', async () => {
+    h.phone = true;
+    render(<DeviceActions device={{ ...base, status }} />);
+    await openMore();
+    const reason = listReason('connect', status);
+    for (const id of ['connect-desktop', 'remote-tools', 'refresh-inventory', 'reboot', 'reboot-safe-mode', 'force-reboot', 'shutdown']) {
+      const item = document.querySelector<HTMLElement>(`[role="menuitem"][data-device-action="${id}"]`)!;
+      expect(item.getAttribute('aria-disabled'), id).toBe(reason === undefined ? null : 'true');
+      if (reason !== undefined) expect(item, id).toHaveTextContent(reason);
+    }
+  });
+});
+
 describe('permissions come from the registry', () => {
   it('a read-only user is offered none of the record actions', async () => {
     h.granted = new Set(['devices:read']);

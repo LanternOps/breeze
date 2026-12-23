@@ -331,9 +331,12 @@ function DeviceRecordActions({
     remoteAccessPolicy: device.remoteAccessPolicy,
     vendorUpdates: vendorLane && { lane: vendorLane, closed: vendorLaneClosed, observe: vendorObserve },
   };
+  const isolationMenu = useIsolationMenu(device, can("devices", "execute"), menuOpen);
   const entries = deviceMenuEntries(actions, { ...deviceMenuFacts(device), record: facts }, "record")
     // The server's refusals of Start chat are stated in its dialog; who may start one is this page's to ask (#14316).
     .filter(({ id }) => (id !== START_CHAT_ACTION_ID || canStartChat) && (id !== "reboot-safe-mode" || device.os === "windows"))
+    // Isolation is an item only with its dialog behind it.
+    .filter(({ id }) => id !== "isolation" || isolationMenu.item)
     // See "Left online-only on purpose" above.
     .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
@@ -370,7 +373,6 @@ function DeviceRecordActions({
     };
   }, [asksForVendorLane, device.id]);
 
-  const isolationMenu = useIsolationMenu(device, can("devices", "execute"), menuOpen);
 
   // The menu has handed focus back to its trigger by now, so a dialog opened
   // here restores focus there.
@@ -494,7 +496,8 @@ function DeviceRecordActions({
   const moreMenu = (connect?: ConnectDesktopItem) => (
     <MenuSlot busy={loading} onOpenChange={setMenuOpen}>
       <ActionMenu
-        label={t("deviceActions.moreActions")}
+        // The name of the button is the word on it, which a phone shows.
+        label={isPhone ? t("common:labels.actions") : t("deviceActions.moreActions")}
         testId="device-actions-menu"
         items={deviceMenuItems(entries.filter(({ id }) => !inHeader(id)), choose, {
           isolation: isolationMenu.item ? { ...isolationMenu.item, onSelect: isolationMenu.item.open } : undefined,
@@ -662,10 +665,11 @@ function DeviceRecordActions({
             {remoteTools.label}
           </button>
         )}
-        {/* ActionMenu has no trigger that is disabled with a reason, so a device
-            that is not online gets a plain button in its place. */}
-        {powerItems.length > 0 && (online ? (
-          <MenuSlot busy={loading}>
+        {powerItems.length > 0 && (
+          <MenuSlot
+            busy={loading}
+            unavailable={offlineTitle === undefined ? undefined : { reason: offlineTitle, describedBy: offlineReasonId }}
+          >
             <ActionMenu
               label={t("deviceActions.power")}
               testId="device-power-menu"
@@ -674,20 +678,7 @@ function DeviceRecordActions({
               trigger={powerLabel}
             />
           </MenuSlot>
-        ) : (
-          <button
-            type="button"
-            data-testid="device-power-menu"
-            aria-haspopup="menu"
-            aria-expanded={false}
-            aria-disabled
-            title={offlineTitle}
-            aria-describedby={offlineReasonId}
-            className={OUTLINE_BUTTON}
-          >
-            {powerLabel}
-          </button>
-        ))}
+        )}
         {moreMenu()}
       </div>
       )}
