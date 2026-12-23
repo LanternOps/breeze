@@ -271,9 +271,12 @@ func (s *Session) bind(e ExpectedGateway, a netattach.Attachment, mac net.Hardwa
 	return nil
 }
 
-func (s *Session) prove(ctx context.Context, name string, index uint32, source, gateway netip.Addr) (net.HardwareAddr, error) {
+func (s *Session) prove(ctx context.Context, name string, index uint32, source, gateway netip.Addr) (_ net.HardwareAddr, err error) {
 	ctx, cancel := context.WithTimeout(ctx, ProveTimeout)
 	defer cancel()
+	if s.observer != nil && s.observer.Proof != nil {
+		defer func(at time.Time) { s.observer.Proof(at, err == nil) }(time.Now())
+	}
 	return proveGateway(ctx, gatewayproof.Interface{Name: name, Index: index, Source: source}, gateway)
 }
 
