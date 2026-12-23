@@ -49,6 +49,21 @@ review-focus item 3.
   (`routes/agents/commands.ts:143-146`, `routes/agentWs.ts:845-848`). Refusal bodies follow this rule.
 - Values pinned in Tasks 5 and 9: `ProveTimeout` 3 s, `MaxObserved` 8, `expectedGatewaysMax` 64 (index
   plan call 9), watcher restart backoff 1 s, at most 3 watcher starts per process on Windows.
+- **A proof has an age (round 2, decided).** No request with credentials is sent when the last proof is
+  older than `CredentialProofAge` (5 s), no other probe when it is older than `ProbeProofAge` (15 s). A
+  new proof runs first and sending waits for it; an SNMP repeat counts as a request. All workers share one
+  proof. A failed proof is repeated once, still without sending; then the session ends with
+  `network_changed`. Another gateway's answer ends it at once. A TCP probe takes its own timeout off the
+  15 s, because the system repeats an unanswered SYN. What is left: a change without a link event is
+  noticed up to 5 s (credentials) or 15 s (other probes) late, and the right MAC proves the gateway's
+  address, not the place.
+- **What it costs.** A /24 where nothing answers, with ARP, ping, 8 ports and two SNMP credentials: the 3
+  fixed proofs, 2 more in the host scan (38 s) and 2 more in the SNMP pass (16 s), on a simulated clock
+  (`TestBoundScan_ProofsOfASlash24`). The physical collection adds at most one per 5 s while it sends. On
+  Windows each proof deletes the gateway's neighbour entry for a moment: accepted at this rate.
+- **The link counts.** The bound interface must be running at every read, and on Linux its
+  `carrier_changes` must be the one from before the proof: a pulled cable leaves the address and the route.
+- **A guarded scan takes 65,536 addresses at most**, refused before anything is sent.
 - Fixtures: index values only. Interfaces `Ethernet` (index 4) and `Wi-Fi` (index 7); local addresses
   `192.168.1.57/24`, `192.168.1.58/24`, `10.1.2.57/24`. Each commit step stages exactly the task's Files.
 
@@ -649,15 +664,16 @@ func TestNetworkDiscoveryResultKeysUnchanged(t *testing.T) { /* unguarded, stubb
 comment line above naming this wave). Create `agent/internal/discovery/guarded_live_test.go`.
 
 - [ ] **Step 1: Write the live test.** `TestLive_GuardedScan` skips unless `BREEZE_GUARD_LIVE=1`; reads
-  `BREEZE_GUARD_GATEWAY`, `_GATEWAY_MAC`, `_SUBNET` and optional `_EXPECT=mismatch|change`. It runs
+  `BREEZE_GUARD_GATEWAY`, `_GATEWAY_MAC`, `_SUBNET` and optional `_EXPECT=mismatch|change|change-snmp`,
+  `_SNMP_TARGET` and `_SNMP_COMMUNITY`. It runs
   `Begin`, `ScanContext` (ping, port_scan `22,80,443`, hostnames), `Reprove`, logging only counts, the
   interface name and the outcome. `mismatch` expects `*MismatchError`; `change` scans ports `1-1024`,
-  logs "toggle the bound link now" and expects `ErrNetworkChanged` within 120 s.
+  logs "move the port to the other network now" and expects `ErrNetworkChanged` within 5 minutes; `change-snmp` does the same in the SNMP pass.
 - [ ] **Step 2: Run it on Windows, macOS and Linux** as Administrator or root against a real router, built
   as release builds are (Linux and Windows `CGO_ENABLED=0`; macOS once with `0`, once with `1`):
 
 ```bash
-cd agent && BREEZE_GUARD_LIVE=1 BREEZE_GUARD_GATEWAY=<gw> BREEZE_GUARD_GATEWAY_MAC=<mac> BREEZE_GUARD_SUBNET=<lan>/24 \
+cd agent && sudo BREEZE_GUARD_LIVE=1 BREEZE_GUARD_GATEWAY=<gw> BREEZE_GUARD_GATEWAY_MAC=<mac> BREEZE_GUARD_SUBNET=<lan>/24 \
   go test -count=1 -v -run TestLive_GuardedScan ./internal/discovery/
 # again with BREEZE_GUARD_EXPECT=mismatch and a wrong MAC, then BREEZE_GUARD_EXPECT=change
 ```

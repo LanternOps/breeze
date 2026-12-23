@@ -458,7 +458,10 @@ type Binding struct {
 	InterfaceIndex       uint32
 	SourceAddress        netip.Addr
 	Nameservers          []netip.AddrPort // the interface's own, never a loopback stub (unreachable when bound)
+	Proven               func(ctx context.Context, maxAge time.Duration) error // set by the session; use AwaitProof
 }
+const CredentialProofAge, ProbeProofAge = 5 * time.Second, 15 * time.Second
+func (b Binding) AwaitProof(ctx context.Context, maxAge time.Duration) error // call before every send; an error means: do not send
 func (b Binding) Control() func(network, address string, c syscall.RawConn) error // an incomplete binding fails the open
 func (b Binding) Dialer(timeout time.Duration) *net.Dialer                  // TCP: LocalAddr + netbind.Control
 func (b Binding) UDPDialer(timeout time.Duration) *net.Dialer               // UDP needs its own local address type
@@ -488,9 +491,13 @@ the system resolver.
 One process-wide change watcher fans out to sessions (`networkcontext.WatchChanges` is started once;
 on Windows each start allocates a callback slot that is never freed, so there are at most 3 per
 process). It keeps running after the last session. `WatchChanges` names no interface, so the watcher
-compares a fresh read with what `Begin` saw: **the watch compares state, not events**. A state that is
-back by the time of the read counts as unchanged; the re-proves before credentials and before posting
+compares a fresh read with what `Begin` saw: **the watch compares state, not events**. An address or a
+route that is back by the time of the read counts as unchanged; a link that went down does not, on Linux
+also when it is up again. The re-proves before credentials and before posting
 are required regardless. A missing neighbour entry is not a change, a different gateway MAC is.
+When the guard itself fails (the watcher ended, a table was too large, a read did not end within 3 s) the
+cause wraps `ErrNetworkChanged` and its text says which. Work that sends through a binding calls
+`AwaitProof` before each send; the resolver does so by itself.
 
 **D5. `agent/internal/discovery`** (W02c): `ScanConfig` gains `Bind *netguard.Binding` (or an
 equivalent local type if the import would cycle), and `Scanner` gains
