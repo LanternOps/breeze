@@ -256,10 +256,11 @@ describe('ReliableInputRouter — fallback and bounds', () => {
   it('drops presses with a notice when input-r is backed up, instead of growing the buffer', () => {
     const { router, reliable, onNotice } = reliableSetup();
     reliable!.bufferedAmount = MAX_RELIABLE_BUFFERED_BYTES + 1;
-    expect(router.send({ type: 'key_down', key: 'a' })).toBe('dropped');
     expect(router.send({ type: 'mouse_scroll', x: 0, y: 0, delta: 1 })).toBe('dropped');
+    expect(onNotice).not.toHaveBeenCalled(); // a wheel step is not worth one
+    expect(router.send({ type: 'key_down', key: 'a' })).toBe('dropped');
     expect(reliable!.sent).toHaveLength(1);
-    expect(onNotice).toHaveBeenCalled();
+    expect(onNotice).toHaveBeenCalledWith('inputBackedUp');
   });
 
   it('a backlog drop does not consume a seq, so the next move barrier is still reachable', () => {
