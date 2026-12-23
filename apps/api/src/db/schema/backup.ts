@@ -386,6 +386,9 @@ export const backupJobs = pgTable(
     seedSliceKindChk: check('backup_jobs_seed_slice_kind_chk', sql`${table.seedSliceKind} IN ('seed', 'reconcile')`),
     seedSeriesIdx: index('backup_jobs_seed_series_idx').on(table.seedSeriesId)
       .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    // The first part of each later series (services/backupSeedProtection.ts).
+    laterSeriesIdx: index('backup_jobs_later_series_idx').on(table.seedSeriesId)
+      .where(sql`${table.status} = 'checkpointed' AND ${table.seedOrdinal} = 1 AND ${table.baseSnapshotId} IS NOT NULL AND ${table.seedSeriesId} IS NOT NULL`),
     seedSeriesFk: foreignKey({
       name: 'backup_jobs_seed_series_org_fk',
       columns: [table.seedSeriesId, table.orgId],
@@ -619,6 +622,9 @@ export const backupSnapshots = pgTable(
       sql`${table.coverageKind} IN ('seed_checkpoint', 'selection_complete')`),
     seedSeriesIdx: index('backup_snapshots_seed_series_idx').on(table.seedSeriesId)
       .where(sql`${table.seedSeriesId} IS NOT NULL`),
+    // Final parts that wait for their check (services/backupSeedProtection.ts).
+    waitingPartIdx: index('backup_snapshots_waiting_part_idx').on(table.seedSeriesId)
+      .where(sql`${table.coverageKind} = 'selection_complete' AND ${table.seedPromotedAt} IS NULL AND ${table.seedSeriesId} IS NOT NULL`),
     seedSeriesFk: foreignKey({
       name: 'backup_snapshots_seed_series_org_fk',
       columns: [table.seedSeriesId, table.orgId],

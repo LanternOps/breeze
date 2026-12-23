@@ -1,3 +1,4 @@
+import { laterCheckpointSql } from '../../services/backupSeedProtection';
 import { reportedBackupPhase } from '../../services/backupWriterPhase';
 import { and, eq, getTableColumns, sql, inArray, isNotNull, max } from 'drizzle-orm';
 import { db } from '../../db';
@@ -33,7 +34,12 @@ export function backupJobColumns() {
   const writerPhase = sql<'waiting_for_previous_writer' | null>`CASE WHEN ${backupJobs.status} = 'running'
     AND COALESCE(${phase}, ${backupJobs.seedResult}->>'seedPhase') = 'waiting_for_previous_writer'
     THEN 'waiting_for_previous_writer' END`;
-  return { ...columns, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
+  const autoRefusal = sql<string | null>`${backupJobs.seedResult}->>'autoRefusal'`;
+  // Only retention gives a final part this status, when it removes one that
+  // never became the restore point (jobs/backupRetention.ts). It has no next run.
+  const partUnused = sql<boolean>`(${backupJobs.status} = 'checkpointed'
+    AND coalesce(${backupJobs.seedResult}->>'seedCoverageKind', '') = 'selection_complete')`;
+  return { ...columns, laterSeries: laterCheckpointSql(), partUnused, autoRefusal, agentRestarted: backupRestartColumn(), warning: backupWarningColumn(), phase, phaseFiles, bytesProcessed, uploadCountReported, writerWaitUntil, writerPhase };
 }
 
 // Return only the redacted diagnostic, never the job's internal dispatch fields.

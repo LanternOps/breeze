@@ -94,13 +94,16 @@ beforeEach(() => {
 });
 
 describe('states', () => {
-  it('a 403 shows access denied with a way to the list, and no Retry', async () => {
+  it('a 403 shows access denied with a way to the list, and Retry reads the flow again', async () => {
     api.getFlow.mockRejectedValue(failure(403));
     render(<FlowDetailPage flowId={ID} />);
     expect(await screen.findByTestId('flow-forbidden')).toBeInTheDocument();
     expect(screen.getByTestId('flow-forbidden-action')).toHaveAttribute('href', '/flows');
     expect(screen.queryByTestId('flow-error-action')).toBeNull();
     expect(screen.queryByTestId('flow-not-found')).toBeNull();
+    api.getFlow.mockRejectedValue(failure(404));
+    await userEvent.click(screen.getByTestId('flow-forbidden-retry'));
+    expect(await screen.findByTestId('flow-not-found')).toBeInTheDocument();
   });
 
   it('a 404 names the object and links the list', async () => {
@@ -116,6 +119,18 @@ describe('states', () => {
     await userEvent.click(await screen.findByTestId('flow-error-action'));
     expect(await screen.findByTestId('flow-name')).toHaveTextContent('Nightly offline report');
     expect(api.getFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [403, 'flow-forbidden'],
+    [404, 'flow-not-found'],
+    [500, 'flow-error'],
+  ])('a %i has exactly one first-level heading, and so has the loading state before it', async (status, testId) => {
+    api.getFlow.mockRejectedValue(failure(status));
+    render(<FlowDetailPage flowId={ID} />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    await screen.findByTestId(testId);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Flow');
   });
 
   it('says that it is loading, also while it is not known yet whether flows are on', () => {
@@ -361,6 +376,8 @@ describe('header', () => {
     expect(screen.getByTestId('flow-slug').textContent).toBe('nightly_offline');
     expect(screen.getByTestId('flow-status')).toHaveTextContent('Draft');
     expect(within(screen.getByRole('navigation')).getByRole('link')).toHaveAttribute('href', '/flows');
+    expect(screen.getByTestId('flow-back')).toBe(within(screen.getByRole('navigation')).getByRole('link'));
+    expect(within(screen.getByTestId('flow-tabs')).getAllByRole('tab')).not.toHaveLength(0);
   });
 
   it('a partner-wide flow shows its badge and no organization', async () => {
@@ -380,6 +397,8 @@ describe('header', () => {
     const ids = ['flow-moved-from', 'flow-shadowing-notice', 'flow-paused-reason', 'flow-refusal-banner'];
     const drawn = [...screen.getByTestId('flow-banners').querySelectorAll('[data-testid]')].map((el) => el.getAttribute('data-testid'));
     expect(drawn.filter((id) => ids.includes(id!))).toEqual(ids);
+    // Each stands in a box of the header's own, which keeps the space between them.
+    for (const id of ids) expect(screen.getByTestId(id).parentElement!.parentElement).toBe(screen.getByTestId('flow-banners'));
   });
 
   it('a notice stays the same element when one above it goes away', async () => {

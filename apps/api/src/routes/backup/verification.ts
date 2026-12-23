@@ -1,3 +1,4 @@
+import { PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { and, eq } from 'drizzle-orm';
@@ -103,6 +104,7 @@ export function classifyVerificationRunError(error: unknown): { message: string;
     return { message, code: 'DISPATCH', status: error.statusCode };
   }
   const isValidation = error instanceof Error && (
+    message === PRIVATE_CHECKPOINT.error ||
     message.includes('not found') ||
     message.includes('does not belong') ||
     message.includes('required')

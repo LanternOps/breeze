@@ -28,12 +28,6 @@ async function loadFlow(flowId: string): Promise<FlowRecord> {
 /** `#step-<id>` selects a step in the Overview's list (`FlowStepList`). */
 const tabOfHash = (hash: string): string | undefined => (hash.startsWith('step-') ? 'overview' : undefined);
 
-/** The store reads `/config` once, also when that read failed. */
-function readConfigAgain(): void {
-  useFeaturesStore.setState({ loaded: false });
-  void useFeaturesStore.getState().load();
-}
-
 /**
  * Flow detail (#5218 W3 PR B review surface; #5219 W4 adds enable / disable /
  * run-now; Flows completion W01e #12438 adds Edit and Delete draft) on the
@@ -48,6 +42,7 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
   const { t } = useTranslation('flows');
   const { enabled, loaded } = useFlowsGate();
   const configOk = useFeaturesStore((s) => s.configOk);
+  const reloading = useFeaturesStore((s) => s.reloading);
   // Keyed: a dialog or a notice of one flow never passes to the next.
   if (enabled) return <FlowRecordPage key={flowId} flowId={flowId} />;
   return (
@@ -56,8 +51,8 @@ export default function FlowDetailPage({ flowId }: { flowId: string }) {
         id={flowId}
         object={t('flowRecord.object')}
         home={{ href: FLOWS_HREF, label: t('detail.back') }}
-        status={loaded ? { kind: configOk ? 'notFound' : 'error' } : 'loading'}
-        onRetry={readConfigAgain}
+        status={loaded && !reloading ? { kind: configOk ? 'notFound' : 'error' } : 'loading'}
+        onRetry={() => void useFeaturesStore.getState().reload()}
         testId="flow"
       />
     </StateRegion>
@@ -209,6 +204,7 @@ function FlowRecordPage({ flowId }: { flowId: string }) {
           })
         }
         tabs={tabs}
+        tabStripTestId="flow-tabs"
         resolveTab={tabOfHash}
       />
 

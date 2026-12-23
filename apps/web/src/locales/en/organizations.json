@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Organization",
     "header": {
       "type": {
         "customer": "Customer",
@@ -27,7 +26,6 @@
       "workHere": "Work in this org",
       "workHereToast": "Switched to {{orgName}}",
       "settings": "Settings",
-      "more": "More actions",
       "archive": "Archive",
       "merge": "Merge",
       "restore": "Restore",
@@ -46,32 +44,12 @@
       "trust": "Trust Center",
       "activity": "Activity"
     },
-    "comingSoon": {
-      "title": "Coming shortly",
-      "description": "This tab lands in the next update of the organization record."
-    },
     "devices": {
-      "loadError": "Couldn't load devices for this organization.",
-      "searchPlaceholder": "Search devices",
-      "searchLabel": "Search devices by hostname",
-      "statusFilterLabel": "Filter by status",
-      "siteFilterLabel": "Filter by site",
       "noneEnrolled": "No devices enrolled in {{orgName}} yet",
       "addDevice": "Add device",
-      "noMatches": "No devices match",
-      "clearFilters": "Clear filters",
-      "capNotice": "Showing the first {{limit}} devices",
-      "openInDevices": "Open in Devices",
-      "allStatuses": "All statuses",
-      "allSites": "All sites",
       "status": {
         "online": "Online",
-        "offline": "Offline",
-        "maintenance": "Maintenance",
-        "decommissioned": "Removed",
-        "quarantined": "Quarantined",
-        "updating": "Updating",
-        "pending": "Pending"
+        "offline": "Offline"
       }
     },
     "overview": {
@@ -87,9 +65,7 @@
         "invoicesOverdue_other": "{{count}} overdue",
         "invoicesNothingDue": "Nothing due",
         "contacts": "Contacts",
-        "portalUsers": "Portal users",
-        "sites": "Sites",
-        "lastActivity": "Last activity"
+        "portalUsers": "Portal users"
       },
       "activity": {
         "title": "Recent activity",
@@ -155,16 +131,9 @@
       "description": "Organization records are a partner-level view. Your sign-in is scoped to a single organization, so there is nothing to switch between here.",
       "action": "Go to the dashboard"
     },
-    "notFound": {
-      "title": "Organization not found",
-      "description": "This organization does not exist, or you no longer have access to it.",
-      "action": "Back to organizations"
-    },
     "error": {
-      "title": "Could not load this organization",
-      "description": "Something went wrong fetching the record. Check your connection and try again."
+      "title": "Could not load this organization"
     },
-    "loading": "Loading organization…",
     "tickets": {
       "tabs": {
         "open": "Open",

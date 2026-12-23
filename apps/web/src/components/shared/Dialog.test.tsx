@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -73,5 +74,52 @@ describe('Dialog', () => {
     screen.getByTestId('second').focus();
     await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
     expect(screen.getByTestId('second')).toHaveFocus();
+  });
+
+  it('keeps Shift+Tab inside when focus is on text before the first control', () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <p tabIndex={-1} data-testid="result">Done</p>
+        <button type="button" data-testid="first">First</button>
+        <button type="button" data-testid="last">Last</button>
+      </Dialog>,
+    );
+    screen.getByTestId('result').focus();
+    // The browser would go to what stands before the dialog.
+    expect(fireEvent.keyDown(screen.getByTestId('result'), { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(screen.getByTestId('last')).toHaveFocus();
+    // Forward, the browser finds the first control itself.
+    screen.getByTestId('result').focus();
+    expect(fireEvent.keyDown(screen.getByTestId('result'), { key: 'Tab' })).toBe(true);
+  });
+
+  it('leaves Shift+Tab to an overlay of its content that is drawn elsewhere in the page', () => {
+    const host = document.body.insertBefore(document.createElement('div'), document.body.firstChild);
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <button type="button">First</button>
+        {createPortal(<button type="button" data-testid="option">Option</button>, host)}
+        <button type="button">Last</button>
+      </Dialog>,
+    );
+    const option = screen.getByTestId('option');
+    option.focus();
+    // React passes the key on to the dialog, although the overlay is not inside its panel.
+    expect(fireEvent.keyDown(option, { key: 'Tab', shiftKey: true })).toBe(true);
+    expect(option).toHaveFocus();
+    host.remove();
+  });
+
+  it('keeps Shift+Tab inside when the panel itself has focus', () => {
+    render(
+      <Dialog open onClose={vi.fn()} title="Example">
+        <button type="button">First</button>
+        <button type="button" data-testid="last">Last</button>
+      </Dialog>,
+    );
+    const panel = screen.getByRole('dialog');
+    panel.focus();
+    fireEvent.keyDown(panel, { key: 'Tab', shiftKey: true });
+    expect(screen.getByTestId('last')).toHaveFocus();
   });
 });

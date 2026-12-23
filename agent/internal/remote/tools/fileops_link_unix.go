@@ -17,3 +17,7 @@ func isReparsePoint(_ os.FileInfo) bool {
 func isSharingViolation(_ error) bool {
 	return false
 }
+
+// isFolderLinkEntry: symbolic links are the only links to a folder here, and
+// os.ModeSymlink reports them.
+func isFolderLinkEntry(_ os.FileInfo) bool { return false }
