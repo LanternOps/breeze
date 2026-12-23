@@ -126,7 +126,7 @@ func TestManySmallPiecesGoOutAsFew(t *testing.T) {
 	for i := 0; i < len(want); i += 40 {
 		mustWrite(t, target, want[i:i+40])
 	}
-	target.Close()
+	_ = target.Close()
 	if err := r.awaitClose(t); err != nil {
 		t.Fatalf("close error = %v", err)
 	}
@@ -144,7 +144,7 @@ func TestSlowSingleBytesAreNotHeldBack(t *testing.T) {
 	_, target := startRelay(t, r)
 	const n = 20
 	var sent []time.Time
-	for i := 0; i < n; i++ {
+	for i := range n {
 		sent = append(sent, time.Now())
 		mustWrite(t, target, []byte{byte(i)})
 		for deadline := time.Now().Add(2 * time.Second); r.count() <= i; time.Sleep(100 * time.Microsecond) {
@@ -267,7 +267,7 @@ func TestLargeStreamWithASlowSenderIsBoundedAndWhole(t *testing.T) {
 		left -= n
 		reads++
 	}
-	target.Close()
+	_ = target.Close()
 	if err := r.awaitClose(t); err != nil {
 		t.Fatalf("close error = %v", err)
 	}
@@ -287,13 +287,13 @@ func TestLargeStreamWithASlowSenderIsBoundedAndWhole(t *testing.T) {
 }
 
 func TestLastBytesArriveBeforeTheClose(t *testing.T) {
-	for i := 0; i < 50; i++ {
+	for i := range 50 {
 		r := &relay{delay: time.Millisecond}
 		_, target := startRelay(t, r)
 		want := randomBytes(3000 + i)
 		mustWrite(t, target, want[:1000])
 		mustWrite(t, target, want[1000:])
-		target.Close()
+		_ = target.Close()
 		if err := r.awaitClose(t); err != nil {
 			t.Fatalf("close error = %v", err)
 		}
@@ -365,7 +365,7 @@ func TestTheCauseOfTheEndIsReportedAfterTheData(t *testing.T) {
 			}
 			s.start()
 			mustWrite(t, target, []byte("last words"))
-			target.Close()
+			_ = target.Close()
 			if err := r.awaitClose(t); !errors.Is(err, tc.want) {
 				t.Fatalf("close error = %v, want %v", err, tc.want)
 			}

@@ -163,7 +163,7 @@ func TestSendDesktopFrame_ChannelFull(t *testing.T) {
 
 func TestSendTunnelData_GivesUpWhenItsTunnelIsClosed(t *testing.T) {
 	c := newTestClient("http://localhost", noopHandler)
-	for i := 0; i < cap(c.binaryFrameChan); i++ {
+	for range cap(c.binaryFrameChan) {
 		c.binaryFrameChan <- []byte("filler")
 	}
 	closed := make(chan struct{})
@@ -185,7 +185,7 @@ func TestSendTunnelData_GivesUpWhenItsTunnelIsClosed(t *testing.T) {
 	}
 
 	<-c.binaryFrameChan // with room, too, a closed tunnel sends nothing
-	for i := 0; i < 50; i++ {
+	for range 50 {
 		if err := c.SendTunnelData("tunnel-1", []byte{1}, closed); !errors.Is(err, ErrTunnelClosed) {
 			t.Fatalf("error = %v, want ErrTunnelClosed", err)
 		}

@@ -12,7 +12,7 @@ func TestRepeatLimitWritesOncePerKeyAndCounts(t *testing.T) {
 	if write, held := l.allowAt("a", now); !write || held != 0 {
 		t.Fatalf("first line: %v, %d", write, held)
 	}
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if write, _ := l.allowAt("a", now.Add(9*time.Second)); write {
 			t.Fatal("a repeated line was written within the interval")
 		}
@@ -31,7 +31,7 @@ func TestRepeatLimitWritesOncePerKeyAndCounts(t *testing.T) {
 func TestRepeatLimitForgetsTheOldestKey(t *testing.T) {
 	var l RepeatLimit
 	now := time.Unix(1000, 0)
-	for i := 0; i <= maxRepeatKeys; i++ {
+	for i := range maxRepeatKeys + 1 {
 		l.allowAt(fmt.Sprint(i), now.Add(time.Duration(i)*time.Millisecond))
 	}
 	if len(l.keys) != maxRepeatKeys {

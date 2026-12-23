@@ -532,14 +532,14 @@ func TestTunnelPiecesDoNotFillTheLog(t *testing.T) {
 	const n = 500
 	r := &laneRecorder{}
 	c := newLaneClient(t, r)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		c.dispatchStreamCommand(tunnelCmd("t1", i))
 		c.dispatchStreamCommand(tunnelCmd("t2", i))
 		c.dispatchStreamCommand(inputCmd("d1", i, "key_press"))
 	}
 	eventually(t, "all ran", func() bool { return r.count("tunnel_data") == 2*n && r.count("desktop_input") == n })
 	lines := map[string]int{}
-	for _, line := range strings.Split(buf.String(), "\n") {
+	for line := range strings.SplitSeq(buf.String(), "\n") {
 		for _, cmdType := range []string{"tunnel_data", "desktop_input"} {
 			if strings.Contains(line, "dispatching command") && strings.Contains(line, "commandType="+cmdType) {
 				lines[cmdType]++
@@ -561,7 +561,7 @@ func TestDataForADeadTunnelDoesNotFillTheLog(t *testing.T) {
 	c.dispatchStreamCommand(closeCmd("t1"))
 	eventually(t, "the close ran", func() bool { return r.count("tunnel_close") == 1 })
 	before := strings.Count(buf.String(), "\n")
-	for i := 0; i < 5000; i++ {
+	for i := range 5000 {
 		c.dispatchStreamCommand(tunnelCmd("t1", i))
 	}
 	if lines := strings.Count(buf.String(), "\n") - before; lines != 1 {

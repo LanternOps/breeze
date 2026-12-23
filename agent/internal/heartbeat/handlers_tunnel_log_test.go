@@ -13,7 +13,7 @@ import (
 
 func countLines(log, message, with string) int {
 	n := 0
-	for _, line := range strings.Split(log, "\n") {
+	for line := range strings.SplitSeq(log, "\n") {
 		if strings.Contains(line, message) && strings.Contains(line, with) {
 			n++
 		}
@@ -30,7 +30,7 @@ func freshTunnelLogs(t *testing.T) *syncBuffer {
 
 func TestFailedTunnelSendsAreLoggedOncePerTunnelAndReason(t *testing.T) {
 	buf := freshTunnelLogs(t)
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		noteTunnelSend("t1", errors.New("client is stopped"))
 		noteTunnelSend("t2", errors.New("client is stopped"))
 		noteTunnelSend("t2", errors.New("another reason"))
@@ -55,7 +55,7 @@ func TestTunnelDataCommandsAreLoggedOncePerTunnel(t *testing.T) {
 		}
 	}
 	h := &Heartbeat{}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		h.executeCommand(Command{ID: fmt.Sprintf("data-%d", i), Type: tools.CmdTunnelData, Payload: map[string]any{"tunnelId": "t1"}})
 		h.executeCommand(Command{ID: "data-0", Type: tools.CmdTunnelData, Payload: map[string]any{"tunnelId": "t1"}})
 		h.executeCommand(Command{ID: fmt.Sprintf("input-%d", i), Type: tools.CmdDesktopInput})
