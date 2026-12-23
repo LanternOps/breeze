@@ -45,7 +45,7 @@ var harmlessNames = map[string]*regexp.Regexp{
 		`|SHA\d*|SNMPError|Snmp(PDU|Packet|V3\w*|Version)|TimeTicks|ToBigInt|Uinteger32|UserSecurityModel|UsmSecurityParameters|Version(1|2c|3)|WalkFunc)$`),
 	"net/http": regexp.MustCompile(`^(Header|Method\w+|Status\w+)$`),
 	"github.com/breeze-rmm/agent/internal/httputil":     regexp.MustCompile(`^RetryConfig$`),
-	"github.com/breeze-rmm/agent/internal/snmppoll":     regexp.MustCompile(`^(OctetStringToText|SNMP(Auth|Client|ClientConfig|Version)|SnmpStatusError|Version(1|2c|3)|\w+OID|AssembleFdbV2|Fdb(Column|Status\w+|Tables|V2Row)|NewFdbColumn|Parse(Auth|Priv)Protocol|VLANMappingComplete)$`),
+	"github.com/breeze-rmm/agent/internal/snmppoll":     regexp.MustCompile(`^(OctetStringToText|SNMP(Auth|Client|ClientConfig|Device|Metric|Version)|SnmpStatusError|Version(1|2c|3)|\w+OID|AssembleFdbV2|Fdb(Column|Status\w+|Tables|V2Row)|NewFdbColumn|Parse(Auth|Priv)Protocol|VLANMappingComplete)$`),
 	"github.com/breeze-rmm/agent/internal/netguard":     regexp.MustCompile(`^(Binding|CredentialProofAge|Err[A-Z]\w*|ExpectedGateway|MaxObserved|MismatchError|ProbeProofAge|RepeatedProbeAge)$`),
 	"github.com/breeze-rmm/agent/internal/netattach":    regexp.MustCompile(`^Attachment$`),
 	"github.com/breeze-rmm/agent/internal/gatewayproof": regexp.MustCompile(`^(Err[A-Z]\w*|Interface)$`),
@@ -58,7 +58,7 @@ var harmlessNames = map[string]*regexp.Regexp{
 // use of the package p.
 var allowedOpens = map[string][]string{
 	// The probes of the scan, all behind the openers variable.
-	"netops.go": {"net.DialTimeout", "net.LookupAddr", "icmp.ListenPacket", "procspawn.Command", "snmppoll.NewClient"},
+	"netops.go": {"net.DialTimeout", "net.LookupAddr", "icmp.ListenPacket", "procspawn.Command", "snmppoll.CollectMetrics", "snmppoll.NewClient"},
 	"arp.go":    {"pcap.OpenLive"},
 	// The upload to the Breeze API, through the heartbeat's client and after the
 	// last proof. It is no probe of the network.
@@ -254,7 +254,7 @@ func TestSeamGuardSeesOpens(t *testing.T) {
 // Within netops.go each open is in one of the openers' own functions, and
 // nothing but the openers variable refers to those.
 func TestSystemOpenersAreReachedOnlyThroughTheVariable(t *testing.T) {
-	private := map[string]bool{"systemDialTCP": true, "systemListenICMP": true, "systemNewSNMPClient": true, "systemLookupAddr": true, "systemNeighbors": true, "scanARPWith": true}
+	private := map[string]bool{"systemDialTCP": true, "systemListenICMP": true, "systemNewSNMPClient": true, "systemCollectSNMP": true, "systemLookupAddr": true, "systemNeighbors": true, "scanARPWith": true}
 	for _, path := range sourceFiles(t, "*.go") {
 		f := parseFile(t, path)
 		for _, d := range f.Decls {
