@@ -42,7 +42,6 @@ components/settings/portalAccess/EntraTenantPanel.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentList.tsx
 components/software/SoftwareVersionManager.tsx
-components/time/TimesheetPage.tsx
 components/topology/TopologyTemplateApply.tsx
 components/vulnerabilities/CveDrawer.tsx
 components/vulnerabilities/FindingStatus.tsx

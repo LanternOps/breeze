@@ -4,9 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, handleActionError } from '../../lib/runAction';
+import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import MaturityBadge from '../shared/MaturityBadge';
 
@@ -59,6 +62,9 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
   const [forbidden, setForbidden] = useState(false);
   const [convertOpenId, setConvertOpenId] = useState<string | null>(null);
   const [convertOrgId, setConvertOrgId] = useState('');
+  // The email the Dismiss question is about, and whether its request runs.
+  const [dismissing, setDismissing] = useState<QueueRow | null>(null);
+  const [dismissBusy, setDismissBusy] = useState(false);
 
   const friendlyCode = useCallback((code: string): string | undefined => {
     const friendlyCodes: Record<string, string> = {
@@ -150,6 +156,8 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
 
   const dismiss = useCallback(
     async (id: string) => {
+      const outcome = watchOutcome();
+      setDismissBusy(true);
       try {
         await runAction({
           request: () =>
@@ -157,13 +165,23 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
           errorFallback: t('inboundReviewQueue.dismissFailed'),
           successMessage: t('inboundReviewQueue.dismissed'),
           friendly: friendlyCode,
+          parseSuccess: requireApiAnswer,
+          suppressErrorToast: outcome.suppressErrorToast,
           onUnauthorized: UNAUTHORIZED,
         });
-        await loadQueue(page);
       } catch (err) {
-        handleActionError(err, t('inboundReviewQueue.dismissFailed'));
-        await loadQueue(page);
+        if (!outcome.saidNotKnown(t('inboundReviewQueue.dismissDialog.notKnown'))) {
+          handleActionError(err, t('inboundReviewQueue.dismissFailed'));
+        }
       }
+      // Read again in every case: a refused email may be handled already.
+      try {
+        await loadQueue(page);
+      } catch {
+        setError(true);
+      }
+      setDismissBusy(false);
+      setDismissing(null);
     },
     [friendlyCode, page, loadQueue, t],
   );
@@ -281,7 +299,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
                   </button>
                   <button
                     type="button"
-                    onClick={() => void dismiss(r.id)}
+                    onClick={() => setDismissing(r)}
                     className="text-muted-foreground hover:text-foreground"
                     data-testid={`inbound-dismiss-${r.id}`}
                   >
@@ -321,6 +339,20 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
           </button>
         </div>
       )}
+      <ConfirmDialog
+        open={dismissing !== null}
+        onClose={() => { if (!dismissBusy) setDismissing(null); }}
+        onConfirm={() => { if (dismissing) void dismiss(dismissing.id); }}
+        title={t('inboundReviewQueue.dismissDialog.title')}
+        message={t('inboundReviewQueue.dismissDialog.message', {
+          subject: dismissing?.subject ?? t('inboundReviewQueue.noSubject'),
+          sender: dismissing?.fromAddress ?? t('inboundReviewQueue.unknownSender'),
+        })}
+        confirmLabel={t('inboundReviewQueue.dismissDialog.confirm')}
+        isLoading={dismissBusy}
+        dialogTestId="inbound-dismiss-dialog"
+        confirmTestId="inbound-dismiss-confirm"
+      />
     </section>
   );
 }

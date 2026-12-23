@@ -35,6 +35,11 @@
     "confirm": "Resolver de todos modos",
     "cancel": "Volver"
   },
+  "deleteConfirm": {
+    "title": "¿Eliminar paso?",
+    "message": "Se quitará de forma permanente «{{step}}» de la lista de verificación. No se puede deshacer.",
+    "notKnown": "No llegó respuesta, así que no se sabe si el paso se eliminó. La lista se vuelve a cargar."
+  },
   "errors": {
     "loadFailed": "No se pudo cargar la lista de verificación.",
     "saveFailed": "No se pudo guardar el paso de la lista de verificación.",

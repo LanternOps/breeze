@@ -35,6 +35,11 @@
     "confirm": "Resolve anyway",
     "cancel": "Go back"
   },
+  "deleteConfirm": {
+    "title": "Delete step?",
+    "message": "This permanently removes “{{step}}” from the checklist. It can't be undone.",
+    "notKnown": "No answer came back, so it is not known whether the step was deleted. The checklist is read again."
+  },
   "errors": {
     "loadFailed": "Failed to load the checklist.",
     "saveFailed": "Failed to save the checklist step.",

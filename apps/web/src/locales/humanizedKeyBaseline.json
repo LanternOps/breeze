@@ -3904,7 +3904,6 @@
   "tickets.ticketsPage.filterByCategory",
   "tickets.ticketsPage.filterByPriority",
   "tickets.ticketsPage.reviewQueue",
-  "tickets.ticketsPage.selectAll",
   "tickets.ticketsPage.sortTickets",
   "tickets.ticketsPage.status.on_hold",
   "tickets.ticketsPage.ticketRestored",
