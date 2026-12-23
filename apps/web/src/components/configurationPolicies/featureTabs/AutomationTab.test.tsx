@@ -14,6 +14,7 @@ const hookError: { error?: string; errorDetail?: { status: number; code?: string
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('./useFeatureLink', () => ({
@@ -899,6 +900,21 @@ describe('AutomationTab — a stored choice outside of the lists', () => {
   ])('%j reads as "%s" and is saved as it was', async (action, text) => {
     open(action);
     await waitFor(() => expect(picker()).toHaveTextContent(text));
+    expect(await savedAction()).toEqual(action);
+  });
+
+  it.each([
+    [{ type: 'run_script', script_id: 's9' }, 'Far script', '/scripts?limit=200&search=zulu'],
+    [{ type: 'deploy_software', catalog_id: 'c9' }, 'Far package', '/software/catalog?limit=100&search=zulu'],
+  ])('%j stays as it is through a search and a change of another field', async (action, text, searchUrl) => {
+    open(action);
+    await waitFor(() => expect(picker()).toHaveTextContent(text));
+    fireEvent.click(picker());
+    fireEvent.change(screen.getByPlaceholderText('Search...'), { target: { value: 'zulu' } });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(searchUrl));
+    fireEvent.click(picker());
+    expect(picker()).toHaveTextContent(text);
+    fireEvent.change(screen.getByDisplayValue('Nightly'), { target: { value: 'Weekly' } });
     expect(await savedAction()).toEqual(action);
   });
 

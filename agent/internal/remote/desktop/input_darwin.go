@@ -548,7 +548,7 @@ func modifiersToFlags(modifiers []string) C.int {
 }
 
 func normalizeKeyName(key string) string {
-	return strings.ToLower(strings.TrimSpace(key))
+	return strings.ToLower(TrimKeyName(key))
 }
 
 // cgTap is the cgMouse*/cgFlagsChanged tap argument: 1 for the session tap

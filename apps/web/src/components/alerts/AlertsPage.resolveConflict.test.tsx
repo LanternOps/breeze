@@ -21,8 +21,10 @@ import { fetchWithAuth } from '../../stores/auth';
  * narrative style of AlertDetailPage.resolveConflict.test.tsx.
  */
 
-vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -30,12 +32,6 @@ vi.mock('../shared/Toast', () => ({ showToast: (a: unknown) => showToast(a) }));
 
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
-
-// The device filter bar issues its own fetches; stub it out so the page's
-// alert/device fetches are the only traffic under test.
-vi.mock('../filters/DeviceFilterBar', () => ({
-  DeviceFilterBar: () => null
-}));
 
 // Pin the org-scope selector so the page doesn't try to read a real store.
 // Fields beyond orgScope/currentOrgId satisfy useOrgScope() (#4147 gate): a

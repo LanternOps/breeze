@@ -8,12 +8,14 @@ import { useChangeForPolicy } from "./useChangeForPolicy";
 import { featureEditProps } from "./featureEditAction";
 import PolicyLinkSelector from "./PolicyLinkSelector";
 import SoftwarePolicyCoverageBadge from "../../software/SoftwarePolicyCoverageBadge";
+import { useOrgStore } from "../../../stores/orgStore";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 type PolicySummary = {
   /** The policy it was read for: the selection can have moved on. */
   id: string;
   name: string;
+  orgId?: string | null;
   mode: string;
   rules?: {
     software?: Array<{
@@ -27,8 +29,10 @@ export default function SoftwarePolicyTab({
   existingLink,
   onLinkChanged,
   parentLink,
+  orgId,
 }: FeatureTabProps) {
   useTranslation("policies");
+  const organizations = useOrgStore((s) => s.organizations);
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
   const isInherited = !!parentLink && !existingLink;
   const change = useChangeForPolicy(isInherited);
@@ -63,6 +67,7 @@ export default function SoftwarePolicyTab({
             setLinkedPolicySummary({
               id: selectedPolicyId,
               name: data.name,
+              orgId: data.orgId,
               mode: data.mode,
               rules: data.rules,
             });
@@ -138,6 +143,19 @@ export default function SoftwarePolicyTab({
                 linkedPolicySummary?.id === selectedPolicyId
                   ? linkedPolicySummary?.name
                   : undefined
+              }
+              selectedOrgId={
+                linkedPolicySummary?.id === selectedPolicyId
+                  ? linkedPolicySummary?.orgId
+                  : undefined
+              }
+              ownerLabel={(owner) =>
+                owner === orgId
+                  ? null
+                  : (organizations.find((o) => o.id === owner)?.name ??
+                    i18n.t(
+                      "policies:configurationPolicies.featureTabs.policyLinkSelector.otherOrg",
+                    ))
               }
               onSelect={setSelectedPolicyId}
             />

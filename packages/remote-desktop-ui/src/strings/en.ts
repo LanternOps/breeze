@@ -179,6 +179,8 @@ export const en = {
   clipboardFailureDisabled: 'sending your clipboard to the remote is disabled by policy.',
   clipboardFailureUnreadable:
     "your clipboard is empty or holds something that can't be sent to the remote (such as a file). Copy text or an image and paste again.",
+  clipboardFailureRefused:
+    'the browser does not allow this page to read the clipboard. Allow it with the icon next to the address, then try again.',
   clipboardEmpty:
     "Nothing sent — your clipboard is empty or holds something that can't be sent to the remote (such as a file).",
   clipboardRemoteNotCopied: 'The remote clipboard could not be copied to this computer.',
@@ -196,6 +198,7 @@ export const en = {
   // ── Notices: input ──
   inputWaitsForPicture: 'Nothing is sent to the remote until the picture appears.',
   clickWaitsForPicture: 'One moment: the picture is changing. Click again.',
+  monitorSwitchStalled: 'The picture did not change. Choose the monitor again.',
   keyHeldTooEarly: 'Not sent. Let go of all keys, then press them again.',
   textTypedTooEarly: 'Not sent. Type it again.',
   mouseButtonNotSent: 'This mouse button does not work on the remote.',
@@ -219,6 +222,10 @@ export const en = {
     'The remote device did not respond to the block-input request; its block state is unknown. Toggle again to retry.',
   blockInputNotConnected: 'Block remote input is unavailable — the session is not connected.',
   blockInputNotSent: 'Block remote input could not be sent to the remote device.',
+
+  // ── Notices: fullscreen ──
+  fullscreenExitShortcut: 'Press {shortcut} to exit fullscreen.',
+  fullscreenExitButton: 'Exit fullscreen with the button in the toolbar.',
 
   // ── Notices: screenshot ──
   screenshotCopied: 'Screenshot copied to the clipboard.',
