@@ -1,26 +1,31 @@
 import { classifyAnswerPoll } from './answerPoll';
 import { apiFetch } from './api';
+import { formatViewerString, type ViewerStrings } from './strings/types';
 import type { AuthenticatedConnectionParams } from './webrtc';
 
 const POLL_MS = 2_000;
 const SLOW_AFTER_MS = 60_000;
 const SLOW_POLL_MS = 10_000;
 
-/** Added to the error card when the session it could retry has ended. */
-const RETRY_OVER_TEXT = 'The session has ended. Start it again from the Breeze dashboard.';
+/**
+ * The card keeps what went wrong and says what to do now. A message without a
+ * full stop has its own text, which adds one.
+ */
+const isUnfinished = (message: string) => !/[.!?…]$/.test(message);
+
+/** For the error card when the session it could retry has ended. */
+export function retryOverMessage(shown: string | null, strings: ViewerStrings): string {
+  const message = shown?.trim();
+  if (!message) return strings.retryOver;
+  return formatViewerString(isUnfinished(message) ? strings.retryOverAfterUnfinished : strings.retryOverAfter, { message });
+}
 
 /** For a card without Retry whose session did not end by itself. */
-const START_AGAIN_TEXT = 'Start the session again from the Breeze dashboard.';
-
-/** The card keeps what went wrong and says what to do now. */
-const withNextStep = (message: string | null, nextStep: string): string => {
-  const text = message?.trim();
-  if (!text) return nextStep;
-  return `${text}${/[.!?…]$/.test(text) ? '' : '.'} ${nextStep}`;
-};
-
-export const retryOverMessage = (message: string | null) => withNextStep(message, RETRY_OVER_TEXT);
-export const startAgainMessage = (message: string | null) => withNextStep(message, START_AGAIN_TEXT);
+export function startAgainMessage(shown: string | null, strings: ViewerStrings): string {
+  const message = shown?.trim();
+  if (!message) return strings.startAgain;
+  return formatViewerString(isUnfinished(message) ? strings.startAgainAfterUnfinished : strings.startAgainAfter, { message });
+}
 
 /**
  * #15057: Retry on the error card reconnects the same session, so it can work

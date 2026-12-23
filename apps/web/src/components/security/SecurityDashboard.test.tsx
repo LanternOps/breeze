@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
@@ -206,7 +206,7 @@ describe('SecurityDashboard', () => {
     expect(urls).toContain('/vulnerabilities/stats');
   });
 
-  it('refetches the overview and vulnerability summary when the selected org changes (#9642)', async () => {
+  it('refetches the overview, the vulnerability summary and the admin summary when the selected org changes (#9642)', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
     render(<SecurityDashboard />);
@@ -216,7 +216,7 @@ describe('SecurityDashboard', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
 
     await vi.waitFor(() =>
-      expect(fetchWithAuth.mock.calls.length).toBe(before + 2)
+      expect(fetchWithAuth.mock.calls.length).toBe(before + 3)
     );
   });
 
@@ -266,6 +266,154 @@ describe('SecurityDashboard', () => {
     );
     expect(screen.queryByText('High risk')).toBeNull();
     expect(screen.queryByText('Security Score')).toBeNull();
+  });
+
+  describe('the admin card says only what was reported (F1, F2)', () => {
+    type Summary = { totalDevices: number; devicesWithIssues: number; notReported: number };
+    const CAPPED = Array.from({ length: 10 }, (_, i) => ({ id: `d-${i}`, name: `WS-${i}`, issue: 'weak_password' }));
+    function routeAdmin(devices: unknown[], summary: Summary | Error, accounts = { defaultAccounts: 1, weakAccounts: 2 }) {
+      fetchWithAuth.mockImplementation((url: string) => {
+        if (url === '/security/dashboard') {
+          return Promise.resolve(ok({ ...overviewPayload, adminAccountAudit: undefined, adminAudit: { ...accounts, deviceCount: 43, devices } }));
+        }
+        if (url === '/vulnerabilities/stats') return Promise.resolve(ok(threatsPayload));
+        if (url.startsWith('/security/admin-audit')) {
+          return summary instanceof Error ? Promise.reject(summary) : Promise.resolve(ok({ data: [], summary }));
+        }
+        return Promise.resolve(ok({}));
+      });
+    }
+    const card = async () => {
+      render(<SecurityDashboard />);
+      await screen.findByText('62');
+      return screen.getByTestId('security-overview-admin-card');
+    };
+
+    it('counts the devices with an issue, not every device, and counts the rest of the list from it', async () => {
+      routeAdmin(CAPPED, { totalDevices: 43, devicesWithIssues: 14, notReported: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('14 devices flagged');
+      expect(el).not.toHaveTextContent('43 devices');
+      expect(within(el).getByRole('link', { name: '+11 more' })).toHaveAttribute('href', '/security/admin-audit');
+    });
+
+    it('uses the singular for one device', async () => {
+      routeAdmin(CAPPED.slice(0, 1), { totalDevices: 43, devicesWithIssues: 1, notReported: 0 });
+      expect(await card()).toHaveTextContent('1 device flagged');
+    });
+
+    it('says "at least" when only the shortened list is known', async () => {
+      routeAdmin(CAPPED, new Error('network'));
+      const el = await card();
+      expect(el).toHaveTextContent('At least 10 devices flagged');
+      expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
+      expect(within(el).queryByRole('link', { name: '+7 more' })).toBeNull();
+    });
+
+    it('all clear only when devices have reported', async () => {
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('not reported');
+    });
+
+    it('all clear for the reported devices, with how many have not reported', async () => {
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 40 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('No weak admin accounts detected.');
+      expect(el).toHaveTextContent('40 devices have not reported their admin accounts.');
+    });
+
+    it('no all clear and no zeros when no device has reported', async () => {
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 43 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).toHaveTextContent('43 devices have not reported their admin accounts.');
+      expect(el).not.toHaveTextContent('0 devices flagged');
+      expect(within(el).queryByText('0')).toBeNull();
+    });
+
+    it('no all clear when the reported count could not be read', async () => {
+      routeAdmin([], new Error('network'), { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
+      expect(within(el).queryByText('0')).toBeNull();
+      expect(el).not.toHaveTextContent('0 devices flagged');
+    });
+
+    it('a slow admin read holds back only its own card, which says that it loads', async () => {
+      routeAdmin([], new Error('unused'), { defaultAccounts: 0, weakAccounts: 0 });
+      const route = fetchWithAuth.getMockImplementation()!;
+      let settle!: (r: Response) => void;
+      fetchWithAuth.mockImplementation((url: string) =>
+        url.startsWith('/security/admin-audit') ? new Promise<Response>((resolve) => { settle = resolve; }) : route(url));
+      const el = await card();
+      expect(screen.getByRole('button', { name: /refresh/i })).toBeEnabled();
+      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('Unknown');
+
+      settle(ok({ data: [], summary: { totalDevices: 43, devicesWithIssues: 0, notReported: 0 } }));
+      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+      expect(within(el).queryByTestId('security-overview-admin-loading')).toBeNull();
+    });
+
+    it('says that it loads, not "not known", when the admin answer of another organization comes first', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      const route = fetchWithAuth.getMockImplementation()!;
+      let settle!: () => void;
+      fetchWithAuth.mockImplementation((url: string) =>
+        url === '/security/dashboard' ? new Promise((resolve) => { settle = () => resolve(route(url)); }) : route(url));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      settle();
+      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+    });
+
+    it('a tenant with no devices reads "no devices", not "it is not known"', async () => {
+      routeAdmin([], { totalDevices: 0, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('There are no devices.');
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('Unknown');
+    });
+
+    it('never puts the counts of one organization beside the devices of another', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeAdmin(CAPPED.slice(0, 1), { totalDevices: 43, devicesWithIssues: 1, notReported: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('1 device flagged');
+
+      fetchWithAuth.mockImplementation((url: string) => {
+        if (url === '/security/dashboard') return Promise.reject(new Error('network'));
+        if (url.startsWith('/security/admin-audit')) {
+          return Promise.resolve(ok({ data: [], summary: { totalDevices: 80, devicesWithIssues: 37, notReported: 22 } }));
+        }
+        return Promise.resolve(ok(threatsPayload));
+      });
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await screen.findByText(/couldn't be (loaded|refreshed)/i);
+      expect(el).not.toHaveTextContent('37 devices flagged');
+      expect(el).not.toHaveTextContent('22');
+    });
+  });
+
+  it('calls the password average a score, not a share of compliant devices (F4)', async () => {
+    routeSecurity(overviewPayload, threatsPayload);
+    render(<SecurityDashboard />);
+    await screen.findByText('62');
+    const card = screen.getByTestId('security-overview-password-card');
+    expect(card).toHaveTextContent('Average score');
+    expect(card).toHaveTextContent(/53\s*out of 100/);
+    expect(card).not.toHaveTextContent('%');
+    expect(card).not.toHaveTextContent(/complian/i);
   });
 
   describe('403 is a permissions state, not a retryable error (#2429)', () => {

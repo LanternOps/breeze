@@ -1,5 +1,6 @@
 import type { LocalClipboardIO } from './clipboardSync';
 import type { EndedReason, MediaFailure, RemoteDesktopHost } from './host';
+import type { PlainStringKey, ViewerStrings } from './strings/types';
 
 /**
  * Whether the component must end the session itself on every way out. A host
@@ -36,19 +37,19 @@ export function stopMedia(element: HTMLMediaElement | null | undefined): void {
   element.srcObject = null;
 }
 
-const MEDIA_ENDED_TEXT: Record<MediaFailure, string> = {
-  decode: "This browser isn't decoding the remote video, so the session ended.",
-  present: "This browser isn't showing the remote video, so the session ended.",
-  stall: 'The remote video stopped, so the session ended.',
+const MEDIA_ENDED_TEXT: Record<MediaFailure, PlainStringKey> = {
+  decode: 'endedVideoNotDecoded',
+  present: 'endedVideoNotShown',
+  stall: 'endedVideoStopped',
 };
 
-export function endedText(reason: EndedReason): string {
+export function endedText(reason: EndedReason, strings: ViewerStrings): string {
   switch (reason.kind) {
     case 'replaced':
-      return 'This session was opened in another tab.';
+      return strings.endedReplaced;
     case 'signed-out':
-      return 'You signed out, so the session ended.';
+      return strings.endedSignedOut;
     case 'media':
-      return MEDIA_ENDED_TEXT[reason.detail];
+      return strings[MEDIA_ENDED_TEXT[reason.detail]];
   }
 }

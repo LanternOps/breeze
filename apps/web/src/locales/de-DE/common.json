@@ -2495,7 +2495,8 @@
           "title": "Titel",
           "source": "Quelle",
           "severity": "Schweregrad",
-          "detected": "Erkannt"
+          "detected": "Erkannt",
+          "device": "Gerät"
         },
         "status": {
           "detected": "erkannt",
@@ -2510,7 +2511,8 @@
         "promoteFromEdr": "Aus EDR-Ansicht übernehmen",
         "pagination": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
         "previous": "Zurück",
-        "genericEdrProvider": "EDR-Anbieter"
+        "genericEdrProvider": "EDR-Anbieter",
+        "anAffectedDevice": "Ein betroffenes Gerät"
       },
       "IncidentDetailPage": {
         "actors": {
@@ -2556,8 +2558,15 @@
           "empty": "Keine Beweise gesammelt.",
           "collectedBy": "Gesammelt von",
           "hash": "Hash"
+        },
+        "affectedDevices": {
+          "heading": "Betroffene Geräte, die Sie sehen können ({{total}})",
+          "none": "Für diesen Vorfall gibt es kein betroffenes Gerät, das Sie sehen können.",
+          "shownOfTotal": "{{shown}} von {{total}} angezeigt",
+          "showMore": "Mehr anzeigen"
         }
-      }
+      },
+      "deviceNameUnavailable": "Gerät {{id}} (Name nicht verfügbar)"
     },
     "logs": {
       "LogSearch": {

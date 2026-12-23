@@ -8,6 +8,41 @@ export const PRIVATE_CHECKPOINT = {
 
 type Snapshot = { coverageKind?: string | null; metadata?: unknown };
 
+const COMPLETE_JOB_STATUSES = ['completed', 'completed_with_errors'] as const;
+
+type Complete = {
+  jobStatus: string | null; coverageKind?: string | null; seedPromotedAt?: Date | null; seedDroppedAt?: Date | null;
+};
+
+/**
+ * One rule for "a complete backup that a later run may build on and that may
+ * replace an older one". Keep the row and SQL forms together.
+ *
+ * An ordinary `partial` run lists only what it could read, so an older complete
+ * backup is the better base. The closing backup of a series can be `partial`
+ * too, but it is merged over the previous part: a file it could not read keeps
+ * its earlier entry, with the size, time and checksum of that earlier content,
+ * and the next run reads the file again when those no longer match. A file it
+ * never had is not in it and is uploaded. It therefore holds everything the
+ * series covered, and nothing before it is more complete.
+ */
+export function isCompleteBackup({jobStatus, coverageKind, seedPromotedAt, seedDroppedAt}: Complete): boolean {
+  if (seedDroppedAt || !jobStatus) return false;
+  if (!coverageKind) return (COMPLETE_JOB_STATUSES as readonly string[]).includes(jobStatus);
+  return coverageKind === 'selection_complete' && !!seedPromotedAt &&
+    (RESTORABLE_BACKUP_JOB_STATUSES as readonly string[]).includes(jobStatus);
+}
+
+export function completeBackupSql(snapshotAlias = 'backup_snapshots', jobAlias = 'backup_jobs') {
+  const snapshot = sql.identifier(snapshotAlias);
+  const job = sql.identifier(jobAlias);
+  return sql<boolean>`(${snapshot}.seed_dropped_at is null and (
+    (${snapshot}.coverage_kind is null and ${job}.status in ${COMPLETE_JOB_STATUSES})
+    or (${snapshot}.coverage_kind = 'selection_complete' and ${snapshot}.seed_promoted_at is not null
+      and ${job}.status in ${RESTORABLE_BACKUP_JOB_STATUSES})
+  ))`;
+}
+
 // A series can disappear on a device move. Visibility travels with the snapshot.
 export function isPrivateCheckpoint(): SQL<boolean>;
 export function isPrivateCheckpoint(row: Snapshot): boolean;
@@ -40,10 +75,7 @@ const completeSnapshot = sql`backup_snapshots successor
     and proof.job_id = replacement.id and proof.org_id = successor.org_id and proof.device_id = successor.device_id
     and proof.provider_snapshot_id = successor.snapshot_id and proof.storage_identity = successor.storage_identity`;
 
-const verified = sql`successor.seed_dropped_at is null
-  and replacement.status in ('completed', 'completed_with_errors')
-  and (successor.coverage_kind is null
-    or (successor.coverage_kind = 'selection_complete' and successor.seed_promoted_at is not null))
+const verified = () => sql`${completeBackupSql('successor', 'replacement')}
   and successor.integrity_status = 'attested' and proof.status = 'verified'
   and proof.verification_mode = 'server_fetched' and proof.key_layout = 'legacy_flat'
   and proof.manifest_key = 'snapshots/' || successor.snapshot_id || '/manifest.json'
@@ -103,7 +135,7 @@ export function selectionRestorePointAt(later: SQL<boolean>) {
       and ${usableBase}
   ), (
     select max(successor.timestamp) from ${completeSnapshot}
-    where ${sameSelection} and ${verified}
+    where ${sameSelection} and ${verified()}
   )) at time zone 'UTC' end`.mapWith(value => new Date(value));
 }
 
@@ -125,7 +157,7 @@ export function openSeriesRestorePoints(orgId: string, later: SQL<boolean>) {
       union all
       select backup_seed_series.id, successor.timestamp from ${completeSnapshot}
       join active backup_seed_series on ${sameSelection}
-      where ${verified}
+      where ${verified()}
     )
     select active.id, max(candidates.timestamp) at time zone 'UTC' as restore_at
     from active left join candidates using (id) group by active.id
@@ -164,7 +196,7 @@ export function protectedBaseQuery(scope: Scope) {
         select 1 from ${completeSnapshot}
         where successor.org_id = pin.org_id and successor.device_id = pin.device_id
           and replacement.backup_mode is not distinct from pin.backup_mode
-          and successor.timestamp > base.timestamp and ${verified}
+          and successor.timestamp > base.timestamp and ${verified()}
           and (
             not exists (select 1 from backup_seed_series series where ${owns})
             or exists (
