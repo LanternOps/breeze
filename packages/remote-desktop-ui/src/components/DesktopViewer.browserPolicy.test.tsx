@@ -34,6 +34,7 @@ vi.mock('../screenshot', async (importOriginal) => ({
 }));
 vi.mock('../transports/vnc', () => ({ connectVnc: mocks.connectVnc }));
 
+import { FakeSocket } from '../__tests__/fakeSocket';
 import DesktopViewer from './DesktopViewer';
 
 let log: Log;
@@ -540,6 +541,8 @@ describe('lifecycle teardown (#12358)', () => {
     const view = await renderViewer(DesktopViewer, { connection: deepLink(), host });
     await connected(peers[0]);
     let grant!: (r: unknown) => void;
+    FakeSocket.all = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
     vi.mocked(fetch).mockImplementation((url) => (
       String(url).includes('downgrade-to-vnc') ? new Promise((r) => { grant = r as typeof grant; }) : new Promise(() => {})
     ));
@@ -552,9 +555,11 @@ describe('lifecycle teardown (#12358)', () => {
     });
     expect(track).not.toHaveBeenCalled();
     expect(mocks.connectVnc).not.toHaveBeenCalled();
-    const closes = vi.mocked(fetch).mock.calls.filter(([url, init]) => String(url).includes('t1') && init?.method === 'DELETE');
-    expect(closes).toHaveLength(1);
-    expect(JSON.stringify(closes[0][1])).toContain('vnc-token');
+    // Opened and closed: the server ends a tunnel when its socket closes.
+    expect(FakeSocket.all.map((w) => w.url)).toEqual(['wss://x']);
+    FakeSocket.all[0].open();
+    FakeSocket.all[0].receive('{"type":"connected","tunnelId":"t1"}');
+    expect(FakeSocket.all[0].close).toHaveBeenCalledTimes(1);
     expect(view.onError).not.toHaveBeenCalled();
     expect(screen.getByText('You signed out, so the session ended.')).toBeTruthy();
   });
