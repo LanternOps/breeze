@@ -16,16 +16,28 @@ interface Peer {
   channel: ControlChannel;
   /** What the agent was told last. Every agent session starts with the sound off. */
   agentOn: boolean;
-  /** The agent said that nothing captures. A click asks again. */
-  noSound: boolean;
+  /** Asked for and not heard: no sound on the device, or a refused play(). A click asks again. */
+  failed: boolean;
+  /** When the operator switched the sound on here. Null when it came back by itself. */
+  clickedAt: number | null;
+  /** Counts the calls of play(): only the latest one can be refused. */
+  plays: number;
   unlisten(): void;
 }
 
+/** The agent answers at once, unless its capture is still starting. */
+const ANSWER_TO_CLICK_MS = 10_000;
+
 /**
  * The device's sound. The operator's choice outlives a connection; the element
- * and what the agent was told belong to one. So the entry always shows what is
- * heard: sound that was on comes back by itself on the next connection that
- * carries it, and without an audio track there is no entry.
+ * and what the agent was told belong to one. So sound that was on comes back by
+ * itself on the next connection that carries it, and without an audio track
+ * there is no entry. The entry shows whether the sound is switched on. With an
+ * older agent it can be on and silent: such an agent offers sound it does not
+ * have, and does not say so.
+ *
+ * A click that fails is forgotten. Sound that came back by itself and fails is
+ * off for that connection only.
  *
  * Only an adopted connection is attached. One element is attached at a time.
  */
@@ -47,7 +59,7 @@ export class RemoteAudio {
     channel.addEventListener('open', onOpen);
     channel.addEventListener('message', onMessage);
     const peer: Peer = {
-      element, channel, agentOn: false, noSound: false,
+      element, channel, agentOn: false, failed: false, clickedAt: null, plays: 0,
       unlisten: () => {
         channel.removeEventListener('open', onOpen);
         channel.removeEventListener('message', onMessage);
@@ -71,7 +83,10 @@ export class RemoteAudio {
   toggle(): void {
     this.wanted = !this.isOn();
     this.chosen = true;
-    if (this.peer) this.peer.noSound = false;
+    if (this.peer) {
+      this.peer.failed = false;
+      this.peer.clickedAt = this.wanted ? performance.now() : null;
+    }
     this.io.remember(this.wanted);
     this.apply();
   }
@@ -91,7 +106,7 @@ export class RemoteAudio {
   }
 
   private isOn(): boolean {
-    return this.wanted && this.peer !== null && !this.peer.noSound;
+    return this.wanted && this.peer !== null && !this.peer.failed;
   }
 
   private apply(): void {
@@ -99,7 +114,12 @@ export class RemoteAudio {
     const on = this.isOn();
     if (peer) {
       peer.element.muted = !on;
-      if (on) peer.element.play().catch((err: unknown) => this.playRefused(peer, err));
+      if (on) {
+        const play = ++peer.plays;
+        peer.element.play().catch((err: unknown) => {
+          if (play === peer.plays) this.playRefused(peer, err);
+        });
+      }
       this.tellAgent(peer);
     }
     this.io.onChange(peer !== null, on);
@@ -120,19 +140,27 @@ export class RemoteAudio {
     // Also rejected when the element was stopped or the sound switched off meanwhile.
     if (this.peer !== peer || !this.isOn()) return;
     console.warn('Failed to play remote audio:', err);
-    // Don't keep restoring a sound the webview refuses to play.
-    this.wanted = false;
-    this.chosen = true;
-    this.io.remember(false);
-    this.apply();
+    // A browser may want a click before it plays anything: then the next click
+    // does it. A click that is refused itself is not worth remembering.
+    this.fail(peer, peer.clickedAt !== null);
   }
 
   private noSound(peer: Peer): void {
     peer.agentOn = false;
     if (!this.isOn()) return;
-    peer.noSound = true;
-    this.apply();
+    const { clickedAt } = peer;
+    this.fail(peer, clickedAt !== null && performance.now() - clickedAt < ANSWER_TO_CLICK_MS);
     this.io.onNoSound();
+  }
+
+  /** The sound is off for this connection, or, when a click failed, for good. */
+  private fail(peer: Peer, clickFailed: boolean): void {
+    peer.failed = true;
+    if (clickFailed) {
+      this.wanted = false;
+      this.io.remember(false);
+    }
+    this.apply();
   }
 }
 

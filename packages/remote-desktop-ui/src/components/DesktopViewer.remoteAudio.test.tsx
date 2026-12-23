@@ -6,7 +6,7 @@ import {
 import type { ConnectionInput } from '../connectionInput';
 import type { RemoteDesktopHost } from '../host';
 
-// The "Remote audio" entry must say what is heard (#12354).
+// The "Remote audio" entry (#12354).
 
 const mocks = vi.hoisted(() => ({ connectWebRTC: vi.fn(), connectWebSocket: vi.fn() }));
 vi.mock('../api', async (importOriginal) => ({
@@ -317,6 +317,21 @@ describe('remembered sound', () => {
     expect(entry()).toBe('off');
     expect(screen.getByTestId('input-notice').textContent).toBe('This device has no sound output that can be heard here.');
     expect(rememberedOn.set).not.toHaveBeenCalled();
+  });
+
+  it('is forgotten when the device answers a click with "no sound", so the next connection shows no line', async () => {
+    const s = script({});
+    const { host } = await open();
+    await connected(s.peers[0]);
+    await clickEntry();
+    await act(async () => { s.peers[0].control.receive({ type: 'audio_status', available: false }); });
+    await settle();
+    expect(screen.getByTestId('input-notice').textContent).toBe(en.remoteAudioUnavailable);
+    expect(host.prefs.set).toHaveBeenLastCalledWith('device:d1', { audio: false });
+    await reconnect(s.peers[0]);
+    await connected(s.peers[1]);
+    expect(entry()).toBe('off');
+    expect(toggles(s.peers[1])).toEqual([]);
   });
 
   it('is saved for the device when the operator clicks', async () => {

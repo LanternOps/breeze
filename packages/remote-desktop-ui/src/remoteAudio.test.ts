@@ -12,7 +12,11 @@ function fakeElement() {
     pause: vi.fn(),
     play: vi.fn(() => new Promise<void>((_, reject) => { refuse = reject; })),
   };
-  return { element, track, refusePlay: async (name = 'NotAllowedError') => { refuse(new DOMException('no', name)); await Promise.resolve(); await Promise.resolve(); } };
+  const captureRefusal = () => {
+    const mine = refuse;
+    return async () => { mine(new DOMException('no', 'NotAllowedError')); await Promise.resolve(); await Promise.resolve(); };
+  };
+  return { element, track, captureRefusal, refusePlay: async (name = 'NotAllowedError') => { refuse(new DOMException('no', name)); await Promise.resolve(); await Promise.resolve(); } };
 }
 
 function setup() {
@@ -191,13 +195,43 @@ describe('RemoteAudio', () => {
     expect(s.shown().on).toBe(false);
   });
 
-  it('a refused play() is final, also when what was remembered is read later', async () => {
+  it('a refused play() of remembered sound: the entry is off, the choice stays, the next click plays', async () => {
     const s = setup();
     s.audio.restore(true);
     const peer = s.connect();
     await peer.refusePlay();
-    s.audio.restore(true);
+    expect(s.shown()).toEqual({ available: true, on: false });
+    expect(peer.element.muted).toBe(true);
+    expect(peer.toggles()).toEqual([1, 0]);
+    expect(s.io.remember).not.toHaveBeenCalled();
+    s.audio.toggle();
+    expect(s.shown().on).toBe(true);
+    expect(peer.element.play).toHaveBeenCalledTimes(2);
+    expect(peer.toggles()).toEqual([1, 0, 1]);
+    expect(s.io.remember.mock.calls).toEqual([[true]]);
+  });
+
+  it('sound that comes back on a new connection and is refused there is no refused click', async () => {
+    const s = setup();
+    s.connect();
+    s.audio.toggle();
+    const second = s.connect();
+    await second.refusePlay();
     expect(s.shown().on).toBe(false);
+    expect(s.io.remember.mock.calls).toEqual([[true]]);
+    s.connect();
+    expect(s.shown().on).toBe(true);
+  });
+
+  it('a refusal that comes after the next click does not count for that click', async () => {
+    const s = setup();
+    s.audio.restore(true);
+    const peer = s.connect();
+    const refusal = peer.captureRefusal();
+    s.audio.toggle();
+    s.audio.toggle();
+    await refusal();
+    expect(s.shown().on).toBe(true);
   });
 
   it('a play() that ends because its connection was replaced is no refusal', async () => {
@@ -211,7 +245,7 @@ describe('RemoteAudio', () => {
     expect(s.io.remember.mock.calls).toEqual([[true]]);
   });
 
-  it('a device without sound: the button goes off with a notice, the choice stays, a click asks again', () => {
+  it('a device that answers a click with "no sound": a notice, and the choice is forgotten', () => {
     const s = setup();
     const peer = s.connect();
     s.audio.toggle();
@@ -219,16 +253,51 @@ describe('RemoteAudio', () => {
     expect(s.shown()).toEqual({ available: true, on: false });
     expect(peer.element.muted).toBe(true);
     expect(s.io.onNoSound).toHaveBeenCalledTimes(1);
-    expect(s.io.remember.mock.calls).toEqual([[true]]);
+    expect(s.io.remember.mock.calls).toEqual([[true], [false]]);
     // The agent switched itself off, so there is nothing to tell it.
     expect(peer.toggles()).toEqual([1]);
     s.audio.toggle();
     expect(s.shown().on).toBe(true);
     expect(peer.toggles()).toEqual([1, 1]);
-    // A new connection may have a device again.
     peer.channel.receive(NO_SOUND);
+    expect(s.io.remember).toHaveBeenLastCalledWith(false);
+    // So the next connection asks for nothing and gets no notice.
+    expect(s.connect().toggles()).toEqual([]);
+    expect(s.shown().on).toBe(false);
+  });
+
+  it('a device that answers remembered sound with "no sound": one notice for the connection, and the choice stays', () => {
+    const s = setup();
+    s.audio.restore(true);
+    const peer = s.connect();
+    peer.channel.receive(NO_SOUND);
+    peer.channel.receive(NO_SOUND);
+    expect(s.shown()).toEqual({ available: true, on: false });
+    expect(s.io.onNoSound).toHaveBeenCalledTimes(1);
+    expect(s.io.remember).not.toHaveBeenCalled();
+    // The next connection may have a device again.
+    const second = s.connect();
+    expect(second.toggles()).toEqual([1]);
+    second.channel.receive(NO_SOUND);
+    expect(s.io.onNoSound).toHaveBeenCalledTimes(2);
+    // One click ends the notices for good.
+    s.audio.toggle();
+    second.channel.receive(NO_SOUND);
+    expect(s.io.remember.mock.calls).toEqual([[true], [false]]);
+    expect(s.connect().toggles()).toEqual([]);
+  });
+
+  it('sound that ends long after the click is no answer to it, and the choice stays', () => {
+    const s = setup();
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    const peer = s.connect();
+    s.audio.toggle();
+    now.mockReturnValue(60_000);
+    peer.channel.receive(NO_SOUND);
+    expect(s.shown().on).toBe(false);
+    expect(s.io.onNoSound).toHaveBeenCalledTimes(1);
+    expect(s.io.remember.mock.calls).toEqual([[true]]);
     expect(s.connect().toggles()).toEqual([1]);
-    expect(s.shown().on).toBe(true);
   });
 
   it('an answer that comes after the sound was switched off says nothing', () => {

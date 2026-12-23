@@ -96,22 +96,17 @@ func linearToMulaw(sample int16) byte {
 	const clip = 32635
 
 	sign := byte(0)
-	if sample < 0 {
+	magnitude := int(sample) // -(-32768) does not fit into an int16
+	if magnitude < 0 {
 		sign = 0x80
-		sample = -sample
+		magnitude = -magnitude
 	}
-	if sample > clip {
-		sample = clip
-	}
-	sample += bias
+	magnitude = min(magnitude, clip) + bias
 
 	exp := 7
-	for mask := int16(0x4000); exp > 0; exp-- {
-		if sample&mask != 0 {
-			break
-		}
-		mask >>= 1
+	for mask := 0x4000; exp > 0 && magnitude&mask == 0; mask >>= 1 {
+		exp--
 	}
-	mantissa := (sample >> (uint(exp) + 3)) & 0x0F
+	mantissa := (magnitude >> (exp + 3)) & 0x0F
 	return ^(sign | byte(exp<<4) | byte(mantissa))
 }

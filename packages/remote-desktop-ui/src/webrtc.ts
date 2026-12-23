@@ -211,6 +211,16 @@ export function nextAnswerPollInterval(currentMs: number): number {
 }
 
 /**
+ * Whether the browser lists PCMU, the only codec an agent sends sound in. An
+ * agent from before #12354 ends the whole session when an offer has an audio
+ * section without it, so a browser that does not say gets no section.
+ */
+function receivesPcmu(): boolean {
+  const codecs = globalThis.RTCRtpReceiver?.getCapabilities?.('audio')?.codecs;
+  return codecs?.some((codec) => codec.mimeType.toLowerCase() === 'audio/pcmu') ?? false;
+}
+
+/**
  * One attempt at a peer connection plus its two data channels, propagating any
  * failure as-is. Callers classify; this only guarantees it leaves nothing open.
  */
@@ -228,7 +238,7 @@ function buildPeerConnection(iceServers: RTCIceServer[], relayOnly: boolean): {
     // The device's sound, after the video so that video keeps the first section.
     // Sound must never cost a picture.
     try {
-      pc.addTransceiver('audio', { direction: 'recvonly' });
+      if (receivesPcmu()) pc.addTransceiver('audio', { direction: 'recvonly' });
     } catch (err) {
       console.warn('No remote audio in this session: the audio section could not be created:', err);
     }

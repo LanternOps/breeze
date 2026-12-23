@@ -13,8 +13,8 @@ import (
 )
 
 // audioAgent is a Session on a peer connection built as StartSession builds
-// it, with the audio track only where canCapture.
-func audioAgent(t *testing.T, canCapture bool) *Session {
+// it, without the start of the capture.
+func audioAgent(t *testing.T) *Session {
 	t.Helper()
 	se := newDesktopSettingEngine()
 	se.SetIncludeLoopbackCandidate(true)
@@ -39,9 +39,6 @@ func audioAgent(t *testing.T, canCapture bool) *Session {
 	}
 	s := newTestSession("audio-" + t.Name())
 	s.peerConn = pc
-	if s.audioTrack, err = addAudioTrack(pc, canCapture); err != nil {
-		t.Fatal(err)
-	}
 	pc.OnDataChannel(func(dc *webrtc.DataChannel) {
 		s.mu.Lock()
 		s.controlDC = dc
@@ -73,7 +70,7 @@ func audioViewer(t *testing.T, audio bool) (*webrtc.PeerConnection, *webrtc.Data
 }
 
 // negotiate runs offer and answer with full gathering and returns the answer.
-func negotiate(t *testing.T, viewer, agent *webrtc.PeerConnection) string {
+func negotiate(t *testing.T, viewer *webrtc.PeerConnection, agent *Session, canCapture bool) string {
 	t.Helper()
 	settle := func(pc *webrtc.PeerConnection, d webrtc.SessionDescription, err error) webrtc.SessionDescription {
 		t.Helper()
@@ -89,8 +86,10 @@ func negotiate(t *testing.T, viewer, agent *webrtc.PeerConnection) string {
 	}
 	offer, err := viewer.CreateOffer(nil)
 	offer = settle(viewer, offer, err)
-	answer, err := createAnswer(agent, offer.SDP)
-	answer = settle(agent, answer, err)
+	var cleaned string
+	cleaned, agent.audioTrack = negotiateAudio(agent.peerConn, offer.SDP, canCapture)
+	answer, err := createAnswer(agent.peerConn, cleaned)
+	answer = settle(agent.peerConn, answer, err)
 	if err := viewer.SetRemoteDescription(answer); err != nil {
 		t.Fatalf("the viewer refuses the answer: %v\n%s", err, answer.SDP)
 	}
@@ -108,9 +107,9 @@ func mediaSection(sdp, kind string) string {
 }
 
 func TestAnswerCarriesAudioWhenOffered(t *testing.T) {
-	agent := audioAgent(t, true)
+	agent := audioAgent(t)
 	viewer, _ := audioViewer(t, true)
-	sdp := negotiate(t, viewer, agent.peerConn)
+	sdp := negotiate(t, viewer, agent, true)
 	audio := mediaSection(sdp, "audio")
 	if !strings.Contains(audio, "a=sendonly") || !strings.Contains(audio, "PCMU/8000") || strings.HasPrefix(audio, "audio 0 ") {
 		t.Fatalf("the answer does not send PCMU:\n%s", sdp)
@@ -122,9 +121,9 @@ func TestAnswerCarriesAudioWhenOffered(t *testing.T) {
 
 // The offer of older viewers.
 func TestAnswerWithoutAudioOfferStillHasVideo(t *testing.T) {
-	agent := audioAgent(t, true)
+	agent := audioAgent(t)
 	viewer, _ := audioViewer(t, false)
-	sdp := negotiate(t, viewer, agent.peerConn)
+	sdp := negotiate(t, viewer, agent, true)
 	if !strings.Contains(mediaSection(sdp, "video"), "a=sendonly") {
 		t.Fatalf("the answer does not send video:\n%s", sdp)
 	}
@@ -136,13 +135,13 @@ func TestAnswerWithoutAudioOfferStillHasVideo(t *testing.T) {
 // Where nothing can capture, an offer with audio still gets a session, and the
 // viewer gets no audio track, so it shows no entry.
 func TestAnswerWithoutCaptureOffersNoSound(t *testing.T) {
-	agent := audioAgent(t, false)
+	agent := audioAgent(t)
 	viewer, dc := audioViewer(t, true)
 	opened := make(chan struct{})
 	dc.OnOpen(func() { close(opened) })
-	sdp := negotiate(t, viewer, agent.peerConn)
-	if audio := mediaSection(sdp, "audio"); audio == "" || strings.Contains(audio, "a=send") {
-		t.Fatalf("the audio section must be there and must not send:\n%s", sdp)
+	sdp := negotiate(t, viewer, agent, false)
+	if audio := mediaSection(sdp, "audio"); !strings.HasPrefix(audio, "audio 0 ") {
+		t.Fatalf("the audio section must be refused:\n%s", sdp)
 	}
 	if !strings.Contains(mediaSection(sdp, "video"), "a=sendonly") {
 		t.Fatalf("the answer does not send video:\n%s", sdp)
@@ -204,7 +203,7 @@ func (f *fakeAudio) stops() int {
 }
 
 func TestAudioReachesTheViewerWhileItIsOn(t *testing.T) {
-	agent := audioAgent(t, true)
+	agent := audioAgent(t)
 	viewer, dc := audioViewer(t, true)
 	packets := make(chan *rtp.Packet, 256)
 	viewer.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
@@ -220,7 +219,7 @@ func TestAudioReachesTheViewerWhileItIsOn(t *testing.T) {
 	dc.OnMessage(func(m webrtc.DataChannelMessage) { status <- string(m.Data) })
 	opened := make(chan struct{})
 	dc.OnOpen(func() { close(opened) })
-	negotiate(t, viewer, agent.peerConn)
+	negotiate(t, viewer, agent, true)
 	select {
 	case <-opened:
 	case <-time.After(15 * time.Second):
@@ -262,6 +261,7 @@ func TestAudioReachesTheViewerWhileItIsOn(t *testing.T) {
 
 	toggle("1")
 	send(20)
+	lastSent := time.Now()
 	var last *rtp.Packet
 	for i := range 20 {
 		select {
@@ -282,7 +282,21 @@ func TestAudioReachesTheViewerWhileItIsOn(t *testing.T) {
 	send(10)
 	none("after the sound was switched off")
 
+	// The RTP time went on in the pause, which was no loss: no sequence number
+	// is missing.
 	toggle("1")
+	paused := time.Since(lastSent)
+	send(1)
+	select {
+	case p := <-packets:
+		moved := time.Duration(p.Timestamp-last.Timestamp) * time.Second / pcmuRate
+		if moved < paused || moved > paused+5*time.Second || p.SequenceNumber-last.SequenceNumber != 1 {
+			t.Fatalf("after a pause of %v the RTP time moved by %v, the sequence number by %d; want +1", paused, moved, p.SequenceNumber-last.SequenceNumber)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no frame after the pause")
+	}
+
 	capture.ended()
 	select {
 	case got := <-status:
@@ -294,6 +308,25 @@ func TestAudioReachesTheViewerWhileItIsOn(t *testing.T) {
 	}
 	send(5)
 	none("after the viewer was told that there is no sound")
+}
+
+func TestAudioPause(t *testing.T) {
+	sent := time.Unix(1000, 0)
+	for _, tc := range []struct {
+		sent      time.Time
+		gap, want time.Duration
+	}{
+		{time.Time{}, time.Hour, 0}, // the first frame
+		{sent, 0, 0},
+		{sent, pcmuFrameDuration, 0},
+		{sent, 99 * time.Millisecond, 0},
+		{sent, 100 * time.Millisecond, 80 * time.Millisecond},
+		{sent, 5 * time.Minute, 5*time.Minute - pcmuFrameDuration},
+	} {
+		if got := audioPause(tc.sent, sent.Add(tc.gap)); got != tc.want {
+			t.Errorf("a gap of %v is a pause of %v, want %v", tc.gap, got, tc.want)
+		}
+	}
 }
 
 // controlLog records what an agent without a live peer would send.
@@ -327,8 +360,14 @@ func wantSent(t *testing.T, when string, got []string, want int) {
 	}
 }
 
+func testAudioTrack() *webrtc.TrackLocalStaticSample {
+	track, _ := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypePCMU, ClockRate: pcmuRate}, "audio", "x")
+	return track
+}
+
 func audioSession(t *testing.T) (*Session, func() []string) {
-	s := audioAgent(t, true)
+	s := audioAgent(t)
+	s.audioTrack = testAudioTrack()
 	return s, controlLog(s)
 }
 
@@ -337,9 +376,6 @@ func TestAudioThatFailsToStart(t *testing.T) {
 	capture := &fakeAudio{startErr: errors.New("no playback device")}
 	s.startAudio(capture)
 	wantSent(t, "before anyone asked", sent(), 0)
-	if capture.stops() != 1 {
-		t.Fatalf("stopped %d times, want 1", capture.stops())
-	}
 	// Each click gets an answer; switching off does not.
 	s.handleControlMessage([]byte(`{"type":"toggle_audio","value":1}`))
 	wantSent(t, "on", sent(), 1)
@@ -348,8 +384,8 @@ func TestAudioThatFailsToStart(t *testing.T) {
 	s.handleControlMessage([]byte(`{"type":"toggle_audio","value":1}`))
 	wantSent(t, "on again", sent(), 2)
 	s.Stop()
-	if capture.stops() != 1 {
-		t.Fatalf("stopped %d times after the session, want 1", capture.stops())
+	if capture.stops() != 0 { // a Start that fails has released everything
+		t.Fatalf("stopped %d times, want 0", capture.stops())
 	}
 }
 
@@ -398,7 +434,7 @@ func TestAudioOfASessionThatEndsWhileTheCaptureStarts(t *testing.T) {
 func TestAudioLifetimeIsRaceFree(t *testing.T) {
 	for range 50 {
 		s := newTestSession("audio-race")
-		s.audioTrack, _ = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypePCMU, ClockRate: 8000}, "audio", "x")
+		s.audioTrack = testAudioTrack()
 		controlLog(s)
 		capture := &fakeAudio{endsAtOnce: true}
 		var wg sync.WaitGroup

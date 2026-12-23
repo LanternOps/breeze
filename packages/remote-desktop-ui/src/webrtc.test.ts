@@ -370,8 +370,13 @@ describe('createWebRTCSession — video track hook (#12358)', () => {
 describe('createWebRTCSession — the device\'s sound (#12354)', () => {
   const auth = { sessionId: 's', apiUrl: 'https://api.example.com', accessToken: 't' };
 
+  const listing = (...mimeTypes: string[]) => ({
+    getCapabilities: (kind: string) => (kind === 'audio' ? { codecs: mimeTypes.map((mimeType) => ({ mimeType })) } : null),
+  });
+
   /** A peer that fires its tracks synchronously while the answer is applied. */
-  function stubPeer({ refuseAudio = false, tracks = ['video', 'audio'] } = {}) {
+  function stubPeer({ refuseAudio = false, tracks = ['video', 'audio'], receiver = listing('audio/opus', 'audio/PCMU') as unknown } = {}) {
+    vi.stubGlobal('RTCRtpReceiver', receiver);
     const kinds: string[] = [];
     const sections: string[] = [];
     vi.stubGlobal('RTCSessionDescription', class {});
@@ -408,6 +413,21 @@ describe('createWebRTCSession — the device\'s sound (#12354)', () => {
     const { offers } = stubPeer();
     const session = await createWebRTCSession(auth, document.createElement('video'));
     expect(offers[0].match(/^(m=\w+|a=\w+)/gm)).toEqual(['m=video', 'a=recvonly', 'm=audio', 'a=recvonly', 'm=application']);
+    session.close();
+  });
+
+  it.each([
+    ['does not list PCMU', listing('audio/opus', 'audio/G722')],
+    ['answers null', { getCapabilities: () => null }],
+    ['has no getCapabilities', {}],
+    ['has no RTCRtpReceiver', null],
+    ['throws', { getCapabilities: () => { throw new Error('no'); } }],
+  ])('offers no audio section when the browser %s', async (_name, receiver) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { kinds, offers } = stubPeer({ receiver, tracks: ['video'] });
+    const session = await createWebRTCSession(auth, document.createElement('video'));
+    expect(kinds).toEqual(['video']);
+    expect(offers).toHaveLength(1);
     session.close();
   });
 

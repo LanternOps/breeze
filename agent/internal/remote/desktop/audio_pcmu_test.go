@@ -184,19 +184,16 @@ func TestLinearToMulaw_Symmetry(t *testing.T) {
 	}
 }
 
-func TestLinearToMulaw_MaxClip(t *testing.T) {
-	// Maximum positive value should not panic and should produce a valid byte
-	got := linearToMulaw(32767)
-	if got == 0xFF {
-		t.Fatal("max positive should not encode as silence")
+// G.711: the largest magnitudes are 0x80 (positive) and 0x00 (negative).
+func TestLinearToMulaw_Clip(t *testing.T) {
+	for _, tc := range []struct {
+		sample int16
+		want   byte
+	}{{32767, 0x80}, {32635, 0x80}, {-32635, 0x00}, {-32767, 0x00}, {-32768, 0x00}} {
+		if got := linearToMulaw(tc.sample); got != tc.want {
+			t.Errorf("linearToMulaw(%d) = 0x%02X, want 0x%02X", tc.sample, got, tc.want)
+		}
 	}
-}
-
-func TestLinearToMulaw_MinClip(t *testing.T) {
-	// Note: -32768 as int16 overflows when negated, but the function should handle it
-	got := linearToMulaw(-32768)
-	// Just verify it doesn't panic and produces a byte
-	_ = got
 }
 
 func TestLinearToMulaw_MonotonicPositive(t *testing.T) {

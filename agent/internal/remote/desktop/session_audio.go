@@ -1,57 +1,12 @@
 package desktop
 
 import (
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
 
-	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
 )
-
-// addAudioTrack adds the PCMU track for the device's sound. Without a platform
-// that can capture there is no track (nil), so that the viewer offers no sound.
-// The answer has the section only when the offer has one.
-func addAudioTrack(pc *webrtc.PeerConnection, canCapture bool) (*webrtc.TrackLocalStaticSample, error) {
-	if !canCapture {
-		return nil, nil
-	}
-	track, err := webrtc.NewTrackLocalStaticSample(
-		webrtc.RTPCodecCapability{
-			MimeType:  webrtc.MimeTypePCMU,
-			ClockRate: pcmuRate,
-			Channels:  1,
-		},
-		"audio",
-		"desktop-audio",
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create audio track: %w", err)
-	}
-	if _, err := pc.AddTrack(track); err != nil {
-		return nil, fmt.Errorf("add audio track: %w", err)
-	}
-	return track, nil
-}
-
-// refuseUnsentAudio makes the answer say that no sound comes. For an offered
-// audio section without a track of ours pion answers sendonly all the same, and
-// a browser would then report a track. Call it between the offer and the answer.
-func refuseUnsentAudio(pc *webrtc.PeerConnection) error {
-	for _, t := range pc.GetTransceivers() {
-		if t.Kind() != webrtc.RTPCodecTypeAudio {
-			continue
-		}
-		if sender := t.Sender(); sender != nil && sender.Track() != nil {
-			continue
-		}
-		if err := t.Stop(); err != nil {
-			return fmt.Errorf("refuse audio section: %w", err)
-		}
-	}
-	return nil
-}
 
 // audioState is the capture of one session. It is started on the peer
 // connection's goroutine, ends on its own goroutine, is asked about on the
@@ -64,6 +19,8 @@ type audioState struct {
 	gone bool
 	// stopped: the session ended.
 	stopped bool
+	// sent is when the last frame was sent. Only the capture's goroutine uses it.
+	sent time.Time
 	// unavailableSent sees each audio_status that is sent (tests only).
 	unavailableSent func(body map[string]any)
 }
@@ -77,7 +34,6 @@ func (s *Session) startAudio(ac AudioCapturer) {
 	}
 	if err := ac.Start(s.sendAudioFrame, s.audioGone); err != nil {
 		slog.Warn("Failed to start audio capture", "session", s.id, "error", err.Error())
-		ac.Stop() // release partially-initialized COM resources
 		s.audioGone()
 		return
 	}
@@ -109,7 +65,30 @@ func (s *Session) sendAudioFrame(frame []byte) {
 	if !s.audioEnabled.Load() {
 		return // muted — skip sending to save bandwidth
 	}
-	_ = s.audioTrack.WriteSample(media.Sample{Data: frame, Duration: 20 * time.Millisecond})
+	now := time.Now()
+	if pause := audioPause(s.audio.sent, now); pause > 0 {
+		// Without data only the RTP time moves on, not the sequence number.
+		_ = s.audioTrack.WriteSample(media.Sample{Duration: pause})
+	}
+	s.audio.sent = now
+	_ = s.audioTrack.WriteSample(media.Sample{Data: frame, Duration: pcmuFrameDuration})
+}
+
+const pcmuFrameDuration = 20 * time.Millisecond
+
+// audioPause returns how long nothing was sent before a frame at now: the sound
+// was switched off, or Windows delivered nothing because nothing played. The
+// RTP time has to go on meanwhile. The viewer takes a frame that comes late
+// against its RTP time for network jitter: after a pause of one second it
+// would delay the sound by nearly a second, for more than 20 seconds.
+//
+// Frames that come a little unevenly are no pause.
+func audioPause(sent, now time.Time) time.Duration {
+	const uneven = 100 * time.Millisecond
+	if gap := now.Sub(sent); !sent.IsZero() && gap >= uneven {
+		return gap - pcmuFrameDuration
+	}
+	return 0
 }
 
 // setAudioEnabled is the viewer's toggle_audio.

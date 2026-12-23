@@ -70,9 +70,6 @@ func createAnswer(pc *webrtc.PeerConnection, offer string) (webrtc.SessionDescri
 	if err := pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: offer}); err != nil {
 		return webrtc.SessionDescription{}, fmt.Errorf("failed to set remote description: %w", err)
 	}
-	if err := refuseUnsentAudio(pc); err != nil {
-		slog.Warn("The viewer may offer sound that never comes", "error", err.Error())
-	}
 	answer, err := pc.CreateAnswer(nil)
 	if err != nil {
 		return webrtc.SessionDescription{}, fmt.Errorf("failed to create answer: %w", err)
@@ -529,12 +526,8 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		session.cursorDC = cursorDC
 	}
 
-	// Create PCMU audio track for system audio forwarding (loopback capture).
-	// The viewer can mute/unmute.
-	audioTrack, err := addAudioTrack(peerConn, audioCaptureSupported())
-	if err != nil {
-		slog.Warn("Session goes on without audio", "session", sessionID, "error", err.Error())
-	}
+	// The track for the device's sound. The viewer switches it on and off.
+	offer, audioTrack := negotiateAudio(peerConn, offer, canCaptureAudio())
 	session.audioTrack = audioTrack
 
 	// pion runs every callback below on a goroutine of its own. rtcguard makes a
