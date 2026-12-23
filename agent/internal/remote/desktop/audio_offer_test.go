@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/json"
+	"net"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,16 +21,24 @@ func startWithSound(t *testing.T, canCapture bool, kinds []webrtc.RTPCodecType, 
 	factories := hardwareFactories
 	hardwareFactories = []taggedFactory{{factory: func(EncoderConfig) (encoderBackend, error) { return &pictureEncoder{}, nil }}}
 	hardwareFactoriesMu.Unlock()
-	capture := canCaptureAudio
+	// Both sides stay on the loopback interface: on some Macs two peers of a
+	// test program never connect over the others.
+	loopbackOnly := func(se webrtc.SettingEngine) webrtc.SettingEngine {
+		se.SetIncludeLoopbackCandidate(true)
+		se.SetIPFilter(net.IP.IsLoopback)
+		return se
+	}
+	capture, settings := canCaptureAudio, sessionSettings
 	canCaptureAudio = func() bool { return canCapture }
+	sessionSettings = func() webrtc.SettingEngine { return loopbackOnly(newDesktopSettingEngine()) }
 	t.Cleanup(func() {
-		canCaptureAudio = capture
+		canCaptureAudio, sessionSettings = capture, settings
 		hardwareFactoriesMu.Lock()
 		hardwareFactories = factories
 		hardwareFactoriesMu.Unlock()
 	})
 
-	viewer, err := webrtc.NewPeerConnection(webrtc.Configuration{})
+	viewer, err := webrtc.NewAPI(webrtc.WithSettingEngine(loopbackOnly(webrtc.SettingEngine{}))).NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -122,7 +122,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		slog.Info("ICE server configured", "session", sessionID, "urls", s.URLs, "hasCreds", hasCreds)
 	}
 
-	api, err := newDesktopAPI(newDesktopSettingEngine())
+	api, err := newDesktopAPI(sessionSettings())
 	if err != nil {
 		return "", err
 	}

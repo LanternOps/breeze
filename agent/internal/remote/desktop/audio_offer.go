@@ -10,8 +10,11 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-// canCaptureAudio is a variable for the tests of a whole session start.
-var canCaptureAudio = audioCaptureSupported
+// Variables for the tests of a whole session start.
+var (
+	canCaptureAudio = audioCaptureSupported
+	sessionSettings = newDesktopSettingEngine
+)
 
 // negotiateAudio adds the track for the device's sound when it can be captured
 // here and the offer can carry it. Otherwise the track is nil. The offer to go
