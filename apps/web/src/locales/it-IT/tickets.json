@@ -375,6 +375,12 @@
     "createTicket": "Crea ticket",
     "convertToTicket": "Converti in ticket",
     "dismiss": "Scarta",
+    "dismissDialog": {
+      "title": "Scartare questa email?",
+      "message": "“{{subject}}” da {{sender}} esce dalla coda di revisione e non diventa un ticket.",
+      "confirm": "Scarta email",
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se l’email è stata scartata. La coda viene ricaricata."
+    },
     "prev": "Prec",
     "pageOf": "Pagina {{page}} di {{totalPages}}",
     "pickOrgFirst": "Seleziona prima un'organizzazione.",
@@ -442,7 +448,9 @@
     "allAssignees": "Tutti gli assegnatari",
     "sortTickets": "Ordina ticket",
     "loadFailed": "Impossibile caricare i ticket.",
-    "selectAll": "Seleziona tutto",
+    "selectAll": "Seleziona i {{count}} mostrati",
+    "notOnThisPage_one": "{{count}} non è in questa pagina",
+    "notOnThisPage_other": "{{count}} non sono in questa pagina",
     "selectedCount": "{{count}} selezionati",
     "selectedCount_one": "{{count}} selezionato",
     "selectedCount_other": "{{count}} selezionati",
@@ -496,6 +504,9 @@
       "unassign": "Rimuovi assegnazione",
       "setStatusAria": "Imposta stato in blocco",
       "setStatus": "Imposta stato...",
+      "chooseFirst": "Scegli prima una persona o uno stato.",
+      "tooMany": "Si possono modificare al massimo {{max}} ticket alla volta.",
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se i ticket sono stati modificati. Controllali prima di riprovare.",
       "updateFailed": "Aggiornamento in blocco non riuscito. Riprova.",
       "deleteFailed": "Eliminazione in blocco non riuscita. Riprova.",
       "updatedPast": "aggiornati",
@@ -516,6 +527,13 @@
         "ticketPartnerUnresolvable": "partner del ticket non risolvibile",
         "other": "altri errori"
       }
+    },
+    "bulkCloseDialog": {
+      "title_one": "Chiudere {{count}} ticket?",
+      "title_other": "Chiudere {{count}} ticket?",
+      "message_one": "{{count}} di questi ha passaggi della checklist ancora aperti.",
+      "message_other": "{{count}} di questi hanno passaggi della checklist ancora aperti.",
+      "confirm": "Chiudi comunque"
     },
     "bulkDeleteDialog": {
       "title": "Eliminare {{count}} ticket?",
@@ -1063,6 +1081,8 @@
     "position": "{{index}} di {{total}}",
     "previous": "Ticket precedente",
     "next": "Ticket successivo",
+    "firstOnPage": "Questo è il primo ticket di questa pagina",
+    "lastOnPage": "Questo è l’ultimo ticket di questa pagina",
     "more": "Altre azioni",
     "sections": "Sezioni del ticket",
     "tabs": {

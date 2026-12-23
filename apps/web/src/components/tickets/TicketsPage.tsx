@@ -5,6 +5,9 @@ import { Plus, Upload } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
+import { watchOutcome } from '../../lib/billingWrite';
+import { ListPager } from '../shared/list/ListPager';
+import type { ListPageSize } from '@breeze/shared';
 import { showToast } from '../shared/Toast';
 import { navigateTo } from '@/lib/navigation';
 import { useHashState } from '@/lib/useHashState';
@@ -16,7 +19,7 @@ import TicketArchivedList from './TicketArchivedList';
 import TicketWorkbench from './TicketWorkbench';
 import InboundReviewQueue from './InboundReviewQueue';
 import TicketQueueFilters from './TicketQueueFilters';
-import TicketBulkBar from './TicketBulkBar';
+import TicketBulkBar, { MAX_BULK_TICKETS } from './TicketBulkBar';
 import { TicketFocusStrip, TicketNextOffer } from './TicketFocusStrip';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePermissions } from '../../lib/permissions';
@@ -116,6 +119,14 @@ interface Props {
   routeTicketId?: string;
 }
 
+const PAGE_SIZES: readonly ListPageSize[] = [10, 25, 50, 100]; // the API lists at most 100
+
+type BulkBody = { ticketIds: string[] } & (
+  | { action: 'status'; status: string }
+  | { action: 'assign'; assigneeId: string | null }
+  | { action: 'delete' }
+);
+
 /**
  * The ticket workspace: a full-width triage board, and one ticket in focus
  * in its place. The URL hash carries the focused ticket (`#T-1001`), so the
@@ -155,6 +166,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   }, []);
   const [paneRefresh, setPaneRefresh] = useState(0);
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
+  // Tickets on every page; null when the answer did not count them.
+  const [total, setTotal] = useState<number | null>(null);
+  const [pageSize, setPageSize] = useState<ListPageSize>(100);
   const [stats, setStats] = useState<{ open: number; unassigned: number; mine: number; breached: number; atRisk?: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -199,8 +213,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const [announcement, setAnnouncement] = useState('');
   const [bulkAssignee, setBulkAssignee] = useState(''); // '' = none; 'unassign' sentinel = null assignee
   const [bulkStatus, setBulkStatus] = useState('');
-  // Bulk delete is confirm-gated (soft-delete hides from all queues).
-  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  // Bulk delete is confirm-gated (soft-delete hides from all queues). Both
+  // questions hold the ids they ask about: the answer goes to those tickets,
+  // whatever the page reads meanwhile.
+  const [bulkDeleteIds, setBulkDeleteIds] = useState<string[] | null>(null);
+  const [bulkClose, setBulkClose] = useState<{ body: BulkBody; withOpenSteps: number } | null>(null);
   // Ids with an in-flight restore (archived queue) — disables their row button.
   const [restoringIds, setRestoringIds] = useState<Set<string>>(new Set());
   // Ticket config (custom statuses + priority labels). null = not loaded / fetch
@@ -283,9 +300,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     return () => { cancelled = true; };
   }, [siteHeld]);
 
-  // The /tickets query string for the current tab + filters; null on the
+  // The /tickets query for the current tab + filters, without the page; null on the
   // review tab, which isn't a ticket query (InboundReviewQueue loads its own data).
-  const ticketQuery = useMemo(() => {
+  const viewQuery = useMemo(() => {
     if (tab === 'review' || !tabReady || siteHeld) return null;
     // The archived tab is a normal ticket query with deleted=only (the server
     // gates it on tickets:manage and stamps each row with deletedAt).
@@ -313,9 +330,15 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (waitingForTechnician) params.set('waitingForTechnician', 'true');
     // #14528: tickets on this site's devices; only ever the resolved site.
     if (siteFilter) params.set('siteId', siteFilter);
-    params.set('limit', '100');
     return params.toString();
   }, [tab, tabReady, siteHeld, siteFilter, debouncedSearch, priorityFilter, categoryFilter, assigneeFilter, typeFilter, sort, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician]);
+  // The page belongs to one view: any other tab, filter, search or sort starts
+  // at page 1. Set while rendering, so the old page is never asked for in the
+  // new view and going back to a view does not bring its page back.
+  const [paging, setPaging] = useState({ view: viewQuery, page: 1 });
+  if (paging.view !== viewQuery) setPaging({ view: viewQuery, page: 1 });
+  const page = paging.view === viewQuery ? paging.page : 1;
+  const ticketQuery = viewQuery === null ? null : `${viewQuery}&page=${page}&limit=${pageSize}`;
   // The query the rows in `tickets` were fetched for (null until the first load).
   const [loadedQuery, setLoadedQuery] = useState<string | null>(null);
   const listIsCurrent = ticketQuery !== null && loadedQuery === ticketQuery;
@@ -336,6 +359,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         fetchSeq.current += 1;
         readDuringFetch.current = null;
         setTickets([]);
+        setTotal(null);
         setLoadedQuery(null);
         setError(undefined);
         // Loading, not empty: the release paints the list's loading state first.
@@ -367,6 +391,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       // Opening a deep link can mark the thread before this older list response lands.
       const rows: TicketSummary[] = body.data ?? [];
       setTickets(marked.size ? rows.map(row => marked.has(row.id) ? { ...row, unreadReplies: 0 } : row) : rows);
+      setTotal(typeof body.pagination?.total === 'number' ? body.pagination.total : null);
       setLoadedQuery(ticketQuery);
     } catch (e) {
       if (seq !== fetchSeq.current) return;
@@ -402,6 +427,27 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   useEffect(() => { void fetchTickets(); }, [fetchTickets]);
   useEffect(() => { void fetchStats(); }, [fetchStats]);
+
+  // Reads the list and the counts as the page stands when it is called, for a
+  // request during which the page may have been turned.
+  const latestReads = useRef({ fetchTickets, fetchStats });
+  latestReads.current = { fetchTickets, fetchStats };
+  const refreshNow = useCallback(() => {
+    void latestReads.current.fetchTickets();
+    void latestReads.current.fetchStats();
+  }, []);
+
+  const goToPage = (next: number, size: ListPageSize = pageSize) => {
+    setPageSize(size);
+    setPaging({ view: viewQuery, page: next });
+    savedScroll.current = 0;
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  };
+
+  // Every ticket the page has listed, as last seen: a selection reaches over
+  // pages, and closing asks about steps on tickets no longer listed.
+  const seenTickets = useRef(new Map<string, TicketSummary>());
+  useEffect(() => { for (const tk of tickets) seenTickets.current.set(tk.id, tk); }, [tickets]);
 
   // Trailing debounce: commit the typed search to the fetch-driving value 300ms
   // after the last keystroke. An empty box applies immediately (clearing search
@@ -531,7 +577,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (!reviewOffered && tab === 'review') setTab('open');
   }, [reviewOffered, tab, setTab]);
 
-  // Selection survives tab switches (POST /tickets/bulk takes raw ids; the bar's
+  // Selection survives page and tab switches (POST /tickets/bulk takes raw ids; the bar's
   // count chip reports off-view rows) but clears when a filter or the search
   // changes — those genuinely change what the result set means.
   useEffect(() => {
@@ -787,53 +833,54 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     setBulkStatus('');
   }, []);
 
-  const applyBulk = useCallback(async () => {
-    const ticketIds = Array.from(bulkSelectedIds);
-    if (ticketIds.length === 0 || (!bulkAssignee && !bulkStatus)) return;
-    const body = bulkStatus
-      ? { ticketIds, action: 'status', status: bulkStatus }
-      : { ticketIds, action: 'assign', assigneeId: bulkAssignee === 'unassign' ? null : bulkAssignee };
+  // One bulk request at a time: two quick presses send one.
+  const bulkRunning = useRef(false);
+  const sendBulk = useCallback(async (body: BulkBody) => {
+    if (bulkRunning.current) return;
+    bulkRunning.current = true;
+    const deleting = body.action === 'delete';
+    const failed = deleting ? t('ticketsPage.bulk.deleteFailed') : t('ticketsPage.bulk.updateFailed');
+    const outcome = watchOutcome();
     try {
       const result = await runAction<{ data: BulkResult }>({
         request: () => fetchWithAuth('/tickets/bulk', { method: 'POST', body: JSON.stringify(body) }),
-        errorFallback: t('ticketsPage.bulk.updateFailed'),
+        errorFallback: failed,
+        suppressErrorToast: outcome.suppressErrorToast,
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      showBulkOutcomeToast(result.data, t('ticketsPage.bulk.updatedPast'), t);
+      showBulkOutcomeToast(result.data, deleting ? t('ticketsPage.bulk.deletedPast') : t('ticketsPage.bulk.updatedPast'), t);
       // The snapshot may now be stale (or deleted).
       setHeldTicket(null);
       clearBulkSelection();
       setPaneRefresh((n) => n + 1);
-      void fetchTickets();
-      void fetchStats();
+      refreshNow();
     } catch (err) {
-      // ActionError is already toasted by runAction; surface anything else too.
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketsPage.bulk.updateFailed') });
+      if (outcome.saidNotKnown(t('ticketsPage.bulk.notKnown'))) {
+        setPaneRefresh((n) => n + 1);
+        refreshNow();
+      } else if (!(err instanceof ActionError)) {
+        // ActionError is already toasted by runAction; surface anything else too.
+        showToast({ type: 'error', message: failed });
+      }
+    } finally {
+      bulkRunning.current = false;
     }
-  }, [bulkSelectedIds, bulkAssignee, bulkStatus, clearBulkSelection, fetchTickets, fetchStats, t]);
+  }, [clearBulkSelection, refreshNow, t]);
 
-  // Bulk soft-delete (tickets:manage). Confirm-gated by the ConfirmDialog below;
-  // this runs on confirm. Same aggregate-result toast + refresh as applyBulk.
-  const applyBulkDelete = useCallback(async () => {
+  const applyBulk = () => {
     const ticketIds = Array.from(bulkSelectedIds);
-    if (ticketIds.length === 0) return;
-    setBulkDeleteOpen(false);
-    try {
-      const result = await runAction<{ data: BulkResult }>({
-        request: () => fetchWithAuth('/tickets/bulk', { method: 'POST', body: JSON.stringify({ ticketIds, action: 'delete' }) }),
-        errorFallback: t('ticketsPage.bulk.deleteFailed'),
-        onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
-      });
-      showBulkOutcomeToast(result.data, t('ticketsPage.bulk.deletedPast'), t);
-      setHeldTicket(null);
-      clearBulkSelection();
-      setPaneRefresh((n) => n + 1);
-      void fetchTickets();
-      void fetchStats();
-    } catch (err) {
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketsPage.bulk.deleteFailed') });
-    }
-  }, [bulkSelectedIds, clearBulkSelection, fetchTickets, fetchStats, t]);
+    if (ticketIds.length === 0 || ticketIds.length > MAX_BULK_TICKETS || (!bulkAssignee && !bulkStatus)) return;
+    const body: BulkBody = bulkStatus
+      ? { ticketIds, action: 'status', status: bulkStatus }
+      : { ticketIds, action: 'assign', assigneeId: bulkAssignee === 'unassign' ? null : bulkAssignee };
+    // Closing one ticket asks about its open checklist steps; so do several.
+    const withOpenSteps = bulkStatus !== 'closed' ? 0 : ticketIds.filter((id) => {
+      const steps = seenTickets.current.get(id)?.checklist;
+      return steps ? steps.done < steps.total : false;
+    }).length;
+    if (withOpenSteps > 0) setBulkClose({ body, withOpenSteps });
+    else void sendBulk(body);
+  };
 
   // Restore a soft-deleted ticket from the archived queue (tickets:manage).
   const restoreTicket = useCallback(async (id: string) => {
@@ -845,14 +892,13 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         successMessage: t('ticketsPage.ticketRestored'),
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
-      void fetchTickets();
-      void fetchStats();
+      refreshNow();
     } catch (err) {
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('ticketsPage.restoreFailed') });
     } finally {
       setRestoringIds((prev) => { const next = new Set(prev); next.delete(id); return next; });
     }
-  }, [fetchTickets, fetchStats, t]);
+  }, [refreshNow, t]);
 
   // r / n / e from the board open the active ticket first; the focus view
   // finishes the action once its detail (and composer) has loaded.
@@ -912,7 +958,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     return null;
   };
 
-  const trueEmpty = !loading && tickets.length === 0 && tab === 'open' && !search && !filtersActive && !error && !siteNamed;
+  const trueEmpty = !loading && tickets.length === 0 && !total && tab === 'open' && !search && !filtersActive && !error && !siteNamed;
   const tabLabel = (id: LiveTab) => t(/* i18n-dynamic */ `ticketsPage.tabs.${id}`);
   const prevTarget = inFocus ? stepTarget(-1) : null;
   const nextTarget = inFocus ? stepTarget(1) : null;
@@ -923,6 +969,21 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const leftViewNotice = inFocus && focused && heldDroppedFromView && listIsCurrent && !movedNotice
     ? ticketDisplayNumber(focused)
     : null;
+
+  const selectShown = () => setBulkSelectedIds((prev) => new Set([...prev, ...tickets.map((tk) => tk.id)]));
+  const selectedHere = tickets.filter((tk) => bulkSelectedIds.has(tk.id)).length;
+  const pager = (
+    <ListPager
+      page={page}
+      pageSize={pageSize}
+      total={total}
+      pageRowCount={tickets.length}
+      onPageChange={goToPage}
+      onPageSizeChange={(size) => goToPage(1, size)}
+      pageSizes={PAGE_SIZES}
+      testId="tickets-pager"
+    />
+  );
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0 flex-col" style={fillHeight ? { height: fillHeight } : undefined} data-testid="tickets-page">
@@ -1027,7 +1088,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             <InboundReviewQueue onTotalChange={setReviewTotal} />
           </div>
         ) : tab === 'archived' ? (
-          <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border" data-testid="tickets-archived-pane">
+          <div className="flex min-h-0 flex-1 flex-col rounded-lg border" data-testid="tickets-archived-pane">
             {error ? (
               <div className="flex h-full items-center justify-center" data-testid="tickets-archived-error">
                 <div className="text-center">
@@ -1036,13 +1097,18 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 </div>
               </div>
             ) : (
-              <TicketArchivedList
-                tickets={tickets}
-                loading={loading}
-                config={config}
-                onRestore={(tk) => void restoreTicket(tk.id)}
-                restoringIds={restoringIds}
-              />
+              <>
+                <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+                  <TicketArchivedList
+                    tickets={tickets}
+                    loading={loading}
+                    config={config}
+                    onRestore={(tk) => void restoreTicket(tk.id)}
+                    restoringIds={restoringIds}
+                  />
+                </div>
+                {pager}
+              </>
             )}
           </div>
         ) : trueEmpty ? (
@@ -1064,15 +1130,15 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             </div>
           </div>
         ) : (
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border">
             <div className="flex items-center gap-2 border-b px-3 py-1.5">
               <button
                 type="button"
-                onClick={() => setBulkSelectedIds((prev) => new Set([...prev, ...tickets.map((tk) => tk.id)]))}
+                onClick={selectShown}
                 data-testid="tickets-select-all-header"
                 className="text-xs text-muted-foreground hover:text-foreground hover:underline"
               >
-                {t('ticketsPage.selectAll')}
+                {t('ticketsPage.selectAll', { count: tickets.length })}
               </button>
               {/* The queue's single keys are otherwise undiscoverable: this
                   opens the global `?` card, which lists them. */}
@@ -1088,41 +1154,46 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                 <kbd aria-hidden="true" className={cn('inline-flex min-w-4 items-center justify-center rounded border bg-muted px-1 font-mono text-xs font-semibold leading-4', NEUTRAL_CHIP_TEXT)}>?</kbd>
               </button>
             </div>
-            <div
-              ref={scrollRef}
-              className="min-h-0 flex-1 overflow-y-auto"
-              data-testid="tickets-queue-scroll"
-              onScroll={(e) => { if (!inFocus) savedScroll.current = e.currentTarget.scrollTop; }}
-            >
-              <TicketQueueList
-                tickets={tickets}
-                selectedId={activeId}
-                onSelect={openFocus}
-                onRowFocus={(tk) => setActiveId(tk.id)}
-                loading={loading}
-                config={config}
-                onClearFilters={filtersActive ? clearFilters : undefined}
-                onClearUnreadReplies={unreadReplies ? () => writeHash({ unreadReplies: false }) : undefined}
-                bulkSelectedIds={bulkSelectedIds}
-                onToggleSelect={toggleBulkSelect}
-                hostHandlesArrowKeys
-              />
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <div
+                ref={scrollRef}
+                className="min-h-0 flex-1 overflow-y-auto"
+                data-testid="tickets-queue-scroll"
+                onScroll={(e) => { if (!inFocus) savedScroll.current = e.currentTarget.scrollTop; }}
+              >
+                <TicketQueueList
+                  tickets={tickets}
+                  selectedId={activeId}
+                  onSelect={openFocus}
+                  onRowFocus={(tk) => setActiveId(tk.id)}
+                  loading={loading}
+                  config={config}
+                  onClearFilters={filtersActive ? clearFilters : undefined}
+                  onClearUnreadReplies={unreadReplies ? () => writeHash({ unreadReplies: false }) : undefined}
+                  bulkSelectedIds={bulkSelectedIds}
+                  onToggleSelect={toggleBulkSelect}
+                  hostHandlesArrowKeys
+                />
+              </div>
+              {bulkSelectedIds.size > 0 && (
+                <TicketBulkBar
+                  count={bulkSelectedIds.size}
+                  offPage={bulkSelectedIds.size - selectedHere}
+                  shown={tickets.length}
+                  assignees={assignees}
+                  config={config}
+                  bulkAssignee={bulkAssignee}
+                  bulkStatus={bulkStatus}
+                  onBulkAssignee={(value) => { setBulkAssignee(value); if (value) setBulkStatus(''); }}
+                  onBulkStatus={(value) => { setBulkStatus(value); if (value) setBulkAssignee(''); }}
+                  onSelectAll={selectShown}
+                  onApply={applyBulk}
+                  onDelete={canManage ? () => setBulkDeleteIds(Array.from(bulkSelectedIds)) : undefined}
+                  onClear={clearBulkSelection}
+                />
+              )}
             </div>
-            {bulkSelectedIds.size > 0 && (
-              <TicketBulkBar
-                count={bulkSelectedIds.size}
-                assignees={assignees}
-                config={config}
-                bulkAssignee={bulkAssignee}
-                bulkStatus={bulkStatus}
-                onBulkAssignee={(value) => { setBulkAssignee(value); if (value) setBulkStatus(''); }}
-                onBulkStatus={(value) => { setBulkStatus(value); if (value) setBulkAssignee(''); }}
-                onSelectAll={() => setBulkSelectedIds((prev) => new Set([...prev, ...tickets.map((tk) => tk.id)]))}
-                onApply={() => void applyBulk()}
-                onDelete={canManage ? () => setBulkDeleteOpen(true) : undefined}
-                onClear={clearBulkSelection}
-              />
-            )}
+            {pager}
           </div>
         )}
       </div>
@@ -1131,12 +1202,14 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         <div className="flex min-h-0 flex-1 flex-col" data-testid="tickets-focus">
           <TicketFocusStrip
             tabLabel={isLiveTab(tab) ? tabLabel(tab) : tabLabel('open')}
-            position={focusIndex >= 0 ? { index: focusIndex + 1, total: tickets.length } : null}
+            position={focusIndex >= 0 ? { index: (page - 1) * pageSize + focusIndex + 1, total: total ?? tickets.length } : null}
             onBack={backToTriage}
             onPrevious={onPrevious}
             onNext={onNext}
             canPrevious={prevTarget !== null}
             canNext={nextTarget !== null}
+            previousStop={page > 1 ? t('ticketFocus.firstOnPage') : undefined}
+            nextStop={total !== null && page * pageSize < total ? t('ticketFocus.lastOnPage') : undefined}
           />
           {(movedNotice || leftViewNotice || nextOffer) && (
             // One ruled band on the header's gutter: where the ticket went, and what is next.
@@ -1210,10 +1283,21 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       )}
 
       <ConfirmDialog
-        open={bulkDeleteOpen}
-        onClose={() => setBulkDeleteOpen(false)}
-        onConfirm={() => void applyBulkDelete()}
-        title={t('ticketsPage.bulkDeleteDialog.title', { count: bulkSelectedIds.size })}
+        open={bulkClose !== null}
+        onClose={() => setBulkClose(null)}
+        onConfirm={() => { if (bulkClose) void sendBulk(bulkClose.body); setBulkClose(null); }}
+        title={t('ticketsPage.bulkCloseDialog.title', { count: bulkClose?.body.ticketIds.length ?? 0 })}
+        message={t('ticketsPage.bulkCloseDialog.message', { count: bulkClose?.withOpenSteps ?? 0 })}
+        confirmLabel={t('ticketsPage.bulkCloseDialog.confirm')}
+        variant="warning"
+        dialogTestId="tickets-bulk-close-dialog"
+        confirmTestId="tickets-bulk-close-confirm"
+      />
+      <ConfirmDialog
+        open={bulkDeleteIds !== null}
+        onClose={() => setBulkDeleteIds(null)}
+        onConfirm={() => { if (bulkDeleteIds) void sendBulk({ ticketIds: bulkDeleteIds, action: 'delete' }); setBulkDeleteIds(null); }}
+        title={t('ticketsPage.bulkDeleteDialog.title', { count: bulkDeleteIds?.length ?? 0 })}
         message={t('ticketsPage.bulkDeleteDialog.message')}
         confirmLabel={t('ticketsPage.bulkDeleteDialog.confirm')}
         confirmTestId="tickets-bulk-delete-confirm"

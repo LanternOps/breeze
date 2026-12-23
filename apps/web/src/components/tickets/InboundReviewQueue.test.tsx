@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const fetchWithAuth = vi.fn();
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
@@ -89,17 +89,29 @@ describe('InboundReviewQueue', () => {
     expect(body.orgId).toBe('o-1');
   });
 
-  it('Dismiss PATCHes the dismiss route', async () => {
+  const dismissals = () => fetchWithAuth.mock.calls.filter(([u]) => String(u).includes('/dismiss'));
+
+  it('Dismiss asks first, naming the email, and Cancel sends nothing (F13)', async () => {
     routeFetch([{ ...ROW, parseStatus: 'failed', error: 'boom' }]);
     render(<InboundReviewQueue />);
-    await screen.findByTestId('inbound-row-r-1');
-    fireEvent.click(screen.getByTestId('inbound-dismiss-r-1'));
-    await waitFor(() =>
-      expect(fetchWithAuth).toHaveBeenCalledWith(
-        '/ticket-config/email-inbound/r-1/dismiss',
-        expect.objectContaining({ method: 'PATCH' }),
-      ),
-    );
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-r-1'));
+    const dialog = await screen.findByTestId('inbound-dismiss-dialog');
+    expect(dialog).toHaveTextContent('printer');
+    expect(dialog).toHaveTextContent('jane@x.com');
+    expect(dismissals()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('inbound-dismiss-dialog')).toBeNull());
+    expect(dismissals()).toHaveLength(0);
+  });
+
+  it('confirming PATCHes the dismiss route of that email, once', async () => {
+    routeFetch([ROW, { ...ROW, id: 'r-2', subject: 'other' }]);
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-r-2'));
+    const confirm = await screen.findByTestId('inbound-dismiss-confirm');
+    act(() => { confirm.click(); confirm.click(); });
+    await waitFor(() => expect(screen.queryByTestId('inbound-dismiss-dialog')).toBeNull());
+    expect(dismissals()).toEqual([['/ticket-config/email-inbound/r-2/dismiss', expect.objectContaining({ method: 'PATCH' })]]);
   });
 
   it('renders the admin-only notice when the queue fetch 403s', async () => {

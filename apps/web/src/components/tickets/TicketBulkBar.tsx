@@ -7,8 +7,15 @@ import type { TicketStatus } from './ticketConfig';
 // resolution note, so it stays a per-ticket action (focus view).
 const BULK_STATUSES: TicketStatus[] = ['new', 'open', 'pending', 'on_hold', 'closed'];
 
+/** The most tickets the API changes in one request. */
+export const MAX_BULK_TICKETS = 100;
+
 interface Props {
   count: number;
+  /** Selected tickets that the page shown does not hold. */
+  offPage: number;
+  /** Tickets on the page shown: what Select all covers. */
+  shown: number;
   assignees: Array<{ id: string; name: string | null; email: string }> | null;
   config: TicketConfig | null;
   bulkAssignee: string;
@@ -27,8 +34,10 @@ function statusLabel(config: TicketConfig | null, status: TicketStatus, t: Retur
 }
 
 /** Slide-up bar at the bottom of the queue while rows are selected (brief §6). */
-export default function TicketBulkBar({ count, assignees, config, bulkAssignee, bulkStatus, onBulkAssignee, onBulkStatus, onSelectAll, onApply, onDelete, onClear }: Props) {
+export default function TicketBulkBar({ count, offPage, shown, assignees, config, bulkAssignee, bulkStatus, onBulkAssignee, onBulkStatus, onSelectAll, onApply, onDelete, onClear }: Props) {
   const { t } = useTranslation('tickets');
+  const tooMany = count > MAX_BULK_TICKETS ? t('ticketsPage.bulk.tooMany', { max: MAX_BULK_TICKETS }) : undefined;
+  const applyProblem = tooMany ?? (!bulkAssignee && !bulkStatus ? t('ticketsPage.bulk.chooseFirst') : undefined);
   return (
     // Reuses the global fade-up keyframes (translate-y + fade) at 180ms ease-out.
     <div
@@ -37,14 +46,17 @@ export default function TicketBulkBar({ count, assignees, config, bulkAssignee, 
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium tabular-nums">{t('ticketsPage.selectedCount', { count })}</span>
+        {offPage > 0 && (
+          <span className="text-sm tabular-nums text-muted-foreground" data-testid="tickets-bulk-off-page">{t('ticketsPage.notOnThisPage', { count: offPage })}</span>
+        )}
         <button
           type="button"
-          // Union, not replace: cross-tab selections off-view must survive.
+          // Union, not replace: selections on other pages and tabs must survive.
           onClick={onSelectAll}
           data-testid="tickets-bulk-select-all"
           className="text-sm text-primary-ink hover:underline"
         >
-          {t('ticketsPage.selectAll')}
+          {t('ticketsPage.selectAll', { count: shown })}
         </button>
         <select
           value={bulkAssignee}
@@ -74,9 +86,10 @@ export default function TicketBulkBar({ count, assignees, config, bulkAssignee, 
         <button
           type="button"
           onClick={onApply}
-          disabled={!bulkAssignee && !bulkStatus}
+          disabled={applyProblem !== undefined}
+          title={applyProblem}
           data-testid="tickets-bulk-apply"
-          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+          className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {t('common:actions.apply')}
         </button>
@@ -84,8 +97,10 @@ export default function TicketBulkBar({ count, assignees, config, bulkAssignee, 
           <button
             type="button"
             onClick={onDelete}
+            disabled={tooMany !== undefined}
+            title={tooMany}
             data-testid="tickets-bulk-delete"
-            className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive-ink hover:bg-destructive/10"
+            className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('common:actions.delete')}
           </button>

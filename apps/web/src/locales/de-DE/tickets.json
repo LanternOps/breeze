@@ -375,6 +375,12 @@
     "createTicket": "Ticket erstellen",
     "convertToTicket": "In Ticket umwandeln",
     "dismiss": "Verwerfen",
+    "dismissDialog": {
+      "title": "Diese E-Mail verwerfen?",
+      "message": "„{{subject}}“ von {{sender}} verlässt die Prüfwarteschlange und wird kein Ticket.",
+      "confirm": "E-Mail verwerfen",
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die E-Mail verworfen wurde. Die Warteschlange wird neu geladen."
+    },
     "prev": "Vorher",
     "pageOf": "Seite {{page}} von {{totalPages}}",
     "pickOrgFirst": "Wählen Sie zunächst eine Organisation aus.",
@@ -442,7 +448,9 @@
     "allAssignees": "Alle Beauftragten",
     "sortTickets": "Tickets sortieren",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
-    "selectAll": "Alles auswählen",
+    "selectAll": "Alle {{count}} angezeigten auswählen",
+    "notOnThisPage_one": "{{count}} nicht auf dieser Seite",
+    "notOnThisPage_other": "{{count}} nicht auf dieser Seite",
     "selectedCount": "{{count}} ausgewählt",
     "selectedCount_one": "{{count}} ausgewählt",
     "selectedCount_other": "{{count}} ausgewählt",
@@ -496,6 +504,9 @@
       "unassign": "Zuweisung aufheben",
       "setStatusAria": "Bulk-Set-Status",
       "setStatus": "Status setzen…",
+      "chooseFirst": "Wählen Sie zuerst eine Person oder einen Status.",
+      "tooMany": "Es können höchstens {{max}} Tickets auf einmal geändert werden.",
+      "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Tickets geändert wurden. Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "updateFailed": "Die Massenaktualisierung ist fehlgeschlagen. Wiederholen.",
       "deleteFailed": "Massenlöschung fehlgeschlagen. Wiederholen.",
       "updatedPast": "aktualisiert",
@@ -516,6 +527,13 @@
         "ticketPartnerUnresolvable": "Ticketpartner unlösbar",
         "other": "andere Fehler"
       }
+    },
+    "bulkCloseDialog": {
+      "title_one": "{{count}} Ticket schließen?",
+      "title_other": "{{count}} Tickets schließen?",
+      "message_one": "{{count}} davon hat offene Checklistenschritte.",
+      "message_other": "{{count}} davon haben offene Checklistenschritte.",
+      "confirm": "Trotzdem schließen"
     },
     "bulkDeleteDialog": {
       "title": "{{count}}-Ticket löschen?",
@@ -1063,6 +1081,8 @@
     "position": "{{index}} von {{total}}",
     "previous": "Vorheriges Ticket",
     "next": "Nächstes Ticket",
+    "firstOnPage": "Dies ist das erste Ticket auf dieser Seite",
+    "lastOnPage": "Dies ist das letzte Ticket auf dieser Seite",
     "more": "Weitere Aktionen",
     "sections": "Ticketbereiche",
     "tabs": {

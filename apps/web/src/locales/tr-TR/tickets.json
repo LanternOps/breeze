@@ -375,6 +375,12 @@
     "createTicket": "Bilet oluştur",
     "convertToTicket": "bilete dönüştür",
     "dismiss": "Kapat",
+    "dismissDialog": {
+      "title": "Bu e-posta kapatılsın mı?",
+      "message": "{{sender}} tarafından gönderilen “{{subject}}” inceleme kuyruğundan çıkar ve bilete dönüşmez.",
+      "confirm": "E-postayı kapat",
+      "notKnown": "Yanıt gelmedi, bu yüzden e-postanın kapatılıp kapatılmadığı bilinmiyor. Kuyruk yeniden yükleniyor."
+    },
     "prev": "Önceki",
     "pageOf": "Sayfa {{page}} / {{totalPages}}",
     "pickOrgFirst": "Önce bir kuruluş seçin.",
@@ -442,7 +448,9 @@
     "allAssignees": "Tüm atananlar",
     "sortTickets": "Biletleri sırala",
     "loadFailed": "Biletler yüklenemedi.",
-    "selectAll": "Tümünü seç",
+    "selectAll": "Gösterilen {{count}} öğenin tümünü seç",
+    "notOnThisPage_one": "{{count}} tanesi bu sayfada değil",
+    "notOnThisPage_other": "{{count}} tanesi bu sayfada değil",
     "selectedCount": "{{count}} seçildi",
     "selectedCount_one": "{{count}} seçildi",
     "selectedCount_other": "{{count}} seçildi",
@@ -496,6 +504,9 @@
       "unassign": "Atamayı kaldır",
       "setStatusAria": "Toplu ayarlama durumu",
       "setStatus": "Durumu ayarla…",
+      "chooseFirst": "Önce bir kişi veya durum seçin.",
+      "tooMany": "Tek seferde en fazla {{max}} bilet değiştirilebilir.",
+      "notKnown": "Yanıt gelmedi, bu yüzden biletlerin değiştirilip değiştirilmediği bilinmiyor. Yeniden denemeden önce kontrol edin.",
       "updateFailed": "Toplu güncelleme başarısız oldu. Tekrar dene.",
       "deleteFailed": "Toplu silme başarısız oldu. Tekrar dene.",
       "updatedPast": "güncellendi",
@@ -516,6 +527,13 @@
         "ticketPartnerUnresolvable": "bilet ortağı çözülemiyor",
         "other": "diğer hatalar"
       }
+    },
+    "bulkCloseDialog": {
+      "title_one": "{{count}} bilet kapatılsın mı?",
+      "title_other": "{{count}} bilet kapatılsın mı?",
+      "message_one": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
+      "message_other": "Bunlardan {{count}} tanesinde açık kontrol listesi adımları var.",
+      "confirm": "Yine de kapat"
     },
     "bulkDeleteDialog": {
       "title": "{{count}} bileti silinsin mi?",
@@ -1063,6 +1081,8 @@
     "position": "{{total}} içinde {{index}}",
     "previous": "Önceki bilet",
     "next": "Sonraki bilet",
+    "firstOnPage": "Bu sayfadaki ilk bilet",
+    "lastOnPage": "Bu sayfadaki son bilet",
     "more": "Diğer işlemler",
     "sections": "Bilet bölümleri",
     "tabs": {

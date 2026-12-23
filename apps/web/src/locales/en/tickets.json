@@ -375,6 +375,12 @@
     "createTicket": "Create ticket",
     "convertToTicket": "Convert to ticket",
     "dismiss": "Dismiss",
+    "dismissDialog": {
+      "title": "Dismiss this email?",
+      "message": "“{{subject}}” from {{sender}} leaves the review queue and does not become a ticket.",
+      "confirm": "Dismiss email",
+      "notKnown": "No answer came back, so it is not known whether the email was dismissed. The queue is read again."
+    },
     "prev": "Prev",
     "pageOf": "Page {{page}} of {{totalPages}}",
     "pickOrgFirst": "Pick an organization first.",
@@ -442,7 +448,9 @@
     "allAssignees": "All assignees",
     "sortTickets": "Sort tickets",
     "loadFailed": "Tickets failed to load.",
-    "selectAll": "Select all",
+    "selectAll": "Select all {{count}} shown",
+    "notOnThisPage_one": "{{count}} not on this page",
+    "notOnThisPage_other": "{{count}} not on this page",
     "selectedCount": "{{count}} selected",
     "selectedCount_one": "{{count}} selected",
     "selectedCount_other": "{{count}} selected",
@@ -496,6 +504,9 @@
       "unassign": "Unassign",
       "setStatusAria": "Bulk set status",
       "setStatus": "Set status…",
+      "chooseFirst": "Choose a person or a status first.",
+      "tooMany": "At most {{max}} tickets can be changed at once.",
+      "notKnown": "No answer came back, so it is not known whether the tickets were changed. Check them before you try again.",
       "updateFailed": "Bulk update failed. Retry.",
       "deleteFailed": "Bulk delete failed. Retry.",
       "updatedPast": "updated",
@@ -516,6 +527,13 @@
         "ticketPartnerUnresolvable": "ticket partner unresolvable",
         "other": "other errors"
       }
+    },
+    "bulkCloseDialog": {
+      "title_one": "Close {{count}} ticket?",
+      "title_other": "Close {{count}} tickets?",
+      "message_one": "{{count}} of them has open checklist steps.",
+      "message_other": "{{count}} of them have open checklist steps.",
+      "confirm": "Close anyway"
     },
     "bulkDeleteDialog": {
       "title": "Delete {{count}} ticket?",
@@ -1063,6 +1081,8 @@
     "position": "{{index}} of {{total}}",
     "previous": "Previous ticket",
     "next": "Next ticket",
+    "firstOnPage": "This is the first ticket on this page",
+    "lastOnPage": "This is the last ticket on this page",
     "more": "More actions",
     "sections": "Ticket sections",
     "tabs": {

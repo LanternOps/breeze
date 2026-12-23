@@ -375,6 +375,12 @@
     "createTicket": "Crear ticket",
     "convertToTicket": "Convertir en ticket",
     "dismiss": "Descartar",
+    "dismissDialog": {
+      "title": "¿Descartar este correo?",
+      "message": "«{{subject}}» de {{sender}} sale de la cola de revisión y no se convierte en ticket.",
+      "confirm": "Descartar correo",
+      "notKnown": "No llegó respuesta, así que no se sabe si el correo se descartó. La cola se vuelve a cargar."
+    },
     "prev": "Anterior",
     "pageOf": "Página {{page}} de {{totalPages}}",
     "pickOrgFirst": "Elija una organización primero.",
@@ -442,7 +448,9 @@
     "allAssignees": "Todos los cesionarios",
     "sortTickets": "ordenar tickets",
     "loadFailed": "Los tickets no se pudieron cargar.",
-    "selectAll": "Seleccionar todo",
+    "selectAll": "Seleccionar los {{count}} que se muestran",
+    "notOnThisPage_one": "{{count}} no está en esta página",
+    "notOnThisPage_other": "{{count}} no están en esta página",
     "selectedCount": "{{count}} seleccionado",
     "selectedCount_one": "{{count}} seleccionado",
     "selectedCount_other": "{{count}} seleccionado",
@@ -496,6 +504,9 @@
       "unassign": "Desasignar",
       "setStatusAria": "Estado de configuración masiva",
       "setStatus": "Establecer estado…",
+      "chooseFirst": "Elige primero una persona o un estado.",
+      "tooMany": "Se pueden cambiar como máximo {{max}} tickets a la vez.",
+      "notKnown": "No llegó respuesta, así que no se sabe si los tickets se cambiaron. Compruébalos antes de volver a intentarlo.",
       "updateFailed": "Error en la actualización masiva. Reintentar.",
       "deleteFailed": "Error en la eliminación masiva. Reintentar.",
       "updatedPast": "actualizado",
@@ -516,6 +527,13 @@
         "ticketPartnerUnresolvable": "socio de ticket irresoluble",
         "other": "otros errores"
       }
+    },
+    "bulkCloseDialog": {
+      "title_one": "¿Cerrar {{count}} ticket?",
+      "title_other": "¿Cerrar {{count}} tickets?",
+      "message_one": "{{count}} de ellos tiene pasos de la lista de verificación sin terminar.",
+      "message_other": "{{count}} de ellos tienen pasos de la lista de verificación sin terminar.",
+      "confirm": "Cerrar de todos modos"
     },
     "bulkDeleteDialog": {
       "title": "¿Eliminar ticket {{count}}?",
@@ -1063,6 +1081,8 @@
     "position": "{{index}} de {{total}}",
     "previous": "Ticket anterior",
     "next": "Ticket siguiente",
+    "firstOnPage": "Este es el primer ticket de esta página",
+    "lastOnPage": "Este es el último ticket de esta página",
     "more": "Más acciones",
     "sections": "Secciones del ticket",
     "tabs": {

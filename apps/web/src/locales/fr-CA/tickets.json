@@ -375,6 +375,12 @@
     "createTicket": "Créer un billet",
     "convertToTicket": "Convertir en billet",
     "dismiss": "Ignorer",
+    "dismissDialog": {
+      "title": "Ignorer ce courriel?",
+      "message": "« {{subject}} » de {{sender}} quitte la file de révision et ne devient pas un billet.",
+      "confirm": "Ignorer le courriel",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le courriel a été ignoré. La file est relue."
+    },
     "prev": "Précédent",
     "pageOf": "Page {{page}} de {{totalPages}}",
     "pickOrgFirst": "Choisissez d’abord une organisation.",
@@ -442,7 +448,9 @@
     "allAssignees": "Toutes les personnes assignées",
     "sortTickets": "Trier les billets",
     "loadFailed": "Les billets n’ont pas été chargés.",
-    "selectAll": "Sélectionner tout",
+    "selectAll": "Sélectionner les {{count}} affichés",
+    "notOnThisPage_one": "{{count}} n’est pas sur cette page",
+    "notOnThisPage_other": "{{count}} ne sont pas sur cette page",
     "selectedCount": "{{count}} sélectionné",
     "selectedCount_one": "{{count}} sélectionné",
     "selectedCount_other": "{{count}} sélectionnés",
@@ -496,6 +504,9 @@
       "unassign": "Désattribuer",
       "setStatusAria": "Définir le statut en bloc",
       "setStatus": "Définir le statut...",
+      "chooseFirst": "Choisissez d’abord une personne ou un statut.",
+      "tooMany": "{{max}} billets au maximum peuvent être modifiés à la fois.",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si les billets ont été modifiés. Vérifiez-les avant de réessayer.",
       "updateFailed": "La mise à jour en masse a échoué. Réessayez.",
       "deleteFailed": "La suppression massive a échoué. Réessayez.",
       "updatedPast": "mis à jour",
@@ -516,6 +527,13 @@
         "ticketPartnerUnresolvable": "partenaire du billet introuvable",
         "other": "autres erreurs"
       }
+    },
+    "bulkCloseDialog": {
+      "title_one": "Fermer {{count}} billet?",
+      "title_other": "Fermer {{count}} billets?",
+      "message_one": "{{count}} d’entre eux a des étapes de liste de vérification non terminées.",
+      "message_other": "{{count}} d’entre eux ont des étapes de liste de vérification non terminées.",
+      "confirm": "Fermer quand même"
     },
     "bulkDeleteDialog": {
       "title": "Supprimer {{count}} billet ?",
@@ -1063,6 +1081,8 @@
     "position": "{{index}} sur {{total}}",
     "previous": "Billet précédent",
     "next": "Billet suivant",
+    "firstOnPage": "C’est le premier billet de cette page",
+    "lastOnPage": "C’est le dernier billet de cette page",
     "more": "Plus d'actions",
     "sections": "Sections du billet",
     "tabs": {

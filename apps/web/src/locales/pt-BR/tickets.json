@@ -375,6 +375,12 @@
     "createTicket": "Criar chamado",
     "convertToTicket": "Converter em chamado",
     "dismiss": "Dispensar",
+    "dismissDialog": {
+      "title": "Dispensar este e-mail?",
+      "message": "“{{subject}}” de {{sender}} sai da fila de revisão e não vira um chamado.",
+      "confirm": "Dispensar e-mail",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o e-mail foi dispensado. A fila é carregada novamente."
+    },
     "prev": "Anterior",
     "pageOf": "Página {{page}} de {{totalPages}}",
     "pickOrgFirst": "Escolha uma organização primeiro.",
@@ -442,7 +448,9 @@
     "allAssignees": "Todos os responsáveis",
     "sortTickets": "Ordenar chamados",
     "loadFailed": "Falha ao carregar chamados.",
-    "selectAll": "Selecionar todos",
+    "selectAll": "Selecionar os {{count}} exibidos",
+    "notOnThisPage_one": "{{count}} não está nesta página",
+    "notOnThisPage_other": "{{count}} não estão nesta página",
     "selectedCount": "{{count}} selecionados",
     "selectedCount_one": "{{count}} selecionado",
     "selectedCount_other": "{{count}} selecionados",
@@ -496,6 +504,9 @@
       "unassign": "Remover atribuição",
       "setStatusAria": "Definir status em massa",
       "setStatus": "Definir status…",
+      "chooseFirst": "Escolha primeiro uma pessoa ou um status.",
+      "tooMany": "No máximo {{max}} chamados podem ser alterados de uma vez.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se os chamados foram alterados. Verifique-os antes de tentar novamente.",
       "updateFailed": "Falha na atualização em massa. Tente novamente.",
       "deleteFailed": "Falha na exclusão em massa. Tente novamente.",
       "updatedPast": "atualizados",
@@ -516,6 +527,13 @@
         "ticketPartnerUnresolvable": "parceiro do chamado não resolvível",
         "other": "outros erros"
       }
+    },
+    "bulkCloseDialog": {
+      "title_one": "Fechar {{count}} chamado?",
+      "title_other": "Fechar {{count}} chamados?",
+      "message_one": "{{count}} deles tem etapas do checklist em aberto.",
+      "message_other": "{{count}} deles têm etapas do checklist em aberto.",
+      "confirm": "Fechar mesmo assim"
     },
     "bulkDeleteDialog": {
       "title": "Excluir {{count}} chamado?",
@@ -1063,6 +1081,8 @@
     "position": "{{index}} de {{total}}",
     "previous": "Chamado anterior",
     "next": "Próximo chamado",
+    "firstOnPage": "Este é o primeiro chamado desta página",
+    "lastOnPage": "Este é o último chamado desta página",
     "more": "Mais ações",
     "sections": "Seções do chamado",
     "tabs": {
