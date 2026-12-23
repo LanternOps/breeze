@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from './backupSeedProtection';
 /**
  * AI MSSQL Backup Tools
  *
@@ -582,6 +583,7 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
           orgId: backupSnapshots.orgId,
           deviceId: backupSnapshots.deviceId,
           providerSnapshotId: backupSnapshots.snapshotId,
+          coverageKind: backupSnapshots.coverageKind,
           metadata: backupSnapshots.metadata,
           configId: backupSnapshots.configId,
         })
@@ -595,6 +597,7 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
         return JSON.stringify({ error: 'Snapshot not found or access denied' });
       }
 
+      if (isPrivateCheckpoint(snapshot)) return JSON.stringify(PRIVATE_CHECKPOINT);
       const metadata =
         snapshot.metadata && typeof snapshot.metadata === 'object' && !Array.isArray(snapshot.metadata)
           ? snapshot.metadata as Record<string, unknown>

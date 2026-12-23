@@ -38,6 +38,7 @@ import {
   attachDeliveryCommand,
   markDeliveryQueueFailed,
   persistSend,
+  recordMidSendWithdrawal,
   type PersistDeviceInput,
 } from '../../services/endpointMessaging/persistence';
 import { withdrawCommand } from '../../services/endpointMessaging/retract';
@@ -283,6 +284,18 @@ async function handleSend(ctx: EndpointMessageSendContext, input: EndpointMessag
       console.error('[endpoint-messages] could not withdraw a message retracted mid-send', {
         deviceId: result.deviceId, batchId, errorCode: withdrawn.errorCode,
       });
+    }
+    if (withdrawn.kind === 'command' || withdrawn.kind === 'failed') {
+      // The message may be on the screen: the history must not call it withdrawn yet.
+      try {
+        await recordMidSendWithdrawal(deliveryId, withdrawn.kind === 'command'
+          ? { retractCommandId: withdrawn.commandId }
+          : { errorCode: 'retract_failed' });
+      } catch (err) {
+        console.error('[endpoint-messages] could not record a mid-send withdrawal', {
+          deliveryId, batchId, error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
     return { deviceId: result.deviceId, orgId: result.orgId, status: 'failed', errorCode: 'retracted' };
   }

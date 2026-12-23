@@ -1,3 +1,4 @@
+import { unpromotedPartSql } from '../backupSeedProtection';
 import { and, asc, countDistinct, desc, eq, inArray, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../../db';
 import {
@@ -469,6 +470,7 @@ export async function backupDevicesPage(
           where bj.org_id = ${orgId}
             and bj.device_id = ${devices.id}
             and bj.status in (${restorableStatuses})
+            and not ${unpromotedPartSql('bj')}
         )`,
         lastBackupStatus: sql<string | null>`(
           select bj.status
@@ -476,6 +478,7 @@ export async function backupDevicesPage(
           where bj.org_id = ${orgId}
             and bj.device_id = ${devices.id}
             and bj.status in (${restorableStatuses})
+            and not ${unpromotedPartSql('bj')}
           order by bj.completed_at desc nulls last
           limit 1
         )`,

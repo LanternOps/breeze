@@ -167,6 +167,7 @@ describe('RestoreWizard', () => {
   });
 
   it.each([
+    ['private_checkpoint', 'Choose a complete backup.'],
     ['checkpoint_not_ready', 'This checkpoint is not ready'],
     ['checkpoint_selective_only', 'Only listed files'],
   ])('explains a server refusal for an unmarked checkpoint %s', async (code, reason) => {
@@ -180,6 +181,26 @@ describe('RestoreWizard', () => {
     for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: /Continue/i }));
     fireEvent.click(screen.getByRole('button', { name: /Start restore/i }));
     expect((await screen.findByTestId('restore-refusal')).textContent).toContain(reason);
+  });
+
+  it.each([true, false])('explains a private restore point on an old link (still listed %s)', async listed => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/snapshots') return makeJsonResponse({data: listed ? [{id: 'old', label: 'Earlier'}] : []});
+      if (String(input).startsWith('/backup/snapshots/old')) return makeJsonResponse({code: 'private_checkpoint'}, false, 409);
+      return makeJsonResponse({data: []});
+    });
+    render(<RestoreWizard orgId="org-1" initialSnapshotId="old" />);
+    expect(await screen.findByText(/This is only part of a backup.*Choose a complete backup/)).toBeVisible();
+    expect(screen.queryByText('Earlier')).toBeNull();
+    expect(screen.getByRole('button', {name: /Continue/i})).toBeDisabled();
+  });
+
+  it('explains why the complete restore point is still available', async () => {
+    fetchMock.mockImplementation(async input => makeJsonResponse({data: input === '/backup/snapshots'
+      ? [{id: 'point', label: 'Complete', seedProtectedSince: '2026-12-18T12:00:00Z'}] : []}));
+    render(<RestoreWizard orgId="org-1" />);
+    expect(await screen.findByTestId('restore-point-protected')).toHaveTextContent(
+      /Kept past its expiry date since .*2026.*Breeze removes it after a newer complete backup is verified./);
   });
 
   it('shows restore history and renders the latest restore job after creation', async () => {

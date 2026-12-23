@@ -523,7 +523,7 @@ type ScheduledTask struct {
 	Status      string   `json:"status"` // ready, running, disabled
 	LastRun     string   `json:"lastRun,omitempty"`
 	NextRun     string   `json:"nextRun,omitempty"`
-	LastResult  int      `json:"lastResult,omitempty"`
+	LastResult  *int     `json:"lastResult,omitempty"` // nil: no result; 0 is success
 	Triggers    []string `json:"triggers,omitempty"`
 	Author      string   `json:"author,omitempty"`
 	Description string   `json:"description,omitempty"`
@@ -567,6 +567,9 @@ type RegistryValue struct {
 	Name string `json:"name"`
 	Type string `json:"type"` // REG_SZ, REG_DWORD, REG_BINARY, etc.
 	Data string `json:"data"`
+	// Exact says whether Data carries the whole value, so that writing it back
+	// would not change it. Left out for bytes and for types that are not edited.
+	Exact *bool `json:"exact,omitempty"`
 }
 
 type RegistryKeysResponse struct {

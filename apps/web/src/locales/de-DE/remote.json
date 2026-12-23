@@ -187,6 +187,8 @@
       "critical": "Kritisch",
       "error": "Fehler",
       "information": "Informationen",
+      "unknown": "Unbekannt",
+      "verbose": "Ausführlich",
       "warning": "Warnung"
     },
     "logTitle": "{{name}} Protokoll",
@@ -212,7 +214,22 @@
       "minutesAgo": "Vor {{count}}m"
     },
     "eventCount_one": "{{count}} Ereignis",
-    "eventCount_other": "{{count}} Ereignisse"
+    "eventCount_other": "{{count}} Ereignisse",
+    "detailsFailed": "Die Details dieses Ereignisses konnten nicht gelesen werden",
+    "detailsFromList": "Unten steht, was die Liste bereits enthielt.",
+    "coverage": {
+      "all": "Auf dem Gerät gibt es keine älteren passenden Ereignisse.",
+      "filterIgnored": "Der Agent auf diesem Gerät hat den Filter nicht verwendet. Es kann weitere passende Ereignisse geben. Aktualisieren Sie den Agent, um sie zu sehen.",
+      "loaded_one": "{{count}} Ereignis geladen.",
+      "loaded_other": "{{count}} Ereignisse geladen.",
+      "loadedSince_one": "{{count}} Ereignis geladen, zurück bis {{date}}.",
+      "loadedSince_other": "{{count}} Ereignisse geladen, zurück bis {{date}}.",
+      "loadOlder": "Ältere Ereignisse laden",
+      "more": "Auf dem Gerät gibt es ältere Ereignisse.",
+      "olderFailed": "Ältere Ereignisse konnten nicht geladen werden",
+      "search_one": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer.",
+      "search_other": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -266,11 +283,19 @@
       "delete": "Fehler beim Löschen",
       "download": "Download fehlgeschlagen",
       "downloadTooLarge": "Zu groß für den Download ({{size}}). Der Dateibrowser überträgt Dateien bis {{max}}.",
+      "folderExists": "Nicht verschoben: Im Zielordner gibt es bereits einen Ordner mit demselben Namen.",
+      "intoItself": "Ein Ordner kann nicht in sich selbst kopiert oder verschoben werden.",
       "loadDirectory": "Das Verzeichnis konnte nicht geladen werden",
       "move": "Fehler beim Verschieben",
       "readFile": "Datei konnte nicht gelesen werden",
+      "readTarget": "Der Zielordner konnte nicht gelesen werden. Es wurde nichts kopiert, verschoben oder hochgeladen.",
+      "replacesParent": "Das würde den Ordner ersetzen, in dem ein ausgewähltes Element liegt.",
+      "sameFolder": "Die ausgewählten Elemente liegen bereits in diesem Ordner.",
+      "targetTooLarge": "Der Zielordner enthält mehr Elemente, als das Gerät auflisten kann. Deshalb ist nicht bekannt, welche Namen es dort schon gibt. Es wurde nichts kopiert, verschoben oder hochgeladen.",
       "upload": "Hochladen fehlgeschlagen",
-      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung."
+      "uploadNotNow": "Dieser Ordner ist nicht bereit. Es wurde nichts hochgeladen. Versuchen Sie es erneut, sobald sein Inhalt angezeigt wird.",
+      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung.",
+      "uploadUnknown": "Es ist nicht bekannt, ob die Datei geschrieben wurde; sie kann noch geschrieben werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
     },
     "folderPath": "Ordnerpfad",
     "freeOf": "{{free}} frei von {{total}}",
@@ -294,7 +319,16 @@
     "transfers": "Dateiübertragungen",
     "trash": "Papierkorb",
     "selectedCount_one": "{{count}} ausgewählt",
-    "selectedCount_other": "{{count}} ausgewählt"
+    "selectedCount_other": "{{count}} ausgewählt",
+    "outcome": {
+      "copyFailed": "{{failed}} von {{total}} Elementen konnten nicht kopiert werden.",
+      "moveFailed": "{{failed}} von {{total}} Elementen konnten nicht verschoben werden.",
+      "deleteFailed": "{{failed}} von {{total}} Elementen konnten nicht gelöscht werden.",
+      "unverified": "Bei {{unverified}} von {{total}} Elementen ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen.",
+      "linksLeftOut": "Verknüpfungen werden nicht kopiert. Ausgelassen: {{links}}."
+    },
+    "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
+    "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein."
   },
   "folderPickerDialog": {
     "errors": {
@@ -302,8 +336,9 @@
     },
     "goUp": "Übergeordneten Ordner öffnen",
     "noSubdirectories": "Keine Unterverzeichnisse",
+    "selectedFolder": "Ausgewählter Ordner",
     "selectFolder": "Wählen Sie Ordner aus",
-    "selectedFolder": "Ausgewählter Ordner"
+    "truncated": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Hier können Unterordner fehlen."
   },
   "processManager": {
     "autoRefresh": "Automatische Aktualisierung",
@@ -332,13 +367,6 @@
     "processes": "Prozesse",
     "searchPlaceholder": "Nach Name oder PID suchen...",
     "showing": "Zeigt {{shown}} von {{total}} Prozessen",
-    "status": {
-      "idle": "Leerlauf",
-      "running": "Wird ausgeführt",
-      "sleeping": "Schlafen",
-      "stopped": "Angehalten",
-      "zombie": "Zombie"
-    },
     "title": "Prozessmanager",
     "totalCpu": "Insgesamt CPU",
     "pid": "PID",
@@ -374,7 +402,8 @@
       "connected": "Verbunden",
       "connecting": "Verbinden...",
       "disconnected": "Nicht verbunden",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "unread": "Status konnte nicht gelesen werden"
     },
     "target": "Ziel",
     "title": "Netzwerk-Proxy",
@@ -410,17 +439,19 @@
       "deleteValue": "Registrierungswert konnte nicht gelöscht werden",
       "deleteValueDetail": "Registrierungswert konnte nicht gelöscht werden: {{message}}",
       "invalidFormat": "Ungültiges Wertformat",
-      "invalidNumber": "Ungültiger Zahlenwert",
       "keyNameBackslash": "Der Schlüsselname darf keinen Backslash enthalten",
       "keyNameRequired": "Schlüsselname ist erforderlich",
       "keyProvider": "Der Registrierungsschlüssel-Provider ist nicht konfiguriert",
+      "listEntries": "Schreiben Sie einen Eintrag pro Zeile, ohne Leerzeile und ohne Leerzeichen am Anfang oder Ende eines Eintrags.",
       "loadKeys": "Registrierungsschlüssel konnten nicht geladen werden",
       "loadKeysDetail": "Registrierungsschlüssel konnten nicht geladen werden: {{message}}",
       "loadValues": "Registrierungswerte konnten nicht geladen werden",
       "loadValuesDetail": "Registrierungswerte konnten nicht geladen werden: {{message}}",
+      "numberRange": "Geben Sie eine ganze Zahl ohne Vorzeichen ein, die in {{bits}} Bit passt.",
       "saveValue": "Registrierungswert konnte nicht gespeichert werden",
       "saveValueDetail": "Registrierungswert konnte nicht gespeichert werden: {{message}}",
       "valueNameRequired": "Wertname ist erforderlich",
+      "valueNameTaken": "Dieser Schlüssel hat bereits einen Wert mit dem Namen „{{name}}“.",
       "valueProvider": "Der Registrierungswert-Provider ist nicht konfiguriert"
     },
     "hexadecimal": "Hexadezimal",
@@ -440,7 +471,15 @@
     "valueName": "Wertname",
     "valueNotSet": "Wert nicht festgelegt",
     "valueCount_one": "{{count}} Wert",
-    "valueCount_other": "{{count}} Werte"
+    "valueCount_other": "{{count}} Werte",
+    "notExact": "Nicht genau gelesen",
+    "notExactReason": "Dieser Wert konnte nicht genau gelesen werden und lässt sich hier deshalb nicht bearbeiten. Beim Speichern würde er verändert.",
+    "lineBreaksReason": "Dieser Wert enthält Zeilenumbrüche oder leere Zeilen, die dieser Dialog nicht erhalten kann, und lässt sich deshalb hier nicht bearbeiten. Beim Speichern würde er sich ändern.",
+    "keysTruncated_one": "Das Gerät hat nur {{count}} Schlüssel aufgelistet. Es gibt weitere.",
+    "keysTruncated_other": "Das Gerät hat nur die ersten {{count}} Schlüssel aufgelistet. Es gibt weitere.",
+    "valuesTruncated_one": "Das Gerät hat nur {{count}} Wert aufgelistet. Dieser Schlüssel enthält weitere.",
+    "valuesTruncated_other": "Das Gerät hat nur {{count}} Werte aufgelistet. Dieser Schlüssel enthält weitere.",
+    "listNotExactReason": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Deshalb lässt sie sich hier nicht bearbeiten; beim Speichern könnten Einträge verloren gehen. Eventuell ist ein Agent-Update nötig."
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
@@ -531,10 +570,13 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "Der Breeze-Agent wird neu gestartet. Das Gerät verbindet sich automatisch wieder...",
     "agentRestartingTitle": "Agent wird neu gestartet",
+    "deviceRegion": "Gerät",
     "errors": {
+      "actionUnverified": "Es ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
       "createRegistryKey": "Registrierungsschlüssel konnte nicht erstellt werden",
       "deleteRegistryKey": "Der Registrierungsschlüssel konnte nicht gelöscht werden",
       "deleteRegistryValue": "Der Registrierungswert konnte nicht gelöscht werden",
+      "device": "Dieses Gerät konnte nicht gelesen werden",
       "disableTask": "Die Aufgabe konnte nicht deaktiviert werden",
       "enableTask": "Aufgabe konnte nicht aktiviert werden",
       "eventDetails": "Ereignisdetails konnten nicht abgerufen werden",
@@ -543,9 +585,16 @@
       "fetchServices": "Dienste konnten nicht abgerufen werden",
       "fetchTasks": "Aufgaben konnten nicht abgerufen werden",
       "killProcess": "Prozess konnte nicht beendet werden",
+      "otherTask": "Das Gerät hat für eine andere Aufgabe geantwortet. Aktualisieren Sie die Liste und versuchen Sie es erneut.",
       "processDetails": "Prozessdetails konnten nicht abgerufen werden",
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
+      "registryKeyExists": "Ein Schlüssel mit diesem Namen ist hier bereits vorhanden. Es wurde nichts geändert.",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
+      "registryListNotExact": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Es wurde nichts gespeichert, damit kein Eintrag verloren geht.",
+      "registryUnverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
+      "registryValueChanged": "Der Wert auf dem Gerät hat sich geändert, seit Sie ihn geöffnet haben. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
+      "registryValueChangedDelete": "Der Wert auf dem Gerät ist nicht mehr der, den Sie gesehen haben. Es wurde nichts gelöscht, und der Schlüssel wurde neu gelesen.",
+      "registryValueExists": "Das Gerät hat in diesem Schlüssel bereits einen Wert mit diesem Namen. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
       "registryValues": "Registrierungswerte konnten nicht geladen werden",
       "restartService": "Der Dienst konnte nicht neu gestartet werden",
       "runTask": "Aufgabe konnte nicht ausgeführt werden",
@@ -585,7 +634,6 @@
     "matching": "passend zu „{{query}}“",
     "nextRun": "Nächster Lauf",
     "noActions": "Keine Aktionen konfiguriert",
-    "noConditions": "Keine Bedingungen konfiguriert",
     "noDescription": "Keine Beschreibung",
     "noHistory": "Keine Historie verfügbar",
     "noTasksAvailable": "Keine geplanten Aufgaben verfügbar",
@@ -593,10 +641,8 @@
     "noneInFolder": "In diesem Ordner sind keine geplanten Aufgaben vorhanden",
     "notLoaded": "Für dieses Gerät wurden keine geplanten Aufgaben geladen",
     "programScript": "Programm/Skript",
-    "runAs": "Ausführen als",
     "runNow": "Jetzt ausführen",
     "searchPlaceholder": "Aufgaben suchen...",
-    "startIn": "Beginnen Sie mit",
     "startProgram": "Programm starten",
     "status": {
       "disabled": "Deaktiviert",
@@ -607,34 +653,28 @@
     },
     "tabs": {
       "actions": "Aktionen",
-      "conditions": "Bedingungen",
       "general": "Allgemein",
       "history": "Geschichte",
-      "settings": "Einstellungen",
       "triggers": "Auslöser"
     },
     "taskCount": "Aufgabenanzahl",
     "title": "Geplante Aufgaben",
-    "idleConditions": "Leerlaufbedingungen",
-    "powerConditions": "Strombedingungen",
-    "networkConditions": "Netzwerkbedingungen",
-    "generalSettings": "Allgemeine Einstellungen",
-    "restartOnFailure": "Bei Fehler neu starten",
-    "waitForIdle": "Warten auf Leerlauf: {{value}}",
-    "waitTimeout": "Wartezeitüberschreitung: {{value}}",
-    "stopOnIdleEnd": "Stopp am Leerlaufende: {{value}}",
-    "restartOnIdle": "Neustart im Leerlauf: {{value}}",
-    "startOnAcOnly": "Nur mit Wechselstrom starten: {{value}}",
-    "stopOnBattery": "Anhalten bei Batteriebetrieb: {{value}}",
-    "requiredNetwork": "Erforderlich: {{name}}",
-    "allowOnDemand": "Erlauben Sie, dass die Aufgabe bei Bedarf ausgeführt wird",
-    "runOnlyIfNetwork": "Nur ausführen, wenn das Netzwerk verfügbar ist",
-    "executionTimeLimit": "Ausführungszeitlimit: {{value}}",
-    "multipleInstances": "Bei mehreren Instanzen: {{value}}",
-    "restartCount": "Anzahl der Neustarts: {{count}}",
-    "restartInterval": "Neustartintervall: {{value}}",
     "taskCount_one": "{{count}} Aufgabe",
-    "taskCount_other": "{{count}} Aufgaben"
+    "taskCount_other": "{{count}} Aufgaben",
+    "result": {
+      "success": "Erfolgreich",
+      "incorrectFunction": "Falsche Funktion (0x1)",
+      "running": "Wird gerade ausgeführt",
+      "disabled": "Aufgabe deaktiviert",
+      "notRunYet": "Noch nicht ausgeführt",
+      "neverRun": "Nie ausgeführt",
+      "endedByUser": "Von einem Benutzer beendet",
+      "error": "Fehler ({{code}})"
+    },
+    "notScheduled": "Nicht geplant",
+    "detailsFailed": "Diese Aufgabe konnte nicht gelesen werden",
+    "historyFailed": "Der Verlauf konnte nicht gelesen werden",
+    "listCut": "Das Gerät listet nur seine ersten {{limit}} Aufgaben auf. Ordner und Suche umfassen nur die {{count}} aufgelisteten."
   },
   "servicesManager": {
     "account": "Konto",
@@ -654,7 +694,6 @@
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
-    "dependentServices": "Abhängige Dienste",
     "displayName": "Anzeigename",
     "executablePath": "Ausführbarer Pfad",
     "loading": "Laden",
@@ -672,12 +711,25 @@
     "startup": "Startup",
     "status": {
       "running": "Wird ausgeführt",
-      "stopped": "Angehalten"
+      "stopped": "Angehalten",
+      "paused": "Angehalten",
+      "starting": "Wird gestartet",
+      "stopping": "Wird beendet",
+      "failed": "Fehlgeschlagen",
+      "unknown": "Unbekannt"
     },
     "stopService": "Stoppen Sie den Dienst",
     "summary": "{{shown}} von {{total}} Leistungen auf {{device}}",
     "title": "Dienste",
-    "monitorThis": "Überwachen"
+    "monitorThis": "Überwachen",
+    "startupTypes": {
+      "automatic": "Automatisch",
+      "automaticDelayed": "Automatisch (verzögert)",
+      "disabled": "Deaktiviert",
+      "manual": "Manuell",
+      "masked": "Maskiert",
+      "unknown": "Unbekannt"
+    }
   },
   "sessionHistory": {
     "columns": {
@@ -698,9 +750,7 @@
       "dateFilterLabel": "Zeitraum"
     },
     "noSessions": "Keine Sitzungen",
-    "page": "Seite {{current}} von {{total}}",
-    "searchPlaceholder": "Nach Gerät oder Benutzer suchen...",
-    "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
+    "searchPlaceholder": "Nach Gerätename suchen...",
     "stats": {
       "averageDuration": "Durchschnittliche Dauer",
       "dataTransferred": "Daten übertragen",
@@ -715,7 +765,7 @@
       "pending": "Ausstehend",
       "teardownPending": "Wird beendet (Gerät bestätigt noch)"
     },
-    "subtitle": "Überwachungsprotokoll für den Fernzugriff",
+    "subtitle": "Ihre eigenen beendeten Remotesitzungen",
     "title": "Sitzungsverlauf",
     "todayAt": "Heute {{time}}",
     "types": {
@@ -739,6 +789,10 @@
       "accessRevoked": "Zugriff widerrufen",
       "maxDuration": "Maximale Sitzungsdauer erreicht",
       "deviceRemoved": "Gerät entfernt oder neu installiert"
+    },
+    "subtitleAllUsers": "Beendete Remotesitzungen aller Benutzer",
+    "errors": {
+      "load": "Die Sitzungen konnten nicht geladen werden"
     }
   },
   "sessionHistoryPage": {
@@ -764,7 +818,7 @@
       "sessionInformation": "Sitzungsinformationen",
       "timeline": "Zeitleiste"
     },
-    "subtitle": "Fernzugriffssitzungen anzeigen und überwachen",
+    "subtitle": "Beendete Remotesitzungen nachsehen",
     "teardownPending": "Bestätigung des Geräts ausstehend",
     "title": "Sitzungsverlauf",
     "viewDevice": "Gerät anzeigen",
@@ -788,14 +842,16 @@
       "load": "Laden fehlgeschlagen",
       "purge": "Endgültiges Löschen fehlgeschlagen",
       "restore": "Wiederherstellung fehlgeschlagen",
-      "unverified": "Die Überprüfung konnte nicht aufgehoben werden"
+      "unverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen."
     },
     "itemCount": "Anzahl der Elemente",
     "loading": "Laden",
     "permanentlyDelete": "Endgültig löschen",
     "restoreSelected": "Ausgewählte wiederherstellen ({{count}})",
     "itemCount_one": "{{count}} Element im Papierkorb",
-    "itemCount_other": "{{count}} Elemente im Papierkorb"
+    "itemCount_other": "{{count}} Elemente im Papierkorb",
+    "truncated_one": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht.",
+    "truncated_other": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt. Beim Leeren des Papierkorbs werden alle gelöscht."
   },
   "vncViewer": {
     "connect": "Verbinden",
@@ -840,7 +896,14 @@
       "invalidTicket": "Ungültige Antwort für Tunnel-Ticket",
       "obtainTicket": "VNC-Tunnel-Ticket konnte nicht abgerufen werden"
     },
-    "sessionTitle": "Sitzungstitel"
+    "sessionTitle": "Sitzungstitel",
+    "ended": {
+      "password": "Das Gerät hat das Kennwort abgelehnt",
+      "refused": "Das Gerät hat die Verbindung abgelehnt",
+      "lost": "Die Verbindung zum Gerät ist abgebrochen",
+      "passwordHint": "„Erneut versuchen“ öffnet eine neue Sitzung, in der Sie das Kennwort erneut eingeben können.",
+      "hint": "„Erneut versuchen“ öffnet eine neue Sitzung."
+    }
   },
   "quickSupport": {
     "title": "Schnellsupport",
@@ -886,7 +949,8 @@
       "ready": "Bereit zum Verbinden",
       "active": "Sitzung läuft",
       "ended": "Sitzung beendet",
-      "expired": "Sitzung abgelaufen"
+      "expired": "Sitzung abgelaufen",
+      "stale": "Der Status konnte nicht aktualisiert werden. Dies ist der zuletzt bekannte; Breeze versucht es weiter."
     },
     "connect": {
       "waitingForDevice": "Das Gerät wird registriert. Die Schaltfläche zum Verbinden erscheint, sobald es online ist."
@@ -899,6 +963,7 @@
     },
     "errors": {
       "create": "Supportsitzung konnte nicht erstellt werden",
+      "detail": "Diese Supportsitzung konnte nicht geladen werden",
       "list": "Aktuelle Supportsitzungen konnten nicht geladen werden",
       "notFound": "Diese Supportsitzung ist nicht mehr verfügbar."
     },
@@ -908,7 +973,9 @@
       "columnCreated": "Gestartet",
       "columnEnded": "Beendet",
       "unlabeled": "Sitzung ohne Bezeichnung",
-      "openSession": "Sitzungsdetails öffnen"
+      "openSession": "Sitzungsdetails öffnen",
+      "cut": "Nur die neuesten {{shown}} Sitzungen sind aufgeführt.",
+      "more": "Mehr anzeigen"
     }
   },
   "activeSessionsBanner": {
@@ -928,5 +995,14 @@
     "announcement_one": "{{names}} hat eine Sitzung auf diesem Gerät",
     "announcement_other": "{{names}} haben Sitzungen auf diesem Gerät",
     "announcementNone": "Niemand sonst hat eine Sitzung auf diesem Gerät"
+  },
+  "replaceNamesDialog": {
+    "heading_one": "{{count}} Name ist im Zielordner bereits vorhanden",
+    "heading_other": "{{count}} Namen sind im Zielordner bereits vorhanden",
+    "explanationCopy": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ordner können zusammengeführt werden; gleichnamige Dateien darin werden dann ebenfalls ersetzt.",
+    "explanationMove": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ein Ordner wird nicht auf einen vorhandenen Ordner mit demselben Namen verschoben.",
+    "explanationUpload": "Ersetzte Dateien lassen sich nicht wiederherstellen.",
+    "replace": "Ersetzen",
+    "skip": "Diese überspringen"
   }
 }

@@ -7,6 +7,7 @@ import { showToast } from '../shared/Toast';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('../shared/Toast', () => ({
@@ -68,6 +69,10 @@ const sessionFieldsPayload = {
   scheme: 'http',
   skipTlsVerify: false,
 };
+
+const hostModeTicketOk = () =>
+  fetchMock.mockImplementation(async (url: string) =>
+    url === `/tunnels/${TUNNEL_ID}` ? makeResponse({ status: 'connecting' }) : makeResponse({ ticket: 'T' }));
 
 describe('ProxyTunnelPage', () => {
   it('mints an http-ticket and renders the proxied service in an iframe', async () => {
@@ -204,9 +209,77 @@ describe('ProxyTunnelPage', () => {
 
     expect(await screen.findByText('No proxy access')).toBeInTheDocument();
     expect(screen.queryByTestId('network-proxy-frame')).not.toBeInTheDocument();
+
+    // The ticket can be asked for again; the tunnel itself is still there.
+    hostModeTicketOk();
+    fireEvent.click(screen.getByTestId('proxy-open-error-retry'));
+    expect(await screen.findByTestId('network-proxy-frame')).toBeInTheDocument();
+    expect(screen.queryByTestId('proxy-open-error')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url, o]) => url === '/tunnels' && (o as RequestInit)?.method === 'POST')).toBe(false);
   });
 
-  it('shows the session-expired overlay on a server-side terminal failure and Reconnect creates a new tunnel', async () => {
+  it.each([null, 'some_new_code'])('a failure without a readable reason (%s) shows no code', async (errorMessage) => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === `/tunnels/${TUNNEL_ID}` ? makeResponse({ status: 'failed', errorMessage, ...sessionFieldsPayload }) : makeResponse({ ticket: 'T' }));
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+    const failure = await screen.findByTestId('proxy-open-error');
+    expect(failure).toHaveTextContent('Tunnel failed to open');
+    expect(failure).not.toHaveTextContent('some_new_code');
+  });
+
+  it('says why a retry of a failed tunnel did not work either', async () => {
+    fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
+      if (url === `/tunnels/${TUNNEL_ID}`) return makeResponse({ status: 'failed', errorMessage: 'refused', ...sessionFieldsPayload });
+      if (url === '/tunnels' && opts?.method === 'POST') return makeResponse({ error: 'Device is offline' }, false);
+      return makeResponse({ ticket: 'T' });
+    });
+    render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+    fireEvent.click(await screen.findByTestId('proxy-open-error-retry'));
+    expect(await screen.findByText('Device is offline')).toBeInTheDocument();
+    expect(navigations).toEqual([]);
+  });
+
+  describe('the status badge', () => {
+    const serve = (session: () => Response) =>
+      fetchMock.mockImplementation(async (url: string) =>
+        url === `/tunnels/${TUNNEL_ID}` ? session() : makeResponse({ ticket: 'T' }));
+
+    it('says "Connected" when the server says so, not because the frame loaded something', async () => {
+      let status = 'pending';
+      serve(() => makeResponse({ status }));
+      render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+      const frame = await screen.findByTestId('network-proxy-frame');
+      const polls = () => fetchMock.mock.calls.filter(([url]) => url === `/tunnels/${TUNNEL_ID}`).length;
+      const before = polls();
+      fireEvent.load(frame);
+      // The load asks the server at once instead of at the next tick.
+      await waitFor(() => expect(polls()).toBeGreaterThan(before));
+      expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connecting');
+      status = 'active';
+      fireEvent.load(frame);
+      await waitFor(() => expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected'));
+    });
+
+    it.each([
+      ['a refused read', () => makeResponse({ error: 'boom' }, false)],
+      ['a lost connection', () => { throw new TypeError('Failed to fetch'); }],
+    ])('%s: says that the status could not be read, until it can', async (_name, broken) => {
+      let session: () => Response = () => makeResponse({ status: 'active' });
+      serve(() => session());
+      render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" />);
+      const frame = await screen.findByTestId('network-proxy-frame');
+      await waitFor(() => expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected'));
+      session = broken as () => Response;
+      fireEvent.load(frame);
+      await waitFor(() => expect(screen.getByTestId('proxy-status')).toHaveTextContent('Status could not be read'));
+      expect(screen.getByTestId('network-proxy-frame')).toBeInTheDocument();
+      session = () => makeResponse({ status: 'active' });
+      fireEvent.load(frame);
+      await waitFor(() => expect(screen.getByTestId('proxy-status')).toHaveTextContent('Connected'));
+    });
+  });
+
+  it('shows why the tunnel failed to open, without the expiry overlay, and Retry creates a new tunnel', async () => {
     fetchMock.mockImplementation(async (url: string, opts?: RequestInit) => {
       if (url === `/tunnels/${TUNNEL_ID}/http-ticket` && opts?.method === 'POST') {
         return makeResponse({ ticket: { ticket: 'TKT-abc', expiresInSeconds: 300 } });
@@ -214,7 +287,7 @@ describe('ProxyTunnelPage', () => {
       if (url === `/tunnels/${TUNNEL_ID}`) {
         return makeResponse({
           status: 'failed',
-          error: 'Tunnel open failed on agent',
+          errorMessage: 'dial tcp: connection refused',
           idleSeconds: 12,
           ...sessionFieldsPayload,
         });
@@ -227,14 +300,13 @@ describe('ProxyTunnelPage', () => {
 
     render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" assetId={ASSET_ID} />);
 
-    // The overlay appears for a terminal status.
-    const overlay = await screen.findByTestId('proxy-session-expired-overlay');
-    expect(overlay).toBeInTheDocument();
-    // The stale status badge is not shown alongside the overlay.
-    expect(screen.queryByText('Failed')).not.toBeInTheDocument();
-
-    const reconnectButton = screen.getByRole('button', { name: /^reconnect$/i });
-    reconnectButton.click();
+    const failure = await screen.findByTestId('proxy-open-error');
+    expect(failure).toHaveTextContent('Tunnel failed to open');
+    expect(failure).toHaveTextContent('dial tcp: connection refused');
+    expect(screen.queryByTestId('proxy-session-expired-overlay')).toBeNull();
+    expect(screen.queryByText('Your proxy session has timed out.')).toBeNull();
+    expect(screen.getByTestId('proxy-status')).toHaveTextContent('Failed');
+    fireEvent.click(screen.getByTestId('proxy-open-error-retry'));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -760,8 +832,7 @@ describe('ProxyTunnelPage reconnect tunnel creation and slots', () => {
       return makeResponse({});
     });
     render(<ProxyTunnelPage tunnelId={TUNNEL_ID} target="10.1.2.209:80" assetId={ASSET_ID} />);
-    await screen.findByTestId('proxy-session-expired-overlay');
-    screen.getByRole('button', { name: /^reconnect$/i }).click();
+    fireEvent.click(await screen.findByTestId('proxy-open-error-retry'));
     await waitFor(() => expect(navigations).toHaveLength(1));
     return fetchMock.mock.calls.filter(([u]) => /\/tunnels$/.test(u as string));
   };

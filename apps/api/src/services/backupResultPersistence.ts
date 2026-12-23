@@ -1,3 +1,4 @@
+import { isPrivateCheckpoint } from './backupSeedProtection';
 import { clearBackupWriterPhase } from './backupWriterPhase';
 import { and, eq, inArray, like, or, sql } from 'drizzle-orm';
 import { safeErrorMessage } from './aiModels/safeDbError';
@@ -1069,6 +1070,7 @@ async function applyBackupCommandResult(params: {
     captureException(new Error(msg));
   }
   const metadata = normalizeMetadata(result.metadata);
+  delete metadata.privateSeedCheckpoint;
   const now = new Date();
   // #11026: a file list too big to send with the result is not lost, it is in
   // the snapshot's manifest, so the helper's note about it is not a job problem
@@ -1463,10 +1465,11 @@ async function applyBackupCommandResult(params: {
         const autoPublication = ordinary || (reportsCheckpoint && (!isSeedJob || firstReconcile)) ||
           (automatic && hasSnapshot && !seedResult.seedDeclinedReason);
         const skipped = ordinaryRun && agentStatus === 'skipped' && !hasSnapshot;
-        const problem = !autoPublication ? null
+        const decision = !autoPublication ? null
           : !dispatchExpectationVerified ? 'dispatch_unconfirmed'
           : (!skipped && !reserved) || snapshotOwnershipConflict ? 'reservation_mismatch'
           : await autoPublicationRefusal(tx, currentJob, result, orgId, legacyFull, skipped);
+        const problem = decision === 'closed_retry' ? null : decision;
         const wireJob = automatic ? {...currentJob, seedSeriesId: null} : currentJob;
         const invalid = ordinary ? null : checkSeedResult(wireJob, seedResult, hasSnapshot);
         const withoutCoverage = !seedResult.seedCoverageKind && !seedResult.seedDeclinedReason;
@@ -1499,11 +1502,15 @@ async function applyBackupCommandResult(params: {
               sql`${backupSeedSeries.closedAt} IS NULL AND ${backupSeedSeries.pendingSnapshotDbId} IS NULL`,
             ));
           }
-          if (currentJob.seedSeriesId && !skipped) updateData.seedResult = {...details, ordinaryComplete: true};
+          const detached = decision === 'closed_retry';
+          if (currentJob.seedSeriesId && !skipped && !detached) updateData.seedResult = {...details, ordinaryComplete: true};
           else Object.assign(updateData, {seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null,
             seedSliceKind: null, seedResult: Object.keys(details).length ? details : null});
           // As for a checkpoint, finish only after the insert wins its reservation.
-          if (!skipped) return {rejected: false as const, row: currentJob, fitting: currentJob};
+          if (!skipped) {
+            const row = detached ? {...currentJob, seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null} : currentJob;
+            return {rejected: false as const, row, fitting: row};
+          }
           updateData.publishLeaseExpiresAt = null;
         } else {
           if (seedResult.seedCoverageKind === 'seed_checkpoint') updateData.errorLog = null;
@@ -1759,7 +1766,15 @@ async function applyBackupCommandResult(params: {
     parentSnapshotId = baseRow?.id ?? null;
   }
   const adoptedTrial = source === 'reconcile' && updatedJob.seedSliceKind === 'reconcile';
-  const retrySeriesId = fitting?.seedSeriesId ?? (adoptedTrial ? updatedJob.seedSeriesId : null);
+  let retrySeriesId = fitting?.seedSeriesId ?? (adoptedTrial ? updatedJob.seedSeriesId : null);
+  // Reconciliation has no command result to run through the retry check.
+  // Lock its series before deciding whether the snapshot needs a pending slot.
+  if (adoptedTrial && retrySeriesId) {
+    const [owner] = await db.select({closedAt: backupSeedSeries.closedAt}).from(backupSeedSeries)
+      .where(and(eq(backupSeedSeries.id, retrySeriesId), eq(backupSeedSeries.orgId, effectiveOrgId),
+        eq(backupSeedSeries.deviceId, deviceId), eq(backupSeedSeries.configId, updatedJob.configId!))).for('update');
+    if (owner?.closedAt) retrySeriesId = null;
+  }
   const isIncremental = (fitting || adoptedTrial) ? !!baseSnapshotId :
     (result.referencedFiles !== undefined && result.referencedFiles > 0) ||
     (result.snapshot?.formatVersion !== undefined && result.snapshot.formatVersion >= 2);
@@ -1808,6 +1823,7 @@ async function applyBackupCommandResult(params: {
       id: backupSnapshots.id,
       deviceId: backupSnapshots.deviceId,
       resultProvenance: backupSnapshots.resultProvenance,
+      coverageKind: backupSnapshots.coverageKind, metadata: backupSnapshots.metadata,
     })
     .from(backupSnapshots)
     .where(
@@ -1831,6 +1847,10 @@ async function applyBackupCommandResult(params: {
       ...(fitting || (publishing && autoDispatch(publishing)) ? refuseAutoResult('reservation_mismatch', {}, jobId)
         : {errorLog: 'seed_epoch_conflict', seedResult: updateData.seedResult}),
     }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), statusGuard));
+    return { applied: true, snapshotDbId: null, providerSnapshotId };
+  }
+
+  if (existingSnapshot && isPrivateCheckpoint(existingSnapshot)) {
     return { applied: true, snapshotDbId: null, providerSnapshotId };
   }
 
@@ -1958,7 +1978,7 @@ async function applyBackupCommandResult(params: {
             }
             if (adoptedTrial && rows.length) {
               await tx.update(backupJobs).set(retrySeriesId ? {seedResult: {ordinaryComplete: true}} : {
-                seedResult: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null,
+                seedResult: null, seedSeriesId: null, seedOrdinal: null, seedBaseEpoch: null, seedSliceKind: null,
               }).where(and(eq(backupJobs.id, jobId), eq(backupJobs.orgId, effectiveOrgId), eq(backupJobs.deviceId, deviceId)));
             }
             if (retrySeriesId && rows[0]) {
@@ -2032,6 +2052,7 @@ async function applyBackupCommandResult(params: {
     ));
   }
   // The protection update below also replaces metadata.
+  if (snapshot && isPrivateCheckpoint(snapshot)) snapshotMetadata.privateSeedCheckpoint = true;
   const recordedFormat = (snapshot?.metadata as Record<string, unknown> | null)?.manifestFormatVersion;
   if (existingSnapshot && typeof recordedFormat === 'number') {
     snapshotMetadata.manifestFormatVersion = recordedFormat;
