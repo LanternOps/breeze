@@ -107,7 +107,7 @@ func TestBoundOpeners_ListenICMPUsesBinding(t *testing.T) {
 
 func TestBoundOpeners_SNMPConfigIsBound(t *testing.T) {
 	b := loopbackBinding(t)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	cred := SNMPCredential{Version: "v2c", Community: "fixture"}
 	cfg := boundSNMPConfig(ctx, &b, cred.clientConfig("127.0.0.1", time.Second))

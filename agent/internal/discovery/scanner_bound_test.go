@@ -549,10 +549,7 @@ func TestBoundScan_PanicInAProbe(t *testing.T) {
 	noNewGoroutines(t, before)
 }
 
-type panickingSession struct {
-	physicalSession
-	closed bool
-}
+type panickingSession struct{ closed bool }
 
 func (*panickingSession) Walk(context.Context, string) ([]gosnmp.SnmpPDU, error) { panic("walk") }
 func (*panickingSession) WalkBounded(context.Context, string, int) ([]gosnmp.SnmpPDU, bool, error) {

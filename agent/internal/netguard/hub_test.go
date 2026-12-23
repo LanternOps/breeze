@@ -6,7 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -26,16 +26,14 @@ func TestHub_WatcherStartedOnce(t *testing.T) {
 	w := ethernet(t)
 	var wg sync.WaitGroup
 	for range 20 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			s, err := Begin(context.Background(), []ExpectedGateway{gwA})
 			if err != nil {
 				t.Error(err)
 				return
 			}
 			s.Close()
-		}()
+		})
 	}
 	wg.Wait()
 	begin(t)
@@ -225,13 +223,20 @@ func TestSession_LeavesNoGoroutine(t *testing.T) {
 func TestSeamsAreSetOnlyByTests(t *testing.T) {
 	seams := map[string]bool{"currentAttachments": true, "proveGateway": true, "watchChanges": true, "readNameservers": true,
 		"maxWatchStarts": true, "watchRestartDelay": true, "sharedHub": true}
-	pkgs, err := parser.ParseDir(token.NewFileSet(), ".", func(f fs.FileInfo) bool { return !strings.HasSuffix(f.Name(), "_test.go") }, 0)
+	paths, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	declared := 0
-	for _, pkg := range pkgs {
-		ast.Inspect(pkg, func(n ast.Node) bool {
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.ValueSpec:
 				for _, name := range n.Names {
