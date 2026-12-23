@@ -598,7 +598,7 @@
         "missing_full_backup": "Il n’y a aucune sauvegarde complète sur laquelle les sauvegardes suivantes s’appuient. Lancez une sauvegarde complète pour recommencer.",
         "database_backup_lsn_mismatch": "Cette sauvegarde ne correspond pas à la sauvegarde complète de la chaîne. Lancez une sauvegarde complète pour recommencer."
       },
-      "activeMeaning": "« Aucune rupture enregistrée » signifie que la dernière sauvegarde de la chaîne n’a trouvé aucune rupture. Breeze ne vérifie pas que chaque sauvegarde faite depuis la complète est encore conservée.",
+      "activeMeaning": "« Aucune rupture enregistrée » signifie seulement que Breeze n’a enregistré aucune rupture. Breeze ne vérifie pas que chaque sauvegarde faite depuis la complète est encore conservée.",
       "inUse": "Active",
       "notInUse": "Non active",
       "lastBackup": "Dernière sauvegarde",

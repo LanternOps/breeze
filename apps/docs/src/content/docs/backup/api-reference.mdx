@@ -95,7 +95,7 @@ This page lists all backup API endpoints for teams building integrations or auto
 </Aside>
 
 <Aside type="note" title="The health of a backup chain">
-  `health` is `active` when the last backup of the chain found no break. It does not say that every backup since the full one is still stored, or that a restore works. It is `broken` when a break was recorded, and `continuity` then says why: `missing_full_backup` when no full backup is stored, `database_backup_lsn_mismatch` when a backup does not match the chain's full backup.
+  `health` is `active` when no break is recorded. It does not say that every backup since the full one is still stored, or that a restore works. It is `broken` when a break was recorded, and `continuity` then says why: `missing_full_backup` when no full backup is stored, `database_backup_lsn_mismatch` when a backup does not match the chain's full backup.
 </Aside>
 
 <Aside type="note" title="A backup that the device does not answer in time">

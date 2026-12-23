@@ -182,7 +182,7 @@ export interface CommandResult {
    * before the row is created (device missing/offline, insert failure).
    */
   commandId?: string;
-  /** Set on a `timeout` when no device ever got the command, nor can get it later. See `ObservedCommand`. */
+  /** Set on a `timeout` when no device ever got the command, nor can get it later. Read its exception at `ObservedCommand`. */
   neverSent?: true;
   /**
    * Where this outcome came from (#12956 W02, R2/R3). Set at every return of
@@ -1125,6 +1125,8 @@ export type ObservedCommand = QueuedCommand & {
    * Set when this wait closed the row while it was still `pending`. Every sender
    * claims the row (`sent`) before a frame can leave and gives it back only when
    * none did, so no device got the command, and a closed row is never handed out.
+   * Not true of `schedule_reboot`: `releaseStrandedPatchRestart`
+   * (services/patchJobFinalizer.ts) also gives back one that may have arrived.
    */
   neverSent?: true;
 };

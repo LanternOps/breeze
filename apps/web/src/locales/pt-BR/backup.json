@@ -598,7 +598,7 @@
         "missing_full_backup": "Não há um backup completo no qual os backups posteriores se baseiem. Execute um backup completo para recomeçar.",
         "database_backup_lsn_mismatch": "Este backup não corresponde ao backup completo da cadeia. Execute um backup completo para recomeçar."
       },
-      "activeMeaning": "“Nenhuma interrupção registrada” significa que o último backup da cadeia não encontrou interrupções. O Breeze não verifica se cada backup posterior ao completo ainda está armazenado.",
+      "activeMeaning": "“Nenhuma interrupção registrada” significa apenas que o Breeze não registrou nenhuma interrupção. Ele não verifica se cada backup posterior ao completo ainda está armazenado.",
       "inUse": "Ativa",
       "notInUse": "Não ativa",
       "lastBackup": "Último backup",

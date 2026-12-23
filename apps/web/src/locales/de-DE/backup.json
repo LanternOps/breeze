@@ -598,7 +598,7 @@
         "missing_full_backup": "Es gibt kein vollständiges Backup, auf dem die späteren Backups aufbauen. Führen Sie ein vollständiges Backup aus, um neu zu beginnen.",
         "database_backup_lsn_mismatch": "Dieses Backup passt nicht zum vollständigen Backup der Kette. Führen Sie ein vollständiges Backup aus, um neu zu beginnen."
       },
-      "activeMeaning": "„Keine Unterbrechung verzeichnet“ bedeutet, dass das letzte Backup der Kette keine Unterbrechung ergab. Breeze prüft nicht, ob jedes Backup seit dem vollständigen noch gespeichert ist.",
+      "activeMeaning": "„Keine Unterbrechung verzeichnet“ bedeutet nur, dass Breeze keine Unterbrechung verzeichnet hat. Es wird nicht geprüft, ob jedes Backup seit dem vollständigen noch gespeichert ist.",
       "inUse": "Aktiv",
       "notInUse": "Nicht aktiv",
       "lastBackup": "Letztes Backup",

@@ -598,7 +598,7 @@
         "missing_full_backup": "Sonraki yedeklemelerin dayandığı bir tam yedekleme yok. Yeniden başlamak için tam yedekleme çalıştırın.",
         "database_backup_lsn_mismatch": "Bu yedekleme, zincirin tam yedeklemesiyle eşleşmiyor. Yeniden başlamak için tam yedekleme çalıştırın."
       },
-      "activeMeaning": "“Kopma kaydedilmedi”, zincirin son yedeklemesinin bir kopma bulmadığı anlamına gelir. Breeze, tam yedeklemeden sonraki her yedeklemenin hâlâ saklandığını denetlemez.",
+      "activeMeaning": "“Kopma kaydedilmedi”, yalnızca Breeze’in bir kopma kaydetmediği anlamına gelir. Breeze, tam yedeklemeden sonraki her yedeklemenin hâlâ saklandığını denetlemez.",
       "inUse": "Etkin",
       "notInUse": "Etkin değil",
       "lastBackup": "Son yedekleme",

@@ -602,7 +602,7 @@ describe('MssqlDashboard', () => {
       const link = within(said).getByRole('link', { name: 'View backup jobs' });
       expect(link).toHaveAttribute('href', '#overview&job=job-1');
       window.location.hash = 'mssql';
-      // A new browser tab reads the jobs itself; this page stays as it is.
+      // A new browser tab opens the jobs; this page stays as it is.
       fireEvent.click(link, { ctrlKey: true });
       expect(seeJobs).not.toHaveBeenCalled();
       fireEvent.click(link);

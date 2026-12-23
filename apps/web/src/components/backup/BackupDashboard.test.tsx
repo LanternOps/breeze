@@ -417,6 +417,23 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText(/No recent activity/)).toBeNull();
   });
 
+  it('opens the full list with the job of a link that opens in a new browser tab', async () => {
+    const job = { id: 'job-7', deviceName: 'Server 01', configName: 'Primary', status: 'pending', createdAt: '2026-02-01T00:00:00.000Z' };
+    fetchWithAuthMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/backup/jobs') return makeJsonResponse({ data: [job] });
+      if (url === '/backup/jobs/job-7') return makeJsonResponse(job);
+      return makeJsonResponse({ data: {} });
+    });
+    window.location.hash = 'overview&job=job-7';
+    render(<BackupDashboard />);
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Server 01');
+    // The choice stays with the person after that.
+    fireEvent.click(screen.getByText('Show recent'));
+    expect(screen.queryByTestId('backup-job-details')).toBeNull();
+    expect(screen.getByText('View all')).toBeTruthy();
+  });
+
   it('mounts VM restore and instant boot status within the Hyper-V tab', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => {
       const url = String(input);

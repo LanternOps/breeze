@@ -29,8 +29,8 @@ export type MssqlBackupChain = {
   instance: string | null;
   isActive: boolean;
   /**
-   * `active`: the last backup found no break when it was recorded. It does not say
-   * that every backup since the full one is still stored, or that a restore works.
+   * `active`: no break was recorded with the last backup. It does not say that
+   * every backup since the full one is still stored, or that a restore works.
    * `broken`: a break was recorded, or the chain has no full backup.
    * Null when nothing was stored.
    */
