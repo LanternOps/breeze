@@ -5,8 +5,9 @@
  * Quiet period: a device runs an item at most once per quiet period, whichever
  * trigger started the run. The period counts from the TRIGGER: from the slot's
  * own time for a schedule (read from the occurrence key), from the time the
- * event is processed for an event. So an hourly schedule with 60 minutes runs
- * every hour, however late either slot is processed.
+ * event is processed for an event. So the period lets an hourly schedule with
+ * 60 minutes run every hour, however late either slot is processed. It is
+ * elapsed time: a daily slot with 1440 minutes is covered on a 23-hour day.
  *
  * One Redis key per (assigned policy, item, device) holds the device's recent
  * claims, oldest first:
@@ -22,9 +23,11 @@
  * was read, and a loser reads again. The run id is derived from the occurrence
  * (`configPolicyRunIdFor`), so a replayed trigger meets its own claim. A
  * device whose run an execute job is still running stays covered by it after
- * the period (read from the run rows, `runningItemRunsHolding`; a run row
- * nobody executes covers nothing). With Redis unavailable a claim throws and
- * nothing runs on a guess.
+ * the period, and so from a next slot that comes while it runs (read from the
+ * run rows, `runningItemRunsHolding`, which hold every device of a run until
+ * the run ends; a run row nobody executes covers nothing). With Redis
+ * unavailable, or a key that never stands still, a claim throws and nothing
+ * runs on a guess.
  *
  * A value of `<runId>` alone is a claim as this module wrote it before
  * (#13838), with the period from its processing as the key's expiry. The
@@ -63,8 +66,12 @@ export const TRIGGER_COUNTER_DAYS = 7;
 const LATE_SLOT_MS = 6 * 60 * MINUTE_MS;
 /** The most claims kept per device, newest first. Only a period under about 11 minutes reaches it. */
 const MAX_CLAIMS = 32;
-/** How often a claim is tried again after another process changed the key in between. */
-const CLAIM_ATTEMPTS = 5;
+/**
+ * How often a claim is tried when another process changes the key in between.
+ * Each lost try is another claim that got through, and a key holds no more
+ * than MAX_CLAIMS, so running out of them means something is wrong.
+ */
+const CLAIM_ATTEMPTS = MAX_CLAIMS + 1;
 
 /** Writes the claims when the stored value is still the one that was read ('' = none). */
 const TAKE = `
@@ -273,7 +280,10 @@ export async function claimAutomationDevices(i: ClaimAutomationDevicesInput): Pr
       okResults(replies);
       pending = lost;
     }
-    for (const deviceId of pending) coveredBy.set(deviceId, 'another run');
+    // Undecided is not covered: a device nobody runs must not be recorded as run.
+    if (pending.length > 0) {
+      throw new Error(`automation quiet period: the claims of ${pending.length} device(s) kept changing (policy=${i.configPolicyId}, item=${i.itemKey})`);
+    }
 
     // A device newly claimed here whose run of this item an execute job is
     // still running (its period ended before the run did) stays covered by it.

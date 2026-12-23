@@ -271,6 +271,11 @@ describe('the period counts from the trigger (#13824)', () => {
     expect(ran(await claimAt(null, '11:12:00', { slot: '11:00' }))).toBe(false);
   });
 
+  it('a slot processed before its time, by a clock that is behind, is claimed until its period has ended', async () => {
+    expect(ran(await claimAt(null, '09:56:00', { slot: '10:00' }))).toBe(true);
+    expect(h.expiresAt.get(quietKey(D1))! - at('10:00:00').getTime()).toBe(7 * 60 * 60_000);
+  });
+
   it('clocks that differ: a claim from a clock ahead covers its period and no more', async () => {
     // The slot was claimed by a process whose clock runs three minutes ahead.
     expect(ran(await claimAt(null, '11:00:00', { slot: '11:00' }))).toBe(true);
@@ -292,6 +297,31 @@ describe('the period counts from the trigger (#13824)', () => {
     };
     expect(ran(await slot('202611010530', '2026-11-01T05:30:40Z'))).toBe(true);
     expect(ran(await slot('202611010630', '2026-11-01T06:30:02Z'))).toBe(true);
+  });
+
+  it('minutes are elapsed time: a daily slot with 1440 minutes is covered on the 23-hour day', async () => {
+    // 03:00 in New York on the day before the clocks go forward (2027-03-14), that day, and the day after.
+    const slot = (key: string, now: string) => {
+      h.now = new Date(now).getTime();
+      return claimAutomationDevices({
+        configPolicyId: POLICY, itemKey: ITEM, runId: key, occurrenceKey: `${ITEM}:${TRIGGER}:schedule:${key}`,
+        deviceIds: [D1], quietPeriodMinutes: 1440, now: new Date(now),
+      });
+    };
+    expect(ran(await slot('202703130800', '2027-03-13T08:00:05Z'))).toBe(true);
+    expect(ran(await slot('202703140700', '2027-03-14T07:00:05Z'))).toBe(false);
+    expect(ran(await slot('202703150700', '2027-03-15T07:00:05Z'))).toBe(true);
+  });
+
+  it('a run an execute job still runs keeps its devices, also from the slot a period later', async () => {
+    const first = configPolicyRunIdFor(POLICY, slotOccurrence('10:00'));
+    expect(ran(await claimAt(null, '10:58:00', { slot: '10:00', deviceIds: [D1, D2] }))).toBe(true);
+    h.running.set(D1, first);
+    const second = await claimAt(null, '11:00:01', { slot: '11:00', deviceIds: [D1, D2] });
+    expect(second.covered).toEqual([{ deviceId: D1, runId: first }]);
+    expect(second.allowed).toEqual([D2]);
+    // Only the refused claim was given back: the run that holds D1 keeps its own.
+    expect(h.store.get(quietKey(D1))).toBe(`${at('10:00:00').getTime()}|${first}`);
   });
 
   it('a replay after a crash meets its own claim, whenever it comes and whatever ran since', async () => {
@@ -334,6 +364,30 @@ describe('the period counts from the trigger (#13824)', () => {
     };
     expect(ran(await claimAt(RUN_B, '11:00:00', { slot: '11:00' }))).toBe(true);
     expect(h.store.get(quietKey(D1))).toBe(`${at('10:00:00').getTime()}|${RUN_A},${at('11:00:00').getTime()}|${RUN_B}`);
+  });
+
+  /** Before each of the next `times` writes another process claims a slot of its own, a period further back. */
+  const contend = (times: number) => {
+    let n = 0;
+    h.afterRead = () => {
+      if (n >= times) return;
+      n += 1;
+      const entry = `${at('11:00:00').getTime() - n * 60 * 60_000}|other-${n}`;
+      const stored = h.store.get(quietKey(D1));
+      h.store.set(quietKey(D1), stored ? `${entry},${stored}` : entry);
+    };
+  };
+
+  it('losing the write to many processes in turn is not being covered: the device still runs', async () => {
+    contend(20);
+    expect(ran(await claimAt(RUN_B, '11:00:00', { slot: '11:00' }))).toBe(true);
+  });
+
+  it('a device whose key never stands still is undecided: the claim throws and gives back what it took', async () => {
+    contend(Infinity);
+    await expect(claimAt(RUN_B, '11:00:00', { slot: '11:00', deviceIds: [D1, D2] })).rejects.toThrow(/kept changing/);
+    expect(h.store.get(quietKey(D2))).toBeUndefined();
+    expect(h.store.get(quietKey(D1))).not.toContain(RUN_B);
   });
 
   it('the claims kept for a device are bounded, and the newest are the ones kept', async () => {

@@ -270,6 +270,13 @@ describe('automationOverrideDeleteActsBeyond', () => {
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(ACTS)], parentPolicy: { featureLinks: [] } })).toBe(false);
   });
 
+  it('compares the parent\'s automation as stored, not as an update of the deleted one', async () => {
+    const KEY = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const own = settings(item([command()], { itemKey: KEY, quietPeriodMinutes: 0 }));
+    // Same name, no value of its own: 60 by default, not the 0 of the override.
+    expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(own)], parentPolicy: { featureLinks: [link(ACTS)] } })).toBe(true);
+  });
+
   it('an unreadable parent fails closed', async () => {
     expect(await automationOverrideDeleteActsBeyond({ parentPolicyId: 'p', featureLinks: [link(NOTIFY)], parentPolicy: null })).toBe(true);
   });
