@@ -33,7 +33,21 @@ const ws = vi.hoisted(() => ({
   helper: null as null | ((agentId: string, frame: { id: string; type: string; payload: Record<string, unknown> }) => Promise<void>),
   replies: [] as Array<Promise<void>>,
 }));
-const config = vi.hoisted(() => ({ byDevice: new Map<string, string>() }));
+const config = vi.hoisted(() => ({ byDevice: new Map<string, string>(), linkByDevice: new Map<string, string>() }));
+const ack = vi.hoisted(() => ({ failInDatabase: false }));
+
+// Lets one test make the recording of an acknowledgement fail inside Postgres,
+// which aborts the transaction it runs in.
+vi.mock('../../services/backupProgress', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/backupProgress')>();
+  return {
+    ...actual,
+    applyBackupCommandAck: async (params: Parameters<typeof actual.applyBackupCommandAck>[0]) => {
+      if (ack.failInDatabase) await db.execute(sql`SELECT 1 / 0`);
+      return actual.applyBackupCommandAck(params);
+    },
+  };
+});
 
 // The only stub on the transport: where the server would write to the socket,
 // the frame is recorded and handed to the test's helper.
@@ -63,12 +77,15 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/featureConfigResolver')>()),
   resolveBackupConfigForDevice: vi.fn(async (deviceId: string) => {
     const configId = config.byDevice.get(deviceId);
-    return configId ? { configId, featureLinkId: null } : null;
+    return configId ? { configId, featureLinkId: config.linkByDevice.get(deviceId) ?? null } : null;
   }),
 }));
 
-import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
-import { aiSessions, backupChains, backupJobs, backupSnapshots, deviceCommands, devices, hypervVms } from '../../db/schema';
+import { db, runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext, type DbAccessContext } from '../../db';
+import {
+  aiSessions, backupChains, backupJobs, backupSnapshots, configPolicyFeatureLinks, configurationPolicies, deviceCommands,
+  devices, hypervVms,
+} from '../../db/schema';
 import { resetSignalRecordingWindowForTests } from '../../jobs/backupSignalRecording';
 import { reapStaleBackupJobs, reapStaleDeviceCommands } from '../../jobs/staleCommandReaper';
 import { authMiddleware, type AuthContext } from '../../middleware/auth';
@@ -80,6 +97,9 @@ import type { AiTool } from '../../services/aiTools';
 import { registerHypervTools } from '../../services/aiToolsHyperv';
 import { registerMssqlTools } from '../../services/aiToolsMssql';
 import { cancelBackupJob } from '../../services/backupJobCancel';
+import {
+  createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent, loadActiveBackupSelections,
+} from '../../services/backupJobCreation';
 import { resetUnmatchedBackupProgressCache } from '../../services/backupProgress';
 import { createAccessToken } from '../../services/jwt';
 import { setupTestEnvironment } from './db-utils';
@@ -145,6 +165,8 @@ async function seed(): Promise<Fixture> {
 
 // One open socket per agent for the whole test, as a connected agent has.
 const sockets = new Map<string, ReturnType<typeof createAgentWsHandlers>>();
+// The installation an agent connects as, when it is not the first.
+const installs = new Map<string, number>();
 
 async function deliver(fx: Fixture, agent: { deviceId: string; agentId: string }, message: Record<string, unknown>) {
   let handlers = sockets.get(agent.agentId);
@@ -152,7 +174,7 @@ async function deliver(fx: Fixture, agent: { deviceId: string; agentId: string }
     handlers = createAgentWsHandlers(agent.agentId, {
       agentId: agent.agentId,
       siteId: fx.env.site.id,
-      installIncarnation: 1,
+      installIncarnation: installs.get(agent.agentId) ?? 1,
       deviceId: agent.deviceId,
       orgId: fx.env.organization.id,
       partnerId: fx.env.partner.id,
@@ -219,6 +241,24 @@ function buildApp(): Hono {
   app.use('*', authMiddleware);
   app.route('/api/v1/backup', mssqlRoutes);
   app.route('/api/v1/backup/hyperv', hypervRoutes);
+  return app;
+}
+
+/** The agent's HTTP result route, inside the request transaction agents get. */
+function httpAgentApp(fx: Fixture): Hono {
+  const orgId = fx.env.organization.id;
+  const app = new Hono();
+  app.use('*', async (c, next) => {
+    c.set('agent', {
+      installIncarnation: 1, deviceId: fx.deviceId, agentId: fx.agentId, orgId,
+      partnerId: fx.env.partner.id, siteId: fx.env.site.id, role: 'agent',
+    });
+    await withDbAccessContext(
+      { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: null },
+      async () => { await next(); },
+    );
+  });
+  app.route('/agents', commandsRoutes);
   return app;
 }
 
@@ -302,6 +342,8 @@ async function expectRecordedOnce(kind: Kind, jobId: string, snapshotId: string)
 afterEach(async () => {
   for (const handlers of sockets.values()) await handlers.onClose({}, fakeWs);
   sockets.clear();
+  installs.clear();
+  ack.failInDatabase = false;
 });
 
 beforeEach(() => {
@@ -476,19 +518,7 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     await getTestDb().update(backupJobs).set({ lastKeepaliveAt: null }).where(eq(backupJobs.id, jobId));
     await getTestDb().update(deviceCommands).set({ status: 'sent', result: null, completedAt: null })
       .where(eq(deviceCommands.id, commandId));
-    const orgId = fx.env.organization.id;
-    const app = new Hono();
-    app.use('*', async (c, next) => {
-      c.set('agent', {
-        installIncarnation: 1, deviceId: fx.deviceId, agentId: fx.agentId, orgId,
-        partnerId: fx.env.partner.id, siteId: fx.env.site.id, role: 'agent',
-      });
-      await withDbAccessContext(
-        { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: null },
-        async () => { await next(); },
-      );
-    });
-    app.route('/agents', commandsRoutes);
+    const app = httpAgentApp(fx);
     const res = await app.request(`/agents/${fx.agentId}/commands/${commandId}/result`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -498,6 +528,105 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     const job = await readJob(jobId);
     expect(job.status).toBe('running');
     expect(job.lastKeepaliveAt).not.toBeNull();
+  }, TIMEOUT);
+
+  runDb('keeps an acknowledgement over HTTP when recording it on the job fails in the database', async () => {
+    const { fx, commandId } = await start(kind);
+    await getTestDb().update(deviceCommands).set({ status: 'sent', result: null, completedAt: null })
+      .where(eq(deviceCommands.id, commandId));
+    ack.failInDatabase = true;
+    const res = await httpAgentApp(fx).request(`/agents/${fx.agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, durationMs: 1, result: { started: true } }),
+    });
+    expect(res.status, await res.text()).toBe(200);
+    const [command] = await getTestDb().select().from(deviceCommands).where(eq(deviceCommands.id, commandId));
+    expect(command!.status).toBe('completed');
+  }, TIMEOUT);
+
+  runDb('is not touched by a command sent to an earlier installation of the device', async () => {
+    const { fx, jobId, commandId } = await start(kind);
+    await elapse(jobId, commandId, 5 * MINUTE);
+    const before = await readJob(jobId);
+    await sockets.get(fx.agentId)!.onClose({}, fakeWs);
+    sockets.delete(fx.agentId);
+    await getTestDb().update(devices).set({ installIncarnation: 2, incarnationStartedAt: new Date(), status: 'online' }).where(eq(devices.id, fx.deviceId));
+    installs.set(fx.agentId, 2);
+    await progress(fx, commandId, 'executing');
+    expect(await readJob(jobId)).toEqual(before);
+  }, TIMEOUT);
+
+  runDb('ends after 24 hours in the queue, and is recorded if it still succeeds', async () => {
+    const { fx, jobId, commandId } = await start(kind);
+    await elapse(jobId, commandId, 23 * HOUR);
+    await progress(fx, commandId, 'queued');
+    await reap();
+    expect((await readJob(jobId)).status).toBe('pending');
+    await elapse(jobId, commandId, 61 * MINUTE);
+    await progress(fx, commandId, 'queued');
+    await reap();
+    const job = await readJob(jobId);
+    expect(job.status).toBe('failed');
+    expect(job.errorLog).toContain('Backup timed out (still waiting to start after 24h)');
+    const snapshotId = `snap-${randomUUID()}`;
+    await reply(fx, commandId, kind.result(snapshotId));
+    await expectRecordedOnce(kind, jobId, snapshotId);
+  }, TIMEOUT);
+
+  runDb('has its 24 hours from the start, not from the request', async () => {
+    const { fx, jobId, commandId } = await start(kind);
+    await elapse(jobId, commandId, 20 * HOUR);
+    await progress(fx, commandId, 'queued');
+    await progress(fx, commandId, 'starting');
+    await elapse(jobId, commandId, 10 * HOUR);
+    await progress(fx, commandId, 'executing');
+    await reap();
+    const running = await readJob(jobId);
+    expect(running.status, running.errorLog ?? '').toBe('running');
+    await elapse(jobId, commandId, 14 * HOUR + MINUTE);
+    await progress(fx, commandId, 'executing');
+    await reap();
+    expect((await readJob(jobId)).errorLog).toContain('no completion after 24h');
+  }, TIMEOUT);
+
+  runDb.each([['with', true], ['without', false]] as const)('is not a run of the selection, %s a policy link', async (_name, linked) => {
+    const fx = await seed();
+    const orgId = fx.env.organization.id;
+    let featureLinkId: string | null = null;
+    if (linked) {
+      const [policy] = await getTestDb().insert(configurationPolicies).values({ orgId, name: 'Backup', status: 'active' })
+        .returning({ id: configurationPolicies.id });
+      const [link] = await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'backup' })
+        .returning({ id: configPolicyFeatureLinks.id });
+      featureLinkId = link!.id;
+      config.linkByDevice.set(fx.deviceId, featureLinkId);
+    }
+    const { jobId, commandId } = await start(kind, { queued: true }, fx);
+    expect((await readJob(jobId)).featureLinkId).toBe(featureLinkId);
+    const selection = { deviceId: fx.deviceId, configId: config.byDevice.get(fx.deviceId)!, featureLinkId };
+    const inSystem = <T>(fn: () => Promise<T>) => runOutsideDbContext(() => withSystemDbAccessContext(fn));
+    const nightly = (occurrenceKey: string, createdAt: Date) => inSystem(() => createScheduledBackupJobIfAbsent({
+      ...selection, orgId, occurrenceKey, createdAt, dedupeWindowMinutes: 5, helperQueues: true,
+    }));
+    const runNow = () => inSystem(() => createManualBackupJobIfIdle({ ...selection, orgId, helperQueues: true }));
+    const preview = () => inSystem(async () => (await loadActiveBackupSelections(orgId))(selection, true));
+
+    // Queued on the device, then running.
+    for (const [i, phase] of ['queued', 'starting'].entries()) {
+      await progress(fx, commandId, phase);
+      expect(await preview()).toBe(false);
+      const night = await nightly(`occ-${i}`, new Date(Date.now() - (2 - i) * HOUR));
+      expect(night?.created, night?.job.errorLog ?? '').toBe(true);
+      // That one IS a run of the selection.
+      expect(await preview()).toBe(true);
+      expect((await runNow())?.job.id).toBe(night!.job.id);
+      await getTestDb().update(backupJobs).set({ status: 'completed' }).where(eq(backupJobs.id, night!.job.id));
+      const manual = await runNow();
+      expect(manual?.created).toBe(true);
+      expect((await nightly(`occ-again-${i}`, new Date(Date.now() - (5 - i) * 24 * HOUR)))?.skippedFor?.id).toBe(manual!.job.id);
+      await getTestDb().update(backupJobs).set({ status: 'completed' }).where(eq(backupJobs.id, manual!.job.id));
+    }
   }, TIMEOUT);
 
   runDb('is not touched by another device, or by another command of the same device', async () => {
@@ -519,6 +648,7 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     const mine = await getTestDb().insert(deviceCommands).values([
       { deviceId: fx.deviceId, type: 'mssql_verify', targetRole: 'agent', status: 'sent', payload: { jobId } },
       { deviceId: fx.deviceId, type: kind.type, targetRole: 'agent', status: 'sent', payload: {} },
+      { deviceId: fx.deviceId, type: kind.type, targetRole: 'watchdog', status: 'sent', payload: { jobId } },
       { deviceId: fx.deviceId, type: kind.type, targetRole: 'agent', status: 'sent', payload: { jobId: 'not-a-uuid' } },
     ]).returning({ id: deviceCommands.id });
     for (const command of mine) await progress(fx, command.id, 'executing');
@@ -620,6 +750,8 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     await Promise.all(ws.replies);
 
     const jobId = answer.backupJobId!;
+    // The agent attests the snapshot only when the payload carries `jobId`.
+    expect(ws.frames[0]!.payload.jobId).toBe(jobId);
     const commandId = answer.commandId!;
     const admitted = await readJob(jobId);
     expect(admitted.lastKeepaliveAt).not.toBeNull();
@@ -632,13 +764,14 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
   }, TIMEOUT);
 });
 
-// Backups the backup worker dispatches (on a schedule, or by "run now") keep the
-// rules they had: they are created without a kind of their own.
-runDb.each(['scheduled', 'manual'] as const)('a %s SQL Server job of a policy still falls under the no-transfer rule', async (type) => {
+// Their helper does report counters, so silence about them means a wedge.
+runDb.each([
+  ['manual', 'file'], ['manual', 'system_image'], ['scheduled', 'file'], ['scheduled', 'system_image'],
+] as const)('a %s %s job with no counter still falls under the no-transfer rule', async (type, backupType) => {
   const fx = await seed();
   const [job] = await getTestDb().insert(backupJobs).values({
     orgId: fx.env.organization.id, deviceId: fx.deviceId, configId: config.byDevice.get(fx.deviceId)!,
-    type, status: 'running', backupMode: 'mssql',
+    type, status: 'running', backupType, backupMode: backupType,
     startedAt: new Date(Date.now() - 3 * HOUR), createdAt: new Date(Date.now() - 3 * HOUR), lastKeepaliveAt: new Date(),
   }).returning({ id: backupJobs.id });
   await reap();

@@ -1224,22 +1224,37 @@ class SeedGateChanged extends Error {
   }
 }
 
+type DispatchedBackupType = 'file' | 'system_image' | 'database' | 'application';
+
+function dispatchedBackupType(target: BackupTarget): DispatchedBackupType {
+  switch (target.commandType) {
+    case 'mssql_backup': return 'database';
+    case 'hyperv_backup': return 'application';
+    default: return (target.payload as Record<string, unknown>).systemImage === true ? 'system_image' : 'file';
+  }
+}
+
 async function stampDispatchPinAndIdentity(params: {
   dispatch?: { orgId: string; payload: Record<string, unknown> };
   deviceId: string;
   configId: string;
   jobId: string;
-  mode: 'file' | 'system_image' | null;
+  mode: DispatchedBackupType;
   provider: string;
   providerConfig: Record<string, unknown>;
 }, autoSliceEnabled = AUTO_SLICE_ENABLED): Promise<{ baseSnapshotId: string; publishLeaseExpiresAt: Date | null; baseAttestation: BaseAttestation | null; seed?: SeedBlock }> {
   const storageIdentity = normalizeStorageIdentity(params.provider, params.providerConfig);
 
-  if (params.mode === null) {
-    // hyperv/mssql: identity only — no lease, no pin (spec: pins/leases are
-    // file/system_image only; storage_identity stamping is not).
-    await db.update(backupJobs).set({ storageIdentity }).where(eq(backupJobs.id, params.jobId));
-    return { baseSnapshotId: '', publishLeaseExpiresAt: null, baseAttestation: null };
+  if (params.mode === 'database' || params.mode === 'application') {
+    // SQL Server / Hyper-V: no incremental base, so no pin, and without one the
+    // lease holds back no cleanup. The lease lets a success that arrives after
+    // the job was given up as stalled still be recorded; the backup type tells
+    // the reaper that this helper reports no counters.
+    const publishLeaseExpiresAt = backupPublishLeaseExpiresAt(new Date());
+    await db.update(backupJobs)
+      .set({ storageIdentity, publishLeaseExpiresAt, backupType: params.mode })
+      .where(eq(backupJobs.id, params.jobId));
+    return { baseSnapshotId: '', publishLeaseExpiresAt, baseAttestation: null };
   }
   const mode = params.mode;
 
@@ -1891,10 +1906,7 @@ async function prepareBackupDispatchTargets(
       deviceId: data.deviceId,
       configId: data.configId,
       jobId: commandJobId,
-      mode:
-        target.commandType === 'backup_run'
-          ? ((target.payload as Record<string, unknown>).systemImage === true ? 'system_image' : 'file')
-          : null,
+      mode: dispatchedBackupType(target),
       provider: destination.provider,
       providerConfig: destination.providerConfig,
     }, autoSliceEnabled);
@@ -1941,7 +1953,7 @@ async function prepareBackupDispatchTargets(
       storageEncryption: destination.storageEncryption,
       ...target.payload,
       // Payload fields stay file/system_image-only (spec §3.1) even though
-      // storage_identity is now stamped for every target above. Spread
+      // storage_identity and the lease are stamped for every target above. Spread
       // LAST (review fix) so the server-owned dedupe-base pin/lease can
       // never be silently shadowed by a same-named key in target.payload
       // (resolveBackupTargets's file/system_image branches don't produce

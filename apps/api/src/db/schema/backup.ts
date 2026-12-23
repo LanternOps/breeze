@@ -363,9 +363,11 @@ export const backupJobs = pgTable(
     // run. Deliberately NOT a FK — a pin must survive independent of the base
     // row's own lifecycle; retention checks this column directly.
     baseSnapshotId: varchar('base_snapshot_id', { length: 255 }),
-    // Fixed publish deadline, set once at dispatch for EVERY dispatched
-    // file/system_image job (base or not) — never renewed (no delivery
-    // channel exists to renew it on progress). A pin is live while
+    // Fixed publish deadline, set once for EVERY dispatched job of any backup
+    // type (base or not): at dispatch, or at creation for a SQL Server or
+    // Hyper-V backup started by hand. Never renewed (no delivery channel
+    // exists to renew it on progress). Until it passes, a success may still be
+    // recorded on a job the reaper gave up. A base pin is live while
     // status IN ('pending','running') OR
     // publish_lease_expires_at + BACKUP_PUBLISH_MARGIN_MS > now().
     publishLeaseExpiresAt: timestamp('publish_lease_expires_at', { withTimezone: true }),

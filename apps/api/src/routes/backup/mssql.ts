@@ -7,6 +7,7 @@ import { eq, and, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
 import { pgErrorCode } from '../../utils/pgErrors';
 import { backupJobs, backupSnapshots, devices } from '../../db/schema';
+import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { sqlInstances, backupChains } from '../../db/schema/applicationBackup';
 import {
@@ -382,6 +383,7 @@ mssqlRoutes.post(
           status: 'pending',
           type: 'manual',
           backupType: 'database',
+          modeTargets: ON_DEMAND_BACKUP_TARGETS,
           // Stamped at creation, as the backup worker does at dispatch: the snapshot
           // persisted from this job copies it, and restores of that snapshot are
           // only served through a storage session when it is present.

@@ -5,6 +5,7 @@ import { zValidator } from '../../lib/validation';
 import { eq, and, inArray } from 'drizzle-orm';
 import { db } from '../../db';
 import { backupJobs, backupSnapshots, devices, hypervVms } from '../../db/schema';
+import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
 import { executeCommand, executeCommandWithSystemPrecheck, CommandTypes } from '../../services/commandQueue';
 import { writeRouteAudit } from '../../services/auditEvents';
@@ -467,6 +468,7 @@ hypervRoutes.post(
           status: 'pending',
           type: 'manual',
           backupType: 'application',
+          modeTargets: ON_DEMAND_BACKUP_TARGETS,
           // Stamped at creation, as the backup worker does at dispatch: the snapshot
           // persisted from this job copies it, and restores of that snapshot are
           // only served through a storage session when it is present.

@@ -1713,9 +1713,9 @@ async function failBackupJobForTimedOutCommand(
  *                BACKUP_OFFLINE_GRACE_MS
  *  D (no transfer): liveness is fresh but coalesce(lastProgressAt,
  *                startedAt, createdAt) is stale past backupNoTransferWindowMs
- *                — a live agent whose upload has wedged. An on-demand SQL
- *                Server or Hyper-V backup is held to C's cap instead while
- *                no counter has ever advanced: its helper reports only that
+ *                — a live agent whose upload has wedged. A SQL Server or
+ *                Hyper-V backup is held to C's cap instead while no
+ *                counter has ever advanced: its helper reports only that
  *                it is still running (see reportsNoCounters)
  *  C (absolute): no signal was ever reported (legacy agent) and
  *                startedAt is stale past BACKUP_ABSOLUTE_TIMEOUT_MS
@@ -1723,7 +1723,8 @@ async function failBackupJobForTimedOutCommand(
  * A `pending` job is reaped when coalesce(startedAt, createdAt) is stale past
  * BACKUP_PENDING_TIMEOUT_MS (dispatch never completed), unless a catch-up is
  * still waiting (catchUpUntil in the future) or its liveness is within
- * BACKUP_STALL_TIMEOUT_MS.
+ * BACKUP_STALL_TIMEOUT_MS. That liveness spares it only up to
+ * BACKUP_ABSOLUTE_TIMEOUT_MS: a job that reports nothing but `queued` ends too.
  *
  * Silence is counted only inside the signal-recording window (#11766, see
  * backupSignalRecording.ts): the A, B, D and pending-liveness clocks start at
@@ -1806,15 +1807,13 @@ function inventoryOnlyTimeout(cutoff: Date) {
 }
 
 /**
- * An on-demand SQL Server or Hyper-V backup whose helper has reported no bytes
- * or files. That is the normal course for these: the helper says "executing"
+ * A SQL Server or Hyper-V backup whose helper has reported no bytes or files. That is the normal course for these: the helper says "executing"
  * every 15 seconds and never a counter, so "nothing transferred" is no
  * evidence of a wedge and only the total duration bounds the run. Once a
  * counter has advanced, the no-transfer rule applies as for any other backup.
  */
-function reportsNoCounters(job: { type: string; backupType: string | null; lastProgressAt: Date | null }): boolean {
-  return job.type === 'manual'
-    && (job.backupType === 'database' || job.backupType === 'application')
+function reportsNoCounters(job: { backupType: string | null; lastProgressAt: Date | null }): boolean {
+  return (job.backupType === 'database' || job.backupType === 'application')
     && job.lastProgressAt === null;
 }
 
@@ -1836,7 +1835,6 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   const runningCandidates = await db
     .select({
       id: backupJobs.id,
-      type: backupJobs.type,
       backupType: backupJobs.backupType,
       seedOrdinal: backupJobs.seedOrdinal,
       seedResult: backupJobs.seedResult,
@@ -1944,7 +1942,9 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
   // is still receiving pings is alive and must NOT be reaped on createdAt
   // alone. Spare any pending job whose liveness is recent (within the stall
   // window). COALESCE covers rows written before last_keepalive_at existed.
+  // No queue is waited on for longer than a backup may run.
   const pendingProgressCutoff = new Date(now - BACKUP_STALL_TIMEOUT_MS);
+  const pendingAbsoluteCutoff = new Date(now - BACKUP_ABSOLUTE_TIMEOUT_MS);
   const pendingCandidates = await db
     .select({
       id: backupJobs.id,
@@ -1970,7 +1970,8 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
         // waiting rows cannot use up this run's MAX_REAP_PER_RUN.
         sql`COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${pendingCutoff.toISOString()}`,
         sql`(${backupJobs.catchUpUntil} IS NULL OR ${backupJobs.catchUpUntil} <= ${new Date(now).toISOString()})`,
-        sql`(COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) IS NULL OR COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) < ${pendingProgressCutoff.toISOString()})`,
+        sql`(COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) IS NULL OR COALESCE(${backupJobs.lastKeepaliveAt}, ${backupJobs.lastProgressAt}) < ${pendingProgressCutoff.toISOString()}
+          OR COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) < ${pendingAbsoluteCutoff.toISOString()})`,
       ),
     )
     .limit(MAX_REAP_PER_RUN);
@@ -2010,9 +2011,14 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     // not be recorded.
     const pendingLiveness = job.lastKeepaliveAt ?? job.lastProgressAt ?? null;
     const pendingSilenceFrom = Math.max(pendingLiveness?.getTime() ?? 0, windowStart);
-    if (now - pendingSilenceFrom < BACKUP_STALL_TIMEOUT_MS) continue;
+    let pendingError = 'Backup dispatch never completed';
+    if (now - pendingSilenceFrom < BACKUP_STALL_TIMEOUT_MS) {
+      const waitedTooLong = (job.startedAt ?? job.createdAt).getTime() < pendingAbsoluteCutoff.getTime();
+      if (!pendingLiveness || !waitedTooLong) continue;
+      pendingError = 'Backup timed out (still waiting to start after 24h)';
+    }
 
-    const wasReaped = await reapBackupJobRow(job.id, job.errorLog, 'Backup dispatch never completed');
+    const wasReaped = await reapBackupJobRow(job.id, job.errorLog, pendingError);
     if (!wasReaped) continue;
     reaped++;
 

@@ -1,0 +1,286 @@
+/**
+ * A SQL Server / Hyper-V backup that a policy starts — on its schedule or by
+ * "Run now" — is recorded however long it runs, against real Postgres and
+ * Redis: the real worker dispatches it, the real agent websocket handlers
+ * receive what the helper sends, the real reaper runs between the steps, and
+ * the real result job records the end.
+ *
+ * The worker sends one command per database or machine, each under the id of
+ * its own job: the first is the policy's job, the others get a child job.
+ * Backups started by hand for one database are in
+ * backupManualLongRun.integration.test.ts.
+ *
+ * Hours are played by moving the row's own clocks back.
+ */
+import './setup';
+
+import { randomUUID } from 'node:crypto';
+import { and, eq, sql } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+type Frame = { id: string; type: string; payload: Record<string, unknown> };
+const ws = vi.hoisted(() => ({ frames: [] as Frame[] }));
+
+vi.mock('../../routes/agentWs', async (importOriginal) => {
+  const send = vi.fn((_agentId: string, frame: Frame) => { ws.frames.push(frame); return true; });
+  return {
+    ...(await importOriginal<typeof import('../../routes/agentWs')>()),
+    isAgentConnected: vi.fn(() => true),
+    sendCommandToAgent: send,
+    writeCommandToLocalSocket: (agentId: string, frame: Frame) => (send(agentId, frame) ? 'written' : 'not_connected'),
+  };
+});
+
+import { runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import {
+  backupChains, backupJobs, backupSnapshots, configPolicyBackupSettings, configPolicyFeatureLinks, configurationPolicies,
+  deviceCommands, devices, hypervVms, sqlInstances,
+} from '../../db/schema';
+import { findBackupBasePin } from '../../jobs/backupRetention';
+import { resetSignalRecordingWindowForTests } from '../../jobs/backupSignalRecording';
+import { __testOnly, getBackupQueue } from '../../jobs/backupWorker';
+import { reapStaleBackupJobs } from '../../jobs/staleCommandReaper';
+import { createAgentWsHandlers } from '../../routes/agentWs';
+import {
+  createManualBackupJobIfIdle, createScheduledBackupJobIfAbsent, loadActiveBackupSelections,
+} from '../../services/backupJobCreation';
+import { resetUnmatchedBackupProgressCache } from '../../services/backupProgress';
+import { setupTestEnvironment } from './db-utils';
+import { getTestDb } from './setup';
+
+const runDb = it.runIf(!!process.env.DATABASE_URL);
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const TIMEOUT = 60_000;
+const fakeWs = { send: () => {} } as unknown as Parameters<ReturnType<typeof createAgentWsHandlers>['onMessage']>[1];
+const inSystem = <T>(fn: () => Promise<T>): Promise<T> => runOutsideDbContext(() => withSystemDbAccessContext(fn));
+
+type Mode = 'mssql' | 'hyperv';
+const BACKUP_TYPE = { mssql: 'database', hyperv: 'application' } as const;
+
+async function seed(mode: Mode) {
+  const env = await setupTestEnvironment({ scope: 'organization' });
+  const orgId = env.organization.id;
+  const agentId = `agent-${randomUUID()}`;
+  const [device] = await getTestDb().insert(devices).values({
+    orgId, siteId: env.site.id, agentId, hostname: `host-${randomUUID().slice(0, 8)}`,
+    osType: 'windows', osVersion: '11', architecture: 'amd64', agentVersion: '2.0.0', status: 'online',
+    lastSeenAt: new Date(), enrolledAt: new Date(),
+    backupWriteProtocolVersion: 1, backupIntegrityProtocolVersion: 1, backupHypervCheckpointProtocolVersion: 1,
+  }).returning({ id: devices.id });
+  const deviceId = device!.id;
+  const configId = randomUUID();
+  await getTestDb().execute(sql`
+    INSERT INTO backup_configs (id, org_id, name, type, provider, provider_config)
+    VALUES (${configId}, ${orgId}, 'Primary', 'file', 'local', ${JSON.stringify({ path: '/backups' })}::jsonb)
+  `);
+  if (mode === 'mssql') {
+    await getTestDb().insert(sqlInstances).values({ orgId, deviceId, instanceName: 'MSSQLSERVER', databases: ['AppDb', 'Second'] });
+  } else {
+    await getTestDb().insert(hypervVms).values(['AppDb', 'Second'].map((vmName) => ({
+      orgId, deviceId, vmId: randomUUID(), vmName, state: 'Running',
+    })));
+  }
+  return { env, orgId, agentId, deviceId, configId, mode };
+}
+type Fixture = Awaited<ReturnType<typeof seed>>;
+
+/** A policy without a profile: its settings row says what to back up. */
+async function addPolicyLink(fx: Fixture): Promise<string> {
+  const [policy] = await getTestDb().insert(configurationPolicies).values({ orgId: fx.orgId, name: 'Backup', status: 'active' })
+    .returning({ id: configurationPolicies.id });
+  const [link] = await getTestDb().insert(configPolicyFeatureLinks).values({ configPolicyId: policy!.id, featureType: 'backup' })
+    .returning({ id: configPolicyFeatureLinks.id });
+  await getTestDb().insert(configPolicyBackupSettings).values({ featureLinkId: link!.id, orgId: fx.orgId, backupMode: fx.mode });
+  return link!.id;
+}
+
+const sockets = new Map<string, ReturnType<typeof createAgentWsHandlers>>();
+
+async function deliver(fx: Fixture, message: Record<string, unknown>) {
+  let handlers = sockets.get(fx.agentId);
+  if (!handlers) {
+    handlers = createAgentWsHandlers(fx.agentId, {
+      agentId: fx.agentId, siteId: fx.env.site.id, installIncarnation: 1, deviceId: fx.deviceId,
+      orgId: fx.orgId, partnerId: fx.env.partner.id,
+    });
+    sockets.set(fx.agentId, handlers);
+    await handlers.onOpen({}, fakeWs);
+  }
+  await handlers.onMessage({ data: JSON.stringify(message) } as MessageEvent, fakeWs);
+}
+
+const progress = (fx: Fixture, commandId: string, phase: string) =>
+  deliver(fx, { type: 'backup_progress', commandId, progress: { phase, current: 0, total: 0 } });
+
+/** Send a job to the device with the real worker; the device takes every part of it. */
+async function dispatch(fx: Fixture, jobId: string) {
+  ws.frames = [];
+  const out = await __testOnly.processDispatchBackup({
+    type: 'dispatch-backup', jobId, configId: fx.configId, orgId: fx.orgId, deviceId: fx.deviceId,
+  } as never);
+  expect(out.dispatched).toBe(true);
+  expect(ws.frames.map((f) => f.type)).toEqual([`${fx.mode}_backup`, `${fx.mode}_backup`]);
+  const child = ws.frames.find((f) => f.id !== jobId)!;
+  for (const id of [jobId, child.id]) {
+    await deliver(fx, { type: 'command_result', commandId: id, status: 'completed', result: { queued: true } });
+  }
+  return { jobId, childId: child.id };
+}
+
+async function start(mode: Mode, type: 'scheduled' | 'manual' = 'scheduled') {
+  const fx = await seed(mode);
+  const [job] = await getTestDb().insert(backupJobs).values({
+    orgId: fx.orgId, deviceId: fx.deviceId, configId: fx.configId, type, status: 'pending', backupMode: mode, modeTargets: {},
+  }).returning({ id: backupJobs.id });
+  return { fx, ...await dispatch(fx, job!.id) };
+}
+
+async function readJob(id: string) {
+  const [job] = await getTestDb().select().from(backupJobs).where(eq(backupJobs.id, id));
+  if (!job) throw new Error('no such job');
+  return job;
+}
+
+async function elapse(ids: string[], ms: number) {
+  const by = sql`${ms} * interval '1 millisecond'`;
+  for (const id of ids) {
+    await getTestDb().execute(sql`
+      UPDATE backup_jobs SET created_at = created_at - ${by}, updated_at = updated_at - ${by}, started_at = started_at - ${by},
+        last_keepalive_at = last_keepalive_at - ${by}, last_progress_at = last_progress_at - ${by},
+        publish_lease_expires_at = publish_lease_expires_at - ${by}
+      WHERE id = ${id}
+    `);
+  }
+}
+
+const reap = () => withSystemDbAccessContext(() => reapStaleBackupJobs());
+
+/** The helper's answer, through the socket and the result job it queues. */
+async function finish(fx: Fixture, jobId: string, database: string) {
+  const snapshotId = `snap-${randomUUID()}`;
+  await getBackupQueue().drain();
+  await deliver(fx, {
+    type: 'command_result', commandId: jobId, status: 'completed',
+    result: {
+      snapshotId, filesBackedUp: 1, bytesBackedUp: 4096, backupType: BACKUP_TYPE[fx.mode],
+      metadata: fx.mode === 'mssql' ? {
+        backupKind: 'mssql_database', instance: 'MSSQLSERVER', database, backupSubtype: 'full',
+        backupFileName: `${database}.bak`, firstLsn: '100', lastLsn: '200', databaseBackupLsn: '100',
+        storagePrefix: `snapshots/${snapshotId}`,
+      } : { backupKind: 'hyperv_export', vmName: database, storagePrefix: `snapshots/${snapshotId}` },
+      snapshot: {
+        id: snapshotId, timestamp: new Date().toISOString(), size: 4096,
+        files: [{ sourcePath: database, backupPath: `snapshots/${snapshotId}/files/${database}`, size: 4096 }],
+      },
+    },
+  });
+  const queued = (await getBackupQueue().getJobs(['waiting', 'delayed', 'prioritized']))
+    .filter((q) => (q.data as { jobId?: string }).jobId === jobId);
+  expect(queued).toHaveLength(1);
+  await withSystemDbAccessContext(() => __testOnly.processResults(queued[0]!.data as never));
+  return snapshotId;
+}
+
+async function expectRecorded(jobId: string, snapshotId: string) {
+  const job = await readJob(jobId);
+  expect(job.status, job.errorLog ?? '').toBe('completed');
+  expect(job.publishLeaseExpiresAt).toBeNull();
+  const snapshots = await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.jobId, jobId));
+  expect(snapshots.map((s) => s.snapshotId)).toEqual([snapshotId]);
+}
+
+afterEach(async () => {
+  for (const handlers of sockets.values()) await handlers.onClose({}, fakeWs);
+  sockets.clear();
+});
+
+beforeEach(() => {
+  resetSignalRecordingWindowForTests(0);
+  resetUnmatchedBackupProgressCache();
+});
+
+describe.each(['mssql', 'hyperv'] as const)('a %s backup of a policy', (mode) => {
+  runDb.each(['scheduled', 'manual'] as const)('(%s) completes after three hours, and so does the one that waited for it', async (type) => {
+    const { fx, jobId, childId } = await start(mode, type);
+    for (const id of [jobId, childId]) {
+      const job = await readJob(id);
+      expect(job.backupType).toBe(BACKUP_TYPE[mode]);
+      expect(job.publishLeaseExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+      // No base, so the lease holds back no cleanup.
+      expect(job.baseSnapshotId).toBeNull();
+    }
+
+    await progress(fx, jobId, 'starting');
+    for (let at = 0; at < 3 * HOUR; at += 10 * MINUTE) {
+      await elapse([jobId, childId], 10 * MINUTE);
+      await reap();
+      await progress(fx, jobId, 'executing');
+      await progress(fx, childId, 'queued');
+    }
+    await expectRecorded(jobId, await finish(fx, jobId, 'AppDb'));
+
+    await progress(fx, childId, 'starting');
+    for (let at = 0; at < 3 * HOUR; at += 10 * MINUTE) {
+      await elapse([childId], 10 * MINUTE);
+      await reap();
+      await progress(fx, childId, 'executing');
+    }
+    await expectRecorded(childId, await finish(fx, childId, 'Second'));
+
+    const chains = await getTestDb().select().from(backupChains).where(eq(backupChains.deviceId, fx.deviceId));
+    expect(chains).toHaveLength(mode === 'mssql' ? 2 : 0);
+    const stops = await getTestDb().select().from(deviceCommands)
+      .where(and(eq(deviceCommands.deviceId, fx.deviceId), eq(deviceCommands.type, 'backup_stop')));
+    expect(stops).toHaveLength(0);
+  }, TIMEOUT);
+
+  runDb('is ended by silence, holds back no cleanup then, and its late success is recorded', async () => {
+    const { fx, jobId, childId } = await start(mode);
+    const kept = await finish(fx, jobId, 'AppDb');
+    await progress(fx, childId, 'starting');
+    await elapse([childId], 16 * MINUTE);
+    await reap();
+    const silent = await readJob(childId);
+    expect(silent.status).toBe('failed');
+    expect(silent.errorLog).toContain('no agent signal since');
+    expect(silent.publishLeaseExpiresAt!.getTime()).toBeGreaterThan(Date.now());
+    const pin = await inSystem(() => findBackupBasePin(kept, silent.storageIdentity!, new Date(Date.now() - HOUR)));
+    expect(pin).toBeUndefined();
+    await expectRecorded(childId, await finish(fx, childId, 'Second'));
+  }, TIMEOUT);
+
+  runDb('ends after 24 hours when the helper reports "executing" for ever', async () => {
+    const { fx, jobId } = await start(mode);
+    await progress(fx, jobId, 'starting');
+    await elapse([jobId], 24 * HOUR + MINUTE);
+    await progress(fx, jobId, 'executing');
+    await reap();
+    expect((await readJob(jobId)).errorLog).toContain('no completion after 24h');
+  }, TIMEOUT);
+
+  // The worker stamps these jobs like one backed up by hand, and without a
+  // profile they carry no mode either: they must still count as the run.
+  runDb('of a policy without a profile, started by "Run now", still holds back the next run', async () => {
+    const fx = await seed(mode);
+    const featureLinkId = await addPolicyLink(fx);
+    const selection = { deviceId: fx.deviceId, configId: fx.configId, featureLinkId };
+    const runNow = () => inSystem(() => createManualBackupJobIfIdle({ ...selection, orgId: fx.orgId, helperQueues: true }));
+    const first = await runNow();
+    expect(first?.created).toBe(true);
+    const { jobId } = await dispatch(fx, first!.job.id);
+    await progress(fx, jobId, 'starting');
+    // Only this job can answer.
+    await getTestDb().update(backupJobs).set({ status: 'completed' })
+      .where(and(eq(backupJobs.deviceId, fx.deviceId), sql`${backupJobs.id} <> ${jobId}`));
+
+    expect(await inSystem(async () => (await loadActiveBackupSelections(fx.orgId))(selection, true))).toBe(true);
+    const again = await runNow();
+    expect(again).toMatchObject({ created: false, job: { id: jobId } });
+    const nightly = await inSystem(() => createScheduledBackupJobIfAbsent({
+      ...selection, orgId: fx.orgId, occurrenceKey: 'occ-1', createdAt: new Date(Date.now() + HOUR), dedupeWindowMinutes: 5,
+      helperQueues: true,
+    }));
+    expect(nightly?.skippedFor?.id).toBe(jobId);
+  }, TIMEOUT);
+});
