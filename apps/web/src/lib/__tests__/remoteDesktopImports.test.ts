@@ -48,10 +48,10 @@ function resolveLocal(from: string, specifier: string): string | null {
   return ['', '.ts', '.tsx', '/index.ts', '/index.tsx'].map((end) => base + end).find((path) => /\.tsx?$/.test(path) && existsSync(path)) ?? null;
 }
 
-/** Everything reached from the browser desktop's own modules, with how it is reached. */
+/** Everything reached from the browser desktop's own modules and its page, with how it is reached. */
 function reach(followDynamic: boolean) {
-  const own = resolve(WEB_SRC, 'lib/remoteDesktop');
-  const queue = sourceFiles(own).filter((path) => !path.includes('.test.'));
+  const own = ['lib/remoteDesktop', 'components/remote/desktop'].map((dir) => resolve(WEB_SRC, dir));
+  const queue = own.flatMap(sourceFiles).filter((path) => !path.includes('.test.'));
   const files = new Set(queue);
   const external = new Set<string>();
   for (const path of queue) {
