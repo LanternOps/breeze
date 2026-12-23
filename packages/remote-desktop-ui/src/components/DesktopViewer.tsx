@@ -3271,10 +3271,10 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
   const handleSwitchMonitor = useCallback((index: number) => {
     const ch = webrtcRef.current?.controlChannel;
     if (ch && ch.readyState === 'open') {
-      if (host.media) mediaGate.requestSwitch(monitors.find((m) => m.index === index) ?? { index });
+      if (host.media) mediaGate.requestSwitch(index);
       ch.send(JSON.stringify({ type: 'switch_monitor', value: index }));
     }
-  }, [host, mediaGate, monitors]);
+  }, [host, mediaGate]);
 
   // Reconnects over WebRTC unconditionally, and deliberately carries no
   // `webrtcSupported` guard: it is unreachable on a WebView without WebRTC.

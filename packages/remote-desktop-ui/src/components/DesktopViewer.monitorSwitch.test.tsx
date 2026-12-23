@@ -54,7 +54,7 @@ const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAs
 const line = () => [en.clickWaitsForPicture, en.monitorSwitchStalled, en.inputWaitsForPicture, en.pasteStopped]
   .find((text) => screen.queryByText(text)) ?? null;
 
-async function session(overrides: Partial<RemoteDesktopHost> = {}) {
+async function session(overrides: Partial<RemoteDesktopHost> = {}, frameSeen = true) {
   const peers = stubWebRTC(mocks.connectWebRTC, log);
   const attached: PeerMediaContext[] = [];
   const { host } = fakeHost({
@@ -90,7 +90,7 @@ async function session(overrides: Partial<RemoteDesktopHost> = {}) {
   await s.receive({ type: 'input_capabilities', typeText: true, keyCodes: true });
   if (host.media) {
     await act(async () => { attached[0].markFirstFrame(); });
-    await s.frame(LEFT);
+    if (frameSeen) await s.frame(LEFT);
   }
   await advance(100);
   log.length = 0;
@@ -682,6 +682,70 @@ describe('a monitor switch in a browser host', () => {
     expect(await open(s)).toBe(false);
   });
 
+  it('there and back that proved nothing: the other monitor opens with its only frame', async () => {
+    const s = await session();
+    await s.choose(WIDE);
+    await s.choose(LEFT);
+    await s.answer(WIDE);
+    await s.answer(LEFT);
+    await s.frame(WIDE);
+    await s.frame(LEFT);
+    await advance(6_000);
+    expect(await open(s)).toBe(false);
+    await s.choose(WIDE);
+    await s.answer(WIDE);
+    expect(await open(s)).toBe(false);
+    await s.frame(WIDE);
+    expect(await open(s)).toBe(true);
+  });
+
+  it('a switch that fails after a frame of the first came early opens with its answer', async () => {
+    const s = await session();
+    await s.choose(WIDE);
+    await s.frame(WIDE);
+    await s.chooseTwin();
+    await s.answer(WIDE);
+    expect(await open(s)).toBe(false);
+    await s.answer(WIDE);
+    expect(await open(s)).toBe(true);
+  });
+
+  it('a switch before the first frame has a size is no dead end', async () => {
+    const s = await session({}, false);
+    await s.choose(WIDE);
+    await s.answer(WIDE);
+    await s.frame(WIDE); // the size of the first monitor is not known
+    expect(await open(s)).toBe(false);
+    await advance(6_000);
+    await s.choose(LEFT);
+    await s.answer(LEFT);
+    await s.frame(LEFT);
+    expect(await open(s)).toBe(true);
+  });
+
+  it('the size of a monitor in the middle that its second answer changed is old too', async () => {
+    const s = await session();
+    await s.chooseTwin();
+    await s.answer(TWIN);
+    await s.answer({ ...TWIN, width: WIDE.width, height: WIDE.height });
+    await s.answer(TWIN);
+    await s.choose(WIDE);
+    await s.answer(WIDE);
+    await s.frame(WIDE);
+    expect(await open(s)).toBe(false);
+  });
+
+  it('a frame that arrived just after the old monitor was left is not new because it was shown late', async () => {
+    const s = await session();
+    await s.choose(WIDE);
+    await s.answer(WIDE);
+    await s.chooseTwin();
+    await s.answer(TWIN);
+    await advance(2_000);
+    await s.frame(TWIN, 1_900);
+    expect(await open(s)).toBe(false);
+  });
+
   describe('a request that was given up', () => {
     it('its late answer is not taken for the answer to the next one', async () => {
       const s = await session();
@@ -727,19 +791,84 @@ describe('a monitor switch in a browser host', () => {
       await s.chooseTwin();
       await s.answer(LEFT);
       expect(await open(s)).toBe(false);
+      await advance(10_000);
+      expect(line()).toBe(en.monitorSwitchStalled);
       await s.chooseTwin();
       await s.answer(LEFT);
       expect(await open(s)).toBe(true);
     });
 
-    it('is no dead end on a picture that moves', async () => {
+    it('its late answer opens nothing, however long the next one takes', async () => {
       const s = await session();
       await s.choose(WIDE);
       await advance(5_000);
       await s.chooseTwin();
-      await s.answer(LEFT);
-      await advance(1_000);
-      await s.frame(LEFT);
+      await s.answer(WIDE);
+      await advance(3_000);
+      await s.frame(WIDE);
+      expect(await open(s)).toBe(false);
+    });
+
+    it('its late answer leaves the later requests in their order', async () => {
+      const s = await session();
+      await s.choose(WIDE);
+      await advance(5_000);
+      await s.choose(WIDE);
+      await s.chooseTwin();
+      await s.choose(WIDE);
+      for (const monitor of [WIDE, WIDE, TWIN]) {
+        await s.answer(monitor);
+        await advance(300);
+        await s.frame(monitor);
+        expect(await open(s)).toBe(false);
+      }
+      await s.answer(WIDE);
+      await advance(300);
+      await s.frame(WIDE);
+      expect(await open(s)).toBe(true);
+    });
+
+    it('an answer just before the next choice does not mean that the rest was dropped', async () => {
+      const s = await session();
+      await s.choose(WIDE);
+      await advance(5_000);
+      await s.choose(WIDE_TWIN, 1);
+      await s.answer(WIDE);
+      await advance(9_900);
+      expect(line()).toBe(en.monitorSwitchStalled);
+      await s.chooseTwin();
+      await s.answer(WIDE_TWIN);
+      await advance(1_100);
+      await s.frame(WIDE_TWIN);
+      expect(await open(s)).toBe(false);
+    });
+
+    it('its answer after input opened is not taken for that to a later request', async () => {
+      const s = await session();
+      await s.choose(WIDE);
+      await advance(5_000);
+      await s.choose(WIDE);
+      await s.answer(WIDE);
+      await s.frame(WIDE);
+      expect(await open(s)).toBe(true);
+      await s.chooseTwin();
+      await s.answer(WIDE); // the second of the two
+      expect(await open(s)).toBe(false);
+      await s.answer(TWIN);
+      await s.frame(TWIN);
+      expect(await open(s)).toBe(true);
+    });
+
+    it('its answer after input opened is used up when nothing was asked since', async () => {
+      const s = await session();
+      await s.choose(WIDE);
+      await advance(5_000);
+      await s.choose(WIDE);
+      await s.answer(WIDE);
+      await s.frame(WIDE);
+      await s.answer(WIDE);
+      await s.choose(LEFT);
+      await s.answer(WIDE); // this one failed
       expect(await open(s)).toBe(true);
     });
 

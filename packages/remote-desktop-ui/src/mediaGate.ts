@@ -1,5 +1,5 @@
 import type { MediaFailure, PeerMediaContext, RemoteDesktopHost } from './host';
-import { MonitorSwitchHold, type SwitchTarget } from './monitorSwitchHold';
+import { MonitorSwitchHold } from './monitorSwitchHold';
 
 /** The peer a video track arrived on. */
 export interface VideoTrackPeer {
@@ -88,10 +88,9 @@ export class MediaGate {
   }
 
   /** The operator asks for a monitor: input closes now, before the request is sent. */
-  requestSwitch(target: SwitchTarget): void {
+  requestSwitch(index: number): void {
     this.close();
-    // After the stall the earlier requests may stay without an answer.
-    this.hold.onRequest(target, this.stalled);
+    this.hold.onRequest(index, this.stalled, performance.now());
     this.startSwitchClock();
   }
 
