@@ -111,6 +111,20 @@ describe('capability and hello', () => {
     expect(socket.frames.map(({ type }) => type)).toEqual(['connected']);
   });
 
+  it('a store that can write again says a second hello, and is asked then (#15086)', async () => {
+    const id = await lostCommand(device, session);
+    const next = randomUUID();
+    const socket = await connect(next);
+    await socket.hello({ lineage: [session, next], degraded: true });
+    expect(await isAsked(socket, false)).toBe(false);
+    await socket.hello({ lineage: [session, next] });
+    const request = await socket.request();
+    expect(request.commands.map((command) => command.id)).toEqual([id]);
+    await socket.answer(request, 'never_accepted');
+    expect(socket.commands()).toMatchObject([{ id, redeliveryOf: request.requestId }]);
+    expect(socket.frames.filter(({ type }) => type === 'error')).toEqual([]);
+  });
+
   it('a hello in the name of a session other than the one the upgrade named asks for nothing, whatever its lineage', async () => {
     await lostCommand(device, session); // has ended, so a store it opened could speak for it
     const [named, other] = [randomUUID(), randomUUID()];
@@ -239,17 +253,21 @@ describe('which commands are asked about', () => {
     expect((await socket.request()).commands[0]!.id).toBe(id);
   });
 
-  it('is never more than five requests on one connection', async () => {
+  it('is never more than five requests on one connection in five minutes, and goes on after them (#15086)', async () => {
     const socket = await connect();
     await socket.hello();
     vi.spyOn(reconcileAskBudget, 'tryTake').mockReturnValue(true);
-    for (let i = 0; i <= RECONCILE_LIMITS.requestsPerConnection; i += 1) {
+    for (let i = 0; i <= RECONCILE_LIMITS.requestsPerWindow; i += 1) {
       await age(await push(device), 180_000);
       await sweepReconcileConnections();
-      if (i < RECONCILE_LIMITS.requestsPerConnection) expect((await socket.request(i)).commands).toHaveLength(1);
+      if (i < RECONCILE_LIMITS.requestsPerWindow) expect((await socket.request(i)).commands).toHaveLength(1);
     }
     await settle(300);
-    expect(socket.requests()).toHaveLength(RECONCILE_LIMITS.requestsPerConnection);
+    expect(socket.requests()).toHaveLength(RECONCILE_LIMITS.requestsPerWindow);
+    const later = performance.now() + RECONCILE_LIMITS.requestWindowMs;
+    vi.spyOn(performance, 'now').mockReturnValue(later);
+    await sweepReconcileConnections();
+    expect((await socket.request(RECONCILE_LIMITS.requestsPerWindow)).commands).toHaveLength(1);
   });
 });
 

@@ -69,7 +69,10 @@ export function summarizeSetLogLevelResult(result: CommandResult): Record<string
   const commandId = result.commandId ?? null;
   if (result.status === 'timeout') {
     return {
-      error: 'The agent did not confirm the log level change within 30 seconds. It may still apply when the agent picks the command up; check the command result before relying on it.',
+      // The wait has closed the row as failed: nothing sends it from here on. An
+      // agent that had it already may have carried it out, and its late answer
+      // replaces the failure.
+      error: 'The agent did not confirm the log level change within 30 seconds. The command is closed as failed and will not be sent again. If the agent had already received it, the level may have changed all the same; its answer then replaces the failure on the command, so check the command result before relying on either.',
       commandId,
     };
   }

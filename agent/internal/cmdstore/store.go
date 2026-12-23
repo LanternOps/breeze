@@ -909,6 +909,34 @@ func (s *Store) disown(rawID, rawRequest string) error {
 	return nil
 }
 
+// Recover finds out whether the disk takes writes again after one failed, and
+// writes what that one left behind. Without it only the next command shows that.
+// It keeps the store's identity, and does nothing to a store that is not
+// degraded. It waits for the disk.
+func (s *Store) Recover() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.usable(); err != nil {
+		return err
+	}
+	if !s.Degraded() {
+		return nil
+	}
+	// The header first: whichever of the two versions stays after a failure says
+	// the same. A compaction that fails half way can leave the store stuck, so it
+	// is not tried on a disk that has not just taken a write.
+	if _, err := s.writeHeader(s.header()); err != nil {
+		return err
+	}
+	if err := s.compact(); err != nil {
+		return err
+	}
+	s.degraded.Store(false)
+	log.Info("command store can write again")
+	s.restoreReserve()
+	return nil
+}
+
 // Close stops recording and lets another process open the store. Closing twice
 // is not an error.
 func (s *Store) Close() error {
