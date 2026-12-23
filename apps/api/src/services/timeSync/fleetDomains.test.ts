@@ -33,6 +33,18 @@ it('knows the health of a device without a report', () => {
   expect(healthWithoutPolicy(null)).toBe('unknown');
 });
 
+it('does not count a finding that a policy decides because it is in the stored report', () => {
+  const row = {
+    findings: ['policy_not_applied', 'policy_conflict_gpo', 'timezone_mismatch'] as TimeSyncFindingCode[],
+    findingDetails: {},
+    statusMethod: 'provider_api' as const,
+    enforcement: {} as never,
+    policyManagedValues: [],
+  };
+  expect(storedFindings(row)).toEqual([]);
+  expect(healthWithoutPolicy(row)).toBe('healthy');
+});
+
 it('gives a health only where every policy gives that same health', () => {
   let known = 0;
   let open = 0;

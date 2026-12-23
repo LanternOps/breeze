@@ -1970,6 +1970,7 @@
       "editNamed": "Editar {{name}}",
       "sharedByAll": "Todas las organizaciones comparten este paquete. El cambio se aplica a cada una.",
       "noCategory": "Sin categoría",
+      "nameHint": "Los flujos comparan este nombre con el software instalado. Mientras ningún software instalado tenga el nuevo nombre, un flujo vuelve a instalar el paquete en cada ejecución.",
       "website": "Sitio web",
       "icon": "Dirección del ícono",
       "iconHint": "Se guarda con el paquete. La biblioteca todavía no muestra el ícono.",

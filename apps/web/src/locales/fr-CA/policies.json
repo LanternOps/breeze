@@ -1970,6 +1970,7 @@
       "editNamed": "Modifier {{name}}",
       "sharedByAll": "Toutes les organisations partagent ce paquet. La modification s’applique à chacune.",
       "noCategory": "Aucune catégorie",
+      "nameHint": "Les flux comparent ce nom aux logiciels installés. Tant qu’aucun logiciel installé ne porte le nouveau nom, un flux réinstalle le paquet à chaque exécution.",
       "website": "Site Web",
       "icon": "Adresse de l’icône",
       "iconHint": "Conservée avec le paquet. La bibliothèque n’affiche pas encore l’icône.",

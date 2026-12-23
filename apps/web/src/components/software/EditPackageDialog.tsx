@@ -99,6 +99,7 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
     setForm((prev) => ({ ...prev, [field]: value }));
 
   const changes = changesOf(before, form);
+  const changed = Object.keys(changes).length > 0;
   const missing = form.name.trim() ? [] : [t("common:labels.name")];
   const addressProblem = (field: (typeof ADDRESSES)[number]): string | null => {
     const next = changes[field];
@@ -107,7 +108,7 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
     return isWebAddress(next) ? null : t("software.editPackageDialog.addressInvalid");
   };
   const blocked =
-    saving || missing.length > 0 || Object.keys(changes).length === 0 || ADDRESSES.some((field) => addressProblem(field));
+    saving || missing.length > 0 || !changed || ADDRESSES.some((field) => addressProblem(field));
 
   const save = async () => {
     if (blocked || savingRef.current) return;
@@ -135,17 +136,21 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
     }
   };
 
-  const text = (field: "name" | "vendor", label: string, maxLength: number) => (
-    <label className="block space-y-1">
-      <span className="block text-sm font-medium">{label}</span>
-      <input
-        value={form[field]}
-        maxLength={maxLength}
-        disabled={saving}
-        onChange={(event) => set(field, event.target.value)}
-        className={`h-10 ${inputCls}`}
-      />
-    </label>
+  const text = (field: "name" | "vendor", label: string, maxLength: number, hint?: string) => (
+    <div className="space-y-1">
+      <label className="block space-y-1">
+        <span className="block text-sm font-medium">{label}</span>
+        <input
+          value={form[field]}
+          maxLength={maxLength}
+          disabled={saving}
+          onChange={(event) => set(field, event.target.value)}
+          aria-describedby={hint ? `${id}-${field}` : undefined}
+          className={`h-10 ${inputCls}`}
+        />
+      </label>
+      {hint && <p id={`${id}-${field}`} className="text-xs text-muted-foreground">{hint}</p>}
+    </div>
   );
   const address = (field: (typeof ADDRESSES)[number], label: string, hint?: string) => {
     const problem = addressProblem(field);
@@ -177,7 +182,9 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
   return (
     <Dialog
       open
-      onClose={() => { if (!saving) onClose(); }}
+      // Escape and a click beside the dialog; what was typed only goes with Cancel. While it saves, something is changed.
+      onClose={() => { if (!changed) onClose(); }}
+      dismissOnBackdrop={!changed}
       title={t("software.editPackageDialog.title")}
       labelledBy={`${id}-title`}
       maxWidth="lg"
@@ -199,7 +206,8 @@ function EditPackageForm({ item, categories, onClose, onSaved, onStale }: Omit<P
           )}
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          {text("name", t("common:labels.name"), 200)}
+          {text("name", t("common:labels.name"), 200,
+            changes.name === undefined ? undefined : t("software.editPackageDialog.nameHint"))}
           {text("vendor", t("software.addPackageModal.vendor"), 200)}
         </div>
         <label className="block space-y-1">

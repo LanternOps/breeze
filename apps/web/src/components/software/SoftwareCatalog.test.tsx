@@ -646,6 +646,70 @@ describe('SoftwareCatalog edit', () => {
     expect(patches()).toEqual([]);
   });
 
+  it('says what a new name means for flows, tied to the field, and only while the name differs', async () => {
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    const name = within(dialog()).getByLabelText('Name');
+    expect(name).not.toHaveAccessibleDescription();
+    type('Vendor', 'Other');
+    expect(name).not.toHaveAccessibleDescription();
+    type('Name', 'Test App');
+    expect(name).toHaveAccessibleDescription(/Flows compare this name with the installed software\. While no installed software has the new name, a flow installs the package again on each run\./);
+    type('Name', 'TestApp');
+    expect(name).not.toHaveAccessibleDescription();
+  });
+
+  it('closes beside the dialog and with Escape only while nothing was changed', async () => {
+    render(<SoftwareCatalog />);
+    const beside = () => fireEvent.click(screen.getByRole('dialog').parentElement!);
+    const escape = () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    for (const leave of [beside, escape]) {
+      await openFromCard();
+      type('Description', 'New text');
+      leave();
+      expect(within(dialog()).getByLabelText('Description')).toHaveValue('New text');
+      type('Description', FULL.description as string);
+      leave();
+      expect(screen.queryByTestId('edit-package-dialog')).toBeNull();
+    }
+    await openFromCard();
+    type('Description', 'New text');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('edit-package-dialog')).toBeNull();
+  });
+
+  it('stays open while it saves', async () => {
+    let send!: () => void;
+    const saved = answer;
+    answer = (body) => new Promise<Response>((resolve) => { send = () => resolve(saved(body) as Response); });
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(dialog()).toBeInTheDocument();
+    await act(async () => { send(); });
+    expect(screen.queryByTestId('edit-package-dialog')).toBeNull();
+  });
+
+  it('shows what a newer list says, not the saved edit', async () => {
+    answer = (body) => {
+      const mine = { ...rows[0], ...body };
+      // Somebody else changes the package before the list is read again.
+      rows = [{ ...mine, name: 'Newer Name' }];
+      return jsonResponse({ data: mine });
+    };
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    expect(await screen.findByText('Newer Name')).toBeInTheDocument();
+    expect(screen.queryByText('Test App')).toBeNull();
+  });
+
   it('keeps the typed text and says why when the server refuses', async () => {
     answer = () => jsonResponse({ error: 'No' }, false, 403);
     render(<SoftwareCatalog />);

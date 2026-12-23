@@ -234,3 +234,59 @@ it('counts only the sites and the organization that the person may see', async (
     ).rejects.toBeInstanceOf(FleetTimeForbidden);
   });
 });
+
+it('takes an empty domain name for no domain, in the filter and in the groups', async () => {
+  const f = await fixture();
+  const org = (await createOrganization({ partnerId: f.context.currentPartnerId! }))!;
+  const site = (await createSite({ orgId: org.id }))!;
+  await addDevices(org.id, site.id, 'empty', [
+    { domain: '', findings: ['sync_stale'] },
+    { domain: null, findings: ['sync_stale'] },
+    { domain: 'named.example', findings: ['sync_stale'] },
+  ]);
+  const context = { ...f.context, accessibleOrgIds: [org.id] };
+  const auth = {
+    ...f.auth,
+    accessibleOrgIds: [org.id],
+    orgCondition: (column: never) => eq(column, org.id),
+    canAccessOrg: (id: string) => id === org.id,
+  } as unknown as AuthContext;
+  await withDbAccessContext(context, async () => {
+    expect((await listFleetTimeStatus({ noDomain: true }, auth)).total).toBe(2);
+    // With and without a finding the devices are read in different ways.
+    for (const filters of [{}, { finding: 'sync_stale' }] as FleetTimeFilters[])
+      expect(
+        (await listFleetTimeDomains(filters, auth)).data.map((d) => [d.domainDns, d.devices]),
+        JSON.stringify(filters),
+      ).toEqual([
+        ['named.example', 1],
+        [null, 2],
+      ]);
+  });
+});
+
+it('counts more devices than one read of the database gives', async () => {
+  const partner = (await createPartner())!;
+  const org = (await createOrganization({ partnerId: partner.id }))!;
+  const site = (await createSite({ orgId: org.id }))!;
+  await addDevices(org.id, site.id, 'many', Array.from({ length: 1005 }, () => ({ domain: 'many.example' })));
+  const context: DbAccessContext = {
+    scope: 'organization',
+    orgId: org.id,
+    accessibleOrgIds: [org.id],
+    accessiblePartnerIds: [],
+    currentPartnerId: partner.id,
+  };
+  const auth = {
+    scope: 'organization',
+    orgId: org.id,
+    accessibleOrgIds: [org.id],
+    orgCondition: (column: never) => eq(column, org.id),
+    canAccessOrg: (id: string) => id === org.id,
+  } as unknown as AuthContext;
+  await withDbAccessContext(context, async () => {
+    expect((await listFleetTimeDomains({}, auth)).data).toMatchObject([
+      { domainDns: 'many.example', devices: 1005, health: { healthy: 1005 } },
+    ]);
+  });
+});

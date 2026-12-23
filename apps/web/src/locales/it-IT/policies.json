@@ -1970,6 +1970,7 @@
       "editNamed": "Modifica {{name}}",
       "sharedByAll": "Tutte le organizzazioni condividono questo pacchetto. La modifica vale per ognuna.",
       "noCategory": "Nessuna categoria",
+      "nameHint": "I flussi confrontano questo nome con il software installato. Finché nessun software installato ha il nuovo nome, un flusso installa di nuovo il pacchetto a ogni esecuzione.",
       "website": "Sito web",
       "icon": "Indirizzo dell’icona",
       "iconHint": "Viene salvato con il pacchetto. La libreria non mostra ancora l’icona.",

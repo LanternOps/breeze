@@ -1970,6 +1970,7 @@
       "editNamed": "{{name}} paketini düzenle",
       "sharedByAll": "Bu paketi tüm kuruluşlar paylaşır. Değişiklik her biri için geçerli olur.",
       "noCategory": "Kategori yok",
+      "nameHint": "Akışlar bu adı yüklü yazılımlarla karşılaştırır. Yüklü hiçbir yazılım yeni ada sahip olmadığı sürece akış, paketi her çalıştırmada yeniden yükler.",
       "website": "Web sitesi",
       "icon": "Simge adresi",
       "iconHint": "Paketle birlikte saklanır. Kitaplık simgeyi henüz göstermez.",

@@ -1970,6 +1970,7 @@
       "editNamed": "Edit {{name}}",
       "sharedByAll": "All organizations share this package. The change applies to each of them.",
       "noCategory": "No category",
+      "nameHint": "Flows compare this name with the installed software. While no installed software has the new name, a flow installs the package again on each run.",
       "website": "Website",
       "icon": "Icon address",
       "iconHint": "Kept with the package. The library does not show the icon yet.",

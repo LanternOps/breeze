@@ -153,7 +153,7 @@ Auto-install policies use a package's enabled install method before its latest v
 
 ### Editing a package
 
-Choose **Edit** on a package's card, or open the package and choose **Edit** there, to change its name, vendor, category, description, website, icon address and the *managed* mark. Its versions and installers are not touched. You need the `devices:write` permission. A website or icon address can be changed, but not removed. Built-in packages have no **Edit**, and a package shared by all organizations can only be changed by a partner admin with access to every organization.
+Choose **Edit** on a package's card, or open the package and choose **Edit** there, to change its name, vendor, category, description, website, icon address and the *managed* mark. Its versions and installers are not touched. You need the `devices:write` permission. A website or icon address can be changed, but not removed. Flows compare the package's name with the installed software: after a new name, a flow that deploys the package installs it again on each run while no installed software has that name. Built-in packages have no **Edit**, and a package shared by all organizations can only be changed by a partner admin with access to every organization.
 
 ### Sharing packages across customers
 

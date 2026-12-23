@@ -1970,6 +1970,7 @@
       "editNamed": "{{name}} bearbeiten",
       "sharedByAll": "Alle Organisationen teilen sich dieses Paket. Die Änderung gilt für jede von ihnen.",
       "noCategory": "Keine Kategorie",
+      "nameHint": "Abläufe vergleichen diesen Namen mit der installierten Software. Solange keine installierte Software den neuen Namen hat, installiert ein Ablauf das Paket bei jeder Ausführung erneut.",
       "website": "Website",
       "icon": "Symboladresse",
       "iconHint": "Wird mit dem Paket gespeichert. Die Bibliothek zeigt das Symbol noch nicht an.",

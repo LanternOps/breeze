@@ -8,12 +8,23 @@ import { NetworkAssetRowActions, assetNameWithAddress } from './NetworkAssetRowA
 import { fetchWithAuth } from '@/stores/auth';
 import { showToast } from '@/components/shared/Toast';
 
-vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+type Grant = { resource: string; action: string };
+const account = vi.hoisted(() => ({ user: undefined as { permissions?: { resource: string; action: string }[] } | undefined }));
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(account),
+}));
 vi.mock('@/components/shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 const res = (payload: unknown, status = 200): Response =>
   ({ ok: status < 400, status, json: vi.fn().mockResolvedValue(payload) }) as unknown as Response;
+const READ: Grant = { resource: 'devices', action: 'read' };
+const WRITE: Grant = { resource: 'devices', action: 'write' };
+const EXECUTE: Grant = { resource: 'devices', action: 'execute' };
+const REMOTE: Grant = { resource: 'remote', action: 'access' };
+const ALL = [READ, WRITE, EXECUTE, REMOTE];
 const ASSET = { id: 'a1', name: 'core-sw-01', ipAddress: '10.0.0.2' };
 const RECORD = { id: 'a1', orgId: 'org-1', siteId: 'site-1', assetType: 'switch', ipAddress: '10.0.0.2', openPorts: [{ port: 80, service: 'http' }] };
 const writes = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method)
@@ -22,6 +33,7 @@ const openMenu = () => userEvent.click(screen.getByTestId('network-row-menu-a1')
 const itemIds = () => screen.getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'));
 
 beforeEach(() => {
+  account.user = { permissions: ALL };
   fetchMock.mockReset();
   vi.mocked(showToast).mockReset();
   fetchMock.mockImplementation((url: string, init?: RequestInit) => {
@@ -110,6 +122,30 @@ describe('NetworkAssetRowActions', () => {
     render(<NetworkAssetRowActions asset={ASSET} approvalStatus={approvalStatus} />);
     await openMenu();
     expect(itemIds().filter((id) => /approve|dismiss/.test(id!))).toEqual(expected.map((a) => `network-row-${a}-a1`));
+  });
+
+  const CHANGES = ['pause', 'disable', 'approve', 'dismiss'];
+  it.each([
+    ['may only read', [READ], [], false],
+    ['has permissions that are not loaded yet', undefined, [], false],
+    ['may change devices', [READ, WRITE], CHANGES, false],
+    ['may run commands but has no remote access', [READ, EXECUTE], [], false],
+    ['has remote access but may not run commands', [READ, REMOTE], [], false],
+    ['may connect to a web page', [READ, EXECUTE, REMOTE], [], true],
+    ['may do everything', [{ resource: '*', action: '*' }], CHANGES, true],
+  ] as const)('offers a person who %s only what the server accepts', async (_who, permissions, changes, webUi) => {
+    account.user = { permissions: permissions as Grant[] | undefined };
+    render(<NetworkAssetRowActions asset={ASSET} snmp={{ configured: true, isActive: true }} approvalStatus="pending" onViewDetails={vi.fn()} />);
+    expect(screen.queryByTestId('network-row-open-web-ui-a1') !== null).toBe(webUi);
+    await openMenu();
+    expect(itemIds()).toEqual(['open', ...(webUi ? ['web-ui'] : []), 'details', 'settings', ...changes].map((id) => `network-row-${id}-a1`));
+  });
+
+  it('offers Resume only to a person who may change devices', async () => {
+    account.user = { permissions: [READ] };
+    render(<NetworkAssetRowActions asset={ASSET} snmp={{ configured: true, isActive: false }} />);
+    await openMenu();
+    expect(screen.queryByTestId('network-row-resume-a1')).toBeNull();
   });
 
   it('takes no second change while the first has no answer', async () => {
