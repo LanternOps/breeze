@@ -510,6 +510,27 @@ describe('VendorUpdatesView filters', () => {
     }));
   });
 
+  it('adopts a followed link before the list reads the URL', async () => {
+    // A listener from before the tab, as the list's own is: it runs first unless the tab's is in the capture phase.
+    const read: string[] = [];
+    const listen = () => read.push(window.location.hash);
+    window.addEventListener('hashchange', listen);
+    try {
+      serve();
+      render(<VendorUpdatesView />);
+      await table();
+      act(() => {
+        window.history.replaceState(null, '', '/patches#vendor-updates&state=failing');
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(read).toHaveLength(1);
+      expect(read[0]).toContain('vendor.filters=');
+      expect(read[0]).not.toContain('state=');
+    } finally {
+      window.removeEventListener('hashchange', listen);
+    }
+  });
+
   it('a link value outside the vocabulary holds the list until it is cleared', async () => {
     window.history.replaceState(null, '', '/patches#vendor-updates&state=bogus');
     const server = serve();

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { FilterConditionGroup } from '@breeze/shared';
 import { decodeListFilter, encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import { adoptVendorUpdatesLink, fleetCountsView } from './vendorUpdatesList';
 
@@ -21,6 +22,14 @@ describe('adoptVendorUpdatesLink', () => {
   it('leaves another tab’s hash alone', () => {
     expect(adoptVendorUpdatesLink('#compliance&state=failing')).toBeNull();
     expect(adoptVendorUpdatesLink('#state=failing')).toBeNull();
+  });
+
+  it.each([
+    ['at the top', { operator: 'AND', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }],
+    ['in a nested group', { operator: 'AND', conditions: [{ operator: 'OR', conditions: [{ field: 'hostname', operator: 'contains', value: '' }] }] }],
+  ] as Array<[string, FilterConditionGroup]>)('keeps a filter held for a condition without a value %s', (_name, filter) => {
+    const held = encodeListFilter(filter);
+    expect(adoptVendorUpdatesLink(`#vendor-updates&state=failing&vendor.filters=${held}`)).toBe(`#vendor-updates&vendor.filters=${held}`);
   });
 
   it('replaces the list’s filter and its page, and keeps other keys', () => {
@@ -60,6 +69,10 @@ describe('fleetCountsView', () => {
   it('is every lane’s counts with no narrowing, and with state chips only', () => {
     expect(fleetCountsView('#vendor-updates')).toEqual(all);
     expect(fleetCountsView(listHash([failing]))).toEqual(all);
+  });
+
+  it('is no counts while the list is held for a condition without a value', () => {
+    expect(fleetCountsView(listHash([{ ...failing, value: '' }]))).toEqual({ apply: false, lane: null });
   });
 
   it('is one lane’s counts when the list is filtered to exactly one lane, alone or with a state chip', () => {
