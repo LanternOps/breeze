@@ -19,7 +19,9 @@ mod screenshot;
 mod session_end;
 mod session_menu;
 mod update_diagnostics;
+mod window_front;
 use update_diagnostics::{classify_update_error, UpdateFailStage, UpdateStep, UPDATER_LOG_FILE};
+use window_front::bring_to_front;
 
 const MAX_DEEP_LINK_BYTES: usize = 4096;
 const MAX_SESSION_WINDOWS: usize = 16;
@@ -1098,7 +1100,7 @@ fn focus_any_session_window(app: &tauri::AppHandle) {
     for i in (1..=n).rev() {
         let label = format!("session-{}", i);
         if let Some(window) = app.get_webview_window(&label) {
-            let _ = window.set_focus();
+            let _ = bring_to_front(&window);
             return;
         }
     }
@@ -1121,8 +1123,8 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
 
     // Check device-id dedup first: if a window is already viewing this device,
     // focus it and discard the new deep link entirely.
-    // Clone the label and drop the lock BEFORE calling set_focus(); on macOS
-    // set_focus pumps the AppKit run loop and can re-enter Tauri command
+    // Clone the label and drop the lock BEFORE calling bring_to_front(); on macOS
+    // its set_focus pumps the AppKit run loop and can re-enter Tauri command
     // handlers that also need this lock.
     if let Some(device_id) = extract_device_id(&url) {
         let existing_label = {
@@ -1132,7 +1134,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
         }; // lock released here
         if let Some(label) = existing_label {
             if let Some(window) = app.get_webview_window(&label) {
-                if let Err(err) = window.set_focus() {
+                if let Err(err) = bring_to_front(&window) {
                     eprintln!("Failed to focus existing device window {}: {}", label, err);
                 }
                 end_discarded_session(app, &url, &label);
@@ -1150,7 +1152,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
     }); // lock released here
     if let Some(label) = pending_label {
         if let Some(window) = app.get_webview_window(&label) {
-            if let Err(err) = window.set_focus() {
+            if let Err(err) = bring_to_front(&window) {
                 eprintln!("Failed to focus pending session window {}: {}", label, err);
             }
             end_discarded_session(app, &url, &label);
@@ -1167,7 +1169,7 @@ fn route_deep_link(app: &tauri::AppHandle, url: String) {
         }; // lock released here
         if let Some(label) = existing_label {
             if let Some(window) = app.get_webview_window(&label) {
-                if let Err(err) = window.set_focus() {
+                if let Err(err) = bring_to_front(&window) {
                     eprintln!("Failed to focus existing session window {}: {}", label, err);
                 }
             }
@@ -1320,7 +1322,7 @@ fn show_idle_window(app: &tauri::AppHandle) {
                 return;
             }
             // Window managers routinely refuse focus steals; purely cosmetic.
-            let _ = main.set_focus();
+            let _ = bring_to_front(&main);
         }
         None => {
             eprintln!("No 'main' window to show — exiting rather than running invisibly");
@@ -1362,7 +1364,7 @@ fn request_quit(app: &tauri::AppHandle) {
     match target {
         Some(window) => {
             let _ = window.show();
-            let _ = window.set_focus();
+            let _ = bring_to_front(window);
             QUIT_PROMPT_SHOWN.store(false, std::sync::atomic::Ordering::SeqCst);
             if let Err(err) = app.emit_to(window.label(), "quit-requested", sessions) {
                 // Nobody can answer the prompt; do what Cmd+Q always did.
