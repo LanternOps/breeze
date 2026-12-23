@@ -17,6 +17,14 @@ export interface VncTunnelInfo {
   clipboard?: ClipboardDirectionPolicy;
 }
 
+/** The API refused to create a tunnel or its ticket, with this HTTP status. */
+export class TunnelRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'TunnelRequestError';
+  }
+}
+
 /**
  * Creates a VNC tunnel to the device and fetches a WS ticket in one call.
  * On ws-ticket failure, attempts to DELETE the dangling tunnel before throwing.
@@ -34,7 +42,7 @@ export async function createVncTunnel(deviceId: string, auth: TunnelAuth): Promi
   });
   if (!tunnelRes.ok) {
     const err = await tunnelRes.json().catch(() => null) as { error?: string } | null;
-    throw new Error(err?.error ?? `Tunnel create failed (${tunnelRes.status})`);
+    throw new TunnelRequestError(err?.error ?? `Tunnel create failed (${tunnelRes.status})`, tunnelRes.status);
   }
   const tunnelBody = await tunnelRes.json() as { id: string };
   const tunnelId = tunnelBody.id;
@@ -45,7 +53,7 @@ export async function createVncTunnel(deviceId: string, auth: TunnelAuth): Promi
   });
   if (!ticketRes.ok) {
     await closeTunnel(tunnelId, auth);
-    throw new Error(`Failed to get tunnel ws-ticket (${ticketRes.status})`);
+    throw new TunnelRequestError(`Failed to get tunnel ws-ticket (${ticketRes.status})`, ticketRes.status);
   }
   const ticketBody = await ticketRes.json() as { ticket: string };
   const ticket = ticketBody.ticket;

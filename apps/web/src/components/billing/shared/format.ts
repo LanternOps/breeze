@@ -45,3 +45,13 @@ export function formatDate(value: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return value;
   return d.toLocaleDateString();
 }
+
+/** The per-currency amounts of a totals answer in the shape `sumByCurrency` returns, order kept. */
+export function amountsByCode(amounts: readonly { currencyCode: string; amount: string }[] | undefined): Array<{ code: string; amount: number }> {
+  return (amounts ?? []).map((a) => ({ code: a.currencyCode, amount: Number(a.amount) }));
+}
+
+/** '$12,300 + €4,100' across currencies, never one sum. `fallbackCode` labels the zero when there is no amount. */
+export function formatByCurrency(byCurrency: readonly { code: string; amount: number }[], fallbackCode: string | null): string {
+  return byCurrency.length === 0 ? formatMoney(0, fallbackCode ?? 'USD') : byCurrency.map((e) => formatMoney(e.amount, e.code)).join(' + ');
+}

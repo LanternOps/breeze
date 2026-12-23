@@ -15,7 +15,12 @@ function translate(key: string, opts?: Record<string, unknown>): string {
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: translate }) }));
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('@/stores/auth', () => ({ fetchWithAuth, handleSessionExpired: vi.fn() }));
+vi.mock('@/stores/auth', () => ({
+  fetchWithAuth,
+  handleSessionExpired: vi.fn(),
+  useAuthStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'u-me' } })
+}));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => ({ scope: 'partner', orgId: null, partnerId: 'p1' }) }));
 
 import AccessReviewPage, { decisionErrorMessage } from './AccessReviewPage';
 import enErrors from '../../locales/en/errors.json';

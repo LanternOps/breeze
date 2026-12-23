@@ -336,15 +336,15 @@ export class IceFailureBudget {
 
   /**
    * Whether the automatic VNC→WebRTC handoff (macOS, on login) may run. False
-   * after a never-connected stop handed this session off to VNC: the VNC
-   * poll's first `user_session` would otherwise switch straight back to a
-   * path that never connected, fail twice, hand off again, and cycle.
+   * after a WebRTC failure (never connected, or not restored within the
+   * reconnect limit) handed this session off to VNC: a `user_session` from the
+   * VNC poll would otherwise switch back to the path that has just failed.
    */
   get autoWebRTCHandoffAllowed(): boolean {
     return !this.autoWebRTCSuppressed;
   }
 
-  /** The never-connected stop is handing this session off to VNC. */
+  /** VNC took over from a WebRTC connection that was given up. */
   handedOffToVnc(): void {
     this.autoWebRTCSuppressed = true;
   }

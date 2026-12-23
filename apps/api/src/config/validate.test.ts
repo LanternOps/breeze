@@ -83,6 +83,17 @@ describe('validateConfig', () => {
       warnSpy.mockRestore();
     });
 
+    it('still boots when the list names a feature that became generally available (remote_multi_monitor, #15033)', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'remote_multi_monitor,asset_circuits' }, () => {
+        expect(() => validateConfig()).not.toThrow();
+        const w = previewWarnings(warnSpy);
+        expect(w).toContainEqual(expect.stringContaining('ignored unknown or non-hidden keys: remote_multi_monitor'));
+        expect(w).toContainEqual(expect.stringContaining('Unsupported preview features enabled: asset_circuits;'));
+      });
+      warnSpy.mockRestore();
+    });
+
     it('warns about unknown and non-hidden tokens without refusing boot', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       withEnv({ ...validEnv, BREEZE_PREVIEW_FEATURES: 'nope,dr_plans' }, () => {

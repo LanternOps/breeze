@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { billingListSearchFields } from './listQuery';
 import { BULK_ID_LIMIT } from '../constants';
 import { currencyCodeSchema } from './currency';
 import { BILLABLE_DEVICE_ROLES } from './deviceRoles';
@@ -491,6 +492,8 @@ export const updateContractSchema = z.object({
 export const listContractsQuerySchema = z.object({
   orgId: z.string().guid().optional(),
   status: z.enum(['draft', 'active', 'paused', 'cancelled', 'expired']).optional(),
+  ...billingListSearchFields,
+  sort: z.enum(['name', 'org', 'status', 'estimate', 'start']).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   cursor: z.string().guid().optional()
 });

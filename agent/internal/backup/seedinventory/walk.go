@@ -40,13 +40,6 @@ func (s *store) skipEntry(root int, rel, op string, err error) error {
 	return e
 }
 
-// File roots have no directory ID. Reserve its first byte for the
-// Lstat kind. Older queues leave it zero (kind unknown).
-const (
-	rootFile byte = 1
-	rootLink byte = 2
-)
-
 func (s *store) enqueueRoot(root int, path string) error {
 	if s.excluded(path) {
 		return nil
@@ -56,12 +49,7 @@ func (s *store) enqueueRoot(root int, path string) error {
 		return s.skipEntry(root, "", "stat", err)
 	}
 	if !fi.IsDir() {
-		q := queuedDirectory{root: root, fileRoot: true}
-		q.id.file[0] = rootFile
-		if fi.Mode()&os.ModeSymlink != 0 {
-			q.id.file[0] = rootLink
-		}
-		return s.enqueue(q)
+		return s.enqueue(queuedDirectory{root: root, fileRoot: true})
 	}
 	return s.queueDir(root, "", path, fi, nil)
 }
@@ -79,7 +67,7 @@ func (s *store) queueDir(root int, rel, path string, fi os.FileInfo, parent *os.
 
 // Relative names resolve against the current shadow copy. The identity
 // guards the gap between enqueue and listing within this walk.
-func (s *store) enqueue(q queuedDirectory) error {
+func encodeDirectory(q queuedDirectory) []byte {
 	b := make([]byte, queueHeader+len(q.rel))
 	order.PutUint32(b, uint32(q.root))
 	order.PutUint32(b[4:], uint32(len(q.rel)))
@@ -89,7 +77,11 @@ func (s *store) enqueue(q queuedDirectory) error {
 		b[32] = 1
 	}
 	copy(b[queueHeader:], q.rel)
-	n, err := s.queue.Write(b)
+	return b
+}
+
+func (s *store) enqueue(q queuedDirectory) error {
+	n, err := s.queue.Write(encodeDirectory(q))
 	s.QueueEnd += int64(n)
 	return err
 }

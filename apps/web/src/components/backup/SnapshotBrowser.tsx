@@ -19,6 +19,7 @@ import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import HashLink from '../shared/HashLink';
 import { buildRestoreHash } from './restoreHash';
+import { ErrorState } from '../shared/states/ErrorState';
 import SnapshotIntegrityBadge, { snapshotIntegrityTone } from './SnapshotIntegrityBadge';
 import {
   LARGE_FOLDER_SELECTION_THRESHOLD,
@@ -30,6 +31,8 @@ import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
 import { useTranslation } from 'react-i18next';
 import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
+import { handleActionError, runAction } from '@/lib/runAction';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import '../../lib/i18n';
 
 type BackupType = 'file' | 'system_image' | 'database' | 'application';
@@ -95,6 +98,8 @@ type DirState = {
 
 const ROOT_DIR = '/';
 
+type BrowseProblem = { dir: string; cursor?: string | null; kind: 'timeout' | 'error' };
+
 type SearchHit = {
   name: string;
   path: string;
@@ -128,8 +133,13 @@ function browseUrl(snapshotId: string, dir: string, cursor?: string | null): str
 
 // Picker text: the device leads, so snapshots of several devices that share a
 // policy label ("Nightly") can be told apart.
+// The time tells two backups of one day apart: a label holds a date at most.
 function snapshotOptionLabel(snapshot: Snapshot): string {
-  const parts = [snapshot.deviceName, snapshot.label ?? snapshot.id].filter(Boolean);
+  const parts = [
+    snapshot.deviceName,
+    snapshot.label ?? snapshot.id,
+    snapshot.createdAt ? formatDateTime(snapshot.createdAt) : null,
+  ].filter(Boolean);
   if (snapshot.backupType && snapshot.backupType !== 'file') {
     parts.push(BACKUP_TYPE_LABELS[snapshot.backupType]);
   }
@@ -146,6 +156,19 @@ function formatDateTime(value: string | null | undefined): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/** The API never turns a provider lock into a weaker one, so an extension of it is one too. */
+function effectiveEnforcement(snapshot: Snapshot | null, chosen: 'application' | 'provider'): 'application' | 'provider' {
+  return snapshot?.isImmutable && snapshot.immutabilityEnforcement === 'provider' ? 'provider' : chosen;
+}
+
+type ProtectionAction = 'apply-hold' | 'release-hold' | 'apply-immutability' | 'release-immutability';
+
+/** An immutable snapshot is extended from its present end, any other from now. */
+function immutableUntilAfter(snapshot: Snapshot, days: number): string {
+  const from = snapshot.isImmutable && snapshot.immutableUntil ? new Date(snapshot.immutableUntil).getTime() : Date.now();
+  return new Date(from + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
 export default function SnapshotBrowser() {
@@ -167,6 +190,7 @@ export default function SnapshotBrowser() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [reason, setReason] = useState('');
+  const [pendingProtection, setPendingProtection] = useState<Exclude<ProtectionAction, 'apply-hold'> | null>(null);
   const [immutableDays, setImmutableDays] = useState(30);
   const [immutabilityMode, setImmutabilityMode] = useState<'application' | 'provider'>('application');
   const [actionLoading, setActionLoading] = useState(false);
@@ -183,8 +207,8 @@ export default function SnapshotBrowser() {
   const [searchLoadingMore, setSearchLoadingMore] = useState(false);
   const [searchRefresh, setSearchRefresh] = useState(0);
   const searchSeq = useRef(0);
-  // The directory whose last browse timed out (#11026), so the tree can offer a retry.
-  const [browseTimeoutDir, setBrowseTimeoutDir] = useState<string | null>(null);
+  // The directory whose last browse failed or timed out (#11026), and the page asked for, to offer a retry.
+  const [browseProblem, setBrowseProblem] = useState<BrowseProblem | null>(null);
 
   // #11026: while the file list is being built nothing is cached that is worth
   // keeping, so its arrival starts the tree again from the root.
@@ -249,14 +273,14 @@ export default function SnapshotBrowser() {
             }
             return { ...prev, [dir]: { ...existing, loading: false } };
           });
-          setBrowseTimeoutDir(dir);
+          setBrowseProblem({ dir, cursor, kind: 'timeout' });
           return;
         }
         throw new Error('Failed to browse snapshot');
       }
       const payload = await response.json();
       if (epoch !== browseEpoch.current) return;
-      setBrowseTimeoutDir(null);
+      setBrowseProblem((prev) => (prev?.dir === dir ? null : prev));
       const items = Array.isArray(payload?.data) ? payload.data as SnapshotTreeItem[] : [];
       setDirs((prev) => ({
         ...prev,
@@ -280,7 +304,8 @@ export default function SnapshotBrowser() {
         }
         return { ...prev, [dir]: { ...existing, loading: false } };
       });
-      setError(err instanceof Error ? err.message : 'Failed to browse snapshot');
+      console.error('Failed to browse snapshot', err);
+      setBrowseProblem({ dir, cursor, kind: 'error' });
     }
   }, [selectedSnapshotId, reportIndexView]);
 
@@ -291,7 +316,7 @@ export default function SnapshotBrowser() {
     setExpanded(new Set([ROOT_DIR]));
     setSelectedFolder(ROOT_DIR);
     setSelectedFiles(new Set());
-    setBrowseTimeoutDir(null);
+    setBrowseProblem(null);
     if (selectedSnapshotId) void loadDir(ROOT_DIR);
   }, [selectedSnapshotId, loadDir]);
 
@@ -353,21 +378,24 @@ export default function SnapshotBrowser() {
     if (!dirs[dir]) void loadDir(dir);
   };
 
-  const handleProtectionAction = useCallback(async (
-    action: 'apply-hold' | 'release-hold' | 'apply-immutability' | 'release-immutability',
-  ) => {
-    if (!selectedSnapshotId) return;
-
-    const trimmedReason = reason.trim();
-    if (!trimmedReason) {
+  /** Checks the form, then asks first about everything but adding a hold. */
+  const requestProtectionAction = (action: ProtectionAction) => {
+    if (!reason.trim()) {
       setActionError('A reason is required for snapshot protection changes.');
       return;
     }
-
     if (action === 'apply-immutability' && immutableDays < 1) {
       setActionError('Immutable days must be at least 1.');
       return;
     }
+    setActionError(undefined);
+    if (action === 'apply-hold') void handleProtectionAction(action);
+    else setPendingProtection(action);
+  };
+
+  const handleProtectionAction = useCallback(async (action: ProtectionAction) => {
+    if (!selectedSnapshotId) return;
+    const trimmedReason = reason.trim();
 
     const path = (() => {
       switch (action) {
@@ -383,15 +411,16 @@ export default function SnapshotBrowser() {
     })();
 
     const selectedSnapshot = snapshots.find((snapshot) => snapshot.id === selectedSnapshotId) ?? null;
+    const enforcement = effectiveEnforcement(selectedSnapshot, immutabilityMode);
     const body = action === 'apply-immutability'
       ? (
         selectedSnapshot?.isImmutable && selectedSnapshot.immutableUntil
           ? {
               reason: trimmedReason,
-              extendUntil: new Date(new Date(selectedSnapshot.immutableUntil).getTime() + immutableDays * 24 * 60 * 60 * 1000).toISOString(),
-              enforcement: immutabilityMode,
+              extendUntil: immutableUntilAfter(selectedSnapshot, immutableDays),
+              enforcement,
             }
-          : { reason: trimmedReason, immutableDays, enforcement: immutabilityMode }
+          : { reason: trimmedReason, immutableDays, enforcement }
       )
       : { reason: trimmedReason };
     const method = action === 'release-hold' ? 'DELETE' : 'POST';
@@ -401,18 +430,16 @@ export default function SnapshotBrowser() {
       setActionError(undefined);
       setActionMessage(undefined);
 
-      const response = await fetchWithAuth(path, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+      const payload = await runAction<{ data?: Partial<Snapshot> } & Partial<Snapshot>>({
+        request: () => fetchWithAuth(path, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('snapshotBrowser.protectionChangeFailed'),
       });
 
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(payload?.error ?? 'Failed to update snapshot protection');
-      }
-
-      const updated = payload?.data ?? payload;
+      const updated = payload?.data ?? payload ?? {};
       setSnapshots((prev) => prev.map((snapshot) => (
         snapshot.id === selectedSnapshotId
           ? {
@@ -428,16 +455,16 @@ export default function SnapshotBrowser() {
           : action === 'release-hold'
             ? 'Legal hold released.'
             : action === 'apply-immutability'
-              ? `${immutabilityMode === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'}.`
+              ? `${enforcement === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'}.`
               : 'Application immutability released.'
       );
       setReason('');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update snapshot protection');
+      handleActionError(err, t('snapshotBrowser.protectionChangeFailed'));
     } finally {
       setActionLoading(false);
     }
-  }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots]);
+  }, [immutableDays, immutabilityMode, reason, selectedSnapshotId, snapshots, t]);
 
   const selectedSnapshot = useMemo(
     () => snapshots.find((snapshot) => snapshot.id === selectedSnapshotId),
@@ -580,6 +607,13 @@ export default function SnapshotBrowser() {
     );
   };
 
+  const filesError = browseProblem && (
+    <ErrorState
+      testId="snapshot-files-error"
+      title={t('snapshotBrowser.filesLoadFailed')}
+      onRetry={() => void loadDir(browseProblem.dir, browseProblem.cursor)}
+    />
+  );
   const breadcrumbs = selectedFolder.split('/').filter(Boolean);
 
   if (loading && snapshots.length === 0) {
@@ -808,11 +842,51 @@ export default function SnapshotBrowser() {
                   <option value="provider">{t('snapshotBrowser.providerEnforced')}</option>
                 </select>
               </div>
+              {effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider' && (
+                <p data-testid="snapshot-provider-note" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+                  {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')} </p>
+              )}
+              <ConfirmDialog
+                open={pendingProtection !== null}
+                onClose={() => setPendingProtection(null)}
+                onConfirm={() => {
+                  const action = pendingProtection;
+                  setPendingProtection(null);
+                  if (action) void handleProtectionAction(action);
+                }}
+                variant={pendingProtection === 'apply-immutability' && effectiveEnforcement(selectedSnapshot, immutabilityMode) !== 'provider' ? 'warning' : 'destructive'}
+                title={pendingProtection === 'release-hold'
+                  ? t('snapshotBrowser.releaseHoldTitle')
+                  : pendingProtection === 'release-immutability'
+                    ? t('snapshotBrowser.releaseImmutabilityTitle')
+                    : t('snapshotBrowser.applyImmutabilityTitle')}
+                message={pendingProtection === 'apply-immutability'
+                  ? t(/* i18n-dynamic */ effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider'
+                      ? 'snapshotBrowser.applyImmutabilityMessage'
+                      : 'snapshotBrowser.applyImmutabilityReleasableMessage', {
+                      snapshot: selectedSnapshotDisplayLabel,
+                      date: formatDateTime(immutableUntilAfter(selectedSnapshot, immutableDays)),
+                    })
+                  : t('snapshotBrowser.releaseProtectionMessage', { snapshot: selectedSnapshotDisplayLabel })}
+                confirmLabel={pendingProtection === 'release-hold'
+                  ? t('snapshotBrowser.releaseLegalHold')
+                  : pendingProtection === 'release-immutability'
+                    ? t('snapshotBrowser.releaseAppImmutability')
+                    : t('snapshotBrowser.applyImmutabilityConfirm')}
+                confirmTestId="snapshot-protection-confirm"
+                dialogTestId="snapshot-protection-dialog"
+              >
+                {pendingProtection === 'apply-immutability' && effectiveEnforcement(selectedSnapshot, immutabilityMode) === 'provider' && (
+                  <p className="text-sm font-medium text-foreground">
+                    {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')}
+                  </p>
+                )}
+              </ConfirmDialog>
               <div className="grid gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   disabled={actionLoading || selectedSnapshot.legalHold}
-                  onClick={() => void handleProtectionAction('apply-hold')}
+                  onClick={() => requestProtectionAction('apply-hold')}
                   className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-800 disabled:opacity-50"
                 >
                   {actionLoading ? 'Working...' : 'Apply legal hold'}
@@ -820,14 +894,14 @@ export default function SnapshotBrowser() {
                 <button
                   type="button"
                   disabled={actionLoading || !selectedSnapshot.legalHold}
-                  onClick={() => void handleProtectionAction('release-hold')}
+                  onClick={() => requestProtectionAction('release-hold')}
                   className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseLegalHold')} </button>
                 <button
                   type="button"
                   disabled={actionLoading}
-                  onClick={() => void handleProtectionAction('apply-immutability')}
+                  onClick={() => requestProtectionAction('apply-immutability')}
                   className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-800 disabled:opacity-50"
                 >
                   {selectedSnapshot.isImmutable ? 'Extend immutability' : 'Apply immutability'}
@@ -839,15 +913,11 @@ export default function SnapshotBrowser() {
                     !selectedSnapshot.isImmutable ||
                     selectedSnapshot.immutabilityEnforcement === 'provider'
                   }
-                  onClick={() => void handleProtectionAction('release-immutability')}
+                  onClick={() => requestProtectionAction('release-immutability')}
                   className="rounded-md border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                 >
                   {t('snapshotBrowser.releaseAppImmutability')} </button>
               </div>
-              {selectedSnapshot.immutabilityEnforcement === 'provider' && selectedSnapshot.isImmutable && (
-                <p className="text-xs text-muted-foreground">
-                  {t('snapshotBrowser.providerEnforcedImmutabilityCannotBeReleasedFromBreeze')} </p>
-              )}
             </div>
           </div>
         )}
@@ -856,22 +926,23 @@ export default function SnapshotBrowser() {
           <div className="rounded-md border bg-muted/10 p-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.fileTree')}</h3>
             <div className="mt-3 space-y-1 text-sm">
-              {browseTimeoutDir !== null && (
+              {browseProblem?.kind === 'timeout' && (
                 <div data-testid="snapshot-browse-timeout" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800">
                   <p>{t('snapshotBrowser.browseTimeout')}</p>
                   <button
                     type="button"
                     data-testid="snapshot-browse-timeout-retry"
-                    onClick={() => void loadDir(browseTimeoutDir)}
+                    onClick={() => void loadDir(browseProblem.dir, browseProblem.cursor)}
                     className="mt-1 font-medium text-primary hover:underline"
                   >
                     {t('snapshotBrowser.tryAgain')}
                   </button>
                 </div>
               )}
+              {browseProblem?.kind === 'error' && browseProblem.dir !== selectedFolder && filesError}
               {rootLoaded && !rootEmpty ? (
                 renderTree(null)
-              ) : (
+              ) : browseProblem?.kind === 'error' && browseProblem.dir === ROOT_DIR ? null : (
                 <div className="rounded-md border border-dashed bg-muted/30 p-3 text-xs text-muted-foreground">
                   {t('snapshotBrowser.noFileTreeAvailable')} </div>
               )}
@@ -1081,7 +1152,8 @@ export default function SnapshotBrowser() {
               </button>
             )}
 
-            {visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseTimeoutDir === null && (
+            {browseProblem?.kind === 'error' && browseProblem.dir === selectedFolder && filesError}
+            {visibleFiles.length === 0 && visibleFolders.length === 0 && !dirs[selectedFolder]?.loading && browseProblem === null && (
               <div className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">
                 {snapshots.length === 0
                   ? t('snapshotBrowser.noSnapshotsYetFilesAppearHere')

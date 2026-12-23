@@ -358,7 +358,7 @@ vmRestoreRoutes.post(
       if (dispatchResult.error) {
         if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
-          { error: dispatchResult.error },
+          { error: dispatchResult.error, code: 'dispatch_refused' },
           mapDispatchErrorStatus(dispatchResult.error) as any
         );
       }
@@ -534,7 +534,7 @@ vmRestoreRoutes.post(
       if (dispatchResult.error) {
         if (isTenantInactiveRefusal(dispatchResult)) return tenantInactiveRefusalResponse(c);
         return c.json(
-          { error: dispatchResult.error },
+          { error: dispatchResult.error, code: 'dispatch_refused' },
           mapDispatchErrorStatus(dispatchResult.error) as any
         );
       }

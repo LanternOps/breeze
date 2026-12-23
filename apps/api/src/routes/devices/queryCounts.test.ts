@@ -126,7 +126,9 @@ describe('POST /devices/query/counts', () => {
     expect(reads.statements).toHaveLength(1);
     const [statement] = reads.statements;
     // One scan of the agent class, each count a FILTER over it; no row or projection value is read.
-    expect(statement).toMatch(/SELECT count\(\*\) AS count_0, count\(\*\) FILTER \(WHERE .*\) AS count_1, count\(\*\) FILTER \(WHERE .*\) AS count_2 FROM "devices" WHERE/s);
+    expect(statement).toMatch(/SELECT count\(\*\) AS count_0, count\(\*\) FILTER \(WHERE .*\) AS count_1, count\(\*\) FILTER \(WHERE .*\) AS count_2 FROM "devices" LEFT JOIN LATERAL .* WHERE/s);
+    // The two counts test one read of the device, joined once.
+    expect(statement!.match(/\) list_filter_onedrive ON true/g)).toHaveLength(1);
     expect(statement).not.toContain('UNION ALL');
     expect(statement!.match(/count\(\*\) FILTER/g)).toHaveLength(2);
     expect(statement).not.toContain('list_proj_onedrive');

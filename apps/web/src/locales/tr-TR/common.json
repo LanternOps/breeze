@@ -1120,7 +1120,6 @@
         },
         "errors": {
           "fetchMonitors": "Monitörler getirilemedi",
-          "generic": "Bir hata oluştu",
           "triggerCheck": "Denetim tetiklenemedi"
         },
         "filters": {
@@ -1155,7 +1154,8 @@
           "icmpPing": "ICMP Ping'i",
           "tcpPort": "TCP Bağlantı Noktası"
         },
-        "notConverted": "Dönüştürülmedi"
+        "notConverted": "Dönüştürülmedi",
+        "regionLabel": "Ağ denetimi sonuçları"
       },
       "NetworkCheckConversionBanner": {
         "pending_one": "{{count}} ağ denetimi inceleme bekliyor.",
@@ -1197,7 +1197,8 @@
           "companyLinksUnverified": "Bu PSA örneği için şirket bağlantılarını onaylayın.",
           "invalidConfig": "Kayıtlı uyarı ticket’ı ayarları geçerli değil. Gözden geçirip yeniden kaydedin.",
           "unsupportedProvider": "Uyarı ticket’ları bu PSA sağlayıcısı için kullanılamıyor.",
-          "credentialsUnusable": "Bu bağlantının kimlik bilgileri eksik veya okunamıyor. Bağlantıyı düzenleyin ve bilgileri yeniden girin."
+          "credentialsUnusable": "Bu bağlantının kimlik bilgileri eksik veya okunamıyor. Bağlantıyı düzenleyin ve bilgileri yeniden girin.",
+          "connectionPaused": "Bu bağlantı duraklatıldı, bu yüzden yeni uyarı bileti oluşturulmuyor. Yeniden oluşturmak için bağlantıyı sürdürün."
         },
         "fields": {
           "enabled": "Uyarı ticket’larını etkinleştir",
@@ -1373,7 +1374,9 @@
         "title": "PSA Bağlantıları",
         "allOrgs": "Tüm kuruluşlar",
         "partnerWideTitle": "İş ortağı çapında bağlantı — her kuruluş tarafından paylaşılır",
-        "partnerWideLocked": "İş ortağı çapında bağlantı — değişiklik yapmak için iş ortağı kuruluşunun tam erişimini gerektirir"
+        "partnerWideLocked": "İş ortağı çapında bağlantı — değişiklik yapmak için iş ortağı kuruluşunun tam erişimini gerektirir",
+        "pauseHelp": "Duraklatma yeni uyarı biletlerini durdurur. Mevcut biletler güncellenmeye ve kapatılmaya devam eder; test ve şirket içe aktarma da çalışır. Sürdürüldüğünde, duraklatma sırasında oluşan uyarılar hâlâ açıksa ve uyarı bileti ayarlarındaki geriye dönük süreden eski değilse biletleri oluşturulur.",
+        "pauseHelpNoTickets": "Bu bağlantılar uyarı bileti oluşturmaz, bu yüzden duraklatma hiçbir şeyi durdurmaz. Test ve şirket içe aktarma çalışmaya devam eder."
       },
       "PsaConnectionsPage": {
         "actions": {
@@ -1416,7 +1419,8 @@
           "successTitle": "Bağlantı başarılı",
           "testing": "Test ediliyor {{name}}",
           "title": "Bağlantı Testi Sonucu",
-          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin."
+          "verifyHelp": "Bu bağlantının sunucu adresini, kimlik bilgilerini ve API izinlerini kontrol edin.",
+          "ticketsNotResumed": "Kimlik bilgileri çalışıyor, ancak uyarı biletleri hâlâ duraklatılmış durumda. Sürdürmek için bağlantıyı yeniden test edin."
         },
         "title": "PSA Entegrasyonları"
       },
@@ -1438,7 +1442,8 @@
         "searchPlaceholder": "Bilet arayın",
         "ticketCount": "{{filtered}} / {{total}} bilet",
         "title": "Uyarı biletleri",
-        "unlinked": "Bağlantı kaldırıldı"
+        "unlinked": "Bağlantı kaldırıldı",
+        "loadFailed": "Uyarı biletleri yüklenemedi"
       },
       "PsaAlertTicketingActivity": {
         "title": "Bilet etkinliği",
@@ -2041,7 +2046,6 @@
         },
         "oidList": "OID listesi",
         "oidListDescription": "Ölçümleri ve eşikleri destekleyen OID'leri yapılandırın.",
-        "importFromFile": "Dosyadan içe aktar",
         "addOid": "OID ekle",
         "emptyOids": "Yapılandırılmış OID yok. Başlamak için \"OID Ekle\"yi tıklayın.",
         "oid": "OID",
@@ -2067,9 +2071,10 @@
       },
       "SNMPTemplateList": {
         "errors": {
-          "fetchTemplates": "SNMP şablonları getirilemedi",
           "loadTemplates": "SNMP şablonları yüklenemedi",
-          "deleteTemplate": "Şablon silinemedi"
+          "deleteTemplate": "Şablon silinemedi",
+          "loadUsage": "Şablonların kullanımı okunamadı",
+          "templateInUse": "\"{{name}}\" silinmedi: SNMP cihazları hâlâ bunu kullanıyor. Önce onlar için başka bir şablon seçin."
         },
         "toasts": {
           "templateDeleted": "\"{{name}}\" şablonu silindi"
@@ -2088,7 +2093,9 @@
           "title": "SNMP Şablonunu Sil",
           "message": "\"{{name}}\" öğesini silmek istediğinizden emin misiniz? Bu şablonu kullanan tüm cihazların yeniden atanması gerekecektir.",
           "confirmLabel": "Şablonu Sil"
-        }
+        },
+        "usageUnknown": "Kullanım okunamadı",
+        "deleteHeld": "Bu şablonu kaç cihazın kullandığı bilinmiyor, bu nedenle şu anda silinemez"
       }
     },
     "monitoring": {
@@ -3249,6 +3256,38 @@
       "notApplicable": "Uygulanamaz",
       "unknown": "Bilinmiyor",
       "none": "Yok"
+    }
+  },
+  "filterBar": {
+    "addFilter": "Filtre ekle",
+    "advanced": "Gelişmiş",
+    "clear": "Filtreleri temizle",
+    "filters": "Filtreler",
+    "filtersActive_one": "Filtreler ({{formatted}} etkin)",
+    "filtersActive_other": "Filtreler ({{formatted}} etkin)",
+    "quickFilters": "Hızlı filtreler",
+    "scrollLeft": "Filtreleri sola kaydır",
+    "scrollRight": "Filtreleri sağa kaydır",
+    "remove": "Filtreyi kaldır: {{filter}}",
+    "operator": "{{field}} karşılaştırma biçimi",
+    "or": "veya",
+    "values_one": "{{formatted}} değer",
+    "values_other": "{{formatted}} değer",
+    "nested_one": "{{formatted}} koşullu grup",
+    "nested_other": "{{formatted}} koşullu grup",
+    "openInAdvanced": "Gelişmiş bölümünde aç",
+    "notApplied": "{{field}}: henüz değer yok",
+    "unknownField": "Bilinmeyen alan: {{field}}",
+    "refused": "Burada kullanılamaz:",
+    "announce": {
+      "added": "Filtre eklendi: {{filter}}",
+      "removed": "Filtre kaldırıldı",
+      "cleared": "Filtreler temizlendi"
+    },
+    "unreadable": {
+      "title": "Bu bağlantının filtresi burada uygulanamıyor",
+      "description": "Filtrenin dışarıda bıraktığı satırları görmemeniz için hiçbir şey yüklenmedi. Listeyi yüklemek için filtreyi temizleyin veya yeni bir filtre belirleyin.",
+      "chip": "Filtre okunamıyor"
     }
   },
   "recordPage": {

@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profile",
-      "subnet": "Subnet"
+      "subnet": "Subnet",
+      "noAddress": "No address",
+      "otherSubnets": "Other subnets"
     },
     "loading": "Loading discovered assets...",
     "monitored": "Monitored",
@@ -155,12 +157,13 @@
       "loadProfileDetails": "Failed to load profile details",
       "loadProfileDetailsHttp": "Failed to load profile details (HTTP {{status}})",
       "profileDeletedRefresh": "This profile may have been deleted. Please refresh the page.",
-      "profileDetailsUnavailable": "Profile detail endpoint unavailable. SNMP credentials may not be loaded.",
       "runProfile": "Failed to run discovery profile \"{{name}}\"",
       "saveProfile": "Failed to save profile",
       "selectSite": "Please select a site for this discovery profile.",
       "snmpAuthPassphrase": "SNMPv3 auth passphrase is required.",
-      "snmpUsername": "SNMPv3 username is required."
+      "snmpUsername": "SNMPv3 username is required.",
+      "profileChanged": "Someone else changed this profile, so your changes were not saved. The form now shows what is stored: make your changes again.",
+      "profileChangedUnread": "Someone else changed this profile, so your changes were not saved. The profile could not be read again: close this form and open it again."
     },
     "modal": {
       "closeAria": "Close profile settings modal",
@@ -242,7 +245,9 @@
       "hourly": "Hourly",
       "interval": "Custom interval",
       "monthly": "Monthly",
-      "weekly": "Weekly"
+      "weekly": "Weekly",
+      "manual": "Manual (only when started by hand)",
+      "stored": "Keep: {{schedule}}"
     },
     "days": {
       "monday": "Monday",
@@ -294,11 +299,15 @@
     },
     "schedule": {
       "description": "Set when discovery jobs should run.",
-      "title": "Schedule"
+      "title": "Schedule",
+      "manualHelp": "This profile has no schedule. It scans only when someone starts it.",
+      "storedHelp": "The stored schedule is {{schedule}}. This form has no fields for it. It stays as it is unless you choose another cadence."
     },
     "snmp": {
       "description": "Credentials used for SNMP discovery probes.",
-      "title": "SNMP Settings"
+      "title": "SNMP Settings",
+      "reentry": "This profile will scan addresses it did not scan before. Enter its stored SNMP secrets again, or remove them, before you save.",
+      "reentryElsewhere": "This profile will scan addresses it did not scan before, so its stored SNMP secrets must be entered again. This form has no field for some of them: change the subnets or the site through the API, together with the secrets."
     },
     "subnetsHelp": "Enter CIDR ranges separated by commas or new lines.",
     "validation": {
@@ -307,7 +316,8 @@
       "octet": "\"{{value}}\": octet value exceeds 255",
       "prefix": "\"{{value}}\": prefix length must be 0–32",
       "subnetRequired": "At least one subnet or IP address is required.",
-      "subnetTooLarge": "\"{{value}}\": subnet is too large. The agent skips subnets over {{limit}} addresses (larger than a /16); split it into smaller ranges"
+      "subnetTooLarge": "\"{{value}}\": subnet is too large. The agent skips subnets over {{limit}} addresses (larger than a /16); split it into smaller ranges",
+      "communityRequired": "Without a community, these settings collect no SNMP data. Enter one (many devices use \"public\"), or switch the SNMP method off."
     },
     "actions": {
       "saveProfile": "Save Profile"
@@ -329,7 +339,37 @@
       "pinned": "Scans run only from this agent. If it is offline, the scan fails instead of using another agent.",
       "loadError": "Could not load this site's agents. Automatic selection is still available."
     },
-    "subnetTopologyNote": "Subnets here also identify this site's networks on the topology map."
+    "subnetTopologyNote": "Subnets here also identify this site's networks on the topology map.",
+    "secret": {
+      "stored": "Stored",
+      "communitiesStored_one": "{{count}} stored",
+      "communitiesStored_other": "{{count}} stored",
+      "replace": "Replace",
+      "remove": "Remove",
+      "keep": "Keep what is stored",
+      "willBeRemoved": "What is stored will be removed when you save.",
+      "onePerLine": "One per line. Each scan tries them in this order.",
+      "communitiesWithV3": "The scan still tries these communities after the SNMPv3 login. Remove them if it should use SNMPv3 only.",
+      "empty": "Enter a new value, or choose \"Keep what is stored\".",
+      "keepAsWell": "Keep them as well"
+    },
+    "kept": {
+      "title": "Settings this form does not show",
+      "help": "This profile also has these settings. They stay as they are when you save.",
+      "paused": "Paused: the schedule does not run",
+      "description": "Description",
+      "methods": "Other discovery methods: {{methods}}",
+      "excludeIps": "Excluded addresses: {{addresses}}",
+      "portRanges": "Port ranges",
+      "network": "Limited to one learned network",
+      "deepScan": "Deep scan",
+      "identifyOs": "Operating system detection",
+      "resolveHostnames": "Hostname lookup",
+      "timeout": "Scan time limit",
+      "concurrency": "Number of addresses scanned at once",
+      "severalLogins": "Several SNMP logins, tried one after the other",
+      "loginFields": "Other fields of the SNMP login: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -500,7 +540,9 @@
       "details": "Details",
       "goToProfiles": "Go to Profiles",
       "link": "Link",
-      "resetFilters": "Reset filters"
+      "resetFilters": "Reset filters",
+      "loadMore": "Load more",
+      "loadingMore": "Loading more..."
     },
     "columns": {
       "detected": "Detected",
@@ -525,7 +567,8 @@
       "loadChanges": "Failed to load network changes",
       "loadDevices": "Failed to load devices",
       "loadMetadata": "Failed to load network metadata",
-      "loadProfileFilters": "Failed to load profile filters"
+      "loadProfileFilters": "Failed to load profile filters",
+      "loadMore": "The next events could not be loaded"
     },
     "eventsLoaded": "{{count}} events loaded",
     "fields": {
@@ -558,7 +601,9 @@
       "unacknowledged": "Unacknowledged"
     },
     "title": "Network Changes",
-    "unknownHost": "Unknown host"
+    "unknownHost": "Unknown host",
+    "eventsLoadedOf": "{{shown}} of {{total}} events loaded",
+    "eventsLoadedMore": "{{shown}} events loaded, there are more"
   },
   "networkEvents": {
     "type": {

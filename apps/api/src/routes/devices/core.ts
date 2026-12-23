@@ -2078,7 +2078,7 @@ coreRoutes.patch(
     // a custom field fails (#3257 W04).
     let customFieldWrites: CustomFieldValueWrite[] = [];
     if (data.customFields !== undefined) {
-      const validation = await validateCustomFieldMap(device.orgId, device.osType, data.customFields);
+      const validation = await validateCustomFieldMap(device.orgId, device.osType, data.customFields, device.customFields);
       if (!validation.ok) {
         return c.json(
           {

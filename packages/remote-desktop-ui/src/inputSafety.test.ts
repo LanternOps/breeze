@@ -15,6 +15,7 @@ import {
   shortcutLabel,
   isPasteChord,
   modifiersReleasedByKeyPress,
+  keysDownForRouting,
 } from './inputSafety';
 
 describe('detectViewerOs', () => {
@@ -297,5 +298,15 @@ describe('modifiersReleasedByKeyPress (#9595)', () => {
 
   it('an agent that predates it pressed and released every chord modifier', () => {
     expect(modifiersReleasedByKeyPress(['ctrl', 'shift'], false)).toEqual(['ctrl', 'shift']);
+  });
+});
+
+describe('keysDownForRouting (#15001)', () => {
+  it('leaves out a modifier that a key_press may have released, and only that', () => {
+    const owed = new Set(['shift', 'ctrl']);
+    expect(keysDownForRouting(owed, new Set(['shift']))).toEqual(new Set(['ctrl']));
+    expect(keysDownForRouting(owed, new Set())).toEqual(owed);
+    // The key_up stays owed.
+    expect(owed.has('shift')).toBe(true);
   });
 });

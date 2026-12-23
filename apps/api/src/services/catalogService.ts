@@ -594,47 +594,87 @@ export async function archiveCatalogItem(id: string, actor: CatalogActor) {
   return rows[0]!;
 }
 
-export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogActor) {
-  const partnerId = requirePartner(actor);
+function catalogListConditions(query: ListCatalogQuery, partnerId: string) {
   const conditions = [eq(catalogItems.partnerId, partnerId)];
   if (query.itemType) conditions.push(eq(catalogItems.itemType, query.itemType));
   if (query.isActive !== undefined) conditions.push(eq(catalogItems.isActive, query.isActive));
   if (query.isBundle !== undefined) conditions.push(eq(catalogItems.isBundle, query.isBundle));
-  if (query.search) {
+  const search = query.search?.trim();
+  if (search) {
     // Name or SKU: the pickers promise both, and search here instead of in the
     // page of items they happen to hold.
-    const pattern = `%${escapeLikePattern(query.search)}%`;
+    const pattern = `%${escapeLikePattern(search)}%`;
     conditions.push(or(ilike(catalogItems.name, pattern), ilike(catalogItems.sku, pattern))!);
   }
-  if (query.cursor) conditions.push(gt(catalogItems.id, query.cursor));
   if (query.currencyCode) {
     conditions.push(sql`EXISTS (SELECT 1 FROM catalog_item_prices p
       WHERE p.item_id = ${catalogItems.id} AND p.currency_code = ${query.currencyCode})`);
   }
+  return conditions;
+}
+
+// The aggregated price book rides along so list consumers (items tab, pickers)
+// never N+1 the detail route.
+// `::text` keeps numeric amounts as strings inside the JSON. The outer column
+// is spelled out (`catalog_items.id`): inside a SELECT-list sql`` chunk Drizzle
+// renders `${catalogItems.id}` unqualified, which would bind to `p.id`.
+const catalogListColumns = () => ({
+  ...getTableColumns(catalogItems),
+  prices: sql<Array<{ currencyCode: string; unitPrice: string }>>`COALESCE((SELECT json_agg(json_build_object(
+    'currencyCode', p.currency_code, 'unitPrice', p.unit_price::text) ORDER BY p.currency_code)
+    FROM catalog_item_prices p WHERE p.item_id = catalog_items.id), '[]'::json)`
+});
+
+export async function listCatalogItems(query: ListCatalogQuery, actor: CatalogActor) {
+  const partnerId = requirePartner(actor);
+  const conditions = catalogListConditions(query, partnerId);
+  if (query.cursor) conditions.push(gt(catalogItems.id, query.cursor));
   const orderBy: SQL[] = [asc(catalogItems.id)];
-  if (query.order === 'relevance' && query.search) {
-    const prefix = `${escapeLikePattern(query.search)}%`;
+  const search = query.search?.trim();
+  if (query.order === 'relevance' && search) {
+    const prefix = `${escapeLikePattern(search)}%`;
     orderBy.unshift(
       sql`CASE
-        WHEN lower(${catalogItems.name}) = lower(${query.search}::text) OR lower(${catalogItems.sku}) = lower(${query.search}::text) THEN 0
+        WHEN lower(${catalogItems.name}) = lower(${search}::text) OR lower(${catalogItems.sku}) = lower(${search}::text) THEN 0
         WHEN ${catalogItems.name} ILIKE ${prefix} OR ${catalogItems.sku} ILIKE ${prefix} THEN 1
         ELSE 2 END`,
       asc(catalogItems.name),
     );
   }
-  // The aggregated price book rides along so list consumers (items tab, pickers)
-  // never N+1 the detail route.
-  // `::text` keeps numeric amounts as strings inside the JSON. The outer column
-  // is spelled out (`catalog_items.id`): inside a SELECT-list sql`` chunk Drizzle
-  // renders `${catalogItems.id}` unqualified, which would bind to `p.id`.
-  const rows = await db.select({
-    ...getTableColumns(catalogItems),
-    prices: sql<Array<{ currencyCode: string; unitPrice: string }>>`COALESCE((SELECT json_agg(json_build_object(
-      'currencyCode', p.currency_code, 'unitPrice', p.unit_price::text) ORDER BY p.currency_code)
-      FROM catalog_item_prices p WHERE p.item_id = catalog_items.id), '[]'::json)`
-  }).from(catalogItems)
+  return db.select(catalogListColumns()).from(catalogItems)
     .where(and(...conditions)).orderBy(...orderBy).limit(query.limit);
-  return rows;
+}
+
+/**
+ * One numbered page of the catalog, with the number of items that match. The
+ * filter and the order cover the whole catalog, not only the page. Price and
+ * margin are read in the partner's currency; an item without a value for the
+ * chosen order (no price in that currency, no comparable cost) comes last in
+ * both directions, as in the table.
+ */
+export async function listCatalogItemsPage(query: ListCatalogQuery & { page: number }, actor: CatalogActor) {
+  const partnerId = requirePartner(actor);
+  const where = and(...catalogListConditions(query, partnerId));
+  const [counted] = await db.select({ total: sql<number>`count(*)::int` }).from(catalogItems).where(where);
+
+  const price = sql`(SELECT p.unit_price FROM catalog_item_prices p
+    JOIN partners pt ON pt.id = p.partner_id AND pt.currency_code = p.currency_code
+    WHERE p.item_id = catalog_items.id)`;
+  const comparableCost = sql`(SELECT catalog_items.cost_basis FROM partners pt
+    WHERE pt.id = catalog_items.partner_id AND pt.currency_code = catalog_items.cost_currency)`;
+  const key = query.sort === 'unitPrice'
+    ? price
+    : query.sort === 'margin'
+      ? sql`(${price} - ${comparableCost}) / NULLIF(${price}, 0)`
+      : sql`lower(catalog_items.name)`;
+  const order = query.dir === 'desc' ? sql`${key} DESC NULLS LAST` : sql`${key} ASC NULLS LAST`;
+
+  const rows = await db.select(catalogListColumns()).from(catalogItems)
+    .where(where)
+    .orderBy(order, asc(catalogItems.id))
+    .limit(query.limit)
+    .offset((query.page - 1) * query.limit);
+  return { rows, total: counted?.total ?? 0 };
 }
 
 export async function getCatalogItem(id: string, actor: CatalogActor) {
@@ -644,7 +684,10 @@ export async function getCatalogItem(id: string, actor: CatalogActor) {
     .where(eq(catalogItemPrices.itemId, id)).orderBy(asc(catalogItemPrices.currencyCode));
   const overrides = await db.select().from(catalogItemOrgPricing).where(eq(catalogItemOrgPricing.catalogItemId, id));
   const components = item.isBundle
-    ? await db.select().from(catalogBundleComponents).where(eq(catalogBundleComponents.bundleItemId, id))
+    ? await db.select({ ...getTableColumns(catalogBundleComponents), componentName: catalogItems.name })
+      .from(catalogBundleComponents)
+      .innerJoin(catalogItems, eq(catalogItems.id, catalogBundleComponents.componentItemId))
+      .where(eq(catalogBundleComponents.bundleItemId, id))
     : [];
   return { item, prices, overrides, components };
 }

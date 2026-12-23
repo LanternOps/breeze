@@ -1808,7 +1808,11 @@
         "title": "New quote",
         "titleOptional": "Title (optional)",
         "titlePlaceholder": "e.g. Office network refresh",
-        "working": "Working…"
+        "working": "Working…",
+        "sourceSearch": "Search number, title or customer…",
+        "sourceSearching": "Searching…",
+        "sourceNoMatch": "No matching quotes.",
+        "sourceFailed": "Couldn't search the quotes."
       },
       "deposit": {
         "deposit": "Deposit",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Search organizations…",
       "noResults": "No matching organizations.",
       "capNote": "Showing the first {{count}} matches — keep typing to narrow."
+    },
+    "listFooter": {
+      "shown": "Showing {{shown}} of {{total}}",
+      "shownOnly": "Showing {{shown}}",
+      "loadMore": "Load more",
+      "loadingMore": "Loading…",
+      "moreFailed": "Couldn't load more. The records above are still correct.",
+      "retry": "Retry"
+    },
+    "totals": {
+      "failed": "Total couldn't be loaded."
     }
   },
   "bulk": {
@@ -2754,6 +2769,7 @@
       "summaryIncluded": "Included",
       "summaryNotBilled": "Not billed"
     },
+    "workTypesMissing": "The work types could not be loaded, so their columns are missing from this table.",
     "archiveTitle": "Archive billing profile?",
     "archiveConfirm": "\"{{name}}\" is taken off the list and can no longer be chosen.",
     "archiveUnused": "No organization uses it.",
@@ -2778,7 +2794,6 @@
     "error": "Could not complete this action. Please try again.",
     "saved": "Automatic payment updated",
     "save": "Save",
-    "invalid": "Enter 0–60 whole days and a positive cap amount with a three-letter currency.",
     "offset-days": "Days after issue",
     "offset-rule": "Compared with the due date",
     "cap-enabled": "Automatic payment limit",
@@ -3001,6 +3016,12 @@
       "title": "Automatic payments aren't enabled for your account",
       "hint": "Automatic payments haven't been turned on yet. Ask your Breeze administrator to enable them, then come back to request enrollment from your clients."
     },
+    "invalidOffsetDays": "Enter a whole number of days from 0 to 60, or leave blank to inherit.",
+    "invalidCapAmount": "Enter an amount above zero, with at most two decimals.",
+    "invalidCapCurrency": "Enter a three-letter currency code.",
+    "invalidCardFee": "Enter whole basis points from 0 to 300, or leave blank to inherit.",
+    "invalidAchFee": "Enter an amount from 0.00 to 25.00 with two decimals, or leave blank to inherit.",
+    "invalidAttestation": "Tick both statements, or neither.",
     "listUnread": "The list could not be read.",
     "listStale": "The list could not be read again. The statuses below may be old.",
     "sendNowConfirm": {

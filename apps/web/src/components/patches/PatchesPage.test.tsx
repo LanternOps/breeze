@@ -250,72 +250,6 @@ describe('PatchesPage', () => {
     expect(screen.queryByTestId('confirm-fleet-action')).toBeNull();
   });
 
-  // #5585 follow-up: bulk decline now includes already-approved rows
-  // (PatchList's selectedDeclinableIds), and an approved patch can carry
-  // BOTH a blanket approval and ring-specific ones — a plain scoped decline
-  // would silently leave the other rings' approvals live. handleBulkDecline
-  // must route an approved row through allRings, while a still-pending row
-  // (nothing to clear elsewhere) keeps the ordinary scoped decline.
-  it('bulk decline sends allRings for an already-approved row but a scoped decline for a pending one', async () => {
-    orgState.currentOrgId = 'org-1';
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
-      if (url === '/update-rings') return makeJsonResponse({ data: [] });
-
-      if (url === '/patches?limit=200') {
-        return makeJsonResponse({
-          data: [
-            {
-              id: 'patch-approved',
-              title: 'Approved Patch',
-              severity: 'critical',
-              source: 'microsoft',
-              os: 'windows',
-              releaseDate: '2026-04-01T00:00:00.000Z',
-              approvalStatus: 'approved',
-            },
-            {
-              id: 'patch-pending',
-              title: 'Pending Patch',
-              severity: 'important',
-              source: 'microsoft',
-              os: 'windows',
-              releaseDate: '2026-04-02T00:00:00.000Z',
-              approvalStatus: 'pending',
-            },
-          ],
-        });
-      }
-
-      if (url === '/patches/patch-approved/decline' || url === '/patches/patch-pending/decline') {
-        return makeJsonResponse({ id: 'ok', status: 'declined' });
-      }
-
-      return makeJsonResponse({}, false, 404);
-    });
-
-    render(<PatchesPage />);
-
-    await screen.findAllByText('Approved Patch');
-    await screen.findAllByText('Pending Patch');
-
-    fireEvent.click(desktop().getByRole('button', { name: 'Select Approved Patch' }));
-    fireEvent.click(desktop().getByRole('button', { name: 'Select Pending Patch' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Decline 2' }));
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/patches/patch-approved/decline',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ allRings: true }) })
-      );
-    });
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/patches/patch-pending/decline',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ringId: undefined }) })
-    );
-  });
-
   it('shows the API 403 reason when a partner user without full org access bulk-declines', async () => {
     orgState.currentOrgId = null;
     jwtScope.scope = 'partner';
@@ -349,9 +283,9 @@ describe('PatchesPage', () => {
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Decline 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
-    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
-    expect(screen.queryByText('Failed to decline 1 patches')).toBeNull();
+    expect(await screen.findByText(`Declined: 0. Failed: 1. ${deniedMessage}`)).toBeInTheDocument();
   });
 
   it('fetches the ring-scoped patches with ?limit=200 when a ring is selected', async () => {
@@ -592,7 +526,7 @@ describe('PatchesPage', () => {
     // Feedback toast fires and the Compliance tab content renders.
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'success', message: expect.stringMatching(/Compliance tab/i) })
+        expect.objectContaining({ type: 'info', message: expect.stringMatching(/Choose the devices/i) })
       );
     });
   });

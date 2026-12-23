@@ -27,7 +27,7 @@ describe('session ended is terminal (#10421)', () => {
     for (const m of catches) {
       const rest = source.slice(m.index!);
       const block = rest.slice(0, rest.indexOf('return;'));
-      expect(block, 'SessionEndedError branch must call enterSessionEnded').toMatch(/enterSessionEnded\(/);
+      expect(block, 'SessionEndedError branch must call enterSessionEnded').toMatch(/enterSessionEnded(Ref\.current)?\(/);
       expect(block).not.toContain("setStatus('error')");
     }
   });

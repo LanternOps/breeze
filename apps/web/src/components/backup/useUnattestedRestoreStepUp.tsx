@@ -10,7 +10,8 @@ export type UnattestedRestoreExtras = { stepUpGrant?: string; confirmUnattestedR
 
 /**
  * Sends the restore request. Resolves true when the server accepted it (the
- * restore started), false when it failed and the caller already surfaced the
+ * restore started) or when its answer was lost and it must not be sent again
+ * from here, false when it failed and the caller already surfaced the
  * failure. Throws only the step-up answers this hook handles.
  */
 export type UnattestedRestoreSubmit = (extras: UnattestedRestoreExtras) => Promise<boolean>;
@@ -113,7 +114,7 @@ type Pending = {
  * `suppressErrorToast: suppressUnattestedRestoreStepUpToast`, let the step-up
  * ActionError reach the hook (rethrow it from its own catch), surface any
  * other failure itself and resolve false for it, and resolve true only when
- * the restore was accepted. The prompt stays open until a resubmit resolves
+ * the restore was accepted or may have been. The prompt stays open until a resubmit resolves
  * true.
  */
 export function useUnattestedRestoreStepUp(): {
@@ -156,6 +157,9 @@ export function useUnattestedRestoreStepUp(): {
   }, [t]);
 
   const run = useCallback(async (submit: UnattestedRestoreSubmit) => {
+    // A prompt left open belongs to an earlier restore.
+    setPending(null);
+    setError(undefined);
     try {
       await submit({});
     } catch (cause) {

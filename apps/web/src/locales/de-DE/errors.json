@@ -91,5 +91,7 @@
   "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Eine Flottenbereitstellung läuft sofort oder zu einer festen Zeit. Ein Wartungsfenster ist dafür nicht verfügbar.",
   "DEPLOYMENT_REQUEST_ID_REUSED": "Diese Anfrage wurde bereits für ein anderes Paket oder einen anderen Absender verwendet. Starten Sie eine neue Bereitstellung.",
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Diese Anfrage läuft noch. Warten Sie einen Moment und senden Sie sie erneut.",
-  "FLEET_DEPLOYMENT_NOT_CREATED": "Keine Organisation hat eine Bereitstellung erhalten. Senden Sie die Anfrage erneut, um es zu wiederholen."
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Keine Organisation hat eine Bereitstellung erhalten. Senden Sie die Anfrage erneut, um es zu wiederholen.",
+  "PARTNER_MEMBER_USE_MOVE": "Diese Person ist bereits in Ihrem Team. Verwenden Sie „In Organisation verschieben“.",
+  "MEMBER_OF_ANOTHER_ORG": "Diese Person ist bereits Mitglied einer anderen Ihrer Organisationen."
 }

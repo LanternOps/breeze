@@ -2,6 +2,7 @@
  * Types of the shared list: the generic `ObjectList` core and the presets built
  * on it. See docs/superpowers/plans/web-ui/2026-12-11-shared-list-component.md, C4.
  */
+import type { FilterSupports } from '../filter/types';
 import type { LoadError } from '../states/loadError';
 import type {
   DeviceListReviewTarget,
@@ -103,22 +104,39 @@ export interface ListLoadError {
   refused?: 'sort';
 }
 
+interface ListSourceBase {
+  /**
+   * Whether the source can apply this filter (`supportsAnyFilter` for one that
+   * takes them all). One it refuses is never applied without the refused part:
+   * the list holds, with no request and no rows, until the filter is changed.
+   * Absent: the source takes no filter, so any filter in a link holds the list.
+   */
+  supports?: FilterSupports;
+}
+
 export type ListSource<Row, Q> =
-  | {
+  | (ListSourceBase & {
       kind: 'server';
       toServerQuery(state: ListQueryState): Q;
       load(q: Q, signal: AbortSignal): Promise<Page<Row>>;
-    }
-  | {
+    })
+  | (ListSourceBase & {
       kind: 'static';
       /** Every row: the list sorts and pages them in the browser. */
       rows: Row[];
+      /**
+       * Whether a row is in the list for this state: its filter, search and
+       * class. The list leaves the others out, counts and pages what is left,
+       * and unticks a row that stops matching. Needed for the source to take a
+       * filter at all; without it the page narrows `rows` itself.
+       */
+      matches?(row: Row, state: ListQueryState): boolean;
       /** The page is fetching the rows. With no rows yet the list shows its loading state; otherwise it dims them. */
       loading?: boolean;
       /** The page's fetch failed: the list shows the error with Retry, which calls `onRetry`. */
       error?: ListLoadError | LoadError | null;
       onRetry?(): void;
-    };
+    });
 
 /** The facts actions gate on, kept for a ticked row after its page is gone. */
 export interface RowFacts {

@@ -33,6 +33,7 @@ import {
 import type { QuoteBlockInput, CoverPage, QuoteDeviceSetType } from '@breeze/shared';
 import { computeQuoteTotals, computeQuoteProfit, priceFromMarkup, toQuoteDepositConfig, type QuoteLineForMath, type QuoteProfit, type QuoteTotals, type QuoteDepositType, type QuoteDepositConfig } from '@breeze/shared';
 import { listCatalog, createCatalogItem, type CatalogItem } from '../../../lib/api/catalog';
+import { usePartnerDefaultMarkup } from '../../../lib/usePartnerDefaultMarkup';
 import { ecExpressStatus, ecExpressImport, type EcProduct, type EcStatus, pax8Status, pax8Import, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import ReadFailed from '../../shared/ReadFailed';
@@ -710,23 +711,10 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
   // Partner default markup % (billing settings) — lets "Auto-fill from web"
-  // pre-price a manual line at cost × (1 + default markup). Optional context:
-  // org-scoped tokens or a failed fetch leave it null, and auto-fill then fills
-  // the cost but leaves pricing to the user.
-  const [defaultMarkupPct, setDefaultMarkupPct] = useState<number | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetchWithAuth('/orgs/partners/me');
-        if (!res.ok) return; // optional context; never block the editor
-        const body = (await res.json().catch(() => null)) as { defaultMarkupPercent?: string | number | null } | null;
-        const n = body?.defaultMarkupPercent == null ? NaN : Number(body.defaultMarkupPercent);
-        if (!cancelled && Number.isFinite(n) && n >= 0) setDefaultMarkupPct(n);
-      } catch { /* optional context — auto-fill simply won't pre-price */ }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+  // pre-price a manual line, and the distributor lookups their results, at
+  // cost × (1 + default markup). Without it auto-fill leaves the price to the
+  // user, and the lookups start from the list price and say so if it failed.
+  const { markupPct: defaultMarkupPct, failed: markupFailed } = usePartnerDefaultMarkup(true);
 
   const loadEcStatus = useCallback(async () => {
     if (!canCatalogWrite) { setEcActive(false); return; }
@@ -2911,6 +2899,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 ecActive={ecActive}
                 pax8Active={pax8Active}
                 defaultMarkupPct={defaultMarkupPct}
+                markupFailed={markupFailed}
                 onAddCatalog={addCatalog}
                 onImportAddDistributor={importAndAddDistributor}
                 onImportAddPax8={importAndAddPax8}

@@ -49,6 +49,8 @@ import { ObjectList, type ListToolbarApi } from '../../shared/list/ObjectList';
 import type { ActionTargets, ListColumn, ListQueryState, ListSource, MatchingResolution, ObjectAction } from '../../shared/list/types';
 import { EMPTY_LIST_HASH_STATE, parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { listPreferencesStorageKey } from '../../shared/list/useListPreferences';
+import { useListSetChange } from '../../shared/list/useListSetChange';
+import { supportsAnyFilter } from '../../shared/filter/types';
 import { showToast } from '../../shared/Toast';
 import {
   combinePresetFilter,
@@ -58,6 +60,7 @@ import {
   type DeviceListContext,
 } from '../../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../../lib/deviceList/types';
+import { withoutIncompleteConditions } from '../../../lib/filterConditionCompleteness';
 import { formatNumber } from '../../../lib/i18n/format';
 import { usePermissions } from '../../../lib/permissions';
 import { ENABLE_NETWORK_DEVICES_IN_LIST } from '../../../lib/featureFlags';
@@ -203,6 +206,8 @@ export interface DeviceListViewProps {
    * here. Without it an action on such a selection only says it is not available.
    */
   onMatchingTargets?: DeviceMatchingHandler;
+  /** What the page adds to the confirmation of an action on "all matching". */
+  matchingNote?: (actionId: string) => ReactNode;
   /**
    * Page-specific actions, added after the standard ones. An id the standard set uses is ignored.
    * One whose id is a page-only bulk action id (`DEVICE_PAGE_BULK_ACTION_IDS`) runs on ticked
@@ -370,7 +375,8 @@ export function openInDevicesHref(
   filter: FilterConditionGroup | null,
   search: string,
 ): string {
-  const combined = combinePresetFilter(preset, filter) ?? null;
+  // As the list sends it (`toDeviceListQuery`): a row still being built is no part of it.
+  const combined = combinePresetFilter(preset, filter && withoutIncompleteConditions(filter)) ?? null;
   const hash = writeListHash('', { ...EMPTY_LIST_HASH_STATE, filter: combined, search });
   return `/devices${hash}`;
 }
@@ -403,6 +409,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     refreshKey = 0,
     onRowsLoaded,
     onMatchingTargets,
+    matchingNote,
     gridCard,
     onOpenManualRow,
     multibootGroups = false,
@@ -434,8 +441,13 @@ export function DeviceListView(props: DeviceListViewProps) {
     }
     seedLegacyPreferences(useAuthStore.getState().user?.id, listId);
     setReady(true);
-    // Once per mount: later hash changes are the list's own.
-  }, []);
+    if (!legacyList) return undefined;
+    // An old link can also be followed while the list is open. In the capture
+    // phase, so the keys are the new ones when the list's own listener reads them.
+    const adopt = () => adoptLegacyDeviceHash({ prefix: hashPrefix });
+    window.addEventListener('hashchange', adopt, true);
+    return () => window.removeEventListener('hashchange', adopt, true);
+  }, [legacyList, listId, hashPrefix]);
 
   // The class the list shows, read from the URL the list writes.
   const [listClass, setListClass] = useState<DeviceListClass>(defaultClass);
@@ -448,7 +460,9 @@ export function DeviceListView(props: DeviceListViewProps) {
     const sync = () => {
       setListClass(agentOnly ? 'agent' : listClassFromHash(window.location.hash, hashPrefix, defaultClass));
       if (groupReview) {
-        const { filter, groupIds } = parseListHash(window.location.hash, { hashPrefix });
+        const { filter, unreadableFilter, groupIds: named } = parseListHash(window.location.hash, { hashPrefix });
+        // A list held by an unreadable filter shows no group to review.
+        const groupIds = unreadableFilter === undefined ? named : [];
         setShownFilter((prev) => (JSON.stringify([prev.filter, prev.groupIds]) === JSON.stringify([filter, groupIds]) ? prev : { filter, groupIds }));
       }
     };
@@ -538,6 +552,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   const source = useMemo<ListSource<DeviceRow, DeviceListQuery>>(
     () => staticRows ? { kind: 'static', rows: staticRows } : ({
       kind: 'server',
+      // The query carries the whole filter, and the server names a field it cannot read.
+      supports: supportsAnyFilter,
       toServerQuery: (state) => {
         attentionShown.current = state.columns?.includes('attention') ?? false;
         visibleColumns.current = state.columns ?? [];
@@ -671,6 +687,21 @@ export function DeviceListView(props: DeviceListViewProps) {
     matchingSeq.current += 1;
     setPendingMatching(null);
   }, [contextKey, sourceKey]);
+  // The same for another filter, search, class or groups. An answer on its way
+  // is still read first: a group decision says why it is not asked any more.
+  const listSetSeq = useRef(0);
+  useListSetChange(
+    () => {
+      listSetSeq.current += 1;
+      setPendingMatching(null);
+    },
+    { hashPrefix },
+  );
+  // And for another review state, which the list narrows by outside its filter.
+  useEffect(() => {
+    listSetSeq.current += 1;
+    setPendingMatching(null);
+  }, [review.narrowKey]);
 
   const resolveMatching = async (action: DeviceAction, query: DeviceListQuery, excluded: string[]) => {
     // A review decision is this list's own; any other action needs the page's handler.
@@ -680,6 +711,7 @@ export function DeviceListView(props: DeviceListViewProps) {
       return;
     }
     const seq = ++matchingSeq.current;
+    const listSet = listSetSeq.current;
     let resolution: MatchingResolution;
     try {
       resolution = await resolveMatchingTargets(query, excluded, action.id);
@@ -691,7 +723,7 @@ export function DeviceListView(props: DeviceListViewProps) {
     }
     if (seq !== matchingSeq.current) return;
     const decision = reviewRef.current.matchingDecision(action.id, query, resolution);
-    if (decision === 'outdated') return;
+    if (decision === 'outdated' || listSet !== listSetSeq.current) return;
     let bitLockerBoxVisible = false;
     if (decision === null && isRestartAction(action.id)) {
       const osById = new Map<string, string | null>();
@@ -864,7 +896,8 @@ export function DeviceListView(props: DeviceListViewProps) {
   // while another organization or source loads (#14506). A page turn or a sort
   // keeps the rows: All matching stays, and This page is the page still drawn.
   const exportablePage = (api: ListToolbarApi): ShownPage | null => {
-    if (!shownPage) return null;
+    // A held list shows no rows, and one still loading shows those of another filter.
+    if (!shownPage || api.held || !api.rowsCurrent) return null;
     const asked = toQuery({
       filter: api.filter,
       search: api.search,
@@ -967,7 +1000,7 @@ export function DeviceListView(props: DeviceListViewProps) {
 
   const toolbar = (api: ListToolbarApi) => staticRows ? toolbarEnd : (
     <>
-      {showClassSegment && classCounts && (
+      {showClassSegment && classCounts && !api.held && (
         <DeviceClassSegment
           value={listClass}
           counts={{
@@ -992,10 +1025,12 @@ export function DeviceListView(props: DeviceListViewProps) {
           onListFiltersChange={(next) => api.setSearch(next.search)}
           hiddenFields={hiddenFields}
           quickFilters={quickFilters}
+          unreadable={api.unreadable}
           {...toolbarOptions}
         />
       </div>
-      {preset && preset.openInDevicesFilter !== null && (
+      {/* While held, the link would open the preset without the user's filter. */}
+      {preset && preset.openInDevicesFilter !== null && !api.held && (
         <a
           href={openInDevicesHref(preset.openInDevicesFilter ?? preset.filter, api.filter, api.search)}
           className="text-sm font-medium text-primary underline-offset-2 hover:underline"
@@ -1116,6 +1151,7 @@ export function DeviceListView(props: DeviceListViewProps) {
         onConfirm={() => void confirmMatching()}
         testId={`${testId}-matching`}
       >
+        {matchingNote?.(pendingMatching.action.id)}
         {pendingMatching.bitLockerBoxVisible ? (
           <RestartBitLockerChoiceBox
             visible

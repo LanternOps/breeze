@@ -4,12 +4,13 @@ import { z } from 'zod';
 import { requireScope, requirePermission, type AuthContext } from '../../middleware/auth';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
-  createContractSchema, updateContractSchema, listContractsQuerySchema, changeContractCurrencySchema
+  createContractSchema, updateContractSchema, listContractsQuerySchema, billingListTotalsQuerySchema, changeContractCurrencySchema
 } from '@breeze/shared';
 import {
   createContract, getContract, listContracts, updateContract, deleteDraftContract,
   computeContractEstimate, changeContractCurrency
 } from '../../services/contractService';
+import { countContracts, getContractTotals } from '../../services/contractListQuery';
 import { ContractServiceError, type ContractActor } from '../../services/contractTypes';
 import { contractActorPermissionEvidence } from '../../services/contractActor';
 import { auditBillingDocument } from '../../services/billingDocumentAudit';
@@ -53,7 +54,18 @@ export function handleContractError(c: { json: (b: unknown, s: number) => Respon
 }
 
 contractCrudRoutes.get('/', scopes, readPerm, zValidator('query', listContractsQuerySchema), async (c) => {
-  try { return c.json({ data: await listContracts(c.req.valid('query'), contractActorFrom(c)) }); }
+  try {
+    const { includeTotal, ...query } = c.req.valid('query');
+    const actor = contractActorFrom(c);
+    const data = await listContracts(query, actor);
+    return c.json(includeTotal ? { data, total: await countContracts(query, actor) } : { data });
+  }
+  catch (err) { return handleContractError(c, err); }
+});
+// Before /:id. Totals of the whole book in the organization in view: same scope,
+// permission and row access as the list, but none of the list's filters.
+contractCrudRoutes.get('/totals', scopes, readPerm, zValidator('query', billingListTotalsQuerySchema), async (c) => {
+  try { return c.json({ data: await getContractTotals(c.req.valid('query'), contractActorFrom(c)) }); }
   catch (err) { return handleContractError(c, err); }
 });
 contractCrudRoutes.post('/', scopes, writePerm, zValidator('json', createContractSchema), async (c) => {

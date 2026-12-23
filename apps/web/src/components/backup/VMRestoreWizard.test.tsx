@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import VMRestoreWizard from './VMRestoreWizard';
 import { fetchWithAuth } from '../../stores/auth';
+import { clearUnansweredActions } from '../../lib/unansweredActions';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { showToast } from '../shared/Toast';
 
@@ -40,6 +41,7 @@ beforeEach(() => {
 describe('VMRestoreWizard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearUnansweredActions();
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url === '/backup/snapshots') {
@@ -86,13 +88,109 @@ describe('VMRestoreWizard', () => {
   });
 
   it('renders the first step for snapshot selection', async () => {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     await screen.findByText('Select backup snapshot');
     expect(screen.getByText('Nightly Snapshot')).toBeTruthy();
     expect(screen.getByText('1. Snapshot')).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/devices/options?'))).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => /^\/devices(?:\?|$)/.test(String(url)))).toBe(false);
+  });
+
+  it('says that the snapshots could not be loaded, with Retry, not that there are none (F11)', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    let broken = true;
+    fetchMock.mockImplementation(async (input, init) => (
+      broken && String(input) === '/backup/snapshots' ? makeJsonResponse({}, false) : base(input, init)
+    ));
+    render(<VMRestoreWizard orgId="org-1" />);
+    const failed = await screen.findByTestId('vm-restore-snapshots-error');
+    expect(screen.queryByText('No snapshots available.')).toBeNull();
+    broken = false;
+    fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Nightly Snapshot')).toBeTruthy();
+  });
+
+  describe('says when the VM size is only a suggestion (F12)', () => {
+    const profile = { cpuCores: 6, totalMemoryMB: 12288, disks: [{ sizeBytes: 180 * 1024 ** 3 }] };
+    const estimates = (byId: Record<string, () => Response | Promise<Response>>, hardwareProfile: unknown = profile) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url === '/backup/snapshots') {
+          return makeJsonResponse({ data: Object.keys(byId).map((id) => ({ id, label: `Backup ${id}`, hardwareProfile })) });
+        }
+        const id = url.split('/as-vm/estimate/')[1];
+        return id ? byId[id]!() : base(input, init);
+      });
+    };
+    const good = () => makeJsonResponse({ memoryMb: 12288, cpuCount: 6, diskSizeGb: 180 });
+    const pick = async (id: string) => {
+      fireEvent.click(screen.getByRole('button', { name: /1\. Snapshot/i }));
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(`Backup ${id}`) }));
+      fireEvent.click(screen.getByRole('button', { name: /4\. VM Specs/i }));
+    };
+
+    it('claims measured values only when the hardware was read', async () => {
+      estimates({ a: good });
+      render(<VMRestoreWizard orgId="org-1" />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      expect(await screen.findByText(/Pre-filled from the backup hardware profile/)).toBeTruthy();
+      expect(screen.queryByTestId('vm-specs-suggested')).toBeNull();
+    });
+
+    it.each([
+      ['the estimate failed', () => makeJsonResponse({}, false), profile],
+      ['the backup holds no hardware', good, null],
+      ['the disk size was raised above the one read', () => makeJsonResponse({ memoryMb: 12288, cpuCount: 6, diskSizeGb: 360 }), profile],
+    ])('says it is a suggestion when %s, also in the review', async (_name, answer, hardware) => {
+      estimates({ a: answer }, hardware);
+      render(<VMRestoreWizard orgId="org-1" />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      expect(await screen.findByTestId('vm-specs-suggested')).toHaveTextContent('only a suggestion');
+      expect(screen.queryByText(/Pre-filled from the backup hardware profile/)).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      expect(screen.getByTestId('vm-specs-suggested')).toBeTruthy();
+    });
+
+    it.each([
+      ['its answer', () => makeJsonResponse({ memoryMb: 12288, cpuCount: 6, diskSizeGb: 180 })],
+      ['its failure', () => makeJsonResponse({}, false)],
+    ])('starts no restore before the estimate gave %s', async (_name, answer) => {
+      let settle!: (r: Response) => void;
+      estimates({ a: () => new Promise<Response>((resolve) => { settle = resolve; }) });
+      render(<VMRestoreWizard orgId="org-1" />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
+      fireEvent.click(await screen.findByRole('radio'));
+      fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+      fireEvent.change(screen.getByLabelText(/VM name/i), { target: { value: 'Restored' } });
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      const start = screen.getByRole('button', { name: /Start Full Restore/i });
+      expect(start).toBeDisabled();
+      expect(screen.getByTestId('vm-restore-waiting-estimate')).toBeTruthy();
+      await act(async () => settle(answer()));
+      expect(start).toBeEnabled();
+      expect(screen.queryByTestId('vm-restore-waiting-estimate')).toBeNull();
+    });
+
+    it('does not carry the values of one snapshot to the next, nor take a late answer for it', async () => {
+      let late!: (r: Response) => void;
+      estimates({ a: () => new Promise<Response>((resolve) => { late = resolve; }), b: () => makeJsonResponse({}, false) });
+      render(<VMRestoreWizard orgId="org-1" />);
+      await screen.findByText('Select backup snapshot');
+      await pick('a');
+      // A late answer must not replace what someone typed meanwhile.
+      expect(screen.getByLabelText(/Memory/)).toBeDisabled();
+      await pick('b');
+      await screen.findByTestId('vm-specs-suggested');
+      await act(async () => late(good()));
+      expect(screen.getByLabelText(/Memory/)).toHaveValue(4096);
+      expect(screen.getByTestId('vm-specs-suggested')).toBeTruthy();
+    });
   });
 
   it('names the device on each snapshot card', async () => {
@@ -109,7 +207,7 @@ describe('VMRestoreWizard', () => {
       return base(input, init);
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     expect(await screen.findByRole('button', { name: /Nightly.*Mac Mini/i })).toBeTruthy();
     const partial = screen.getByRole('button', { name: /Nightly.*SRV01/i });
@@ -142,7 +240,7 @@ describe('VMRestoreWizard', () => {
       return base(input, init);
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     const card = await screen.findByRole('button', { name: /Whole machine/i });
     expect(card.textContent).toContain('8 CPU');
@@ -161,13 +259,13 @@ describe('VMRestoreWizard', () => {
       }
       return base(input, init);
     });
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     await screen.findByRole('button', { name: /Nightly Snapshot/i });
     expect(screen.getAllByTestId('snapshot-integrity-badge').map((el) => el.textContent)).toEqual(['Checking']);
   });
 
   it('renders the Beta banner', async () => {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     await screen.findByText('VM Restore Wizard');
     expect(screen.getByTestId('maturity-badge-backup_vm_restore_new').textContent).toMatch(
@@ -175,8 +273,79 @@ describe('VMRestoreWizard', () => {
     );
   });
 
+  describe('a start whose answer is lost', () => {
+    const page = (status: number): Response =>
+      ({ ok: status < 400, status, statusText: '', json: async () => { throw new SyntaxError('Unexpected token <'); } }) as unknown as Response;
+    const lost: Array<[string, () => Response | Promise<Response>]> = [
+      ['the connection was lost', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a proxy sent its page with 502', () => page(502)],
+      ['a proxy sent its page with 200', () => page(200)],
+    ];
+    let answer: () => Response | Promise<Response>;
+    const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
+    beforeEach(() => {
+      HTMLDialogElement.prototype.showModal = vi.fn(function (this: HTMLDialogElement) { this.setAttribute('open', ''); });
+      HTMLDialogElement.prototype.close = vi.fn(function (this: HTMLDialogElement) { this.removeAttribute('open'); });
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (init?.method === 'POST' ? answer() : base(input, init)));
+    });
+    const start = () => screen.getByRole('button', { name: /Start Full Restore/i });
+    const review = async (orgId = 'org-1') => {
+      render(<VMRestoreWizard orgId={orgId} />);
+      fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
+      fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
+      fireEvent.click(await screen.findByRole('radio'));
+      fireEvent.click(screen.getByRole('button', { name: /4\. VM Specs/i }));
+      await screen.findByDisplayValue('12288');
+      fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
+      fireEvent.change(screen.getByLabelText(/VM Name/i), { target: { value: 'Recovered VM' } });
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    };
+
+    it.each(lost)('is not called a failure when %s, and Start comes back only after a yes', async (_name, response) => {
+      answer = response;
+      await review();
+      fireEvent.click(start());
+      const notice = await screen.findByTestId('restore-start-unknown');
+      expect(notice).toHaveTextContent('it is not known whether it started');
+      expect(showToastMock.mock.calls.map(([toast]) => toast.message)).toEqual([expect.stringContaining('not known whether the restore started')]);
+      expect(screen.queryByText('Failed to start restore')).toBeNull();
+      expect(start()).toBeDisabled();
+      expect(screen.getByTestId('restore-start-unknown-history')).toHaveAttribute('href', '#restore');
+      fireEvent.click(screen.getByTestId('restore-start-unknown-allow'));
+      expect(screen.getByTestId('restore-start-unknown-dialog')).toHaveTextContent('can overwrite what the first one wrote');
+      expect(start()).toBeDisabled();
+      fireEvent.click(screen.getByTestId('restore-start-unknown-confirm'));
+      expect(start()).toBeEnabled();
+      expect(posts()).toHaveLength(1);
+    });
+
+    it('stays off when the user comes back from the restore history, only in its organization', async () => {
+      answer = lost[0]![1];
+      await review();
+      fireEvent.click(start());
+      await screen.findByTestId('restore-start-unknown');
+      cleanup();
+      await review('org-2');
+      expect(start()).toBeEnabled();
+      cleanup();
+      await review();
+      expect(screen.getByTestId('restore-start-unknown')).toBeTruthy();
+      expect(start()).toBeDisabled();
+    });
+
+    it('stays a failure when the API says so', async () => {
+      answer = () => makeJsonResponse({ error: 'Device is offline' }, false, 409);
+      await review();
+      fireEvent.click(start());
+      expect(await screen.findByText('Device is offline')).toBeTruthy();
+      expect(start()).toBeEnabled();
+      expect(screen.queryByTestId('restore-start-unknown')).toBeNull();
+    });
+  });
+
   it('prefills VM specs from the estimate and submits the nested VM restore payload', async () => {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
@@ -217,7 +386,7 @@ describe('VMRestoreWizard', () => {
   });
 
   it('blocks Continue on the VM Name step until a name is typed, and says why (#7213)', async () => {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /5\. VM Name/i }));
 
@@ -244,7 +413,7 @@ describe('VMRestoreWizard', () => {
       return makeJsonResponse({});
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Windows Server Snapshot/i }));
 
     // Mode is chosen right after the snapshot, before any name is asked for.
@@ -266,7 +435,7 @@ describe('VMRestoreWizard', () => {
   });
 
   it('explains why Start is disabled when the VM name is empty (#7213)', async () => {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
 
@@ -276,7 +445,7 @@ describe('VMRestoreWizard', () => {
   });
 
   it('sends the nested VM spec payload for instant boot', async () => {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
@@ -332,7 +501,7 @@ describe('VMRestoreWizard', () => {
       return base(input, init);
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
     fireEvent.click(await screen.findByRole('radio'));
@@ -379,7 +548,7 @@ describe('VMRestoreWizard', () => {
       return base(input, init);
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
     fireEvent.click(await screen.findByRole('radio'));
@@ -429,7 +598,7 @@ describe('VMRestoreWizard', () => {
       return base(input, init);
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
     fireEvent.click(await screen.findByRole('radio'));
@@ -450,7 +619,7 @@ describe('VMRestoreWizard', () => {
   });
 
   it('does not offer the rebuild engine for a snapshot without a layout manifest', async () => {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
@@ -483,7 +652,7 @@ describe('VMRestoreWizard', () => {
       return makeJsonResponse({});
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Linux Server Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
@@ -546,7 +715,7 @@ describe('VMRestoreWizard', () => {
       return makeJsonResponse({});
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Linux Server Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
     fireEvent.click(await screen.findByRole('button', { name: /Rebuild engine/i }));
@@ -578,7 +747,7 @@ describe('VMRestoreWizard', () => {
       return makeJsonResponse({});
     });
 
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Unverified Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
     expect(screen.getByRole('button', { name: /Instant Boot/i })).toBeTruthy();
@@ -625,7 +794,7 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
   const linuxSnapshot = { id: 'snapshot-linux', label: 'Linux Server Snapshot', layoutManifestKey: 'backups/snap-lin/layout.json', layoutPlatform: 'linux', bareMetalRestorable: true };
 
   async function openRebuildFor(label: RegExp) {
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: label }));
     fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
     fireEvent.click(await screen.findByTestId('vm-restore-engine-rebuild'));
@@ -648,7 +817,7 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
 
   it('does not offer the rebuild engine when the layout records no platform (the API would refuse it)', async () => {
     mockWithSnapshots([{ id: 'snapshot-old', label: 'Old Snapshot', layoutManifestKey: 'backups/snap-old/layout.json', bareMetalRestorable: true }]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Old Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
 
@@ -707,7 +876,7 @@ describe('VMRestoreWizard — platform-matched rebuild host', () => {
 
   it('never sends an odd hyperv.memoryMb (Hyper-V needs a multiple of 2 MB; the API refuses it)', async () => {
     mockWithSnapshots([windowsSnapshot]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Windows Server Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /4\. VM Specs/i }));
     // Wait for the estimate to pre-fill (8192) before overriding it.
@@ -827,7 +996,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
   it('both hidden, snapshot not rebuild-eligible: no mode is offered, an empty state shows, and nothing is submitted', async () => {
     preview([]);
     mockWithSnapshots([plainSnapshot]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     expect(pills()).toEqual(['1. Snapshot', '2. Mode']);
@@ -846,7 +1015,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
   it('both hidden, whole-machine snapshot: only the rebuild engine is offered, and it is the default', async () => {
     preview([]);
     mockWithSnapshots([wholeMachine, plainSnapshot]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Linux Server Snapshot/i }));
     expect(pills()).toEqual(['1. Snapshot', '2. Mode', '3. VM Specs', '4. Review']);
@@ -868,7 +1037,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
   it('only full restore previewed: Full Restore is offered and the default, Instant Boot is not', async () => {
     preview(['backup_vm_restore_new']);
     mockWithSnapshots([plainSnapshot]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     expect(pills()).toEqual(['1. Snapshot', '2. Mode', '3. Target Host', '4. VM Specs', '5. VM Name', '6. Review']);
@@ -887,7 +1056,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
     useFeaturesStore.setState({ loaded: false, configOk: false, previewFeatures: [], load: async () => {} });
     try {
       mockWithSnapshots([wholeMachine]);
-      render(<VMRestoreWizard />);
+      render(<VMRestoreWizard orgId="org-1" />);
 
       fireEvent.click(await screen.findByRole('button', { name: /Linux Server Snapshot/i }));
       fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
@@ -909,7 +1078,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
   it('subtitle does not mention instant boot while it is not previewed', async () => {
     preview(['backup_vm_restore_new']);
     mockWithSnapshots([plainSnapshot]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     await screen.findByRole('button', { name: /Nightly Snapshot/i });
     expect(screen.getByText('Restore a backup as a Hyper-V virtual machine.')).toBeTruthy();
@@ -919,7 +1088,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
   it('subtitle mentions instant boot while it is previewed', async () => {
     preview(['backup_vm_restore_new', 'backup_instant_boot']);
     mockWithSnapshots([plainSnapshot]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     await screen.findByRole('button', { name: /Nightly Snapshot/i });
     expect(screen.getByText('Restore a backup as a Hyper-V virtual machine or instant boot.')).toBeTruthy();
@@ -928,7 +1097,7 @@ describe('VMRestoreWizard — hidden restore modes (feature maturity registry)',
   it('only instant boot previewed: Instant Boot is offered and the default, Full Restore is not', async () => {
     preview(['backup_instant_boot']);
     mockWithSnapshots([plainSnapshot]);
-    render(<VMRestoreWizard />);
+    render(<VMRestoreWizard orgId="org-1" />);
 
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
     fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));

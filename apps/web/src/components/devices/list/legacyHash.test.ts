@@ -5,6 +5,7 @@ const replaceUrlMock = vi.fn();
 vi.mock('../../../lib/replaceUrl', () => ({ replaceUrl: (url: string) => replaceUrlMock(url) }));
 
 import { encodeFilterToHash } from '../filterUrl';
+import { parseListHash } from '../../shared/list/useListHashState';
 import {
   adoptLegacyDeviceHash,
   readDeviceListHashState,
@@ -28,13 +29,20 @@ describe('rewriteLegacyDeviceHash without a prefix', () => {
     expect(rewriteLegacyDeviceHash(`#filtersV2=${ENC}`)).toBe(`#filters=${ENC}`);
   });
 
-  it('removes an undecodable filtersV2 value', () => {
-    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&add-device')).toBe('#add-device');
+  it('hands an undecodable filtersV2 value on as a filter that cannot be read', () => {
+    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&add-device')).toBe('#filters=!!!&add-device');
+    for (const raw of ['!!!', ',', 'a,b', '%E0%A4%A']) {
+      expect(parseListHash(rewriteLegacyDeviceHash(`#filtersV2=${raw}`)!).unreadableFilter).toBeTruthy();
+    }
+    // One value that can be read is enough, wherever it stands.
+    expect(rewriteLegacyDeviceHash(`#filtersV2=!!!&filtersV2=${ENC}`)).toBe(`#filters=${ENC}`);
+    expect(rewriteLegacyDeviceHash(`#filters=${ENC}&filtersV2=!!!`)).toBe(`#filters=${ENC}`);
   });
 
-  it('removes a filtersV2 value that decodes to something that is not a filter group', () => {
+  it('hands on a filtersV2 value that decodes to something that is not a filter group', () => {
     const notAGroup = btoa(JSON.stringify({ foo: 1 })).replace(/=+$/, '');
-    expect(rewriteLegacyDeviceHash(`#filtersV2=${notAGroup}`)).toBe('');
+    expect(rewriteLegacyDeviceHash(`#filtersV2=${notAGroup}`)).toBe(`#filters=${notAGroup}`);
+    expect(parseListHash(`#filters=${notAGroup}`).unreadableFilter).toBe(notAGroup);
   });
 
   it('removes an empty filtersV2', () => {
@@ -116,7 +124,7 @@ describe('rewriteLegacyDeviceHash with prefix "devices"', () => {
   });
 
   it('removes invalid legacy values', () => {
-    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&deviceClass=x&sort=vpn.asc&add-device', opts)).toBe('#add-device');
+    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&deviceClass=x&sort=vpn.asc&add-device', opts)).toBe('#devices.filters=!!!&add-device');
   });
 
   it('prefixed C8 keys win over legacy keys', () => {
