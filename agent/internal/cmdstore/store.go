@@ -18,8 +18,6 @@
 // such a command and never asks about it again, so all that is lost is the
 // guard against an even later second delivery. Nothing else the store answers
 // depends on the wall clock.
-//
-// Nothing calls this package yet.
 package cmdstore
 
 import (
@@ -112,7 +110,8 @@ type Options struct {
 	// time. Default: monotonic time since the process started.
 	Uptime func() time.Duration
 	// Import lists commands known from older records. Called only when Open
-	// creates a store; entries it cannot use are skipped.
+	// creates a store, and not when that takes the place of another agent's;
+	// entries it cannot use are skipped.
 	Import func() []ImportEntry
 
 	limits limits
@@ -202,7 +201,8 @@ func decodeHeader(raw []byte) (header, error) {
 
 // Store is safe for concurrent use, by one process. mu is held across the disk
 // write of a state change, so two deliveries of one id cannot both find it
-// absent. Identity and Degraded do not take it.
+// absent. Identity, Degraded, Lookup, Unfinished and Preview do not take it, so
+// they never wait for the disk.
 type Store struct {
 	dir     string
 	agentID string
@@ -219,8 +219,8 @@ type Store struct {
 	sessionID string
 	createdAt time.Time
 	lineage   []session
-	records   map[string]record
-	unacked   int // records that are not acked
+	records   map[string]record // changed only with recordsMu held as well
+	unacked   int               // records that are not acked
 	seq       uint64
 	log       *logFile
 
@@ -232,6 +232,10 @@ type Store struct {
 
 	stuck  bool // see errStuck
 	closed bool
+
+	// recordsMu guards records for readers without mu. It is taken after mu, and
+	// never held across disk work.
+	recordsMu sync.RWMutex
 }
 
 var processStart = time.Now()
@@ -315,6 +319,9 @@ func open(root, agentID string, opts Options) (*Store, OpenReport, error) {
 		}
 	}
 	if !loaded {
+		if report.AgentChanged {
+			opts.Import = nil // the older records are the other agent's as well
+		}
 		if err := s.create(opts.Import, &report); err != nil {
 			return s, report, err
 		}
@@ -465,7 +472,7 @@ func (s *Store) useLog(n int, p parsedLog) error {
 	}
 	s.log = l
 	s.seq = p.lastSeq
-	s.records = make(map[string]record, len(p.records))
+	s.replaceRecords(nil)
 	for _, rec := range p.records {
 		s.setRecord(rec)
 	}
@@ -493,8 +500,9 @@ func (s *Store) reset(agentID string) {
 	if s.log != nil {
 		_ = s.log.f.Close()
 	}
-	s.log, s.records, s.lineage = nil, nil, nil
-	s.agentID, s.unacked, s.seq, s.upBase = agentID, 0, 0, 0
+	s.replaceRecords(nil)
+	s.log, s.lineage = nil, nil
+	s.agentID, s.seq, s.upBase = agentID, 0, 0
 }
 
 // moveAside renames the store directory out of the way and recreates it empty.
@@ -547,7 +555,7 @@ func (s *Store) create(imports func() []ImportEntry, report *OpenReport) error {
 		return err
 	}
 	s.storeID, s.createdAt, s.lineage = storeID, s.now().UTC(), nil
-	s.records = make(map[string]record)
+	s.replaceRecords(nil)
 	if imports != nil {
 		for _, entry := range imports() {
 			s.importEntry(entry)
@@ -662,7 +670,32 @@ func (s *Store) setRecord(rec record) {
 	if rec.State != StateAcked {
 		s.unacked++
 	}
+	s.recordsMu.Lock()
+	defer s.recordsMu.Unlock()
 	s.records[rec.ID] = rec
+}
+
+// replaceRecords makes recs the whole index, in one step for a reader.
+func (s *Store) replaceRecords(recs []record) {
+	index, unacked := make(map[string]record, len(recs)), 0
+	for _, rec := range recs {
+		index[rec.ID] = rec
+		if rec.State != StateAcked {
+			unacked++
+		}
+	}
+	s.unacked = unacked
+	s.recordsMu.Lock()
+	defer s.recordsMu.Unlock()
+	s.records = index
+}
+
+// peek is a reader's look at one record. id is in canonical form.
+func (s *Store) peek(id string) (record, bool) {
+	s.recordsMu.RLock()
+	defer s.recordsMu.RUnlock()
+	rec, ok := s.records[id]
+	return rec, ok
 }
 
 func (s *Store) noteStuck(err error) {
@@ -726,12 +759,11 @@ func (s *Store) tidy() {
 	s.restoreReserve()
 }
 
-// Lookup returns what is recorded for id.
+// Lookup returns what is recorded for id. It never waits: a change whose write
+// has not returned yet is not there.
 func (s *Store) Lookup(id string) (Entry, bool) {
 	id, _ = canonicalID(id)
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rec, ok := s.records[id]
+	rec, ok := s.peek(id)
 	return Entry{State: rec.State, Type: rec.Type, DisownedFor: rec.DisownedFor}, ok
 }
 

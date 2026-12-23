@@ -63,6 +63,10 @@ describe('ComplianceStatusTab', () => {
     expect(screen.getAllByText('Non-compliant').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Compliant').length).toBeGreaterThan(0);
     expect(screen.getAllByTestId('compliance-status-row')).toHaveLength(2);
+    // What the numbers cover is said next to them.
+    expect(screen.getByTestId('compliance-status-coverage')).toHaveTextContent(
+      "last results of the policy's current rules. A device that left the policy keeps its last result here.",
+    );
   });
 
   // Strix (PR #12184): a rule set left uncollected by the per-org probe cap is

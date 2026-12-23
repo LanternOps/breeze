@@ -83,7 +83,7 @@ func TestExistingOutboxDirPermissionsTightenedOnStart(t *testing.T) {
 	if !strings.Contains(outboxDirSDDL(t, dir), ";;;WD)") {
 		t.Fatal("setup: Everyone has no access entry to remove")
 	}
-	if o := openResultOutbox(); !o.durable {
+	if o := openResultOutbox("agent-1"); !o.durable {
 		t.Fatal("a directory that could be made private is not used as durable")
 	}
 	assertPrivateDACL(t, dir)

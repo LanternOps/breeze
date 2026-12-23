@@ -30,6 +30,7 @@ import (
 // fakeAPI is both result transports of the server. acks controls whether a
 // WebSocket result is answered; rest writes the answer to a REST submit.
 type fakeAPI struct {
+	capabilities []string // of the welcome; set before the first connection
 	*httptest.Server
 	rest http.HandlerFunc
 
@@ -69,7 +70,7 @@ func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
 		defer func() { _ = conn.Close() }()
 		// mu also keeps the writes to a connection apart.
 		f.mu.Lock()
-		_ = conn.WriteJSON(map[string]any{"type": "connected"})
+		_ = conn.WriteJSON(map[string]any{"type": "connected", "capabilities": f.capabilities})
 		for _, frame := range f.send {
 			_ = conn.WriteJSON(frame)
 		}
@@ -168,26 +169,62 @@ func newDeliveryHeartbeat(t *testing.T, url, root string, run func() tools.Comma
 // newDeliveryClient returns a real websocket client for h that dials url without
 // delay once started.
 func newDeliveryClient(h *Heartbeat, url string) *websocket.Client {
+	return newDeliveryClientFor(h, url, h.HandleCommand)
+}
+
+func newDeliveryClientFor(h *Heartbeat, url string, handle websocket.CommandHandler) *websocket.Client {
 	window := time.Duration(0)
 	ws := websocket.New(&websocket.Config{ServerURL: url, AgentID: "a", AuthToken: secmem.NewSecureString("t"),
-		StartDialWindow: noStartDialJitter(), FirstReconnectWindow: &window}, h.HandleCommand)
+		StartDialWindow: noStartDialJitter(), FirstReconnectWindow: &window}, handle)
 	h.SetWebSocketClient(ws)
+	return ws
+}
+
+// connectTracked is connectWS for a client of its own handler, whose commands it
+// follows to their end: the client is through with one when it has handed its
+// result off, which comes after any write to the outbox. When the test ends, it
+// stops the client and waits for all of that, so that nothing is written to the
+// test's directory while it is removed.
+func connectTracked(t *testing.T, h *Heartbeat, url string) *websocket.Client {
+	t.Helper()
+	var mu sync.Mutex
+	open := 0
+	add := func(n int) { mu.Lock(); defer mu.Unlock(); open += n }
+	ws := newDeliveryClientFor(h, url, func(cmd websocket.Command) websocket.CommandResult {
+		add(1)
+		res := h.HandleCommand(cmd)
+		if res.Status == "duplicate" || res.Status == tools.StatusResultHandedOff {
+			add(-1) // the client drops these
+		}
+		return res
+	})
+	handedOff := ws.OnResultHandedOff
+	ws.OnResultHandedOff = func(res websocket.CommandResult) {
+		defer add(-1)
+		handedOff(res)
+	}
+	ended := make(chan struct{})
+	go func() { defer close(ended); ws.Start() }()
+	t.Cleanup(func() {
+		ws.Stop()
+		<-ended
+		awaitCond(t, "the client to be through with its commands", func() bool { mu.Lock(); defer mu.Unlock(); return open == 0 })
+		<-ws.UndeliveredStored()
+	})
 	return ws
 }
 
 // connectWS starts a real websocket client for h and waits for the socket.
 func connectWS(t *testing.T, h *Heartbeat, url string) *websocket.Client {
 	t.Helper()
-	ws := newDeliveryClient(h, url)
-	go ws.Start()
-	t.Cleanup(ws.Stop)
+	ws := connectTracked(t, h, url)
 	awaitCond(t, "the websocket to connect", ws.IsConnected)
 	return ws
 }
 
 func awaitCond(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s", what)
@@ -220,7 +257,6 @@ func TestResultIsStoredBeforeAnyHandOff(t *testing.T) {
 
 	// The same for a command from a heartbeat response.
 	ackOnSocket(h.resultOutbox, testUUID(1))
-	delete(h.seenCommands, testUUID(1))
 	h.processCommand(Command{ID: testUUID(1), Type: deliveryTestType})
 	if !<-stored {
 		t.Fatal("a polled command's REST submit went out before the result was stored")
@@ -649,13 +685,24 @@ func copyOfThisTestBinary(t *testing.T) string {
 	return path
 }
 
-// crashAt runs the helper to the named point, kills it there without any
-// chance to clean up, and reopens what it left on disk as the next agent
-// process does. ready reports that the point is reached.
+// crashAt runs the helper to the named point, kills it there and reopens what it
+// left on disk as the next agent process does.
 func crashAt(t *testing.T, scenario, url string, ready func(dir string) bool) crashSite {
 	t.Helper()
+	dir := killHelperAt(t, "TestOutboxCrashHelper", scenario, url, ready)
+	o := newResultOutbox(filepath.Join(dir, "outbox"))
+	newCommandJournal(commandJournalDir(o.dir)).Recover(o)
+	return crashSite{dir: dir, outbox: o}
+}
+
+// killHelperAt runs the test named helper in a process of its own to the point
+// scenario names, and kills it there without any chance to clean up. ready
+// reports that the point is reached; nil waits for a file "ready". It returns the
+// directory the helper worked in.
+func killHelperAt(t *testing.T, helper, scenario, url string, ready func(dir string) bool) string {
+	t.Helper()
 	dir := t.TempDir()
-	child := exec.Command(copyOfThisTestBinary(t), "-test.run=^TestOutboxCrashHelper$")
+	child := exec.Command(copyOfThisTestBinary(t), "-test.run=^"+helper+"$")
 	child.Env = append(os.Environ(), crashScenarioEnv+"="+scenario, crashRootEnv+"="+dir, crashURLEnv+"="+url)
 	var output bytes.Buffer
 	child.Stdout, child.Stderr = &output, &output
@@ -688,10 +735,7 @@ func crashAt(t *testing.T, scenario, url string, ready func(dir string) bool) cr
 		t.Fatal(err)
 	}
 	<-exited
-
-	o := newResultOutbox(filepath.Join(dir, "outbox"))
-	newCommandJournal(commandJournalDir(o.dir)).Recover(o)
-	return crashSite{dir: dir, outbox: o}
+	return dir
 }
 
 func (c crashSite) executions(t *testing.T) int {

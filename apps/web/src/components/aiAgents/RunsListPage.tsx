@@ -101,6 +101,21 @@ interface RunsResponse {
   nextCursor: string | null;
 }
 
+/** Most run ids one `?ids=` read takes. */
+const RUN_IDS_MAX = 50;
+
+/** The named runs as they are now, whatever their status. Throws when a read fails. */
+async function readRunsById(ids: string[]): Promise<AiAgentRunListItemDto[]> {
+  const runs: AiAgentRunListItemDto[] = [];
+  for (let i = 0; i < ids.length; i += RUN_IDS_MAX) {
+    const response = await fetchWithAuth(`/ai/agents/runs?ids=${ids.slice(i, i + RUN_IDS_MAX).join(',')}`);
+    const body = response.ok ? ((await response.json()) as Partial<RunsResponse>) : null;
+    if (!Array.isArray(body?.data)) throw new Error('Unable to refresh the shown runs');
+    runs.push(...body.data);
+  }
+  return runs;
+}
+
 interface AgentOption {
   id: string;
   name: string;
@@ -573,6 +588,13 @@ export default function RunsListPage() {
   // resolves after a filter change already started a fresh page-1 load — is
   // detected as stale and discarded rather than regressing the screen.
   const requestIdRef = useRef(0);
+  // True once "Load more" was asked for: the list is then longer than page 1.
+  const extendedRef = useRef(false);
+  // A "Load more" under way. The poll waits for it instead of making its
+  // answer stale.
+  const appendingRef = useRef(false);
+  const runsRef = useRef(runs);
+  runsRef.current = runs;
 
   // Guards every setState in the background poll against firing after
   // unmount (review finding P2-2).
@@ -631,7 +653,13 @@ export default function RunsListPage() {
 
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
-      if (!append) requestIdRef.current += 1;
+      if (!append) {
+        requestIdRef.current += 1;
+        extendedRef.current = false;
+      } else {
+        extendedRef.current = true;
+        appendingRef.current = true;
+      }
       const requestId = requestIdRef.current;
 
       if (append) {
@@ -673,7 +701,7 @@ export default function RunsListPage() {
           return;
         }
         const page = body.data;
-        setRuns((prev) => (append ? [...prev, ...page] : page));
+        setRuns((prev) => (append ? [...prev, ...page.filter((run) => !prev.some((known) => known.id === run.id))] : page));
         setNextCursor(body.nextCursor ?? null);
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
@@ -686,6 +714,7 @@ export default function RunsListPage() {
         else setError(message);
       } finally {
         if (append) {
+          appendingRef.current = false;
           setLoadingMore(false);
         } else if (requestId === requestIdRef.current) {
           setLoading(false);
@@ -705,17 +734,16 @@ export default function RunsListPage() {
   /**
    * Background poll: re-fetches page 1 under the current filters.
    *
-   * Known ids are merged in place (never replacing the whole array), so an
-   * accumulated "Load more" tail past the first page survives a poll tick.
-   * When unfiltered, ids in the response that aren't in `runs` yet are
-   * genuinely new runs — those are prepended (review finding P2-1) rather
-   * than silently dropped, which is what merge-by-id alone did. If the view
-   * hasn't been paginated past page 1 (no "Load more" yet), the result is
-   * trimmed back to `PAGE_LIMIT` so the page-1 window mirrors what the
-   * server just returned; an already-loaded tail beyond page 1 is left
-   * alone. Filtered views skip the prepend — a filtered page 1 isn't
-   * necessarily "everything newer", so a naive prepend could misorder rows
-   * the filter itself is meant to control.
+   * Before any "Load more" the list IS page 1, so the answer replaces it, and
+   * the place to go on from moves with it: a new run pushes the oldest row
+   * off page 1 and "Load more" brings that row back.
+   *
+   * After a "Load more" the longer list stays. Page 1 is merged in by id, new
+   * runs take their place in the newest-first order, and the shown runs that
+   * are still live but not on page 1 (further down, or no longer matching the
+   * status filter) are read again by id, so none keeps an old status. When so
+   * many runs are new that page 1 no longer meets the list, the list starts
+   * again at page 1 rather than hide the gap.
    *
    * Shares `requestIdRef` with `fetchPage` (review finding P2-2): an
    * overlapping or out-of-order response — including one that resolves
@@ -727,6 +755,7 @@ export default function RunsListPage() {
    * disturbing whatever is already on screen.
    */
   const pollListSilently = useCallback(async () => {
+    if (appendingRef.current) return;
     requestIdRef.current += 1;
     const requestId = requestIdRef.current;
     try {
@@ -738,19 +767,28 @@ export default function RunsListPage() {
       if (!response.ok) return;
       const body = (await response.json()) as Partial<RunsResponse>;
       if (!mountedRef.current || requestId !== requestIdRef.current) return;
-      if (!Array.isArray(body.data)) return;
+      if (!Array.isArray(body.data) || appendingRef.current) return;
       const page = body.data;
-      const unfiltered = !agentFilter && !statusFilter;
-      setRuns((prev) => {
-        const byId = new Map(page.map((run) => [run.id, run] as const));
-        const merged = prev.map((run) => byId.get(run.id) ?? run);
-        if (!unfiltered) return merged;
-        const knownIds = new Set(prev.map((run) => run.id));
-        const freshRows = page.filter((run) => !knownIds.has(run.id));
-        if (freshRows.length === 0) return merged;
-        const combined = [...freshRows, ...merged];
-        return prev.length > PAGE_LIMIT ? combined : combined.slice(0, PAGE_LIMIT);
-      });
+      const onPage = new Set(page.map((run) => run.id));
+      const shown = runsRef.current;
+      const meetsList = shown.length === 0 || shown.some((run) => onPage.has(run.id));
+      if (!extendedRef.current || (!meetsList && body.nextCursor)) {
+        extendedRef.current = false;
+        setRuns(page);
+        setNextCursor(body.nextCursor ?? null);
+        return;
+      }
+      const elsewhere = shown.filter((run) => isLiveRunStatus(run.status) && !onPage.has(run.id)).map((run) => run.id);
+      // Page 1 counts also when this second read fails; the next poll asks again.
+      const reread = await readRunsById(elsewhere).catch(() => null);
+      if (!mountedRef.current || requestId !== requestIdRef.current || appendingRef.current) return;
+      // A run the server no longer sends is gone, not running.
+      const gone = new Set(reread ? elsewhere.filter((id) => !reread.some((run) => run.id === id)) : []);
+      const fresh = new Map([...page, ...(reread ?? [])].map((run) => [run.id, run] as const));
+      setRuns((prev) =>
+        [...prev.filter((run) => !fresh.has(run.id) && !gone.has(run.id)), ...fresh.values()]
+          .sort((a, b) => b.queuedAt.localeCompare(a.queuedAt) || b.id.localeCompare(a.id)),
+      );
     } catch {
       // Best-effort background refresh; keep showing the last good data.
     }

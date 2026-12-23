@@ -3,7 +3,7 @@ import type { RecordAction, RecordActionConfirm } from './types';
 
 /** `confirm` here overrides the registry's; without it the registry's stays. */
 type Confirms = Pick<Extract<RecordActionConfirm, { confirm: 'destructive' }>, 'confirmation' | 'tone'> & { confirm?: 'destructive' };
-type Overrides<T> = Partial<Omit<ObjectAction<T, never>, 'id' | 'confirm'>> & { href?: string; testId?: string };
+type Overrides<T> = Partial<Omit<ObjectAction<T, never>, 'id' | 'confirm'>> & Pick<RecordAction<T>, 'testId' | 'hint' | 'describedByScopeLine'> & { href?: string };
 
 export type RecordActionOverrides<T> = Overrides<T> &
   (Confirms | Extract<RecordActionConfirm, { confirm: 'warning' }> | { confirm: 'none'; confirmation?: never; tone?: 'default' });

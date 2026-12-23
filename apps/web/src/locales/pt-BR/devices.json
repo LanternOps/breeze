@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Data de compra salva",
     "purchaseDateSaveFailed": "Não foi possível salvar a data de compra",
     "purchaseDateHelp": "Usada pelo relatório de ciclo de vida do hardware para planejar a substituição.",
-    "purchaseDateVendorHint": "Obtida da data de envio do fabricante. Informe uma data para substituí-la."
+    "purchaseDateVendorHint": "Obtida da data de envio do fabricante. Informe uma data para substituí-la.",
+    "fieldErrors": {
+      "required": "“{{name}}” é obrigatório. Informe um valor.",
+      "too_short": "“{{name}}” é curto demais: o comprimento mínimo é {{min}}.",
+      "too_long": "“{{name}}” é longo demais: o comprimento máximo é {{max}}.",
+      "pattern_mismatch": "“{{name}}” não corresponde ao padrão definido para este campo: {{pattern}}",
+      "out_of_range": "“{{name}}” está fora do intervalo definido para este campo."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "true",
@@ -3772,7 +3779,8 @@
       },
       "noTemplate": "O SNMP está ativado, mas nenhum modelo foi atribuído; por isso, nada está sendo consultado.",
       "pickTemplate": "Escolher um modelo",
-      "viewAllOids": "Ver todos os {{count}} OIDs"
+      "viewAllOids": "Ver todos os {{count}} OIDs",
+      "loadFailed": "Não foi possível carregar os dados de monitoramento"
     },
     "printer": {
       "low": "Baixo",
@@ -4070,7 +4078,8 @@
       "type-conflict": "Conflito de tipo",
       "key-shadowed": "Chave já usada no outro escopo",
       "org-not-found": "Organização não encontrada",
-      "partner-wide-denied": "Você não pode criar campos para todas as organizações"
+      "partner-wide-denied": "Você não pode criar campos para todas as organizações",
+      "invalid-options": "As opções não podem ser salvas"
     },
     "summary": "{{created}} criados, {{skipped}} ignorados, {{failed}} com falha"
   },
@@ -5488,7 +5497,26 @@
   },
   "deviceAssetRecord": {
     "title": "Registro do ativo",
-    "description": "Quem contatar, onde fica e quem paga por ele."
+    "description": "Quem contatar, em quais grupos de dispositivos está, onde fica e quem paga por ele."
+  },
+  "deviceGroupsCard": {
+    "title": "Grupos de dispositivos",
+    "empty": "Nenhum grupo de dispositivos para mostrar",
+    "openPage": "Abrir Grupos de dispositivos",
+    "showAll": "Mostrar todos os {{count}}",
+    "siteLimited": "Somente os grupos dos seus sites são mostrados.",
+    "loadError": "Não foi possível carregar os grupos de dispositivos",
+    "selectAllOrgs": "Abra o grupo e depois selecione Todas as organizações para revisá-lo",
+    "line": {
+      "run": "Os trabalhos deste grupo são executados neste dispositivo.",
+      "proposed": "Aguardando a revisão de uma pessoa. Os trabalhos deste grupo não são executados neste dispositivo.",
+      "removalProposed": "A regra não corresponde mais. Os trabalhos deste grupo ainda são executados neste dispositivo até que uma pessoa o remova.",
+      "dismissed": "Uma pessoa o dispensou. Os trabalhos deste grupo não são executados neste dispositivo.",
+      "pinnedUnmatched": "Fixado no grupo, mas a regra não corresponde. Os trabalhos deste grupo não são executados neste dispositivo até que uma pessoa o admita.",
+      "notAdmitted": "Os trabalhos deste grupo não são executados neste dispositivo.",
+      "refused": "Nenhum trabalho é executado neste grupo por causa da forma como ele está configurado.",
+      "managedByPartner": "Gerenciado pelo seu provedor de serviços, que decide se os trabalhos dele são executados neste dispositivo."
+    }
   },
   "tpmKeyPanel": {
     "title": "Chave do TPM",

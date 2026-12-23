@@ -22,7 +22,6 @@
     "denials": "Denegaciones",
     "discovery": "Descubrimiento de herramientas",
     "proposals": "Propuestas de scripts",
-    "failedToLoadData": "No se pudieron cargar los datos",
     "failedToLoadToolExecutions": "No se pudieron cargar las ejecuciones de herramientas",
     "guardrails": "Protecciones",
     "rateLimits": "Límites de tarifas",
@@ -33,7 +32,13 @@
     "updated": "Actualizado {{time}}",
     "value24h": "24h",
     "value30d": "30d",
-    "value7d": "7d"
+    "value7d": "7d",
+    "chooseOrganization": "Estas cifras y listas son de una sola organización. Elige una para ver qué hizo su IA.",
+    "newestOnly": "Se muestran los {{shown}} más recientes. Los más antiguos de este período no están en la lista; elige un período más corto o un estado para acotarla.",
+    "failedToLoadRequests": "No se pudieron cargar las solicitudes de acción",
+    "requestsScope": "Esta lista contiene las llamadas a herramientas hechas en una sesión y las solicitudes de acción que Aprobaciones de acciones le muestra. Las solicitudes que solo otras personas pueden ver no están en esta lista.",
+    "openApprovals": "Abrir Aprobaciones de acciones",
+    "openRequest": "Abrir solicitud"
   },
   "aiRiskScriptProposalsPanel": {
     "title": "Propuestas de scripts",
@@ -46,7 +51,9 @@
     "laneOpen": "Abierto (pausado tras fallos repetidos de verificación)",
     "laneClosed": "Cerrado",
     "laneNotConfigured": "No configurado para esta organización",
-    "noData": "No hay propuestas de scripts en este período"
+    "noData": "No hay propuestas de scripts en este período",
+    "loadFailed": "No se pudieron cargar las propuestas de scripts",
+    "featureOff": "La creación de scripts con IA está desactivada en este servidor."
   },
   "aiRiskToolDiscovery": {
     "title": "Descubrimiento de herramientas",
@@ -86,7 +93,7 @@
     "approved": "Aprobado",
     "error": "Error",
     "exec": "Ejecución: {{duration}}ms",
-    "noTier3ToolExecutionsFound": "No se encontraron ejecuciones de herramientas de nivel 3.",
+    "noTier3ToolExecutionsFound": "No hay acciones que requieran aprobación en este período entre las llamadas a herramientas y las solicitudes que usted puede ver.",
     "pending": "Pendiente",
     "rejected": "Denegado",
     "status": {
@@ -95,7 +102,9 @@
       "executing": "Ejecutando",
       "completed": "Completado",
       "failed": "Fallido",
-      "rejected": "Denegado"
+      "rejected": "Denegado",
+      "expired": "Caducada",
+      "cancelled": "Cancelada"
     },
     "session": "Sesión: {{sessionId}}",
     "tempPasswordAlreadyRevealed": "La contraseña temporal ya fue revelada.",
@@ -107,7 +116,7 @@
     "tempPasswordRevealFailed": "No se pudo revelar la contraseña temporal",
     "tempPasswordShownOnce": "Guárdala ahora — no se volverá a mostrar. El usuario deberá cambiarla en su próximo inicio de sesión.",
     "tempPasswordTitle": "Contraseña temporal",
-    "tier3ApprovalHistory": "Historial de aprobación de nivel 3",
+    "tier3ApprovalHistory": "Acciones que necesitan aprobación",
     "toolInput": "Entrada de herramienta",
     "wait": "Esperar: {{duration}}"
   },
@@ -134,7 +143,7 @@
     "denied": "Bloqueado",
     "error": "Error",
     "failed": "Fallido",
-    "noRejectionsOrDenialsFound": "No se encontraron acciones denegadas, bloqueadas ni fallidas.",
+    "noRejectionsOrDenialsFound": "No se encontraron acciones denegadas, bloqueadas o fallidas entre las llamadas y solicitudes que usted puede ver.",
     "rejected": "Denegado",
     "rejectionsAndDenials": "Denegados y bloqueados",
     "stopped": "Detenido",
@@ -439,7 +448,9 @@
     "status": "Estado",
     "totalDevices": "Dispositivos totales",
     "windows": "Windows",
-    "details": "Detalles"
+    "details": "Detalles",
+    "unknown": "Desconocido",
+    "unknownFilterChip": "Cumplimiento es Desconocido"
   },
   "securityRecommendationsPage": {
     "actionFailed": "No se pudo actualizar la recomendación.",
@@ -481,7 +492,10 @@
     "categoryFilterLabel": "Categoría",
     "statusFilterLabel": "Estado de la recomendación",
     "remediationSteps_one": "{{count}} paso de corrección",
-    "remediationSteps_other": "{{count}} pasos de corrección"
+    "remediationSteps_other": "{{count}} pasos de corrección",
+    "noData": "Sin datos: {{value}}",
+    "noDataByCategory": "Dispositivos sin datos, por categoría: {{list}}",
+    "noDataDevices": "Dispositivos sin datos"
   },
   "securityRecoveryKeysPanel": {
     "aNewBitLockerRecoveryPasswordWillBe": "Se generará y custodiará una nueva contraseña de recuperación de BitLocker; la antigua se retira una vez colocada la nueva.",
@@ -1295,7 +1309,8 @@
       "load": "No se pudieron cargar las reglas",
       "updateRule": "No se pudo actualizar la regla",
       "deleteRule": "No se pudo eliminar la regla",
-      "reapproveRule": "No se pudo volver a aprobar la regla"
+      "reapproveRule": "No se pudo volver a aprobar la regla",
+      "loadDefaultVerdict": "No se pudo cargar el veredicto predeterminado"
     },
     "toasts": {
       "defaultVerdictSet": "Veredicto predeterminado establecido en {{verdict}}",
@@ -1316,7 +1331,8 @@
       "label": "Veredicto predeterminado",
       "requireApproval": "Requerir aprobación",
       "autoDeny": "Denegación automática",
-      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla."
+      "help": "Veredicto cuando una elevación no coincide con ninguna política o regla.",
+      "orgRequired": "El veredicto predeterminado se define por organización. Selecciona una para verlo y cambiarlo."
     },
     "loading": "Cargando reglas…",
     "empty": {
@@ -1585,10 +1601,12 @@
       "placeholder": "Ingrese el segundo token de aprobación"
     },
     "result": {
+      "failedList": "Con error:",
+      "nothingQueued": "No se puso nada en cola.",
+      "partial": "Solo se inició una parte de la corrección.",
+      "queuedOf": "En cola: {{queued}} de {{total}}",
       "success": "La corrección se inició correctamente.",
-      "updated": "Hallazgos {{count}} actualizados",
-      "queued": "Comando(s) {{count}} en cola",
-      "failed": "{{count}} falló"
+      "updated": "Hallazgos {{count}} actualizados"
     }
   },
   "sensitiveDataScansTab": {
@@ -1745,7 +1763,9 @@
   },
   "dnsSecurityDnsSecurityOverviewTab": {
     "messages": {
-      "loadFailed": "No se pudo cargar la descripción general"
+      "countsFailed": "No se pudieron cargar los recuentos de consultas.",
+      "loadFailed": "No se pudo cargar la descripción general",
+      "topBlockedFailed": "No se pudieron cargar los principales dominios bloqueados."
     },
     "stats": {
       "totalQueries": "Consultas totales",

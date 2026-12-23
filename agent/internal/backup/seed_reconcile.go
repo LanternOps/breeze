@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/extsort"
+	"github.com/breeze-rmm/agent/internal/backup/seedinventory"
 )
 
 const selectionComplete = "selection_complete"
@@ -19,6 +20,8 @@ const selectionComplete = "selection_complete"
 // Keep the evidence for absence separate from the committed entries. A
 // positive walk match protects even an upload that never got admitted.
 type seedReconcile struct {
+	emptyRoot                  string
+	volumes                    seedinventory.VolumeLog
 	evidence, emission, folded *extsort.Sorter
 	remaining                  int64
 	pending                    bool
@@ -27,7 +30,13 @@ type seedReconcile struct {
 }
 
 func (c *seedCheckpoint) startReconcile(dir *extsort.Dir, budget int, layout string) error {
-	c.reconcile = &seedReconcile{evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), walkLess)}
+	order := walkLess
+	if c.autoSlice() {
+		// A stable sort with equal keys preserves the ordinary emission order,
+		// including across spill runs and overlapping roots.
+		order = func(_, _ []byte) bool { return false }
+	}
+	c.reconcile = &seedReconcile{evidence: dir.New(joinSortBudget(budget), walkLess), emission: dir.New(joinSortBudget(budget), order)}
 	root, release, err := lockInventoryLayout(c.state, layout)
 	if err != nil {
 		return err
@@ -157,7 +166,9 @@ func (r *seedReconcile) unknownJunctions(ctx context.Context, old []SnapshotJunc
 // pre-seeding carry under an unknown subtree may predate those labels.
 func (c *seedCheckpoint) stageClosing(f SnapshotFile) error {
 	key := journalEntryKey(f)
-	for i, root := range c.roots {
+	// By the configured strings, so that the entries keep the order they have
+	// always had. `C:` matches nothing here, which leaves them by live name.
+	for i, root := range c.selection {
 		label := fmt.Sprintf("path_%d", i)
 		if f.SeedRoot != "" && f.SeedRoot != label {
 			continue

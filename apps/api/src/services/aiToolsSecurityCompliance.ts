@@ -33,10 +33,11 @@ import {
   deriveEncryptionMethod,
   listStatusRows,
   listThreatRows,
-  normalizeEncryption,
   parseEncryptionVolumes,
   parseLocalAdminSummary,
   parsePasswordPolicySummary,
+  passwordComplianceCounts,
+  passwordComplianceOf,
   resolveScopedOrgIds,
   toStatusResponse,
 } from '../routes/security/helpers';
@@ -203,50 +204,50 @@ async function deviceView(view: Exclude<View, 'dashboard' | 'score_breakdown' | 
       return {
         deviceId: s.deviceId, deviceName: s.deviceName, os: s.os,
         encryptionMethod: deriveEncryptionMethod(row.encryptionDetails, s.encryptionStatus),
-        encryptionStatus: s.encryptionStatus,
+        encryptionStatus: s.reported ? s.encryptionStatus : 'not_reported' as const,
         volumes: parseEncryptionVolumes(row.encryptionDetails) ?? [],
         recoveryKeyEscrowed: escrowed.has(s.deviceId),
       };
     }).filter((d) => (!filter || d.encryptionStatus === filter) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
-    const state = (want: string) => items.filter((d) => normalizeEncryption(d.encryptionStatus) === want).length;
+    const state = (want: string) => items.filter((d) => d.encryptionStatus === want).length;
     return finish(items, {
       total: items.length, fullyEncrypted: state('encrypted'), partial: state('partial'), unencrypted: state('unencrypted'),
+      unknown: state('unknown'), notReported: state('not_reported'),
       recoveryKeysEscrowed: items.filter((d) => d.recoveryKeyEscrowed).length,
     });
   }
 
   if (view === 'password_policy') {
     const items = rows.map((row) => {
-      const policy = parsePasswordPolicySummary(row.passwordPolicySummary);
+      const policy = parsePasswordPolicySummary(row.passwordPolicySummary, row.os);
       const admin = parseLocalAdminSummary(row.localAdminSummary);
       return {
-        deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, compliant: policy.compliant,
-        checks: policy.checks.map((c) => ({ rule: c.rule, pass: c.pass })),
+        deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, compliant: policy.compliant, compliance: passwordComplianceOf(row),
+        checks: policy.checks.map((c) => ({ rule: c.rule, pass: c.pass, result: c.result })),
         localAccounts: admin.localAccounts, adminAccounts: admin.totalAdmins,
       };
-    }).filter((d) => (!filter || d.compliant === (filter === 'compliant')) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
-    const compliant = items.filter((d) => d.compliant).length;
-    return finish(items, {
-      total: items.length, compliant, nonCompliant: items.length - compliant,
-      compliancePercent: items.length ? Math.round((compliant / items.length) * 100) : 0,
-      commonFailures: commonPasswordPolicyFailures(items, rows),
-    });
+    }).filter((d) => (!filter || d.compliance === filter) && (!os || d.os === os) && matchesSearch(d.deviceName, search));
+    return finish(items, { ...passwordComplianceCounts(items), commonFailures: commonPasswordPolicyFailures(items, rows) });
   }
 
   // admin_audit: local admin account names are device-reported text (fenced by RAW_TEXT_FIELDS_BY_TOOL).
   const items = rows.map((row) => {
     const parsed = parseLocalAdminSummary(row.localAdminSummary);
     return {
-      deviceId: row.deviceId, deviceName: row.deviceName, os: row.os,
+      deviceId: row.deviceId, deviceName: row.deviceName, os: row.os, reported: parsed.reported,
       adminAccounts: parsed.accounts.map((a) => ({ username: a.username, isBuiltIn: a.isBuiltIn, enabled: a.enabled, issues: a.issues })),
       totalAdmins: parsed.totalAdmins, issueTypes: parsed.issueTypes, issueCounts: parsed.issueCounts,
     };
-  }).filter((d) => (!filter || (filter === 'no_issues' ? d.issueTypes.length === 0 : (d.issueTypes as string[]).includes(filter)))
+  }).filter((d) => (!filter
+    || (filter === 'no_issues' ? d.reported && d.issueTypes.length === 0
+      : filter === 'not_reported' ? !d.reported
+        : (d.issueTypes as string[]).includes(filter)))
     && (!os || d.os === os)
     && (!search || matchesSearch(d.deviceName, search) || d.adminAccounts.some((a) => matchesSearch(a.username, search))));
   return finish(items.map(({ issueCounts: _c, ...rest }) => rest), {
     totalDevices: items.length,
     devicesWithIssues: items.filter((d) => d.issueTypes.length > 0).length,
+    notReported: items.filter((d) => !d.reported).length,
     totalAdmins: items.reduce((n, d) => n + d.totalAdmins, 0),
     defaultAccounts: items.reduce((n, d) => n + d.issueCounts.defaultAccounts, 0),
     weakPasswords: items.reduce((n, d) => n + d.issueCounts.weakPasswords, 0),

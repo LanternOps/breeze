@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Categoria",
         "categoryUnresolved": "Sugerida — nome não disponível nesta visualização"
+      },
+      "failure": {
+        "failedTitle": "Por que esta execução falhou",
+        "blockedTitle": "Por que esta execução foi bloqueada",
+        "notRecorded": "Nenhum motivo foi registrado.",
+        "wallClock": "Ela atingiu o limite de tempo antes de ter um resultado.",
+        "budget": "Ela atingiu o orçamento por execução antes de ter um resultado.",
+        "orgBudget": "O orçamento de IA da organização se esgotou.",
+        "maxTurns": "Ela usou todas as etapas permitidas antes de ter um resultado.",
+        "modelUnavailable": "Não foi possível acessar o modelo de IA.",
+        "modelRefused": "O modelo de IA recusou a solicitação.",
+        "modelUnderpowered": "O modelo de IA escolhido não consegue fazer o trabalho deste agente.",
+        "modelError": "O modelo de IA encerrou a execução com um erro.",
+        "badOutput": "O modelo de IA não entregou o resultado em um formato utilizável.",
+        "stalled": "Ela parou de responder e foi encerrada.",
+        "notStarted": "Não foi possível iniciá-la.",
+        "grantInactive": "A permissão com a qual ela trabalhava foi pausada, retirada ou expirou.",
+        "ownership": "O dispositivo ou o agente não pertence mais à organização em que a execução começou.",
+        "evidence": "Não foi possível ler os dados de que ela precisava.",
+        "unexpected": "Ela terminou com um erro inesperado.",
+        "other": "Código de erro: {{code}}"
       }
     },
     "headerLinks": {
@@ -247,7 +268,18 @@
       "ai_write": "Ferramentas MCP que alteram dados.",
       "ai_execute": "Ferramentas MCP que executam ações nos dispositivos.",
       "ai_execute_admin": "Ferramentas MCP que executam ações administrativas. Conceda somente a um cliente em quem você confie totalmente."
-    }
+    },
+    "enable": "Habilitar",
+    "enabled": "Entidade de serviço habilitada",
+    "enableFailed": "Falha ao habilitar a entidade de serviço",
+    "ownerOnlyEnableTooltip": "Somente {{owner}} pode habilitá-la novamente",
+    "disableTitle": "Desabilitar a entidade de serviço?",
+    "disableConfirm": "Tudo o que usa \"{{name}}\" perde o acesso até que o proprietário a habilite novamente. Chaves que deixam de funcionar: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" não tem chaves ativas. Nenhuma chave poderá ser emitida até que o proprietário a habilite novamente.",
+    "rotateTitle": "Rotacionar a chave?",
+    "rotateConfirm": "A chave \"{{name}}\" de {{principal}} deixa de funcionar imediatamente. Tudo o que a usa precisa da nova chave, mostrada uma única vez.",
+    "revokeTitle": "Revogar a chave?",
+    "revokeConfirm": "A chave \"{{name}}\" de {{principal}} deixa de funcionar imediatamente, e tudo o que a usa perde o acesso. Esta ação não pode ser desfeita."
   },
   "language": {
     "title": "Idioma",
@@ -1009,7 +1041,8 @@
       "AR": "Argentina",
       "CL": "Chile",
       "CO": "Colômbia"
-    }
+    },
+    "nameRequired": "Informe o nome da empresa."
   },
   "partnerBranding": {
     "trayIcon": "Ícone do Assist na área de notificação",
@@ -1674,10 +1707,28 @@
     "deleting": "Excluindo...",
     "deleteKey": "Excluir chave",
     "rotateTitle": "Rotacionar chave de registro",
-    "rotateConfirm": "Rotacionar \"{{name}}\" agora? Os registros existentes continuarão funcionando, mas os novos deverão usar a nova chave.",
+    "rotateConfirm": "Rotacionar \"{{name}}\" agora? Os dispositivos já registrados não são afetados. Para todo o resto:",
     "rotateKey": "Rotacionar chave",
     "deleteExpiredTitle": "Excluir chaves de registro expiradas",
-    "deleteExpiredConfirm": "Excluir todas as chaves de registro expiradas? As chaves que ainda sustentam um link de download do instalador ativo são mantidas. Esta ação não pode ser desfeita."
+    "validUntil": "Válida até {{date}}",
+    "rotateStopsKey": "A chave atual deixa de funcionar para novos registros.",
+    "rotateStopsInstallers": "Os instaladores criados com ela e ainda não usados deixam de funcionar. Baixe-os novamente depois.",
+    "rotateStopsLink": "O link curto recebe um novo endereço. O que você compartilhou deixa de funcionar.",
+    "rotateResetsUses": "A contagem de usos volta a 0.",
+    "rotateExpired": "Esta chave expirou. A nova recebe uma nova data de término, mostrada junto com ela.",
+    "deleteExpiredKept": "As chaves das quais um link de instalador ainda depende são mantidas. Esta ação não pode ser desfeita.",
+    "deleteExpiredScope": "De quem excluir as chaves expiradas",
+    "deleteExpiredScopeOne": "Somente {{organization}}",
+    "deleteExpiredScopeAll": "Todas as organizações",
+    "deleteExpiredCounting": "Contando as chaves expiradas…",
+    "deleteExpiredCountFailed": "Não foi possível contar as chaves expiradas, então nada pode ser excluído ainda.",
+    "deleteExpiredNone": "Não há chaves de registro expiradas para excluir.",
+    "deleteExpiredCountOne": "Excluir {{count}} chaves de registro expiradas de {{organization}}?",
+    "deleteExpiredCountOne_one": "Excluir {{count}} chave de registro expirada de {{organization}}?",
+    "deleteExpiredCountOne_other": "Excluir {{count}} chaves de registro expiradas de {{organization}}?",
+    "deleteExpiredCountAll": "Excluir {{count}} chaves de registro expiradas?",
+    "deleteExpiredCountAll_one": "Excluir {{count}} chave de registro expirada?",
+    "deleteExpiredCountAll_other": "Excluir {{count}} chaves de registro expiradas?"
   },
   "emailTemplates": {
     "title": "Modelos de e-mail",
@@ -1778,13 +1829,15 @@
       "invoice_autopay": "Fatura com aviso de pagamento automático",
       "payment_reminder": "Lembrete de pagamento",
       "payment_overdue": "Lembrete de pagamento em atraso"
-    }
+    },
+    "resetConfirm": "Seu assunto, título, rótulo do botão e texto deste e-mail são excluídos, e os clientes recebem os padrões. Esta ação não pode ser desfeita.",
+    "resetConfirmNoButton": "Seu assunto, título e texto deste e-mail são excluídos, e os clientes recebem os padrões. Esta ação não pode ser desfeita."
   },
   "inboundEmail": {
     "saveError": "Não foi possível salvar as configurações de e-mail de entrada — talvez sua sessão precise de nova verificação MFA. Tente novamente.",
     "orgNotAccessible": "Essa organização não está disponível no seu parceiro.",
     "saved": "Configurações de e-mail de entrada salvas",
-    "changeAddressConfirm": "Os clientes que usam seu endereço atual ainda conseguirão entrar em contato. Novas respostas serão enviadas pelo novo endereço. Alterá-lo?",
+    "changeAddressConfirm": "Os clientes que usam {{current}} ainda conseguirão entrar em contato. As novas respostas serão enviadas de {{next}}.",
     "addressUpdated": "Endereço de entrada atualizado",
     "addressCopied": "Endereço de entrada copiado",
     "loadFailed": "Falha ao carregar as configurações de e-mail de entrada.",
@@ -1836,7 +1889,10 @@
       "ticketSubject": "E-mail não sincroniza",
       "requesterName": "Solicitante de exemplo",
       "partnerName": "Sua empresa"
-    }
+    },
+    "changeAddressTitle": "Alterar o endereço de entrada?",
+    "changeAddress": "Alterar endereço",
+    "changeAddressStops": "Os e-mails para {{current}} deixam de chegar a você assim que o endereço for alterado. Avise antes os clientes que o usam. {{permanent}} sempre continua funcionando. As novas respostas serão enviadas de {{next}}."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Consentimento não concluído",
@@ -2022,7 +2078,6 @@
       "help": "Exibido no portal do cliente desta organização e nos seus orçamentos, faturas e relatórios. Deixe vazio para usar o logotipo do parceiro.",
       "inheritedSource": "Logotipo do parceiro",
       "remove": "Remover",
-      "loadError": "Não foi possível carregar o logotipo salvo. O envio fica desativado até que ele seja carregado.",
       "legacyNotice": "Este logotipo foi salvo anteriormente, mas nunca foi mostrado aos clientes. Salve para começar a usá-lo ou remova-o."
     },
     "colors": {
@@ -2031,17 +2086,14 @@
       "primaryInheritedSource": "Cor da marca do parceiro",
       "primaryHelp": "Cor de destaque nos orçamentos, faturas e outros documentos para clientes desta organização. Deixe em branco para usar a cor da marca do parceiro.",
       "primaryInvalid": "Insira uma cor hexadecimal, como #2563eb.",
-      "primaryLoadError": "Não foi possível carregar a cor primária salva. A edição fica desativada até que ela seja carregada.",
       "secondaryInheritedSource": "Cor secundária do parceiro",
-      "secondaryHelp": "Cor dos títulos nos PDFs de orçamento desta organização, quando escura o bastante para leitura, e cor de destaque nos PDFs de relatório. Deixe em branco para usar a cor secundária do parceiro.",
-      "secondaryLoadError": "Não foi possível carregar a cor secundária salva. A edição fica desativada até que ela seja carregada."
+      "secondaryHelp": "Cor dos títulos nos PDFs de orçamento desta organização, quando escura o bastante para leitura, e cor de destaque nos PDFs de relatório. Deixe em branco para usar a cor secundária do parceiro."
     },
     "customCss": {
       "title": "CSS personalizado (avançado)",
-      "description": "Use estilos personalizados para ajustar espaçamento, tipografia ou layout.",
-      "loadError": "Não foi possível carregar o CSS personalizado salvo atualmente. A edição está desativada até que isso seja carregado.",
-      "saveBlockedByLoadError": "O CSS personalizado não foi salvo: não foi possível verificar o valor atual. Recarregue a página e tente novamente."
-    }
+      "description": "Use estilos personalizados para ajustar espaçamento, tipografia ou layout."
+    },
+    "loadError": "Não foi possível carregar as configurações de marca"
   },
   "orgDefaultsEditor": {
     "title": "Configurações padrão",
@@ -2179,7 +2231,6 @@
       "smtpHost": "Host SMTP",
       "port": "Porta",
       "username": "Usuário",
-      "password": "Senha",
       "encryption": "Criptografia",
       "tls": "TLS",
       "ssl": "SSL",
@@ -2188,9 +2239,7 @@
     "slack": {
       "title": "Integração com Slack",
       "webhookUrl": "URL do webhook",
-      "defaultChannel": "Canal padrão",
-      "test": "Testar",
-      "testSent": "Teste enviado para {{channel}}."
+      "defaultChannel": "Canal padrão"
     },
     "webhooks": {
       "title": "Notificações por webhook",
@@ -2214,7 +2263,8 @@
         "updates": "Atualizações do agente",
         "billing": "Avisos de cobrança"
       }
-    }
+    },
+    "notSet": "Não definido"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2479,7 +2529,9 @@
       "reactivated": "Usuário reativado",
       "disabled": "Usuário desativado",
       "removed": "Usuário removido",
-      "browserAccessGranted": "Acesso pelo navegador concedido"
+      "browserAccessGranted": "Acesso pelo navegador concedido",
+      "resendEmailFailed": "Não foi possível enviar o e-mail de convite.",
+      "pendingInvitedPartly": "Convites enviados: {{sent}}. E-mail não enviado: {{failed}}. Ignorados: {{skipped}}."
     },
     "errors": {
       "load": "Falha ao carregar os usuários do portal.",
@@ -2499,12 +2551,8 @@
     "sites": {
       "title": "Sites",
       "empty": "(Nenhum site nesta organização)",
-      "activeCount": "{{count}} ativo(s)"
-    },
-    "policy": {
-      "title": "Política efetiva",
-      "edit": "Editar política",
-      "empty": "(Nenhuma política de acesso remoto atribuída)"
+      "activeCount": "{{count}} ativo(s)",
+      "search": "Pesquisar sites"
     },
     "allowlist": {
       "title": "Lista de destinos permitidos",
@@ -2523,7 +2571,12 @@
         "discovery": "descoberta",
         "policy": "política",
         "manual": "manual"
-      }
+      },
+      "added": "Regra adicionada",
+      "updated": "Regra atualizada",
+      "deleted": "Regra excluída",
+      "deleteTitle": "Excluir esta regra?",
+      "deleteMessage": "Esta regra deixará de permitir o destino {{pattern}}."
     },
     "tunnels": {
       "title": "Túneis ativos",
@@ -2537,26 +2590,27 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Destino",
-        "viaAgent": "Via agente",
-        "duration": "Duração",
-        "bytes": "Bytes"
-      }
+        "duration": "Duração"
+      },
+      "openDevice": "Abrir dispositivo",
+      "closed": "Túnel fechado",
+      "closeTitle": "Fechar este túnel?",
+      "closeMessage": "A conexão com {{target}} termina imediatamente para quem a está usando."
     },
     "errors": {
       "loadAllowlist": "Falha ao carregar a lista de permissões",
       "loadActiveTunnels": "Falha ao carregar os túneis ativos",
-      "loadTunnels": "Falha ao carregar os túneis",
       "addRule": "Falha ao adicionar a regra",
       "updateRule": "Falha ao atualizar a regra",
       "deleteRule": "Falha ao excluir a regra",
-      "closeTunnel": "Falha ao fechar o túnel"
+      "closeTunnel": "Falha ao fechar o túnel",
+      "loadSites": "Não foi possível carregar os sites"
+    },
+    "policy": {
+      "note": "As políticas de configuração decidem quais tipos de acesso remoto um dispositivo permite.",
+      "link": "Políticas deste site"
     }
   },
   "accessReviewForm": {
@@ -2791,7 +2845,11 @@
     "todaysCost": "Custo de hoje",
     "monthlyCost": "Custo mensal",
     "messagesToday": "Mensagens de hoje",
-    "tokensThisMonth": "Tokens deste mês"
+    "tokensThisMonth": "Tokens deste mês",
+    "usageLoadFailed": "Não foi possível carregar o uso da IA",
+    "sessionsLoadFailed": "Não foi possível carregar as sessões de IA",
+    "selectOrgForSessions": "As sessões são listadas para uma organização por vez. Os números acima abrangem todas.",
+    "noFlaggedSessions": "Nenhuma sessão de IA sinalizada"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -5432,35 +5490,26 @@
       "split": "Gasto hoje em {{org}}: {{total}} (veredictos de alertas {{verdict}}, triagem de alertas {{alertTriage}}, avaliações do Wisp {{assessment}}, outras execuções {{other}}).",
       "total": "Gasto hoje em {{org}}: {{total}}.",
       "shareRule": "Veredictos de alertas, triagem de alertas e avaliações do Wisp podem usar, cada um, até {{percent}}% do orçamento diário. Quando um deles atinge sua parcela, apenas esse tipo é recusado; as outras execuções continuam até o orçamento diário se esgotar."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Salve as alterações deste agente ou escolha Cancelar para descartá-las.",
+      "discardTitle": "Descartar as alterações deste agente?",
+      "discardMessage": "Suas alterações não foram salvas. Fechar o editor as descarta, assim como qualquer agendamento que você estava editando.",
+      "discardConfirm": "Descartar alterações",
+      "discardNewTitle": "Descartar este novo agente?",
+      "discardNewMessage": "O agente ainda não foi criado. Sair descarta tudo o que você inseriu.",
+      "leaveConfirm": "Este agente tem alterações não salvas. Sair desta página e descartá-las?"
     }
   },
   "apiKeyForm": {
     "devicesRead": "Dispositivos: leitura",
-    "viewDeviceInformationAndStatus": "Ver informações e status do dispositivo",
     "devicesWrite": "Dispositivos: gravação",
-    "createUpdateAndDeleteDevices": "Criar, atualizar e excluir dispositivos",
-    "scriptsRead": "Scripts: leitura",
-    "viewScriptsAndExecutionHistory": "Ver scripts e histórico de execução",
-    "scriptsWrite": "Scripts: gravação",
-    "createAndModifyScripts": "Criar e modificar scripts",
-    "scriptsExecute": "Scripts: execução",
-    "runScriptsOnDevices": "Execute scripts em dispositivos",
-    "alertsRead": "Alertas: leitura",
-    "viewAlertsAndNotifications": "Ver alertas e notificações",
-    "alertsWrite": "Alertas: gravação",
-    "createAndManageAlertRules": "Criar e gerenciar regras de alerta",
-    "reportsRead": "Relatórios: leitura",
-    "viewAndDownloadReports": "Visualizar e baixar relatórios",
-    "reportsWrite": "Relatórios: gravação",
-    "createAndScheduleReports": "Criar e agendar relatórios",
     "aIRead": "IA: leitura",
     "queryDevicesAlertsAndMetricsViaAIMCP": "Consulte dispositivos, alertas e métricas via AI/MCP",
     "aIWrite": "IA: gravação",
     "createAutomationsAndManageAlertsViaAIMCP": "Crie automações e gerencie alertas via AI/MCP",
     "aIExecute": "IA: execução",
     "executeCommandsAndScriptsViaAIMCP": "Execute comandos e scripts via AI/MCP",
-    "usersRead": "Usuários: leitura",
-    "viewUserInformation": "Ver informações do usuário",
     "aPIKeyCreated": "Chave de API criada",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Sua nova chave de API foi criada com sucesso.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Esta chave será exibida apenas uma vez. Copie-a e guarde-a em segurança.",
@@ -5484,7 +5533,9 @@
     "createKey": "Criar chave",
     "organization": "Organização",
     "selectOrganization": "Selecione uma organização…",
-    "organizationRequired": "Escolha a organização à qual esta chave pertence"
+    "organizationRequired": "Escolha a organização à qual esta chave pertence",
+    "readCustomFieldValues": "Ler os valores dos campos personalizados dos dispositivos",
+    "writeCustomFieldValues": "Alterar os valores dos campos personalizados dos dispositivos"
   },
   "apiKeyList": {
     "aPIKeys": "Chaves de API",
@@ -5508,13 +5559,13 @@
     "next": "Próximo",
     "allStatuses": "Todos os status",
     "createYourFirstAPIKeyToGetStarted": "Crie sua primeira chave de API para começar.",
-    "tryAdjustingYourSearchOrFilters": "Tente ajustar sua pesquisa ou filtros.",
     "active": "Ativo",
     "revoked": "Revogado",
     "expired": "Expirado",
     "statusFilterLabel": "Status da chave",
     "expires": "Expira",
-    "neverExpires": "Nunca"
+    "neverExpires": "Nunca",
+    "organizationUnknown": "Nome da organização não disponível"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "Carregando chaves de API...",
@@ -5974,7 +6025,11 @@
     "removeTotpBackupDescription": "Você continuará entrando com sua chave de acesso. Seus códigos de recuperação permanecem os mesmos.",
     "removeTotpPrimaryDescription": "Sua chave de acesso passa a ser seu método principal de login. Seus códigos de recuperação permanecem os mesmos.",
     "removeTotpConfirmWithPasskey": "Você confirmará com sua chave de acesso.",
-    "removing": "Removendo..."
+    "removing": "Removendo...",
+    "smsNoLongerAllowed": "Sua organização não permite mais códigos por SMS, então nenhum pode ser enviado para desativar esta opção. Peça a um administrador para redefinir seu login de dois fatores.",
+    "smsPasskeysFirst": "Remova primeiro suas chaves de acesso. Depois disso, você poderá desativar os códigos SMS.",
+    "smsSentToVerifiedPhone": "Os códigos SMS são enviados para o seu telefone verificado.",
+    "smsWillBeSentToVerifiedPhone": "Os códigos SMS serão enviados para o seu telefone verificado."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Importar do Pax8",
@@ -6021,7 +6076,6 @@
     "onboarding": "Primeiros passos",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Redefina o tour do produto para ver novamente o passo a passo de boas-vindas.",
     "restartTour": "Reiniciar tour",
-    "failedToFetchUserData": "Falha ao buscar dados do usuário",
     "failedToLoadProfileData": "Falha ao carregar dados do perfil",
     "profileUpdatedSuccessfully": "Perfil atualizado com sucesso",
     "avatarSavedButNameUpdateFailed": "A alteração da foto foi salva, mas não foi possível atualizar seu nome: {{error}}",
@@ -6190,7 +6244,8 @@
     "inheritedFromParentRole": "Herdado da função pai",
     "waitingForPermissionCatalog": "Aguardando o carregamento do catálogo de permissões",
     "summary": "{{filtered}} de {{total}} funções",
-    "typeFilterLabel": "Tipo de função"
+    "typeFilterLabel": "Tipo de função",
+    "inheritedPermissionsNotLoaded": "Não foi possível carregar as permissões herdadas"
   },
   "roleSelector": {
     "currentRole": "Função atual",
@@ -6215,7 +6270,9 @@
     "failedToCloneRole": "Falha ao clonar função",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Função clonada, mas falha na aplicação das permissões editadas. Edite a nova função para tentar novamente.",
     "failedToDeleteRole": "Falha ao excluir função",
-    "anErrorOccurred": "Ocorreu um erro"
+    "anErrorOccurred": "Ocorreu um erro",
+    "roleClonedWithoutParent": "Função \"{{name}}\" clonada, mas ela não herda da função pai da original. Faltam: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "Função \"{{name}}\" clonada, mas ela não herda da função pai da original. Ela tem todas as permissões que a original tem agora."
   },
   "settingsSectionNav": {
     "settingsSection": "Seção de configurações",
@@ -6378,7 +6435,8 @@
     "providerUpdated": "Provedor atualizado",
     "providerDeleted": "Provedor excluído",
     "providerEnabled": "Provedor ativado",
-    "providerDisabled": "Provedor desativado"
+    "providerDisabled": "Provedor desativado",
+    "loadDetailsFailed": "Não foi possível carregar as configurações de {{name}}"
   },
   "ssoCallbackAddress": {
     "title": "URI de redirecionamento",
@@ -6659,7 +6717,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Estes são os padrões de SLA do parceiro. Cada chamado usa o SLA aplicável mais específico (substituição do chamado, da categoria e depois da organização); caso contrário, usa estes padrões. Deixe um campo em branco para usar o padrão integrado (somente Urgente e Alta).",
     "couldnTSavePrioritiesAndSLAsRetry": "Não foi possível salvar prioridades e SLAs. Tente novamente.",
     "saving": "Salvando…",
-    "save": "Salvar"
+    "save": "Salvar",
+    "slaTimeFormat": "Informe as metas em minutos ou com horas, por exemplo 4h ou 1h 30m.",
+    "slaTimeInvalid": "Não é um tempo. Informe minutos, ou horas e minutos como 4h ou 1h 30m, até um ano."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Status atualizado",
@@ -7412,6 +7472,14 @@
         "payment_in_flight": "Há um pagamento da organização que será mesclada ainda em andamento. Aguarde a conclusão e tente a mesclagem novamente.",
         "lineage_depth": "Estas organizações já foram mescladas vezes demais, e esta mesclagem excederia a profundidade máxima do histórico de mesclagens.",
         "entra_tenant_conflict": "A organização que será mesclada tem um locatário da Microsoft comprovado, e a organização que permanece também está vinculada a um locatário da Microsoft. Remova um dos vínculos de locatário e tente a mesclagem novamente."
+      },
+      "progressUnknown": {
+        "title": "Não foi possível ler o andamento da mesclagem",
+        "hint": "A mesclagem continua sem esta janela. Você pode fechá-la ou tentar ler o andamento novamente."
+      },
+      "progressNotFound": {
+        "title": "O resultado da mesclagem não é conhecido",
+        "hint": "O servidor não tem mais registro desta mesclagem. Feche esta janela e verifique a lista de organizações."
       }
     },
     "archive": {
@@ -7470,7 +7538,8 @@
       "loadAppliedPolicies": "Não foi possível carregar as políticas que também se aplicam aqui",
       "saveSite": "Falha ao salvar o site",
       "assignPolicy": "Falha ao atribuir política",
-      "removeAssignment": "Falha ao remover atribuição de política"
+      "removeAssignment": "Falha ao remover atribuição de política",
+      "loadPolicyChoices": "Não foi possível carregar as políticas para escolha"
     },
     "saveStatus": {
       "unsaved": "Alterações não salvas",
@@ -7804,7 +7873,9 @@
     "ownerScope": {
       "legend": "Aplica-se a",
       "allOrganizations": "Todas as organizações (em todo o parceiro)",
-      "thisOrganizationOnly": "Somente esta organização"
+      "thisOrganizationOnly": "Somente esta organização",
+      "oneOrganizationOnly": "Apenas uma organização",
+      "chooseOrganization": "Escolha uma organização"
     },
     "actions": {
       "add": "Adicionar campo personalizado",
@@ -7821,9 +7892,12 @@
       "nameRequired": "O nome é obrigatório",
       "keyRequired": "A chave do campo é obrigatória",
       "keyFormat": "A chave do campo deve começar com uma letra e conter apenas letras minúsculas, números e sublinhados",
-      "dropdownChoices": "Os campos suspensos precisam de pelo menos duas opções",
+      "dropdownChoices": "Os campos suspensos precisam de pelo menos duas opções com rótulo e valor",
       "save": "Falha ao salvar o campo personalizado",
-      "delete": "Falha ao excluir o campo personalizado"
+      "delete": "Falha ao excluir o campo personalizado",
+      "organizationRequired": "Escolha a organização à qual este campo se destina.",
+      "organizationUnknown": "Não foi possível determinar a organização. Recarregue a página e tente novamente.",
+      "limitsContradict": "O mínimo não pode ser maior que o máximo."
     },
     "empty": {
       "filtered": "Nenhum campo personalizado corresponde aos seus filtros",
@@ -7888,7 +7962,8 @@
       "deviceTypesHelp": "Deixe em branco para mostrar em todos os tipos de dispositivos",
       "requiredField": "Campo obrigatório",
       "scriptWrite": "Permitir que scripts gravem neste campo",
-      "scriptWriteHelp": "Scripts em execução em um dispositivo podem definir este campo imprimindo ::breeze:custom-fields:: {\"key\": \"value\"}. O valor também aparece na saída salva do script — nunca grave um segredo dessa forma."
+      "scriptWriteHelp": "Scripts em execução em um dispositivo podem definir este campo imprimindo ::breeze:custom-fields:: {\"key\": \"value\"}. O valor também aparece na saída salva do script — nunca grave um segredo dessa forma.",
+      "minLength": "Comprimento mínimo (opcional)"
     },
     "delete": {
       "title": "Excluir campo personalizado",
@@ -9448,5 +9523,10 @@
       "saveError": "Falha ao salvar o aviso",
       "loadFailed": "Falha ao carregar o aviso"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Estas configurações são salvas, mas ainda não são usadas: o Breeze não envia nada com o remetente, o servidor de e-mail, o Slack, os webhooks e os tipos de alerta definidos aqui. Os alertas saem pelos canais de notificação.",
+    "link": "Abrir a entrega de alertas",
+    "partnerText": "As configurações de remetente, servidor de e-mail e Slack são salvas aqui, mas ainda não são usadas: o Breeze não envia nada com elas. As configurações do Pushover são usadas. Os alertas saem pelos canais de notificação."
   }
 }

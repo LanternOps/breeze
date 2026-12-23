@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import userEvent from '@testing-library/user-event';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { InheritableAiBudgetSettings } from '@breeze/shared';
@@ -83,5 +85,31 @@ describe('PartnerAiBudgetsTab approval mode', () => {
     renderTab({});
     expect(document.getElementById('partner-ai-budget-approval-mode')).toBeNull();
     expect(screen.queryByTestId('partner-ai-approvals-mode')).toBeNull();
+  });
+});
+
+describe('PartnerAiBudgetsTab: amounts', () => {
+  function Harness() {
+    const [data, setData] = useState<InheritableAiBudgetSettings>({});
+    return (
+      <>
+        <PartnerAiBudgetsTab data={data} onChange={setData} />
+        <output>{JSON.stringify(data)}</output>
+      </>
+    );
+  }
+
+  it.each([
+    ['partner-ai-budget-monthly-budget', 'monthlyBudgetCents'],
+    ['partner-ai-budget-daily-budget', 'dailyBudgetCents'],
+  ])('typing 50 in %s gives 50, formatted when the field is left', async (id, field) => {
+    const user = userEvent.setup();
+    const { container } = render(<Harness />);
+    const input = document.getElementById(id) as HTMLInputElement;
+    await user.type(input, '50');
+    expect(input.value).toBe('50');
+    expect(container.querySelector('output')!.textContent).toBe(JSON.stringify({ [field]: 5000 }));
+    await user.tab();
+    expect(input.value).toBe('50.00');
   });
 });

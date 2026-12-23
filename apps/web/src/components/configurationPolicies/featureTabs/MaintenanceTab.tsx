@@ -36,7 +36,11 @@ type MaintenanceSettings = {
   suppressAutomations: boolean;
   suppressScripts: boolean;
   rebootIfPending: boolean;
+  /** No control in the form; see `hydrate`. */
+  notifyBeforeMinutes?: number;
 };
+/** The range `maintenanceInlineSettingsSchema` accepts for `notifyBeforeMinutes`. */
+const NOTIFY_BEFORE_MAX_MINUTES = 1440;
 const defaults: MaintenanceSettings = {
   recurrence: "weekly",
   durationHours: 2,
@@ -105,12 +109,18 @@ function normalizeWindowStart(
  * Fields the form does not know stay in the state and go back unchanged on
  * save: the stored notification settings (`notifyBeforeMinutes`,
  * `notifyOnStart`, `notifyOnEnd`) have no control because nothing sends those
- * notifications, and the API would reset a missing one to its default.
+ * notifications, and the API would reset a missing one to its default. A
+ * stored `notifyBeforeMinutes` outside the range the API accepts is moved into
+ * it: every save would fail on a value that the form does not show.
  */
 function hydrate(raw: Partial<MaintenanceSettings>): MaintenanceSettings {
   const merged = { ...defaults, ...raw };
+  const notifyBefore = merged.notifyBeforeMinutes;
   return {
     ...merged,
+    ...(typeof notifyBefore === "number" && {
+      notifyBeforeMinutes: Math.min(Math.max(notifyBefore, 0), NOTIFY_BEFORE_MAX_MINUTES),
+    }),
     windowStart: normalizeWindowStart(merged.recurrence, merged.windowStart),
   };
 }

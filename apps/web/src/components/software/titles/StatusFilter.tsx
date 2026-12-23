@@ -18,6 +18,16 @@ export function policyStatusesFromFilter(filter: FilterConditionGroup | null): P
   return STATUS_ORDER.filter((s) => chosen.has(s));
 }
 
+/** Whether the request can say the whole filter: one choice of known statuses, or several of them joined with OR. */
+export function isPolicyStatusFilter(filter: FilterConditionGroup): boolean {
+  if (filter.conditions.length > 1 && filter.operator !== 'OR') return false;
+  return filter.conditions.every(
+    (c) =>
+      'field' in c && c.field === FILTER_FIELD && c.operator === 'in' && Array.isArray(c.value) && c.value.length > 0 &&
+      c.value.every((v) => (STATUS_ORDER as readonly unknown[]).includes(v)),
+  );
+}
+
 /** The list filter for chosen statuses; none chosen is no filter. */
 export function filterForPolicyStatuses(statuses: readonly PolicyStatus[]): FilterConditionGroup | null {
   const ordered = STATUS_ORDER.filter((s) => statuses.includes(s));

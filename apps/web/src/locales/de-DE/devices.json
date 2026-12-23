@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Kaufdatum gespeichert",
     "purchaseDateSaveFailed": "Kaufdatum konnte nicht gespeichert werden",
     "purchaseDateHelp": "Wird im Bericht zum Hardware-Lebenszyklus für die Austauschplanung verwendet.",
-    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben."
+    "purchaseDateVendorHint": "Aus dem Versanddatum des Herstellers übernommen. Geben Sie ein Datum ein, um es zu überschreiben.",
+    "fieldErrors": {
+      "required": "„{{name}}“ ist erforderlich. Geben Sie einen Wert ein.",
+      "too_short": "„{{name}}“ ist zu kurz: Die Mindestlänge beträgt {{min}}.",
+      "too_long": "„{{name}}“ ist zu lang: Die Höchstlänge beträgt {{max}}.",
+      "pattern_mismatch": "„{{name}}“ entspricht nicht dem Muster dieses Feldes: {{pattern}}",
+      "out_of_range": "„{{name}}“ liegt außerhalb des Bereichs dieses Feldes."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "wahr",
@@ -3772,7 +3779,8 @@
       },
       "noTemplate": "SNMP ist aktiviert, aber es ist keine Vorlage zugewiesen — daher wird nichts abgefragt.",
       "pickTemplate": "Vorlage auswählen",
-      "viewAllOids": "Alle {{count}} OIDs anzeigen"
+      "viewAllOids": "Alle {{count}} OIDs anzeigen",
+      "loadFailed": "Die Überwachungsdaten konnten nicht geladen werden"
     },
     "printer": {
       "low": "Niedrig",
@@ -4070,7 +4078,8 @@
       "type-conflict": "Typkonflikt",
       "key-shadowed": "Schlüssel bereits im anderen Bereich verwendet",
       "org-not-found": "Organisation nicht gefunden",
-      "partner-wide-denied": "Sie dürfen keine organisationsübergreifenden Felder erstellen"
+      "partner-wide-denied": "Sie dürfen keine organisationsübergreifenden Felder erstellen",
+      "invalid-options": "Optionen können nicht gespeichert werden"
     },
     "summary": "{{created}} erstellt, {{skipped}} übersprungen, {{failed}} fehlgeschlagen"
   },
@@ -5488,7 +5497,26 @@
   },
   "deviceAssetRecord": {
     "title": "Asset-Datensatz",
-    "description": "Ansprechpartner, Standort und wer dafür bezahlt."
+    "description": "Ansprechpartner, Gerätegruppen, Standort und wer dafür bezahlt."
+  },
+  "deviceGroupsCard": {
+    "title": "Gerätegruppen",
+    "empty": "Keine Gerätegruppen zum Anzeigen",
+    "openPage": "Gerätegruppen öffnen",
+    "showAll": "Alle {{count}} anzeigen",
+    "siteLimited": "Es werden nur Gruppen Ihrer Standorte angezeigt.",
+    "loadError": "Die Gerätegruppen konnten nicht geladen werden",
+    "selectAllOrgs": "Öffnen Sie die Gruppe und wählen Sie dann „Alle Organisationen“ aus, um sie zu prüfen",
+    "line": {
+      "run": "Jobs dieser Gruppe werden auf diesem Gerät ausgeführt.",
+      "proposed": "Wartet auf die Prüfung durch eine Person. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "removalProposed": "Die Regel trifft nicht mehr zu. Jobs dieser Gruppe werden weiterhin auf diesem Gerät ausgeführt, bis eine Person es entfernt.",
+      "dismissed": "Eine Person hat es abgelehnt. Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "pinnedUnmatched": "An die Gruppe angeheftet, aber die Regel trifft nicht zu. Jobs dieser Gruppe werden auf diesem Gerät erst ausgeführt, wenn eine Person es aufnimmt.",
+      "notAdmitted": "Jobs dieser Gruppe werden auf diesem Gerät nicht ausgeführt.",
+      "refused": "Für diese Gruppe werden wegen ihrer Einrichtung keine Jobs ausgeführt.",
+      "managedByPartner": "Von Ihrem Dienstleister verwaltet, der entscheidet, ob die Jobs der Gruppe auf diesem Gerät ausgeführt werden."
+    }
   },
   "tpmKeyPanel": {
     "title": "TPM-Schlüssel",

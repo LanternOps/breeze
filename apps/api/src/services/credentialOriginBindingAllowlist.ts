@@ -76,4 +76,11 @@ export const CREDENTIAL_ORIGIN_BINDING_ALLOWLIST: readonly CredentialOriginBindi
       'via the same services/backupProviderConfigSecrets.ts helpers (which import credentialOriginBinding ' +
       'directly), instead of importing credentialOriginBinding a second time for an identical check.',
   },
+  {
+    file: 'routes/orgs.ts',
+    reason:
+      'Every settings write (organization, partner, site) goes through resolveIncomingSettingsSecrets() in ' +
+      'services/orgSettingsWrite.ts, which imports credentialOriginBinding and refuses a destination that moves ' +
+      'to another origin while a stored credential is kept. The route only names the marker in a comment.',
+  },
 ] as const;

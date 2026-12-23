@@ -113,7 +113,7 @@
       "noReasonGiven": "Nenhum motivo informado",
       "review": "Revisar",
       "pagination": {
-        "showing": "Mostrando {{from}}–{{to}}",
+        "showing": "Mostrando {{from}}–{{to}} de {{total}}",
         "previous": "Anterior",
         "next": "Próximo"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "Excluir \"{{name}}\" do catálogo?",
       "errors": {
         "load": "Falha ao carregar catálogo",
-        "generic": "Ocorreu um erro",
         "queueTestStatus": "Falha ao enfileirar teste ({{status}})",
         "queueTest": "Falha ao enfileirar teste",
         "deleteEntry": "Falha ao excluir entrada",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Falha ao carregar o catálogo",
-        "generic": "Ocorreu um erro",
         "createEntry": "Falha ao criar o provedor",
         "createRevision": "Falha ao criar a revisão",
         "activate": "Falha ao ativar a revisão",
         "setStatus": "Falha ao atualizar o status",
-        "verify": "A solicitação de verificação falhou"
+        "verify": "A solicitação de verificação falhou",
+        "loadModels": "Não foi possível carregar os modelos que podem ser mapeados"
       },
       "notice": {
         "entryCreated": "Provedor \"{{name}}\" criado.",
@@ -506,7 +505,8 @@
         "submit": "Criar revisão",
         "cancel": "Cancelar",
         "errors": {
-          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão."
+          "noModelsMapped": "Mapeie ao menos um modelo antes de criar uma revisão.",
+          "priceMissing": "Informe cada preço como um número inteiro de centavos. Digite 0 somente se o modelo não custar nada."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Carregando variantes de prompt…",
         "empty": "Nenhuma variante de prompt registrada.",
         "error": "Não foi possível carregar o relatório de variantes de prompt."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Não foi possível carregar mais parceiros"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} foi suspenso",
+      "unsuspended": "A suspensão de {{domain}} foi removida",
+      "forceReleased": "{{domain}} foi liberado à força",
+      "suspendConfirm": {
+        "title": "Suspender {{domain}}?",
+        "message": "Os e-mails que {{partner}} envia de {{domain}} ficam retidos a partir de agora e não são enviados. Poderão ser enviados novamente depois que você remover a suspensão do domínio.",
+        "confirm": "Suspender"
+      },
+      "releaseConfirm": {
+        "title": "Forçar a liberação de {{domain}}?",
+        "message": "O Breeze abre mão de {{domain}} e a linha de {{partner}} é removida. Isso não pode ser desfeito.",
+        "confirm": "Forçar liberação"
       }
     }
   },
@@ -1335,7 +1353,8 @@
         "today": "Hoje",
         "last7Days": "Últimos 7 dias",
         "last30Days": "Últimos 30 dias",
-        "custom": "Personalizado"
+        "custom": "Personalizado",
+        "any": "Qualquer data"
       },
       "actions": {
         "login": "login",
@@ -1372,13 +1391,13 @@
         "details": "Detalhes:",
         "ip": "IP:",
         "userAgent": "Agente do usuário:",
-        "session": "Sessão:"
+        "session": "Sessão:",
+        "result": "Resultado:"
       }
     },
     "auditLogViewer": {
       "title": "Trilha de auditoria",
       "description": "Acompanhe ações de usuários, operações sensíveis e alterações do sistema.",
-      "retry": "Tentar novamente",
       "filters": "Filtros",
       "clear": "Limpar",
       "exportLogs": "Exportar logs",
@@ -1386,8 +1405,7 @@
       "viewDetails": "Ver detalhes",
       "errors": {
         "export": "Falha ao exportar os logs de auditoria",
-        "fetch": "Falha ao buscar logs de auditoria",
-        "load": "Falha ao carregar logs de auditoria"
+        "fetch": "Falha ao buscar logs de auditoria"
       },
       "columns": {
         "timestamp": "Data/hora",
@@ -1395,7 +1413,8 @@
         "action": "Ação",
         "resource": "Recurso",
         "details": "Detalhes",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Resultado"
       },
       "expanded": {
         "fullDetails": "Detalhes completos",
@@ -1412,6 +1431,19 @@
         "previous": "Anterior",
         "page": "Página {{page}}",
         "next": "Próximo"
+      },
+      "results": {
+        "success": "Bem-sucedida",
+        "failure": "Falhou",
+        "denied": "Negada"
+      },
+      "object": "logs de auditoria",
+      "exportCut": "{{total}} linhas correspondem. A exportação grava apenas as {{limit}} mais recentes e informa isso no arquivo. Filtre por um período menor para obter o restante.",
+      "exportLimit": "Uma exportação grava no máximo as {{limit}} linhas mais recentes. Se houver mais, o arquivo informa isso.",
+      "timeout": {
+        "addDates": "Com um intervalo de datas, a busca é mais rápida.",
+        "lastSevenDays": "Mostrar os últimos 7 dias",
+        "shortenDates": "Escolha um intervalo de datas menor para que a busca seja mais rápida."
       }
     },
     "userActivityReport": {

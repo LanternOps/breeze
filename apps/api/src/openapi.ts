@@ -2684,7 +2684,20 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                       properties: {
                         networkInterfaces: { type: 'array', items: { type: 'object' } },
                         recentMetrics: { type: 'array', items: { $ref: '#/components/schemas/DeviceMetrics' } },
-                        groups: { type: 'array', items: { $ref: '#/components/schemas/DeviceGroup' } }
+                        groups: {
+                          type: 'array',
+                          description: 'The device\'s stored group memberships only. For each group\'s effect on the device (whether its jobs run on it, and its admission state) use GET /devices/{id}/groups.',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              groupId: { type: 'string', format: 'uuid' },
+                              groupName: { type: 'string' },
+                              groupType: { type: 'string', enum: ['static', 'dynamic'] },
+                              addedAt: { type: 'string', format: 'date-time' },
+                              addedBy: { type: 'string', enum: ['manual', 'dynamic_rule', 'policy'], description: 'How the membership was added' }
+                            }
+                          }
+                        }
                       }
                     }
                   ]
@@ -2742,6 +2755,46 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+    '/devices/{id}/groups': {
+      get: {
+        operationId: 'getDeviceGroupStandings',
+        tags: ['Devices'],
+        summary: 'List the device groups a device is in',
+        description: 'Each device group the caller may see that applies to the device, whether jobs aimed at the group run on the device and, for a reviewed group, the device\'s admission state in the group\'s review list. A device a person admitted is listed also when the group\'s rule no longer matches it; a dismissed device is listed while the group still holds it. A removed device has no groups. An organization user gets a partner-wide group by name, type and owner, with `jobs` and `admissionState` null. A caller limited to sites gets the groups of those sites. Requires devices:read.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The groups, by name',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string', format: 'uuid' },
+                          name: { type: 'string' },
+                          type: { type: 'string', enum: ['static', 'dynamic'] },
+                          ownerScope: { type: 'string', enum: ['organization', 'partner'] },
+                          jobs: { type: 'string', enum: ['run', 'not_admitted', 'refused'], nullable: true, description: 'Whether jobs aimed at the group run on this device. refused: the group cannot be a job target. Null: not told to this caller' },
+                          admissionState: { type: 'string', enum: ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched'], nullable: true, description: 'Null: the group is not reviewed, its rule ran into the time limit, or not told to this caller' }
+                        }
+                      }
+                    },
+                    siteLimited: { type: 'boolean', description: 'The caller is limited to some sites, so only groups of those sites are listed' }
+                  }
+                }
+              }
+            }
+          },
+          '403': { description: 'Permission denied, or the device is outside the caller\'s sites' },
+          '404': { $ref: '#/components/responses/NotFound' }
         }
       }
     },
@@ -3706,13 +3759,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                               index: { type: 'integer' },
                               annotation: {
                                 type: 'string',
-                                enum: ['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied'],
+                                enum: ['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied', 'invalid-options'],
                                 description:
                                   'create = no field owns this key on the row\'s axis; already-exists = same axis, same type (skipped at commit); '
                                   + 'type-conflict = same axis different type, or the key appears twice in the file; '
                                   + 'key-shadowed = the key is taken on the OTHER ownership axis (W03 anti-shadowing trigger); '
                                   + 'org-not-found = the organization is absent or out of reach; '
-                                  + 'partner-wide-denied = the caller may not create all-organizations fields.',
+                                  + 'partner-wide-denied = the caller may not create all-organizations fields; '
+                                  + 'invalid-options = the options cannot be saved, for example a pattern that cannot be checked (see conflictReason).',
                               },
                               existingId: { type: 'string', format: 'uuid', nullable: true },
                               existingType: { type: 'string', nullable: true },
@@ -3791,7 +3845,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                             type: 'string',
                             enum: [
                               'org-not-found', 'type-conflict', 'key-shadowed', 'annotation-changed',
-                              'match-changed', 'partner-wide-denied', 'write-failed',
+                              'match-changed', 'partner-wide-denied', 'invalid-options', 'write-failed',
                             ],
                           },
                         },
@@ -3869,7 +3923,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                                     + 'not-applicable-to-device = the definition is scoped to other deviceTypes; '
                                     + 'device-unresolved = the row itself did not resolve, so no value on it can be judged.',
                                 },
-                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'invalid_date'] },
+                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'too_short', 'pattern_mismatch', 'required', 'invalid_date'] },
                                 warning: { type: 'string', description: 'Advisory and orthogonal to outcome — e.g. a key that feeds the device\'s partner-integration stableIdentifiers.' },
                               },
                             },

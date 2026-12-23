@@ -2,8 +2,9 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { db } from '../db';
 import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
-import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
-import { isWithinBackupWindow, type BackupWindow } from './backupSeedBlock';
+import { AUTO_SLICE_ENABLED, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
+import { supportsBackupSeed } from './backupHelperProtocols';
+import { isWithinBackupWindow, laterSeriesSql, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
 
 export { deferredSlice };
@@ -33,14 +34,17 @@ export function seedHold({hold, holdReason}: Hold, enabled: boolean, capable: bo
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Series = typeof seeds.$inferSelect;
 type Selection = Pick<Series, 'deviceId' | 'orgId' | 'configId' | 'featureLinkId'> & {backupMode?: Series['backupMode']};
-export type CheckAlerts = (series: Series & {siteId?: string | null}, now: Date, countWindow: boolean) => Promise<void>;
+export type CheckAlerts = (series: Series & {siteId?: string | null; laterSeries?: boolean}, now: Date, countWindow: boolean) => Promise<void>;
 
 // All callers hold the selection advisory lock. Lock the open row too: promotion,
 // pause and resume can independently change eligibility while a tick is waiting.
 export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: {id: string; alerts: CheckAlerts}) {
   const enabled = progressiveSeedingEnabledForOrg(key.orgId);
   if (!enabled && !monitor) return null;
-  const [row] = await tx.select({series: seeds, capability: devices.backupSeedProtocolVersion, status: devices.status, siteId: devices.siteId})
+  const [row] = await tx.select({
+    series: seeds, laterSeries: laterSeriesSql(), capability: devices.backupSeedProtocolVersion,
+    status: devices.status, siteId: devices.siteId,
+  })
     .from(seeds).innerJoin(devices, and(eq(devices.id, seeds.deviceId), eq(devices.orgId, seeds.orgId)))
     .where(and(eq(seeds.orgId, key.orgId), eq(seeds.deviceId, key.deviceId), eq(seeds.configId, key.configId),
       sql`${seeds.featureLinkId} IS NOT DISTINCT FROM ${key.featureLinkId}`,
@@ -55,13 +59,21 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   const applies = !key.featureLinkId || (policy?.featureLinkId === key.featureLinkId && policy.configId === key.configId &&
     !policy.selectionError && (key.backupMode ? !!spec : !policy.selectionSpecs));
   const within = isWithinBackupWindow((policy?.settings?.schedule ?? {}) as BackupWindow, now, policy?.resolvedTimezone);
-  const next = seedHold(series, enabled, capability === 1, within);
+  // Before the first checkpoint verifies, a retry needs the same automatic
+  // decision. Later reconciliations use the ordinary seed protocol.
+  const autoRetry = series.phase === 'reconciling' && series.epoch === 0 &&
+    series.nextOrdinal === 1 && !!series.baseSnapshotDbId;
+  const capable = autoRetry ? capability === 2 : supportsBackupSeed(capability);
+  // A monitor tick must not start an ordinary backup every five minutes
+  // during rollback. Manual and scheduled jobs still reach ordinary dispatch.
+  const monitorPaused = monitor && autoRetry && !AUTO_SLICE_ENABLED;
+  const next = seedHold(series, enabled && !monitorPaused, capable, within);
   if (next.hold !== series.hold || next.holdReason !== series.holdReason) {
     await tx.update(seeds).set({...next, updatedAt: now}).where(eq(seeds.id, series.id));
     Object.assign(series, next);
   }
   if (monitor) {
-    await monitor.alerts({...series, siteId: row.siteId}, now, applies && !series.hold && status === 'online');
+    await monitor.alerts({...series, laterSeries: row.laterSeries, siteId: row.siteId}, now, applies && !series.hold && status === 'online');
     if (!series.hold) {
       const [current] = await tx.select({hold: seeds.hold}).from(seeds).where(eq(seeds.id, series.id)).limit(1);
       if (current?.hold) series.hold = current.hold;
@@ -69,7 +81,8 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   }
   // A downgraded helper must still run ordinary jobs. An unsupported
   // destination can be probed again at dispatch after a layout change.
-  if (!monitor && (capability !== 1 || series.hold === 'unsupported_destination')) return null;
+  const blocked = series.hold || series.reconcileAttempts >= 3;
+  if (!monitor && (!capable || series.hold === 'unsupported_destination' || (row.laterSeries && blocked))) return null;
   return {series, targets: spec?.targets ?? null, allowed: applies && !series.hold &&
     !(series.reconcileAttempts >= 3) && !series.pendingSnapshotDbId && (!monitor || status === 'online')};
 }

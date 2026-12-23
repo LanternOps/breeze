@@ -40,14 +40,19 @@ export const INVALID_CUSTOM_FIELD_VALUE_MESSAGE =
  * `deviceOsType` mirrors the `not_applicable_to_device` gate scriptWriteBack.ts
  * already applies for a definition scoped to specific `deviceTypes` — a null
  * (unknown) osType is treated as non-matching, same as scriptWriteBack.
+ *
+ * `storedValues` is the device's `custom_fields` projection: a value sent back
+ * unchanged stays valid when its definition has become stricter.
  */
 export async function validateCustomFieldMap(
   orgId: string,
   deviceOsType: string | null,
   updates: Record<string, unknown>,
+  storedValues?: unknown,
 ): Promise<CustomFieldMapResult> {
   const definitions = await loadVisibleCustomFieldDefinitions(orgId);
   const byKey = new Map(definitions.map((d) => [d.fieldKey, d]));
+  const stored = (storedValues !== null && typeof storedValues === 'object' ? storedValues : {}) as Record<string, unknown>;
   const rejected: CustomFieldMapRejection[] = [];
   const values: Record<string, string | number | boolean | null> = {};
   const writes: CustomFieldValueWrite[] = [];
@@ -66,7 +71,7 @@ export async function validateCustomFieldMap(
       rejected.push({ fieldKey, reason: 'not_applicable_to_device' });
       continue;
     }
-    const result = validateCustomFieldValue(definition, raw);
+    const result = validateCustomFieldValue(definition, raw, stored[fieldKey]);
     if (!result.ok) {
       rejected.push({ fieldKey, reason: result.reason });
       continue;

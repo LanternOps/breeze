@@ -414,17 +414,17 @@ describe('OrgAiBudgetSettings — approval mode has its own card, not the budget
     expect((scoped.getByTestId('org-ai-approval-mode-save') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  // PUT /ai/budget has no null for approvalMode, so "Default" cannot clear an
-  // org-set mode; offering it would toast "saved" and snap back.
-  it('an org-set approval mode does not offer the Default option it cannot save', async () => {
+  it('an org-set approval mode can go back to Default, sent as null', async () => {
     mockEffective({ ...DEFAULT_BUDGET, approvalMode: 'auto_approve' });
     const { container } = render(<OrgAiBudgetSettings orgId="org-1" section="approvals" />);
     const scoped = within(container);
 
     const select = (await scoped.findByTestId('org-ai-approval-mode')) as HTMLSelectElement;
     expect(select.value).toBe('auto_approve');
-    const defaultOption = Array.from(select.options).find((o) => o.value === '');
-    expect(defaultOption?.disabled).toBe(true);
+    expect(Array.from(select.options).find((o) => o.value === '')?.disabled).toBe(false);
+    fireEvent.change(select, { target: { value: '' } });
+    fireEvent.click(scoped.getByTestId('org-ai-approval-mode-save'));
+    await waitFor(() => expect(budgetPut().body).toEqual({ approvalMode: null }));
   });
 
   it('an inherited approval mode shows Default selected and enabled', async () => {
@@ -456,5 +456,21 @@ describe('OrgAiBudgetSettings — approval mode has its own card, not the budget
 
     await waitFor(() => expect(select.getAttribute('aria-invalid')).toBe('true'));
     expect(scoped.getByTestId('org-ai-budget-error-approvalMode').textContent).toBe('Invalid option');
+  });
+});
+
+describe('OrgAiBudgetSettings: clearing clears', () => {
+  it.each([
+    ['org-ai-budget-enabled', { enabled: false }, 'enabled'],
+    ['org-ai-budget-max-turns', { maxTurnsPerSession: 10 }, 'maxTurnsPerSession'],
+    ['org-ai-budget-messages-minute', { messagesPerMinutePerUser: 5 }, 'messagesPerMinutePerUser'],
+    ['org-ai-budget-messages-hour', { messagesPerHourPerOrg: 60 }, 'messagesPerHourPerOrg'],
+    ['org-ai-budget-tool-rate-limit-multiplier', { toolRateLimitMultiplier: 3 }, 'toolRateLimitMultiplier'],
+  ])('%s emptied is sent as null', async (testId, stored, field) => {
+    mockEffective({ ...DEFAULT_BUDGET, ...stored });
+    const { findByTestId, getByTestId } = renderTab();
+    fireEvent.change(await findByTestId(testId), { target: { value: '' } });
+    fireEvent.click(getByTestId('org-ai-budget-save'));
+    await waitFor(() => expect(budgetPut().body).toEqual({ [field]: null }));
   });
 });

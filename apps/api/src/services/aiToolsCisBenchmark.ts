@@ -197,7 +197,8 @@ registerTool({
     const [summaryRow] = await db
       .select({
         total: sql<number>`count(*)`,
-        averageScore: sql<number | null>`round(avg(${rankedResults.score}))`,
+        // As `cisDeviceScore`: a scan that evaluated no checks is stored with 100, which is not a score.
+        averageScore: sql<number | null>`round(avg(${rankedResults.score}) filter (where ${rankedResults.totalChecks} > 0))`,
         failingDevices: sql<number>`coalesce(sum(case when ${rankedResults.failedChecks} > 0 then 1 else 0 end), 0)`,
       })
       .from(rankedResults)
@@ -252,7 +253,7 @@ registerTool({
     }));
 
     const totalMatched = Number(summaryRow?.total ?? 0);
-    // Null when nothing matched: no results means no score, never a perfect one.
+    // Null when no matching scan evaluated anything: no score, never a perfect one.
     const averageScore = summaryRow?.averageScore == null ? null : Number(summaryRow.averageScore);
     const failingDevices = Number(summaryRow?.failingDevices ?? 0);
 

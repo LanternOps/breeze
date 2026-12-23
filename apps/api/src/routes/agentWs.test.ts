@@ -4662,8 +4662,8 @@ describe('backup command_result non-terminal guards (guard ordering integration)
   const jobId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   const backupJobRow = { id: jobId, orgId: 'org-123', deviceId: 'device-123', agentId: 'agent-123' };
 
-  async function enqueueRunResult(stdout: object) {
-    vi.mocked(isRedisAvailable).mockReturnValue(true);
+  async function sendRunResult(result: object | string, queued: boolean) {
+    vi.mocked(isRedisAvailable).mockReturnValue(queued);
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
     vi.mocked(db.select)
       .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
@@ -4672,12 +4672,61 @@ describe('backup command_result non-terminal guards (guard ordering integration)
     vi.mocked(consumeDispatchedExpectation).mockResolvedValue({ ok: true });
     await handlers.onMessage({
       data: JSON.stringify({
-        type: 'command_result', commandId: jobId, status: 'completed', result: JSON.stringify(stdout),
+        type: 'command_result', commandId: jobId, status: 'completed', result,
       }),
     } as any, ws as any);
+  }
+
+  async function enqueueRunResult(stdout: object) {
+    await sendRunResult(JSON.stringify(stdout), true);
     expect(enqueueBackupResults).toHaveBeenCalledOnce();
     return JSON.stringify(vi.mocked(enqueueBackupResults).mock.calls[0]![3]);
   }
+
+  const fit = { seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedFit: true };
+  it.each([true, false])('keeps the fit echoes from an outbox replay (queued %s)', async (queued) => {
+    const result = {
+      ...fit, jobId, status: 'completed', snapshot: { id: 'new', baseSnapshotId: 'parent' },
+      filesBackedUp: 3, bytesBackedUp: 18, referencedFiles: 1, attestation: { statement: 'signed' },
+    };
+    vi.mocked(applyBackupCommandResultToJob).mockResolvedValue({
+      applied: true, snapshotDbId: 'db-new', providerSnapshotId: 'new',
+    });
+    await sendRunResult(result, queued);
+    if (queued) {
+      const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+      const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+      const call = vi.mocked(enqueueBackupResults).mock.calls[0]!;
+      expect(call[0]).toBe(jobId);
+      expect(call[5]).toMatchObject({ dispatchExpectationVerified: true });
+      const payload = backupProcessResultSchema.parse(JSON.parse(JSON.stringify(call[3])));
+      expect(backupCommandResultSchema.parse(payload)).toEqual(result);
+    } else {
+      expect(applyBackupCommandResultToJob).toHaveBeenCalledWith(expect.objectContaining({
+        jobId, dispatchExpectationVerified: true, result: expect.objectContaining(result),
+      }));
+    }
+  });
+
+  it('preserves a fit with coverage for the job to reject', async () => {
+    const result = { ...fit, seedCoverageKind: 'seed_checkpoint', snapshotId: 'new' };
+    expect(JSON.parse(await enqueueRunResult(result))).toMatchObject(result);
+  });
+
+  it('keeps snapshot coverage identifiers and the parent for fit checks without forwarding paths', async () => {
+    const { backupProcessResultSchema } = await import('../jobs/queueSchemas');
+    const { backupCommandResultSchema } = await import('./backup/resultSchemas');
+    const snapshot = {
+      id: 'new', baseSnapshotId: 'parent', coverageKind: 'seed_checkpoint',
+      coverage: { seriesId: null, ordinal: 1 }, seedExcludeFingerprint: 'a'.repeat(64),
+    };
+    const queued = backupProcessResultSchema.parse(JSON.parse(await enqueueRunResult({
+      status: 'partial', seedSeriesId: null, seedOrdinal: 1, seedBaseEpoch: 0, seedCoverageKind: 'seed_checkpoint',
+      snapshot: { ...snapshot, coverage: { ...snapshot.coverage, pendingRoots: ['private'] } },
+    })));
+    expect(queued.agentStatus).toBe('partial');
+    expect(backupCommandResultSchema.parse(queued).snapshot).toStrictEqual(snapshot);
+  });
 
   // Outbox Flush resends the original CommandResult, including its JSON string.
   // Exercise both schemas and the hand-maintained forwarding literal.
@@ -4724,6 +4773,7 @@ describe('backup command_result non-terminal guards (guard ordering integration)
         { seedOrdinal: 0 }, { seedFilesCarried: -1 }, { seedBytesCovered: 1.5 }, { seedBaseEpoch: '1' },
         { seedCoverageKind: 'completed' }, { seedSeriesId: 'bogus' }, { seedCaptureEndedAt: 'not-a-date' },
         { seedDeclinedReason: 'unknown' }, { seedStopReason: {} }, { seedInventoryComplete: 1 },
+        { seedFit: 'true' }, { seedFit: null }, { seedFit: false },
       ]) {
         expect(schema.safeParse({ status: 'completed', ...invalid }).success).toBe(false);
       }

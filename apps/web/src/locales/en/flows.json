@@ -83,6 +83,10 @@
     "deleteHasHistory": "This flow has been enabled or moved from a job, so it can no longer be deleted. Disable it instead.",
     "deleteHasHistoryLink": "Open the job"
   },
+  "flowRecord": {
+    "object": "flow",
+    "slug": "Slug"
+  },
   "step": {
     "tool": "Tool",
     "tier": "Tier {{tier}}",
@@ -816,6 +820,10 @@
       "convertAll": "Start shadow for all convertible",
       "converting": "Starting…",
       "bulkSummary": "Started {{created}}, skipped {{skipped}}.",
+      "bulkFailedJobs_one": "{{count}} job failed. Try again.",
+      "bulkFailedJobs_other": "{{count}} jobs failed. Try again.",
+      "bulkNotAttempted_one": "{{count}} job was not attempted because the data is busy. Try again later.",
+      "bulkNotAttempted_other": "{{count}} jobs were not attempted because the data is busy. Try again later.",
       "newJobOpensFlows": "New flow"
     }
   },

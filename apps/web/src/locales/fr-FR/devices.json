@@ -1732,7 +1732,14 @@
     "purchaseDateSaved": "Date d’achat enregistrée",
     "purchaseDateSaveFailed": "Impossible d’enregistrer la date d’achat",
     "purchaseDateHelp": "Utilisée par le rapport sur le cycle de vie du matériel pour planifier le remplacement.",
-    "purchaseDateVendorHint": "Issue de la date d’expédition du fabricant. Saisissez une date pour la remplacer."
+    "purchaseDateVendorHint": "Issue de la date d’expédition du fabricant. Saisissez une date pour la remplacer.",
+    "fieldErrors": {
+      "required": "« {{name}} » est obligatoire. Saisissez une valeur.",
+      "too_short": "« {{name}} » est trop court : la longueur minimale est de {{min}}.",
+      "too_long": "« {{name}} » est trop long : la longueur maximale est de {{max}}.",
+      "pattern_mismatch": "« {{name}} » ne respecte pas le modèle défini pour ce champ : {{pattern}}",
+      "out_of_range": "« {{name}} » est en dehors de la plage définie pour ce champ."
+    }
   },
   "deviceIpHistoryTab": {
     "true": "Vrai",
@@ -3772,7 +3779,8 @@
       },
       "noTemplate": "SNMP est activé, mais aucun modèle n’est attribué : aucune donnée n’est donc interrogée.",
       "pickTemplate": "Choisir un modèle",
-      "viewAllOids": "Afficher les {{count}} OID"
+      "viewAllOids": "Afficher les {{count}} OID",
+      "loadFailed": "Les données de supervision n’ont pas pu être chargées"
     },
     "printer": {
       "low": "Faible",
@@ -4070,7 +4078,8 @@
       "type-conflict": "Conflit de type",
       "key-shadowed": "Clé déjà utilisée dans l'autre portée",
       "org-not-found": "Organisation introuvable",
-      "partner-wide-denied": "Vous ne pouvez pas créer de champs pour toutes les organisations"
+      "partner-wide-denied": "Vous ne pouvez pas créer de champs pour toutes les organisations",
+      "invalid-options": "Les options ne peuvent pas être enregistrées"
     },
     "summary": "{{created}} créés, {{skipped}} ignorés, {{failed}} échoués"
   },
@@ -5488,7 +5497,26 @@
   },
   "deviceAssetRecord": {
     "title": "Fiche de l’actif",
-    "description": "Qui contacter, où il se trouve et qui le paie."
+    "description": "Qui contacter, à quels groupes d’appareils il appartient, où il se trouve et qui le paie."
+  },
+  "deviceGroupsCard": {
+    "title": "Groupes d’appareils",
+    "empty": "Aucun groupe d’appareils à afficher",
+    "openPage": "Ouvrir les groupes d’appareils",
+    "showAll": "Afficher les {{count}}",
+    "siteLimited": "Seuls les groupes de vos sites sont affichés.",
+    "loadError": "Impossible de charger les groupes d’appareils",
+    "selectAllOrgs": "Ouvrez le groupe, puis sélectionnez Toutes les organisations pour l’examiner",
+    "line": {
+      "run": "Les tâches de ce groupe s’exécutent sur cet appareil.",
+      "proposed": "En attente d’examen par une personne. Les tâches de ce groupe ne s’exécutent pas sur cet appareil.",
+      "removalProposed": "La règle ne correspond plus. Les tâches de ce groupe s’exécutent encore sur cet appareil jusqu’à ce qu’une personne le retire.",
+      "dismissed": "Une personne l’a écarté. Les tâches de ce groupe ne s’exécutent pas sur cet appareil.",
+      "pinnedUnmatched": "Épinglé au groupe, mais la règle ne correspond pas. Les tâches de ce groupe ne s’exécutent pas sur cet appareil tant qu’une personne ne l’a pas admis.",
+      "notAdmitted": "Les tâches de ce groupe ne s’exécutent pas sur cet appareil.",
+      "refused": "Aucune tâche ne s’exécute sur ce groupe en raison de sa configuration.",
+      "managedByPartner": "Géré par votre prestataire de services, qui décide si ses tâches s’exécutent sur cet appareil."
+    }
   },
   "tpmKeyPanel": {
     "title": "Clé TPM",

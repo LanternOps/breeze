@@ -26,6 +26,7 @@
       "loadingComplianceStatus": "Konformitätsstatus wird geladen...",
       "complianceStatus": "Compliance-Status",
       "perDeviceEvaluationOfThisPolicyS": "Auswertung der Compliance-Regeln dieser Richtlinie pro Gerät (wird automatisch neu ausgewertet).",
+      "coverageNote": "Die Zahlen sind die letzten Ergebnisse der aktuellen Regeln der Richtlinie. Ein Gerät, für das die Richtlinie nicht mehr gilt, behält hier sein letztes Ergebnis.",
       "total": "Insgesamt",
       "compliant": "Konform",
       "nonCompliant": "Nicht konform",
@@ -1704,7 +1705,6 @@
       "deactivateAction": "Deaktivieren",
       "archiveAction": "Archivieren",
       "restoreAction": "Wiederherstellen",
-      "restoreHint": "Stellt die Richtlinie als Inaktiv wieder her.",
       "deactivateConfirmTitle": "Diese Richtlinie deaktivieren?",
       "deactivateConfirmMessage": "Sie wendet ihre Einstellungen nicht mehr auf die Geräte an, die sie direkt anvisiert. Sie können sie später wieder aktivieren.",
       "deactivateImpactDirect": "Sie gilt direkt für {{devices}}: Diese erhalten ihre Einstellungen nicht mehr.",
@@ -2794,5 +2794,10 @@
       "replacesWaiting_one": "Auf {{count}} Gerät wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
       "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht."
     }
+  },
+  "policyRecord": {
+    "object": "Konfigurationsrichtlinie",
+    "changingState": "Der Richtlinienstatus wird gerade geändert.",
+    "unsavedKept": "Ihre nicht gespeicherten Änderungen bleiben erhalten."
   }
 }
