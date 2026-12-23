@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Assistenza",
     "connect": "Connetti"
   },
+  "imapMailbox": {
+    "title": "Caselle di posta IMAP",
+    "description": "Verifica e salva una casella di assistenza ospitata sul tuo server. Questa versione non importa le email.",
+    "unavailable": "Il gestore del server ha disattivato la configurazione IMAP.",
+    "loadFailed": "Impossibile caricare le caselle di posta IMAP.",
+    "verified": "Connessione verificata",
+    "add": "Aggiungi casella IMAP",
+    "edit": "Modifica connessione",
+    "address": "Indirizzo della casella di posta",
+    "host": "Nome host IMAP",
+    "username": "Nome utente IMAP",
+    "password": "Password per app IMAP",
+    "folder": "Cartella IMAP",
+    "save": "Verifica e salva",
+    "cancel": "Annulla",
+    "saved": "Connessione IMAP verificata e salvata.",
+    "saveFailed": "Impossibile salvare la connessione IMAP.",
+    "disable": "Disattiva casella di posta",
+    "disableDescription": "La password per app salvata verrà rimossa. Per riconnettere la casella, dovrai inserirla di nuovo.",
+    "disabled": "Casella di posta disattivata",
+    "disableFailed": "Impossibile disattivare la casella IMAP."
+  },
   "gmailMailbox": {
     "title": "Casella di assistenza Google Workspace",
     "description": "Collega una casella Google Workspace per trasformare le email dei clienti in ticket. Viene usata la delega a livello di dominio, quindi non servono modifiche MX o di inoltro né reindirizzamenti OAuth.",
