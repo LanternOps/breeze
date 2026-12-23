@@ -23,7 +23,14 @@ function unsupportedBody(t: TFunction<'remote'>, variant: UnsupportedVariant): s
   }
 }
 
-export function UnsupportedBrowserCard({ deviceId, variant }: { deviceId: string; variant: UnsupportedVariant }) {
+interface Props {
+  deviceId: string;
+  variant: UnsupportedVariant;
+  /** Not a Chromium browser: it may offer H.264 before it has the plugin that decodes it. */
+  pluginMayBeLoading?: boolean;
+}
+
+export function UnsupportedBrowserCard({ deviceId, variant, pluginMayBeLoading = false }: Props) {
   const { t } = useTranslation('remote');
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle');
   const viewer = getViewerDownloadInfo();
@@ -67,6 +74,7 @@ export function UnsupportedBrowserCard({ deviceId, variant }: { deviceId: string
       )}
     >
       <p>{unsupportedBody(t, variant)}</p>
+      {variant === 'decode' && pluginMayBeLoading && <p>{t('browserDesktop.unsupported.pluginLoading')}</p>}
       {copy === 'failed' && (
         <p role="alert" data-testid="browser-desktop-copy-failed" className="text-destructive-ink">
           {t('browserDesktop.actions.copyFailed')}

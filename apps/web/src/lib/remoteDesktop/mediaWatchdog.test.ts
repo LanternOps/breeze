@@ -23,7 +23,7 @@ function setup() {
   return { dog, io, run, jump: (ms: number) => { now += ms; } };
 }
 
-const FRAME = { width: 1920 };
+const FRAME = { width: 1920, height: 1080 };
 
 /** A session with a picture: some packets and frames so far. */
 function withPicture() {
@@ -96,10 +96,26 @@ describe('before the first frame', () => {
 
   it('first presented frame → onFirstFrame once', () => {
     const { dog, io } = setup();
-    dog.onFramePresented({ width: 0 });
+    dog.onFramePresented({ width: 0, height: 0 });
     expect(io.onFirstFrame).not.toHaveBeenCalled();
     dog.onFramePresented(FRAME);
     dog.onFramePresented(FRAME);
+    expect(io.onFirstFrame).toHaveBeenCalledOnce();
+  });
+
+  it.each([[2, 2], [15, 1080], [1920, 15]])('a frame of %i x %i is no picture: it opens nothing and the limits go on', (width, height) => {
+    const { dog, io, run } = setup();
+    const unseen = () => ({ packetsReceived: 100, framesDecoded: 1 });
+    run(1000, unseen);
+    dog.onFramePresented({ width, height });
+    expect(io.onFirstFrame).not.toHaveBeenCalled();
+    run(T.presentGraceMs, unseen);
+    expect(io.onTerminal.mock.calls).toEqual([['present']]);
+  });
+
+  it('16 x 16 is the smallest picture', () => {
+    const { dog, io } = setup();
+    dog.onFramePresented({ width: 16, height: 16 });
     expect(io.onFirstFrame).toHaveBeenCalledOnce();
   });
 });

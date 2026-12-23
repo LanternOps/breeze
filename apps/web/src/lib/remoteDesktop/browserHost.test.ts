@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PeerMediaContext } from '@breeze/remote-desktop-ui';
+import { ClipboardReadRefusedError, type PeerMediaContext } from '@breeze/remote-desktop-ui';
 import { runLogoutHooks } from '@/stores/logoutHooks';
 import { useAuthStore, type User } from '@/stores/auth';
 import { LATE_CLAIM_MS, createBrowserHost, type BrowserHost } from './browserHost';
@@ -123,13 +123,48 @@ describe('clipboard', () => {
     expect(await read).toBeNull();
   });
 
-  it('a refused read is null', async () => {
-    clipboard.readText.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
-    clipboard.read.mockRejectedValue(new DOMException('denied', 'NotAllowedError'));
-    const { host } = connect();
-    expect(await host.clipboard.readText()).toBeNull();
-    expect(await host.clipboard.readImagePng()).toBeNull();
-    expect(await host.readPasteText()).toBeNull();
+  describe('a read that fails', () => {
+    const permission = (query: () => Promise<{ state: string }>) =>
+      Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query } });
+    const fail = (err: unknown) => { clipboard.readText.mockRejectedValue(err); clipboard.read.mockRejectedValue(err); };
+    const reads = (host: BrowserHost) => [host.clipboard.readText(), host.clipboard.readImagePng(), host.readPasteText()];
+    afterEach(() => { Reflect.deleteProperty(navigator, 'permissions'); });
+
+    it('is a refusal when the browser does not allow it', async () => {
+      fail(new DOMException('denied', 'NotAllowedError'));
+      const { host } = connect();
+      for (const read of reads(host)) await expect(read).rejects.toBeInstanceOf(ClipboardReadRefusedError);
+    });
+
+    it('is a refusal when the permission says denied, whatever the error', async () => {
+      fail(new DOMException('no', 'DataError'));
+      const query = vi.fn(async () => ({ state: 'denied' }));
+      permission(query);
+      const { host } = connect();
+      for (const read of reads(host)) await expect(read).rejects.toBeInstanceOf(ClipboardReadRefusedError);
+      expect(query).toHaveBeenCalledWith({ name: 'clipboard-read' });
+    });
+
+    it.each([
+      ['the permission is granted', async () => ({ state: 'granted' })],
+      ['the browser has no such permission', async () => { throw new TypeError('clipboard-read'); }],
+    ])('is an empty clipboard when %s', async (_what, query) => {
+      fail(new DOMException('no', 'DataError'));
+      permission(query as () => Promise<{ state: string }>);
+      const { host } = connect();
+      expect(await Promise.all(reads(host))).toEqual([null, null, null]);
+    });
+
+    it('is an empty clipboard without the permissions API', async () => {
+      fail(new TypeError('no'));
+      expect(await Promise.all(reads(connect().host))).toEqual([null, null, null]);
+    });
+
+    it('is still a refusal when the prompt of the browser has the focus', async () => {
+      const { host } = connect();
+      clipboard.readText.mockImplementation(async () => { focus(false); throw new DOMException('denied', 'NotAllowedError'); });
+      await expect(host.clipboard.readText()).rejects.toBeInstanceOf(ClipboardReadRefusedError);
+    });
   });
 
   it('an empty text is null; an image is read as PNG', async () => {
@@ -419,12 +454,13 @@ describe('files and links', () => {
 });
 
 describe('media.attach', () => {
-  type FrameCallback = (now: number, meta: { width: number }) => void;
+  type FrameMeta = { width: number; height: number; receiveTime?: number; presentationTime?: number };
+  type FrameCallback = (now: number, meta: FrameMeta) => void;
 
   function attach({ callbacks = true } = {}) {
     let stats: Array<Record<string, unknown>> = [];
     let frame: FrameCallback | null = null;
-    const video = { videoWidth: 0, readyState: 0 } as Record<string, unknown>;
+    const video = { videoWidth: 0, videoHeight: 1080, readyState: 0 } as Record<string, unknown>;
     if (callbacks) {
       video.requestVideoFrameCallback = vi.fn((cb: FrameCallback) => { frame = cb; return 7; });
       video.cancelVideoFrameCallback = vi.fn(() => { frame = null; });
@@ -432,12 +468,12 @@ describe('media.attach', () => {
     const getStats = vi.fn(async () => new Map(stats.map((s, i) => [i, s])));
     const ctx = {
       pc: { getStats }, video,
-      requestKeyframe: vi.fn(), markFirstFrame: vi.fn(), failTerminal: vi.fn(),
+      requestKeyframe: vi.fn(), markFirstFrame: vi.fn(), framePresented: vi.fn(), failTerminal: vi.fn(),
     };
     const detach = makeHost().media!.attach(ctx as unknown as PeerMediaContext);
     return {
       ctx, video, getStats, detach,
-      present: (width = 1920) => { const cb = frame; frame = null; cb?.(0, { width }); },
+      present: (meta: Partial<FrameMeta> = {}) => { const cb = frame; frame = null; cb?.(0, { width: 1920, height: 1080, ...meta }); },
       waitingForFrame: () => frame !== null,
       run: async (seconds: number, next: (second: number) => Record<string, unknown>) => {
         for (let s = 1; s <= seconds; s += 1) {
@@ -457,6 +493,57 @@ describe('media.attach', () => {
     present();
     expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
     expect(waitingForFrame()).toBe(true);
+  });
+
+  it('a first frame of 2 x 2 pixels opens nothing; the next real one does', () => {
+    const { ctx, present, waitingForFrame } = attach();
+    present({ width: 2, height: 2 });
+    present({ width: 1920, height: 2 });
+    expect(ctx.markFirstFrame).not.toHaveBeenCalled();
+    expect(ctx.framePresented).not.toHaveBeenCalled();
+    expect(waitingForFrame()).toBe(true);
+    present();
+    expect(ctx.markFirstFrame).toHaveBeenCalledOnce();
+  });
+
+  it('without frame callbacks a picture of 2 x 2 pixels opens nothing either', async () => {
+    const { ctx, video, run } = attach({ callbacks: false });
+    Object.assign(video, { videoWidth: 2, videoHeight: 2, readyState: 4 });
+    await run(3, (s) => { video.currentTime = s; return { packetsReceived: s, framesDecoded: s }; });
+    expect(ctx.markFirstFrame).not.toHaveBeenCalled();
+    expect(ctx.framePresented).not.toHaveBeenCalled();
+  });
+
+  it('passes every frame on with its size and when it arrived', () => {
+    const { ctx, present } = attach();
+    const now = performance.now();
+    present({ receiveTime: now - 40, presentationTime: now - 5 });
+    present({ width: 2560, height: 1440 });
+    expect(ctx.framePresented.mock.calls).toEqual([
+      [{ width: 1920, height: 1080, presentedAt: now - 5, receivedAt: now - 40 }],
+      [{ width: 2560, height: 1440, presentedAt: now, receivedAt: undefined }],
+    ]);
+  });
+
+  it('without frame callbacks a frame is as old as the last look, and a still picture is no new frame', async () => {
+    const { ctx, video, run } = attach({ callbacks: false });
+    const start = performance.now();
+    Object.assign(video, { videoWidth: 1920, videoHeight: 1080, readyState: 4, currentTime: 0 });
+    const sample = (s: number) => ({ packetsReceived: s, framesDecoded: s });
+    await run(2, sample); // the first look finds the picture, the second one the same
+    ctx.framePresented.mockClear();
+    video.currentTime = 1;
+    await run(3, sample);
+    expect(ctx.framePresented.mock.calls).toEqual([[{ width: 1920, height: 1080, presentedAt: start + 2000 }]]);
+  });
+
+  it('where frame callbacks work, a picture that stands still is never passed on again', async () => {
+    const { ctx, video, run, present } = attach();
+    Object.assign(video, { videoWidth: 1920, videoHeight: 1080, readyState: 4, currentTime: 0 });
+    present();
+    video.currentTime = 7; // moved by the frame above
+    await run(10, () => ({ packetsReceived: 1, framesDecoded: 1 }));
+    expect(ctx.framePresented).toHaveBeenCalledOnce();
   });
 
   it("decode failure calls failTerminal('decode'), after one keyframe request", async () => {

@@ -179,6 +179,7 @@ const FAILURE_DETAIL: Record<PushFailure, PlainStringKey> = {
   closed: 'clipboardFailureClosed',
   disabled: 'clipboardFailureDisabled',
   unreadable: 'clipboardFailureUnreadable',
+  refused: 'clipboardFailureRefused',
 };
 
 /** Toolbar notice for a paste or send that did not reach the remote. */
