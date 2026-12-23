@@ -449,6 +449,69 @@ describe('SnapshotBrowser', () => {
     await screen.findByText(/Legal hold applied/i);
   });
 
+  it('says before the action that provider immutability cannot be undone, and asks (F26)', async () => {
+    render(<SnapshotBrowser />);
+    await screen.findByText(/Protection Controls/i);
+    expect(screen.queryByTestId('snapshot-provider-note')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Immutability enforcement'), { target: { value: 'provider' } });
+    expect(screen.getByTestId('snapshot-provider-note')).toHaveTextContent('cannot be released from Breeze');
+    fireEvent.change(screen.getByLabelText(/^Reason/i), { target: { value: 'Audit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply immutability' }));
+
+    const dialog = screen.getByTestId('snapshot-protection-dialog');
+    expect(dialog).toHaveTextContent(/cannot be deleted before/);
+    expect(dialog).toHaveTextContent('Provider-enforced immutability cannot be released from Breeze.');
+    const sent = () => fetchMock.mock.calls.find(([url]) => url === '/backup/snapshots/snap-1/immutability');
+    expect(sent()).toBeUndefined();
+    fireEvent.click(screen.getByTestId('snapshot-protection-confirm'));
+    await waitFor(() => expect(sent()).toBeTruthy());
+    expect(JSON.parse(sent()![1]!.body as string)).toEqual({ reason: 'Audit', immutableDays: 30, enforcement: 'provider' });
+  });
+
+  const withSnapshot = (change: object) => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      const response = await base(input, init);
+      if (String(input) !== '/backup/snapshots') return response;
+      const payload = await response.json();
+      return makeJsonResponse({ data: payload.data.map((s: object) => ({ ...s, ...change })) });
+    });
+  };
+
+  it('extends a provider lock as a provider lock, whatever mode is selected (F26)', async () => {
+    withSnapshot({ isImmutable: true, immutableUntil: '2027-05-01T00:00:00.000Z', immutabilityEnforcement: 'provider' });
+    render(<SnapshotBrowser />);
+    await screen.findByText(/Protection Controls/i);
+    fireEvent.change(screen.getByLabelText(/^Reason/i), { target: { value: 'Audit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Extend immutability' }));
+    expect(screen.getByTestId('snapshot-protection-dialog')).toHaveTextContent('cannot be released from Breeze');
+    fireEvent.click(screen.getByTestId('snapshot-protection-confirm'));
+    const sent = () => fetchMock.mock.calls.find(([url]) => url === '/backup/snapshots/snap-1/immutability');
+    await waitFor(() => expect(sent()).toBeTruthy());
+    expect(JSON.parse(sent()![1]!.body as string)).toEqual({ reason: 'Audit', extendUntil: '2027-05-31T00:00:00.000Z', enforcement: 'provider' });
+  });
+
+  it('says that immutability set by Breeze can be released here (F26)', async () => {
+    render(<SnapshotBrowser />);
+    await screen.findByText(/Protection Controls/i);
+    fireEvent.change(screen.getByLabelText(/^Reason/i), { target: { value: 'Audit' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply immutability' }));
+    expect(screen.getByTestId('snapshot-protection-dialog')).toHaveTextContent('unless the immutability is released here first');
+  });
+
+  it('asks before it releases a legal hold (F26)', async () => {
+    withSnapshot({ legalHold: true });
+    render(<SnapshotBrowser />);
+    await screen.findByText(/Protection Controls/i);
+    fireEvent.change(screen.getByLabelText(/^Reason/i), { target: { value: 'Closed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Release legal hold' }));
+    expect(screen.getByTestId('snapshot-protection-dialog')).toHaveTextContent('loses this protection now');
+    const released = () => fetchMock.mock.calls.some(([url, init]) => url === '/backup/snapshots/snap-1/legal-hold' && init?.method === 'DELETE');
+    expect(released()).toBe(false);
+    fireEvent.click(screen.getByTestId('snapshot-protection-confirm'));
+    await waitFor(() => expect(released()).toBe(true));
+  });
+
   it('shows a fallback warning when provider immutability degrades to application protection', async () => {
     fetchMock.mockImplementationOnce(async () => makeJsonResponse({
       data: [
