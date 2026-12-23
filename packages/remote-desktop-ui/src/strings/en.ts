@@ -223,6 +223,10 @@ export const en = {
   blockInputNotConnected: 'Block remote input is unavailable — the session is not connected.',
   blockInputNotSent: 'Block remote input could not be sent to the remote device.',
 
+  // ── Notices: fullscreen ──
+  fullscreenExitShortcut: 'Press {shortcut} to exit fullscreen.',
+  fullscreenExitButton: 'Exit fullscreen with the button in the toolbar.',
+
   // ── Notices: screenshot ──
   screenshotCopied: 'Screenshot copied to the clipboard.',
   screenshotSaved: 'Screenshot saved to {path}',

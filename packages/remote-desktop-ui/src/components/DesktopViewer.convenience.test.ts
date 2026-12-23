@@ -194,6 +194,6 @@ describe('keyboard lock (W05, #8241)', () => {
     expect(source).toMatch(/createKeyboardLockController\(getKeyboardLockApi\(\)\)/);
     expect(source).toMatch(/keyboardLock\.sync\(shouldLockKeyboard\(/);
     expect(source).toMatch(/keyboardLockRef\.current\?\.release\(\)/);
-    expect(source).toMatch(/addEventListener\('fullscreenchange'/);
+    expect(source).toMatch(/fullscreen\.subscribe\(onChange\)/);
   });
 });

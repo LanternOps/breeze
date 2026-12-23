@@ -1,6 +1,7 @@
 import type { LocalClipboardIO } from './clipboardSync';
 import type { AuthenticatedConnectionParams } from './webrtc';
 import type { ViewerStringOverrides } from './strings/types';
+import type { WindowFullscreen } from './fullscreen';
 
 /** Where per-device viewer preferences are kept. Callers handle a rejection. */
 export interface PrefsStore {
@@ -86,6 +87,13 @@ export interface RemoteDesktopHost {
    * Absent on the native viewer: input opens as soon as the peer connects.
    */
   media?: { attach(ctx: PeerMediaContext): () => void };
+  /**
+   * Makes the window full screen instead of the page. For the Linux viewer,
+   * where WebKitGTK ends the program on the page's full screen or keeps "f" and
+   * Esc for itself (#15168). Absent elsewhere: Keyboard Lock works only in the
+   * page's own full screen.
+   */
+  windowFullscreen?: WindowFullscreen;
   /**
    * Ignore keyboard, pointer, wheel, composition and click events that a script
    * made (`isTrusted` false), in the picture and in the toolbar.

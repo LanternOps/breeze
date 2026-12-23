@@ -15,6 +15,7 @@ export * from './desktopAccess';
 export * from './devicePrefs';
 export * from './displayScaling';
 export * from './frameCounter';
+export * from './fullscreen';
 export * from './geometryHold';
 export * from './host';
 export * from './iceFailure';
