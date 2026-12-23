@@ -128,11 +128,7 @@
         "executeCommand": "Befehl ausführen",
         "deploySoftware": "Software bereitstellen",
         "stop": "Stopp",
-        "haltExecutionOnFirstFailure": "Stoppen Sie die Ausführung beim ersten Fehler.",
         "continue": "Weiter",
-        "skipFailedStepAndContinue": "Überspringen Sie den fehlgeschlagenen Schritt und fahren Sie fort.",
-        "notify": "Benachrichtigen",
-        "continueAndSendANotification": "Fahren Sie fort und senden Sie eine Benachrichtigung.",
         "every5Min": "Alle 5 Min",
         "everyHour": "Jede Stunde",
         "every6Hours": "Alle 6 Stunden",
@@ -216,7 +212,12 @@
         "errEventDuplicate": "Jedes Ereignis kann nur von einem Auslöser verwendet werden.",
         "errEventUnsupported": "Dieses Ereignis wird nicht mehr angeboten. Wählen Sie ein anderes Ereignis.",
         "errTriggerInvalid": "Dieser Auslöser ist ungültig.",
-        "errQuietPeriod": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} Minuten ein."
+        "errQuietPeriod": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} Minuten ein.",
+        "stopHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät nicht.",
+        "continueHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät trotzdem.",
+        "stopAndNotify": "Stoppen und benachrichtigen",
+        "stopAndNotifyHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät nicht, und die Kanäle der Schritte „Benachrichtigung senden“ dieser Automatisierung werden informiert. Ohne einen solchen Schritt wird niemand benachrichtigt.",
+        "failedStepMeaning": "Nur ein Schritt, der nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird ein Schritt wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt er nicht als fehlgeschlagen, und was ein Schritt danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
       },
       "backupTab": {
         "daily": "Täglich",
@@ -538,7 +539,13 @@
             "inconclusive": "Der Speicheranbieter war nicht erreichbar, um den vorherigen Schlüssel zu prüfen. Versuchen Sie es später erneut.",
             "refusedForListing": "Der vorherige Schlüssel wurde für das Auflisten abgelehnt, funktioniert aber möglicherweise noch für Uploads. Deaktivieren Sie ihn bei Ihrem Speicheranbieter und prüfen Sie erneut, oder bestätigen Sie, dass Sie ihn deaktiviert haben."
           }
-        }
+        },
+        "lockDestinationsReading": "Die Sicherungsziele werden gelesen. Bis dahin ist nicht bekannt, ob der Anbieter die gewählte Sperre unterstützt.",
+        "lockDestinationsUnread": "Es ist nicht bekannt, ob der Anbieter die gewählte Sperre unterstützt. Die Sperre bleibt, wie sie gespeichert ist.",
+        "lockDestinationsDenied": "Sie dürfen die Sicherungsziele nicht lesen, daher ist nicht bekannt, ob der Anbieter die gewählte Sperre unterstützt. Die Sperre bleibt, wie sie gespeichert ist.",
+        "providerLockOnceRead": "Ob die vom Speicheranbieter erzwungene WORM-Sperre gewählt werden kann, steht fest, sobald die Sicherungsziele gelesen sind.",
+        "destinationsNotReadNotSaved": "Die Sicherungsziele waren beim Speichern noch nicht gelesen, daher konnten das gewählte Ziel und die Sperre nicht geprüft werden. Speichern Sie erneut, sobald sie gelesen sind.",
+        "lockPerOrganization": "Das Standardziel jeder Organisation entscheidet, ob ihr Anbieter die gewählte Sperre unterstützt. Das wird hier nicht geprüft."
       },
       "complianceTab": {
         "requiredSoftware": "Erforderliche Software",
@@ -608,7 +615,13 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "keine",
-        "notAvailableYetOnlyReports": "Noch nicht verfügbar, meldet nur."
+        "notAvailableYetOnlyReports": "Noch nicht verfügbar, meldet nur.",
+        "anyVersion": "Beliebige Version",
+        "ruleValueRequired": "Geben Sie einen Wert ein. Ohne ihn schlägt diese Regel auf jedem Gerät fehl.",
+        "ruleVersionRequired": "Geben Sie eine Version ein oder wählen Sie „Beliebige Version“.",
+        "ruleNumberRequired": "Geben Sie eine Zahl ein. Ohne sie schlägt diese Regel auf jedem Gerät fehl.",
+        "rulesIncomplete": "Einer Regel in „{{name}}“ fehlt eine nötige Angabe, sie könnte nur fehlschlagen. Füllen Sie die markierten Felder aus.",
+        "ruleSetIncomplete": "Unvollständig"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Entfernte Geräte endgültig löschen",
@@ -752,7 +765,8 @@
         "search": "Suchen...",
         "noneAvailable": "Keine verfügbar",
         "noMatches": "Keine Übereinstimmungen",
-        "failedToLoadHttp": "Laden fehlgeschlagen (HTTP {{status}})"
+        "failedToLoadHttp": "Laden fehlgeschlagen (HTTP {{status}})",
+        "partial": "Zeigt {{shown}} von {{total}}. Die Suche durchsucht nur diese."
       },
       "maintenanceTab": {
         "once": "Einmal",
@@ -956,7 +970,8 @@
         "selectAPolicy": "Wählen Sie eine Richtlinie aus...",
         "clearSelection": "Auswahl aufheben",
         "allOrgs": "Alle Orgs",
-        "currentChoiceKept": "Die aktuelle Auswahl bleibt erhalten."
+        "currentChoiceKept": "Die aktuelle Auswahl bleibt erhalten.",
+        "partial": "Zeigt {{shown}} von {{total}} Richtlinien. Die übrigen können hier nicht gewählt werden."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -970,7 +985,8 @@
         "allCategories": "Alle Kategorien",
         "scriptSAvailable": "Skript(e) verfügbar",
         "noScriptsAvailable": "Keine Skripte verfügbar",
-        "noScriptsMatchYourSearch": "Keine Skripte entsprechen Ihrer Suche"
+        "noScriptsMatchYourSearch": "Keine Skripte entsprechen Ihrer Suche",
+        "partial": "Zeigt die ersten {{shown}} Skripte. Die übrigen können hier nicht gewählt werden."
       },
       "remoteAccessTab": {
         "desktopAccess": "Desktop-Zugriff",
@@ -1429,6 +1445,10 @@
       "duplicate": {
         "title": "Geräte in dieser Richtlinie melden doppelt",
         "body": "Diese Bedingungen existieren sowohl als angehängter Monitor als auch als Alt-Regel oder -Überwachung: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Gespeicherte Auswahl, nicht in dieser Liste",
+        "nameNotRead": "Gespeicherte Auswahl, ihr Name konnte nicht gelesen werden"
       }
     },
     "featureNames": {

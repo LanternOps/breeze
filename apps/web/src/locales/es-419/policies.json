@@ -128,11 +128,7 @@
         "executeCommand": "Ejecutar comando",
         "deploySoftware": "Implementar software",
         "stop": "Detener",
-        "haltExecutionOnFirstFailure": "Detener la ejecución en el primer fallo.",
         "continue": "Continuar",
-        "skipFailedStepAndContinue": "Omita el paso fallido y continúe.",
-        "notify": "Notificar",
-        "continueAndSendANotification": "Continuar y enviar una notificación.",
         "every5Min": "Cada 5 minutos",
         "everyHour": "Cada hora",
         "every6Hours": "Cada 6 horas",
@@ -216,7 +212,12 @@
         "errEventDuplicate": "Cada evento solo puede usarse en un desencadenador.",
         "errEventUnsupported": "Este evento ya no se ofrece. Elija otro evento.",
         "errTriggerInvalid": "Este desencadenador no es válido.",
-        "errQuietPeriod": "Ingrese un número entero de minutos entre {{min}} y {{max}}."
+        "errQuietPeriod": "Ingrese un número entero de minutos entre {{min}} y {{max}}.",
+        "stopHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo.",
+        "continueHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes se ejecutan igualmente en ese dispositivo.",
+        "stopAndNotify": "Detener y notificar",
+        "stopAndNotifyHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo y se avisa a los canales de los pasos «Enviar notificación» de esta automatización. Sin un paso de ese tipo, no se notifica a nadie.",
+        "failedStepMeaning": "Solo cuenta como fallido un paso que no se puede iniciar o enviar; un paso que se omite por una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que un paso haga después en el dispositivo no detiene nada ni notifica a nadie."
       },
       "backupTab": {
         "daily": "A diario",
@@ -538,7 +539,13 @@
             "inconclusive": "No se pudo contactar al proveedor de almacenamiento para verificar la clave anterior. Inténtelo más tarde.",
             "refusedForListing": "La clave anterior fue rechazada para listar, pero es posible que todavía funcione para cargas. Desactívela con su proveedor de almacenamiento y vuelva a verificar, o confirme que la desactivó."
           }
-        }
+        },
+        "lockDestinationsReading": "Se están leyendo los destinos de respaldo. Hasta entonces no se sabe si el proveedor admite el bloqueo elegido.",
+        "lockDestinationsUnread": "No se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
+        "lockDestinationsDenied": "No tiene permiso para leer los destinos de respaldo, así que no se sabe si el proveedor admite el bloqueo elegido. El bloqueo queda como está guardado.",
+        "providerLockOnceRead": "Se sabrá si se puede elegir el WORM aplicado por el proveedor cuando se hayan leído los destinos de respaldo.",
+        "destinationsNotReadNotSaved": "Los destinos de respaldo no se habían leído cuando pulsó Guardar, por lo que no se pudieron comprobar el destino ni el bloqueo elegidos. Guarde de nuevo cuando se hayan leído.",
+        "lockPerOrganization": "El destino predeterminado de cada organización determina si su proveedor admite el bloqueo elegido. Aquí no se comprueba."
       },
       "complianceTab": {
         "requiredSoftware": "Software requerido",
@@ -608,7 +615,13 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "ninguno",
-        "notAvailableYetOnlyReports": "Aún no disponible, solo informa."
+        "notAvailableYetOnlyReports": "Aún no disponible, solo informa.",
+        "anyVersion": "Cualquier versión",
+        "ruleValueRequired": "Ingrese un valor. Sin él, esta regla falla en todos los dispositivos.",
+        "ruleVersionRequired": "Ingrese una versión o elija «Cualquier versión».",
+        "ruleNumberRequired": "Ingrese un número. Sin él, esta regla falla en todos los dispositivos.",
+        "rulesIncomplete": "A una regla de «{{name}}» le falta un dato necesario y solo podría fallar. Complete los campos marcados.",
+        "ruleSetIncomplete": "Incompleto"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Eliminar permanentemente los dispositivos retirados",
@@ -752,7 +765,8 @@
         "search": "Buscar...",
         "noneAvailable": "Ninguno disponible",
         "noMatches": "No hay coincidencias",
-        "failedToLoadHttp": "No se pudo cargar (HTTP {{status}})"
+        "failedToLoadHttp": "No se pudo cargar (HTTP {{status}})",
+        "partial": "Muestra {{shown}} de {{total}}. La búsqueda solo revisa estos."
       },
       "maintenanceTab": {
         "once": "Una vez",
@@ -956,7 +970,8 @@
         "selectAPolicy": "Seleccione una política...",
         "clearSelection": "Borrar selección",
         "allOrgs": "Todas las orgs",
-        "currentChoiceKept": "Se conserva la selección actual."
+        "currentChoiceKept": "Se conserva la selección actual.",
+        "partial": "Muestra {{shown}} de {{total}} políticas. Las demás no se pueden elegir aquí."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -970,7 +985,8 @@
         "allCategories": "Todas las categorías",
         "scriptSAvailable": "scripts disponibles",
         "noScriptsAvailable": "No hay scripts disponibles",
-        "noScriptsMatchYourSearch": "Ningún script coincide con su búsqueda"
+        "noScriptsMatchYourSearch": "Ningún script coincide con su búsqueda",
+        "partial": "Muestra los primeros {{shown}} scripts. Los demás no se pueden elegir aquí."
       },
       "remoteAccessTab": {
         "desktopAccess": "Acceso al escritorio",
@@ -1429,6 +1445,10 @@
       "duplicate": {
         "title": "Los dispositivos de esta política alertarán dos veces",
         "body": "Estas condiciones existen como monitor adjunto y también como regla o vigilancia heredada: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Selección guardada, no está en esta lista",
+        "nameNotRead": "Selección guardada, no se pudo leer su nombre"
       }
     },
     "featureNames": {

@@ -128,11 +128,7 @@
         "executeCommand": "Executar comando",
         "deploySoftware": "Implantar software",
         "stop": "Interromper",
-        "haltExecutionOnFirstFailure": "Interromper a execução na primeira falha.",
         "continue": "Continuar",
-        "skipFailedStepAndContinue": "Ignorar a etapa com falha e continuar.",
-        "notify": "Notificar",
-        "continueAndSendANotification": "Continuar e enviar uma notificação.",
         "every5Min": "A cada 5 min",
         "everyHour": "A cada hora",
         "every6Hours": "A cada 6 horas",
@@ -216,7 +212,12 @@
         "errEventDuplicate": "Cada evento só pode ser usado por um gatilho.",
         "errEventUnsupported": "Este evento não é mais oferecido. Escolha outro evento.",
         "errTriggerInvalid": "Este gatilho não é válido.",
-        "errQuietPeriod": "Informe um número inteiro de minutos de {{min}} a {{max}}."
+        "errQuietPeriod": "Informe um número inteiro de minutos de {{min}} a {{max}}.",
+        "stopHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes não serão executadas nesse dispositivo.",
+        "continueHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes ainda serão executadas nesse dispositivo.",
+        "stopAndNotify": "Parar e notificar",
+        "stopAndNotifyHelp": "Se uma etapa não puder ser iniciada em um dispositivo, as etapas restantes não serão executadas nesse dispositivo e os canais das etapas “Enviar notificação” desta automação serão avisados. Sem uma etapa desse tipo, ninguém é notificado.",
+        "failedStepMeaning": "Só conta como falha uma etapa que não pode ser iniciada ou enviada; uma etapa ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma etapa faz depois no dispositivo não interrompe nada e não notifica ninguém."
       },
       "backupTab": {
         "daily": "Diário",
@@ -538,7 +539,13 @@
             "inconclusive": "Não foi possível contatar o provedor de armazenamento para verificar a chave anterior. Tente novamente mais tarde.",
             "refusedForListing": "A chave anterior foi recusada para listagem, mas talvez ainda funcione para envios. Desative-a no seu provedor de armazenamento e verifique novamente, ou confirme que a desativou."
           }
-        }
+        },
+        "lockDestinationsReading": "Lendo os destinos de backup. Até lá, não se sabe se o provedor oferece suporte ao bloqueio escolhido.",
+        "lockDestinationsUnread": "Não se sabe se o provedor oferece suporte ao bloqueio escolhido. O bloqueio permanece como está salvo.",
+        "lockDestinationsDenied": "Você não tem permissão para ler os destinos de backup, portanto não se sabe se o provedor oferece suporte ao bloqueio escolhido. O bloqueio permanece como está salvo.",
+        "providerLockOnceRead": "Só se saberá se o WORM imposto pelo provedor pode ser escolhido depois que os destinos de backup forem lidos.",
+        "destinationsNotReadNotSaved": "Os destinos de backup não tinham sido lidos quando você clicou em Salvar, portanto o destino e o bloqueio escolhidos não puderam ser verificados. Salve novamente quando eles forem lidos.",
+        "lockPerOrganization": "O destino padrão de cada organização determina se o provedor dela oferece suporte ao bloqueio escolhido. Isso não é verificado aqui."
       },
       "complianceTab": {
         "requiredSoftware": "Software obrigatório",
@@ -608,7 +615,13 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "none",
-        "notAvailableYetOnlyReports": "Ainda não disponível, apenas relata."
+        "notAvailableYetOnlyReports": "Ainda não disponível, apenas relata.",
+        "anyVersion": "Qualquer versão",
+        "ruleValueRequired": "Insira um valor. Sem ele, esta regra falha em todos os dispositivos.",
+        "ruleVersionRequired": "Insira uma versão ou escolha “Qualquer versão”.",
+        "ruleNumberRequired": "Insira um número. Sem ele, esta regra falha em todos os dispositivos.",
+        "rulesIncomplete": "Falta um dado necessário em uma regra de “{{name}}”, que só poderia falhar. Preencha os campos marcados.",
+        "ruleSetIncomplete": "Incompleto"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Excluir permanentemente os dispositivos removidos",
@@ -752,7 +765,8 @@
         "search": "Pesquisar...",
         "noneAvailable": "Nenhum disponível",
         "noMatches": "Nenhuma correspondência",
-        "failedToLoadHttp": "Falha ao carregar (HTTP {{status}})"
+        "failedToLoadHttp": "Falha ao carregar (HTTP {{status}})",
+        "partial": "Mostra {{shown}} de {{total}}. A pesquisa abrange apenas estes."
       },
       "maintenanceTab": {
         "once": "Uma vez",
@@ -956,7 +970,8 @@
         "selectAPolicy": "Selecionar a política...",
         "clearSelection": "Limpar seleção",
         "allOrgs": "Todas as orgs",
-        "currentChoiceKept": "A escolha atual é mantida."
+        "currentChoiceKept": "A escolha atual é mantida.",
+        "partial": "Mostra {{shown}} de {{total}} políticas. As demais não podem ser escolhidas aqui."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -970,7 +985,8 @@
         "allCategories": "Todas as categorias",
         "scriptSAvailable": "script(s) disponível(is)",
         "noScriptsAvailable": "Nenhum script disponível",
-        "noScriptsMatchYourSearch": "Nenhum script corresponde à sua pesquisa"
+        "noScriptsMatchYourSearch": "Nenhum script corresponde à sua pesquisa",
+        "partial": "Mostra os primeiros {{shown}} scripts. Os demais não podem ser escolhidos aqui."
       },
       "remoteAccessTab": {
         "desktopAccess": "Acesso ao desktop",
@@ -1429,6 +1445,10 @@
       "duplicate": {
         "title": "Os dispositivos desta política alertarão duas vezes",
         "body": "Estas condições existem como monitor anexado e também como regra ou vigilância legada: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Escolha salva, fora desta lista",
+        "nameNotRead": "Escolha salva, não foi possível ler o nome"
       }
     },
     "featureNames": {

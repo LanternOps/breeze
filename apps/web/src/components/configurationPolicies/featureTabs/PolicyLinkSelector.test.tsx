@@ -54,3 +54,40 @@ describe('PolicyLinkSelector when the policies cannot be read', () => {
     expect(await screen.findByText('No existing policies found.')).toBeInTheDocument();
   });
 });
+
+describe('PolicyLinkSelector when the list holds only a part', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, name: `Policy ${i + 1}` }));
+  const shown = () => screen.getByTestId<HTMLSelectElement>('policy-link-selector').selectedOptions[0]!.textContent;
+
+  it('says how many of how many can be chosen', async () => {
+    m.fetchWithAuth.mockResolvedValueOnce(json({ data: rows(50), pagination: { page: 1, limit: 50, total: 73 } }));
+    render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId={null} onSelect={vi.fn()} />);
+    expect(await screen.findByTestId('policy-link-selector-partial')).toHaveTextContent('Shows 50 of 73');
+  });
+
+  it('says nothing when it holds all, also with one policy left out on purpose', async () => {
+    m.fetchWithAuth.mockResolvedValueOnce(json({ data: rows(3), pagination: { page: 1, limit: 50, total: 3 } }));
+    render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId={null} onSelect={vi.fn()} excludeId="p2" />);
+    await screen.findByTestId('policy-link-selector');
+    expect(screen.queryByTestId('policy-link-selector-partial')).toBeNull();
+  });
+
+  it('shows a stored policy outside of the list by its name, never as unset', async () => {
+    m.fetchWithAuth.mockResolvedValueOnce(json({ data: rows(2) }));
+    const props = { fetchUrl: '/software-policies', selectedId: 'gone', onSelect: vi.fn() };
+    const { rerender } = render(<PolicyLinkSelector {...props} />);
+    expect(await screen.findByTestId('policy-link-selector')).toHaveValue('gone');
+    expect(shown()).toBe('Stored choice, not in this list');
+    rerender(<PolicyLinkSelector {...props} selectedName="Browsers" />);
+    expect(shown()).toBe('Browsers');
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('shows the stored policy also when the list is empty', async () => {
+    m.fetchWithAuth.mockResolvedValueOnce(json({ data: [] }));
+    render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId="gone" onSelect={vi.fn()} />);
+    expect(await screen.findByTestId('policy-link-selector')).toHaveValue('gone');
+    expect(screen.queryByText('No existing policies found.')).toBeNull();
+  });
+});

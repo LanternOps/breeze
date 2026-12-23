@@ -128,11 +128,7 @@
         "executeCommand": "Esegui comando",
         "deploySoftware": "Distribuisci software",
         "stop": "Interrompi",
-        "haltExecutionOnFirstFailure": "Interrompi l'esecuzione al primo errore.",
         "continue": "Continua",
-        "skipFailedStepAndContinue": "Ignora il passaggio non riuscito e continua.",
-        "notify": "Notifica",
-        "continueAndSendANotification": "Continua e invia una notifica.",
         "every5Min": "Ogni 5 min",
         "everyHour": "Ogni ora",
         "every6Hours": "Ogni 6 ore",
@@ -216,7 +212,12 @@
         "errEventDuplicate": "Ogni evento può essere usato da un solo trigger.",
         "errEventUnsupported": "Questo evento non è più disponibile. Scegli un altro evento.",
         "errTriggerInvalid": "Questo trigger non è valido.",
-        "errQuietPeriod": "Inserisci un numero intero di minuti da {{min}} a {{max}}."
+        "errQuietPeriod": "Inserisci un numero intero di minuti da {{min}} a {{max}}.",
+        "stopHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo.",
+        "continueHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti vengono comunque eseguiti su quel dispositivo.",
+        "stopAndNotify": "Interrompi e notifica",
+        "stopAndNotifyHelp": "Se un passaggio non può essere avviato su un dispositivo, i passaggi rimanenti non vengono eseguiti su quel dispositivo e vengono avvisati i canali dei passaggi «Invia notifica» di questa automazione. Senza un passaggio di questo tipo, nessuno viene avvisato.",
+        "failedStepMeaning": "Conta come non riuscito solo un passaggio che non può essere avviato o inviato; un passaggio saltato per una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un passaggio fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
       },
       "backupTab": {
         "daily": "Giornaliero",
@@ -538,7 +539,13 @@
             "inconclusive": "Impossibile contattare il provider di archiviazione per verificare la chiave precedente. Riprova più tardi.",
             "refusedForListing": "La chiave precedente è stata rifiutata per l’elenco, ma potrebbe funzionare ancora per i caricamenti. Disattivala presso il tuo provider di archiviazione, poi verifica di nuovo, oppure conferma di averla disattivata."
           }
-        }
+        },
+        "lockDestinationsReading": "Lettura delle destinazioni di backup in corso. Fino ad allora non è noto se il provider supporta il blocco scelto.",
+        "lockDestinationsUnread": "Non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
+        "lockDestinationsDenied": "Non hai l’autorizzazione a leggere le destinazioni di backup, quindi non è noto se il provider supporta il blocco scelto. Il blocco resta com’è salvato.",
+        "providerLockOnceRead": "Si saprà se il WORM applicato dal provider può essere scelto dopo la lettura delle destinazioni di backup.",
+        "destinationsNotReadNotSaved": "Le destinazioni di backup non erano ancora lette al momento del salvataggio, quindi la destinazione e il blocco scelti non sono stati verificati. Salva di nuovo quando sono state lette.",
+        "lockPerOrganization": "La destinazione predefinita di ogni organizzazione determina se il suo provider supporta il blocco scelto. Qui non viene verificato."
       },
       "complianceTab": {
         "requiredSoftware": "Software obbligatorio",
@@ -608,7 +615,13 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "none",
-        "notAvailableYetOnlyReports": "Non ancora disponibile, segnala soltanto."
+        "notAvailableYetOnlyReports": "Non ancora disponibile, segnala soltanto.",
+        "anyVersion": "Qualsiasi versione",
+        "ruleValueRequired": "Inserisci un valore. Senza, questa regola fallisce su ogni dispositivo.",
+        "ruleVersionRequired": "Inserisci una versione o scegli «Qualsiasi versione».",
+        "ruleNumberRequired": "Inserisci un numero. Senza, questa regola fallisce su ogni dispositivo.",
+        "rulesIncomplete": "A una regola di «{{name}}» manca un dato necessario e potrebbe solo fallire. Compila i campi contrassegnati.",
+        "ruleSetIncomplete": "Incompleto"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Elimina definitivamente i dispositivi rimossi",
@@ -752,7 +765,8 @@
         "search": "Cerca...",
         "noneAvailable": "Nessuno disponibile",
         "noMatches": "Nessuna corrispondenza",
-        "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})"
+        "failedToLoadHttp": "Impossibile caricare (HTTP {{status}})",
+        "partial": "Mostra {{shown}} di {{total}}. La ricerca riguarda solo questi."
       },
       "maintenanceTab": {
         "once": "Una volta",
@@ -956,7 +970,8 @@
         "selectAPolicy": "Seleziona un criterio...",
         "clearSelection": "Cancella selezione",
         "allOrgs": "Tutte le org",
-        "currentChoiceKept": "La scelta attuale viene mantenuta."
+        "currentChoiceKept": "La scelta attuale viene mantenuta.",
+        "partial": "Mostra {{shown}} criteri su {{total}}. Gli altri non possono essere scelti qui."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -970,7 +985,8 @@
         "allCategories": "Tutte le categorie",
         "scriptSAvailable": "script disponibili",
         "noScriptsAvailable": "Nessuno script disponibile",
-        "noScriptsMatchYourSearch": "Nessuno script corrisponde alla ricerca"
+        "noScriptsMatchYourSearch": "Nessuno script corrisponde alla ricerca",
+        "partial": "Mostra i primi {{shown}} script. Gli altri non possono essere scelti qui."
       },
       "remoteAccessTab": {
         "desktopAccess": "Accesso desktop",
@@ -1429,6 +1445,10 @@
       "duplicate": {
         "title": "I dispositivi di questa policy genereranno avvisi doppi",
         "body": "Queste condizioni esistono sia come monitor collegato sia come regola o controllo legacy: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Scelta salvata, non in questo elenco",
+        "nameNotRead": "Scelta salvata, non è stato possibile leggerne il nome"
       }
     },
     "featureNames": {

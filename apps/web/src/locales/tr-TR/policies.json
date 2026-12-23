@@ -128,11 +128,7 @@
         "executeCommand": "Komutu Yürüt",
         "deploySoftware": "Yazılımı Dağıtın",
         "stop": "Durdur",
-        "haltExecutionOnFirstFailure": "İlk başarısızlıkta yürütmeyi durdurun.",
         "continue": "Devam et",
-        "skipFailedStepAndContinue": "Başarısız olan adımı atlayın ve devam edin.",
-        "notify": "Bildir",
-        "continueAndSendANotification": "Devam edin ve bir bildirim gönderin.",
         "every5Min": "Her 5 dakikada bir",
         "everyHour": "Her saat",
         "every6Hours": "Her 6 saatte bir",
@@ -216,7 +212,12 @@
         "errEventDuplicate": "Her etkinlik yalnızca bir tetikleyicide kullanılabilir.",
         "errEventUnsupported": "Bu etkinlik artık sunulmuyor. Başka bir etkinlik seçin.",
         "errTriggerInvalid": "Bu tetikleyici geçerli değil.",
-        "errQuietPeriod": "{{min}} ile {{max}} arasında tam sayı olarak dakika girin."
+        "errQuietPeriod": "{{min}} ile {{max}} arasında tam sayı olarak dakika girin.",
+        "stopHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz.",
+        "continueHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda yine de çalışır.",
+        "stopAndNotify": "Durdur ve bildir",
+        "stopAndNotifyHelp": "Bir adım bir cihazda başlatılamazsa kalan adımlar o cihazda çalışmaz ve bu otomasyonun “Bildirim Gönder” adımlarındaki kanallara haber verilir. Böyle bir adım yoksa kimseye bildirim gönderilmez.",
+        "failedStepMeaning": "Yalnızca başlatılamayan veya gönderilemeyen bir adım başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir adım sayılmaz ve bir adımın sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
       },
       "backupTab": {
         "daily": "Günlük",
@@ -538,7 +539,13 @@
             "inconclusive": "Önceki anahtarı kontrol etmek için depolama sağlayıcısına ulaşılamadı. Daha sonra yeniden deneyin.",
             "refusedForListing": "Önceki anahtar listeleme için reddedildi, ancak yüklemeler için hâlâ çalışıyor olabilir. Depolama sağlayıcınızda devre dışı bırakın ve yeniden kontrol edin ya da devre dışı bıraktığınızı onaylayın."
           }
-        }
+        },
+        "lockDestinationsReading": "Yedekleme hedefleri okunuyor. O zamana kadar sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor.",
+        "lockDestinationsUnread": "Sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
+        "lockDestinationsDenied": "Yedekleme hedeflerini okuma izniniz yok, bu nedenle sağlayıcının seçilen kilidi destekleyip desteklemediği bilinmiyor. Kilit kaydedildiği gibi kalır.",
+        "providerLockOnceRead": "Sağlayıcı tarafından uygulanan WORM’un seçilip seçilemeyeceği, yedekleme hedefleri okunduktan sonra belli olur.",
+        "destinationsNotReadNotSaved": "Kaydet’e bastığınızda yedekleme hedefleri okunmamıştı, bu nedenle seçilen hedef ve kilit denetlenemedi. Hedefler okunduktan sonra yeniden kaydedin.",
+        "lockPerOrganization": "Sağlayıcının seçilen kilidi destekleyip desteklemediğini her kuruluşun varsayılan hedefi belirler. Bu burada denetlenmez."
       },
       "complianceTab": {
         "requiredSoftware": "Gerekli Yazılım",
@@ -608,7 +615,13 @@
         "registryCheck2": "registry_check",
         "configCheck": "config_check",
         "none": "yok",
-        "notAvailableYetOnlyReports": "Henüz kullanılamıyor, yalnızca raporlar."
+        "notAvailableYetOnlyReports": "Henüz kullanılamıyor, yalnızca raporlar.",
+        "anyVersion": "Herhangi bir sürüm",
+        "ruleValueRequired": "Bir değer girin. Değer olmadan bu kural her cihazda başarısız olur.",
+        "ruleVersionRequired": "Bir sürüm girin veya “Herhangi bir sürüm” seçeneğini belirleyin.",
+        "ruleNumberRequired": "Bir sayı girin. Sayı olmadan bu kural her cihazda başarısız olur.",
+        "rulesIncomplete": "“{{name}}” içindeki bir kuralda gerekli bir bilgi eksik ve kural yalnızca başarısız olabilir. İşaretli alanları doldurun.",
+        "ruleSetIncomplete": "Eksik"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Kaldırılan cihazları kalıcı olarak sil",
@@ -752,7 +765,8 @@
         "search": "Ara...",
         "noneAvailable": "Mevcut değil",
         "noMatches": "Eşleşme yok",
-        "failedToLoadHttp": "yüklenemedi (HTTP {{status}})"
+        "failedToLoadHttp": "yüklenemedi (HTTP {{status}})",
+        "partial": "{{total}} öğeden {{shown}} tanesi gösteriliyor. Arama yalnızca bunlara bakar."
       },
       "maintenanceTab": {
         "once": "Bir kez",
@@ -956,7 +970,8 @@
         "selectAPolicy": "Bir politika seçin...",
         "clearSelection": "Seçimi temizle",
         "allOrgs": "Tüm kuruluşlar",
-        "currentChoiceKept": "Mevcut seçim korunur."
+        "currentChoiceKept": "Mevcut seçim korunur.",
+        "partial": "{{total}} politikadan {{shown}} tanesi gösteriliyor. Diğerleri burada seçilemez."
       },
       "remediationScriptPicker": {
         "powerShell": "PowerShell",
@@ -970,7 +985,8 @@
         "allCategories": "Tüm Kategoriler",
         "scriptSAvailable": "komut dosyaları mevcut",
         "noScriptsAvailable": "Kullanılabilir komut dosyası yok",
-        "noScriptsMatchYourSearch": "Aramanızla eşleşen komut dosyası yok"
+        "noScriptsMatchYourSearch": "Aramanızla eşleşen komut dosyası yok",
+        "partial": "İlk {{shown}} komut dosyası gösteriliyor. Diğerleri burada seçilemez."
       },
       "remoteAccessTab": {
         "desktopAccess": "Masaüstü Erişimi",
@@ -1429,6 +1445,10 @@
       "duplicate": {
         "title": "Bu ilkedeki cihazlar iki kez uyarı verecek",
         "body": "Bu koşullar hem bağlı bir monitör hem de eski bir kural veya izleme olarak mevcut: {{names}}"
+      },
+      "storedChoice": {
+        "notInList": "Kayıtlı seçim, bu listede yok",
+        "nameNotRead": "Kayıtlı seçim, adı okunamadı"
       }
     },
     "featureNames": {
