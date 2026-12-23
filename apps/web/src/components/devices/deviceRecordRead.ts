@@ -4,6 +4,20 @@ import { hardwareIdentityOrNull } from "./hardwareIdentity";
 import { pickLanIp } from "./pickLanIp";
 import { hasNoDefaultTool } from "../remote/connectMenuModel";
 
+/**
+ * Settles when no newer read runs any more: the answer of an overtaken read is
+ * dropped, so its end says nothing about the state on screen. `newest` holds
+ * the read that was started last.
+ */
+export async function untilNewestRead(newest: { current: Promise<unknown> | null }, read: Promise<unknown>): Promise<void> {
+  newest.current = read;
+  let awaited: Promise<unknown> | null = null;
+  while (newest.current && awaited !== newest.current) {
+    awaited = newest.current;
+    await awaited;
+  }
+}
+
 let reads = 0;
 /**
  * A number for a request that reads a device's state, taken as it is sent. Of

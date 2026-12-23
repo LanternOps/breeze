@@ -5730,7 +5730,7 @@
     "remoteToolsPolicyNamed": "Remote-Tools durch Richtlinie „{{name}}“ deaktiviert",
     "checkingState": "Der aktuelle Zustand des Geräts wird gelesen…",
     "notPossibleNow": "Der aktuelle Zustand des Geräts lässt das nicht mehr zu.",
-    "notStarted": "{{action}} wurde für {{hostname}} nicht gestartet, weil Sie währenddessen etwas anderes ausgewählt haben.",
+    "notStarted": "{{action}} wurde für {{hostname}} nicht gestartet, weil Sie inzwischen zu etwas anderem gewechselt sind.",
     "actionBusy": "Eine andere Aktion wird noch gesendet. Versuchen Sie es gleich noch einmal.",
     "removalPending": "Dieses Gerät wird bereits entfernt. Mit „Rückgängig“ können Sie das stoppen."
   }

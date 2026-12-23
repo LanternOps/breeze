@@ -298,6 +298,78 @@ describe('the device as it is now', () => {
     expect(within(await screen.findByRole('dialog')).getByRole('button', { name: /shut ?down/i })).not.toHaveAttribute('aria-disabled', 'true');
   });
 
+  describe('and its isolation', () => {
+    const start = (allowed: boolean, reason?: string) => ({ episodes: [], startEligibility: { allowed, reason } });
+    /** The menu was open once, an hour ago: Isolate was possible then. */
+    const reopened = async () => {
+      answers['GET /devices/dev-1/network-isolation'] = () => start(true);
+      await show();
+      const menu = await openMenu();
+      await waitFor(() => expect(item(menu, 'isolation')).not.toHaveAttribute('aria-disabled'));
+      fireEvent.keyDown(menu, { key: 'Escape' });
+      let give!: (value: unknown) => void;
+      answers['GET /devices/dev-1/network-isolation'] = () => new Promise((resolve) => { give = resolve; });
+      pick(await openMenu(), 'isolation');
+      return (value: unknown) => act(async () => { give(value); });
+    };
+
+    it('asks nothing when it is not possible any more', async () => {
+      const give = await reopened();
+      expect(screen.queryByTestId('isolation-dialog')).toBeNull();
+      await give(start(false, 'device_decommissioned'));
+      expect(screen.queryByTestId('isolation-dialog')).toBeNull();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/^Isolate.*: ./) }));
+    });
+
+    it('opens its dialog once the state is read', async () => {
+      const give = await reopened();
+      expect(screen.queryByTestId('isolation-dialog')).toBeNull();
+      await give(start(true));
+      expect(await screen.findByTestId('isolation-dialog')).toBeInTheDocument();
+    });
+
+    it('does not put Release in the place of Isolate', async () => {
+      const give = await reopened();
+      await give({ episodes: [{ id: 'i1', observedState: 'isolated', desiredState: 'isolated', status: 'isolated', state: 'isolated' }], startEligibility: { allowed: false, reason: 'isolation_already_active' } });
+      expect(screen.queryByTestId('isolation-dialog')).toBeNull();
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+    });
+  });
+
+  it('says so when it cannot be read any more, and the menu goes', async () => {
+    await show();
+    answers['GET /devices/dev-1'] = () => Response.json({ error: 'not found' }, { status: 404 });
+    pick(await openMenu(), 'run-script');
+    await waitFor(() => expect(screen.queryByTestId('ticket-device-menu')).toBeNull());
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('Front desk (ws-01)') }));
+  });
+
+  it('waits for the newest read when another one overtakes it', async () => {
+    await show();
+    const gives: Array<(value: unknown) => void> = [];
+    answers['GET /devices/dev-1'] = () => new Promise((resolve) => { gives.push(resolve); });
+    pick(await openMenu(), 'shutdown');
+    const dialog = await screen.findByRole('dialog');
+    // The other menu of the ticket reads the same device.
+    fireEvent.click(screen.getByTestId('ticket-endpoint-line-menu'));
+    await waitFor(() => expect(gives).toHaveLength(2));
+    await act(async () => { gives[0]!(DEVICE); });
+    const confirm = within(dialog).getByRole('button', { name: /shut ?down/i });
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    await act(async () => { gives[1]!(DEVICE); });
+    expect(confirm).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('gives a waiting action up when the menu is opened again', async () => {
+    await show();
+    answers['GET /devices/dev-1'] = () => new Promise(() => {});
+    pick(await openMenu(), 'refresh-inventory');
+    fireEvent.click(screen.getByTestId('ticket-device-menu'));
+    expect(await screen.findByRole('menu')).toBeInTheDocument();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not started') }));
+    expect(calls('POST')).toEqual([]);
+  });
+
   it('is named with its hostname in the panel, the line, the menus and the questions', async () => {
     answers['GET /devices/dev-1'] = () => ({ ...DEVICE, osType: 'macos' });
     await show();

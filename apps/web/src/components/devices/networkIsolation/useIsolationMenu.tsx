@@ -17,10 +17,10 @@ export interface IsolationMenuItem {
   open: () => void;
 }
 
-/** Isolate or Release for the device's menu, and the dialog it opens. Asks the server only while the menu is open. */
-export function useIsolationMenu(device: Device, permitted: boolean, menuOpen: boolean, onActed?: () => void) {
+/** Isolate or Release for the device's menu, and the dialog it opens. Asks the server only while `asking`: the menu is open, or one of them is chosen and waits for the answer. */
+export function useIsolationMenu(device: Device, permitted: boolean, asking: boolean, onActed?: () => void) {
   const { t } = useTranslation('devices');
-  const { data, error, refresh } = useDeviceIsolation(device.id, permitted && menuOpen);
+  const { data, error, loading, refresh } = useDeviceIsolation(device.id, permitted && asking);
   const [dialog, setDialog] = useState<'start' | IsolationEpisode | null>(null);
   const episode = data?.episodes.find(row => releaseEligibility(row).visible);
   const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
@@ -41,5 +41,6 @@ export function useIsolationMenu(device: Device, permitted: boolean, menuOpen: b
   const modal = !permitted || !dialog ? null : dialog === 'start'
     ? <IsolateDialog key={device.id} deviceId={device.id} deviceName={deviceName} serverOs={/server/i.test(device.osVersion) || device.deviceRole === 'server'} deadManUnsupported={!error && data?.startEligibility.deadManUnsupported === true} onClose={() => setDialog(null)} onSuccess={done} />
     : <ReleaseDialog key={dialog.id} deviceId={device.id} deviceName={deviceName} episode={dialog} offline={device.status === 'offline'} onClose={() => setDialog(null)} onSuccess={done} />;
-  return { item, dialog: modal };
+  // `fresh`: the answer is from this time of asking, not from an earlier one.
+  return { item, dialog: modal, fresh: asking && !loading };
 }

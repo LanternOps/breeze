@@ -299,6 +299,28 @@ describe('the name and the state of a device', () => {
     expect(screen.getByTestId(`incident-device-status-${A}`)).toHaveTextContent('Offline');
   });
 
+  it('takes the device\'s own answer also when an older list took the menu away', async () => {
+    const { rerender } = render(<IncidentAffectedDevices deviceIds={[A]} orgId="org-b" read={1} />);
+    await screen.findByText('ws-01');
+    const before = LIST[A]!;
+    const list = held<void>();
+    holdList = list.answer;
+    delete LIST[A];
+    try {
+      rerender(<IncidentAffectedDevices deviceIds={[A]} orgId="org-b" read={2} />);
+      await waitFor(() => expect(calls('GET').filter((u) => u.startsWith('/devices/options'))).toHaveLength(2));
+      const late = held<unknown>();
+      device = () => late.answer;
+      fireEvent.click(menuOf(A));
+      await act(async () => { list.give(); });
+      expect(await screen.findByTestId(`incident-device-gone-${A}`)).toBeInTheDocument();
+      await act(async () => { late.give({ ...DEVICE_A, status: 'offline' }); });
+      expect(screen.queryByTestId(`incident-device-gone-${A}`)).toBeNull();
+      expect(screen.getByTestId(`incident-device-status-${A}`)).toHaveTextContent('Offline');
+      expect(menuOf(A)).toBeInTheDocument();
+    } finally { LIST[A] = before; }
+  });
+
   it('says that a removed device is not to be had, and keeps its name', async () => {
     const { rerender } = render(<IncidentAffectedDevices deviceIds={[A]} orgId="org-b" read={1} />);
     await screen.findByText('ws-01');

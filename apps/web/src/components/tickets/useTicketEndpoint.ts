@@ -5,7 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { asList } from '@/lib/asList';
 import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import type { Device } from '../devices/deviceTypes';
-import { toRecordDevice } from '../devices/deviceRecordRead';
+import { toRecordDevice, untilNewestRead } from '../devices/deviceRecordRead';
 import { showToast } from '../shared/Toast';
 import { hasNoDefaultTool } from '../remote/connectMenuModel';
 import { selectIdleSession, type ActiveSession } from '../devices/DeviceUserIdleStat';
@@ -122,7 +122,12 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
     try {
       const res = await fetchWithAuth(`/devices/${deviceId}`);
       if (turn !== deviceTurn.current) return;
-      if (res.status === 403 || res.status === 404) { settle({ kind: 'denied' }); return; }
+      if (res.status === 403 || res.status === 404) {
+        // The menu goes with it, and what was chosen there.
+        if (again === 'look') fail();
+        settle({ kind: 'denied' });
+        return;
+      }
       if (!res.ok) { fail(); return; }
       const raw = (await res.json()) as Record<string, unknown>;
       const read = toDevice(raw);
@@ -133,6 +138,7 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
       fail();
     }
   }, [deviceId, enabled, t]);
+  const newestRead = useRef<Promise<unknown> | null>(null);
   const readDeviceRef = useRef(readDevice);
   readDeviceRef.current = readDevice;
 
@@ -201,7 +207,7 @@ export function useTicketEndpoint(deviceId: string | null, enabled: boolean): Ti
     state,
     session: readyId && session?.forId === readyId ? session.value : null,
     alerts: readyId && alerts?.forId === readyId ? alerts.value : null,
-    refreshDevice: useCallback((why?: 'look') => readDevice(why ?? 'acted'), [readDevice]),
+    refreshDevice: useCallback((why?: 'look') => untilNewestRead(newestRead, readDevice(why ?? 'acted')), [readDevice]),
     refreshAlerts: readAlerts,
     patchAlert,
   };

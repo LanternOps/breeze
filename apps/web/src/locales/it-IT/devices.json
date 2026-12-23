@@ -5730,7 +5730,7 @@
     "remoteToolsPolicyNamed": "Strumenti remoti disabilitati dal criterio \"{{name}}\"",
     "checkingState": "Lettura dello stato attuale del dispositivo…",
     "notPossibleNow": "Lo stato attuale del dispositivo non lo consente più.",
-    "notStarted": "{{action}} non è stato avviato per {{hostname}}, perché nel frattempo hai selezionato altro.",
+    "notStarted": "{{action}} non è stato avviato per {{hostname}}, perché nel frattempo sei passato ad altro.",
     "actionBusy": "È ancora in corso l'invio di un'altra azione. Riprova tra un momento.",
     "removalPending": "La rimozione di questo dispositivo è già in corso. Usa \"Annulla\" per interromperla."
   }

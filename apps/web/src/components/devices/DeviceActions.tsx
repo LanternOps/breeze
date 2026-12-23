@@ -367,7 +367,10 @@ function DeviceRecordActions({
     remoteAccessPolicy: device.remoteAccessPolicy,
     vendorUpdates: vendorLane && { lane: vendorLane, closed: vendorLaneClosed, observe: vendorObserve },
   };
-  const isolationMenu = useIsolationMenu(device, can("devices", "execute") && !leftOut("isolation"), menuOpen, onActed);
+  // Beside another record, an action without a question of its own here waits
+  // until the device is read. `isolation`: which of Isolate and Release it is.
+  const [waiting, setWaiting] = useState<{ id: DeviceRegistryActionId; label: string; press: NextStepWatch; isolation?: string } | null>(null);
+  const isolationMenu = useIsolationMenu(device, can("devices", "execute") && !leftOut("isolation"), menuOpen || waiting?.isolation !== undefined, onActed);
   const entries = deviceMenuEntries(actions, { ...deviceMenuFacts(device), record: facts }, "record")
     // The server's refusals of Start chat are stated in its dialog; who may start one is this page's to ask (#14316).
     .filter(({ id }) => (id !== START_CHAT_ACTION_ID || canStartChat) && (id !== "reboot-safe-mode" || device.os === "windows"))
@@ -459,23 +462,34 @@ function DeviceRecordActions({
     }
   };
 
-  // An action without a question of its own here waits until the device is read.
-  const [waiting, setWaiting] = useState<{ id: DeviceRegistryActionId; label: string; press: NextStepWatch } | null>(null);
+  const notStarted = (action: string) => t("deviceRecord.notStarted", { action, hostname: deviceName });
   useEffect(() => () => waiting?.press.stop(), [waiting]);
   useEffect(() => {
-    if (!waiting || checking) return;
-    const { id, label, press } = waiting;
-    const reason = refusal(id);
+    if (!waiting || checking || (waiting.isolation && !isolationMenu.fresh)) return;
+    const { id, label, press, isolation } = waiting;
+    const reason = refusal(id) ?? (isolation === undefined ? undefined
+      : isolationMenu.item?.testId === isolation ? isolationMenu.item.reason : t("deviceRecord.notPossibleNow"));
     setWaiting(null);
     if (reason !== undefined) showToast({ type: "warning", message: `${label}: ${reason}` });
-    else if (press.wentOn()) showToast({ type: "warning", message: t("deviceRecord.notStarted", { action: label, hostname: deviceName }) });
+    else if (press.wentOn()) showToast({ type: "warning", message: notStarted(label) });
+    else if (isolation !== undefined) isolationMenu.item?.open();
     else choose(id);
     // Runs once the read is over, with the entries of that render.
-  }, [waiting, checking]);
+  }, [waiting, checking, isolationMenu.fresh]);
+  const wait = (id: DeviceRegistryActionId, label: string, isolation?: string) =>
+    setWaiting({ id, label, isolation, press: watchForNextStep(document.activeElement) });
+  // Opened again, the menu takes another choice: also when no answer comes.
+  const onOpened = (open: boolean) => {
+    if (open && waiting) {
+      setWaiting(null);
+      showToast({ type: "warning", message: notStarted(waiting.label) });
+    }
+    menuOnly?.onOpenChange?.(open);
+  };
 
   const choose = (id: DeviceRegistryActionId) => {
     if (checking && !ASKS_HERE.has(id)) {
-      setWaiting({ id, label: record.get(id)?.label ?? "", press: watchForNextStep(document.activeElement) });
+      wait(id, record.get(id)?.label ?? "");
       return;
     }
     // Owned here, not by the page: each dialog collects its own answers and sends the request (#8729, #11065).
@@ -573,16 +587,22 @@ function DeviceRecordActions({
     return id === "run-script" || id === "connect-desktop" || id === "remote-tools" || POWER_IDS.includes(id);
   };
   const powerItems = deviceMenuItems(entries.filter(({ id }) => POWER_IDS.includes(id)), choose);
+  const chooseIsolation = () => {
+    const item = isolationMenu.item;
+    // Its last answer may be as old as the page.
+    if (menuOnly && item && (checking || !isolationMenu.fresh)) wait("isolation", item.label, item.testId);
+    else item?.open();
+  };
   const moreMenu = (connect?: ConnectDesktopItem) => (
-    <MenuSlot busy={loading || waiting !== null} onOpenChange={onMenuOpenChange}>
+    <MenuSlot busy={loading} pending={waiting !== null} onOpenChange={onMenuOpenChange}>
       <ActionMenu
         // The name of the button is the word on it, which a phone shows.
         label={menuOnly?.label ?? (isPhone ? t("common:labels.actions") : t("deviceActions.moreActions"))}
         testId={menuOnly?.testId ?? "device-actions-menu"}
         defaultOpen={menuOnly?.defaultOpen}
-        onOpenChange={menuOnly?.onOpenChange}
+        onOpenChange={onOpened}
         items={deviceMenuItems(entries.filter(({ id }) => !inHeader(id)), choose, {
-          isolation: isolationMenu.item ? { ...isolationMenu.item, onSelect: isolationMenu.item.open } : undefined,
+          isolation: isolationMenu.item ? { ...isolationMenu.item, onSelect: chooseIsolation } : undefined,
           "connect-desktop": connect && { ...connect, onSelect: connect.start },
         })}
         triggerClassName={menuOnly?.triggerClassName ?? (isPhone && !menuOnly ? OUTLINE_BUTTON : MORE_TRIGGER)}

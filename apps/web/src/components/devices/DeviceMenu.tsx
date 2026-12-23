@@ -7,7 +7,7 @@ import { showToast } from "../shared/Toast";
 import { loadErrorFromThrown, readBody } from "../shared/states";
 import DeviceActions, { useMayActOnDevices } from "./DeviceActions";
 import type { Device } from "./deviceTypes";
-import { nextDeviceRead, toRecordDevice } from "./deviceRecordRead";
+import { nextDeviceRead, toRecordDevice, untilNewestRead } from "./deviceRecordRead";
 import type { DeviceRegistryActionId } from "./list/deviceActions";
 import { watchForNextStep, type NextStepWatch } from "./nextStep";
 import { useDeviceRecordActions } from "./useDeviceRecordActions";
@@ -96,12 +96,18 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
   const mayAct = useMayActOnDevices(menu.leaveOut ? [...NEEDS_THE_RECORD, ...menu.leaveOut] : NEEDS_THE_RECORD);
   const [device, setDevice] = useState<Device | null>(null);
   const [opening, setOpening] = useState(false);
-  // Only the newest read may land, and none after the row is gone.
+  // Only the newest read may land. `onRead` hears it also when this menu went
+  // meanwhile: an older list answer took it away, and the row decides anew.
   const newest = useRef(0);
+  const newestRead = useRef<Promise<unknown> | null>(null);
+  const here = useRef(true);
   const press = useRef<NextStepWatch | null>(null);
-  useEffect(() => () => {
-    newest.current += 1;
-    press.current?.stop();
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      press.current?.stop();
+    };
   }, []);
   const [openNow, setOpenNow] = useState(false);
   // The button is drawn anew once the device is known: it keeps the focus it had.
@@ -138,6 +144,7 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
         report.current(null, asked);
         return;
       }
+      if (!here.current) return;
       console.error("[DeviceMenu] the device could not be read", deviceId, err);
       showToast({
         type: first ? "error" : "warning",
@@ -150,9 +157,10 @@ export function DeviceMenuOnDemand({ deviceId, onRead, ...menu }: MenuProps & {
   }, [deviceId, menu.name, t]);
 
   if (device) {
+    const again = () => untilNewestRead(newestRead, read(false));
     return (
       <div ref={place} className="contents">
-        <DeviceMenu {...menu} device={device} reload={() => read(false)} look={() => read(false)} defaultOpen={openNow} />
+        <DeviceMenu {...menu} device={device} reload={again} look={again} defaultOpen={openNow} />
       </div>
     );
   }
