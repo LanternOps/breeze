@@ -3,6 +3,7 @@ package heartbeat
 import (
 	"errors"
 	"net"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -30,6 +31,8 @@ func idleAgent(t *testing.T) (*intakeAgentProcess, *sessionLog) {
 	p := startIntakeProcess(t, api.URL, t.TempDir(), nil)
 	p.reconciles.lookEvery = 5 * time.Millisecond
 	p.commandJournal.store.resumeAfter = 50 * time.Millisecond
+	// As the constructor does: the agent looks at them once it is connected.
+	p.terminalMgr, p.tunnelMgr = terminal.NewManager(), tunnel.NewManager(false)
 	connectWS(t, p.Heartbeat, api.URL)
 	if hello := api.awaitHello(t, 0); hello.Degraded {
 		t.Fatalf("setup: hello %+v", hello)
@@ -122,7 +125,6 @@ func testHeldReconnect(t *testing.T, letGo func(p *intakeAgentProcess, tunnelID 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = listener.Close() })
-	p.tunnelMgr = tunnel.NewManager(false)
 	heal := failOneRecord(t, p, api)
 	awaitCond(t, "a connection without a session", func() bool { return api.connections() == 2 })
 	open := uuid.NewString()
@@ -298,18 +300,30 @@ func TestTriesOfAFailingStoreGetRarer(t *testing.T) {
 }
 
 // A session is withdrawn at once, whatever uses the connection: until then every
-// command that cannot be recorded is refused.
+// command that cannot be recorded is refused. It has to be one that the store took
+// in this process, as only the reconnect for such a one is ever held back.
 func TestReconnectThatWithdrawsASessionDoesNotWait(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a pty")
+	}
 	p, api := idleAgent(t)
-	p.terminalMgr = terminal.NewManager()
-	shell := uuid.NewString()
-	if err := p.terminalMgr.StartSession(shell, 80, 24, "", func([]byte) {}, func(error) {}); err != nil {
-		t.Skipf("no terminal here: %v", err)
+	first := p.commandJournal.Session()
+	failOneRecord(t, p, api)()
+	awaitCond(t, "a hello under a new session", func() bool {
+		hellos := api.hellos(t, api.connections()-1)
+		return len(hellos) > 0 && hellos[0].SessionID != first
+	})
+	if err := p.terminalMgr.StartSession(uuid.NewString(), 80, 24, "/bin/sh", func([]byte) {}, func(error) {}); err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(p.terminalMgr.CloseAll)
-	if !p.relaysRemoteSession() {
-		t.Fatal("an open terminal does not count")
-	}
+	before := len(api.seen())
 	failOneRecord(t, p, api)
-	awaitCond(t, "a connection without a session", func() bool { return api.connections() == 2 })
+	awaitCond(t, "a connection without a session", func() bool { return len(api.seen()) > before })
+	if got := api.seen()[before]; got != "" {
+		t.Fatalf("connected under %q", got)
+	}
+	if !p.relaysRemoteSession() {
+		t.Fatal("setup: the terminal is not open")
+	}
 }

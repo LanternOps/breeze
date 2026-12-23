@@ -92,9 +92,12 @@ func TestNoFalseNeverAcceptedWhileTheDiskComesAndGoes(t *testing.T) {
 			server.connect(p)
 			blind := map[string]bool{} // ran unlisted in a process that ended too soon
 			// lacks lists what ran, is not on record, and was handed over under a session
-			// the store still answers for.
+			// the store still answers for. It waits for what is under way, late records
+			// first, as they can start a try: after that no session comes back until the
+			// walk goes on.
 			lacks := func() (ids []string) {
 				p.commandJournal.store.lates.Wait()
+				p.awaitTry(t)
 				lineage := p.store.Identity().Lineage
 				for id, sessions := range server.handedOver {
 					_, listed := p.store.Lookup(id)
@@ -155,7 +158,6 @@ func TestNoFalseNeverAcceptedWhileTheDiskComesAndGoes(t *testing.T) {
 						leftOut++
 					}
 					restarts++
-					p.awaitTry(t)
 					p = start(p)
 					server.connect(p)
 				default:

@@ -4,10 +4,12 @@ package cmdstore
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -680,10 +682,25 @@ func TestCrashHelper(t *testing.T) {
 	}
 	s, _, err := Open(root, testAgent, opts)
 	must(t, err)
+	if os.Getenv("CMDSTORE_CRASH_CASE") == "renew" {
+		last, err := strconv.Atoi(os.Getenv(crashStepEnv))
+		must(t, err)
+		SetFault(func(string, string) error {
+			if last--; last == 0 {
+				os.Exit(FaultExitCode)
+			}
+			return nil
+		})
+		must(t, s.Renew())
+		return
+	}
 	for id := range strings.SplitSeq(os.Getenv("CMDSTORE_CRASH_IDS"), ",") {
 		accept(t, s, id, "x")
 	}
 }
+
+// crashStepEnv is the step of Renew at which the child of a "renew" case ends.
+const crashStepEnv = "CMDSTORE_CRASH_STEP"
 
 func crashLimits(name string) limits {
 	l := defaultLimits()
@@ -1101,84 +1118,103 @@ func TestFinishWithoutRoomIsRemembered(t *testing.T) {
 // after a restart; one that does not is the old one as a whole. No line is lost.
 func TestRenewThatFailsOrIsCutOffAtAnyStep(t *testing.T) {
 	d := installDisk(t)
-	type died struct{}
-	var renewFirst string
-	renewed := func(t *testing.T, step int, dies bool) (points int) {
-		root, c := t.TempDir(), newClocks()
+	root, c := "", newClocks()
+	var running, done string
+	start := func(t *testing.T) *Store {
+		root, running, done = t.TempDir(), newID(), newID()
 		s, _ := mustOpen(t, root, testAgent, c.options())
-		running, done := newID(), newID()
 		accept(t, s, running, "x")
 		accept(t, s, done, "x")
 		must(t, failure(s.Finish(done)))
-		old := s.Identity()
-
-		point := ""
-		d.fail = func(p, path string) error {
-			points++
-			if points == 1 {
-				renewFirst = filepath.Base(path)
-			}
-			if points != step {
-				return nil
-			}
-			point = p + " " + filepath.Base(path)
-			if dies {
-				panic(died{})
-			}
-			return errDiskFull
-		}
-		var err error
-		func() {
-			defer func() {
-				if r := recover(); r != nil {
-					if _, ok := r.(died); !ok {
-						panic(r)
-					}
-					err = errors.New("the process died")
-				}
-			}()
-			err = s.Renew()
-		}()
-		d.fail = nil
-		if now := s.Identity(); err == nil {
-			wantUnrelated(t, now, old)
-			if s.Degraded() {
-				t.Errorf("%s: renewed, and degraded", point)
-			}
-		} else if !sameIdentity(now, old) {
-			t.Errorf("%s: %v, and another identity: %+v", point, err, now)
-		} else if !dies && !s.Degraded() {
-			t.Errorf("%s: %v, and not degraded", point, err)
-		}
-		wantState(t, s, running, StateAccepted)
-
-		abandon(s)
+		return s
+	}
+	// restarted checks what the next process finds, and reports whether it is a
+	// renewed store.
+	restarted := func(t *testing.T, old Identity) (renewed bool) {
+		t.Helper()
 		s, report := mustOpen(t, root, testAgent, c.options())
 		if report != (OpenReport{}) {
-			t.Errorf("%s: report %+v", point, report)
+			t.Errorf("report %+v", report)
 		}
 		wantState(t, s, running, StateAccepted)
 		wantState(t, s, done, StateFinished)
-		switch now := s.Identity(); {
-		case err == nil || now.StoreID != old.StoreID:
-			wantUnrelated(t, now, old)
-		case !slices.Contains(now.Lineage, old.SessionID):
-			t.Errorf("%s: the old store has lost its session", point)
-		}
+		now := s.Identity()
 		must(t, s.Close())
-		return points
+		if now.StoreID != old.StoreID {
+			wantUnrelated(t, now, old)
+			return true
+		}
+		if !slices.Contains(now.Lineage, old.SessionID) {
+			t.Error("the old store has lost its session")
+		}
+		return false
 	}
-	steps := renewed(t, 0, false)
+
+	// The steps there are, from one without faults.
+	s := start(t)
+	old := s.Identity()
+	var steps []string
+	d.fail = func(point, path string) error {
+		steps = append(steps, point+" "+filepath.Base(path))
+		return nil
+	}
+	must(t, s.Renew())
+	d.fail = nil
+	wantUnrelated(t, s.Identity(), old)
+	must(t, s.Close())
+	if !restarted(t, old) {
+		t.Fatal("renewed, and the next process finds the old store")
+	}
 	// A rewrite that fails half way can leave the store unusable, so it is not begun
 	// on a disk that has not just taken a write.
-	if renewFirst != headerName+tmpSuffix {
-		t.Errorf("Renew begins with %q", renewFirst)
+	if len(steps) < 10 || steps[0] != "file.write "+headerName+tmpSuffix {
+		t.Fatalf("steps: %q", steps)
 	}
-	if steps < 10 {
-		t.Fatalf("setup: only %d steps", steps)
+
+	for i, step := range steps {
+		t.Run(fmt.Sprintf("%d %s fails", i+1, step), func(t *testing.T) {
+			s := start(t)
+			old, n := s.Identity(), 0
+			d.fail = func(string, string) error {
+				if n++; n == i+1 {
+					return errDiskFull
+				}
+				return nil
+			}
+			err := s.Renew()
+			d.fail = nil
+			now := s.Identity()
+			switch {
+			case err == nil:
+				wantUnrelated(t, now, old)
+				if s.Degraded() {
+					t.Error("renewed, and degraded")
+				}
+			case !sameIdentity(now, old) || !s.Degraded():
+				t.Errorf("%v, degraded %v, identity %+v, was %+v", err, s.Degraded(), now, old)
+			}
+			wantState(t, s, running, StateAccepted)
+			abandon(s)
+			if renewed := restarted(t, old); err == nil && !renewed {
+				t.Error("renewed, and the next process finds the old store")
+			}
+		})
 	}
-	for step := 1; step <= steps; step++ {
-		renewed(t, step, false)
-		renewed(t, step, true)
+
+	// A process of its own dies here: one that only seems to would leave files open,
+	// and Windows lets nobody replace those.
+	found := map[bool]int{}
+	for i, step := range steps {
+		t.Run(fmt.Sprintf("%d %s is the last", i+1, step), func(t *testing.T) {
+			s := start(t)
+			old := s.Identity()
+			must(t, s.Close())
+			t.Setenv(crashStepEnv, strconv.Itoa(i+1))
+			runCrash(t, "renew", "", root, nil)
+			found[restarted(t, old)]++
+		})
+	}
+	if found[true] == 0 || found[false] == 0 {
+		t.Errorf("renewed or not after a restart: %v, want some of both", found)
 	}
 }
