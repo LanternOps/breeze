@@ -299,7 +299,7 @@ function MultiValueInput({
   className
 }: {
   value: string[];
-  onChange: (value: FilterValue) => void;
+  onChange: (value: string[]) => void;
   enumValues?: string[];
   labelOf: (value: string) => string;
   className?: string;
