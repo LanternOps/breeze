@@ -1,5 +1,3 @@
-//go:build darwin && cgo
-
 package userhelper
 
 import (
@@ -154,6 +152,14 @@ func stubScreenRecordingFns(t *testing.T, report desktop.CaptureAccessReport, re
 	}
 }
 
+// stubTCCStatus makes every check of the loop read st.
+func stubTCCStatus(t *testing.T, st ipc.TCCStatus) {
+	t.Helper()
+	orig := readTCCStatusFn
+	readTCCStatusFn = func(string, bool) *ipc.TCCStatus { cp := st; return &cp }
+	t.Cleanup(func() { readTCCStatusFn = orig })
+}
+
 func writeMarker(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
@@ -226,9 +232,9 @@ func TestStartTCCLoop_QuietAfterSelfRestart(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			policy, gate := startTCCLoop(desktop, ipc.DesktopContextUserSession, store, nil, markerPath, func() time.Time { return now })
+			loop := startTCCLoop(nil, desktop, ipc.DesktopContextUserSession, store, nil, tccMarkers{screenRecording: markerPath}, func() time.Time { return now })
 
-			if gate == nil {
+			if loop.restartGate == nil {
 				t.Fatal("no self-restart gate for an opted-in user-session desktop helper")
 			}
 			if requested != tc.wantRequest {
@@ -237,8 +243,8 @@ func TestStartTCCLoop_QuietAfterSelfRestart(t *testing.T) {
 			accessibilityPromptedMu.Lock()
 			axMarked := accessibilityPrompted
 			accessibilityPromptedMu.Unlock()
-			if quiet := !tc.wantRequest; axMarked != quiet || policy.promptAccessibility == quiet {
-				t.Fatalf("accessibility prompted mark = %v, policy.promptAccessibility = %v; want quiet=%v", axMarked, policy.promptAccessibility, quiet)
+			if quiet := !tc.wantRequest; axMarked != quiet || loop.policy.promptAccessibility == quiet {
+				t.Fatalf("accessibility prompted mark = %v, policy.promptAccessibility = %v; want quiet=%v", axMarked, loop.policy.promptAccessibility, quiet)
 			}
 		})
 	}
@@ -248,11 +254,9 @@ func TestStartTCCLoop_QuietAfterSelfRestart(t *testing.T) {
 // policy; any other helper's status is dropped by the broker, so it must not
 // pay for a diagnosis.
 func TestCollectTCCStatusDiagnosesOnlyUnderPolicy(t *testing.T) {
-	saveAccess, saveDiag := captureAccessFn, tccDiagnoseFn
-	t.Cleanup(func() { captureAccessFn, tccDiagnoseFn = saveAccess, saveDiag })
-	captureAccessFn = func(string) desktop.CaptureAccessReport {
-		return desktop.CaptureAccessReport{State: desktop.CaptureAccessDenied, Reason: "preflight"}
-	}
+	saveDiag := tccDiagnoseFn
+	t.Cleanup(func() { tccDiagnoseFn = saveDiag })
+	stubTCCStatus(t, ipc.TCCStatus{ScreenRecordingState: "denied"})
 	calls := 0
 	tccDiagnoseFn = func([]tccdiag.Service) tccdiag.Diagnosis {
 		calls++
@@ -281,11 +285,9 @@ func TestCollectTCCStatusDiagnosesOnlyUnderPolicy(t *testing.T) {
 // gate. Two unexplained checks in a row, through the loop's own check step,
 // must ask for exactly one restart.
 func TestTCCCheckLoopFeedsTheRestartGate(t *testing.T) {
-	saveAccess, saveDiag := captureAccessFn, tccDiagnoseFn
-	t.Cleanup(func() { captureAccessFn, tccDiagnoseFn = saveAccess, saveDiag })
-	captureAccessFn = func(string) desktop.CaptureAccessReport {
-		return desktop.CaptureAccessReport{State: desktop.CaptureAccessDenied, Reason: "preflight"}
-	}
+	saveDiag := tccDiagnoseFn
+	t.Cleanup(func() { tccDiagnoseFn = saveDiag })
+	stubTCCStatus(t, ipc.TCCStatus{ScreenRecordingState: "denied"})
 	tccDiagnoseFn = func([]tccdiag.Service) tccdiag.Diagnosis { return *unexplainedDiagnosis(100) }
 
 	helperEnd, agentEnd := net.Pipe()
@@ -304,7 +306,7 @@ func TestTCCCheckLoopFeedsTheRestartGate(t *testing.T) {
 	h := newGateHarness(&memRestartStore{})
 	// Diagnose, but raise no prompt or dialog of any kind.
 	policy := tccLoopPolicy{diagnoseDenial: true}
-	loop := newTCCCheckLoop(ipc.NewConn(helperEnd), policy, ipc.DesktopContextUserSession, h.gate, filepath.Join(t.TempDir(), "tcc-prompted"))
+	loop := newTCCCheckLoop(ipc.NewConn(helperEnd), policy, ipc.DesktopContextUserSession, h.gate, tccMarkers{}, time.Now)
 
 	loop.check()
 	if h.restarts != 0 {

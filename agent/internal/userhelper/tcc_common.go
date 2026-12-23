@@ -37,14 +37,18 @@ type tccLoopPolicy struct {
 	// requestScreenRecording lets the loop raise the macOS Screen Recording
 	// consent dialog (rate-limited by maybeRequestScreenRecording).
 	requestScreenRecording bool
-	// promptAccessibility lets the loop raise the Accessibility prompt once.
+	// promptAccessibility lets the loop raise the Accessibility prompt
+	// (limited by maybeRequestAccessibility).
 	promptAccessibility bool
 	// reportRemoteDesktop lets the loop fill TCCStatus.RemoteDesktop from the
 	// non-capturing access check (desktop.CheckCaptureAccess, #8390). No
 	// permission check captures the screen any more.
 	reportRemoteDesktop bool
-	// remindPermissions lets the loop show its own Full Disk Access
-	// guidance (the first-run dialog, then reminder toasts). False only when
+	// needsScreenAndInput: Screen Recording and Accessibility are this
+	// helper's to have, so its permission message lists them.
+	needsScreenAndInput bool
+	// remindPermissions lets the loop show its own permission
+	// message (the first-run dialog, then reminder toasts). False only when
 	// the agent said it shows the permission notice itself (#10190 W04).
 	remindPermissions bool
 	// diagnoseDenial lets the loop attach TCCStatus.DenialVerdict (#10300).
@@ -68,6 +72,7 @@ func tccLoopPolicyFor(binaryKind string, agentHandlesNotice bool) tccLoopPolicy 
 	p := tccLoopPolicy{remindPermissions: !agentHandlesNotice}
 	if binaryKind == ipc.HelperBinaryDesktopHelper {
 		p.requestScreenRecording, p.promptAccessibility, p.reportRemoteDesktop = true, true, true
+		p.needsScreenAndInput = true
 		p.diagnoseDenial = true
 	}
 	return p
