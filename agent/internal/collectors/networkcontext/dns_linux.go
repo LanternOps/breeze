@@ -51,7 +51,7 @@ func wireDomain(name string, routeOnly bool) (Domain, bool) {
 	if len(name) > 253 {
 		return Domain{}, false
 	}
-	for _, label := range strings.Split(name, ".") {
+	for label := range strings.SplitSeq(name, ".") {
 		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return Domain{}, false
 		}
@@ -175,7 +175,7 @@ func parseResolvedDNS(value, domains any) (ResolverSection, error) {
 		// Index 0 is a server of the whole system, not of an interface.
 		var iface *string
 		if index > 0 {
-			iface = ptr("linux-ifindex:" + strconv.Itoa(index))
+			iface = new("linux-ifindex:" + strconv.Itoa(index))
 		}
 		c.addServer(ip, iface, byLink[index])
 	}
@@ -230,7 +230,7 @@ func readNetworkManagerDNS(ctx context.Context, runner CommandRunner) (ResolverS
 		}
 		var iface *string
 		if name, ok := variantData(dict["interface"]).(string); ok && name != "" {
-			iface = ptr("linux-ifname:" + name)
+			iface = new("linux-ifname:" + name)
 		}
 		domains := []Domain{}
 		if listed, ok := dict["domains"]; ok {
