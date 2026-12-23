@@ -1,0 +1,440 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import ConnectDesktopButton, { type RemoteToolOption } from './ConnectDesktopButton';
+import { fetchWithAuth } from '../../stores/auth';
+import { useFeaturesStore } from '../../stores/featuresStore';
+import { useSharedPreflight } from '../../lib/remoteDesktop/sharedPreflight';
+import { showToast } from '../shared/Toast';
+
+const preflight = vi.hoisted(() => ({ start: vi.fn() }));
+const grants = vi.hoisted(() => ({ remote: true }));
+
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
+vi.mock('../../lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: () => grants.remote }),
+}));
+vi.mock('../../lib/remoteDesktop/sharedPreflight', async () => {
+  const { create } = await import('zustand');
+  return { useSharedPreflight: create(() => ({ state: 'pending' })), startSharedPreflight: preflight.start };
+});
+vi.mock('../shared/Toast', async () => ({
+  ...(await vi.importActual<typeof import('../shared/Toast')>('../shared/Toast')),
+  showToast: vi.fn(),
+}));
+vi.mock('./SessionPickerModal', () => ({
+  default: ({ isOpen, onSelect, onSelectSignInScreen, onClose }: { isOpen: boolean; onSelect: (id: number) => void; onSelectSignInScreen: () => void; onClose: () => void }) =>
+    isOpen ? (
+      <>
+        <button type="button" onClick={() => { onSelect(3); onClose(); }}>pick session 3</button>
+        <button type="button" onClick={() => { onSelectSignInScreen(); onClose(); }}>pick sign-in screen</button>
+      </>
+    ) : null,
+}));
+
+const fetchMock = vi.mocked(fetchWithAuth);
+const initialFeatures = useFeaturesStore.getInitialState();
+const TOOLS: RemoteToolOption[] = [
+  { id: 'rustdesk', label: 'RustDesk', kind: 'protocol' },
+  { id: 'sc', label: 'ScreenConnect', kind: 'web' },
+];
+const ADDRESS = /^\/remote\/desktop\/[^?#]+(#ws=\d+)?$/;
+const TAB = ['_blank', 'noopener,noreferrer'];
+
+let openSpy: ReturnType<typeof vi.spyOn>;
+/** What happened, in order: requests and opened tabs. */
+let log: string[];
+let deepLinks: string[];
+
+const res = (body: unknown, status = 200) =>
+  ({ ok: status < 300, status, json: async () => body }) as unknown as Response;
+
+function flag(state: 'on' | 'off' | 'unknown' | 'unreadable') {
+  const known = state === 'on' || state === 'off';
+  useFeaturesStore.setState({
+    features: { ...initialFeatures.features, browserDesktop: state === 'on' },
+    loaded: state !== 'unknown',
+    configOk: known,
+  });
+}
+const platform = (value: string) => vi.spyOn(navigator, 'platform', 'get').mockReturnValue(value);
+const main = () => screen.getByRole('button', { name: /connect desktop/i });
+const openMenu = () => {
+  fireEvent.click(screen.getByRole('button', { name: /choose how to connect/i }));
+  return within(screen.getByRole('menu'));
+};
+const items = () => openMenu().getAllByRole('menuitem').map((item) => item.textContent);
+
+beforeEach(() => {
+  log = [];
+  deepLinks = [];
+  grants.remote = true;
+  preflight.start.mockReset();
+  useSharedPreflight.setState({ state: 'pending' });
+  vi.mocked(showToast).mockReset();
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async (path) => {
+    log.push(String(path));
+    if (path === '/remote/sessions') return res({ id: 'sess-1' });
+    if (String(path).endsWith('/desktop-connect-code')) return res({ code: 'secret-code' });
+    if (path === '/remote/sessions/sess-1') return res({ status: 'pending' });
+    return res({});
+  });
+  // What the browser answers for `noopener`, whether or not it opened the tab.
+  openSpy = vi.spyOn(window, 'open').mockImplementation((url) => { log.push(`open ${String(url)}`); return null; });
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    deepLinks.push(this.getAttribute('href') ?? '');
+  });
+  platform('Win32');
+  flag('on');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  useFeaturesStore.setState(initialFeatures, true);
+});
+
+describe('Open in browser: the menu', () => {
+  it('Open in browser calls window.open synchronously with /remote/desktop/<id> and no code', () => {
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    const menu = openMenu();
+    expect(menu.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Built-in viewer', 'Open in browser']);
+    fireEvent.click(menu.getByTestId('connect-desktop-tool-browser'));
+
+    // No await in this test up to here: the browser would block the tab otherwise.
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+    expect(String(openSpy.mock.calls[0]![0])).toMatch(ADDRESS);
+  });
+
+  it('no POST /remote/sessions from the dashboard on the browser path, and no error for the null it returns', async () => {
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    expect(deepLinks).toEqual([]);
+    expect(main()).toBeEnabled();
+  });
+
+  it('comes after the third-party tools and the built-in viewer', () => {
+    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessProviders={TOOLS} remoteAccessDefaultProviderId="rustdesk" />);
+    expect(items()).toEqual([expect.stringContaining('ScreenConnect'), 'Built-in viewer', 'Open in browser']);
+  });
+
+  it('is disabled with a reason where the browser cannot show it', () => {
+    useSharedPreflight.setState({ state: 'unsupported' });
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    const item = openMenu().getByTestId('connect-desktop-tool-browser');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveAccessibleDescription("This browser can't show the remote desktop.");
+    fireEvent.click(item);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it('the built-in viewer still opens from the menu', async () => {
+    platform('Linux x86_64');
+    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-builtin'));
+    await waitFor(() => expect(deepLinks[0]).toMatch(/^breeze:\/\/connect\?session=sess-1/));
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Open in browser: the main click', () => {
+  it.each(['Win32', 'MacIntel'])('opens the built-in viewer on %s', async (value) => {
+    platform(value);
+    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    expect(main()).toHaveAttribute('title', 'Connect with the built-in viewer');
+    fireEvent.click(main());
+    await waitFor(() => expect(deepLinks).toHaveLength(1));
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it('opens the browser on Linux, inside the click and without a request', async () => {
+    platform('Linux x86_64');
+    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    expect(main()).toHaveAttribute('title', 'Connect in the browser');
+    fireEvent.click(main());
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+    await act(async () => {});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('opens the built-in viewer on Linux once the check said no', async () => {
+    platform('Linux x86_64');
+    useSharedPreflight.setState({ state: 'unsupported' });
+    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    fireEvent.click(main());
+    await waitFor(() => expect(deepLinks).toHaveLength(1));
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a default tool', { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: 'rustdesk' }],
+    ['a default tool the screen does not know about', {}],
+  ])('asks the server first on Linux with %s', async (_, props) => {
+    platform('Linux x86_64');
+    fetchMock.mockImplementation(async (path) => (String(path).endsWith('/remote-access-launch')
+      ? res({ launchUrl: 'rustdesk://1' })
+      : res({ hasRemoteAccessLauncher: true })));
+    render(<ConnectDesktopButton deviceId="dev-1" {...props} />);
+    fireEvent.click(main());
+    await waitFor(() => expect(deepLinks).toEqual(['rustdesk://1']));
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+
+  it('clears an earlier failure', async () => {
+    fetchMock.mockImplementation(async () => { throw new Error('down'); });
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    fireEvent.click(main());
+    await screen.findByText('Connection failed');
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    expect(main()).toBeInTheDocument();
+  });
+});
+
+describe('Open in browser: a host with several sessions', () => {
+  const open = () => {
+    render(<ConnectDesktopButton deviceId="dev-1" helperLifecycleMode="on-demand" remoteAccessDefaultProviderId={null} />);
+  };
+
+  it('RDS: picker confirm opens #ws=<n>', () => {
+    open();
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    expect(openSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('pick session 3'));
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1#ws=3', ...TAB]]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText('pick session 3')).not.toBeInTheDocument();
+  });
+
+  it('the sign-in screen has no session number', () => {
+    open();
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    fireEvent.click(screen.getByText('pick sign-in screen'));
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+  });
+
+  it('the main click on Linux asks for the session first', () => {
+    platform('Linux x86_64');
+    open();
+    fireEvent.click(main());
+    expect(openSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('pick session 3'));
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1#ws=3', ...TAB]]);
+  });
+
+  it('a browser choice that was cancelled does not stick to the next main click', async () => {
+    open();
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    fireEvent.click(main());
+    fireEvent.click(screen.getByText('pick session 3'));
+    await waitFor(() => expect(deepLinks[0]).toMatch(/&targetSessionId=3$/));
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Open in browser: the viewer did not open', () => {
+  /** Drives the hand-off until the card shows. */
+  async function failHandOff(props: Partial<Parameters<typeof ConnectDesktopButton>[0]> = {}) {
+    vi.useFakeTimers();
+    const view = render(<ConnectDesktopButton deviceId="dev-1" {...props} />);
+    fireEvent.click(main());
+    if (props.helperLifecycleMode) fireEvent.click(screen.getByText('pick session 3'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+    log = [];
+    return view;
+  }
+  const card = () => screen.queryByTestId('connect-desktop-fallback-browser');
+
+  it('fallback card Open in browser ends the pending session then opens the tab', async () => {
+    await failHandOff();
+    fireEvent.click(card()!);
+    // In this order and in the same click.
+    expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1']);
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+    expect(screen.queryByText("Viewer didn't open?")).not.toBeInTheDocument();
+  });
+
+  it('opens the tab also when ending fails', async () => {
+    await failHandOff();
+    fetchMock.mockRejectedValue(new Error('offline'));
+    fireEvent.click(card()!);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {});
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session the technician picked', async () => {
+    await failHandOff({ helperLifecycleMode: 'on-demand' });
+    fireEvent.click(card()!);
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1#ws=3', ...TAB]]);
+  });
+
+  it('the menu ends the pending session too, once', async () => {
+    await failHandOff();
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1']);
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    expect(log).toHaveLength(3);
+  });
+
+  it('never ends a session the viewer took over', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementation(async (path) => {
+      log.push(String(path));
+      if (path === '/remote/sessions') return res({ id: 'sess-1' });
+      return String(path).endsWith('code') ? res({ code: 'c' }) : res({ status: 'active' });
+    });
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    fireEvent.click(main());
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    expect(log.filter((entry) => entry.endsWith('/end'))).toEqual([]);
+    expect(openSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no such button when the browser cannot show it, the flag is off, or the device went offline', async () => {
+    const view = await failHandOff();
+    expect(card()).toBeInTheDocument();
+    act(() => useSharedPreflight.setState({ state: 'unsupported' }));
+    expect(card()).not.toBeInTheDocument();
+    act(() => useSharedPreflight.setState({ state: 'ok' }));
+    expect(card()).toBeInTheDocument();
+    view.rerender(<ConnectDesktopButton deviceId="dev-1" disabled />);
+    expect(card()).not.toBeInTheDocument();
+    view.rerender(<ConnectDesktopButton deviceId="dev-1" />);
+    act(() => flag('off'));
+    expect(screen.getByText("Viewer didn't open?")).toBeInTheDocument();
+    expect(card()).not.toBeInTheDocument();
+  });
+});
+
+describe('Open in browser: compact and icon', () => {
+  it('compact variant lists Open in browser', () => {
+    render(<ConnectDesktopButton deviceId="dev-1" compact />);
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      expect.stringContaining('Connect Desktop'), 'Open in browser',
+    ]);
+    fireEvent.click(screen.getByTestId('connect-desktop-tool-browser'));
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+  });
+
+  it('the icon variant has a second, named icon', () => {
+    render(<ConnectDesktopButton deviceId="dev-1" iconOnly />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open in browser' }));
+    expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
+  });
+
+  it.each([{ compact: true }, { iconOnly: true }])('on Linux %o connects in the browser and offers the built-in viewer', async (variant) => {
+    platform('Linux x86_64');
+    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} {...variant} />);
+    fireEvent.click(screen.getByTitle('Connect in the browser'));
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('connect-desktop-tool-browser')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('connect-desktop-tool-builtin'));
+    await waitFor(() => expect(deepLinks).toHaveLength(1));
+  });
+
+  it.each([{ compact: true }, { iconOnly: true }])('%o names the reason and does nothing where the browser cannot show it', (variant) => {
+    useSharedPreflight.setState({ state: 'unsupported' });
+    render(<ConnectDesktopButton deviceId="dev-1" {...variant} />);
+    const item = screen.getByTestId('connect-desktop-tool-browser');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveAttribute('title', "This browser can't show the remote desktop.");
+    fireEvent.click(item);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Open in browser: never a way around', () => {
+  const variants = [{}, { compact: true }, { iconOnly: true }];
+  const denied = [
+    ['a disabled button', { disabled: true, disabledTitle: 'Device is offline' }],
+    ['a headless device', { isHeadless: true }],
+    ['a policy that denies remote desktop', { remoteAccessPolicy: { webrtcDesktop: false } as never }],
+    ['a desktop that is not available', { desktopAccess: { mode: 'unavailable', reason: 'no_display_session' } as never }],
+    ['a device that only VNC reaches', { desktopAccess: { mode: 'unavailable', reason: 'unsupported_os' } as never, remoteAccessPolicy: { webrtcDesktop: true, vncRelay: true } as never }],
+  ] as const;
+
+  it.each(denied.flatMap(([name, props]) => variants.map((variant) => [name, { ...props, ...variant }] as const)))('%s: %o', (_, props) => {
+    platform('Linux x86_64');
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} {...props} />);
+    expect(container.querySelector('[data-testid^="connect-desktop-tool"]')).toBeNull();
+    fireEvent.pointerEnter(container.firstElementChild!);
+    for (const button of container.querySelectorAll('button')) fireEvent.click(button);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(preflight.start).not.toHaveBeenCalled();
+  });
+
+  it.each(variants)('no permission: %o', (variant) => {
+    grants.remote = false;
+    platform('Linux x86_64');
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} {...variant} />);
+    expect(container.querySelectorAll('button')).toHaveLength(1);
+    fireEvent.click(container.querySelector('button')!);
+    expect(openSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('Open in browser: the media check', () => {
+  it.each([{}, { compact: true }, { iconOnly: true }])('%o starts it when the pointer or the focus arrives, not when drawn', (variant) => {
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" {...variant} />);
+    expect(preflight.start).not.toHaveBeenCalled();
+    fireEvent.pointerEnter(container.firstElementChild!);
+    expect(preflight.start).toHaveBeenCalledTimes(1);
+    fireEvent.focus(container.querySelector('button')!);
+    expect(preflight.start).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts it when the menu opens', () => {
+    render(<ConnectDesktopButton deviceId="dev-1" />);
+    openMenu();
+    expect(preflight.start).toHaveBeenCalled();
+  });
+});
+
+describe('Open in browser: flag off', () => {
+  const hosts = [
+    {}, { compact: true }, { iconOnly: true }, { disabled: true, disabledTitle: 'Device is offline' },
+    { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: 'rustdesk' },
+    { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: null },
+  ];
+
+  /** The markup with the menu open, without React's running ids. */
+  function markup(state: 'off' | 'unknown' | 'unreadable', props: object) {
+    flag(state);
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" {...props} />);
+    fireEvent.pointerEnter(container.firstElementChild!);
+    const trigger = screen.queryByRole('button', { name: /choose how to connect/i });
+    if (trigger) fireEvent.click(trigger);
+    const html = document.body.innerHTML.replace(/_r_\w+_/g, 'id');
+    cleanup();
+    return html;
+  }
+
+  it.each(hosts)('off, unknown and not readable draw the same: %o', (props) => {
+    platform('Linux x86_64');
+    const off = markup('off', props);
+    expect(off).not.toMatch(/browser"/);
+    expect(off).not.toContain('Open in browser');
+    expect(markup('unknown', props)).toBe(off);
+    expect(markup('unreadable', props)).toBe(off);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(preflight.start).not.toHaveBeenCalled();
+  });
+
+  it('flag off hides every browser entry, on Linux too', async () => {
+    platform('Linux x86_64');
+    flag('off');
+    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    expect(screen.queryByRole('button', { name: /choose how to connect/i })).not.toBeInTheDocument();
+    expect(main()).not.toHaveAttribute('title');
+    fireEvent.click(main());
+    await waitFor(() => expect(deepLinks).toHaveLength(1));
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(log.slice(0, 3)).toEqual(['/devices/dev-1', '/remote/sessions', '/remote/sessions/sess-1/desktop-connect-code']);
+  });
+});

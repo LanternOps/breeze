@@ -1089,7 +1089,8 @@ export default function RemoteToolsPage({
             remoteAccessPolicy={remoteAccessPolicy}
             helperLifecycleMode={helperLifecycleMode}
             remoteAccessProviders={remoteTools.providers}
-            remoteAccessDefaultProviderId={remoteTools.defaultProviderId}
+            // Not known before the device is read: Connect must not pass over a default tool.
+            remoteAccessDefaultProviderId={deviceRead ? remoteTools.defaultProviderId : undefined}
           />
           {shouldShowClose && (
             <button

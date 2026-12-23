@@ -852,6 +852,7 @@ export default function DeviceActions({
                 desktopAccess={device.desktopAccess}
                 remoteAccessPolicy={device.remoteAccessPolicy}
                 helperLifecycleMode={device.helperLifecycleMode}
+                remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
               />
               {canUseRemoteTools && (
                 <button
@@ -1129,6 +1130,7 @@ export default function DeviceActions({
               desktopAccess={device.desktopAccess}
               remoteAccessPolicy={device.remoteAccessPolicy}
               helperLifecycleMode={device.helperLifecycleMode}
+              remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
             />
             {canUseRemoteTools &&
               sheetItem({

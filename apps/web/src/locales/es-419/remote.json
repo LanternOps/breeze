@@ -53,6 +53,7 @@
       "providerUnavailable": "Esa herramienta remota ya no está disponible para este dispositivo. Actualiza la página e inténtalo de nuevo."
     },
     "fallback": {
+      "openInBrowser": "Abrir en el navegador",
       "linuxLimitation": "El visor para Linux todavía no puede abrir un escritorio remoto en un dispositivo cuyo agente se ejecuta como servicio, lo que incluye todos los dispositivos con Windows.",
       "linuxFirstRun": "En Linux, haz que el archivo descargado sea ejecutable (chmod +x) y ábrelo una vez. Eso registra el visor y, a partir de entonces, las sesiones se abren automáticamente.",
       "linuxFuse": "Si se cierra sin abrir ninguna ventana, necesita FUSE 2: instala libfuse2t64 (Debian 13 / Ubuntu 24.04+) o libfuse2 en versiones anteriores, o ejecútalo con --appimage-extract-and-run.",
@@ -115,6 +116,9 @@
     },
     "opensNewWindow": "(se abre en una ventana nueva)",
     "split": {
+      "connectInBrowser": "Conectar en el navegador",
+      "openInBrowser": "Abrir en el navegador",
+      "openInBrowserUnsupported": "Este navegador no puede mostrar el escritorio remoto.",
       "builtInViewer": "Visor integrado",
       "connectWith": "Conectar con {{name}}",
       "connectWithBuiltIn": "Conectar con el visor integrado",

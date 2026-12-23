@@ -20,6 +20,8 @@ export interface EndpointDevice {
   isHeadless: boolean;
   remoteAccessPolicy: RemoteAccessPolicy | null;
   helperLifecycleMode: 'always-on' | 'on-demand' | null;
+  /** The tool Connect launches (null: the built-in viewer). Absent from an older API. */
+  remoteAccessDefaultProviderId?: string | null;
 }
 
 export type ActiveAlert = { id: string; title: string; severity: string };
@@ -58,6 +60,7 @@ function toDevice(raw: Record<string, unknown>): EndpointDevice | null {
     isHeadless: raw.isHeadless === true,
     remoteAccessPolicy: (raw.remoteAccessPolicy as RemoteAccessPolicy | null | undefined) ?? null,
     helperLifecycleMode: mode === 'always-on' || mode === 'on-demand' ? mode : null,
+    ...(raw.remoteAccessDefaultProviderId !== undefined && { remoteAccessDefaultProviderId: str(raw.remoteAccessDefaultProviderId) }),
   };
 }
 

@@ -5,17 +5,23 @@ import type { DesktopAccessState, RemoteAccessPolicy } from '@breeze/shared';
 import { isAllowedLauncherScheme } from '@breeze/shared';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
-import { getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
+import { detectOS, getViewerDownloadInfo, getAllViewerDownloads } from '@/lib/viewerDownload';
 import { buildRemoteVncPageUrl } from '@/lib/remoteTunnelUrls';
+import { buildBrowserDesktopUrl } from '@/lib/remoteDesktopUrls';
+import { startSharedPreflight, useSharedPreflight } from '@/lib/remoteDesktop/sharedPreflight';
+import { useFeaturesStore } from '@/stores/featuresStore';
 import { extractApiError } from '@/lib/apiError';
 import { showToast } from '@/components/shared/Toast';
-import { ActionMenu, type ActionMenuItem } from '@/components/shared/ActionMenu';
+import { ActionMenu } from '@/components/shared/ActionMenu';
 import { runAction, ActionError } from '@/lib/runAction';
 import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import SessionPickerModal from './SessionPickerModal';
 import MaturityBadge from '../shared/MaturityBadge';
+import { buildConnectMenu } from './connectMenuModel';
+import { canFallbackToVNC, desktopAccessUnavailableReason } from './desktopAvailability';
+import { CompactConnectItems, useConnectMenuItems, type ConnectChoice } from './ConnectMenuItems';
 
 /**
  * A third-party remote tool this device can be opened with, as GET
@@ -27,9 +33,6 @@ export interface RemoteToolOption {
   label: string;
   kind: 'web' | 'protocol';
 }
-
-/** What a connect attempt launches: whatever the default resolves to, or a pick from the menu. */
-type ConnectChoice = { kind: 'builtin' } | { kind: 'provider'; id: string };
 
 // #11621: the 403 code every remote-access route (/remote/*, and POST
 // /devices/:id/remote-access-launch) answers a caller without `remote:access`
@@ -72,7 +75,10 @@ interface Props {
    * offers these plus the built-in viewer. The server re-checks every pick.
    */
   remoteAccessProviders?: RemoteToolOption[] | null;
-  /** The tool the primary click launches (null = the built-in viewer). */
+  /**
+   * The tool the primary click launches (null = the built-in viewer). Leave it
+   * out where the screen does not know, or while it does not know yet.
+   */
   remoteAccessDefaultProviderId?: string | null;
 }
 
@@ -89,24 +95,6 @@ function tryDeepLink(url: string) {
   setTimeout(() => a.remove(), 100);
 }
 
-// Reasons where VNC relay is a viable fallback (when the user has enabled VNC Relay policy).
-// These are cases where WebRTC desktop can't work but the native macOS Screen Sharing
-// path via kickstart can still connect (login window, legacy OS, helper stuck, etc).
-const VNC_FALLBACK_REASONS = new Set([
-  'unsupported_os',
-  'helper_not_connected',
-  'virtual_display_unavailable',
-]);
-
-function canFallbackToVNC(
-  desktopAccess: DesktopAccessState | null | undefined,
-  remoteAccessPolicy?: RemoteAccessPolicy | null,
-): boolean {
-  if (!desktopAccess || desktopAccess.mode !== 'unavailable') return false;
-  if (remoteAccessPolicy?.vncRelay !== true) return false;
-  return VNC_FALLBACK_REASONS.has(desktopAccess.reason ?? '');
-}
-
 // Reason code the agent puts in a start_desktop refusal when the Mac is at the
 // login window (agent/internal/heartbeat/desktop_login_window_gate.go). The API
 // stores the agent's text as the session's errorMessage.
@@ -116,47 +104,7 @@ function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean 
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
 }
 
-function desktopAccessUnavailableReason(
-  desktopAccess: DesktopAccessState | null | undefined,
-  remoteAccessPolicy?: RemoteAccessPolicy | null,
-  translate?: (key: string) => string,
-): string | null {
-  if (!desktopAccess || desktopAccess.mode !== 'unavailable') {
-    return null;
-  }
-
-  // VNC fallback masks the unavailable reason — user can click through to VNC.
-  if (canFallbackToVNC(desktopAccess, remoteAccessPolicy)) {
-    return null;
-  }
-
-  switch (desktopAccess.reason) {
-    case 'unsupported_os':
-      return translate?.('connectDesktopButton.unavailable.unsupportedOs') ?? null;
-    case 'missing_entitlement':
-      return translate?.('connectDesktopButton.unavailable.missingEntitlement') ?? null;
-    case 'manual_install':
-      return translate?.('connectDesktopButton.unavailable.manualInstall') ?? null;
-    case 'missing_permission':
-      return translate?.('connectDesktopButton.unavailable.missingPermission') ?? null;
-    case 'virtual_display_unavailable':
-      return translate?.('connectDesktopButton.unavailable.virtualDisplay') ?? null;
-    case 'helper_not_connected':
-      return translate?.('connectDesktopButton.unavailable.helperNotConnected') ?? null;
-    case 'no_display_session':
-      return translate?.('connectDesktopButton.unavailable.noDisplaySession') ?? null;
-    case 'wayland_unsupported':
-      return translate?.('connectDesktopButton.unavailable.waylandUnsupported') ?? null;
-    case 'x11_connect_failed':
-      return translate?.('connectDesktopButton.unavailable.x11ConnectFailed') ?? null;
-    case 'x11_auth_failed':
-      return translate?.('connectDesktopButton.unavailable.x11AuthFailed') ?? null;
-    default:
-      return translate?.('connectDesktopButton.unavailable.default') ?? null;
-  }
-}
-
-export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null }: Props) {
+export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId }: Props) {
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not
@@ -196,6 +144,26 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const autoDismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const sessionIdRef = useRef<string | null>(null);
+  // The Windows session that hand-off was for, on a host with several.
+  const handOffTargetRef = useRef<number | undefined>(undefined);
+
+  const connectInFlight = status === 'creating' || status === 'launching';
+  // Read, never requested: the dashboard's header asks for the flags. Not known is off.
+  const browserFlag = useFeaturesStore((s) => s.loaded && s.features.browserDesktop);
+  const preflight = useSharedPreflight((s) => s.state);
+  const toolOptions = remoteAccessProviders ?? [];
+  const connectMenu = buildConnectMenu({
+    providers: toolOptions,
+    defaultProviderId: remoteAccessDefaultProviderId,
+    browser: { flag: browserFlag, preflight },
+    os: browserFlag ? detectOS() : null,
+    needsVnc: canFallbackToVNC(desktopAccess, remoteAccessPolicy),
+    disabled,
+    inFlight: connectInFlight,
+  });
+  const primaryChoice = connectMenu.primary;
+  const browserItem = connectMenu.items.find((item) => item.kind === 'browser');
+  const checkBrowser = browserItem ? { onPointerEnter: startSharedPreflight, onFocus: startSharedPreflight } : undefined;
 
   // Clean up timers on unmount
   useEffect(() => {
@@ -413,7 +381,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     setStatus('idle');
   }, [deviceId, t]);
 
-  const startConnect = useCallback(async (targetSessionId?: number, choice?: ConnectChoice) => {
+  const startConnect = useCallback(async (targetSessionId?: number, choice?: Exclude<ConnectChoice, { kind: 'browser' }>) => {
+    handOffTargetRef.current = targetSessionId;
     setStatus('creating');
     setError(null);
     setStartFailedReason(null);
@@ -672,33 +641,49 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     }
   }, [deviceId, desktopAccess, remoteAccessPolicy, endSession, connectViaVnc, launchViaRemoteTool, t]);
 
-  // Entry point for a connect click. RDS hosts open the session picker first;
-  // everything else connects immediately (unchanged behavior).
+  // #9557: the desktop page in a new tab, which makes every check and request
+  // itself. Nothing may be awaited before `window.open`, or the browser blocks
+  // the tab. It answers null either way because of `noopener`.
+  const openDesktopTab = useCallback((targetSessionId?: number) => {
+    if (!vncFallback) {
+      // The viewer did not open: its session would stay pending otherwise.
+      if (status === 'fallback' && sessionIdRef.current) {
+        endSession(sessionIdRef.current);
+        sessionIdRef.current = null;
+      }
+      setStatus('idle');
+    }
+    setError(null);
+    window.open(buildBrowserDesktopUrl(deviceId, { targetSessionId }), '_blank', 'noopener,noreferrer');
+  }, [deviceId, status, vncFallback, endSession]);
+
+  // Every connect click, with the pick from the menu (#10922) or without one
+  // for the main click. RDS hosts open the session picker first, except for a
+  // picked third-party tool, which opens on its own.
   // #11753: a connect already in flight swallows the click. The compact
   // menuitem only sets aria-disabled (it stays clickable), so without this a
   // double click created a second session and fired a second breeze:// link.
-  const connectInFlight = status === 'creating' || status === 'launching';
-  const handleClick = useCallback(() => {
+  const handleChoose = useCallback((choice?: ConnectChoice) => {
     if (disabled || connectInFlight) return;
-    if (helperLifecycleMode === 'on-demand') {
-      setPickerChoice(undefined);
-      setPickerOpen(true);
-      return;
-    }
-    void startConnect();
-  }, [disabled, connectInFlight, helperLifecycleMode, startConnect]);
-
-  // #10922: the split button's menu. A third-party tool opens on its own, so
-  // it never needs the RDS session picker; the built-in viewer still does.
-  const handleChoose = useCallback((choice: ConnectChoice) => {
-    if (disabled || connectInFlight) return;
-    if (choice.kind === 'builtin' && helperLifecycleMode === 'on-demand') {
+    if (choice?.kind !== 'provider' && helperLifecycleMode === 'on-demand') {
       setPickerChoice(choice);
       setPickerOpen(true);
       return;
     }
-    void startConnect(undefined, choice);
-  }, [disabled, connectInFlight, helperLifecycleMode, startConnect]);
+    if (choice?.kind === 'browser') openDesktopTab();
+    else void startConnect(undefined, choice);
+  }, [disabled, connectInFlight, helperLifecycleMode, openDesktopTab, startConnect]);
+
+  const handleClick = useCallback(
+    () => handleChoose(primaryChoice === 'browser' ? { kind: 'browser' } : undefined),
+    [handleChoose, primaryChoice],
+  );
+
+  const handlePicked = (sessionId?: number) => {
+    setPickerOpen(false);
+    if (pickerChoice?.kind === 'browser') openDesktopTab(sessionId);
+    else void startConnect(sessionId, pickerChoice);
+  };
 
   const handleDismiss = useCallback(() => {
     setVncFallback(null);
@@ -1046,6 +1031,17 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
               {t('connectDesktopButton.fallback.viewerDescription')}
             </p>
+            {browserItem && !browserItem.disabled && (
+              <button
+                type="button"
+                data-testid="connect-desktop-fallback-browser"
+                onClick={() => openDesktopTab(handOffTargetRef.current)}
+                className="mt-2.5 inline-flex items-center gap-1.5 rounded-md border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 transition hover:bg-amber-100 dark:border-amber-700 dark:text-amber-300 dark:hover:bg-amber-900"
+              >
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+                {t('connectDesktopButton.fallback.openInBrowser')}
+              </button>
+            )}
             {(() => {
               const downloadInfo = getViewerDownloadInfo();
               if (downloadInfo) {
@@ -1142,6 +1138,9 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     )
   ) : null;
 
+  const menuItems = useConnectMenuItems(connectMenu, handleChoose);
+  const browserTitle = primaryChoice === 'browser' ? t('connectDesktopButton.split.connectInBrowser') : undefined;
+
   const headlessTitle = t('connectDesktopButton.unavailable.headless');
   const desktopAccessUnavailable = desktopAccessUnavailableReason(desktopAccess, remoteAccessPolicy, (key) => t(/* i18n-dynamic */ key));
   const policyDisabled = remoteAccessPolicy?.webrtcDesktop === false;
@@ -1218,20 +1217,20 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       isOpen={pickerOpen}
       deviceId={deviceId}
       purpose="desktop"
-      onSelect={(sessionId) => { setPickerOpen(false); void startConnect(sessionId, pickerChoice); }}
-      onSelectSignInScreen={() => { setPickerOpen(false); void startConnect(undefined, pickerChoice); }}
+      onSelect={handlePicked}
+      onSelectSignInScreen={() => handlePicked()}
       onClose={() => { setPickerOpen(false); setPickerChoice(undefined); }}
     />
   );
 
   if (iconOnly) {
     return (
-      <div className={`relative ${className}`}>
+      <div className={`relative ${browserItem ? 'flex ' : ''}${className}`} {...checkBrowser}>
         <button
           type="button"
           onClick={handleClick}
           disabled={disabled || status === 'creating' || status === 'launching'}
-          title={error || (disabled ? disabledTitle : undefined) || t('connectDesktopButton.connectDesktop')}
+          title={error || (disabled ? disabledTitle : undefined) || browserTitle || t('connectDesktopButton.connectDesktop')}
           className={`flex h-8 w-8 items-center justify-center rounded-md transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 ${error ? 'text-red-500' : ''}`}
         >
           {status === 'creating' || status === 'launching' ? (
@@ -1240,6 +1239,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <Monitor className="h-4 w-4" />
           )}
         </button>
+        <CompactConnectItems menu={connectMenu} iconOnly onChoose={handleChoose} />
         {fallbackContent}
         {deniedContent}
       {endingContent}
@@ -1253,14 +1253,14 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
 
   if (compact) {
     return (
-      <div className="relative">
+      <div className="relative" {...checkBrowser}>
         <button
           type="button"
           role="menuitem"
           tabIndex={-1}
           onClick={handleClick}
           aria-disabled={disabled || status === 'creating' || status === 'launching' ? true : undefined}
-          title={error || (disabled ? disabledTitle : undefined)}
+          title={error || (disabled ? disabledTitle : undefined) || browserTitle}
           className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${error ? 'text-red-500' : ''}`}
         >
           <Monitor className="h-4 w-4" />
@@ -1272,6 +1272,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <span className="sr-only"> {t('connectDesktopButton.opensNewWindow')}</span>
           )}
         </button>
+        <CompactConnectItems menu={connectMenu} onChoose={handleChoose} />
         {fallbackContent}
         {deniedContent}
       {endingContent}
@@ -1287,39 +1288,17 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   // with except the one the primary click already launches, plus the built-in
   // viewer. Hidden while the button is disabled (offline): nothing in it could
   // run, and the primary button already carries the reason.
-  const toolOptions = remoteAccessProviders ?? [];
-  const showToolMenu = toolOptions.length > 0 && !disabled;
-  const defaultTool = toolOptions.find((p) => p.id === remoteAccessDefaultProviderId) ?? null;
-  const toolMenuItems: ActionMenuItem[] = showToolMenu
-    ? [
-        ...toolOptions
-          .filter((p) => p.id !== defaultTool?.id)
-          .map((p): ActionMenuItem => ({
-            id: `tool-${p.id}`,
-            label: p.label,
-            description: p.kind === 'web' ? t('connectDesktopButton.split.opensInBrowser') : undefined,
-            onSelect: () => handleChoose({ kind: 'provider', id: p.id }),
-            disabled: connectInFlight,
-            testId: `connect-desktop-tool-${p.id}`,
-          })),
-        {
-          id: 'builtin',
-          label: t('connectDesktopButton.split.builtInViewer'),
-          onSelect: () => handleChoose({ kind: 'builtin' }),
-          separatorBefore: toolOptions.some((p) => p.id !== defaultTool?.id),
-          disabled: connectInFlight,
-          testId: 'connect-desktop-tool-builtin',
-        },
-      ]
-    : [];
-  const primaryTitle = showToolMenu
-    ? defaultTool
-      ? t('connectDesktopButton.split.connectWith', { name: defaultTool.label })
-      : t('connectDesktopButton.split.connectWithBuiltIn')
-    : undefined;
+  const showToolMenu = connectMenu.items.length > 0;
+  const defaultTool = toolOptions.find((p) => p.id === remoteAccessDefaultProviderId);
+  let primaryTitle = browserTitle;
+  if (showToolMenu && defaultTool) primaryTitle = t('connectDesktopButton.split.connectWith', { name: defaultTool.label });
+  // Not when the default is unknown: the click may then launch a tool.
+  else if (showToolMenu && !browserTitle && (toolOptions.length > 0 || remoteAccessDefaultProviderId === null)) {
+    primaryTitle = t('connectDesktopButton.split.connectWithBuiltIn');
+  }
 
   return (
-    <div className={`relative ${className}`}>
+    <div className={`relative ${className}`} {...checkBrowser}>
       <div className="flex">
       <button
         type="button"
@@ -1349,7 +1328,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
       {showToolMenu && (
         <ActionMenu
           label={t('connectDesktopButton.split.menuLabel')}
-          items={toolMenuItems}
+          items={menuItems}
           testId="connect-desktop-tool-menu"
           trigger={<ChevronDown className="h-4 w-4" aria-hidden="true" />}
           triggerClassName="inline-flex h-9 items-center justify-center rounded-r-md border border-l-0 bg-background px-2 text-sm transition hover:bg-muted"
