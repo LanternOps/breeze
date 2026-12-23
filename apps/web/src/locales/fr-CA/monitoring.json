@@ -840,7 +840,8 @@
       "days_many": "~{{count}} de jours",
       "capped": "180+ jours",
       "basis": "De {{from}} % à {{to}} % en {{days}} jours",
-      "learning": "Nécessite au moins 7 jours de relevés"
+      "learning": "Nécessite au moins 7 jours de relevés",
+      "historyTooLong": "L’historique des consommables est trop long pour être lu"
     },
     "actions": {
       "setUp": "Configurer la surveillance",
@@ -850,7 +851,8 @@
     "empty": {
       "noPrinters": "Aucune imprimante trouvée pour le moment",
       "noPrintersHint": "Lancez une détection réseau pour trouver des imprimantes",
-      "noMatch": "Aucune imprimante ne correspond à ces filtres"
+      "noMatch": "Aucune imprimante ne correspond à ces filtres",
+      "runsOutUnknown": "On ne sait pas quelles imprimantes seront à court dans les 14 jours"
     },
     "truncated": "Affichage des {{count}} premières imprimantes. Choisissez une organisation pour voir le reste.",
     "error": "Impossible de charger les imprimantes",
@@ -858,7 +860,8 @@
       "forbidden": "Vous n'avez pas accès aux imprimantes dans ce périmètre."
     },
     "export": {
-      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou l'emplacement pour exporter le reste."
+      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou l'emplacement pour exporter le reste.",
+      "noEstimates": "Cet export ne contient pas d’estimations d’épuisement : l’historique des consommables est trop long pour être lu."
     },
     "usage": {
       "period": {
@@ -924,6 +927,7 @@
       "partial": "Période partielle",
       "replaced": "Consommables remplacés",
       "notes": "Remarques sur le compteur"
-    }
+    },
+    "estimatesMissing": "L’historique des consommables est trop long pour être lu : aucune estimation d’épuisement n’est affichée. Les consommables bas sont comptés d’après leur seul niveau. Choisissez une organisation ou un site pour voir les estimations."
   }
 }

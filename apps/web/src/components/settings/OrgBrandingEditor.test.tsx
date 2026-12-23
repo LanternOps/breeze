@@ -67,7 +67,7 @@ describe('OrgBrandingEditor', () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: { customCss: null } }));
     const onSave = vi.fn();
     render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onSave={onSave} saveBlockedMessage="Archived." />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByTestId('branding-save')).toBeEnabled());
     fireEvent.click(screen.getByTestId('branding-save'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({ message: 'Archived.', type: 'error' }));
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false);

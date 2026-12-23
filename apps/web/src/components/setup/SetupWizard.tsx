@@ -173,7 +173,7 @@ export default function SetupWizard() {
           <AccountSetupStep onNext={handleAccountStepComplete} />
         )}
         {currentStep === 1 && (
-          <OrganizationSetupStep onNext={handleOrgStepComplete} />
+          <OrganizationSetupStep orgId={orgId} siteId={siteId} onNext={handleOrgStepComplete} />
         )}
         {currentStep === 2 && (
           <RegionalSetupStep

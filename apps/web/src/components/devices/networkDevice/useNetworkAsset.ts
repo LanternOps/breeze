@@ -144,6 +144,8 @@ export function useNetworkAsset(assetId: string) {
   // the unscoped list when the asset has no site on record.
   const [devices, setDevices] = useState<DeviceOption[]>([]);
   const [devicesError, setDevicesError] = useState(false);
+  // An empty `devices` means "no agent" only once this is true.
+  const [devicesLoaded, setDevicesLoaded] = useState(false);
   const assetLoaded = asset != null;
   // Guards against a slower, earlier fetchDevices call resolving AFTER a
   // later one (e.g. a manual "Retry" firing while the initial load is still
@@ -211,6 +213,7 @@ export function useNetworkAsset(assetId: string) {
       });
 
       setDevices(list);
+      setDevicesLoaded(true);
     } catch {
       if (seq === fetchSeqRef.current) setDevicesError(true);
     }
@@ -230,6 +233,7 @@ export function useNetworkAsset(assetId: string) {
     fetchAsset,
     devices,
     devicesError,
+    devicesLoaded,
     fetchDevices,
   };
 }

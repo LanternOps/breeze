@@ -12,6 +12,7 @@ import (
 	"github.com/pion/webrtc/v4"
 
 	"github.com/breeze-rmm/agent/internal/remote/clipboard"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 )
 
 // SessionPolicy is the server-resolved, agent-enforced policy for a desktop
@@ -494,9 +495,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			session.clipboardNotifier = session.clipboardSync
 			session.mu.Unlock()
 			hostToViewer := policy.ClipboardHostToViewer
-			clipboardDC.OnOpen(func() {
+			clipboardDC.OnOpen(rtcguard.Func("clipboard channel open", func() {
 				onClipboardChannelOpen(session.clipboardSync, hostToViewer)
-			})
+			}))
 		}
 	} else {
 		slog.Info("Clipboard sync disabled by policy", "session", sessionID)
@@ -545,8 +546,12 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		}
 	}
 
+	// pion runs every callback below on a goroutine of its own. rtcguard makes a
+	// panic there end a helper process as a crash, not as a rejected helper; a
+	// callback registered without it fails TestEveryPionCallbackIsGuarded.
+
 	// Handle incoming data channels (input + control from viewer)
-	peerConn.OnDataChannel(func(dc *webrtc.DataChannel) {
+	peerConn.OnDataChannel(rtcguard.Func1("data channel", func(dc *webrtc.DataChannel) {
 		label := dc.Label()
 		switch label {
 		case "input", "input-r":
@@ -560,28 +565,28 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 				session.dataChannel = dc
 				session.mu.Unlock()
 			}
-			dc.OnMessage(func(msg webrtc.DataChannelMessage) {
+			dc.OnMessage(rtcguard.Func1("input channel message", func(msg webrtc.DataChannelMessage) {
 				session.viewerChannelMessage(label, dc, msg.Data)
-			})
-			dc.OnClose(func() { session.onViewerChannelClosed(label, dc) })
+			}))
+			dc.OnClose(rtcguard.Func("input channel close", func() { session.onViewerChannelClosed(label, dc) }))
 		case "control":
 			session.mu.Lock()
 			session.controlDC = dc
 			session.mu.Unlock()
 			session.onViewerChannelAttached("control", dc)
-			dc.OnMessage(func(msg webrtc.DataChannelMessage) {
+			dc.OnMessage(rtcguard.Func1("control channel message", func(msg webrtc.DataChannelMessage) {
 				session.viewerChannelMessage("control", dc, msg.Data)
-			})
-			dc.OnClose(func() { session.onViewerChannelClosed("control", dc) })
-			dc.OnOpen(func() {
+			}))
+			dc.OnClose(rtcguard.Func("control channel close", func() { session.onViewerChannelClosed("control", dc) }))
+			dc.OnOpen(rtcguard.Func("control channel open", func() {
 				// Send the current cached desktop state to this viewer so it
 				// gets an initial state even if it connected after the watcher
 				// quiesced. Non-darwin platforms have no cached state and this
 				// is a no-op.
 				m.SendDesktopStateTo(sessionID)
-			})
+			}))
 		}
-	})
+	}))
 
 	// Handle connection state changes.
 	// On "disconnected", wait a grace period for ICE to recover (NAT rebinding,
@@ -637,16 +642,16 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// need them flip `desktop_debug: true` in agent.yaml to elevate the
 	// shipper's minimum level. Disconnect-timeout and real failures are
 	// still emitted at warn below — those always ship.
-	peerConn.OnICEConnectionStateChange(func(state webrtc.ICEConnectionState) {
+	peerConn.OnICEConnectionStateChange(rtcguard.Func1("ICE connection state", func(state webrtc.ICEConnectionState) {
 		slog.Info("Desktop WebRTC ICE state", "session", sessionID, "state", state.String())
 		switch state {
 		case webrtc.ICEConnectionStateConnected, webrtc.ICEConnectionStateCompleted:
 			logSelectedPair("ice-" + state.String())
 		}
-	})
+	}))
 
 	var disconnectTimer *time.Timer
-	peerConn.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
+	peerConn.OnConnectionStateChange(rtcguard.Func1("connection state", func(state webrtc.PeerConnectionState) {
 		// Routine state transition — info level. `desktop_debug: true` in
 		// agent.yaml elevates the shipper to surface these. The real
 		// session-death event (disconnect grace timeout) and Failed /
@@ -720,7 +725,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 				go m.OnSessionStopped(sessionID, session.LastStopReason())
 			}
 		}
-	})
+	}))
 
 	// Candidate accounting + trickle (#9182). Installed BEFORE
 	// SetLocalDescription so no candidate's callback can be missed: anything
@@ -730,7 +735,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	firstCandidate := make(chan struct{}, 1)
 	var candMu sync.Mutex
 	candCounts := map[string]int{}
-	peerConn.OnICECandidate(func(c *webrtc.ICECandidate) {
+	peerConn.OnICECandidate(rtcguard.Func1("ICE candidate", func(c *webrtc.ICECandidate) {
 		session.trickle.observe(c)
 		if c == nil {
 			// pion signals end-of-gathering with a nil candidate. Summarize
@@ -772,7 +777,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		case firstCandidate <- struct{}{}:
 		default:
 		}
-	})
+	}))
 
 	// Set remote description (offer from viewer)
 	if err := peerConn.SetRemoteDescription(webrtc.SessionDescription{

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 const navigateTo = vi.fn();
@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigateTo(...args) }));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import HuntressIncidentList from './HuntressIncidentList';
 
 function ok(body: unknown) {
@@ -197,5 +198,21 @@ describe('HuntressIncidentList device display name (#14589)', () => {
     expect(view.queryByRole('link', { name: 'SRV-2' })).toBeNull();
     expect(view.getByText('SRV-2')).toHaveAttribute('title', 'SRV-2');
     expect(view.getAllByText('-').length).toBeGreaterThan(0);
+  });
+});
+
+describe('HuntressIncidentList in another language', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('starts with the value "all", not the translated word, so the first list is not filtered', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    expect(i18n.t('security:securityHuntressIncidentList.all')).not.toMatch(/^all$/i);
+    routeFetch([]);
+    render(<HuntressIncidentList />);
+    await waitFor(() => expect(getHuntressUrls().length).toBeGreaterThan(0));
+    for (const url of getHuntressUrls()) expect(url).not.toMatch(/severity=|status=/);
+    expect(screen.getByTestId('huntress-filter-severity')).toHaveValue('all');
+    expect(screen.getByTestId('huntress-filter-status')).toHaveValue('all');
   });
 });

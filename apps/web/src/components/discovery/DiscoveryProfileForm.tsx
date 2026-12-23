@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent, useCallback } from 
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { MAX_DISCOVERY_SUBNET_HOSTS, findOversizedDiscoverySubnet } from '@breeze/shared';
+import StoredSecretField, { type StoredSecret } from './StoredSecretField';
 
 export type DiscoverySchedule = {
-  cadence: 'hourly' | 'interval' | 'daily' | 'weekly' | 'monthly';
+  /** `stored`: a schedule this form has no fields for; it stays as it is. */
+  cadence: 'manual' | 'hourly' | 'interval' | 'daily' | 'weekly' | 'monthly' | 'stored';
   intervalHours?: number;
   intervalMinutes?: number;
   time: string;
@@ -14,16 +16,38 @@ export type DiscoverySchedule = {
 };
 
 export type SnmpSettings = {
-  version: 'v2c' | 'v3';
-  community: string;
+  /** v2c or v3; a profile made through the API can hold another. */
+  version: string;
+  /** One per line. */
+  community: StoredSecret;
   port: number;
   timeout: number;
   retries: number;
   username: string;
-  authProtocol: 'md5' | 'sha';
-  authPassphrase: string;
-  privacyProtocol: 'des' | 'aes';
-  privacyPassphrase: string;
+  authProtocol: string;
+  authPassphrase: StoredSecret;
+  privacyProtocol: string;
+  privacyPassphrase: StoredSecret;
+};
+
+/** What the edited profile holds that the form can only name. */
+export type StoredProfileFacts = {
+  /** How many SNMP communities are stored. */
+  communities: number;
+  /** Stored secrets that have no field in this form. */
+  otherSecrets: boolean;
+  /** A list of SNMP logins, which the form has no fields for. */
+  severalLogins: boolean;
+  /** One SNMP login (version, port and so on) is stored. */
+  hasLogin: boolean;
+  /** That login holds a community of its own. */
+  loginHasCommunity: boolean;
+  /** The form has no field for deep scan, which has no limit for the size of a subnet. */
+  deepScan: boolean;
+  /** The stored schedule in words, for `cadence: 'stored'`. */
+  schedule: string;
+  /** Settings without a field, by name. */
+  kept: string[];
 };
 
 export type ProfileAlertSettings = {
@@ -71,6 +95,7 @@ type SiteOption = {
 
 type DiscoveryProfileFormProps = {
   initialValues?: DiscoveryProfileFormValues;
+  stored?: StoredProfileFacts;
   sites?: SiteOption[];
   onSubmit?: (values: DiscoveryProfileFormValues) => void;
   onCancel?: () => void;
@@ -95,16 +120,18 @@ const methodOptions = [
 
 const dayOptions = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const hourlyIntervalOptions = [1, 2, 3, 4, 6, 8, 12, 24];
+const timezoneOptions = ['UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
+
+/** The choices with the stored one among them, so a select never shows another value than the one it holds. */
+const withStored = (options: string[], value: string) => (options.includes(value) ? options : [...options, value]);
 
 const CIDR_REGEX = /^(\d{1,3}\.){3}\d{1,3}\/\d{1,3}$/;
 const IP_REGEX = /^(\d{1,3}\.){3}\d{1,3}$/;
 
-function validateSubnets(text: string, t: TFunction): string[] {
-  const lines = text
-    .split(/\n|,/)
-    .map(v => v.trim())
-    .filter(Boolean);
+const splitSubnets = (text: string): string[] => text.split(/\n|,/).map(value => value.trim()).filter(Boolean);
 
+/** Without deep scan the API refuses a subnet over the agent's limit, and with it any size. */
+function validateSubnets(lines: string[], deepScan: boolean, t: TFunction): string[] {
   const errors: string[] = [];
   for (const line of lines) {
     if (CIDR_REGEX.test(line)) {
@@ -115,7 +142,7 @@ function validateSubnets(text: string, t: TFunction): string[] {
         errors.push(t('discoveryProfileForm.validation.octet', { value: line }));
       } else if (prefixNum > 32) {
         errors.push(t('discoveryProfileForm.validation.prefix', { value: line }));
-      } else if (findOversizedDiscoverySubnet([line])) {
+      } else if (!deepScan && findOversizedDiscoverySubnet([line])) {
         // Same limit the API enforces and the agent applies (see
         // @breeze/shared discoverySubnetLimit).
         errors.push(t('discoveryProfileForm.validation.subnetTooLarge', {
@@ -165,8 +192,26 @@ const defaultValues: DiscoveryProfileFormValues = {
   alertSettings: { ...defaultAlertSettings }
 };
 
+const secretFields = ['community', 'authPassphrase', 'privacyPassphrase'] as const;
+type SecretField = (typeof secretFields)[number];
+
+/**
+ * A v1 or v2c login without a community: the agent then collects nothing. Without any login it tries `public`, so
+ * only a save that makes or changes the login, its communities or the SNMP method is held.
+ */
+function lacksCommunity(next: DiscoveryProfileFormValues, before?: DiscoveryProfileFormValues, stored?: StoredProfileFacts): boolean {
+  const { community, version } = next.snmp;
+  if (!next.methods.includes('snmp') || version === 'v3' || stored?.severalLogins || stored?.loginHasCommunity) return false;
+  if (community === null || (community !== false && community.trim() !== '')) return false;
+  if (!before) return true;
+  const loginChanged = (['version', 'port', 'timeout', 'retries'] as const).some(field => next.snmp[field] !== before.snmp[field]);
+  if (!loginChanged && !stored?.hasLogin) return false;
+  return loginChanged || community !== before.snmp.community || !before.methods.includes('snmp');
+}
+
 export default function DiscoveryProfileForm({
   initialValues,
+  stored,
   sites = [],
   onSubmit,
   onCancel,
@@ -182,6 +227,9 @@ export default function DiscoveryProfileForm({
   const [subnetsText, setSubnetsText] = useState((initialValues?.subnets ?? []).join('\n'));
   const [subnetErrors, setSubnetErrors] = useState<string[]>([]);
   const [nameError, setNameError] = useState(false);
+  // From v1 or v2c to v3, the stored communities go unless the person keeps them.
+  const [keepsCommunities, setKeepsCommunities] = useState(false);
+  const [secretErrors, setSecretErrors] = useState<Partial<Record<SecretField, string>>>({});
   const nameInput = useRef<HTMLInputElement>(null);
   // Site-move offer (edit mode). `movableAssetCount` is undefined until the
   // loader has been asked, null when it failed (checkbox still shown, no count).
@@ -198,6 +246,29 @@ export default function DiscoveryProfileForm({
   const siteChanged = originalSiteId !== undefined
     && formValues.siteId !== ''
     && formValues.siteId !== originalSiteId;
+  // The API sends stored SNMP secrets to no address the profile did not scan before:
+  // it refuses the save until they are entered again or removed.
+  const knownSubnets = (initialValues?.subnets ?? []).map(subnet => subnet.trim());
+  const scansNewAddresses = siteChanged
+    || splitSubnets(subnetsText).some(subnet => !knownSubnets.includes(subnet));
+  const isV3 = formValues.snmp.version === 'v3';
+  // The section follows what was stored when the form was opened: it must not close while a secret is typed again.
+  const hadStoredSecret = stored !== undefined
+    && (stored.otherSecrets || secretFields.some(field => initialValues?.snmp[field] === null));
+  const showsSnmp = isSnmpEnabled || (scansNewAddresses && hadStoredSecret);
+  const showsSecret = (field: SecretField) => showsSnmp && (field === 'community'
+    ? !isV3 || (stored?.communities ?? 0) > 0
+    : isV3 && !stored?.severalLogins);
+  const becomesV3 = isV3 && initialValues !== undefined && initialValues.snmp.version !== 'v3';
+  const removesCommunities = becomesV3 && !keepsCommunities && formValues.snmp.community === null && showsSecret('community');
+  const snmp: SnmpSettings = removesCommunities ? { ...formValues.snmp, community: false } : formValues.snmp;
+  /** Opened with Replace, with nothing typed: neither a new secret nor a removal. */
+  const isOpenedEmpty = (field: SecretField) => {
+    const value = snmp[field];
+    return initialValues?.snmp[field] === null && typeof value === 'string' && value.trim() === '';
+  };
+  const needsSecretsAgain = scansNewAddresses && hadStoredSecret && (stored.otherSecrets
+    || secretFields.some(field => showsSecret(field) && (snmp[field] === null || isOpenedEmpty(field))));
 
   useEffect(() => {
     if (!siteChanged || !loadMovableAssetCount || movableAssetCountRequested.current) return;
@@ -223,6 +294,8 @@ export default function DiscoveryProfileForm({
 
   useEffect(() => {
     setSubnetErrors([]);
+    setSecretErrors({});
+    setKeepsCommunities(false);
     setMoveAssets(false);
     setMovableAssetCount(undefined);
     movableAssetCountRequested.current = false;
@@ -240,6 +313,11 @@ export default function DiscoveryProfileForm({
     setFormValues({ ...defaultValues, siteId: autoSiteId });
     setSubnetsText('');
   }, [initialValues, sites]);
+
+  const setSnmp = (change: Partial<SnmpSettings>) => {
+    setSecretErrors({});
+    setFormValues(prev => ({ ...prev, snmp: { ...prev.snmp, ...change } }));
+  };
 
   const handleToggleMethod = (method: string) => {
     setFormValues(prev => {
@@ -260,24 +338,36 @@ export default function DiscoveryProfileForm({
       return;
     }
 
-    const subnets = subnetsText
-      .split(/\n|,/)
-      .map(value => value.trim())
-      .filter(Boolean);
+    const subnets = splitSubnets(subnetsText);
 
     if (subnets.length === 0) {
       setSubnetErrors([t('discoveryProfileForm.validation.subnetRequired')]);
       return;
     }
 
-    const errors = validateSubnets(subnetsText, t);
+    // The stored lines passed the API's own rules, so only the new ones are checked.
+    const errors = validateSubnets(subnets.filter(subnet => !knownSubnets.includes(subnet)), stored?.deepScan ?? false, t);
     if (errors.length > 0) {
       setSubnetErrors(errors);
       return;
     }
 
+    const isBlank = (field: SecretField) => typeof snmp[field] === 'string' && !snmp[field].trim();
+    const held: [SecretField, string][] = secretFields.filter(isOpenedEmpty).filter(showsSecret)
+      .map(field => [field, t('discoveryProfileForm.secret.empty')]);
+    if (held.length === 0 && lacksCommunity(formValues, initialValues, stored)) {
+      held.push(['community', t('discoveryProfileForm.validation.communityRequired')]);
+    }
+    if (held.length > 0) {
+      setSecretErrors(Object.fromEntries(held));
+      document.getElementById(`${uid}-${held[0]![0]}`)?.focus();
+      return;
+    }
+
     onSubmit?.({
       ...formValues,
+      // One that is out of sight again (SNMP switched off, another version) stays as it is stored.
+      snmp: { ...snmp, ...Object.fromEntries(secretFields.filter(isBlank).map(field => [field, isOpenedEmpty(field) ? null : ''])) },
       subnets,
       moveDiscoveredAssets: siteChanged && moveAssets
     });
@@ -379,6 +469,10 @@ export default function DiscoveryProfileForm({
               }}
               className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
+              <option value="manual">{t('discoveryProfileForm.cadence.manual')}</option>
+              {initialValues?.schedule.cadence === 'stored' && (
+                <option value="stored">{t('discoveryProfileForm.cadence.stored', { schedule: stored?.schedule })}</option>
+              )}
               <option value="hourly">{t('discoveryProfileForm.cadence.hourly')}</option>
               <option value="interval">{t('discoveryProfileForm.cadence.interval')}</option>
               <option value="daily">{t('discoveryProfileForm.cadence.daily')}</option>
@@ -477,7 +571,13 @@ export default function DiscoveryProfileForm({
         <p className="text-sm text-muted-foreground">{t('discoveryProfileForm.schedule.description')}</p>
 
         <div className="mt-4 grid gap-4 md:grid-cols-3">
-          {formValues.schedule.cadence === 'hourly' ? (
+          {formValues.schedule.cadence === 'manual' ? (
+            <p className="text-sm text-muted-foreground md:col-span-3">{t('discoveryProfileForm.schedule.manualHelp')}</p>
+          ) : formValues.schedule.cadence === 'stored' ? (
+            <p className="text-sm text-muted-foreground md:col-span-3" data-testid="discovery-profile-stored-schedule">
+              {t('discoveryProfileForm.schedule.storedHelp', { schedule: stored?.schedule })}
+            </p>
+          ) : formValues.schedule.cadence === 'hourly' ? (
             <div>
               <label className="text-sm font-medium" htmlFor={`${uid}-repeatEvery`}>{t('discoveryProfileForm.fields.repeatEvery')}</label>
               <select
@@ -549,11 +649,9 @@ export default function DiscoveryProfileForm({
                   }
                   className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                 >
-                  <option value="UTC">UTC</option>
-                  <option value="America/New_York">America/New_York</option>
-                  <option value="America/Chicago">America/Chicago</option>
-                  <option value="America/Denver">America/Denver</option>
-                  <option value="America/Los_Angeles">America/Los_Angeles</option>
+                  {withStored(timezoneOptions, initialValues?.schedule.timezone ?? 'UTC').map(zone => (
+                    <option key={zone} value={zone}>{zone}</option>
+                  ))}
                 </select>
               </div>
             </>
@@ -602,27 +700,31 @@ export default function DiscoveryProfileForm({
         </div>
       </div>
 
-      {isSnmpEnabled && (
+      {showsSnmp && (
         <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="discovery-snmp-settings">
           <h2 className="text-lg font-semibold">{t('discoveryProfileForm.snmp.title')}</h2>
           <p className="text-sm text-muted-foreground">{t('discoveryProfileForm.snmp.description')}</p>
+          {needsSecretsAgain && (
+            <p role="status" className="mt-3 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs" data-testid="discovery-profile-snmp-reentry">
+              {stored?.otherSecrets
+                ? t('discoveryProfileForm.snmp.reentryElsewhere')
+                : t('discoveryProfileForm.snmp.reentry')}
+            </p>
+          )}
 
           <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {!stored?.severalLogins && (<>
             <div>
               <label className="text-sm font-medium" htmlFor={`${uid}-snmpVersion`}>{t('discoveryProfileForm.fields.snmpVersion')}</label>
               <select
                 id={`${uid}-snmpVersion`}
                 value={formValues.snmp.version}
-                onChange={event =>
-                  setFormValues(prev => ({
-                    ...prev,
-                    snmp: { ...prev.snmp, version: event.target.value as SnmpSettings['version'] }
-                  }))
-                }
+                onChange={event => setSnmp({ version: event.target.value })}
                 className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               >
-                <option value="v2c">v2c</option>
-                <option value="v3">v3</option>
+                {withStored(['v2c', 'v3'], initialValues?.snmp.version ?? 'v2c').map(option => (
+                  <option key={option} value={option}>{option}</option>
+                ))}
               </select>
             </div>
             <div>
@@ -671,23 +773,32 @@ export default function DiscoveryProfileForm({
               />
             </div>
 
-            {formValues.snmp.version === 'v2c' ? (
+            </>)}
+            {showsSecret('community') && (
               <div className="md:col-span-2">
-                <label className="text-sm font-medium" htmlFor={`${uid}-community`}>{t('discoveryProfileForm.fields.community')}</label>
-                <input
+                <StoredSecretField
                   id={`${uid}-community`}
-                  type="text"
-                  value={formValues.snmp.community}
-                  onChange={event =>
-                    setFormValues(prev => ({
-                      ...prev,
-                      snmp: { ...prev.snmp, community: event.target.value }
-                    }))
-                  }
-                  className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  label={t('discoveryProfileForm.fields.community')}
+                  value={snmp.community}
+                  onChange={value => { setKeepsCommunities(value === null); setSnmp({ community: value }); }}
+                  keepLabel={becomesV3 ? t('discoveryProfileForm.secret.keepAsWell') : undefined}
+                  stored={stored?.communities
+                    ? t('discoveryProfileForm.secret.communitiesStored', { count: stored.communities })
+                    : undefined}
+                  removable
+                  multiline
+                  help={t('discoveryProfileForm.secret.onePerLine')}
+                  error={secretErrors.community}
+                  testId="discovery-profile-community"
                 />
+                {isV3 && snmp.community === null && (
+                  <p className="mt-1 text-xs text-warning" data-testid="discovery-profile-communities-with-v3">
+                    {t('discoveryProfileForm.secret.communitiesWithV3')}
+                  </p>
+                )}
               </div>
-            ) : (
+            )}
+            {isV3 && !stored?.severalLogins && (
               <>
                 <div>
                   <label className="text-sm font-medium" htmlFor={`${uid}-username`}>{t('discoveryProfileForm.fields.username')}</label>
@@ -712,30 +823,25 @@ export default function DiscoveryProfileForm({
                     onChange={event =>
                       setFormValues(prev => ({
                         ...prev,
-                        snmp: { ...prev.snmp, authProtocol: event.target.value as SnmpSettings['authProtocol'] }
+                        snmp: { ...prev.snmp, authProtocol: event.target.value }
                       }))
                     }
                     className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
-                    <option value="sha">SHA</option>
-                    <option value="md5">MD5</option>
+                    {withStored(['sha', 'md5'], initialValues?.snmp.authProtocol ?? 'sha').map(option => (
+                      <option key={option} value={option}>{option.toUpperCase()}</option>
+                    ))}
                   </select>
                 </div>
-                <div>
-                  <label className="text-sm font-medium" htmlFor={`${uid}-authPassphrase`}>{t('discoveryProfileForm.fields.authPassphrase')}</label>
-                  <input
-                    id={`${uid}-authPassphrase`}
-                    type="password"
-                    value={formValues.snmp.authPassphrase}
-                    onChange={event =>
-                      setFormValues(prev => ({
-                        ...prev,
-                        snmp: { ...prev.snmp, authPassphrase: event.target.value }
-                      }))
-                    }
-                    className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  />
-                </div>
+                <StoredSecretField
+                  id={`${uid}-authPassphrase`}
+                  label={t('discoveryProfileForm.fields.authPassphrase')}
+                  value={formValues.snmp.authPassphrase}
+                  onChange={value => setSnmp({ authPassphrase: value })}
+                  stored={initialValues?.snmp.authPassphrase === null ? t('discoveryProfileForm.secret.stored') : undefined}
+                  error={secretErrors.authPassphrase}
+                  testId="discovery-profile-auth-passphrase"
+                />
                 <div>
                   <label className="text-sm font-medium" htmlFor={`${uid}-privacyProtocol`}>{t('discoveryProfileForm.fields.privacyProtocol')}</label>
                   <select
@@ -744,30 +850,26 @@ export default function DiscoveryProfileForm({
                     onChange={event =>
                       setFormValues(prev => ({
                         ...prev,
-                        snmp: { ...prev.snmp, privacyProtocol: event.target.value as SnmpSettings['privacyProtocol'] }
+                        snmp: { ...prev.snmp, privacyProtocol: event.target.value }
                       }))
                     }
                     className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
-                    <option value="aes">AES</option>
-                    <option value="des">DES</option>
+                    {withStored(['aes', 'des'], initialValues?.snmp.privacyProtocol ?? 'aes').map(option => (
+                      <option key={option} value={option}>{option.toUpperCase()}</option>
+                    ))}
                   </select>
                 </div>
-                <div>
-                  <label className="text-sm font-medium" htmlFor={`${uid}-privacyPassphrase`}>{t('discoveryProfileForm.fields.privacyPassphrase')}</label>
-                  <input
-                    id={`${uid}-privacyPassphrase`}
-                    type="password"
-                    value={formValues.snmp.privacyPassphrase}
-                    onChange={event =>
-                      setFormValues(prev => ({
-                        ...prev,
-                        snmp: { ...prev.snmp, privacyPassphrase: event.target.value }
-                      }))
-                    }
-                    className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                  />
-                </div>
+                <StoredSecretField
+                  id={`${uid}-privacyPassphrase`}
+                  label={t('discoveryProfileForm.fields.privacyPassphrase')}
+                  value={formValues.snmp.privacyPassphrase}
+                  onChange={value => setSnmp({ privacyPassphrase: value })}
+                  stored={initialValues?.snmp.privacyPassphrase === null ? t('discoveryProfileForm.secret.stored') : undefined}
+                  removable
+                  error={secretErrors.privacyPassphrase}
+                  testId="discovery-profile-privacy-passphrase"
+                />
               </>
             )}
           </div>
@@ -825,6 +927,16 @@ export default function DiscoveryProfileForm({
           </div>
         )}
       </div>
+
+      {stored && stored.kept.length > 0 && (
+        <div className="rounded-lg border bg-card p-6 text-sm shadow-xs" data-testid="discovery-profile-kept-settings">
+          <h2 className="text-lg font-semibold">{t('discoveryProfileForm.kept.title')}</h2>
+          <p className="text-muted-foreground">{t('discoveryProfileForm.kept.help')}</p>
+          <ul className="mt-3 list-disc space-y-1 pl-5">
+            {stored.kept.map(setting => <li key={setting}>{setting}</li>)}
+          </ul>
+        </div>
+      )}
 
       <div className="flex items-center justify-end gap-3">
         {error && (

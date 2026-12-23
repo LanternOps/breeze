@@ -279,3 +279,14 @@ describe('deliverComposedText', () => {
     expect(deliverComposedText('x', () => { throw new Error('closed'); })).toBe(false);
   });
 });
+
+describe('CompositionCapture: Option that types text (#15055)', () => {
+  it('leaves the number pad to the key path: Alt with its digits is an Alt code', () => {
+    const capture = new CompositionCapture({ sendText: () => {}, enabled: () => true, optionTypesText: () => true });
+    expect(capture.keyDown(key({ key: 'ß', code: 'KeyS', altKey: true }))).toBe('capture');
+    expect(capture.keyDown(key({ key: '¡', code: 'Digit1', altKey: true }))).toBe('capture');
+    for (const [k, code] of [['0', 'Numpad0'], ['+', 'NumpadAdd'], ['.', 'NumpadDecimal']]) {
+      expect(capture.keyDown(key({ key: k!, code: code!, altKey: true }))).toBe('forward');
+    }
+  });
+});

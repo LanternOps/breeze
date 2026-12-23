@@ -113,7 +113,7 @@
       "noReasonGiven": "Aucune raison donnée",
       "review": "Critique",
       "pagination": {
-        "showing": "Affichage de {{from}} à {{to}}",
+        "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
         "previous": "Précédent",
         "next": "Suivant"
       }
@@ -253,7 +253,6 @@
       "confirmDelete": "Supprimer « {{name}} » du catalogue ?",
       "errors": {
         "load": "Impossible de charger le catalogue",
-        "generic": "Une erreur s’est produite",
         "queueTestStatus": "Impossible de tester la file d’attente ({{status}})",
         "queueTest": "Impossible de faire le test en file d’attente",
         "deleteEntry": "Impossible de supprimer l’entrée",
@@ -417,12 +416,12 @@
       },
       "errors": {
         "load": "Échec du chargement du catalogue",
-        "generic": "Une erreur s'est produite",
         "createEntry": "Échec de la création du fournisseur",
         "createRevision": "Échec de la création de la révision",
         "activate": "Échec de l'activation de la révision",
         "setStatus": "Échec de la mise à jour du statut",
-        "verify": "La demande de vérification a échoué"
+        "verify": "La demande de vérification a échoué",
+        "loadModels": "Impossible de charger les modèles pouvant être associés"
       },
       "notice": {
         "entryCreated": "Fournisseur « {{name}} » créé.",
@@ -506,7 +505,8 @@
         "submit": "Créer la révision",
         "cancel": "Annuler",
         "errors": {
-          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision."
+          "noModelsMapped": "Mappez au moins un modèle avant de créer une révision.",
+          "priceMissing": "Entrez chaque prix en nombre entier de cents. Tapez 0 seulement si le modèle ne coûte rien."
         }
       },
       "verifyForm": {
@@ -893,6 +893,24 @@
         "loading": "Chargement des variantes de prompt…",
         "empty": "Aucune variante de prompt n'est enregistrée.",
         "error": "Impossible de charger le rapport des variantes de prompt."
+      }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Impossible de charger plus de partenaires"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} a été suspendu",
+      "unsuspended": "La suspension de {{domain}} a été levée",
+      "forceReleased": "{{domain}} a été libéré de force",
+      "suspendConfirm": {
+        "title": "Suspendre {{domain}} ?",
+        "message": "Les courriels que {{partner}} envoie depuis {{domain}} sont retenus dès maintenant et ne partent pas. Ils pourront repartir une fois la suspension du domaine levée.",
+        "confirm": "Suspendre"
+      },
+      "releaseConfirm": {
+        "title": "Forcer la libération de {{domain}} ?",
+        "message": "Breeze renonce à {{domain}} et la ligne de {{partner}} est supprimée. Cette action est irréversible.",
+        "confirm": "Forcer la libération"
       }
     }
   },

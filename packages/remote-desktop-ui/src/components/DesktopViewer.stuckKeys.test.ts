@@ -12,9 +12,10 @@ function body(name: string): string {
 }
 
 describe('stuck modifiers (#9595)', () => {
-  it('only forgets the modifiers the agent actually released', () => {
-    const forget = body('forgetModifiersReleasedByKeyPress');
-    expect(forget).toMatch(/modifiersReleasedByKeyPress\(modifiers, inputCapabilitiesRef\.current\.snapshot\(\)\.releasesHeldInput\)/);
+  it('marks only the modifiers the agent may have released, and still owes their key-up (#15001)', () => {
+    const note = body('noteModifiersReleasedByKeyPress');
+    expect(note).not.toContain('pressedKeysRef.current.delete');
+    expect(note).toMatch(/modifiersReleasedByKeyPress\(modifiers, inputCapabilitiesRef\.current\.snapshot\(\)\.releasesHeldInput\)/);
   });
 
   it('"Release stuck keys" asks the agent to release everything, and falls back to the viewer\'s own releases', () => {

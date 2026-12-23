@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Catégorie",
         "categoryUnresolved": "Suggéré — nom non disponible dans cette vue"
+      },
+      "failure": {
+        "failedTitle": "Pourquoi cette exécution a échoué",
+        "blockedTitle": "Pourquoi cette exécution a été bloquée",
+        "notRecorded": "Aucune raison n'a été enregistrée.",
+        "wallClock": "Elle a atteint sa limite de temps avant d'obtenir un résultat.",
+        "budget": "Elle a atteint son budget par exécution avant d'obtenir un résultat.",
+        "orgBudget": "Le budget IA de l'organisation est épuisé.",
+        "maxTurns": "Elle a utilisé toutes les étapes permises avant d'obtenir un résultat.",
+        "modelUnavailable": "Le modèle d'IA n'a pas pu être joint.",
+        "modelRefused": "Le modèle d'IA a refusé la demande.",
+        "modelUnderpowered": "Le modèle d'IA choisi ne peut pas faire le travail de cet agent.",
+        "modelError": "Le modèle d'IA a mis fin à l'exécution avec une erreur.",
+        "badOutput": "Le modèle d'IA n'a pas donné de résultat exploitable.",
+        "stalled": "Elle ne répondait plus et a été arrêtée.",
+        "notStarted": "Elle n'a pas pu être démarrée.",
+        "grantInactive": "L'autorisation avec laquelle elle travaillait était suspendue, retirée ou expirée.",
+        "ownership": "L'appareil ou l'agent n'appartient plus à l'organisation où l'exécution a commencé.",
+        "evidence": "Les données nécessaires n'ont pas pu être lues.",
+        "unexpected": "Elle s'est terminée par une erreur inattendue.",
+        "other": "Code d'erreur : {{code}}"
       }
     },
     "headerLinks": {
@@ -1020,7 +1041,8 @@
       "AR": "Argentine",
       "CL": "Chili",
       "CO": "Colombie"
-    }
+    },
+    "nameRequired": "Saisissez le nom de l’entreprise."
   },
   "partnerBranding": {
     "trayIcon": "Icône Assist dans la zone de notification",
@@ -2217,9 +2239,7 @@
     "slack": {
       "title": "Slack intégration",
       "webhookUrl": "URL du webhook",
-      "defaultChannel": "Canal par défaut",
-      "test": "Tester",
-      "testSent": "Test envoyé à {{channel}}."
+      "defaultChannel": "Canal par défaut"
     },
     "webhooks": {
       "title": "Notifications Webhook",
@@ -2243,7 +2263,8 @@
         "updates": "Mises à jour des agents",
         "billing": "Avis de facturation"
       }
-    }
+    },
+    "notSet": "Non défini"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2508,7 +2529,9 @@
       "reactivated": "Utilisateur réactivé",
       "disabled": "Utilisateur désactivé",
       "removed": "Utilisateur supprimé",
-      "browserAccessGranted": "Accès par navigateur accordé"
+      "browserAccessGranted": "Accès par navigateur accordé",
+      "resendEmailFailed": "Le courriel d’invitation n’a pas pu être envoyé.",
+      "pendingInvitedPartly": "Invitations envoyées : {{sent}}. Courriel non envoyé : {{failed}}. Ignorées : {{skipped}}."
     },
     "errors": {
       "load": "Impossible de charger les utilisateurs du portail.",
@@ -2528,12 +2551,8 @@
     "sites": {
       "title": "Sites",
       "empty": "(Aucun site dans cette organisation)",
-      "activeCount": "{{count}} actif"
-    },
-    "policy": {
-      "title": "Politique efficace",
-      "edit": "Modifier la politique",
-      "empty": "(Aucune politique d’accès distant n’est attribuée)"
+      "activeCount": "{{count}} actif",
+      "search": "Rechercher des sites"
     },
     "allowlist": {
       "title": "Liste des permis de destination",
@@ -2552,7 +2571,12 @@
         "discovery": "Découverte",
         "policy": "Politique",
         "manual": "manuel"
-      }
+      },
+      "added": "Règle ajoutée",
+      "updated": "Règle mise à jour",
+      "deleted": "Règle supprimée",
+      "deleteTitle": "Supprimer cette règle ?",
+      "deleteMessage": "Cette règle n'autorisera plus la destination {{pattern}}."
     },
     "tunnels": {
       "title": "Tunnels actifs",
@@ -2566,26 +2590,27 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Cible",
-        "viaAgent": "Via l’agent",
-        "duration": "Durée",
-        "bytes": "Octets"
-      }
+        "duration": "Durée"
+      },
+      "openDevice": "Ouvrir l'appareil",
+      "closed": "Tunnel fermé",
+      "closeTitle": "Fermer ce tunnel ?",
+      "closeMessage": "La connexion à {{target}} se termine immédiatement pour la personne qui l'utilise."
     },
     "errors": {
       "loadAllowlist": "Impossible de charger la liste des autorisations",
       "loadActiveTunnels": "Impossible de charger les tunnels actifs",
-      "loadTunnels": "Impossible de charger les tunnels",
       "addRule": "Impossible d’ajouter la règle",
       "updateRule": "Impossible de mettre à jour la règle",
       "deleteRule": "Impossible de supprimer la règle",
-      "closeTunnel": "Impossible de fermer le tunnel"
+      "closeTunnel": "Impossible de fermer le tunnel",
+      "loadSites": "Les sites n’ont pas pu être chargés"
+    },
+    "policy": {
+      "note": "Les politiques de configuration déterminent les types d’accès à distance qu’un appareil autorise.",
+      "link": "Politiques de ce site"
     }
   },
   "accessReviewForm": {
@@ -2820,7 +2845,11 @@
     "todaysCost": "Coût du jour",
     "monthlyCost": "Coût mensuel",
     "messagesToday": "Messages du jour",
-    "tokensThisMonth": "Jetons du mois"
+    "tokensThisMonth": "Jetons du mois",
+    "usageLoadFailed": "Impossible de charger l’utilisation de l’IA",
+    "sessionsLoadFailed": "Impossible de charger les sessions d’IA",
+    "selectOrgForSessions": "Les sessions sont affichées pour une organisation à la fois. Les chiffres ci-dessus les couvrent toutes.",
+    "noFlaggedSessions": "Aucune session d’IA signalée"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7433,6 +7462,14 @@
         "payment_in_flight": "Un paiement de l'organisation absorbée par la fusion est encore en cours. Attendez qu'il soit réglé, puis relancez la fusion.",
         "lineage_depth": "Ces organisations ont déjà été fusionnées trop de fois; cette fusion dépasserait la profondeur maximale de l'historique de fusions.",
         "entra_tenant_conflict": "L'organisation absorbée par la fusion possède un locataire Microsoft prouvé, et l'organisation conservée est elle aussi liée à un locataire Microsoft. Supprimez l'un des liens de locataire, puis relancez la fusion."
+      },
+      "progressUnknown": {
+        "title": "Impossible de lire la progression de la fusion",
+        "hint": "La fusion se poursuit sans cette fenêtre. Vous pouvez la fermer ou essayer de lire à nouveau la progression."
+      },
+      "progressNotFound": {
+        "title": "Le résultat de la fusion n’est pas connu",
+        "hint": "Le serveur n’a plus aucune trace de cette fusion. Fermez cette fenêtre et consultez la liste des organisations."
       }
     },
     "archive": {
@@ -7491,7 +7528,8 @@
       "loadAppliedPolicies": "Impossible de charger les politiques qui s’appliquent aussi ici",
       "saveSite": "Impossible d’enregistrer le site",
       "assignPolicy": "Impossible d’attribuer une politique",
-      "removeAssignment": "Impossible de supprimer l’attribution de politique"
+      "removeAssignment": "Impossible de supprimer l’attribution de politique",
+      "loadPolicyChoices": "Impossible de charger les politiques proposées"
     },
     "saveStatus": {
       "unsaved": "Modifications non enregistrées",
@@ -7825,7 +7863,9 @@
     "ownerScope": {
       "legend": "S'applique à",
       "allOrganizations": "Toutes les organisations (à l'échelle du partenaire)",
-      "thisOrganizationOnly": "Cette organisation uniquement"
+      "thisOrganizationOnly": "Cette organisation uniquement",
+      "oneOrganizationOnly": "Une seule organisation",
+      "chooseOrganization": "Choisir une organisation"
     },
     "actions": {
       "add": "Ajouter un champ personnalisé",
@@ -7842,9 +7882,12 @@
       "nameRequired": "Le nom est requis",
       "keyRequired": "Une clé de champ est requise",
       "keyFormat": "La clé de champ doit commencer par une lettre et ne contenir que des lettres minuscules, des chiffres et des sous-points",
-      "dropdownChoices": "Les champs déroulants nécessitent au moins 2 choix",
+      "dropdownChoices": "Les champs déroulants nécessitent au moins 2 choix avec un libellé et une valeur",
       "save": "Impossible d’enregistrer un champ personnalisé",
-      "delete": "Impossible de supprimer un champ personnalisé"
+      "delete": "Impossible de supprimer un champ personnalisé",
+      "organizationRequired": "Choisissez l’organisation à laquelle ce champ est destiné.",
+      "organizationUnknown": "Impossible de déterminer l’organisation. Rechargez la page et réessayez.",
+      "limitsContradict": "Le minimum ne peut pas être supérieur au maximum."
     },
     "empty": {
       "filtered": "Aucun champ personnalisé ne correspond à vos filtres",
@@ -7909,7 +7952,8 @@
       "deviceTypesHelp": "Laisser vide pour s’afficher sur tous les types d’appareils",
       "requiredField": "Champ requis",
       "scriptWrite": "Autoriser les scripts à écrire dans ce champ",
-      "scriptWriteHelp": "Les scripts exécutés sur un appareil peuvent définir ce champ en affichant ::breeze:custom-fields:: {\"key\": \"value\"}. La valeur apparaît aussi dans la sortie enregistrée du script — n’y inscrivez jamais de secret."
+      "scriptWriteHelp": "Les scripts exécutés sur un appareil peuvent définir ce champ en affichant ::breeze:custom-fields:: {\"key\": \"value\"}. La valeur apparaît aussi dans la sortie enregistrée du script — n’y inscrivez jamais de secret.",
+      "minLength": "Longueur minimale (optionnelle)"
     },
     "delete": {
       "title": "Supprimer le champ personnalisé",
@@ -9479,5 +9523,10 @@
       "saveError": "Échec de l'enregistrement de la mention",
       "loadFailed": "Échec du chargement de la mention"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Ces paramètres sont enregistrés, mais pas encore utilisés : Breeze n’envoie rien avec l’expéditeur, le serveur de messagerie, Slack, les webhooks et les types d’alerte définis ici. Les alertes partent par les canaux de notification.",
+    "link": "Ouvrir la livraison des alertes",
+    "partnerText": "Les paramètres d’expéditeur, de serveur de messagerie et de Slack sont enregistrés ici, mais pas encore utilisés : Breeze n’envoie rien avec eux. Les paramètres Pushover sont utilisés. Les alertes partent par les canaux de notification."
   }
 }

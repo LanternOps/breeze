@@ -27,10 +27,17 @@ import {
   STATUS_ROLES,
   formatDate,
   formatMoney,
-  sumByCurrency,
+  amountsByCode,
+  formatByCurrency,
 } from './invoiceTypes';
 import { StatusPill } from './shared/StatusPill';
 import { StatCard } from './shared/StatCard';
+import { type BillingTotalsBase, type CurrencyAmount, useBillingTotals } from './shared/useBillingTotals';
+import { TotalsUnavailableCard } from './shared/TotalsUnavailableCard';
+import { StateRegion } from '../shared/states/StateRegion';
+import { ListShownFooter } from './shared/ListShownFooter';
+import { SEARCH_MAX_LENGTH, useDebouncedSearch, usePagedBillingList } from './shared/usePagedBillingList';
+import { appendBillingListParams } from '../../lib/api/billingList';
 import { ROW_LINK_CLASS, writeHashFilters } from './shared/listChrome';
 import { INVOICE_STATUSES, BULK_ID_LIMIT } from '@breeze/shared';
 import { currencyLabel, currencyOptions } from '../../lib/currencies';
@@ -91,9 +98,15 @@ function writeFilters(f: Filters): void {
 }
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
+interface InvoiceTotals extends BillingTotalsBase {
+  openCount: number;
+  overdueCount: number;
+  draftCount: number;
+  outstanding: CurrencyAmount[];
+}
+
 const num = (s: string | null | undefined) => { const n = Number(s); return Number.isFinite(n) ? n : 0; };
 const cents = (s: string | null | undefined) => Math.round(num(s) * 100);
-const ts = (d: string | null) => (d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).getTime() : null);
 
 // Deposit list-badge state (mirrors the portal invoice list): 'unpaid' while
 // amountPaid < depositDue, 'paid' once met, null when the invoice carries no
@@ -134,13 +147,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   const canOfferBulkPush = can('invoices', 'write') && can('accounting', 'manage') && !isOrgScoped;
   const pushProvider = useActivePushProvider(canOfferBulkPush);
   const bulk = useBulkSelection();
-  const [invoices, setInvoices] = useState<InvoiceSummary[]>([]);
   const [orgs, setOrgs] = useState<Organization[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  // A 403 from the invoices route is a permission denial, not a load failure,
-  // so it renders the access-denied state rather than the retryable error.
-  const [forbidden, setForbidden] = useState(false);
   // SSR-safe hash adoption + hashchange subscription live in the hook (#2421).
   // An empty hash parses to undefined (not a fresh EMPTY_FILTERS object) so the
   // no-deep-link case keeps the default reference and never refetches. When
@@ -156,8 +163,26 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
   useLegacyOrgIdHashNotice(t('common:layout.org.legacyFilterNotice'), !lockedOrgId);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort | null>(null);
-  // Monotonic id of the newest in-flight list request (see loadInvoices).
-  const fetchSeq = useRef(0);
+  const searchQuery = useDebouncedSearch(search);
+  // Filters, search and sort all run on the server, over every invoice.
+  const request = useCallback((page: { cursor?: string; includeTotal?: boolean }) => {
+    const params = new URLSearchParams();
+    if (filters.status) params.set('status', filters.status);
+    if (filters.from) params.set('from', filters.from);
+    if (filters.to) params.set('to', filters.to);
+    if (lockedOrgId) params.set('orgId', lockedOrgId);
+    appendBillingListParams(params, { search: searchQuery, sort: sort?.key, dir: sort?.dir, ...page });
+    return fetchWithAuth(`/invoices?${params.toString()}`);
+  }, [filters.status, filters.from, filters.to, lockedOrgId, searchQuery, sort]);
+  const list = usePagedBillingList<InvoiceSummary>({
+    request, loadError: t('invoicesPage.errors.loadInvoices'), onUnauthorized: UNAUTHORIZED, onReplaced: bulk.clear,
+  });
+  // A 403 is a permission denial, not a load failure: it renders the
+  // access-denied state rather than the retryable error.
+  const { rows, loading, error, forbidden, reload } = list;
+  const { totals, failed: totalsFailed, loading: totalsLoading, reload: reloadTotals } = useBillingTotals<InvoiceTotals>('invoices', lockedOrgId);
+  // After a change: the rows and the totals above them.
+  const refresh = useCallback(() => { reload(); reloadTotals(); }, [reload, reloadTotals]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -214,43 +239,10 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     setOrgs(list);
   }, [stableT, lockedOrgId]);
 
-  const loadInvoices = useCallback(async (f: Filters) => {
-    // Latest-request-wins. A deep-linked load (`/invoices#status=paid`) fires
-    // this twice — once with the SSR-safe default filters, then again once
-    // useHashState adopts the hash (#2421) — and the unfiltered query can
-    // resolve last, painting the wrong list. Drop every response but the newest.
-    const seq = ++fetchSeq.current;
-    try {
-      setLoading(true);
-      setError(undefined);
-      setForbidden(false);
-      const params = new URLSearchParams();
-      if (f.status) params.set('status', f.status);
-      if (f.from) params.set('from', f.from);
-      if (f.to) params.set('to', f.to);
-      if (lockedOrgId) params.set('orgId', lockedOrgId);
-      const qs = params.toString();
-      const res = await fetchWithAuth(`/invoices${qs ? `?${qs}` : ''}`);
-      if (seq !== fetchSeq.current) return;
-      if (res.status === 401) return UNAUTHORIZED();
-      if (res.status === 403) { setForbidden(true); return; }
-      if (!res.ok) throw new Error(stableT('invoicesPage.errors.loadInvoices'));
-      const body = (await res.json()) as { data: InvoiceSummary[] };
-      if (seq !== fetchSeq.current) return;
-      setInvoices(body.data ?? []);
-    } catch (err) {
-      if (seq !== fetchSeq.current) return;
-      setError(err instanceof Error ? err.message : stableT('invoicesPage.errors.loadInvoices'));
-    } finally {
-      if (seq === fetchSeq.current) setLoading(false);
-    }
-  }, [stableT, lockedOrgId]);
-
   useEffect(() => { void loadOrgs(); }, [loadOrgs]);
-  useEffect(() => { void loadInvoices(filters); }, [loadInvoices, filters]);
 
-  // Clear bulk selection whenever the server-side filters or client-side search
-  // change so stale invisible rows are never acted on.
+  // Clear bulk selection when the filters or the search change (and when other rows
+  // land: onReplaced above), so rows no longer on screen are never acted on.
   useEffect(() => {
     bulk.clear();
   }, [filters.status, filters.from, filters.to, search, bulk.clear]);
@@ -347,7 +339,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       // assemble nests under data.invoice.id; blank create returns the row at data.id.
       const newId = result?.data?.invoice?.id ?? result?.data?.id;
       if (newId) void navigateTo(`/billing/invoices/${newId}`);
-      else void loadInvoices(filters);
+      else refresh();
     } catch (err) {
       if (err instanceof ActionError && err.code === 'ALL_BLOCKED_BY_CURRENCY') {
         // runAction already toasted the server's explanation; keep the dialog
@@ -369,7 +361,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     } finally {
       setAssembling(false);
     }
-  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, filters, loadInvoices, t]);
+  }, [assembling, mode, assembleOrgId, assembleSiteId, assembleFrom, assembleTo, assembleCurrency, refresh, t]);
 
   const toggleSort = (key: SortKey) =>
     setSort((s) => (s?.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }));
@@ -396,7 +388,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             : { type: 'success', message: t('invoicesPage.bulk.success', { succeeded, verb }) },
         );
         bulk.clear();
-        void loadInvoices(filters);
+        refresh();
         return true;
       } catch (err) {
         handleActionError(err, t('invoicesPage.bulk.failed', { verb }));
@@ -405,7 +397,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
         setBulkBusy(false);
       }
     },
-    [bulk, loadInvoices, filters, t],
+    [bulk, refresh, t],
   );
 
   // Bulk accounting push (Phase C, Task 7). Deliberately NOT routed through
@@ -462,54 +454,18 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
     }
   }, [bulk, t, pushProvider]);
 
-  // ---- derived rows: search filter (client) then optional sort ------------
-  const rows = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    let out = invoices.filter((inv) => {
-      if (!q) return true;
-      return (inv.invoiceNumber ?? '').toLowerCase().includes(q) || orgName(inv.orgId).toLowerCase().includes(q);
-    });
-    if (sort) {
-      const dir = sort.dir === 'asc' ? 1 : -1;
-      out = [...out].sort((a, b) => {
-        if (sort.key === 'total') return (num(a.total) - num(b.total)) * dir;
-        if (sort.key === 'balance') return (num(a.balance) - num(b.balance)) * dir;
-        const av = ts(sort.key === 'issued' ? a.issueDate : a.dueDate);
-        const bv = ts(sort.key === 'issued' ? b.issueDate : b.dueDate);
-        if (av == null && bv == null) return 0;
-        if (av == null) return 1; // nulls (drafts) always last
-        if (bv == null) return -1;
-        return (av - bv) * dir;
-      });
-    }
-    return out;
-  }, [invoices, search, sort, orgName]);
-
-  // ---- outstanding summary (open balance + overdue count) -----------------
-  const summary = useMemo(() => {
-    const open = invoices.filter((i) => i.status !== 'void' && i.status !== 'refunded' && i.status !== 'draft' && num(i.balance) > 0);
-    const outstanding = open.reduce((sum, i) => sum + num(i.balance), 0);
-    const overdue = invoices.filter((i) => i.status === 'overdue').length;
-    const draftCount = invoices.filter((i) => i.status === 'draft').length;
-    // Per-currency outstanding so a mixed-currency book isn't summed under one
-    // (wrong) currency label. Single-currency partners (the norm) get one entry
-    // that renders exactly as a plain total did.
-    const byCurrency = sumByCurrency(open.map((i) => ({ amount: num(i.balance), currencyCode: i.currencyCode })));
-    const ccy = (invoices[0]?.currencyCode) || 'USD';
-    return { outstanding, overdue, draftCount, openCount: open.length, byCurrency, ccy };
-  }, [invoices]);
-
-  // '$12,300 + €4,100' when the outstanding book spans currencies. With one
-  // currency, label with the SUMMED SUBSET's code (byCurrency[0]) — not rows[0]'s
-  // (`summary.ccy`), which may come from a void/settled invoice in a different
-  // currency. The rows[0] fallback only applies when nothing is open ($0.00).
-  const outstandingDisplay = summary.byCurrency.length === 0
-    ? formatMoney(summary.outstanding, summary.ccy)
-    : summary.byCurrency.map((e) => formatMoney(e.amount, e.code)).join(' + ');
+  // ---- outstanding summary: the server's totals of the whole book ---------
+  const outstanding = useMemo(() => amountsByCode(totals?.outstanding), [totals]);
 
   // Any server- or client-side filter narrowing the list. Drives both the Clear
   // affordance and whether the toolbar shows on an otherwise-empty list.
   const filtersActive = !!(filters.status || filters.from || filters.to || search.trim());
+
+  // Hidden on a genuinely empty list (no invoices and nothing filtered): controls
+  // with nothing to act on are just noise. It stays while a cleared search is
+  // read again, or the search box would lose the focus.
+  const toolbarShown = useRef(false);
+  toolbarShown.current = rows.length > 0 || filtersActive || (loading && toolbarShown.current);
 
   if (forbidden) {
     return (
@@ -557,29 +513,30 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       </div>
 
       {/* Outstanding summary */}
-      {!loading && !error && invoices.length > 0 && (
+      <StateRegion label={t('invoicesPage.stats.outstanding')} className="empty:hidden">
+      {totals !== null && totals.totalCount > 0 && (
         <div className="flex flex-wrap gap-3" data-testid="invoices-outstanding-strip">
           <StatCard
             label={t('invoicesPage.stats.outstanding')}
-            value={outstandingDisplay}
-            hint={t('invoicesPage.stats.open', { count: summary.openCount })}
-            detail={<ApproximateMoneyLine byCurrency={summary.byCurrency} testId="invoices-outstanding-approx" />}
+            value={formatByCurrency(outstanding, totals.fallbackCurrencyCode)}
+            hint={t('invoicesPage.stats.open', { count: totals.openCount })}
+            detail={<ApproximateMoneyLine byCurrency={outstanding} testId="invoices-outstanding-approx" />}
             testId="invoices-outstanding-card"
           />
-          {summary.draftCount > 0 && (
+          {totals.draftCount > 0 && (
             <StatCard
               label={t('invoicesPage.stats.drafts')}
-              value={summary.draftCount}
+              value={totals.draftCount}
               hint={t('invoicesPage.stats.notYetIssued')}
               onClick={() => applyFilter({ status: 'draft' })}
               active={filters.status === 'draft'}
               testId="invoices-drafts-card"
             />
           )}
-          {summary.overdue > 0 && (
+          {totals.overdueCount > 0 && (
             <StatCard
               label={t('invoicesPage.stats.overdue')}
-              value={summary.overdue}
+              value={totals.overdueCount}
               hint={t('invoicesPage.stats.needsFollowUp')}
               tone="destructive"
               onClick={() => applyFilter({ status: 'overdue' })}
@@ -589,10 +546,13 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           )}
         </div>
       )}
+      {totalsFailed && (
+        <TotalsUnavailableCard label={t('invoicesPage.stats.outstanding')} loading={totalsLoading} onRetry={reloadTotals} testIdPrefix="invoices" />
+      )}
+      </StateRegion>
 
-      {/* Toolbar: search + filters. Hidden on a genuinely-empty list (no invoices
-          and nothing filtered) — controls with nothing to act on are just noise. */}
-      {(invoices.length > 0 || filtersActive) && (
+      {/* Toolbar: search + filters */}
+      {toolbarShown.current && (
       <div className="flex flex-wrap items-end gap-2" data-testid="invoices-filters">
         <input
           value={search}
@@ -600,6 +560,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
           placeholder={t('invoicesPage.filters.searchPlaceholder')}
           aria-label={t('invoicesPage.filters.searchAria')}
           className="h-10 min-w-[12rem] flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          maxLength={SEARCH_MAX_LENGTH}
           data-testid="invoices-search"
         />
         <select
@@ -645,7 +606,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
       {/* Table. The card chrome is desktop-only: on mobile the stacked DataCards
           carry their own borders, so a wrapping card here would nest borders. */}
       <div className="sm:rounded-lg sm:border sm:bg-card sm:shadow-xs">
-        {loading ? (
+        {loading && rows.length === 0 ? (
           <div className="divide-y" data-testid="invoices-loading">
             {Array.from({ length: 6 }).map((_, i) => (
               <div key={i} className="flex items-center gap-4 px-4 py-3.5">
@@ -662,7 +623,7 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             <div>
               <button
                 type="button"
-                onClick={() => void loadInvoices(filters)}
+                onClick={reload}
                 className="mt-3 rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted"
               >
                 {t('invoicesPage.tryAgain')}
@@ -696,7 +657,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             </div>
           )
         ) : (
-          <div className="relative">
+          // The rows stay while a new sort or filter is read: the header that was clicked keeps the focus.
+          <div className={`relative ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
             {/* Desktop: scrollable table from `sm` up. Below `sm` a 8-column table
                 pushes Balance + Status into horizontal overflow, so the phone gets
                 a stacked card list instead (same rows, same data, same actions). */}
@@ -867,6 +829,8 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
                 );
               })}
             </div>
+
+            <ListShownFooter list={list} testIdPrefix="invoices" />
 
             <BulkActionBar
               count={bulk.size}

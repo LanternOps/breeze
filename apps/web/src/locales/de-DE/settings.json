@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Kategorie",
         "categoryUnresolved": "Vorgeschlagen — Name in dieser Ansicht nicht verfügbar"
+      },
+      "failure": {
+        "failedTitle": "Warum dieser Lauf fehlgeschlagen ist",
+        "blockedTitle": "Warum dieser Lauf blockiert wurde",
+        "notRecorded": "Es wurde kein Grund aufgezeichnet.",
+        "wallClock": "Das Zeitlimit war erreicht, bevor ein Ergebnis vorlag.",
+        "budget": "Das Budget für einen einzelnen Lauf war erreicht, bevor ein Ergebnis vorlag.",
+        "orgBudget": "Das KI-Budget der Organisation ist aufgebraucht.",
+        "maxTurns": "Alle erlaubten Schritte waren verbraucht, bevor ein Ergebnis vorlag.",
+        "modelUnavailable": "Das KI-Modell war nicht erreichbar.",
+        "modelRefused": "Das KI-Modell hat die Anfrage abgelehnt.",
+        "modelUnderpowered": "Das gewählte KI-Modell kann die Arbeit dieses Agenten nicht leisten.",
+        "modelError": "Das KI-Modell hat den Lauf mit einem Fehler beendet.",
+        "badOutput": "Das KI-Modell hat kein verwertbares Ergebnis geliefert.",
+        "stalled": "Er reagierte nicht mehr und wurde beendet.",
+        "notStarted": "Er konnte nicht gestartet werden.",
+        "grantInactive": "Die Berechtigung, mit der er arbeitete, war pausiert, entzogen oder abgelaufen.",
+        "ownership": "Das Gerät oder der Agent gehört nicht mehr zu der Organisation, in der der Lauf begann.",
+        "evidence": "Die benötigten Daten konnten nicht gelesen werden.",
+        "unexpected": "Er endete mit einem unerwarteten Fehler.",
+        "other": "Fehlercode: {{code}}"
       }
     },
     "headerLinks": {
@@ -1020,7 +1041,8 @@
       "AR": "Argentinien",
       "CL": "Chile",
       "CO": "Kolumbien"
-    }
+    },
+    "nameRequired": "Geben Sie einen Firmennamen ein."
   },
   "partnerBranding": {
     "trayIcon": "Assist-Symbol im Infobereich",
@@ -2217,9 +2239,7 @@
     "slack": {
       "title": "Slack-Integration",
       "webhookUrl": "Webhook URL",
-      "defaultChannel": "Standardkanal",
-      "test": "Testen",
-      "testSent": "Test an {{channel}} gesendet."
+      "defaultChannel": "Standardkanal"
     },
     "webhooks": {
       "title": "Webhook-Benachrichtigungen",
@@ -2243,7 +2263,8 @@
         "updates": "Agentenaktualisierungen",
         "billing": "Rechnungshinweise"
       }
-    }
+    },
+    "notSet": "Nicht festgelegt"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2508,7 +2529,9 @@
       "reactivated": "Benutzer reaktiviert",
       "disabled": "Benutzer deaktiviert",
       "removed": "Benutzer entfernt",
-      "browserAccessGranted": "Browserzugriff erteilt"
+      "browserAccessGranted": "Browserzugriff erteilt",
+      "resendEmailFailed": "Die Einladungs-E-Mail konnte nicht gesendet werden.",
+      "pendingInvitedPartly": "Gesendete Einladungen: {{sent}}. E-Mail nicht gesendet: {{failed}}. Übersprungen: {{skipped}}."
     },
     "errors": {
       "load": "Portalbenutzer konnten nicht geladen werden.",
@@ -2528,12 +2551,8 @@
     "sites": {
       "title": "Standorte",
       "empty": "(Keine Standorte in dieser Organisation)",
-      "activeCount": "{{count}} aktiv"
-    },
-    "policy": {
-      "title": "Effektive Richtlinie",
-      "edit": "Richtlinie bearbeiten",
-      "empty": "(Keine RAS-Richtlinie zugewiesen)"
+      "activeCount": "{{count}} aktiv",
+      "search": "Standorte suchen"
     },
     "allowlist": {
       "title": "Ziel-Zulassungsliste",
@@ -2552,7 +2571,12 @@
         "discovery": "Entdeckung",
         "policy": "Richtlinie",
         "manual": "Manuell"
-      }
+      },
+      "added": "Regel hinzugefügt",
+      "updated": "Regel aktualisiert",
+      "deleted": "Regel gelöscht",
+      "deleteTitle": "Diese Regel löschen?",
+      "deleteMessage": "Das Ziel {{pattern}} wird durch diese Regel nicht mehr zugelassen."
     },
     "tunnels": {
       "title": "Aktive Tunnel",
@@ -2566,26 +2590,27 @@
         "vnc": "VNC",
         "proxy": "PROXY"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Ziel",
-        "viaAgent": "Über Agent",
-        "duration": "Dauer",
-        "bytes": "Bytes"
-      }
+        "duration": "Dauer"
+      },
+      "openDevice": "Gerät öffnen",
+      "closed": "Tunnel geschlossen",
+      "closeTitle": "Diesen Tunnel schließen?",
+      "closeMessage": "Die Verbindung zu {{target}} endet sofort für die Person, die sie nutzt."
     },
     "errors": {
       "loadAllowlist": "Die Zulassungsliste konnte nicht geladen werden",
       "loadActiveTunnels": "Aktive Tunnel konnten nicht geladen werden",
-      "loadTunnels": "Tunnel konnten nicht geladen werden",
       "addRule": "Die Regel konnte nicht hinzugefügt werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
-      "closeTunnel": "Tunnel konnte nicht geschlossen werden"
+      "closeTunnel": "Tunnel konnte nicht geschlossen werden",
+      "loadSites": "Die Standorte konnten nicht geladen werden"
+    },
+    "policy": {
+      "note": "Konfigurationsrichtlinien legen fest, welche Arten des Fernzugriffs ein Gerät zulässt.",
+      "link": "Richtlinien dieses Standorts"
     }
   },
   "accessReviewForm": {
@@ -2820,7 +2845,11 @@
     "todaysCost": "Kosten heute",
     "monthlyCost": "Kosten im Monat",
     "messagesToday": "Nachrichten heute",
-    "tokensThisMonth": "Token in diesem Monat"
+    "tokensThisMonth": "Token in diesem Monat",
+    "usageLoadFailed": "Die KI-Nutzung konnte nicht geladen werden",
+    "sessionsLoadFailed": "Die KI-Sitzungen konnten nicht geladen werden",
+    "selectOrgForSessions": "Sitzungen werden jeweils für eine Organisation aufgelistet. Die Zahlen oben umfassen alle.",
+    "noFlaggedSessions": "Keine markierten KI-Sitzungen"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -7380,6 +7409,14 @@
         "payment_in_flight": "Eine Zahlung der aufzulösenden Organisation ist noch in Bearbeitung. Warten Sie, bis sie abgeschlossen ist, und versuchen Sie die Zusammenführung dann erneut.",
         "lineage_depth": "Diese Organisationen wurden bereits zu oft zusammengeführt; diese Zusammenführung würde die maximale Tiefe des Zusammenführungsverlaufs überschreiten.",
         "entra_tenant_conflict": "Die aufzulösende Organisation hat einen nachgewiesenen Microsoft-Mandanten, und die verbleibende Organisation ist ebenfalls mit einem Microsoft-Mandanten verknüpft. Entfernen Sie eine der Mandantenverknüpfungen und versuchen Sie die Zusammenführung dann erneut."
+      },
+      "progressUnknown": {
+        "title": "Der Fortschritt der Zusammenführung konnte nicht gelesen werden",
+        "hint": "Die Zusammenführung läuft ohne dieses Fenster weiter. Sie können es schließen oder erneut versuchen, den Fortschritt zu lesen."
+      },
+      "progressNotFound": {
+        "title": "Das Ergebnis der Zusammenführung ist nicht bekannt",
+        "hint": "Der Server hat keine Aufzeichnung dieser Zusammenführung mehr. Schließen Sie dieses Fenster und prüfen Sie die Organisationsliste."
       }
     },
     "archive": {
@@ -7438,7 +7475,8 @@
       "loadAppliedPolicies": "Die Richtlinien, die hier ebenfalls gelten, konnten nicht geladen werden",
       "saveSite": "Standort konnte nicht gespeichert werden",
       "assignPolicy": "Richtlinie konnte nicht zugewiesen werden",
-      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden"
+      "removeAssignment": "Die Richtlinienzuweisung konnte nicht entfernt werden",
+      "loadPolicyChoices": "Die auswählbaren Richtlinien konnten nicht geladen werden"
     },
     "saveStatus": {
       "unsaved": "Nicht gespeicherte Änderungen",
@@ -7772,7 +7810,9 @@
     "ownerScope": {
       "legend": "Gilt für",
       "allOrganizations": "Alle Organisationen (partnerweit)",
-      "thisOrganizationOnly": "Nur diese Organisation"
+      "thisOrganizationOnly": "Nur diese Organisation",
+      "oneOrganizationOnly": "Nur eine Organisation",
+      "chooseOrganization": "Organisation wählen"
     },
     "actions": {
       "add": "Benutzerdefiniertes Feld hinzufügen",
@@ -7789,9 +7829,12 @@
       "nameRequired": "Name ist erforderlich",
       "keyRequired": "Feldschlüssel ist erforderlich",
       "keyFormat": "Der Feldschlüssel muss mit einem Buchstaben beginnen und darf nur Kleinbuchstaben, Zahlen und Unterstriche enthalten",
-      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten",
+      "dropdownChoices": "Dropdown-Felder erfordern mindestens zwei Auswahlmöglichkeiten mit Bezeichnung und Wert",
       "save": "Das benutzerdefinierte Feld konnte nicht gespeichert werden",
-      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden"
+      "delete": "Das benutzerdefinierte Feld konnte nicht gelöscht werden",
+      "organizationRequired": "Wählen Sie die Organisation, für die dieses Feld gilt.",
+      "organizationUnknown": "Die Organisation konnte nicht ermittelt werden. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "limitsContradict": "Das Minimum darf nicht größer als das Maximum sein."
     },
     "empty": {
       "filtered": "Keine benutzerdefinierten Felder entsprechen Ihren Filtern",
@@ -7856,7 +7899,8 @@
       "deviceTypesHelp": "Leer lassen, um es auf allen Gerätetypen anzuzeigen",
       "requiredField": "Erforderliches Feld",
       "scriptWrite": "Skripten erlauben, dieses Feld zu beschreiben",
-      "scriptWriteHelp": "Skripte, die auf einem Gerät ausgeführt werden, können dieses Feld setzen, indem sie ::breeze:custom-fields:: {\"key\": \"value\"} ausgeben. Der Wert erscheint auch in der gespeicherten Ausgabe des Skripts – schreiben Sie damit niemals ein Geheimnis."
+      "scriptWriteHelp": "Skripte, die auf einem Gerät ausgeführt werden, können dieses Feld setzen, indem sie ::breeze:custom-fields:: {\"key\": \"value\"} ausgeben. Der Wert erscheint auch in der gespeicherten Ausgabe des Skripts – schreiben Sie damit niemals ein Geheimnis.",
+      "minLength": "Minimale Länge (optional)"
     },
     "delete": {
       "title": "Benutzerdefiniertes Feld löschen",
@@ -9479,5 +9523,10 @@
       "saveError": "Hinweis konnte nicht gespeichert werden",
       "loadFailed": "Hinweis konnte nicht geladen werden"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Diese Einstellungen werden gespeichert, aber noch nicht verwendet: Breeze versendet nichts mit den hier angegebenen Einstellungen für Absender, Mailserver, Slack, Webhooks und Warnungstypen. Warnungen werden über die Benachrichtigungskanäle versendet.",
+    "link": "Warnungszustellung öffnen",
+    "partnerText": "Die Einstellungen für Absender, Mailserver und Slack werden hier gespeichert, aber noch nicht verwendet: Breeze versendet nichts damit. Die Pushover-Einstellungen werden verwendet. Warnungen werden über die Benachrichtigungskanäle versendet."
   }
 }

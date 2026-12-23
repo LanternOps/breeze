@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
+import { ErrorState } from '../shared/states/ErrorState';
 import '../../lib/i18n';
 
 // ── Types ──────────────────────────────────────────────────────────
@@ -61,6 +62,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
   );
   const [deviceSearch, setDeviceSearch] = useState('');
   const [groups, setGroups] = useState<DeviceGroup[]>([]);
+  const [groupsState, setGroupsState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const deviceOptions = useDeviceOptions({
@@ -69,21 +71,23 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
     enabled: scopeMode === 'devices',
   });
 
-  useEffect(() => {
-    const fetchOptions = async () => {
-      try {
-        const grpRes = await fetchWithAuth('/device-groups');
-        if (grpRes.ok) {
-          const payload = await grpRes.json();
-          const data = asList(payload);
-          setGroups(Array.isArray(data) ? data : []);
-        }
-      } catch {
-        // Silently fail
-      }
-    };
-    fetchOptions();
+  const fetchGroups = useCallback(async () => {
+    setGroupsState('loading');
+    try {
+      const response = await fetchWithAuth('/device-groups');
+      if (!response.ok) throw new Error(`device groups: ${response.status}`);
+      const data = asList<DeviceGroup>(await response.json());
+      setGroups(Array.isArray(data) ? data : []);
+      setGroupsState('loaded');
+    } catch (err) {
+      console.error('[SLAConfigDialog] fetchGroups:', err);
+      setGroupsState('failed');
+    }
   }, []);
+
+  useEffect(() => {
+    void fetchGroups();
+  }, [fetchGroups]);
 
   const handleSave = useCallback(async () => {
     if (!graceValid) return;
@@ -286,7 +290,15 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
 
             {scopeMode === 'groups' && (
               <div className="mt-2 max-h-32 overflow-y-auto rounded-md border bg-muted/10 p-2">
-                {groups.length === 0 ? (
+                {groupsState === 'failed' ? (
+                  <ErrorState
+                    testId="sla-groups-error"
+                    title={t('sLAConfigDialog.deviceGroupsFailed')}
+                    onRetry={() => void fetchGroups()}
+                  />
+                ) : groupsState === 'loading' ? (
+                  <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.deviceGroupsLoading')}</p>
+                ) : groups.length === 0 ? (
                   <p className="text-xs text-muted-foreground">{t('sLAConfigDialog.noDeviceGroupsAvailable')}</p>
                 ) : (
                   groups.map((g) => (

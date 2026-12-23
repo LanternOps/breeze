@@ -91,5 +91,7 @@
   "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "A fleet deployment runs immediately or at a set time. A maintenance window is not available for it.",
   "DEPLOYMENT_REQUEST_ID_REUSED": "This request was already used for a different package or sender. Start a new deployment.",
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "This request is still running. Wait a moment and send it again.",
-  "FLEET_DEPLOYMENT_NOT_CREATED": "No organization got a deployment. Send the request again to retry."
+  "FLEET_DEPLOYMENT_NOT_CREATED": "No organization got a deployment. Send the request again to retry.",
+  "PARTNER_MEMBER_USE_MOVE": "This person is already on your team. Use Move to organization.",
+  "MEMBER_OF_ANOTHER_ORG": "This person is already a member of another organization of yours."
 }
