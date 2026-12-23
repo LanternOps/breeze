@@ -67,7 +67,7 @@ async function until(done: () => boolean) {
 }
 
 const GERMAN = {
-  moreOptions: 'Weitere Optionen', inputLost: 'Eingaben fehlen.', inputNotDelivered: 'Nicht zugestellt.',
+  moreOptions: 'Weitere Optionen', inputRefused: 'Eingaben kommen nicht an.', inputNotDelivered: 'Nicht zugestellt.',
   sessionEndedTitle: 'Sitzung beendet', endedAgentMoved: 'Verbindung unterbrochen.', reconnecting: 'Neu verbinden ...',
   vncConnectionLost: 'Verbindung verloren', endedRevoked: 'Zugriff entzogen.',
 };
@@ -119,7 +119,7 @@ const TRANSPORTS = {
       },
       ends: async () => {
         await message({ type: 'notice', code: 'INPUT_OVERFLOW' });
-        expect(screen.getByText(GERMAN.inputLost)).toBeTruthy();
+        expect(screen.getByText(GERMAN.inputRefused)).toBeTruthy();
         await message({ type: 'error', code: 'AGENT_MOVED' });
         expect(document.body.textContent).toContain(GERMAN.endedAgentMoved);
         return GERMAN.sessionEndedTitle;

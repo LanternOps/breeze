@@ -199,6 +199,8 @@ export const en = {
   keyHeldTooEarly: 'Not sent. Let go of all keys, then press them again.',
   textTypedTooEarly: 'Not sent. Type it again.',
   mouseButtonNotSent: 'This mouse button does not work on the remote.',
+  keyNotSent: 'This key does not work on the remote.',
+  inputRefused: 'Input is not arriving at the moment. Wait, then check what was typed.',
   inputLost: 'Some input did not arrive. Check what was typed.',
   sasFailed: 'Ctrl+Alt+Del did not work on the remote.',
   lockFailed: 'The remote could not be locked.',

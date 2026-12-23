@@ -57,7 +57,7 @@ async function untilLine(text: string) {
 }
 const click = (el: Element) => act(async () => { fireEvent.click(el); });
 /** The red line in the toolbar. */
-const line = () => document.querySelector('span.text-red-400')?.textContent ?? null;
+const line = () => screen.getByTestId('input-notice').textContent || null;
 const sendKeys = async (label: string) => {
   await click(screen.getByText('Send Keys'));
   await click(screen.getByText(label));
@@ -104,7 +104,7 @@ describe('the server refused some input (WebSocket)', () => {
   it('says so in its own words, and the session goes on', async () => {
     const s = await webSocket();
     await s.message(OVERFLOW);
-    expect(line()).toBe(en.inputLost);
+    expect(line()).toBe(en.inputRefused);
     expect(document.body.textContent).not.toContain('E_SERVER');
     expect(screen.queryByText(en.errorTitle)).toBeNull();
     expect(screen.queryByText(en.reconnecting)).toBeNull();
@@ -122,19 +122,56 @@ describe('the server refused some input (WebSocket)', () => {
     expect(warn).toHaveBeenCalledWith('Server notice:', 'SOMETHING_NEW', 'E_SERVER new');
   });
 
-  it('the same notice again and again keeps one line on the screen, which goes 4 s after the last', async () => {
+  it('the same notice again and again keeps one line on the screen, which goes 10 s after the last', async () => {
     const s = await webSocket();
     await s.message(OVERFLOW);
-    const shown = document.querySelector('span.text-red-400');
+    // A screen reader reads a change of this element: there must be none.
+    const region = screen.getByTestId('input-notice');
+    const changed = vi.fn();
+    new MutationObserver(changed).observe(region, { childList: true, characterData: true, subtree: true });
     for (let i = 0; i < 6; i++) {
-      await advance(1_500);
-      expect(document.querySelectorAll('span.text-red-400')).toHaveLength(1);
-      expect(document.querySelector('span.text-red-400')).toBe(shown);
+      await advance(6_000);
+      expect(line()).toBe(en.inputRefused);
       await s.message(OVERFLOW);
     }
-    await advance(3_900);
-    expect(line()).toBe(en.inputLost);
+    expect(changed).not.toHaveBeenCalled();
+    await advance(9_900);
+    expect(line()).toBe(en.inputRefused);
     await advance(200);
+    expect(line()).toBeNull();
+    expect(changed).toHaveBeenCalled();
+  });
+
+  it('a line about one button or key does not take its place; one that the connection is down does', async () => {
+    const s = await webSocket();
+    await s.message(OVERFLOW);
+    await act(async () => {
+      fireEvent.mouseDown(s.canvas, { button: 3 });
+      fireEvent.keyDown(s.canvas, { key: 'F13', code: 'F13' });
+    });
+    expect(line()).toBe(en.inputRefused);
+    s.socket.readyState = FakeSocket.CLOSED;
+    await act(async () => { press(s.canvas, 'a'); });
+    expect(line()).toBe(en.inputNotDelivered);
+    await advance(4_100);
+    expect(line()).toBeNull();
+  });
+
+  it.each<[string, (s: Awaited<ReturnType<typeof webSocket>>) => Promise<void>]>([
+    ['a new session begins', (s) => s.rerender({ connection: deepLink() })],
+    ['the connection ends', (s) => act(async () => { s.socket.drop(); })],
+    ['the session is over', (s) => s.message({ type: 'error', code: 'AGENT_MOVED' })],
+    ['the operator switches to another transport', async () => {
+      stubWebRTC(mocks.connectWebRTC);
+      await click(screen.getByTitle(en.switchTransport));
+      const options = screen.getAllByText('WebRTC');
+      await click(options[options.length - 1]);
+    }],
+  ])('goes when %s: it was about that connection', async (_when, ends) => {
+    const s = await webSocket({}, 'macos');
+    await s.message(OVERFLOW);
+    expect(line()).toBe(en.inputRefused);
+    await ends(s);
     expect(line()).toBeNull();
   });
 
@@ -157,6 +194,40 @@ describe('a paste over the WebSocket', () => {
 
   it('says it when the connection ends in the middle', async () => {
     const s = await pasting();
+    await act(async () => { s.socket.drop(); });
+    expect(line()).toBe(en.inputLost);
+    await advance(1_000);
+    expect(line()).toBe(en.inputLost);
+  });
+
+  const KEYS = 'bcdefghijklmnopq';
+  /** Keys typed during the paste: every press has gone out after it, and no release. */
+  const onlyReleasesLeft = async () => {
+    const s = await pasting();
+    await act(async () => { for (const k of KEYS) press(s.canvas, k); for (const k of KEYS) release(s.canvas, k); });
+    const keys = () => s.socket.sent.map((m) => m.event as { type: string; key: string } | undefined)
+      .filter((e) => e && KEYS.includes(e.key)).map((e) => `${e!.type} ${e!.key}`);
+    for (let i = 0; i < 10_000 && keys().length < KEYS.length; i++) await advance(1);
+    expect(keys()).toEqual([...KEYS].map((k) => `key_down ${k}`));
+    return s;
+  };
+
+  it('releases that cannot be sent after it are no loss', async () => {
+    const s = await onlyReleasesLeft();
+    s.socket.readyState = FakeSocket.CLOSED;
+    await advance(200);
+    expect(line()).toBeNull();
+  });
+
+  it('nor are they when the connection ends', async () => {
+    const s = await onlyReleasesLeft();
+    await act(async () => { s.socket.drop(); });
+    expect(line()).toBeNull();
+  });
+
+  it('a second paste that waits behind them is a loss', async () => {
+    const s = await onlyReleasesLeft();
+    await click(screen.getByText(en.pasteText));
     await act(async () => { s.socket.drop(); });
     expect(line()).toBe(en.inputLost);
   });
@@ -185,6 +256,19 @@ describe('a paste over the WebSocket', () => {
     expect(peers).toHaveLength(1);
     expect(s.socket.close).toHaveBeenCalled();
     expect(line()).toBe(en.inputLost);
+    // The old socket has nothing more to say.
+    await s.message(OVERFLOW);
+    expect(line()).toBe(en.inputLost);
+    await advance(4_100);
+    await s.message(OVERFLOW);
+    expect(line()).toBeNull();
+  });
+
+  it('says nothing about the paste of a session that a new one replaced', async () => {
+    const s = await pasting();
+    await s.rerender({ connection: deepLink() });
+    expect(s.socket.close).toHaveBeenCalled();
+    expect(line()).toBeNull();
   });
 
   it('says it when keys typed meanwhile cannot be sent after it', async () => {
@@ -250,6 +334,19 @@ describe('a click while the size of the picture changes', () => {
     expect(line()).toBe(en.clickWaitsForPicture);
   });
 
+  it('a second change gives the line its full time again', async () => {
+    const s = await webRTC();
+    await s.receive(CHANGE);
+    await mouse(s.video());
+    await advance(3_000);
+    await s.receive(CHANGE);
+    await mouse(s.video());
+    await advance(1_100);
+    expect(line()).toBe(en.clickWaitsForPicture);
+    await advance(3_000);
+    expect(line()).toBeNull();
+  });
+
   it('a move, a wheel step and a release get no line', async () => {
     const s = await webRTC();
     await s.receive(CHANGE);
@@ -265,19 +362,54 @@ describe('a click while the size of the picture changes', () => {
 });
 
 describe('input before the picture is there', () => {
-  it('a click says that nothing is sent yet, once until the picture appears', async () => {
+  it('a click says that nothing is sent yet, one line at a time, and again when it has gone', async () => {
     const s = await gated();
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
     expect(line()).toBe(en.inputWaitsForPicture);
-    await advance(4_100);
+    // The line that is there is not renewed.
+    await advance(3_000);
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); press(s.video(), 'a'); });
+    await advance(1_100);
     expect(line()).toBeNull();
-
-    await s.picture();
-    await s.track();
-    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+    await act(async () => { press(s.video(), 'b'); });
     expect(line()).toBe(en.inputWaitsForPicture);
     expect(inputTypes(s.peer)).toEqual([]);
+  });
+
+  /** Clicks 3 s after the line came; a fresh hold gives it its full time again. */
+  const isFresh = async (s: { video(): Element }) => {
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+    await advance(1_100);
+    expect(line()).toBe(en.inputWaitsForPicture);
+    await advance(3_000);
+    expect(line()).toBeNull();
+  };
+
+  it('a picture that is replaced starts a fresh hold', async () => {
+    const s = await gated();
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+    await advance(3_000);
+    await s.picture();
+    await s.track();
+    await isFresh(s);
+  });
+
+  it('so does a new session', async () => {
+    const s = await gated();
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+    await advance(3_000);
+    await s.rerender({ connection: { ...authorized(), osType: 'windows' } });
+    await connected(s.peers[1]);
+    await isFresh(s);
+  });
+
+  it('without a connection there is no line: the screen says why', async () => {
+    mocks.connectWebRTC.mockImplementation(() => new Promise(() => {}));
+    const view = await renderViewer(DesktopViewer, {
+      connection: authorized(), host: fakeHost({ media: { attach: () => () => {} } }).host,
+    });
+    await act(async () => { fireEvent.mouseDown(view.video(), { button: 0 }); press(view.video(), 'a'); });
+    expect(line()).toBeNull();
   });
 
   it('so does a key', async () => {
@@ -297,6 +429,7 @@ describe('input before the picture is there', () => {
       release(video, 'a');
       fireEvent.keyDown(video, { key: 'a', code: 'KeyA', repeat: true });
       fireEvent.keyDown(video, { key: 'Shift', code: 'ShiftLeft', shiftKey: true });
+      fireEvent.keyDown(video, { key: 'AudioVolumeUp', code: 'AudioVolumeUp' });
       fireEvent.keyDown(video, { key: 'F', code: 'KeyF', ctrlKey: true, altKey: true, shiftKey: true });
     });
     expect(document.documentElement.requestFullscreen).toHaveBeenCalled();
@@ -414,7 +547,7 @@ describe('a paste that the viewer stops itself', () => {
     expect(inputTypes(s.peer)).toEqual([]);
   });
 
-  it('its line does not hide the one for a click after it', async () => {
+  it('a click, an unknown button or an unknown key after it leaves its line on the screen', async () => {
     let answer!: (text: string) => void;
     const s = await gated({ readPasteText: () => new Promise((r) => { answer = r; }) });
     await s.picture();
@@ -424,9 +557,93 @@ describe('a paste that the viewer stops itself', () => {
     await advance(600);
     expect(line()).toBe(en.pasteStopped);
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
-    expect(line()).toBe(en.inputWaitsForPicture);
-    await advance(4_100);
+    await s.picture();
+    await act(async () => {
+      fireEvent.mouseDown(s.video(), { button: 3 });
+      fireEvent.keyDown(s.video(), { key: 'F13', code: 'F13' });
+    });
+    expect(line()).toBe(en.pasteStopped);
+    await advance(8_100);
     expect(line()).toBeNull();
+
+    // Gone, so the next one speaks.
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); });
+    expect(line()).toBe(en.mouseButtonNotSent);
+  });
+
+  it('nor does an unknown button remove the line that the device did not take the text', async () => {
+    const s = await webRTC();
+    await s.receive({ type: 'type_text_result', ok: false });
+    const shown = line();
+    expect(shown).toBeTruthy();
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); });
+    expect(line()).toBe(shown);
+  });
+
+  it('nor does "Send clipboard to remote" before the next picture', async () => {
+    const s = await gated();
+    await s.receive({ type: 'type_text_result', ok: false });
+    const shown = line();
+    expect(shown).toBeTruthy();
+    await act(async () => { s.peer.clipboard.receive({ type: 'status', hostToViewer: true, viewerToHost: true, chunked: true }); });
+    for (const button of document.querySelectorAll('button[aria-expanded="false"]')) {
+      if (!screen.queryByText(en.clipboardSendToRemote)) await click(button);
+    }
+    await click(screen.getByText(en.clipboardSendToRemote));
+    expect(line()).toBe(shown);
+  });
+
+  it('a new session does not begin with it', async () => {
+    const s = await webRTC();
+    await s.receive({ type: 'type_text_result', ok: false });
+    expect(line()).toBeTruthy();
+    await s.rerender({ connection: { ...authorized(), osType: 'windows' } });
+    expect(line()).toBeNull();
+    await connected(s.peers[1]);
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); });
+    expect(line()).toBe(en.mouseButtonNotSent);
+  });
+
+  it('another line about the clipboard does make room', async () => {
+    const s = await gated();
+    await click(screen.getByText(en.pasteText));
+    expect(line()).toBe(en.inputWaitsForPicture);
+    await s.picture();
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); });
+    expect(line()).toBe(en.mouseButtonNotSent);
+  });
+
+  it('Ctrl+Alt+Del that did not work does take its place', async () => {
+    const s = await webRTC();
+    await s.receive({ type: 'type_text_result', ok: false });
+    await s.receive({ type: 'sas_result', ok: false });
+    expect(line()).toBe(en.sasFailed);
+  });
+
+  it.each<[string, (s: Awaited<ReturnType<typeof gated>>, emit: ReturnType<typeof fakeLifecycle>['emit']) => Promise<void>]>([
+    ['the host', async (_s, emit) => { await emit({ kind: 'replaced' }); }],
+    ['the device', async (s) => { await s.receive({ type: 'session_ending', reason: 'idle_timeout_exceeded' }); }],
+  ])('Paste Text and Ctrl+V say nothing when %s ended the session meanwhile', async (_who, end) => {
+    const { lifecycle, emit } = fakeLifecycle();
+    let answer!: (text: string) => void;
+    let read!: (text: string | null) => void;
+    const { clipboard } = fakeHost().host;
+    const s = await gated({
+      lifecycle,
+      readPasteText: () => new Promise((r) => { answer = r; }),
+      clipboard: { ...clipboard, readText: () => new Promise((r) => { read = r; }) },
+    });
+    await s.picture();
+    await click(screen.getByText(en.pasteText));
+    await act(async () => { fireEvent.keyDown(s.video(), { key: 'v', code: 'KeyV', ctrlKey: true }); });
+    await end(s, emit);
+    await act(async () => { answer('secret'); read('copied here'); });
+    for (let i = 0; i < 20; i++) {
+      await act(async () => { await new Promise((r) => { realSetTimeout(r, 5); }); });
+      await advance(50);
+    }
+    expect(line()).toBeNull();
+    expect(inputTypes(s.peer)).toEqual([]);
   });
 
   it('a paste that the operator cancels gets no line', async () => {
@@ -459,6 +676,15 @@ describe('a connection that takes nothing', () => {
     expect(line()).toBe(en.inputNotDelivered);
   });
 
+  it('closed: the release of a button that was down says so', async () => {
+    const s = await webRTC();
+    await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+    s.peer.input.readyState = 'closed';
+    expect(line()).toBeNull();
+    await act(async () => { fireEvent.mouseUp(s.video(), { button: 0 }); });
+    expect(line()).toBe(en.inputNotDelivered);
+  });
+
   it('backed up: a key says so, a wheel step does not', async () => {
     const channel = new FakeChannel('input-r', []);
     const peers = stubWebRTC(mocks.connectWebRTC);
@@ -480,6 +706,57 @@ describe('a connection that takes nothing', () => {
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); });
     expect(line()).toBe(en.mouseButtonNotSent);
     expect(inputTypes(s.peer)).toEqual([]);
+  });
+
+  it.each([['ContextMenu'], ['F13'], ['BrowserBack']])('a key that the device does not take: %s', async (key) => {
+    const s = await webRTC();
+    await act(async () => { fireEvent.keyDown(s.video(), { key, code: key, repeat: true }); });
+    expect(line()).toBeNull();
+    await act(async () => { fireEvent.keyDown(s.video(), { key, code: key }); });
+    expect(line()).toBe(en.keyNotSent);
+    expect(inputTypes(s.peer)).toEqual([]);
+  });
+
+  it.each([['AudioVolumeUp'], ['AudioVolumeMute'], ['MediaPlayPause'], ['LaunchMediaPlayer'], ['Unidentified'], ['Fn'], ['Process'], [''], ['Compose'], ['ZenkakuHankaku'], ['BrightnessUp']])(
+    'no line for a key that acts here or one without a name: "%s"',
+    async (key) => {
+      const s = await webRTC();
+      await act(async () => { fireEvent.keyDown(s.video(), { key, code: '' }); });
+      expect(line()).toBeNull();
+      expect(inputTypes(s.peer)).toEqual([]);
+    },
+  );
+
+  it('view only gets no line for either', async () => {
+    const s = await webRTC();
+    await more('toggle-view-only');
+    await act(async () => {
+      fireEvent.mouseDown(s.video(), { button: 3 });
+      fireEvent.keyDown(s.video(), { key: 'F13', code: 'F13' });
+    });
+    expect(line()).toBeNull();
+  });
+});
+
+describe('a screen reader', () => {
+  it('finds one polite place, there before any text, and hears each line once', async () => {
+    const s = await gated();
+    const region = screen.getByTestId('input-notice');
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.textContent).toBe('');
+    const heard: string[] = [];
+    new MutationObserver(() => { heard.push(region.textContent ?? ''); })
+      .observe(region, { childList: true, characterData: true, subtree: true });
+    for (let i = 0; i < 5; i++) {
+      await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
+    }
+    expect(heard).toEqual([en.inputWaitsForPicture]);
+    // An older text, from the toolbar.
+    await s.picture();
+    s.peer.input.readyState = 'closed';
+    await act(async () => { press(s.video(), 'a'); });
+    expect(heard).toEqual([en.inputWaitsForPicture, en.inputNotDelivered]);
+    expect(screen.getByTestId('input-notice')).toBe(region);
   });
 });
 
@@ -504,6 +781,39 @@ describe('Ctrl+Alt+Del and Lock', () => {
     await s.receive({ type: 'sas_result', ok: true, verificationSupported: true, verified: false });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(line()).toBeNull();
+  });
+
+  it('"sent" goes away when "did not work" comes, and the other way round', async () => {
+    const s = await webRTC();
+    await sendKeys('Ctrl+Alt+Del');
+    expect(screen.getByText(en.sasSent)).toBeTruthy();
+    await s.receive({ type: 'sas_result', ok: false });
+    expect(line()).toBe(en.sasFailed);
+    expect(screen.queryByText(en.sasSent)).toBeNull();
+    await sendKeys('Ctrl+Alt+Del');
+    expect(screen.getByText(en.sasSent)).toBeTruthy();
+    expect(line()).toBeNull();
+    await advance(2_100);
+    expect(screen.queryByText(en.sasSent)).toBeNull();
+  });
+
+  it('nor do both stay when the picture is replaced in between', async () => {
+    const s = await gated();
+    await s.picture();
+    await s.receive({ type: 'sas_result', ok: false });
+    await s.track();
+    await s.picture();
+    await sendKeys('Ctrl+Alt+Del');
+    expect(screen.getByText(en.sasSent)).toBeTruthy();
+    expect(line()).toBeNull();
+  });
+
+  it('before the picture it is not sent, and not said to be', async () => {
+    const s = await gated();
+    await sendKeys('Ctrl+Alt+Del');
+    expect(line()).toBe(en.inputWaitsForPicture);
+    expect(screen.queryByText(en.sasSent)).toBeNull();
+    expect(s.peer.control.sent.some((m) => m.type === 'send_sas')).toBe(false);
   });
 
   it('on a closed channel they say that it did not happen, and not that it was sent', async () => {

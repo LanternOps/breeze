@@ -63,8 +63,9 @@ interface Props {
   onSwitchMonitor: (index: number) => void;
   onToggleAudio: () => void;
   onSendKeys: (key: string, modifiers: string[]) => void;
-  /** False when nothing was sent. */
-  onSendSAS: () => boolean | void;
+  onSendSAS: () => void;
+  /** Ctrl+Alt+Del went out a moment ago, and nothing said that it did not work. */
+  sasSent?: boolean;
   onLockWorkstation: () => void;
   onPasteAsKeystrokes: () => void;
   onCancelPaste: () => void;
@@ -227,6 +228,7 @@ export default function ViewerToolbar({
   onToggleAudio,
   onSendKeys,
   onSendSAS,
+  sasSent = false,
   onLockWorkstation,
   onPasteAsKeystrokes,
   onCancelPaste,
@@ -289,7 +291,6 @@ export default function ViewerToolbar({
   const [isFullscreen, setIsFullscreen] = useState(!!document.fullscreenElement);
   const [duration, setDuration] = useState('0:00');
   const [keysOpen, setKeysOpen] = useState(false);
-  const [sasFlash, setSasFlash] = useState(false);
   const [transportDropdownOpen, setTransportDropdownOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [qualityOpen, setQualityOpen] = useState(false);
@@ -745,7 +746,7 @@ export default function ViewerToolbar({
       )}
 
       {/* SAS sent flash */}
-      {sasFlash && (
+      {sasSent && (
         <span className="text-xs text-pending animate-pulse">{strings.sasSent}</span>
       )}
 
@@ -763,12 +764,16 @@ export default function ViewerToolbar({
         </div>
       )}
 
-      {/* Paste failure notice — transient, cleared on a timer by DesktopViewer */}
-      {pasteNotice && (
-        <span className="text-xs text-red-400 max-w-xs truncate" title={pasteNotice}>
-          {pasteNotice}
-        </span>
-      )}
+      {/* Paste or input notice — transient, cleared on a timer by DesktopViewer. Always
+          there, so that a screen reader hears of the text; empty, it takes no room. */}
+      <span
+        role="status"
+        data-testid="input-notice"
+        className="text-xs text-red-400 max-w-md truncate empty:-ml-3"
+        title={pasteNotice ?? undefined}
+      >
+        {pasteNotice}
+      </span>
       {!pasteNotice && statusNotice && (
         <span role="status" className="text-xs text-gray-300 max-w-xs truncate" title={statusNotice}>
           {statusNotice}
@@ -828,10 +833,7 @@ export default function ViewerToolbar({
                   onClick={() => {
                     switch (combo.action) {
                       case 'sas':
-                        if (onSendSAS() !== false) {
-                          setSasFlash(true);
-                          setTimeout(() => setSasFlash(false), 2000);
-                        }
+                        onSendSAS();
                         break;
                       case 'lock':
                         onLockWorkstation();

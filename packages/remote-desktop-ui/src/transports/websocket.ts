@@ -23,7 +23,9 @@ export interface WebSocketDeps {
   onError: (message: string) => void;
   /** #14258: the agent moved to another API process; the session is over for good. Fires at most once. */
   onAgentMoved: () => void;
-  /** Some clicks or keys did not reach the device: refused by the server, or never sent. The session goes on. */
+  /** The server began to refuse clicks and keys, and goes on for a while. The session goes on. */
+  onInputRefused: () => void;
+  /** A paste, or keys typed during one, will not be sent any more. */
   onInputLost: () => void;
   // Frames
   onFrame: (data: ArrayBuffer) => void;
@@ -147,7 +149,7 @@ export async function connectWebSocket(
         case 'notice':
           console.warn('Server notice:', msg.code, msg.message);
           // Sent for more than one reason; the text of the viewer fits them all.
-          if (msg.code === 'INPUT_OVERFLOW') deps.onInputLost();
+          if (msg.code === 'INPUT_OVERFLOW') deps.onInputRefused();
           break;
         case 'error': {
           if (msg.code === 'AGENT_MOVED') {

@@ -906,10 +906,30 @@ exports[`notices > a key held since before the picture 1`] = `
 ]
 `;
 
+exports[`notices > a key the device does not take 1`] = `
+[
+  "span[title]: This key does not work on the remote.",
+  "span: This key does not work on the remote.",
+]
+`;
+
 exports[`notices > a mouse button the device does not take 1`] = `
 [
   "span[title]: This mouse button does not work on the remote.",
   "span: This mouse button does not work on the remote.",
+]
+`;
+
+exports[`notices > a paste over the WebSocket was cut short 1`] = `
+[
+  "span: Reconnecting… (30s)",
+  "span: Pasting 6/100",
+  "button[title]: Cancel paste",
+  "span[title]: Some input did not arrive. Check what was typed.",
+  "span: Some input did not arrive. Check what was typed.",
+  "p: Reconnecting...",
+  "p: Retrying connection (30s remaining)",
+  "button: Cancel",
 ]
 `;
 
@@ -1223,8 +1243,8 @@ exports[`notices > screenshot: saved 1`] = `
 
 exports[`notices > some input was refused by the server 1`] = `
 [
-  "span[title]: Some input did not arrive. Check what was typed.",
-  "span: Some input did not arrive. Check what was typed.",
+  "span[title]: Input is not arriving at the moment. Wait, then check what was typed.",
+  "span: Input is not arriving at the moment. Wait, then check what was typed.",
 ]
 `;
 

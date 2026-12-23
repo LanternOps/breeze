@@ -162,12 +162,12 @@ async function vnc(tunnel: Record<string, unknown> = {}) {
 }
 
 /** The WebSocket fallback, with the real transport over a fake socket. */
-async function webSocket() {
+async function webSocket(over: Parameters<typeof fakeHost>[0] = {}) {
   const { connectWebSocket } = await vi.importActual<typeof import('../transports/websocket')>('../transports/websocket');
   mocks.connectWebSocket.mockImplementation(connectWebSocket);
   mocks.connectWebRTC.mockResolvedValue(null);
   serve({ 'viewer/ws-ticket': { body: { ticket: 't' } } });
-  const view = await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost(NATIVE).host });
+  const view = await renderViewer(DesktopViewer, { connection: deepLink(), host: fakeHost({ ...NATIVE, ...over }).host });
   await wait();
   const socket = FakeSocket.all[0] as unknown as Record<'onopen' | 'onerror', () => void> & { onmessage(e: { data: string }): void };
   const message = (body: unknown) => act(async () => { socket.onmessage({ data: JSON.stringify(body) }); });
@@ -283,7 +283,8 @@ const toolbarScenarios: Record<string, Scenario> = {
   },
   'Ctrl+Alt+Del was sent': async () => {
     const before = await toolbar();
-    await click(screen.getByText(catalog.actionSecurityScreen));
+    cleanup();
+    await toolbar({ sasSent: true });
     return added(before);
   },
   'fullscreen': async () => {
@@ -525,6 +526,7 @@ Object.assign(noticeScenarios, {
     await act(async () => { fireEvent.mouseDown(s.video(), { button: 0 }); });
   }),
   'a mouse button the device does not take': notice((s) => act(async () => { fireEvent.mouseDown(s.video(), { button: 3 }); })),
+  'a key the device does not take': notice((s) => act(async () => { fireEvent.keyDown(s.video(), { key: 'F13', code: 'F13' }); })),
   'a key held since before the picture': async () => {
     const s = await beforeThePicture();
     await act(async () => { fireEvent.keyDown(s.video(), { key: 'Alt', code: 'AltLeft', altKey: true }); });
@@ -558,6 +560,18 @@ Object.assign(noticeScenarios, {
     const before = texts();
     await s.message({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' });
     return added(before);
+  },
+  'a paste over the WebSocket was cut short': async () => {
+    const s = await webSocket({ readPasteText: async () => 'x'.repeat(100) });
+    await act(async () => { FakeSocket.all[0]!.open(); });
+    await s.message({ type: 'connected', device: { hostname: 'PC-1', osType: 'windows' } });
+    const before = texts();
+    await click(screen.getByText(catalog.pasteText));
+    await wait(100);
+    await act(async () => { FakeSocket.all[0]!.drop(); });
+    const shown = added(before);
+    await wait(100); // the paste ends, or the next one waits for it
+    return shown;
   },
   'Ctrl+Alt+Del did not happen': notice((s) => receive(s.peers[0], { type: 'sas_result', ok: false, error: 'E_AGENT 8' })),
   'Lock did not happen': notice((s) => receive(s.peers[0], { type: 'lock_result', ok: false, error: 'E_AGENT 8' })),

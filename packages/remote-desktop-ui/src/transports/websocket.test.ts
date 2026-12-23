@@ -93,6 +93,7 @@ function makeDeps() {
     onFrame: vi.fn<(data: ArrayBuffer) => void>(),
     onAgentMoved: vi.fn<() => void>(),
     onInputLost: vi.fn<() => void>(),
+    onInputRefused: vi.fn<() => void>(),
   } satisfies WebSocketDeps;
 }
 
@@ -322,9 +323,9 @@ describe('connectWebSocket — established session (post-open behaviour preserve
 
     ws.fireMessage(JSON.stringify({ type: 'notice', code: 'INPUT_OVERFLOW', message: 'too fast' }));
     expect(warn).toHaveBeenCalledWith('Server notice:', 'INPUT_OVERFLOW', 'too fast');
-    expect(deps.onInputLost).toHaveBeenCalledTimes(1);
+    expect(deps.onInputRefused).toHaveBeenCalledTimes(1);
     ws.fireMessage(JSON.stringify({ type: 'notice', code: 'SOMETHING_NEW', message: 'new' }));
-    expect(deps.onInputLost).toHaveBeenCalledTimes(1);
+    expect(deps.onInputRefused).toHaveBeenCalledTimes(1);
     expect(deps.onError).not.toHaveBeenCalled();
     expect(ws.closeCalls).toBe(0);
     warn.mockRestore();

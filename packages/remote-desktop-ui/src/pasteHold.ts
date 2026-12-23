@@ -160,7 +160,9 @@ export class PasteHold {
 
   /** The session has ended. */
   drop(): void {
-    const lost = this.turn > finished || this.holdsPress();
+    // While the keys typed during a paste go out, its own text already has.
+    const cut = this.turn > finished && (this.flushing !== this.turn || requested > this.turn);
+    const lost = cut || this.holdsPress();
     this.held = [];
     this.turn = 0;
     holds.delete(this);
