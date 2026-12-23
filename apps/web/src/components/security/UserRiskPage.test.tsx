@@ -136,6 +136,13 @@ function routeFetch(cfg: {
   });
 }
 
+/** The feedback buttons wait until the person's detail is on screen. */
+async function feedbackButton(name: RegExp): Promise<HTMLElement> {
+  const button = await screen.findByRole('button', { name });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
 describe('UserRiskPage', () => {
   beforeEach(() => {
     fetchWithAuthMock.mockReset();
@@ -179,7 +186,7 @@ describe('UserRiskPage', () => {
 
     render(<UserRiskPage />);
 
-    const button = await screen.findByRole('button', { name: /false positive/i });
+    const button = await feedbackButton(/false positive/i);
     fireEvent.click(button);
 
     await waitFor(() => {
@@ -197,7 +204,7 @@ describe('UserRiskPage', () => {
     });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'success',
-      message: 'False positive label saved',
+      message: 'False positive label saved for Alice Admin',
     }));
   });
 
@@ -206,7 +213,7 @@ describe('UserRiskPage', () => {
 
     render(<UserRiskPage />);
 
-    const button = await screen.findByRole('button', { name: /true positive/i });
+    const button = await feedbackButton(/true positive/i);
     fireEvent.click(button);
 
     await waitFor(() => {
@@ -224,7 +231,7 @@ describe('UserRiskPage', () => {
     });
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'success',
-      message: 'True positive label saved',
+      message: 'True positive label saved for Alice Admin',
     }));
     // loadScores runs again after a successful label.
     const scoreCalls = fetchWithAuthMock.mock.calls.filter(([url]) => url === '/user-risk/scores?limit=25&minScore=50');
@@ -246,7 +253,7 @@ describe('UserRiskPage', () => {
 
     render(<UserRiskPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /true positive/i }));
+    fireEvent.click(await feedbackButton(/true positive/i));
 
     await screen.findByTestId('user-risk-refreshing');
     expect(screen.queryByTestId('user-risk-loading')).toBeNull();
@@ -289,7 +296,7 @@ describe('UserRiskPage', () => {
 
     render(<UserRiskPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /true positive/i }));
+    fireEvent.click(await feedbackButton(/true positive/i));
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -316,7 +323,7 @@ describe('UserRiskPage', () => {
 
     render(<UserRiskPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /false positive/i }));
+    fireEvent.click(await feedbackButton(/false positive/i));
 
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
@@ -378,5 +385,140 @@ describe('UserRiskPage', () => {
     expect(fetchWithAuthMock).toHaveBeenCalledWith('/config/ml-feature-flags');
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/user-risk/scores?limit=25&minScore=50');
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/user-risk/evaluation?days=30');
+  });
+});
+
+describe('UserRiskPage shows one person at a time (F1)', () => {
+  const ORG = '00000000-0000-4000-8000-000000000001';
+  const ALICE = '00000000-0000-4000-8000-000000000010';
+  const BOB = '00000000-0000-4000-8000-000000000020';
+  const people = {
+    data: [
+      scorePayload.data[0],
+      { ...scorePayload.data[0], userId: BOB, userName: 'Bob Builder', userEmail: 'bob@example.com', score: 61, factors: { mfaRisk: 33 } },
+    ],
+  };
+  const bobDetail = {
+    data: {
+      user: { id: BOB, name: 'Bob Builder', email: 'bob@example.com' },
+      latestScore: { score: 61, severity: 'medium', factors: { mfaRisk: 33 }, calculatedAt: '2026-06-18T12:00:00.000Z' },
+      recentEvents: [{ ...detailPayload.data.recentEvents[0], id: 'evt-b', description: 'Bob signed in from a new place' }],
+    },
+  };
+
+  /** Every detail and feedback answer is held until the test settles it. */
+  function hold() {
+    const details: Record<string, (r: Response) => void> = {};
+    const feedback: Record<string, (r: Response) => void> = {};
+    fetchWithAuthMock.mockImplementation((url: string, init?: { method?: string }) => {
+      if (url.includes('/config/ml-feature-flags')) return Promise.resolve(response(flagsPayload(true)));
+      if (url.includes('/user-risk/scores')) return Promise.resolve(response(people));
+      if (url.includes('/user-risk/evaluation')) return Promise.resolve(response(evaluationPayload));
+      const id = /\/user-risk\/users\/([^/?]+)/.exec(url)![1];
+      return new Promise<Response>((resolve) => { (init?.method === 'POST' ? feedback : details)[id] = resolve; });
+    });
+    return { details, feedback };
+  }
+  const buttons = () => [/true positive/i, /false positive/i].map((name) => screen.getByRole('button', { name }));
+  const heading = () => screen.getByRole('heading', { level: 2, name: /Alice|Bob/ });
+
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+    showToast.mockReset();
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+  });
+
+  it('takes the previous person off the screen at once and makes the feedback buttons wait', async () => {
+    const { details } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    buttons().forEach((b) => expect(b).toBeDisabled());
+    details[ALICE](response(detailPayload));
+    expect(await screen.findByText('Multiple failed sign-in attempts')).toBeInTheDocument();
+    buttons().forEach((b) => expect(b).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: /Bob Builder/ }));
+    expect(heading()).toHaveTextContent('Bob Builder');
+    expect(screen.queryByText('Multiple failed sign-in attempts')).toBeNull();
+    expect(screen.queryByText('Unusual session activity')).toBeNull();
+    expect(screen.queryByText(/critical/i)).toBeNull();
+    expect(screen.getAllByText('alice@example.com')).toHaveLength(1); // her own row in the list
+    buttons().forEach((b) => expect(b).toBeDisabled());
+
+    details[BOB](response(bobDetail));
+    expect(await screen.findByText('Bob signed in from a new place')).toBeInTheDocument();
+    buttons().forEach((b) => expect(b).toBeEnabled());
+  });
+
+  it('never puts a late answer for an earlier person under a later one', async () => {
+    const { details } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /Bob Builder/ }));
+    await waitFor(() => expect(details[BOB]).toBeDefined());
+    details[BOB](response(bobDetail));
+    await screen.findByText('Bob signed in from a new place');
+    details[ALICE](response(detailPayload));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(heading()).toHaveTextContent('Bob Builder');
+    expect(screen.queryByText('Multiple failed sign-in attempts')).toBeNull();
+  });
+
+  it.each([
+    ['failed', response({ error: 'down' }, false, 500), 'user-risk-detail-error'],
+    ['was denied', response({ error: 'no' }, false, 403), 'user-risk-detail-denied'],
+    ['had no record in it', response({}), 'user-risk-detail-error'],
+  ])('says nothing about the evidence and takes no feedback when the read %s', async (_case, answer, testId) => {
+    const { details } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    details[ALICE](answer);
+    await screen.findByTestId(testId);
+    expect(screen.queryByText('No recent evidence found for this score.')).toBeNull();
+    buttons().forEach((b) => expect(b).toBeDisabled());
+  });
+
+  it('says that there is no recent evidence when the read has none', async () => {
+    const { details } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    details[ALICE](response({ data: { ...detailPayload.data, recentEvents: [] } }));
+    expect(await screen.findByText('No recent evidence found for this score.')).toBeInTheDocument();
+    buttons().forEach((b) => expect(b).toBeEnabled());
+  });
+
+  it('a failed detail of the previous person does not stay under the next one', async () => {
+    const { details } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    details[ALICE](response({ error: 'down' }, false, 500));
+    await screen.findByTestId('user-risk-detail-error');
+    fireEvent.click(screen.getByRole('button', { name: /Bob Builder/ }));
+    expect(screen.queryByTestId('user-risk-detail-error')).toBeNull();
+  });
+
+  it('a save for an earlier person names that person and does not spin on the later one', async () => {
+    const { details, feedback } = hold();
+    render(<UserRiskPage />);
+    await waitFor(() => expect(details[ALICE]).toBeDefined());
+    details[ALICE](response(detailPayload));
+    await screen.findByText('Multiple failed sign-in attempts');
+    fireEvent.click(buttons()[0]);
+    await waitFor(() => expect(feedback[ALICE]).toBeDefined());
+    buttons().forEach((b) => expect(b).toBeDisabled());
+
+    fireEvent.click(screen.getByRole('button', { name: /Bob Builder/ }));
+    await waitFor(() => expect(details[BOB]).toBeDefined());
+    details[BOB](response(bobDetail));
+    await screen.findByText('Bob signed in from a new place');
+    buttons().forEach((b) => expect(b).toBeEnabled());
+
+    feedback[ALICE](response({ success: true }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'success', message: 'True positive label saved for Alice Admin',
+    })));
+    expect(heading()).toHaveTextContent('Bob Builder');
+    expect(JSON.parse(String((fetchWithAuthMock.mock.calls.find(([u]) => String(u).includes('/feedback'))![1] as RequestInit).body)))
+      .toEqual({ orgId: ORG, outcome: 'true_positive', score: 88 });
   });
 });

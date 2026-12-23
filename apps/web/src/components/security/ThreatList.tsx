@@ -22,11 +22,14 @@ import {
 } from "../shared/ResponsiveTable";
 import { DeviceCell } from "../shared/list";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { ThreatActionDialog, type ThreatActionRequest } from "./ThreatActionDialog";
+import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from "./threatRequests";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
 type Threat = {
   id: string;
   deviceId: string;
+  orgId?: string;
   deviceName: string;
   deviceDisplayName?: string | null;
   name: string;
@@ -74,7 +77,11 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [threats, setThreats] = useState<Threat[]>([]);
   const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  // The detail panel beside this list can have a request out for the same threat.
+  const acting = sending || [...selectedIds].some((id) => inFlight.has(threatRequestKey(id)));
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const abortRef = useRef<AbortController | null>(null);
@@ -128,6 +135,10 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     fetchThreats();
     return () => abortRef.current?.abort();
   }, [fetchThreats]);
+  // A batch can outlast a change of the filters: the read after it takes the
+  // ones on screen at that moment.
+  const fetchThreatsRef = useRef(fetchThreats);
+  fetchThreatsRef.current = fetchThreats;
   const deviceOptions = useMemo(
     () =>
       Array.from(
@@ -141,9 +152,11 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
       ).sort((a, b) => a.label.localeCompare(b.label)),
     [threats],
   );
+  // Only an active threat still has its file where it was found.
+  const selectable = threats.filter((threat) => threat.status === "active");
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedIds(new Set(threats.map((threat) => threat.id)));
+      setSelectedIds(new Set(selectable.map((threat) => threat.id)));
     } else {
       setSelectedIds(new Set());
     }
@@ -154,18 +167,27 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     else next.delete(id);
     setSelectedIds(next);
   };
+  const ask = (action: "quarantine" | "remove") => {
+    const targets = threats.filter((threat) => selectedIds.has(threat.id));
+    if (acting || targets.length === 0) return;
+    setQuestion({ action, targets: targets.map((threat) => ({ ...threat, threatName: threat.name })) });
+  };
   // Sequential runAction per id (rather than Promise.all + one throw) so each
   // failure surfaces its own toast instead of one call silently masking the
   // rest, and a single aggregate success toast fires once at the end instead
   // of N toasts for an N-device bulk action.
-  const handleBulkAction = async (action: "quarantine" | "remove") => {
-    if (selectedIds.size === 0) return;
-    setActing(true);
+  const handleBulkAction = async (action: "quarantine" | "remove", ids: string[]) => {
+    setSending(true);
     setError(undefined);
-    const ids = Array.from(selectedIds);
     let succeeded = 0;
+    const held = claimThreatRequests(ids.map(threatRequestKey));
     try {
       for (const id of ids) {
+        const key = threatRequestKey(id);
+        if (!held.has(key)) {
+          showToast({ message: t("threatActionDialog.threatInFlight"), type: "error" });
+          continue;
+        }
         try {
           await runAction({
             request: () =>
@@ -177,6 +199,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
           // Non-401 ActionErrors were already toasted by runAction; keep going
           // so one failing device doesn't block the rest of the batch.
+        } finally {
+          releaseThreatRequests([key]);
         }
       }
       if (succeeded > 0) {
@@ -185,9 +209,10 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           type: "success",
         });
       }
-      await fetchThreats();
+      await fetchThreatsRef.current();
     } finally {
-      setActing(false);
+      releaseThreatRequests(held);
+      setSending(false);
     }
   };
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
@@ -202,7 +227,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     );
   }
   const allSelected =
-    threats.length > 0 && threats.every((threat) => selectedIds.has(threat.id));
+    selectable.length > 0 && selectable.every((threat) => selectedIds.has(threat.id));
   const someSelected = threats.some((threat) => selectedIds.has(threat.id));
   // Row pieces shared by the desktop table and the mobile cards.
   const renderSelectCheckbox = (threat: Threat) => (
@@ -210,6 +235,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
       type="checkbox"
       data-testid={`threat-row-select-${threat.id}`}
       checked={selectedIds.has(threat.id)}
+      disabled={threat.status !== "active"}
+      title={threat.status !== "active" ? t("threatActionDialog.onlyActive") : undefined}
       onChange={(event) => handleSelectOne(threat.id, event.target.checked)}
       onClick={(event) => event.stopPropagation()}
       className="h-4 w-4 rounded border-border"
@@ -369,9 +396,10 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           <button
             type="button"
             data-testid="threat-bulk-quarantine"
-            onClick={() => handleBulkAction("quarantine")}
-            disabled={acting}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            onClick={() => ask("quarantine")}
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {acting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -383,9 +411,10 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           <button
             type="button"
             data-testid="threat-bulk-remove"
-            onClick={() => handleBulkAction("remove")}
-            disabled={acting}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            onClick={() => ask("remove")}
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
             {t("securityThreatList.removeSelected")}
@@ -541,6 +570,19 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           )
         }
       />
+      {question && (
+        <ThreatActionDialog
+          request={question}
+          onClose={() => setQuestion(null)}
+          onConfirm={() => {
+            setQuestion(null);
+            void handleBulkAction(
+              question.action as "quarantine" | "remove",
+              question.targets.map((target) => target.id),
+            );
+          }}
+        />
+      )}
     </div>
   );
 }
