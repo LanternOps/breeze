@@ -45,7 +45,7 @@ import OrgBillingTab from './OrgBillingTab';
 import OrgDevicesTab from './OrgDevicesTab';
 import OrgDocumentsTab from './OrgDocumentsTab';
 import OrgOverviewTab from './OrgOverviewTab';
-import { orgHeader, OrgMoreMenuKeys } from './OrgRecordHeader';
+import { orgHeader } from './OrgRecordHeader';
 import OrgReportHistory from './OrgReportHistory';
 import OrgServiceTab from './OrgServiceTab';
 import OrgSitesTab from './OrgSitesTab';
@@ -219,8 +219,8 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
     };
   }, [orgFetch, isPartnerScope, orgCountry]);
 
-  // The layout's own tab rules, run here because the strip keeps the ids it had
-  // (`tab-<id>`), which the layout cannot set (see the `body` below).
+  // The layout's own tab rules, run here because the page keeps a `body`: an
+  // archived organization's report history stands above the strip.
   const place = useRecordHash();
   const allTabs = useMemo(() => tabsInMode(mode), [mode]);
   const tabs = useMemo(() => visibleTabs(permissions, mode), [permissions, mode]);
@@ -320,7 +320,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
   };
 
   return (
-    <OrgMoreMenuKeys>
+    <>
       <RecordPage<OrgRecordOrg>
         {...source}
         kind="org"
@@ -360,7 +360,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
               onTabChange={ctx.openTab}
               record={record}
               ctx={ctx}
-              // The strip keeps the ids it had (`tab-<id>`), which `tabs` in place of `body` would change.
+              // The ids the strip had (`tab-<id>`).
               testIdPrefix=""
             />
           </>
@@ -390,7 +390,7 @@ function OrganizationRecord({ orgId, scope }: { orgId: string; scope: 'system' |
           }}
         />
       )}
-    </OrgMoreMenuKeys>
+    </>
   );
 }
 

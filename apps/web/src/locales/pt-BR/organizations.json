@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Organização",
     "header": {
       "type": {
         "customer": "Cliente",
@@ -27,7 +26,6 @@
       "workHere": "Trabalhar nesta organização",
       "workHereToast": "Alterado para {{orgName}}",
       "settings": "Configurações",
-      "more": "Mais ações",
       "archive": "Arquivar",
       "merge": "Mesclar",
       "restore": "Restaurar",
@@ -46,32 +44,12 @@
       "trust": "Central de Confiança",
       "activity": "Atividade"
     },
-    "comingSoon": {
-      "title": "Em breve",
-      "description": "Esta aba chega na próxima atualização do registro da organização."
-    },
     "devices": {
-      "loadError": "Não foi possível carregar os dispositivos desta organização.",
-      "searchPlaceholder": "Pesquisar dispositivos",
-      "searchLabel": "Pesquisar dispositivos por nome do host",
-      "statusFilterLabel": "Filtrar por status",
-      "siteFilterLabel": "Filtrar por site",
       "noneEnrolled": "Ainda não há dispositivos registrados em {{orgName}}",
       "addDevice": "Adicionar dispositivo",
-      "noMatches": "Nenhum dispositivo corresponde",
-      "clearFilters": "Limpar filtros",
-      "capNotice": "Mostrando os primeiros {{limit}} dispositivos",
-      "openInDevices": "Abrir em Dispositivos",
-      "allStatuses": "Todos os status",
-      "allSites": "Todos os locais",
       "status": {
         "online": "Online",
-        "offline": "Offline",
-        "maintenance": "Manutenção",
-        "decommissioned": "Removido",
-        "quarantined": "Em quarentena",
-        "updating": "Atualizando",
-        "pending": "Pendente"
+        "offline": "Offline"
       }
     },
     "overview": {
@@ -87,9 +65,7 @@
         "invoicesOverdue_other": "{{count}} vencidas",
         "invoicesNothingDue": "Nada a vencer",
         "contacts": "Contatos",
-        "portalUsers": "Usuários do portal",
-        "sites": "Sites",
-        "lastActivity": "Última atividade"
+        "portalUsers": "Usuários do portal"
       },
       "activity": {
         "title": "Atividade recente",
@@ -155,16 +131,9 @@
       "description": "Os registros de organização são uma visão em nível de parceiro. Seu login é restrito a uma única organização, portanto não há nada para alternar aqui.",
       "action": "Ir para o painel"
     },
-    "notFound": {
-      "title": "Organização não encontrada",
-      "description": "Esta organização não existe, ou você não tem mais acesso a ela.",
-      "action": "Voltar para organizações"
-    },
     "error": {
-      "title": "Não foi possível carregar esta organização",
-      "description": "Ocorreu um erro ao buscar o registro. Verifique sua conexão e tente novamente."
+      "title": "Não foi possível carregar esta organização"
     },
-    "loading": "Carregando organização…",
     "tickets": {
       "tabs": {
         "open": "Abertos",
