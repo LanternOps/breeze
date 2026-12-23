@@ -29,13 +29,10 @@ const (
 
 var helperPanicOnce sync.Once
 
-// stopShipper flushes and stops the log shipper. A variable for tests.
-var stopShipper = logging.StopShipper
-
-// installHelperPanicExit makes a panic in a WebRTC callback or a session
-// goroutine end this process
-// through exitOnHelperPanic. Only for a helper process: the agent's own
-// process hosts the same callbacks and must not take this exit.
+// installHelperPanicExit makes a panic in a WebRTC callback, a session
+// goroutine or the log shipper end this process through exitOnHelperPanic.
+// Only for a helper process: the agent's own process hosts the same callbacks
+// and must not take this exit.
 func installHelperPanicExit(name string, role ipc.HelperRole) {
 	rtcguard.SetPanicHandler(func(where string, recovered any, stack []byte) {
 		exitOnHelperPanic(name, role, where, recovered, stack)
@@ -43,9 +40,10 @@ func installHelperPanicExit(name string, role ipc.HelperRole) {
 }
 
 // exitOnHelperPanic reports a panic and exits with helperPanicExitCode.
-// where names the callback or session goroutine it happened in, empty for the
-// main goroutine. It does not return: a second panic meanwhile waits here for the
-// first one's exit, so that it cannot cut its report short.
+// where names the callback or goroutine it happened in, empty for the main
+// goroutine. It does not return: a second panic meanwhile, such as one of the
+// log shipper in the flush below, waits here for the first one's exit, so that
+// it cannot cut its report short.
 func exitOnHelperPanic(name string, role ipc.HelperRole, where string, recovered any, stack []byte) {
 	helperPanicOnce.Do(func() {
 		// Deferred, so that a panic in the reporting cannot change the code.
@@ -58,14 +56,14 @@ func exitOnHelperPanic(name string, role ipc.HelperRole, where string, recovered
 			"stack", string(stack),
 		}
 		if where != "" {
-			msg = "helper panic caught in a session goroutine"
+			msg = "helper panic caught outside the main goroutine"
 			attrs = append(attrs, "where", where)
 		}
 		log.Error(msg, attrs...)
 		// Also write directly to stderr so the panic is in the on-disk panic
 		// file regardless of the shipper state.
 		fmt.Fprintf(os.Stderr, "helper panic: %v\n%s\n", recovered, stack)
-		runAtMost(helperPanicShipLimit, stopShipper) // flushes
+		runAtMost(helperPanicShipLimit, logging.StopShipper) // flushes
 		userhelper.FlushLogForwarding(helperPanicRelayLimit)
 	})
 }

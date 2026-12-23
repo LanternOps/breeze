@@ -1,5 +1,6 @@
 // Package rtcguard wraps the callbacks this agent hands to pion, and the
-// goroutines a desktop session starts itself.
+// goroutines a desktop session starts itself, its banner and the log shipper
+// included.
 //
 // pion calls its callbacks on goroutines of its own. A panic on any goroutine
 // that does not recover it kills the whole process with Go's exit code 2. In a
@@ -21,9 +22,9 @@ import (
 	"sync/atomic"
 )
 
-// PanicHandler is told about a panic in the callback or goroutine named where. stack
-// starts at the code that panicked. It is expected to end the process; if it
-// returns, the panic goes on.
+// PanicHandler is told about a panic in the callback or goroutine named where.
+// stack starts at the code that panicked. It is expected to end the process; if
+// it returns, the panic goes on.
 type PanicHandler func(where string, recovered any, stack []byte)
 
 var panicHandler atomic.Pointer[PanicHandler]

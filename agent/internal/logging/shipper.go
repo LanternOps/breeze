@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/parked"
+	"github.com/breeze-rmm/agent/internal/remote/rtcguard"
 	"github.com/breeze-rmm/agent/pkg/httpguard"
 )
 
@@ -220,10 +221,10 @@ func (s *Shipper) Start() {
 		// from its first log line rather than one poll interval later.
 		s.refreshLevelOverride()
 		s.wg.Add(1)
-		go s.overrideLoop()
+		go rtcguard.Func("log level override loop", s.overrideLoop)()
 	}
 	s.wg.Add(1)
-	go s.shipLoop()
+	go rtcguard.Func("log shipper", s.shipLoop)()
 }
 
 // Stop gracefully stops the shipper, flushing remaining logs.

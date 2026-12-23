@@ -3,6 +3,7 @@ package agentapp
 import (
 	"bytes"
 	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -19,7 +20,8 @@ const helperPanicChildEnv = "BREEZE_TEST_HELPER_PANIC_CHILD"
 
 // TestHelperPanicChild is the process TestWebRTCCallbackPanicExitCode starts.
 // It panics on a goroutine of a session: in a guarded callback, as pion runs
-// them, or on the input worker. "flush" makes the last log flush panic too.
+// them, on the input worker, or in the log shipper. "flush" has a real shipper
+// whose transport panics when the first panic is reported.
 func TestHelperPanicChild(t *testing.T) {
 	mode := os.Getenv(helperPanicChildEnv)
 	if mode == "" {
@@ -35,10 +37,35 @@ func TestHelperPanicChild(t *testing.T) {
 		_ = desktop.NewSafeInput(panickingInput{}, "test").SendKeyDown("a")
 		select {}
 	case "flush":
-		stopShipper = func() { panic("flush failed") }
+		startPanickingShipper()
+	case "shipper":
+		startPanickingShipper()
+		log.Error("something to ship")
+		logging.StopShipper()
+		select {}
 	}
 	go rtcguard.Func1("control channel message", panickingCallback)([]byte("x"))
 	select {} // the panic ends the process
+}
+
+type panickingTransport struct{}
+
+func (panickingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	panic("transport failed")
+}
+
+type testToken struct{}
+
+func (testToken) Reveal() string { return "token" }
+
+func startPanickingShipper() {
+	logging.InitShipper(logging.ShipperConfig{
+		ServerURL:  func() string { return "https://server.invalid" },
+		AgentID:    "agent",
+		AuthToken:  testToken{},
+		HTTPClient: &http.Client{Transport: panickingTransport{}},
+		MinLevel:   "error",
+	})
 }
 
 type panickingInput struct{ desktop.InputHandler }
@@ -69,7 +96,7 @@ func TestWebRTCCallbackPanicExitCode(t *testing.T) {
 		if code != 3 {
 			t.Fatalf("exit code = %d, want 3\n%s", code, stderr)
 		}
-		for _, want := range []string{"helper panic caught in a session goroutine", "control channel message", "index out of range", "panickingCallback"} {
+		for _, want := range []string{"helper panic caught outside the main goroutine", "control channel message", "index out of range", "panickingCallback"} {
 			if !strings.Contains(stdout, want) {
 				t.Errorf("log lacks %q:\n%s", want, stdout)
 			}
@@ -107,10 +134,25 @@ func TestWebRTCCallbackPanicExitCode(t *testing.T) {
 		if code != 3 {
 			t.Fatalf("exit code = %d, want 3\n%s", code, stderr)
 		}
-		for _, want := range []string{"index out of range", "flush failed"} {
-			if !strings.Contains(stderr, want) {
-				t.Errorf("stderr lacks %q:\n%s", want, stderr)
-			}
+		if !strings.Contains(stderr, "helper panic: runtime error: index out of range") {
+			t.Errorf("stderr lacks the report of the first panic:\n%s", stderr)
+		}
+	})
+
+	t.Run("log shipper of a helper process", func(t *testing.T) {
+		code, stdout, stderr := run(t, "helper shipper")
+		if code != 3 {
+			t.Fatalf("exit code = %d, want 3\n%s", code, stderr)
+		}
+		if !strings.Contains(stdout, "where=\"log shipper\"") || !strings.Contains(stderr, "helper panic: transport failed") {
+			t.Errorf("the panic is not reported:\n%s\n%s", stdout, stderr)
+		}
+	})
+
+	t.Run("log shipper of the agent process", func(t *testing.T) {
+		code, stdout, stderr := run(t, "agent shipper")
+		if code != 2 || !strings.Contains(stderr, "panic: transport failed") || strings.Contains(stdout, "helper panic") {
+			t.Fatalf("exit code = %d, want Go's own 2 and its own report\n%s\n%s", code, stdout, stderr)
 		}
 	})
 
@@ -135,6 +177,7 @@ func TestRunAtMost(t *testing.T) {
 	if !ran {
 		t.Error("runAtMost returned before fn was done")
 	}
+	runAtMost(time.Minute, func() { panic("must not end the process") })
 
 	release := make(chan struct{})
 	defer close(release)
