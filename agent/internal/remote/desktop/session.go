@@ -159,6 +159,24 @@ type Session struct {
 	// capturersReleased is set under mu once doCleanup has taken the capturers
 	// to close them. A monitor switch that finishes later closes its own.
 	capturersReleased bool
+	// cursorSource is the capturer the session started with. The cursor stream
+	// reads the pointer from it for the whole session, also after a monitor
+	// switch. Set in StartSession before the capture loop starts.
+	cursorSource ScreenCapturer
+
+	// freshFrameDue (unix nanos, 0 = nobody asked) is when the viewer's oldest
+	// open request for a fresh picture may be taken. Any goroutine sets it
+	// (requestFreshFrame), the capture goroutine takes it.
+	freshFrameDue atomic.Int64
+	// monitorSwitchedAt (unix nanos, 0 = never) is when monitor_switched was
+	// last sent for a monitor switch. The re-sends count from it.
+	monitorSwitchedAt atomic.Int64
+	// idleAnswered: a PLI/FIR from the viewer's idle timer was answered in this
+	// still period. The RTCP reader sets it (answerPictureLoss), a frame that
+	// shows a change clears it.
+	idleAnswered atomic.Bool
+	// fresh is the capture goroutine's side of them.
+	fresh freshFrames
 
 	// gpuEncodeErrors tracks consecutive GPU encode failures. The GPU path
 	// is only permanently disabled after 3+ consecutive errors to allow the
@@ -746,6 +764,7 @@ func (s *Session) doCleanup() {
 			s.cursorDC.Close()
 		}
 		s.clearCachedEncodedFrame()
+		s.dropKeptFrame() // the capture loop has ended
 		if enc := s.encoder.Load(); enc != nil {
 			enc.Close()
 		}
