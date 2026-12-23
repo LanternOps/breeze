@@ -60,7 +60,7 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
       launch: createLaunchController(deps),
       /**
        * Ends a session that no component took over. After a sign-out the server may refuse this, and
-       * then ends the session itself. One that the component has ends all the same: the page closes its connection.
+       * then ends the session itself later. One that the component has ends all the same: the page closes its connection.
        */
       endUnused: ({ sessionId, accessToken }: AuthenticatedConnectionParams) => {
         deps.endWithViewerToken(sessionId, accessToken).catch(warnNotEnded);

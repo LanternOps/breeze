@@ -966,7 +966,7 @@
       "replacedTitle": "Ouvert dans un autre onglet",
       "replaced": "Le bureau à distance de cet appareil a été ouvert dans un autre onglet, la session s’est donc terminée ici. Continuez là-bas, ou reconnectez-vous pour utiliser cet onglet.",
       "signedOutTitle": "Vous avez été déconnecté de Breeze",
-      "signedOut": "La session s’est terminée parce que votre connexion à Breeze a pris fin. Connectez-vous à Breeze pour la rouvrir.",
+      "signedOut": "La session s’est terminée parce que votre connexion à Breeze a pris fin. Connectez-vous pour la rouvrir.",
       "stallTitle": "La vidéo distante s’est arrêtée",
       "stall": "Plus aucune vidéo n’arrivait, la session s’est donc terminée. Vérifiez votre connexion et celle de l’appareil, puis reconnectez-vous.",
       "lostTitle": "Connexion terminée",
