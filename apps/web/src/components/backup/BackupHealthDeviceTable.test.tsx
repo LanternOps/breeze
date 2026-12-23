@@ -208,6 +208,27 @@ describe('BackupHealthDeviceTable — Last test restore column', () => {
   });
 });
 
+describe('BackupHealthDeviceTable — later backup in parts', () => {
+  it('says that a large backup is continuing next to the overdue status, without softening it', () => {
+    const overdue = {status: 'completed' as const, health: 'warning' as const, recency: 'over_48h' as const,
+      covered: false, lastSuccessAt: '2026-01-01T00:00:00.000Z'};
+    const {rerender} = render(<BackupHealthDeviceTable rows={[makeRow({...overdue, largeBackupInParts: true})]} />);
+    expect(screen.getByTestId('backup-health-status-breeze:dev-1')).toHaveTextContent('No recent backup');
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).toHaveTextContent('Large backup in parts');
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', 'Needs attention');
+    rerender(<BackupHealthDeviceTable rows={[makeRow(overdue)]} />);
+    expect(screen.queryByTestId('backup-health-parts-breeze:dev-1')).toBeNull();
+  });
+
+  it('says that it stalled while a system image completes every night', () => {
+    render(<BackupHealthDeviceTable rows={[makeRow({status: 'completed', health: 'critical', recency: 'under_24h',
+      largeBackupInParts: true, largeBackupStalled: true})]} />);
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).toHaveTextContent('This backup stopped making progress in parts.');
+    expect(screen.getByTestId('backup-health-parts-breeze:dev-1')).not.toHaveTextContent('Large backup in parts');
+    expect(screen.getByTestId('backup-health-dot-breeze:dev-1')).toHaveAttribute('title', 'Critical');
+  });
+});
+
 describe('BackupHealthDeviceTable — open seed series', () => {
   it.each([
     ['in_progress', 'warning', false, false, 'Needs attention'],

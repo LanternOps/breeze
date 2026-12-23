@@ -4947,7 +4947,9 @@
         "retractPartial": "Message retiré, mais {{count}} appareils n'ont pas pu être mis à jour.",
         "retractFailed": "Impossible de retirer le message.",
         "resendSuccess": "Message renvoyé. Appareils : {{count}}.",
-        "resendFailed": "Impossible de renvoyer le message."
+        "resendFailed": "Impossible de renvoyer le message.",
+        "retractWaiting": "Retrait envoyé. Appareils qui n'ont pas encore répondu : {{waiting}}.",
+        "retractWaitingPartial": "Retrait envoyé. Appareils qui n'ont pas encore répondu : {{waiting}}. Appareils qui n'ont pas pu être mis à jour : {{failed}}."
       },
       "resendErrors": {
         "retracted": "Ce message a été retiré et ne peut pas être renvoyé.",
@@ -4955,6 +4957,14 @@
         "in_progress": "Un envoi de ce message est déjà en cours.",
         "idempotency_conflict": "Ce renvoi a déjà été soumis avec des détails différents.",
         "nothing_to_resend": "Aucun appareil en échec ou expiré à qui renvoyer."
+      },
+      "badgeRetractRequested": "Retrait demandé",
+      "retractStates": {
+        "open": "Retrait non confirmé",
+        "waiting": "Retrait envoyé, pas encore de réponse",
+        "failed": "Échec du retrait",
+        "unknown": "Retrait envoyé, réponse inconnue",
+        "failedHint": "L'appareil n'a pas supprimé le message. Il est peut-être encore à l'écran."
       }
     }
   },

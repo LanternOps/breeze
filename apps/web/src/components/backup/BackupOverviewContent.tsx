@@ -1,5 +1,5 @@
 import { BackupErrorDetail } from './BackupErrorDetail';
-import { phaseWithWait } from './backupJobProgress';
+import { phaseWithWait, translateSeedLog } from './backupJobProgress';
 import { useState, type RefObject } from 'react';
 import {
   AlertTriangle,
@@ -32,6 +32,7 @@ import {
   resolveJobConfig,
   resolveJobDevice,
   resolveJobDuration,
+  laterPartLabel,
   resolveJobSize,
   resolveJobStarted,
   resolveProviderColor,
@@ -297,9 +298,13 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   console.warn(`[BackupOverview] Unmapped backup job status "${normalizedStatus}" — rendering as Warning`);
                 }
                 const phase = normalizedStatus === 'running' ? phaseWithWait(job, t) : null;
-                const status = mapped ?? statusConfig.warning;
+                const partLabel = job.status === 'checkpointed' ? laterPartLabel(job, t) : null;
+                const status = partLabel
+                  ? { icon: Database, label: partLabel, className: 'bg-muted text-muted-foreground' }
+                  : mapped ?? statusConfig.warning;
                 const StatusIcon = status.icon;
-                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(job.errorLog ?? job.warning).warning).diagnostic;
+                const diagnostic = translateSeedLog(job.errorLog ?? job.warning, t, job.autoRefusal);
+                const jobDiagnostic = splitReparseSkipNotice(stripInlineIndexDropNote(diagnostic).warning).diagnostic;
                 return (
                   <div
                     key={job.id}
@@ -522,7 +527,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                             failing: item.failingDevices ?? 0,
                             total: item.totalDevices ?? 0,
                           })
-                        : item.title}
+                        : item.kind === 'large_backup_in_parts'
+                          ? `${item.deviceName}: ${t('parts.title')}`
+                          : item.title}
                     </div>
                     {item.kind === 'destination_failing' ? (
                       <>
@@ -539,6 +546,10 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                           {t('failureCause.destination.link')}
                         </a>
                       </>
+                    ) : item.kind === 'large_backup_in_parts' ? (
+                      <p data-testid="backup-parts-attention" className="mt-1 text-xs text-muted-foreground">
+                        {item.stalled ? t('parts.stalled') : t('parts.restore')}
+                      </p>
                     ) : (
                       item.description && (
                         <p className="mt-1 text-xs text-muted-foreground">{localizeIsoTimestamps(item.description)}</p>

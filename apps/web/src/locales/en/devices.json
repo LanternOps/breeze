@@ -4947,7 +4947,9 @@
         "retractPartial": "Message retracted, but {{count}} devices could not be updated.",
         "retractFailed": "Could not retract the message.",
         "resendSuccess": "Message resent. Devices: {{count}}.",
-        "resendFailed": "Could not resend the message."
+        "resendFailed": "Could not resend the message.",
+        "retractWaiting": "Retract sent. Devices that have not answered yet: {{waiting}}.",
+        "retractWaitingPartial": "Retract sent. Devices that have not answered yet: {{waiting}}. Devices that could not be updated: {{failed}}."
       },
       "resendErrors": {
         "retracted": "This message was retracted and cannot be resent.",
@@ -4955,6 +4957,14 @@
         "in_progress": "A send for this message is already in progress.",
         "idempotency_conflict": "This resend was already submitted with different details.",
         "nothing_to_resend": "No failed or expired devices to resend to."
+      },
+      "badgeRetractRequested": "Retract requested",
+      "retractStates": {
+        "open": "Retract not confirmed",
+        "waiting": "Retract sent, no answer yet",
+        "failed": "Retract failed",
+        "unknown": "Retract sent, answer not known",
+        "failedHint": "The device did not remove the message. It may still be on screen."
       }
     }
   },

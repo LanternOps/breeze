@@ -176,6 +176,9 @@ func sanitizeRegistryValues(values []RegistryValue) ([]RegistryValue, bool) {
 		}
 		if v, changed := truncateStringBytes(values[i].Data, maxRegistryValueStringBytes); changed {
 			values[i].Data = v
+			if values[i].Exact != nil {
+				values[i].Exact = new(bool)
+			}
 			truncated = true
 		}
 	}

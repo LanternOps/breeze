@@ -4947,7 +4947,9 @@
         "retractPartial": "Mensagem retirada, mas {{count}} dispositivos não puderam ser atualizados.",
         "retractFailed": "Não foi possível retirar a mensagem.",
         "resendSuccess": "Mensagem reenviada. Dispositivos: {{count}}.",
-        "resendFailed": "Não foi possível reenviar a mensagem."
+        "resendFailed": "Não foi possível reenviar a mensagem.",
+        "retractWaiting": "Retirada enviada. Dispositivos que ainda não responderam: {{waiting}}.",
+        "retractWaitingPartial": "Retirada enviada. Dispositivos que ainda não responderam: {{waiting}}. Dispositivos que não puderam ser atualizados: {{failed}}."
       },
       "resendErrors": {
         "retracted": "Esta mensagem foi retirada e não pode ser reenviada.",
@@ -4955,6 +4957,14 @@
         "in_progress": "Já há um envio em andamento para esta mensagem.",
         "idempotency_conflict": "Este reenvio já foi enviado com detalhes diferentes.",
         "nothing_to_resend": "Não há dispositivos com falha ou expirados para reenviar."
+      },
+      "badgeRetractRequested": "Retirada solicitada",
+      "retractStates": {
+        "open": "Retirada não confirmada",
+        "waiting": "Retirada enviada, ainda sem resposta",
+        "failed": "Falha na retirada",
+        "unknown": "Retirada enviada, resposta desconhecida",
+        "failedHint": "O dispositivo não removeu a mensagem. Ela ainda pode estar na tela."
       }
     }
   },

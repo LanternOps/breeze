@@ -339,7 +339,9 @@ const namespaceDuplicateBaselines = {
     // +1: the input placeholder "XXX-XXX-XXX" is a code-shape mask, not
     // wording — it is intentionally identical in every catalog.
     'quick.json': 1,
-    'remote.json': 12,
+    // +2: scheduledTasks.result.error 'Error ({{code}})' and servicesManager.startupTypes.manual 'Manual'
+    // are identical es-419 cognates.
+    'remote.json': 14,
     // +1: reports.series.recipients.ccPlaceholder (name@example.com, locale-invariant)
     'reports.json': 34, // +1 (#11018): reportPreview.slaPerformance.priorities.normal ("Normal" is the Spanish word).
     'restorePoints.json': 0,
