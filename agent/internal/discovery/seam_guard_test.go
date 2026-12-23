@@ -180,6 +180,9 @@ func sourceFiles(t *testing.T, pattern string) []string {
 	if len(files) == 0 {
 		t.Fatalf("found nothing at %s", pattern)
 	}
+	for i := range files {
+		files[i] = filepath.ToSlash(files[i]) // as allowedOpens spells them, also on Windows
+	}
 	return files
 }
 

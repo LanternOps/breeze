@@ -74,7 +74,9 @@ review-focus item 3.
   one that waits for a neighbour entry or in the driver; a thread that loses its processor between the
   look and the write sends when it runs again; and a new link that is up before the system reports the
   old one lost is not seen in time. A change that no report tells of is seen by the age of the proof (5 s
-  and 15 s), as before.
+  and 15 s), as before. Windows can also repeat its own ARP request for a target of the scan for up to a
+  second after the end (seen in the lab, 2 of 5 runs). Accepted: it names an address and carries no probe
+  and no credential. "Nothing after the end" in a lab run therefore means nothing but such a repeat.
 - **What it costs.** A report, also one of another interface, costs one recheck (at once, or up to 50 ms
   after the last one, plus the read) and one proof. A /24 where nothing answers, with ARP, ping, 8 ports and two SNMP credentials: the 3
   fixed proofs, 2 more in the host scan (38 s) and 2 more in the SNMP pass (16 s), on a simulated clock
@@ -697,7 +699,7 @@ cd agent && sudo BREEZE_GUARD_LIVE=1 BREEZE_GUARD_GATEWAY=<gw> BREEZE_GUARD_GATE
 # again with BREEZE_GUARD_EXPECT=mismatch and a wrong MAC, then BREEZE_GUARD_EXPECT=change
 ```
 
-  On the Windows lab VM also run `go test ./internal/netbind ./internal/netguard ./internal/discovery`.
+  On the Windows lab VM also run `go test ./internal/netbind ./internal/netguard ./internal/discovery`; CI runs them too.
 - [ ] **Step 3: Capture during the first run, on both interfaces** (`tcpdump -ni`, `pktmon` on Windows),
   counting packets from this host by kind: ICMP echo, TCP SYN into the subnet, UDP 161, UDP 53, ARP
   requests. Pass needs both: on the bound interface every kind the run used is **nonzero** and carries the

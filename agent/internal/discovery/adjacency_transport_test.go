@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -179,7 +180,8 @@ func TestAdjacencyTransportFullThenUnchanged(t *testing.T) {
 		t.Fatalf("state not persisted: %+v", st)
 	}
 	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm()&0077 != 0 {
+	// Windows has no such bits: Go reports 0666 for every writable file.
+	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
 		t.Fatalf("state file perms: %v %v", info, err)
 	}
 }
