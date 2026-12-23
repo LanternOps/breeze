@@ -36,6 +36,7 @@ import InstallScriptsFields from "./InstallScriptsFields";
 import PackageManagerPicker, {
   type SelectedPackageMethod,
 } from "./PackageManagerPicker";
+import { PACKAGE_CATEGORIES } from "./packageCategories";
 import VariableInput, { type DeviceCustomField } from "./VariableInput";
 import { useTenantVariables } from "@/lib/tenantVariableTokens";
 import { useTranslation } from "react-i18next";
@@ -60,16 +61,6 @@ interface AddPackageModalProps {
   /** Called once the package AND its first version are persisted. */
   onCreated: (pkg: CreatedPackage) => void;
 }
-const CATEGORIES = [
-  "browser",
-  "utility",
-  "compression",
-  "productivity",
-  "communication",
-  "developer",
-  "media",
-  "security",
-] as const;
 const OS_OPTIONS = ["Windows", "macOS", "Linux"] as const;
 
 /**
@@ -797,7 +788,7 @@ export default function AddPackageModal({
                 onChange={(e) => update("category", e.target.value)}
                 className={inputCls}
               >
-                {CATEGORIES.map((c) => (
+                {PACKAGE_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {c.charAt(0).toUpperCase() + c.slice(1)}
                   </option>

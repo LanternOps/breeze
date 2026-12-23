@@ -1965,6 +1965,21 @@
       "issueScriptTooLarge": "Cada script de instalação deve ter 64 KiB ou menos.",
       "issueArgsUnsupportedForFileType": "Os argumentos de instalação silenciosa não são compatíveis com este tipo de instalador."
     },
+    "editPackageDialog": {
+      "title": "Editar pacote",
+      "editNamed": "Editar {{name}}",
+      "sharedByAll": "Todas as organizações compartilham este pacote. A alteração vale para cada uma.",
+      "noCategory": "Sem categoria",
+      "website": "Site",
+      "icon": "Endereço do ícone",
+      "iconHint": "Fica salvo com o pacote. A biblioteca ainda não mostra o ícone.",
+      "managed": "Pacote gerenciado",
+      "managedHint": "Uma marcação para os seus registros. Não instala nem atualiza nada.",
+      "addressInvalid": "Digite um endereço que comece com https:// ou http://",
+      "addressCannotBeRemoved": "O endereço pode ser alterado, mas não removido.",
+      "saved": "“{{name}}” salvo",
+      "failed": "Falha ao salvar o pacote"
+    },
     "builtinPackageDetail": {
       "website": "site",
       "checkingSetup": "Verificando a configuração…",

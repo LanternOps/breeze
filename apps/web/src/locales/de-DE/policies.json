@@ -1965,6 +1965,21 @@
       "issueScriptTooLarge": "Jedes Installationsskript darf höchstens 64 KiB groß sein.",
       "issueArgsUnsupportedForFileType": "Argumente für die stille Installation werden für diesen Installationstyp nicht unterstützt."
     },
+    "editPackageDialog": {
+      "title": "Paket bearbeiten",
+      "editNamed": "{{name}} bearbeiten",
+      "sharedByAll": "Alle Organisationen teilen sich dieses Paket. Die Änderung gilt für jede von ihnen.",
+      "noCategory": "Keine Kategorie",
+      "website": "Website",
+      "icon": "Symboladresse",
+      "iconHint": "Wird mit dem Paket gespeichert. Die Bibliothek zeigt das Symbol noch nicht an.",
+      "managed": "Verwaltetes Paket",
+      "managedHint": "Eine Kennzeichnung für Ihre Unterlagen. Sie installiert und aktualisiert nichts.",
+      "addressInvalid": "Geben Sie eine Adresse ein, die mit https:// oder http:// beginnt",
+      "addressCannotBeRemoved": "Die Adresse kann geändert, aber nicht entfernt werden.",
+      "saved": "„{{name}}“ gespeichert",
+      "failed": "Paket konnte nicht gespeichert werden"
+    },
     "builtinPackageDetail": {
       "website": "Website",
       "checkingSetup": "Setup wird überprüft…",

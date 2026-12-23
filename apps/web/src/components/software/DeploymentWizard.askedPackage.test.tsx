@@ -54,6 +54,15 @@ describe('DeploymentWizard opened from a package', () => {
     expect(await deploy()).toMatchObject({ softwareVersionId: 'v-z' });
   });
 
+  it('takes over the new name of a package that was edited while it is open', async () => {
+    serveWizard(fetchMock);
+    const { rerender } = render(<DeploymentWizard />);
+    await screen.findByRole('button', { name: /Alpha App/ });
+    rerender(<DeploymentWizard changedPackage={{ id: 'cat-a', name: 'Alpha Suite', vendor: 'V2' }} />);
+    expect(await screen.findByRole('button', { name: /Alpha Suite/ })).toHaveTextContent('V2');
+    expect(screen.queryByText('Alpha App')).toBeNull();
+  });
+
   it('chooses nothing when the package cannot be found, names it, and sends the one that is picked', async () => {
     serveWizard(fetchMock, (url) => (url === '/software/catalog/cat-z' ? reply({ error: 'Not found' }, 404) : undefined));
     open();

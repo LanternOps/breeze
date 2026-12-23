@@ -151,6 +151,10 @@ Search the catalog by name or enter an ID directly (for example `Google.Chrome` 
 
 Auto-install policies use a package's enabled install method before its latest version, so changing what an existing package installs needs the `devices:execute` permission: adding, changing or removing an install method, adding a version (a new version becomes the package's latest, even with no installer), uploading an installer, editing a version's download URL or silent arguments, and promoting a version. Site-restricted users cannot make these changes.
 
+### Editing a package
+
+Choose **Edit** on a package's card, or open the package and choose **Edit** there, to change its name, vendor, category, description, website, icon address and the *managed* mark. Its versions and installers are not touched. You need the `devices:write` permission. A website or icon address can be changed, but not removed. Built-in packages have no **Edit**, and a package shared by all organizations can only be changed by a partner admin with access to every organization.
+
 ### Sharing packages across customers
 
 A package can be scoped to **All organizations** (partner-wide) or to a single organization. Partner-wide packages let you define software once and deploy it to every customer you manage, which is usually what you want for standard applications.

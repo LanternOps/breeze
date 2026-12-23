@@ -319,6 +319,8 @@ interface DeploymentWizardProps {
    * them whichever mode is active.
    */
   initialDeviceIds?: string[];
+  /** A package that was edited while the wizard is open: its new name and vendor. */
+  changedPackage?: { id: string; name: string; vendor: string };
   /**
    * Invoked when the user clicks "View deployment" on the success card. Hosts
    * that embed the wizard (SoftwareCatalog's modal) close the modal and switch
@@ -343,6 +345,7 @@ function parseFleetResult(data: unknown): FleetCreateResult {
 export default function DeploymentWizard({
   initialCatalogId,
   initialCatalogName,
+  changedPackage,
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
@@ -641,6 +644,11 @@ export default function DeploymentWizard({
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+  useEffect(() => {
+    if (!changedPackage) return;
+    const { id, name, vendor } = changedPackage;
+    setSoftwareOptions((current) => current.map((item) => (item.id === id ? { ...item, name, vendor } : item)));
+  }, [changedPackage]);
   const activeStep = steps[activeStepIndex]?.id ?? "software";
   const filteredSoftware = useMemo(() => {
     const normalized = query.trim().toLowerCase();

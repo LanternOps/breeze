@@ -1965,6 +1965,21 @@
       "issueScriptTooLarge": "Chaque script d’installation doit faire 64 KiB ou moins.",
       "issueArgsUnsupportedForFileType": "Les arguments d’installation silencieuse ne sont pas pris en charge pour ce type d’installateur."
     },
+    "editPackageDialog": {
+      "title": "Modifier le paquet",
+      "editNamed": "Modifier {{name}}",
+      "sharedByAll": "Toutes les organisations partagent ce paquet. La modification s’applique à chacune.",
+      "noCategory": "Aucune catégorie",
+      "website": "Site Web",
+      "icon": "Adresse de l’icône",
+      "iconHint": "Conservée avec le paquet. La bibliothèque n’affiche pas encore l’icône.",
+      "managed": "Paquet géré",
+      "managedHint": "Une marque pour vos dossiers. Elle n’installe et ne met à jour rien.",
+      "addressInvalid": "Entrez une adresse qui commence par https:// ou http://",
+      "addressCannotBeRemoved": "L’adresse peut être modifiée, mais pas supprimée.",
+      "saved": "« {{name}} » enregistré",
+      "failed": "Échec de l’enregistrement du paquet"
+    },
     "builtinPackageDetail": {
       "website": "Site web",
       "checkingSetup": "Vérification de l’installation...",
