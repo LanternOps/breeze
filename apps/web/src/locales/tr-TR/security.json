@@ -830,7 +830,10 @@
       "copy": "SHA-256 değerini kopyala",
       "quarantinedTo": "Karantinaya alındığı yer (tarama anında)",
       "quarantineFailed": "Otomatik karantina başarısız oldu"
-    }
+    },
+    "noneAmongThreatsRead": "Bu cihazın incelenen tehditleri arasında başka tehdit bulunamadı. Daha fazlası olabilir.",
+    "moreRelatedPossible": "Bu cihazda gösterilenlerden daha fazla tehdit olabilir.",
+    "relatedShownOfTotal": "Bu cihazdaki {{total}} diğer tehdidin {{shown}} tanesi gösteriliyor."
   },
   "securityThreatList": {
     "active": "Aktif",

@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
-import { friendlyFetchError } from "@/lib/utils";
+import { formatNumber, friendlyFetchError } from "@/lib/utils";
 import { errorKindOf, HttpError, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { runAction, ActionError } from "@/lib/runAction";
 import type { YaraThreatRuleView } from "@breeze/shared";
@@ -60,6 +60,38 @@ interface ThreatDetailProps {
   threatId?: string;
   timezone?: string;
 }
+const RELATED_SHOWN_MAX = 5;
+type RelatedThreats = {
+  /** The device's other threats that the answer held, not all of them shown. */
+  items: ThreatDetailData[];
+  /** How many other threats the device has; null when the answer does not say. */
+  total: number | null;
+};
+const NO_RELATED: RelatedThreats = { items: [], total: null };
+/** null: the read failed. */
+const readRelated = async (
+  threat: ThreatDetailData,
+): Promise<RelatedThreats | null> => {
+  try {
+    const res = await fetchWithAuth(
+      `/security/threats/${encodeURIComponent(threat.deviceId)}?limit=100`,
+    );
+    throwIfNotOk(res);
+    const payload = await res.json();
+    if (!Array.isArray(payload.data)) return null;
+    const rows = payload.data as ThreatDetailData[];
+    const items = rows.filter((item) => item.id !== threat.id);
+    const total = payload.pagination?.total;
+    // This threat is one of the device's own, so the rest is one fewer.
+    return {
+      items,
+      total: typeof total === "number" ? Math.max(total - 1, items.length) : null,
+    };
+  } catch (err) {
+    console.error("[ThreatDetail] related threats:", err);
+    return null;
+  }
+};
 export default function ThreatDetail({
   threatId,
   timezone,
@@ -67,7 +99,7 @@ export default function ThreatDetail({
   const { t } = useTranslation("security");
   const [threat, setThreat] = useState<ThreatDetailData | null>(null);
   // null = the related-threats read failed (shown as an error, not as "none").
-  const [relatedThreats, setRelatedThreats] = useState<ThreatDetailData[] | null>([]);
+  const [relatedThreats, setRelatedThreats] = useState<RelatedThreats | null>(NO_RELATED);
   const [rule, setRule] = useState<YaraThreatRuleView | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -85,37 +117,20 @@ export default function ThreatDetail({
     if (!threatId) {
       setThreat(null);
       setRule(null);
-      setRelatedThreats([]);
+      setRelatedThreats(NO_RELATED);
       setLoading(false);
       return;
     }
-    // The selected threat comes from its own /details read (#6267 W04-5), so
-    // it no longer has to be among the first 100 list items; the list only
-    // feeds "related threats" and is read in parallel.
-    const relatedPromise = fetchWithAuth("/security/threats?limit=100")
-      .then(async (res) => {
-        throwIfNotOk(res);
-        const payload = await res.json();
-        return Array.isArray(payload.data) ? (payload.data as ThreatDetailData[]) : null;
-      })
-      .catch((err: unknown) => {
-        console.error("[ThreatDetail] related threats:", err);
-        return null;
-      });
+    // The selected threat comes from its own /details read (#6267 W04-5). The
+    // related ones are read by its device: a page of every device's threats
+    // could leave this device's out and still look like "none".
     try {
       const details = await getThreatDetails(threatId);
       const selected = details.threat as unknown as ThreatDetailData;
       setThreat(selected);
       setRule(details.rule ?? null);
-      const list = await relatedPromise;
       // A failed related read is surfaced, never shown as "no related threats".
-      setRelatedThreats(
-        list === null
-          ? null
-          : list
-              .filter((item) => item.id !== selected.id && item.deviceId === selected.deviceId)
-              .slice(0, 5),
-      );
+      setRelatedThreats(await readRelated(selected));
     } catch (err) {
       // HttpError keeps the status, so a 403 renders AccessDenied and a 404
       // is "not found" — never another threat picked from the list (#2472).
@@ -418,7 +433,7 @@ export default function ThreatDetail({
 
           {rule && <ThreatRulePanel rule={rule} />}
 
-          <div className="rounded-lg border bg-card p-6 shadow-xs">
+          <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="security-threat-related">
             <h2 className="text-lg font-semibold">
               {t("securityThreatDetail.relatedThreats")}
             </h2>
@@ -430,12 +445,14 @@ export default function ThreatDetail({
                 <p data-testid="security-threat-related-error" role="alert" className="text-sm text-destructive">
                   {t("securityThreatDetail.relatedLoadFailed")}
                 </p>
-              ) : relatedThreats.length === 0 ? (
+              ) : relatedThreats.items.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  {t("securityThreatDetail.noRelatedThreats")}
+                  {relatedThreats.total === 0
+                    ? t("securityThreatDetail.noRelatedThreats")
+                    : t("securityThreatDetail.noneAmongThreatsRead")}
                 </p>
               ) : (
-                relatedThreats.map((item) => (
+                relatedThreats.items.slice(0, RELATED_SHOWN_MAX).map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between rounded-md border bg-muted/30 px-4 py-3"
@@ -454,6 +471,24 @@ export default function ThreatDetail({
                   </div>
                 ))
               )}
+              {relatedThreats !== null &&
+                relatedThreats.items.length > 0 &&
+                relatedThreats.total !==
+                  Math.min(relatedThreats.items.length, RELATED_SHOWN_MAX) && (
+                  <p className="text-xs text-muted-foreground">
+                    {relatedThreats.total === null
+                      ? t("securityThreatDetail.moreRelatedPossible")
+                      : t("securityThreatDetail.relatedShownOfTotal", {
+                          shown: formatNumber(
+                            Math.min(
+                              relatedThreats.items.length,
+                              RELATED_SHOWN_MAX,
+                            ),
+                          ),
+                          total: formatNumber(relatedThreats.total),
+                        })}
+                  </p>
+                )}
             </div>
           </div>
         </div>

@@ -830,7 +830,10 @@
       "copy": "Copia SHA-256",
       "quarantinedTo": "Messo in quarantena in (al momento della scansione)",
       "quarantineFailed": "Quarantena automatica non riuscita"
-    }
+    },
+    "noneAmongThreatsRead": "Nessun'altra minaccia trovata tra le minacce di questo dispositivo esaminate. Potrebbero essercene altre.",
+    "moreRelatedPossible": "Questo dispositivo potrebbe avere più minacce di quelle mostrate.",
+    "relatedShownOfTotal": "Mostrate {{shown}} di {{total}} altre minacce su questo dispositivo."
   },
   "securityThreatList": {
     "active": "Attiva",

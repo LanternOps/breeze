@@ -131,6 +131,61 @@ describe('ThreatDetail', () => {
     expect(screen.getByTestId('security-threat-detail-not-found')).toBeInTheDocument();
   });
 
+  describe('related threats say what was looked at (F2)', () => {
+    const others = (n: number) => Array.from({ length: n }, (_, i) => ({ ...quarantinedThreat, id: `o-${i}`, name: `Other ${i}` }));
+    const listOf = (data: unknown[], total?: number) =>
+      ok({ data, ...(total === undefined ? {} : { pagination: { page: 1, limit: 100, total, totalPages: 1 } }) });
+    const show = async (list: Response) => {
+      route({ details: ok({ data: { threat: quarantinedThreat, rule: yaraRule } }), list });
+      render(<ThreatDetail threatId="t1" />);
+      await settle();
+      return screen.getByTestId('security-threat-related');
+    };
+
+    it('reads the threats of this device, not a page of every device', async () => {
+      await show(listOf([quarantinedThreat], 1));
+      const urls = fetchWithAuth.mock.calls.map(([url]) => String(url));
+      expect(urls).toContain('/security/threats/dev-1?limit=100');
+      expect(urls).not.toContain('/security/threats?limit=100');
+    });
+
+    it('says there are none when the whole list of the device was read', async () => {
+      const el = await show(listOf([quarantinedThreat], 1));
+      expect(el).toHaveTextContent('No related threats.');
+    });
+
+    it('does not say "none" when the answer does not say how many there are', async () => {
+      const el = await show(listOf([quarantinedThreat]));
+      expect(el).not.toHaveTextContent('No related threats.');
+      expect(el).toHaveTextContent('No other threat was found among the threats of this device that were looked at. There may be more.');
+    });
+
+    it('does not say "none" when the device has more threats than were read', async () => {
+      const el = await show(listOf([quarantinedThreat], 101));
+      expect(el).not.toHaveTextContent('No related threats.');
+      expect(el).toHaveTextContent('There may be more.');
+    });
+
+    it('says how many of the device\'s other threats are shown', async () => {
+      const el = await show(listOf([quarantinedThreat, ...others(8)], 9));
+      expect(el).toHaveTextContent('Other 4');
+      expect(el).not.toHaveTextContent('Other 5');
+      expect(el).toHaveTextContent('Showing 5 of 8 other threats on this device.');
+    });
+
+    it('counts the ones beyond the page that was read', async () => {
+      const el = await show(listOf([quarantinedThreat, ...others(99)], 250));
+      expect(el).toHaveTextContent('Showing 5 of 249 other threats on this device.');
+    });
+
+    it('adds nothing when all of them are on screen', async () => {
+      const el = await show(listOf([quarantinedThreat, ...others(3)], 4));
+      expect(el).toHaveTextContent('Other 2');
+      expect(el).not.toHaveTextContent('Showing');
+      expect(el).not.toHaveTextContent('There may be more');
+    });
+  });
+
   it('a failed related-threats read is surfaced, not shown as "no related threats"', async () => {
     route({ details: ok({ data: { threat: quarantinedThreat, rule: yaraRule } }), list: fail(500) });
 

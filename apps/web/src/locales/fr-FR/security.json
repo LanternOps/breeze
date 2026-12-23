@@ -830,7 +830,10 @@
       "copy": "Copier le SHA-256",
       "quarantinedTo": "Mis en quarantaine dans (au moment de l’analyse)",
       "quarantineFailed": "Échec de la quarantaine automatique"
-    }
+    },
+    "noneAmongThreatsRead": "Aucune autre menace n'a été trouvée parmi les menaces de cet appareil qui ont été examinées. Il peut y en avoir d'autres.",
+    "moreRelatedPossible": "Cet appareil peut avoir plus de menaces que celles affichées.",
+    "relatedShownOfTotal": "Affichage de {{shown}} autres menaces sur {{total}} pour cet appareil."
   },
   "securityThreatList": {
     "active": "Actives",

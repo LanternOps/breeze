@@ -830,7 +830,10 @@
       "copy": "Copy SHA-256",
       "quarantinedTo": "Quarantined to (at scan time)",
       "quarantineFailed": "Auto-quarantine failed"
-    }
+    },
+    "noneAmongThreatsRead": "No other threat was found among the threats of this device that were looked at. There may be more.",
+    "moreRelatedPossible": "This device may have more threats than the ones shown.",
+    "relatedShownOfTotal": "Showing {{shown}} of {{total}} other threats on this device."
   },
   "securityThreatList": {
     "active": "Active",

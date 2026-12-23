@@ -830,7 +830,10 @@
       "copy": "Copiar SHA-256",
       "quarantinedTo": "Em quarentena em (no momento da varredura)",
       "quarantineFailed": "A quarentena automática falhou"
-    }
+    },
+    "noneAmongThreatsRead": "Nenhuma outra ameaça foi encontrada entre as ameaças deste dispositivo que foram verificadas. Pode haver mais.",
+    "moreRelatedPossible": "Este dispositivo pode ter mais ameaças do que as mostradas.",
+    "relatedShownOfTotal": "Mostrando {{shown}} de {{total}} outras ameaças neste dispositivo."
   },
   "securityThreatList": {
     "active": "Ativo",

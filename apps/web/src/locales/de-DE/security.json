@@ -830,7 +830,10 @@
       "copy": "SHA-256 kopieren",
       "quarantinedTo": "In Quarantäne verschoben nach (zum Scanzeitpunkt)",
       "quarantineFailed": "Automatische Quarantäne fehlgeschlagen"
-    }
+    },
+    "noneAmongThreatsRead": "Unter den geprüften Bedrohungen dieses Geräts wurde keine weitere gefunden. Es kann noch mehr geben.",
+    "moreRelatedPossible": "Dieses Gerät kann mehr Bedrohungen haben als die angezeigten.",
+    "relatedShownOfTotal": "{{shown}} von {{total}} weiteren Bedrohungen auf diesem Gerät werden angezeigt."
   },
   "securityThreatList": {
     "active": "Aktiv",
