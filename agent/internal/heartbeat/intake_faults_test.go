@@ -99,8 +99,9 @@ func TestDiskFullAtAcceptance_CleanupStillAcceptedViaReserve(t *testing.T) {
 	fill(-1)
 	p.commandJournal.store.pause = 0
 	id, res = deliver("")
-	if res.Status != "completed" || p.commandJournal.Session() != session {
-		t.Fatalf("answered %+v, session %q", res, p.commandJournal.Session())
+	p.awaitTry(t)
+	if now := p.commandJournal.Session(); res.Status != "completed" || now == "" || now == session {
+		t.Fatalf("answered %+v, session %q", res, now)
 	}
 	p.wantRuns(t, id, 1)
 	p.wantClosed(t, id)

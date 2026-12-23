@@ -1096,7 +1096,8 @@
       "noWebrtc": "Le bureau à distance dans le navigateur nécessite WebRTC, absent ou bloqué dans ce navigateur. Autorisez-le dans les paramètres et les extensions du navigateur, ou utilisez un autre navigateur ou Breeze Viewer.",
       "decodeTitle": "Connecté, mais ce navigateur ne décode pas la vidéo",
       "presentTitle": "Connecté, mais la vidéo ne peut pas être affichée",
-      "afterSession": "La session est terminée. Utilisez Chrome, Edge ou un autre navigateur basé sur Chromium, ou Breeze Viewer."
+      "afterSession": "La session est terminée. Utilisez Chrome, Edge ou un autre navigateur basé sur Chromium, ou Breeze Viewer.",
+      "pluginLoading": "Le navigateur télécharge peut-être encore son module vidéo. Patientez une minute et réessayez, ou utilisez Chrome ou Edge."
     },
     "ready": {
       "title": "Bureau à distance",

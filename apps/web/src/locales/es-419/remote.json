@@ -1096,7 +1096,8 @@
       "noWebrtc": "El escritorio remoto en el navegador necesita WebRTC, que falta o está bloqueado en este navegador. Permítelo en la configuración y las extensiones del navegador, o usa otro navegador o Breeze Viewer.",
       "decodeTitle": "Conectado, pero este navegador no decodifica el video",
       "presentTitle": "Conectado, pero no se puede mostrar el video",
-      "afterSession": "La sesión terminó. Usa Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer."
+      "afterSession": "La sesión terminó. Usa Chrome, Edge u otro navegador basado en Chromium, o Breeze Viewer.",
+      "pluginLoading": "Es posible que el navegador todavía esté descargando su complemento de video. Espera un minuto e inténtalo de nuevo, o usa Chrome o Edge."
     },
     "ready": {
       "title": "Escritorio remoto",

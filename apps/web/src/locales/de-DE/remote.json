@@ -1096,7 +1096,8 @@
       "noWebrtc": "Der Remotedesktop im Browser benötigt WebRTC, das in diesem Browser fehlt oder blockiert ist. Erlauben Sie es in den Einstellungen und Erweiterungen des Browsers, oder verwenden Sie einen anderen Browser oder Breeze Viewer.",
       "decodeTitle": "Verbunden, aber dieser Browser dekodiert das Video nicht",
       "presentTitle": "Verbunden, aber das Video kann nicht angezeigt werden",
-      "afterSession": "Die Sitzung wurde beendet. Verwenden Sie Chrome, Edge oder einen anderen Chromium-basierten Browser oder Breeze Viewer."
+      "afterSession": "Die Sitzung wurde beendet. Verwenden Sie Chrome, Edge oder einen anderen Chromium-basierten Browser oder Breeze Viewer.",
+      "pluginLoading": "Möglicherweise lädt der Browser sein Video-Plug-in noch herunter. Warten Sie eine Minute und versuchen Sie es erneut, oder verwenden Sie Chrome oder Edge."
     },
     "ready": {
       "title": "Remotedesktop",
