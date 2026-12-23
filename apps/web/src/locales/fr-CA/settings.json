@@ -5718,6 +5718,9 @@
     "saveTheItemFirstThenAddAProductImage": "enregistrez d’abord l’article, puis ajoutez une image produit.",
     "thisItemIsABundle": "Cet élément est un paquet",
     "groupsOtherCatalogItemsSoldTogether": "Regroupe d’autres articles de catalogue vendus ensemble.",
+    "taxable": "Imposable",
+    "taxableHint": "Les nouvelles lignes reprennent cette valeur. Les lignes des soumissions et des factures gardent la leur; la prochaine facture issue d’un contrat reprend la nouvelle valeur de l’article. Les pièces des billets sont toujours facturées comme imposables.",
+    "taxableBundleHint": "Un paquet ajouté à une facture est toujours imposable, quel que soit ce choix. Les nouvelles lignes reprennent cette valeur. Les lignes des soumissions et des factures gardent la leur; la prochaine facture issue d’un contrat reprend la nouvelle valeur de l’article. Les pièces des billets sont toujours facturées comme imposables.",
     "itemsIncludedInThisBundle": "Articles inclus dans ce pack",
     "addComponent": "Ajouter un composant",
     "loadingComponents": "Chargement des composants.",
@@ -5810,6 +5813,7 @@
     "sKU": "SKU",
     "cost": "Coût",
     "bundle": "Fibré",
+    "notTaxable": "Non imposable",
     "loadingComponents": "Chargement des composants.",
     "couldnRsquoTLoadComponents": "Impossible de charger les composants.",
     "retry": "Réessayer",
@@ -8496,12 +8500,14 @@
       "title": "Plafond du partenaire",
       "description": "Le paramètre le plus large que toute organisation de ce partenaire peut utiliser. Chaque organisation ne peut que le restreindre.",
       "readOnly": "Seul un administrateur partenaire disposant d'un accès complet aux organisations peut modifier le plafond.",
+      "readFailed": "Le plafond du partenaire n’a pas pu être lu.",
       "missing": "Votre partenaire n'a pas encore défini de plafond ; la voie non supervisée ne peut donc pas être activée ici."
     },
     "orgCard": {
       "title": "Cette organisation",
       "description": "Une autorisation explicite. La voie non supervisée reste désactivée tant que le plafond du partenaire et cet interrupteur ne l'autorisent pas tous les deux.",
-      "noOrgSelected": "Sélectionnez une organisation pour gérer ses paramètres de rédaction de scripts."
+      "noOrgSelected": "Sélectionnez une organisation pour gérer ses paramètres de rédaction de scripts.",
+      "notSavedAfterSwitch": "L’organisation a été changée avant l’enregistrement des paramètres. Rien n’a été enregistré."
     },
     "fields": {
       "proposingEnabled": "Autoriser l'IA à proposer des scripts",
@@ -8891,6 +8897,7 @@
     "limitedOrgs": "{{count}} orgs seulement",
     "catchAll": "S'applique à tous les billets",
     "noActions": "Ne définit rien",
+    "categoryOff": "Catégorie désactivée : {{name}}",
     "enabledLabel": "Activer la règle {{name}}",
     "enabledOn": "Règle activée",
     "enabledOff": "Règle désactivée",
@@ -8967,6 +8974,9 @@
       "noChange": "Aucun changement",
       "unavailableUser": "Utilisateur indisponible",
       "unavailableStatus": "Statut indisponible",
+      "unavailableCategory": "Catégorie indisponible",
+      "categoryOff": "{{name}} (désactivée)",
+      "categoryNotRead": "Catégorie enregistrée, son nom n’a pas pu être lu",
       "enabled": "Activée",
       "save": "Enregistrer",
       "saving": "Enregistrement...",

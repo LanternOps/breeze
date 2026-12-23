@@ -5728,6 +5728,9 @@
     "saveTheItemFirstThenAddAProductImage": "Speichern Sie zunächst den Artikel und fügen Sie dann ein Produktbild hinzu.",
     "thisItemIsABundle": "Bei diesem Artikel handelt es sich um ein Bundle",
     "groupsOtherCatalogItemsSoldTogether": "Gruppiert andere zusammen verkaufte Katalogartikel.",
+    "taxable": "Steuerpflichtig",
+    "taxableHint": "Neue Positionen übernehmen diesen Wert. Positionen in Angeboten und Rechnungen behalten ihren Wert; die nächste Rechnung aus einem Vertrag übernimmt den neuen Wert des Artikels. Ticket-Teile werden immer als steuerpflichtig berechnet.",
+    "taxableBundleHint": "Ein Bundle, das einer Rechnung hinzugefügt wird, ist immer steuerpflichtig, unabhängig von dieser Einstellung. Neue Positionen übernehmen diesen Wert. Positionen in Angeboten und Rechnungen behalten ihren Wert; die nächste Rechnung aus einem Vertrag übernimmt den neuen Wert des Artikels. Ticket-Teile werden immer als steuerpflichtig berechnet.",
     "itemsIncludedInThisBundle": "In diesem Paket enthaltene Artikel",
     "addComponent": "Komponente hinzufügen",
     "loadingComponents": "Laden von Komponenten.",
@@ -5820,6 +5823,7 @@
     "sKU": "SKU",
     "cost": "Kosten",
     "bundle": "Bündel",
+    "notTaxable": "Nicht steuerpflichtig",
     "loadingComponents": "Laden von Komponenten.",
     "couldnRsquoTLoadComponents": "Komponenten konnten nicht geladen werden.",
     "retry": "Versuchen Sie es noch einmal",
@@ -8496,12 +8500,14 @@
       "title": "Partner-Obergrenze",
       "description": "Die weiteste Einstellung, die eine Organisation dieses Partners verwenden darf. Einzelne Organisationen können sie nur einschränken.",
       "readOnly": "Nur ein Partneradministrator mit vollem Organisationszugriff kann die Obergrenze ändern.",
+      "readFailed": "Die Partner-Obergrenze konnte nicht gelesen werden.",
       "missing": "Ihr Partner hat noch keine Obergrenze festgelegt, daher kann die unbeaufsichtigte Ausführung hier nicht aktiviert werden."
     },
     "orgCard": {
       "title": "Diese Organisation",
       "description": "Eine ausdrückliche Freigabe. Die unbeaufsichtigte Ausführung bleibt deaktiviert, bis sowohl die Partner-Obergrenze als auch dieser Schalter es erlauben.",
-      "noOrgSelected": "Wählen Sie eine Organisation aus, um deren Einstellungen für die Skripterstellung zu verwalten."
+      "noOrgSelected": "Wählen Sie eine Organisation aus, um deren Einstellungen für die Skripterstellung zu verwalten.",
+      "notSavedAfterSwitch": "Die Organisation wurde gewechselt, bevor die Einstellungen gespeichert waren. Es wurde nichts gespeichert."
     },
     "fields": {
       "proposingEnabled": "Der KI erlauben, Skripte vorzuschlagen",
@@ -8891,6 +8897,7 @@
     "limitedOrgs": "Nur {{count}} Orgs",
     "catchAll": "Trifft auf jedes Ticket zu",
     "noActions": "Setzt nichts",
+    "categoryOff": "Kategorie ausgeschaltet: {{name}}",
     "enabledLabel": "Regel {{name}} aktivieren",
     "enabledOn": "Regel aktiviert",
     "enabledOff": "Regel deaktiviert",
@@ -8967,6 +8974,9 @@
       "noChange": "Keine Änderung",
       "unavailableUser": "Nicht verfügbarer Benutzer",
       "unavailableStatus": "Nicht verfügbarer Status",
+      "unavailableCategory": "Nicht verfügbare Kategorie",
+      "categoryOff": "{{name}} (ausgeschaltet)",
+      "categoryNotRead": "Gespeicherte Kategorie, ihr Name konnte nicht gelesen werden",
       "enabled": "Aktiviert",
       "save": "Speichern",
       "saving": "Wird gespeichert...",
