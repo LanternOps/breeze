@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import CisHardeningPage from './CisHardeningPage';
 import { fetchWithAuth } from '../../stores/auth';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -239,6 +240,11 @@ describe('CisHardeningPage tabs in the link', () => {
     // The open tab keeps its search.
     fireEvent.click(baselines);
     expect(window.location.hash).toBe('#baselines&q=l1&page=2');
+    // The header's organization switch keeps the place, but not the page of the list.
+    expect(orgSwitchKeptHash()).toBe('baselines&q=l1');
+    window.history.replaceState(null, '', '#remediations&status=failed&size=25&page=3&other=1');
+    expect(orgSwitchKeptHash()).toBe('remediations&size=25&status=failed');
+    window.history.replaceState(null, '', '#baselines&q=l1&page=2');
     fireEvent.click(screen.getByTestId('cis-tab-remediations'));
     expect(screen.getByTestId('cis-tab-remediations')).toHaveAttribute('aria-current', 'page');
     expect(window.location.hash).toBe('#remediations');

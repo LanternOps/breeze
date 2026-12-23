@@ -4,10 +4,7 @@ import { FilterSelect } from '../shared/FilterSelect';
 import CisComplianceRow from './CisComplianceRow';
 import { CisListSearch, CisListView } from './CisListView';
 import type { ComplianceEntry } from './types';
-import { useCisList } from './useCisList';
-
-const OS_TYPES = ['windows', 'macos', 'linux'] as const;
-const FILTERS = { osType: OS_TYPES };
+import { CIS_FILTERS, OS_TYPES, useCisList } from './useCisList';
 
 interface CisComplianceTabProps {
   refreshKey: number;
@@ -15,9 +12,9 @@ interface CisComplianceTabProps {
 
 export default function CisComplianceTab({ refreshKey }: CisComplianceTabProps) {
   const { t } = useTranslation('security');
-  const list = useCisList<ComplianceEntry, typeof FILTERS>({
+  const list = useCisList<ComplianceEntry, typeof CIS_FILTERS.compliance>({
     path: '/cis/compliance',
-    filters: FILTERS,
+    filters: CIS_FILTERS.compliance,
     // The lowest score first, over all rows.
     sort: 'score',
     refreshKey,

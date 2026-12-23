@@ -7,6 +7,7 @@ import { fetchWithAuth } from '@/stores/auth';
 import { usePagedRead } from './usePagedRead';
 
 type Answer = { data: string[] };
+const parse = (body: unknown) => (Array.isArray((body as Answer | null)?.data) ? (body as Answer) : null);
 const fetchMock = vi.mocked(fetchWithAuth);
 let answers: Record<string, (ok: boolean, data?: string[]) => void>;
 
@@ -20,7 +21,7 @@ beforeEach(() => {
 });
 
 const draw = (url: string | null, scope = 'org-1', refresh = 0) =>
-  renderHook((p: { url: string | null; scope: string; refresh: number }) => usePagedRead<Answer>(p.url, p), {
+  renderHook((p: { url: string | null; scope: string; refresh: number }) => usePagedRead<Answer>(p.url, { ...p, parse }), {
     initialProps: { url, scope, refresh },
   });
 
@@ -59,6 +60,12 @@ describe('usePagedRead', () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
     // The rows from before the failure do not come back as if they were current.
     expect(result.current).toMatchObject({ answer: null, error: null, loading: true });
+  });
+
+  it('takes an answer that cannot be parsed for a failed read', async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => null } as unknown as Response);
+    const { result } = draw('/a');
+    await waitFor(() => expect(result.current).toMatchObject({ answer: null, loading: false, error: { kind: 'error', retryable: true } }));
   });
 
   it('reads again when the page is refreshed, and reads nothing without a URL', async () => {

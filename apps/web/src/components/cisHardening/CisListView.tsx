@@ -55,9 +55,9 @@ export function CisListView<Row, F extends Record<string, readonly string[]>>({
         testId={`${testId}-error`}
       />
     );
-  } else if (rows === null) {
+  } else if (rows === null || (read.loading && total === 0)) {
     content = <LoadingState layout="rows" columns={columnCount} label={loadingLabel} testId={`${testId}-loading`} />;
-  } else if (rows.length === 0 && !total) {
+  } else if (rows.length === 0 && total === 0) {
     content = narrowed
       ? <NoMatchState size="sm" onClearFilters={view.clear} testId={`${testId}-no-match`} />
       : <EmptyState size="sm" title={emptyText} testId={`${testId}-empty`} />;

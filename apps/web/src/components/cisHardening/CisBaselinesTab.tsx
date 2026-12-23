@@ -13,9 +13,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import CisBaselineForm from './CisBaselineForm';
 import { CisListSearch, CisListView } from './CisListView';
 import type { Baseline } from './types';
-import { useCisList } from './useCisList';
-
-const NO_FILTERS = {};
+import { CIS_FILTERS, useCisList } from './useCisList';
 
 const levelBadge: Record<string, string> = {
   l1: 'bg-blue-500/20 text-blue-700 border-blue-500/30',
@@ -48,7 +46,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
   // Distinct from the not-yet-resolved and zero-org states, where telling the
   // user to "select an organization" is advice they cannot act on.
   const needsOrgChoice = scope.scope === 'all' && orgCount > 1 && !isPartnerScope;
-  const list = useCisList<Baseline, typeof NO_FILTERS>({ path: '/cis/baselines', filters: NO_FILTERS, refreshKey });
+  const list = useCisList<Baseline, typeof CIS_FILTERS.baselines>({ path: '/cis/baselines', filters: CIS_FILTERS.baselines, refreshKey });
   // Why a scan could not be started.
   const [error, setError] = useState<string>();
   const [editBaseline, setEditBaseline] = useState<Baseline | null | undefined>(undefined);
@@ -235,7 +233,9 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
                 <button
                   type="button"
                   onClick={() => setEditBaseline(bl)}
-                  className="rounded-md p-1.5 hover:bg-muted"
+                  // While the list is read again the row can be older than the last save.
+                  disabled={list.read.loading}
+                  className="rounded-md p-1.5 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   title={t('cisHardeningCisBaselinesTab.actions.edit')}
                 >
                   <Pencil className="h-4 w-4 text-muted-foreground" />
@@ -244,7 +244,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
                   type="button"
                   onClick={() => handleTriggerScan(bl)}
                   data-testid={`cis-baseline-scan-${bl.id}`}
-                  disabled={scanningId === bl.id || !bl.isActive}
+                  disabled={scanningId === bl.id || !bl.isActive || list.read.loading}
                   className="rounded-md p-1.5 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
                   title={t('cisHardeningCisBaselinesTab.actions.triggerScan')}
                 >

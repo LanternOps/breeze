@@ -64,7 +64,7 @@ function json(payload: unknown, status = 200): Response {
 function mockApi(approveResponse: () => Response = () => json({ approved: true, queued: 1, actionIds: [PENDING.id], skippedIds: [] })) {
   fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
     if (url.startsWith('/cis/remediate/approve') && init?.method === 'POST') return Promise.resolve(approveResponse());
-    if (url.startsWith('/cis/remediations')) return Promise.resolve(json({ data: [PENDING, OWN_PENDING, QUEUED] }));
+    if (url.startsWith('/cis/remediations')) return Promise.resolve(json({ data: [PENDING, OWN_PENDING, QUEUED], pagination: { total: 3 } }));
     return Promise.resolve(json({}));
   });
 }

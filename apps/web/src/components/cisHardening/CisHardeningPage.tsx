@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { parseHashGrammar } from '@/lib/hashParams';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
 import { useHashState } from '@/lib/useHashState';
+import { orgAgnosticListHash } from '@/lib/useListUrlState';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -12,7 +14,9 @@ import CisComplianceTab from './CisComplianceTab';
 import CisBaselinesTab from './CisBaselinesTab';
 import CisRemediationsTab from './CisRemediationsTab';
 import type { CisSummary } from './types';
-import { CIS_TABS, type CisTab } from './useCisList';
+import { CIS_FILTERS, CIS_TABS, type CisTab } from './useCisList';
+
+const KEPT_HASH = { tabs: CIS_TABS, filters: { ...CIS_FILTERS.compliance, ...CIS_FILTERS.remediations } };
 
 export default function CisHardeningPage() {
   const { t } = useTranslation('security');
@@ -26,6 +30,8 @@ export default function CisHardeningPage() {
     'compliance',
     (hash) => CIS_TABS.find((tab) => tab === parseHashGrammar(hash, CIS_TABS).tab),
   );
+  // The tab and what narrows its list stay when the header switches the organization.
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, KEPT_HASH)), []);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [summary, setSummary] = useState<CisSummary | null>(null);

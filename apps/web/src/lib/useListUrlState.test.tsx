@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ListPageSize } from '@breeze/shared';
+import { parseListHash } from '@/components/shared/list';
 import { useListUrlState } from './useListUrlState';
 
 const TABS = ['one', 'two'] as const;
@@ -84,7 +85,25 @@ describe('useListUrlState', () => {
   it('takes only the page sizes that the route has', () => {
     window.history.replaceState(null, '', '#size=200');
     render(<Harness pageSizes={[10, 25, 50, 100]} />);
-    expect(state()[4]).toBe(50);
+    expect(state()[4]).toBe(100);
+  });
+
+  it.each(['page=1e2&size=500', 'page=0x10&size=2e1', 'page=+3&size=25', 'page=07&size=050', 'page=9007199254740993&size=0', 'q=a,b&page=2,3', 'page=4&size=200'])(
+    'reads a link as every other list does: %s',
+    (link) => {
+      window.history.replaceState(null, '', `#two&${link}`);
+      render(<Harness />);
+      const { search, page, pageSize } = parseListHash(`#two&${link}`, { knownTabs: TABS });
+      expect(state()).toEqual([true, search, null, page, pageSize ?? 50]);
+    },
+  );
+
+  it('keeps the keys of other parts of the page', () => {
+    window.history.replaceState(null, '', '#two&site=s1&sort=name.asc');
+    render(<Harness />);
+    fireEvent.click(screen.getByText('page 4'));
+    expect(parseListHash(window.location.hash, { knownTabs: TABS })).toMatchObject({ page: 4, sort: { key: 'name', dir: 'asc' } });
+    expect(window.location.hash).toContain('site=s1');
   });
 
   it('follows the link when it changes under the list', async () => {

@@ -9,7 +9,7 @@ import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError } from '@/lib/runAction';
 import { CisListSearch, CisListView } from './CisListView';
-import { useCisList } from './useCisList';
+import { CIS_FILTERS, REMEDIATION_STATUSES, useCisList } from './useCisList';
 import HelpTooltip from '../shared/HelpTooltip';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
@@ -42,18 +42,6 @@ const deviceLabel = (rem: Remediation) => rem.deviceDisplayName || rem.deviceHos
 
 const hasEvidence = (rem: Remediation) =>
   Boolean(rem.approvedBy || rem.approvedAt || rem.approvalNote || rem.beforeState || rem.afterState || rem.rollbackHint);
-
-// Stable API status values (cis_remediation_status). Filter options and row
-// badges both label a value via `status.<value>`, so the two can't drift (#9929).
-const REMEDIATION_STATUSES = [
-  'pending_approval',
-  'queued',
-  'in_progress',
-  'completed',
-  'failed',
-  'cancelled',
-] as const;
-const FILTERS = { status: REMEDIATION_STATUSES };
 
 const statusBadge: Record<string, string> = {
   pending_approval: 'bg-amber-500/20 text-amber-800 border-amber-500/40',
@@ -105,7 +93,7 @@ export default function CisRemediationsTab({ refreshKey, onMutate }: CisRemediat
   const [decision, setDecision] = useState<Decision | null>(null);
   const [decisionNote, setDecisionNote] = useState('');
   const [deciding, setDeciding] = useState(false);
-  const list = useCisList<Remediation, typeof FILTERS>({ path: '/cis/remediations', filters: FILTERS, refreshKey });
+  const list = useCisList<Remediation, typeof CIS_FILTERS.remediations>({ path: '/cis/remediations', filters: CIS_FILTERS.remediations, refreshKey });
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   const openDecision = (remediation: Remediation, approved: boolean) => {

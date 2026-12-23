@@ -11,8 +11,9 @@ import { useListUrlState } from '@/lib/useListUrlState';
 import { cn } from '@/lib/utils';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { DeviceCell, ListPager } from '../shared/list';
-import { shownPage, usePagedRead } from '../shared/list/usePagedRead';
+import { isCount, parsePagedAnswer, shownPage, usePagedRead } from '../shared/list/usePagedRead';
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion } from '../shared/states';
+import { STATE_BUTTON } from '../shared/states/stateButton';
 
 const STATUSES = ['compliant', 'non_compliant', 'pending', 'error'] as const;
 type Status = (typeof STATUSES)[number];
@@ -39,8 +40,13 @@ type ComplianceResponse = {
   hasRules?: boolean;
   /** Of a policy managed by the MSP only: whose devices the results are of. */
   coverage?: { organizations: 'partner'; rulesFrom: 'policy' | 'parent' };
-  pagination?: { page: number; limit: number; total: number };
+  pagination: { page: number; limit: number; total: number };
 };
+
+function parseAnswer(body: unknown): ComplianceResponse | null {
+  const answer = parsePagedAnswer<ComplianceResponse>(body);
+  return answer && (!answer.totals || CARDS.every((card) => isCount(answer.totals![card.count]))) ? answer : null;
+}
 
 type ComplianceStatusTabProps = {
   policyId: string;
@@ -48,7 +54,7 @@ type ComplianceStatusTabProps = {
 };
 
 const TABS = ['compliance_status'];
-const FILTERS = { status: STATUSES };
+export const COMPLIANCE_STATUS_FILTERS = { status: STATUSES };
 /** The route gives at most 100 rows. */
 const PAGE_SIZES: readonly ListPageSize[] = [10, 25, 50, 100];
 
@@ -73,7 +79,7 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
   const org = useOrgScope();
   const view = useListUrlState({
     tabs: TABS,
-    filters: FILTERS,
+    filters: COMPLIANCE_STATUS_FILTERS,
     scope: org.status === 'resolved' ? orgScopeKey(org) : null,
     pageSizes: PAGE_SIZES,
   });
@@ -84,11 +90,11 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
   // The selected organization joins the request in `fetchWithAuth`.
   const read = usePagedRead<ComplianceResponse>(
     view.ready ? `/policies/${policyId}/compliance?${params.toString()}` : null,
-    { scope: `${policyId}|${org.orgId ?? ''}` },
+    { scope: `${policyId}|${org.orgId ?? ''}`, parse: parseAnswer },
   );
   const { answer } = read;
-  const rows = Array.isArray(answer?.data) ? answer.data : [];
-  const total = answer?.pagination?.total ?? null;
+  const rows = answer?.data ?? [];
+  const total = answer?.pagination.total ?? null;
 
   const statusText = (value: string) =>
     t(/* i18n-dynamic */ `configurationPolicies.complianceStatusTab.statuses.${value}`, { defaultValue: value });
@@ -103,14 +109,22 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
   let content: ReactNode;
   if (read.error) {
     content = (
-      <LoadErrorState
-        error={read.error}
-        onRetry={read.reload}
-        title={t('configurationPolicies.complianceStatusTab.failedToLoadComplianceStatus')}
-        testId="compliance-status-error"
-      />
+      <div className="space-y-3">
+        <LoadErrorState
+          error={read.error}
+          onRetry={read.reload}
+          title={t('configurationPolicies.complianceStatusTab.failedToLoadComplianceStatus')}
+          testId="compliance-status-error"
+        />
+        {/* The numbers that set the filter come with the answer, so they are not there to leave it. */}
+        {status && (
+          <button type="button" className={STATE_BUTTON} onClick={view.clear} data-testid="compliance-status-error-clear-filters">
+            {t('common:stateParts.noMatch.clearFilters')}
+          </button>
+        )}
+      </div>
     );
-  } else if (!answer) {
+  } else if (!answer || (read.loading && total === 0)) {
     content = (
       <LoadingState
         layout="rows"
@@ -118,7 +132,7 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
         testId="compliance-status-loading"
       />
     );
-  } else if (rows.length === 0 && !total) {
+  } else if (rows.length === 0 && total === 0) {
     if (answer.hasRules === false) {
       content = (
         <EmptyState
@@ -129,6 +143,15 @@ export default function ComplianceStatusTab({ policyId, timezone }: ComplianceSt
       );
     } else if (status && answer.totals?.total !== 0) {
       content = <NoMatchState onClearFilters={view.clear} testId="compliance-status-no-match" />;
+    } else if (answer.coverage) {
+      // The policy can have results on devices this person, or the selected organization, does not have.
+      content = (
+        <EmptyState
+          title={t('configurationPolicies.complianceStatusTab.noneHereTitle')}
+          description={t('configurationPolicies.complianceStatusTab.noneHereDescription')}
+          testId="compliance-status-none-here"
+        />
+      );
     } else {
       content = (
         <EmptyState

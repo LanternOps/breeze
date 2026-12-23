@@ -12,6 +12,7 @@ vi.mock('@/hooks/useDefaultOwnerScope', () => ({
 }));
 
 import { fetchWithAuth } from '@/stores/auth';
+import { useOrgStore } from '@/stores/orgStore';
 import CisBaselinesTab from './CisBaselinesTab';
 import CisComplianceTab from './CisComplianceTab';
 import CisRemediationsTab from './CisRemediationsTab';
@@ -36,13 +37,14 @@ const answer = (body: unknown, status = 200) =>
 const lastUrl = () => new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams;
 
 const LISTS = [
-  { name: 'baselines', testId: 'cis-baselines', draw: () => <CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />, row: baseline, text: (i: number) => `Baseline ${i}`, empty: 'No baselines configured.' },
-  { name: 'compliance', testId: 'cis-compliance', draw: () => <CisComplianceTab refreshKey={0} />, row: compliance, text: (i: number) => `Host ${i}`, empty: 'No compliance results found.' },
-  { name: 'remediations', testId: 'cis-remediations', draw: () => <CisRemediationsTab refreshKey={0} />, row: remediation, text: (i: number) => `Host ${i}`, empty: 'No remediations found.' },
+  { name: 'baselines', testId: 'cis-baselines', draw: (refresh = 0) => <CisBaselinesTab refreshKey={refresh} onMutate={vi.fn()} />, row: baseline, text: (i: number) => `Baseline ${i}`, empty: 'No baselines configured.' },
+  { name: 'compliance', testId: 'cis-compliance', draw: (refresh = 0) => <CisComplianceTab refreshKey={refresh} />, row: compliance, text: (i: number) => `Host ${i}`, empty: 'No compliance results found.' },
+  { name: 'remediations', testId: 'cis-remediations', draw: (refresh = 0) => <CisRemediationsTab refreshKey={refresh} />, row: remediation, text: (i: number) => `Host ${i}`, empty: 'No remediations found.' },
 ];
 
 beforeEach(() => {
   fetchMock.mockReset();
+  useOrgStore.setState({ currentOrgId: null, allOrgs: false });
   window.history.replaceState(null, '', '/cis-hardening');
 });
 
@@ -140,6 +142,63 @@ describe.each(LISTS)('the CIS $name list', ({ name, testId, draw, row, text, emp
     expect(await screen.findByText(text(1))).toBeInTheDocument();
   });
 
+  it.each([['an empty object', {}], ['data that is no list', { data: 'x', pagination: { total: 3 } }], ['no total', { data: [] }], ['null', null]])(
+    'takes an answer in a wrong shape for a failed read: %s',
+    async (_name, body) => {
+      fetchMock.mockResolvedValue(answer(body));
+      render(draw());
+      expect(await screen.findByTestId(`${testId}-error`)).toBeInTheDocument();
+      serve(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText(text(1))).toBeInTheDocument();
+    },
+  );
+
+  it('shows that it loads, not an empty text, after a search without a match', async () => {
+    serve(0);
+    window.history.replaceState(null, '', '#q=nothing');
+    render(draw());
+    const none = await screen.findByTestId(`${testId}-no-match`);
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    fireEvent.click(within(none).getByRole('button'));
+    expect(screen.queryByTestId(`${testId}-empty`)).toBeNull();
+    expect(screen.queryByTestId(`${testId}-no-match`)).toBeNull();
+    expect(await screen.findByTestId(`${testId}-loading`)).toBeInTheDocument();
+  });
+
+  it('reads again when the page is refreshed', async () => {
+    serve(1);
+    const { rerender } = render(draw());
+    await screen.findByText(text(1));
+    fetchMock.mockResolvedValue(answer({ data: [row(7)], pagination: { total: 1 } }));
+    rerender(draw(1));
+    expect(await screen.findByText(text(7))).toBeInTheDocument();
+  });
+
+  it('shows no row of the organization before after a switch', async () => {
+    useOrgStore.setState({ currentOrgId: 'org-1' });
+    serve(1);
+    render(draw());
+    await screen.findByText(text(1));
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    act(() => useOrgStore.setState({ currentOrgId: 'org-2' }));
+    expect(screen.queryByText(text(1))).toBeNull();
+    expect(lastUrl().get('orgId')).toBe('org-2');
+  });
+
+  it('makes no history entry for a search or a page', async () => {
+    serve(540);
+    render(draw());
+    const next = await screen.findByTestId(`${testId}-pager-next`);
+    const entries = window.history.length;
+    fireEvent.click(next);
+    const box = screen.getByTestId(`${testId}-search`);
+    fireEvent.change(box, { target: { value: 'b' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(window.location.hash).toBe('#q=b'));
+    expect(window.history.length).toBe(entries);
+  });
+
   it('shows that it loads', async () => {
     fetchMock.mockImplementation(() => new Promise(() => {}));
     render(draw());
@@ -156,6 +215,15 @@ describe('what the CIS lists ask for', () => {
     await waitFor(() => expect(lastUrl().get('osType')).toBe('linux'));
     expect(lastUrl().get('sort')).toBe('score');
     expect(await screen.findByTestId('cis-compliance-no-match')).toBeInTheDocument();
+    // Clear takes the filter and the search away, not only one of them.
+    const box = screen.getByTestId('cis-compliance-search');
+    fireEvent.change(box, { target: { value: 'x' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(lastUrl().get('search')).toBe('x'));
+    fireEvent.click(await screen.findByTestId('cis-compliance-no-match-clear-filters'));
+    expect(await screen.findByTestId('cis-compliance-empty')).toBeInTheDocument();
+    expect([lastUrl().has('search'), lastUrl().has('osType')]).toEqual([false, false]);
+    expect(screen.getByRole('combobox', { name: 'Operating system' })).toHaveValue('all');
   });
 
   it('remediations: the status, kept in the link', async () => {
@@ -164,5 +232,10 @@ describe('what the CIS lists ask for', () => {
     await waitFor(() => expect(lastUrl().get('status')).toBe('failed'));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('combobox', { name: 'Status' })).toHaveValue('failed');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'queued' } });
+    await waitFor(() => expect(lastUrl().get('status')).toBe('queued'));
+    expect(window.location.hash).toBe('#remediations&status=queued');
+    fireEvent.change(screen.getByRole('combobox', { name: 'Status' }), { target: { value: 'all' } });
+    await waitFor(() => expect(lastUrl().has('status')).toBe(false));
   });
 });

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The viewer's permissions come from the auth store (UX only). Default: a
@@ -554,6 +555,11 @@ describe('ConfigPolicyDetailPage — URL hash deep-linking', () => {
       '/policies/pol-1/compliance?page=1&limit=50&status=error', expect.anything(),
     ));
     expect(window.location.hash).toBe('#compliance_status&status=error');
+    // The header's organization switch keeps the place, but not the page of the list.
+    window.history.replaceState(null, '', '#compliance_status&status=error&page=3');
+    expect(orgSwitchKeptHash()).toBe('compliance_status&status=error');
+    openFeature('backup');
+    expect(orgSwitchKeptHash()).toBe('backup');
   });
 
   it('the rail states each feature from this policy and its parent', async () => {

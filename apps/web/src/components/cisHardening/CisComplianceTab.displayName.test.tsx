@@ -25,6 +25,7 @@ function mockRows() {
   fetchWithAuth.mockResolvedValue({
     ok: true, status: 200, statusText: 'OK',
     json: async () => ({
+      pagination: { total: 2 },
       data: [
         entry('r1', { hostname: 'frontdesk01.corp.example.internal', displayName: 'Front Desk' }),
         entry('r2', { hostname: 'plain-host', displayName: null }, 90),
