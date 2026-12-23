@@ -790,6 +790,7 @@
           "billing": "Billing"
         },
         "offlineCount": "{{count}} offline",
+        "noneOnline": "none online",
         "openCount": "{{count}} open",
         "criticalCount": "{{count}} critical",
         "noCritical": "none",

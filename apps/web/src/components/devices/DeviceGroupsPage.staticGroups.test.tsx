@@ -37,6 +37,10 @@ const DEVICES = [
 
 const SUPPORTING_RESPONSES: Record<string, unknown> = {
   '/devices': { data: DEVICES, pagination: { page: 1, limit: 50, total: DEVICES.length } },
+  '/devices/options': {
+    data: DEVICES,
+    page: { nextCursor: null, returned: DEVICES.length, total: DEVICES.length, hasMore: false, observedAt: '' },
+  },
   '/orgs/sites': { data: [{ id: 'site-1', name: 'HQ' }], pagination: { page: 1, limit: 50, total: 1 } },
   '/policies': { data: [], pagination: { page: 1, limit: 50, total: 0 } },
   '/scripts': { data: [], pagination: { page: 1, limit: 50, total: 0 } },
@@ -116,6 +120,7 @@ const selectDevice = async (
   user: ReturnType<typeof userEvent.setup>,
   hostname: string,
 ) => {
+  await waitFor(() => assignmentCheckbox(hostname));
   await user.click(assignmentCheckbox(hostname));
 };
 
