@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { ListPager } from '../shared/list/ListPager';
 import type { ListPageSize } from '@breeze/shared';
 import { showToast } from '../shared/Toast';
@@ -492,6 +493,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const onWorkbenchPatched = useCallback((id: string, patch: Partial<TicketSummary>) => {
     const closing = Boolean(patch.status && isClosedStatus(patch.status)) && !wasClosed(id);
     patchTicketRow(id, patch);
+    const seen = seenTickets.current.get(id);
+    if (seen) seenTickets.current.set(id, { ...seen, ...patch });
     setHeldTicket((prev) => {
       const base = prev?.id === id ? prev : ticketsRef.current.find((t) => t.id === id);
       return base ? { ...base, ...patch } : prev;
@@ -835,9 +838,11 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
 
   // One bulk request at a time: two quick presses send one.
   const bulkRunning = useRef(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const sendBulk = useCallback(async (body: BulkBody) => {
     if (bulkRunning.current) return;
     bulkRunning.current = true;
+    setBulkBusy(true);
     const deleting = body.action === 'delete';
     const failed = deleting ? t('ticketsPage.bulk.deleteFailed') : t('ticketsPage.bulk.updateFailed');
     const outcome = watchOutcome();
@@ -845,13 +850,18 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       const result = await runAction<{ data: BulkResult }>({
         request: () => fetchWithAuth('/tickets/bulk', { method: 'POST', body: JSON.stringify(body) }),
         errorFallback: failed,
+        parseSuccess: (data) => requireApiAnswer(data) as { data: BulkResult },
         suppressErrorToast: outcome.suppressErrorToast,
         onUnauthorized: () => void navigateTo(loginPathWithNext(), { replace: true })
       });
       showBulkOutcomeToast(result.data, deleting ? t('ticketsPage.bulk.deletedPast') : t('ticketsPage.bulk.updatedPast'), t);
-      // The snapshot may now be stale (or deleted).
-      setHeldTicket(null);
-      clearBulkSelection();
+      // A ticket opened meanwhile stays open unless it was deleted; the pane
+      // refresh below reads it again.
+      if (deleting) setHeldTicket((prev) => (prev && body.ticketIds.includes(prev.id) ? null : prev));
+      // Only what was sent: more may have been ticked meanwhile.
+      setBulkSelectedIds((prev) => new Set([...prev].filter((id) => !body.ticketIds.includes(id))));
+      setBulkAssignee('');
+      setBulkStatus('');
       setPaneRefresh((n) => n + 1);
       refreshNow();
     } catch (err) {
@@ -864,8 +874,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       }
     } finally {
       bulkRunning.current = false;
+      setBulkBusy(false);
     }
-  }, [clearBulkSelection, refreshNow, t]);
+  }, [refreshNow, t]);
 
   const applyBulk = () => {
     const ticketIds = Array.from(bulkSelectedIds);
@@ -1180,6 +1191,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                   count={bulkSelectedIds.size}
                   offPage={bulkSelectedIds.size - selectedHere}
                   shown={tickets.length}
+                  running={bulkBusy}
                   assignees={assignees}
                   config={config}
                   bulkAssignee={bulkAssignee}
@@ -1236,7 +1248,10 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               )}
               {leftViewNotice && (
                 <p role="status" className="text-sm" data-testid="tickets-left-view">
-                  {t('ticketsPage.ticketNotInView', { number: leftViewNotice })}
+                  {/* With more pages it may stand on another one. */}
+                  {page > 1 || (total ?? 0) > pageSize
+                    ? t('ticketsPage.ticketNotOnPage', { number: leftViewNotice })
+                    : t('ticketsPage.ticketNotInView', { number: leftViewNotice })}
                 </p>
               )}
               {nextOffer && <TicketNextOffer ticket={nextOffer.ticket} onOpen={() => openFocus(nextOffer.ticket)} />}

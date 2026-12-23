@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { runAction, ActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { approvalFriendly } from '../../lib/ticketApproval';
@@ -64,6 +65,7 @@ export default function TicketMoveOrgDialog({ open, onClose, ticketId, currentOr
         }),
         errorFallback: t('ticketWorkbench.move.failed'),
         successMessage: t('ticketWorkbench.move.moved', { organization: orgs.find((o) => o.id === targetOrgId)?.name ?? '' }),
+        parseSuccess: requireApiAnswer,
         suppressErrorToast: outcome.suppressErrorToast,
         // APPROVAL_REQUEST_PENDING: a request is waiting on the customer (#8196).
         friendly: approvalFriendly(t),

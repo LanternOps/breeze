@@ -19,6 +19,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { formatDate } from '../../lib/dateTimeFormat';
 import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import WorkTypeSelect, { type WorkTypeOption } from '../shared/WorkTypeSelect';
 import { useHashState } from '@/lib/useHashState';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -388,9 +389,12 @@ export default function TimesheetPage() {
 
   // Show the week and day an entry stands on. Not when the person has moved on
   // to somebody else's sheet meanwhile.
+  // Not when the person has left the page either: the hash is another page's.
+  const onPage = useRef(true);
+  useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
   const showEntryDay = useCallback((logged: LoggedTime) => {
     const now = viewRef.current;
-    if (!isMine(now.tech)) return;
+    if (!onPage.current || !isMine(now.tech)) return;
     const day = timesheetDayOf(logged.startedAt);
     const entryWeek = timesheetWeekOf(day);
     setLoggedDay(day);
@@ -525,9 +529,11 @@ export default function TimesheetPage() {
   }, []);
 
   const savingEdit = useRef(false);
+  const [saving, setSaving] = useState(false);
   const saveEdit = useCallback(async (entry: TsEntry) => {
     if (savingEdit.current) return;
     savingEdit.current = true;
+    setSaving(true);
     const outcome = watchOutcome();
     // Billed rows (#3776 review #5): the API rejects the PATCH when a locked
     // field is present at all, not just when it changed — send only the
@@ -549,6 +555,7 @@ export default function TimesheetPage() {
         errorFallback: t('longTail.time.TimesheetPage.errors.saveEntryFailed'),
         successMessage: t('longTail.time.TimesheetPage.toasts.entryUpdated'),
         friendly,
+        parseSuccess: requireApiAnswer,
         suppressErrorToast: outcome.suppressErrorToast,
       });
       setEditingId((cur) => (cur === entry.id ? null : cur));
@@ -565,6 +572,7 @@ export default function TimesheetPage() {
       }
     } finally {
       savingEdit.current = false;
+      setSaving(false);
     }
   }, [editForm, week, tech, loadSheet, canManageBilling]);
 
@@ -856,8 +864,9 @@ export default function TimesheetPage() {
                           <button
                             type="button"
                             onClick={() => void saveEdit(entry)}
+                            disabled={saving}
                             data-testid={`timesheet-edit-save-${entry.id}`}
-                            className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-white hover:bg-primary/90"
+                            className="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
                           >
                             {t('common:actions.save')}
                           </button>

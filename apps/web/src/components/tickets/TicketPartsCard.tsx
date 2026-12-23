@@ -6,6 +6,7 @@ import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import ReadFailed from '../shared/ReadFailed';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -250,6 +251,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             }),
           errorFallback: t('ticketPartsCard.toast.updateFailed'),
           successMessage: t('ticketPartsCard.toast.updated'),
+          parseSuccess: requireApiAnswer,
           suppressErrorToast: outcome.suppressErrorToast,
         });
       } else {
@@ -261,6 +263,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             }),
           errorFallback: t('ticketPartsCard.toast.addFailed'),
           successMessage: t('ticketPartsCard.toast.added'),
+          parseSuccess: requireApiAnswer,
           suppressErrorToast: outcome.suppressErrorToast,
         });
       }
@@ -298,6 +301,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
           fetchWithAuth(`/tickets/parts/${part.id}`, { method: 'DELETE' }),
         errorFallback: t('ticketPartsCard.toast.deleteFailed'),
         successMessage: t('ticketPartsCard.toast.deleted'),
+        parseSuccess: requireApiAnswer,
         suppressErrorToast: outcome.suppressErrorToast,
       });
       broadcastBillingChanged();

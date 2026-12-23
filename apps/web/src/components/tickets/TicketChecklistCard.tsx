@@ -91,11 +91,15 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
     [t, friendly],
   );
 
+  // An answer for the ticket shown before must not become this one's steps.
+  const latestTicketId = useRef(ticketId);
+  latestTicketId.current = ticketId;
   const refresh = useCallback(async () => {
-    if (orgScope) return;
+    if (orgScope || ticketId !== latestTicketId.current) return;
     setLoading(true);
     try {
       const summary = await listChecklist(fetchWithAuth, ticketId);
+      if (ticketId !== latestTicketId.current) return;
       setItems(summary.items);
       setLoadFailed(false);
     } catch {
@@ -106,9 +110,9 @@ export default function TicketChecklistCard({ ticketId, mode = 'full', onCountsC
       // prompt gates on exactly those counts. Recording the failure is what lets
       // the card show an error instead of unmounting, and lets the host fail
       // CLOSED rather than skipping the prompt on a network blip.
-      setLoadFailed(true);
+      if (ticketId === latestTicketId.current) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (ticketId === latestTicketId.current) setLoading(false);
     }
   }, [ticketId, orgScope]);
 

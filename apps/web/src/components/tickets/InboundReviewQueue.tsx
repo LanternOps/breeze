@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { showToast } from '../shared/Toast';
@@ -164,6 +165,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
           errorFallback: t('inboundReviewQueue.dismissFailed'),
           successMessage: t('inboundReviewQueue.dismissed'),
           friendly: friendlyCode,
+          parseSuccess: requireApiAnswer,
           suppressErrorToast: outcome.suppressErrorToast,
           onUnauthorized: UNAUTHORIZED,
         });
@@ -339,7 +341,7 @@ export default function InboundReviewQueue({ onTotalChange }: InboundReviewQueue
       )}
       <ConfirmDialog
         open={dismissing !== null}
-        onClose={() => setDismissing(null)}
+        onClose={() => { if (!dismissBusy) setDismissing(null); }}
         onConfirm={() => { if (dismissing) void dismiss(dismissing.id); }}
         title={t('inboundReviewQueue.dismissDialog.title')}
         message={t('inboundReviewQueue.dismissDialog.message', {

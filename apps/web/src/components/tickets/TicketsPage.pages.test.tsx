@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import TicketsPage from './TicketsPage';
 import { fetchWithAuth } from '../../stores/auth';
@@ -23,10 +24,15 @@ vi.mock('../../lib/authScope', () => {
   const claims = { scope: 'partner', orgId: null, partnerId: 'p-1' };
   return { getJwtClaims: () => claims, useJwtClaims: () => ({ status: 'resolved', claims }), loginPathWithNext: () => '/login' };
 });
-type Workbench = { ticketId: string; onChanged?: () => void };
+type Workbench = { ticketId: string; onChanged?: () => void; onTicketPatched?: (id: string, patch: Partial<TicketSummary>) => void };
+const unmounted = vi.fn();
 let workbench: Workbench | null = null;
 vi.mock('./TicketWorkbench', () => ({
-  default: (props: Workbench) => { workbench = props; return <div data-testid="ticket-workbench-mock">{props.ticketId}</div>; },
+  default: (props: Workbench) => {
+    workbench = props;
+    useEffect(() => () => unmounted(props.ticketId), [props.ticketId]);
+    return <div data-testid="ticket-workbench-mock">{props.ticketId}</div>;
+  },
 }));
 vi.mock('./InboundReviewQueue', () => ({ default: () => null }));
 
@@ -278,5 +284,63 @@ describe('selection over pages (F6, F12, F14)', () => {
     await act(async () => { answer(); });
     await waitFor(() => expect(listUrls()).toHaveLength(3));
     expect(lastParams().get('page')).toBe('2');
+  });
+
+  it('while a request runs, Apply and Delete are off and say why; ticks made meanwhile stay', async () => {
+    let answer!: () => void;
+    bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
+    render(<TicketsPage />);
+    fireEvent.click(await listed(1));
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    for (const id of ['tickets-bulk-apply', 'tickets-bulk-delete']) {
+      expect(screen.getByTestId(id)).toBeDisabled();
+      expect(screen.getByTestId(id)).toHaveAttribute('title', 'The last change is still running.');
+    }
+    fireEvent.click(await listed(2));
+    await act(async () => { answer(); });
+    await waitFor(() => expect(screen.getByTestId('tickets-bulk-bar')).toHaveTextContent('1 selected'));
+    expect(screen.getByTestId('ticket-select-tk-2')).toBeChecked();
+    expect(screen.getByTestId('tickets-bulk-delete')).toBeEnabled();
+  });
+
+  it('a bulk answer does not close a ticket opened meanwhile, also when it leaves the list', async () => {
+    let answer!: () => void;
+    bulk = () => new Promise((r) => { answer = () => r(json({ data: { updated: 1, skipped: 0, failed: 0, total: 1 } })); });
+    render(<TicketsPage />);
+    fireEvent.click(await listed(1));
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
+    await screen.findByTestId('ticket-workbench-mock');
+    rowOf = (n) => ticket(n + 1);
+    await act(async () => { answer(); });
+    await waitFor(() => expect(listUrls()).toHaveLength(2));
+    // With more than one page, "not in this view" would be a guess.
+    await waitFor(() => expect(screen.getByTestId('tickets-left-view')).toHaveTextContent('Ticket T-1 is not on this page.'));
+    expect(unmounted).not.toHaveBeenCalled();
+  });
+
+  it('closing asks about steps added in the open ticket, before the list is read again', async () => {
+    render(<TicketsPage />);
+    await listed(1);
+    fireEvent.click(screen.getByTestId('ticket-row-tk-1'));
+    await screen.findByTestId('ticket-workbench-mock');
+    act(() => workbench!.onTicketPatched!('tk-1', { checklist: { done: 0, total: 2 } }));
+    fireEvent.click(screen.getByTestId('ticket-focus-back'));
+    fireEvent.click(await listed(1));
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'closed' } });
+    fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    expect(await screen.findByTestId('tickets-bulk-close-dialog')).toHaveTextContent('1 of them has open checklist steps.');
+  });
+
+  it('a page of some gateway with status 200 is no answer', async () => {
+    bulk = async () => json(null);
+    render(<TicketsPage />);
+    fireEvent.click(await listed(1));
+    fireEvent.change(screen.getByTestId('tickets-bulk-status'), { target: { value: 'open' } });
+    fireEvent.click(screen.getByTestId('tickets-bulk-apply'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    expect(showToast).toHaveBeenCalledTimes(1);
   });
 });

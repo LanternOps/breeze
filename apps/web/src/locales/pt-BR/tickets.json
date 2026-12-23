@@ -321,8 +321,8 @@
     "dayMissing": "Escolha o dia em que o trabalho foi feito.",
     "dayInFuture": "O dia não pode estar no futuro.",
     "timesheetDay": "A folha de ponto mostra esta entrada em {{day}}.",
-    "chooseTicket": "Ticket ao qual o tempo pertence",
-    "ticketMissing": "Escolha o ticket ao qual o tempo pertence.",
+    "chooseTicket": "Chamado ao qual o tempo pertence",
+    "ticketMissing": "Escolha o chamado ao qual o tempo pertence.",
     "rate": "Taxa horária",
     "rateWithCurrency": "Taxa horária ({{currency}})",
     "rateInvalid": "Informe uma taxa de 0 ou mais.",
@@ -458,6 +458,7 @@
     "clearSelection": "Limpar",
     "noSelection": "Selecione um chamado. Use j/k para mover, Enter para expandir.",
     "ticketNotInView": "O chamado {{number}} não está nesta visualização.",
+    "ticketNotOnPage": "O chamado {{number}} não está nesta página.",
     "movedToClosed": {
       "message": "{{status}} — agora em {{tab}}",
       "view": "Ver em {{tab}}"
@@ -507,6 +508,7 @@
       "setStatus": "Definir status…",
       "chooseFirst": "Escolha primeiro uma pessoa ou um status.",
       "tooMany": "No máximo {{max}} chamados podem ser alterados de uma vez.",
+      "running": "A última alteração ainda está em andamento.",
       "notKnown": "Nenhuma resposta chegou, então não se sabe se os chamados foram alterados. Verifique-os antes de tentar novamente.",
       "updateFailed": "Falha na atualização em massa. Tente novamente.",
       "deleteFailed": "Falha na exclusão em massa. Tente novamente.",

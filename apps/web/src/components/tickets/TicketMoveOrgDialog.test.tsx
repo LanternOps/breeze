@@ -51,4 +51,12 @@ describe('TicketMoveOrgDialog (F9)', () => {
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') }));
   });
+
+  it('a page of some gateway with status 200 is no answer', async () => {
+    fetchWithAuth.mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError('<html>'); } });
+    open();
+    fireEvent.click(screen.getByTestId('ticket-workbench-move-org-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
 });

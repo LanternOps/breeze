@@ -908,6 +908,18 @@ describe('Log time from the timesheet (F2)', () => {
     await waitFor(() => expect(screen.getByTestId('timesheet-day-2026-06-10')).toHaveAttribute('data-just-logged', 'true'));
   });
 
+  it('an answer after the person left the page does not write to the address of the next one', async () => {
+    let release!: () => void;
+    answer = () => new Promise((r) => { release = () => r(jsonRes(logged, 201)); });
+    const { unmount } = render(<TimesheetPage />);
+    await fillAndSave();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    unmount();
+    window.location.hash = '#T-1';
+    await act(async () => { release(); });
+    expect(window.location.hash).toBe('#T-1');
+  });
+
   it('no answer: keeps the form and reads the week where the entry would stand', async () => {
     answer = async () => { throw new TypeError('Failed to fetch'); };
     render(<TimesheetPage />);
@@ -1074,5 +1086,20 @@ describe('the timesheet for an approver', () => {
     } finally {
       await act(async () => { await applyLocale('en'); });
     }
+  });
+
+  it('Save is off while an edit is being saved', async () => {
+    let answer!: () => void;
+    const impl = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => (init?.method === 'PATCH'
+      ? new Promise<Response>((r) => { answer = () => r(jsonRes({ id: 'a' })); })
+      : impl(url, init)));
+    render(<TimesheetPage />);
+    fireEvent.click(await screen.findByTestId('timesheet-edit-a'));
+    fireEvent.click(screen.getByTestId('timesheet-edit-save-a'));
+    fireEvent.click(screen.getByTestId('timesheet-edit-next'));
+    expect(screen.getByTestId('timesheet-edit-save-next')).toBeDisabled();
+    await act(async () => { answer(); });
+    await waitFor(() => expect(screen.getByTestId('timesheet-edit-save-next')).toBeEnabled());
   });
 });

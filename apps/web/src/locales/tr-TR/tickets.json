@@ -458,6 +458,7 @@
     "clearSelection": "Temizle",
     "noSelection": "Bir bilet seçin. Taşımak için j/k'yi, genişletmek için Enter'ı kullanın.",
     "ticketNotInView": "{{number}} numaralı bilet bu görünümde değil.",
+    "ticketNotOnPage": "{{number}} numaralı bilet bu sayfada değil.",
     "movedToClosed": {
       "message": "{{status}} — artık {{tab}} altında",
       "view": "{{tab}} içinde görüntüle"
@@ -507,6 +508,7 @@
       "setStatus": "Durumu ayarla…",
       "chooseFirst": "Önce bir kişi veya durum seçin.",
       "tooMany": "Tek seferde en fazla {{max}} bilet değiştirilebilir.",
+      "running": "Son değişiklik hâlâ sürüyor.",
       "notKnown": "Yanıt gelmedi, bu yüzden biletlerin değiştirilip değiştirilmediği bilinmiyor. Yeniden denemeden önce kontrol edin.",
       "updateFailed": "Toplu güncelleme başarısız oldu. Tekrar dene.",
       "deleteFailed": "Toplu silme başarısız oldu. Tekrar dene.",

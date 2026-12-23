@@ -35,7 +35,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
     let cancelled = false;
     setState('searching');
     const timer = setTimeout(() => {
-      void fetchWithAuth(`/tickets?${new URLSearchParams({ search: q, limit: String(RESULT_LIMIT) })}`)
+      void fetchWithAuth(`/tickets?${new URLSearchParams({ search: q, limit: String(RESULT_LIMIT) })}`, { skipOrgIdInjection: true })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)
         .then((body: { data?: ChosenTicket[] } | null) => {

@@ -563,6 +563,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     else void navigateTo(`/tickets/${survivor.id}`);
   }, [onMerged]);
 
+  // The queue row carries the counts too: closing several tickets asks by them.
+  const onChecklistCounts = useCallback((counts: { done: number; total: number; known: boolean }) => {
+    setChecklistCounts(counts);
+    if (counts.known) onTicketPatched?.(ticketId, { checklist: counts.total > 0 ? { done: counts.done, total: counts.total } : null });
+  }, [ticketId, onTicketPatched]);
+
   // Checklist soft-confirm (#5808 W01 Task 12): a client-side NUDGE only — no
   // server-side refusal, and completion never triggers anything on its own.
   // Gated on the counts TicketChecklistCard reports via onCountsChange, so a
@@ -940,7 +946,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onFieldSave={handleFieldSave}
             onTypeChange={onTypeChange}
             onCategoryChange={onCategoryChange}
-            onChecklistCounts={setChecklistCounts}
+            onChecklistCounts={onChecklistCounts}
             canSavePartnerWideChecklist={canSavePartnerWideChecklist}
             endpoint={endpoint}
             onConfirmDevice={onConfirmDevice}

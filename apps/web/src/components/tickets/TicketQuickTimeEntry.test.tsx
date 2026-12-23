@@ -174,6 +174,12 @@ describe('Log time with a choice of ticket (/timesheet F2)', () => {
     expect(sent().ticketId).toBe('tk-7');
   });
 
+  it('searches every organization of the person, not only the one in the header', async () => {
+    render(<TicketQuickTimeEntry chooseTicket onLogged={vi.fn()} />);
+    fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: 'printer' } });
+    await waitFor(() => expect(fetchWithAuth.mock.calls.find(([u]) => String(u).startsWith('/tickets?'))?.[1]).toMatchObject({ skipOrgIdInjection: true }));
+  });
+
   it('a rate typed for one ticket does not go to another', async () => {
     render(<TicketQuickTimeEntry chooseTicket onLogged={vi.fn()} />);
     await pick('tk-7');

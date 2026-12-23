@@ -458,6 +458,7 @@
     "clearSelection": "Effacer la sélection",
     "noSelection": "Choisissez un ticket. Utilisez j/k pour naviguer et Entrée pour développer.",
     "ticketNotInView": "Le ticket {{number}} n’est pas dans cette vue.",
+    "ticketNotOnPage": "Le ticket {{number}} n’est pas sur cette page.",
     "movedToClosed": {
       "message": "{{status}} — désormais sous {{tab}}",
       "view": "Voir dans {{tab}}"
@@ -507,6 +508,7 @@
       "setStatus": "Statut...",
       "chooseFirst": "Choisissez d’abord une personne ou un statut.",
       "tooMany": "{{max}} tickets au maximum peuvent être modifiés à la fois.",
+      "running": "La dernière modification est encore en cours.",
       "notKnown": "Aucune réponse n’est arrivée ; on ne sait donc pas si les tickets ont été modifiés. Vérifiez-les avant de réessayer.",
       "updateFailed": "La mise à jour en masse a échoué. Réessayez.",
       "deleteFailed": "La suppression massive a échoué. Réessayez.",

@@ -123,4 +123,20 @@ describe('InboundReviewQueue', () => {
     render(<InboundReviewQueue />);
     expect(await screen.findByTestId('inbound-review-forbidden')).toBeTruthy();
   });
+
+  it('Escape during the request does not close the question, so no other one can be lost', async () => {
+    let answer!: () => void;
+    routeFetch([ROW]);
+    const impl = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string) => (url.includes('/dismiss')
+      ? new Promise((r) => { answer = () => r(jsonRes({ data: {} })); })
+      : impl(url)));
+    render(<InboundReviewQueue />);
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-r-1'));
+    fireEvent.click(await screen.findByTestId('inbound-dismiss-confirm'));
+    fireEvent.keyDown(screen.getByTestId('inbound-dismiss-dialog'), { key: 'Escape' });
+    expect(screen.getByTestId('inbound-dismiss-dialog')).toBeInTheDocument();
+    await act(async () => { answer(); });
+    await waitFor(() => expect(screen.queryByTestId('inbound-dismiss-dialog')).toBeNull());
+  });
 });

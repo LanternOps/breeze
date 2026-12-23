@@ -458,6 +458,7 @@
     "clearSelection": "Auswahl aufheben",
     "noSelection": "Wählen Sie ein Ticket aus. Verwenden Sie j/k zum Verschieben, Enter zum Erweitern.",
     "ticketNotInView": "Ticket {{number}} ist nicht in dieser Ansicht.",
+    "ticketNotOnPage": "Ticket {{number}} ist nicht auf dieser Seite.",
     "movedToClosed": {
       "message": "{{status}} — jetzt unter {{tab}}",
       "view": "In {{tab}} anzeigen"
@@ -507,6 +508,7 @@
       "setStatus": "Status setzen…",
       "chooseFirst": "Wählen Sie zuerst eine Person oder einen Status.",
       "tooMany": "Es können höchstens {{max}} Tickets auf einmal geändert werden.",
+      "running": "Die letzte Änderung läuft noch.",
       "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob die Tickets geändert wurden. Prüfen Sie sie, bevor Sie es erneut versuchen.",
       "updateFailed": "Die Massenaktualisierung ist fehlgeschlagen. Wiederholen.",
       "deleteFailed": "Massenlöschung fehlgeschlagen. Wiederholen.",

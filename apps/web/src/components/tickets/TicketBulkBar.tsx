@@ -16,6 +16,8 @@ interface Props {
   offPage: number;
   /** Tickets on the page shown: what Select all covers. */
   shown: number;
+  /** A bulk request runs. */
+  running: boolean;
   assignees: Array<{ id: string; name: string | null; email: string }> | null;
   config: TicketConfig | null;
   bulkAssignee: string;
@@ -34,10 +36,11 @@ function statusLabel(config: TicketConfig | null, status: TicketStatus, t: Retur
 }
 
 /** Slide-up bar at the bottom of the queue while rows are selected (brief §6). */
-export default function TicketBulkBar({ count, offPage, shown, assignees, config, bulkAssignee, bulkStatus, onBulkAssignee, onBulkStatus, onSelectAll, onApply, onDelete, onClear }: Props) {
+export default function TicketBulkBar({ count, offPage, shown, running, assignees, config, bulkAssignee, bulkStatus, onBulkAssignee, onBulkStatus, onSelectAll, onApply, onDelete, onClear }: Props) {
   const { t } = useTranslation('tickets');
   const tooMany = count > MAX_BULK_TICKETS ? t('ticketsPage.bulk.tooMany', { max: MAX_BULK_TICKETS }) : undefined;
-  const applyProblem = tooMany ?? (!bulkAssignee && !bulkStatus ? t('ticketsPage.bulk.chooseFirst') : undefined);
+  const blocked = running ? t('ticketsPage.bulk.running') : tooMany;
+  const applyProblem = blocked ?? (!bulkAssignee && !bulkStatus ? t('ticketsPage.bulk.chooseFirst') : undefined);
   return (
     // Reuses the global fade-up keyframes (translate-y + fade) at 180ms ease-out.
     <div
@@ -97,8 +100,8 @@ export default function TicketBulkBar({ count, offPage, shown, assignees, config
           <button
             type="button"
             onClick={onDelete}
-            disabled={tooMany !== undefined}
-            title={tooMany}
+            disabled={blocked !== undefined}
+            title={blocked}
             data-testid="tickets-bulk-delete"
             className="rounded-md border border-destructive/40 px-3 py-1.5 text-sm font-medium text-destructive-ink hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-50"
           >

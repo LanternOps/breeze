@@ -2,6 +2,7 @@ import type { BillingOutcomeStamp } from '../components/time/BillingOutcome';
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
 import { watchOutcome } from './billingWrite';
+import { requireApiAnswer } from './unknownOutcome';
 
 export const TIMER_CHANGED_EVENT = 'breeze:timer-changed';
 export const BILLING_CHANGED_EVENT = 'breeze:billing-changed';
@@ -108,10 +109,12 @@ export async function deleteTimeEntryAction(
       errorFallback: messages.errorFallback,
       successMessage: messages.successMessage,
       friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
+      parseSuccess: requireApiAnswer,
       suppressErrorToast: outcome.suppressErrorToast,
     });
   } catch (err) {
-    outcome.saidNotKnown();
+    // It may be gone: the header timer has to look again.
+    if (outcome.saidNotKnown() && entry.endedAt == null) broadcastTimerChanged();
     throw err;
   }
   if (entry.endedAt == null) broadcastTimerChanged();

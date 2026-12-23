@@ -458,6 +458,7 @@
     "clearSelection": "Clear",
     "noSelection": "Select a ticket. Use j/k to move, Enter to expand.",
     "ticketNotInView": "Ticket {{number}} is not in this view.",
+    "ticketNotOnPage": "Ticket {{number}} is not on this page.",
     "movedToClosed": {
       "message": "{{status}} — now under {{tab}}",
       "view": "View in {{tab}}"
@@ -507,6 +508,7 @@
       "setStatus": "Set status…",
       "chooseFirst": "Choose a person or a status first.",
       "tooMany": "At most {{max}} tickets can be changed at once.",
+      "running": "The last change is still running.",
       "notKnown": "No answer came back, so it is not known whether the tickets were changed. Check them before you try again.",
       "updateFailed": "Bulk update failed. Retry.",
       "deleteFailed": "Bulk delete failed. Retry.",

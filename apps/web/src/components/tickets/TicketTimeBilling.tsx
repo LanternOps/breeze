@@ -507,7 +507,8 @@ export default function TicketTimeBilling({ ticketId, readOnly = false, embedded
           {entryTotal > entries.length && (
             <button
               type="button"
-              onClick={() => setWanted(entries.length + MORE_ENTRIES)}
+              // After a failed read more are wanted than shown: read them again.
+              onClick={() => { if (wanted > entries.length) void refresh(); else setWanted(entries.length + MORE_ENTRIES); }}
               className="rounded-md border px-2 py-0.5 text-foreground hover:bg-muted"
               data-testid="ticket-billing-more-entries"
             >

@@ -458,6 +458,7 @@
     "clearSelection": "Limpiar",
     "noSelection": "Seleccione un ticket. Utilice j/k para moverse, Enter para expandir.",
     "ticketNotInView": "El ticket {{number}} no está en esta vista.",
+    "ticketNotOnPage": "El ticket {{number}} no está en esta página.",
     "movedToClosed": {
       "message": "{{status}} — ahora en {{tab}}",
       "view": "Ver en {{tab}}"
@@ -507,6 +508,7 @@
       "setStatus": "Establecer estado…",
       "chooseFirst": "Elige primero una persona o un estado.",
       "tooMany": "Se pueden cambiar como máximo {{max}} tickets a la vez.",
+      "running": "El último cambio sigue en curso.",
       "notKnown": "No llegó respuesta, así que no se sabe si los tickets se cambiaron. Compruébalos antes de volver a intentarlo.",
       "updateFailed": "Error en la actualización masiva. Reintentar.",
       "deleteFailed": "Error en la eliminación masiva. Reintentar.",

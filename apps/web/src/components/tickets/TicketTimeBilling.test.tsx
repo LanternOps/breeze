@@ -1065,6 +1065,20 @@ describe('how many entries there are (F10)', () => {
     expect(screen.queryByTestId('ticket-billing-more-entries')).toBeNull();
   });
 
+  it('Show more reads again after a failed read', async () => {
+    serve(many);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-more-entries');
+    fetchWithAuth.mockImplementation(async (url: string) => (/time-entries/.test(url)
+      ? ({ ok: false, status: 500, json: async () => ({}) }) as Response
+      : route(url)));
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await screen.findByTestId('ticket-billing-error');
+    serve(many);
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(25));
+  });
+
   it('one entry is one entry, with nothing more to show', async () => {
     render(<TicketTimeBilling ticketId="tk-1" />);
     expect(await screen.findByTestId('ticket-billing-entry-count')).toHaveTextContent('1 entry');
