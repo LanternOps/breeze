@@ -1606,7 +1606,7 @@
       {
         "heading": "Backup Jobs",
         "anchor": "backup-jobs",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/jobs` | List jobs (filter: `status`, `deviceId`, `date`, `from`, `to`) |\n| GET | `/backup/jobs/:id` | Get job details |\n| POST | `/backup/jobs/run/:deviceId` | Trigger manual backup |\n| POST | `/backup/jobs/:id/cancel` | Cancel a running/queued job |\n| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices |\n| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy |\n\n---"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| GET | `/backup/jobs` | List jobs (filter: `status`, `deviceId`, `date`, `from`, `to`) |\n| GET | `/backup/jobs/:id` | Get job details |\n| POST | `/backup/jobs/run/:deviceId` | Trigger manual backup. A `409` carries a `code`: `offline`, `already_running` or `seed_not_due` |\n| POST | `/backup/jobs/:id/cancel` | Cancel a running/queued job |\n| GET | `/backup/jobs/run-all/preview` | Preview a run-all: counts of eligible, offline, and already-running devices, and in `leftOut` every device that would not start, with its `reason` |\n| POST | `/backup/jobs/run-all` | Trigger a manual backup on every device with an assigned backup policy. `notStarted` lists the devices that got no backup, or not all of theirs, each with a `reason` |\n\n---"
       },
       {
         "heading": "Snapshots",
@@ -1646,7 +1646,7 @@
       {
         "heading": "Bare Metal Recovery",
         "anchor": "bare-metal-recovery",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`). Needs a proven second factor: a session signed in with one, a step-up grant in `secondFactorGrant` (operation `recovery_credential_mint`, resource `{ kind: \"bmr_token\", snapshotId }`), or a current authenticator code in `reauthMfaCode`. Refused with `TWO_FACTOR_DISABLED` when the server runs with `ENABLE_2FA=false` |\n| GET | `/backup/bmr/tokens/:id` | Get recovery token metadata |"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/bmr/tokens` | Generate recovery token (`snapshotId`, optional `expiresInHours`, `restoreType`, `targetConfig`). Needs a proven second factor: a session signed in with one, a step-up grant in `secondFactorGrant` (operation `recovery_credential_mint`, resource `{ kind: \"bmr_token\", snapshotId }`), or a current authenticator code in `reauthMfaCode`. Refused with `TWO_FACTOR_DISABLED` when the server runs with `ENABLE_2FA=false` |\n| GET | `/backup/bmr/tokens` | List recovery tokens, newest first (`limit`, `offset`, `status`, `deviceId`, `snapshotId`). `pagination.total` is the number of tokens that match |\n| GET | `/backup/bmr/tokens/:id` | Get recovery token metadata |"
       },
       {
         "heading": "Boot Media",
@@ -1656,7 +1656,7 @@
       {
         "heading": "Verification & Recovery",
         "anchor": "verification--recovery",
-        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |\n| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`) |\n| GET | `/backup/health` | Organization backup health summary (query: `refresh`) |\n| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`) |\n\n---"
+        "text": "| Method | Path | Description |\n|--------|------|-------------|\n| POST | `/backup/verify` | Run verification (`deviceId`, `verificationType`: integrity/test_restore) |\n| GET | `/backup/verifications` | List verification results (filter: `deviceId`, `verificationType`, `status`, `from`, `to`). `currentFailures=true` returns only failed and partial checks of devices still in use that no later passed check has replaced. A pass replaces a failure when both are of the same type and it checked the same backup job, or a job that finished no earlier and backed up the same thing; a job that does not record what it backed up (Hyper-V, SQL Server, a policy with custom settings instead of a backup profile, and older jobs) is matched only by itself. A failed check also leaves this list when the restore point of its job was deleted, for example by retention, because it can no longer be checked; without the filter it is still listed. The rows come with their number in `total`. `readFailed: true` means the list could not be read in full |\n| GET | `/backup/health` | Organization backup health summary (query: `refresh`) |\n| GET | `/backup/recovery-readiness` | Per-device readiness scores (query: `deviceId`, `refresh`). `readFailed: true` means the scores could not be read in full |\n\n---"
       },
       {
         "heading": "Local Vaults",
@@ -2315,7 +2315,7 @@
       {
         "heading": "Metrics Cards",
         "anchor": "metrics-cards",
-        "text": "At the top of the dashboard, summary cards show:\n\n| Metric | What it means |\n|--------|---------------|\n| **Total Jobs** | Number of backup jobs created |\n| **Snapshots** | Total point-in-time snapshots stored |\n| **Success Rate (24h)** | Percentage of jobs in the last 24 hours that produced a restore point (**Completed** or **Completed with errors**). Color-coded: green (90%+), yellow (70–89%), red (below 70%) |\n| **Devices Protected** | Devices assigned to at least one backup policy |\n| **Storage Used** | Bytes stored across all providers. For each device's backup chain, the oldest retained snapshot counts at its full size and each later incremental counts only the data it uploaded — unchanged files an incremental references from an earlier snapshot are not counted again. It is an estimate from backup results, not a figure reported by the storage provider. See [How Incremental Backups Work](/backup/incremental-backups/#why-storage-in-the-bucket-can-be-larger-than-you-expect) |"
+        "text": "At the top of the dashboard, summary cards show:\n\n| Metric | What it means |\n|--------|---------------|\n| **Total Jobs** | Number of backup jobs created |\n| **Snapshots** | Total point-in-time snapshots stored |\n| **Success Rate (24h)** | Percentage of jobs in the last 24 hours that produced a restore point (**Completed** or **Completed with errors**). Color-coded: green (90%+), yellow (70–89%), red (below 70%). Shows `--` while no job has finished in that time |\n| **Devices Protected** | Devices assigned to at least one backup policy |\n| **Storage Used** | Bytes stored across all providers. For each device's backup chain, the oldest retained snapshot counts at its full size and each later incremental counts only the data it uploaded — unchanged files an incremental references from an earlier snapshot are not counted again. It is an estimate from backup results, not a figure reported by the storage provider. See [How Incremental Backups Work](/backup/incremental-backups/#why-storage-in-the-bucket-can-be-larger-than-you-expect) |"
       },
       {
         "heading": "Recent Jobs",
@@ -2350,7 +2350,7 @@
       {
         "heading": "All Devices",
         "anchor": "all-devices",
-        "text": "Click the **Run all backups** button at the top of the Overview tab. A confirmation dialog shows how many devices will be included and lists any jobs already in progress. Confirm to trigger immediate backups across your fleet."
+        "text": "Click the **Run all backups** button at the top of the Overview tab. A confirmation dialog shows how many devices will be included and names every device that is left out, with the reason: it is offline, every backup its policy asks for already runs, its policy has no backup destination, or its backup profile has no usable data source. Confirm to trigger immediate backups across your fleet."
       },
       {
         "heading": "Single Device",

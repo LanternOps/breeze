@@ -91,5 +91,7 @@
   "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Un déploiement de flotte s'exécute immédiatement ou à une heure précise. Une fenêtre de maintenance n'est pas disponible.",
   "DEPLOYMENT_REQUEST_ID_REUSED": "Cette demande a déjà servi pour un autre paquet ou un autre expéditeur. Démarrez un nouveau déploiement.",
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Cette demande est encore en cours. Patientez un instant et renvoyez-la.",
-  "FLEET_DEPLOYMENT_NOT_CREATED": "Aucune organisation n'a reçu de déploiement. Renvoyez la demande pour réessayer."
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Aucune organisation n'a reçu de déploiement. Renvoyez la demande pour réessayer.",
+  "PARTNER_MEMBER_USE_MOVE": "Cette personne fait déjà partie de votre équipe. Utilisez Déplacer vers l’organisation.",
+  "MEMBER_OF_ANOTHER_ORG": "Cette personne est déjà membre d’une autre de vos organisations."
 }

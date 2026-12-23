@@ -66,7 +66,7 @@ export function shouldForwardKeyRepeat(remoteOs: string | null): boolean {
 export interface ChordRoutingInput {
   /** Agent modifier names for the chord, after any Cmd↔Ctrl remap. */
   modifiers: string[];
-  /** Keys the viewer has sent key_down for and not yet released. */
+  /** Keys known to be down on the remote (see keysDownForRouting). */
   heldKeys: ReadonlySet<string>;
   remoteOs: string | null;
   viewerOs: ViewerOs;
@@ -107,15 +107,27 @@ export function chordRouting(input: ChordRoutingInput): 'key_press' | 'held' {
 }
 
 /**
- * The modifiers a key_press released on the remote, which the viewer must stop
- * treating as held. An agent that reports `releasesHeldInput` (W2a, #8251)
- * keeps a held modifier out of the chord and leaves it down, so none were
- * released: forgetting them anyway meant their key_up was never sent and the
- * modifier stayed down on the remote for good (#9595). Older agents pressed
- * and released every chord modifier.
+ * The modifiers a key_press may have released on the remote. An agent that
+ * reports `releasesHeldInput` (W2a, #8251) keeps a held modifier out of the
+ * chord and leaves it down, so none were released (#9595). An older agent
+ * pressed and released every chord modifier. An agent that has reported
+ * nothing may be either: the report exists only over WebRTC, so over the
+ * WebSocket a current agent looks like an old one (#15001).
+ *
+ * This decides only how the next chord is routed. The key_up is owed as long
+ * as the operator holds the key, whatever the agent did: a key_up for a key
+ * that is not down does nothing, a missing one leaves it down for good.
  */
 export function modifiersReleasedByKeyPress(modifiers: string[], agentKeepsHeldModifiers: boolean): string[] {
   return agentKeepsHeldModifiers ? [] : modifiers;
+}
+
+/**
+ * The keys chordRouting may count on being down: those whose key_up is still
+ * owed, less the ones a key_press may have released since.
+ */
+export function keysDownForRouting(owedKeyUps: ReadonlySet<string>, maybeReleased: ReadonlySet<string>): Set<string> {
+  return new Set([...owedKeyUps].filter((key) => !maybeReleased.has(key)));
 }
 
 /**
