@@ -278,6 +278,44 @@ describe('Connect again while it connects', () => {
   });
 });
 
+describe('Connect again a second time', () => {
+  it('does not show the card of an earlier VNC attempt for a viewer that did not open', async () => {
+    vi.clearAllMocks();
+    grant('*:*');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const linked = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const vncOnly = { ...DEVICE, remoteAccessPolicy: { vncRelay: true }, desktopAccess: { mode: 'unavailable', reason: 'helper_not_connected' } };
+      let live: object = vncOnly;
+      answer();
+      const known = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (url, init) => {
+        if (url === '/devices/device-1') return json(live);
+        if (url === '/tunnels') return json({ id: 't-1' });
+        if (url === '/tunnels/t-1/connect-code' || url.endsWith('/desktop-connect-code')) return json({ code: 'c' });
+        if (url === '/tunnels/t-1' || url === '/remote/sessions/new-1') return json({ status: 'pending' });
+        if (url === '/remote/sessions') return json({ id: 'new-1' }, 201);
+        return known(url, init);
+      });
+      render(<SessionHistory />);
+      const dialog = await connectAgain();
+      const attempt = async () => {
+        fireEvent.click(await within(dialog).findByRole('button', { name: /connect desktop/i }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+      };
+      await attempt();
+      expect(within(dialog).getByRole('button', { name: /open in browser/i })).toBeInTheDocument();
+      live = { ...DEVICE, desktopAccess: null };
+      await attempt();
+      expect(within(dialog).getByText(/viewer didn't open/i)).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: /open in browser/i })).toBeNull();
+    } finally {
+      linked.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('Connect again hands the state of the device to the connect button', () => {
   beforeEach(() => {
     vi.clearAllMocks();

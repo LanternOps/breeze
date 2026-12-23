@@ -428,7 +428,11 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     setStatus('creating');
     setError(null);
     setStartFailedReason(null);
-    onPreparingChangeRef.current?.(true);
+    if (onPreparingChangeRef.current) {
+      onPreparingChangeRef.current(true);
+      // It stands without a time limit then; the next attempt is not about that tunnel.
+      setVncFallback(null);
+    }
 
     try {
       // #10922: a tool picked from the menu skips the device re-fetch below

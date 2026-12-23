@@ -521,6 +521,16 @@ describe('VncViewer clipboard', () => {
     expect(MockRfb.instances[0]!.pasted).toEqual([]);
   });
 
+  it.each([true, false])('does not say "sent" when the connection ended (clean: %s) while the browser asked for permission', async (clean) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const toast = await sync(async () => {
+      act(() => MockRfb.instances[0]!.dispatch('disconnect', { clean }));
+      return 'hello';
+    });
+    expect(toast).toMatchObject({ type: 'error' });
+    expect(MockRfb.instances[0]!.pasted).toEqual([]);
+  });
+
   it('says that there is no text to send', async () => {
     expect(await sync(async () => '')).toMatchObject({ type: 'warning' });
     expect(MockRfb.instances[0]!.pasted).toEqual([]);

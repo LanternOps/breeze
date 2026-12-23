@@ -48,7 +48,7 @@ import FolderPickerDialog from './FolderPickerDialog';
 import DeleteConfirmDialog from './DeleteConfirmDialog';
 import NewFolderDialog from './NewFolderDialog';
 import ReplaceNamesDialog from './ReplaceNamesDialog';
-import TrashView from './TrashView';
+import TrashView, { type PurgeNote } from './TrashView';
 import FileActivityPanel from './FileActivityPanel';
 import type { FileActivity } from './FileActivityPanel';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -228,6 +228,7 @@ export default function FileManager({
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
+  const [purgeNotes, setPurgeNotes] = useState<PurgeNote[]>([]);
   const [showActivity, setShowActivity] = useState(false);
   const [operationLoading, setOperationLoading] = useState(false);
   // One target is read, and one question asked, at a time.
@@ -1287,7 +1288,7 @@ export default function FileManager({
       {/* File List + Activity sidebar */}
       <div className="flex flex-1 min-h-0">
       {showTrash ? (
-        <TrashView deviceId={deviceId} onRestore={({ paths, result, error: reason }) => {
+        <TrashView deviceId={deviceId} purgeNotes={purgeNotes} onPurgeNotes={setPurgeNotes} onRestore={({ paths, result, error: reason }) => {
           refreshDirectory(currentPath);
           addActivity('restore', paths, result, reason);
           if (result !== 'success') setShowActivity(true);

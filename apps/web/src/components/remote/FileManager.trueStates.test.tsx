@@ -685,6 +685,15 @@ describe('FileManager records a purge that left something', () => {
     expect(screen.getAllByTitle(/could not be deleted permanently[^]*a\.txt: directory not empty/).length).toBeGreaterThan(0);
   });
 
+  it('and says so in the trash also after it was closed and opened again', async () => {
+    await empty({ success: true, purged: 0, errors: ['t-1: directory not empty'] });
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('/srv/a.txt: directory not empty');
+  });
+
   it('and records none when nothing was left', async () => {
     await empty({ success: true, purged: 1 });
     await screen.findByText('Empty Trash');

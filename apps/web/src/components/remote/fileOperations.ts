@@ -104,14 +104,14 @@ export function purgeLeftovers(
   asked: string[] | 'all',
   items: TrashItem[],
   remaining: number | null,
-): { count: number; atLeast: boolean; named: string[]; unnamed: number; paths: string[] } {
+): { count: number; atLeast: boolean; named: string[]; unnamed: number; ids: string[]; paths: string[] } {
   // An id can hold ": " itself, so the longest one that fits is meant.
   const byLength = [...items].sort((a, b) => b.trashId.length - a.trashId.length);
   const entries = (answer.errors ?? []).map((entry) => {
     const item = byLength.find(({ trashId }) => entry.startsWith(`${trashId}: `));
     return item
-      ? { path: item.originalPath, text: `${item.originalPath}${entry.slice(item.trashId.length)}` }
-      : { path: entry.split(': ')[0]!, text: entry };
+      ? { id: item.trashId, path: item.originalPath, text: `${item.originalPath}${entry.slice(item.trashId.length)}` }
+      : { id: entry.split(': ')[0]!, path: entry.split(': ')[0]!, text: entry };
   });
   const named = entries.map(({ text }) => text);
   // Something put into the trash meanwhile is no leftover: the list counts only when the device named one.
@@ -124,6 +124,7 @@ export function purgeLeftovers(
     atLeast: named.length >= PURGE_NAMES_MAX,
     named,
     unnamed: count - named.length,
+    ids: entries.map(({ id }) => id),
     paths: entries.map(({ path }) => path),
   };
 }

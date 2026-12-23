@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, type ReactNode } from 'react';
+import { useState, useCallback, useEffect, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import {
   Trash2,
   RotateCcw,
@@ -35,7 +35,17 @@ type TrashViewProps = {
   onRestore: (outcome: RestoreOutcome) => void;
   /** A purge left something behind: where those the device named were deleted from, and what the page says about it. */
   onPurgeLeft: (left: { paths: string[]; error: string }) => void;
+  /**
+   * What purges left behind. The device can drop an item from its list and
+   * still hold its data, so no read of the list takes this back. The owner
+   * holds it, because this view goes when the trash is closed.
+   */
+  purgeNotes: PurgeNote[];
+  onPurgeNotes: Dispatch<SetStateAction<PurgeNote[]>>;
 };
+
+/** What one purge left behind: the ids of those the device named, and what the page says about it. */
+export type PurgeNote = { ids: string[]; text: string };
 
 export type RestoreOutcome = {
   /** Where the items were deleted from. */
@@ -57,7 +67,7 @@ function formatSize(bytes?: number): string {
   return `${formatNumber(bytes / (1024 * 1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TB`;
 }
 
-export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashViewProps) {
+export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes, onPurgeNotes }: TrashViewProps) {
   const { t } = useTranslation('remote');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<TrashItem[]>([]);
@@ -67,9 +77,6 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashVie
   // The list itself could not be read: only then does reading it again repeat what failed.
   const [loadFailed, setLoadFailed] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
-  // What a purge left behind. The device can drop an item from its list and
-  // still hold its data, so no read of the list takes this back.
-  const [purgeNote, setPurgeNote] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [actionLoading, setActionLoading] = useState<
     'restore' | 'purge' | 'empty' | null
@@ -205,16 +212,20 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashVie
         const names = left.atLeast
           ? [t('trashView.purgeNamesAtMost', { count: PURGE_NAMES_MAX })]
           : left.unnamed > 0 ? [t('trashView.purgeUnnamed', { count: left.unnamed })] : [];
-        const note = [
+        const text = [
           left.atLeast ? t('trashView.purgeLeftAtLeast', { count: left.count }) : t('trashView.purgeLeft', { count: left.count }),
           ...left.named,
           ...names,
-          t('trashView.purgeLeftHint'),
         ].join('\n');
-        setPurgeNote(note);
-        onPurgeLeft({ paths: left.paths, error: note });
+        // Emptying the trash tries everything again, so only its own answer counts then.
+        // Otherwise an earlier note goes only when all it names was tried again.
+        onPurgeNotes((earlier) => [
+          ...earlier.filter(({ ids }) => action !== 'empty' && !(ids.length > 0 && ids.every((id) => left.ids.includes(id)))),
+          { ids: left.ids, text },
+        ]);
+        onPurgeLeft({ paths: left.paths, error: `${text}\n${t('trashView.purgeLeftHint')}` });
       } else if (action === 'empty') {
-        setPurgeNote(null);
+        onPurgeNotes([]);
       }
     } catch (err) {
       if (await wasUnverified(err)) return;
@@ -224,7 +235,7 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashVie
     } finally {
       setActionLoading(null);
     }
-  }, [confirmAction, deviceId, selected, items, fetchTrash, wasUnverified, onPurgeLeft, t]);
+  }, [confirmAction, deviceId, selected, items, fetchTrash, wasUnverified, onPurgeLeft, onPurgeNotes, t]);
 
   const allSelected = items.length > 0 && selected.size === items.length;
   const someSelected = selected.size > 0 && selected.size < items.length;
@@ -237,12 +248,14 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashVie
     </div>
   );
 
-  const purgeBanner = purgeNote && (
+  const purgeBanner = purgeNotes.length > 0 && (
     <div role="alert" className="flex items-start gap-2 border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
-      <p className="max-h-40 min-w-0 flex-1 overflow-auto whitespace-pre-line">{purgeNote}</p>
+      <p className="max-h-40 min-w-0 flex-1 overflow-auto whitespace-pre-line">
+        {[...purgeNotes.map(({ text }) => text), t('trashView.purgeLeftHint')].join('\n')}
+      </p>
       <button
         type="button"
-        onClick={() => setPurgeNote(null)}
+        onClick={() => onPurgeNotes([])}
         aria-label={t('common:actions.close')}
         className="shrink-0 rounded p-0.5 hover:bg-red-900/50"
       >
@@ -255,6 +268,20 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashVie
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {purgeBanner}
       {body}
+      <ConfirmDialog
+        open={confirmAction !== null}
+        onClose={() => setConfirmAction(null)}
+        onConfirm={handleConfirmTrashAction}
+        title={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.permanentlyDelete')}
+        message={
+          confirmAction === 'empty'
+            ? t('trashView.emptyConfirm')
+            : t('trashView.deleteConfirm', { count: selected.size })
+        }
+        confirmLabel={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.deletePermanently')}
+        variant="destructive"
+        isLoading={actionLoading !== null}
+      />
     </div>
   );
 
@@ -304,6 +331,18 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashVie
           <RefreshCw className="h-3.5 w-3.5" />
           {t('common:actions.refresh')}
         </button>
+        {/* The device can hold data its list no longer shows, and emptying takes that too. */}
+        {purgeNotes.length > 0 && (
+          <button
+            type="button"
+            onClick={handleEmptyTrash}
+            disabled={actionLoading !== null}
+            className="mt-3 flex h-8 items-center gap-1.5 rounded-md border border-red-700 px-3 text-sm font-medium text-red-400 hover:bg-red-900/30 disabled:opacity-50"
+          >
+            <Trash2 className="h-4 w-4" />
+            {t('trashView.emptyTrash')}
+          </button>
+        )}
       </div>
       </>,
     );
@@ -468,20 +507,6 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashVie
           </tbody>
         </table>
       </div>
-      <ConfirmDialog
-        open={confirmAction !== null}
-        onClose={() => setConfirmAction(null)}
-        onConfirm={handleConfirmTrashAction}
-        title={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.permanentlyDelete')}
-        message={
-          confirmAction === 'empty'
-            ? t('trashView.emptyConfirm')
-            : t('trashView.deleteConfirm', { count: selected.size })
-        }
-        confirmLabel={confirmAction === 'empty' ? t('trashView.emptyTrash') : t('trashView.deletePermanently')}
-        variant="destructive"
-        isLoading={actionLoading !== null}
-      />
     </>,
   );
 }
