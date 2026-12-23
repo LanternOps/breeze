@@ -561,20 +561,7 @@
     "threatsMatchYourFilters": "{{count}} Bedrohungen entsprechen Ihren Filtern",
     "unknownThreat": "Unbekannte Bedrohung",
     "severityFilterLabel": "Schweregrad",
-    "statusFilterLabel": "Bedrohungsstatus",
-    "kill": "Beenden",
-    "quarantine": "In Quarantäne verschieben",
-    "rollback": "Zurücksetzen",
-    "unknownDevice": "Unbekanntes Gerät",
-    "deviceRequestInFlight": "Eine Anforderung für dieses Gerät wird noch gesendet",
-    "actionRequested": "{{action}}: Anforderung an SentinelOne gesendet",
-    "actionFailed": "{{action}}: Die Anforderung ist fehlgeschlagen",
-    "confirmKillTitle": "Bedrohung auf {{device}} beenden?",
-    "confirmKillMessage": "SentinelOne beendet den laufenden Prozess von „{{threat}}“ auf {{device}}. Nicht gespeicherte Arbeit in diesem Prozess geht verloren.",
-    "confirmQuarantineTitle": "Bedrohung auf {{device}} in Quarantäne verschieben?",
-    "confirmQuarantineMessage": "SentinelOne verschiebt die Datei in die Quarantäne: „{{threat}}“ auf {{device}}. Dort kann sie niemand öffnen, und ein Programm, das die Datei benötigt, funktioniert nicht mehr.",
-    "confirmRollbackTitle": "Änderungen der Bedrohung auf {{device}} zurücksetzen?",
-    "confirmRollbackMessage": "SentinelOne stellt frühere Kopien der Dateien wieder her, die „{{threat}}“ auf {{device}} geändert hat. Seitdem vorgenommene Änderungen an diesen Dateien können verloren gehen."
+    "statusFilterLabel": "Bedrohungsstatus"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -676,7 +663,8 @@
     "viewAllFlagged": "Alle markierten Geräte anzeigen",
     "adminReportingUnknown": "Es ist nicht bekannt, wie viele Geräte ihre Administratorkonten gemeldet haben.",
     "adminNotReported_one": "{{countLabel}} Gerät hat seine Administratorkonten nicht gemeldet.",
-    "adminNotReported_other": "{{countLabel}} Geräte haben ihre Administratorkonten nicht gemeldet."
+    "adminNotReported_other": "{{countLabel}} Geräte haben ihre Administratorkonten nicht gemeldet.",
+    "adminNoDevices": "Es sind keine Geräte vorhanden."
   },
   "securitySecurityPageHeader": {
     "refresh": "Aktualisieren",
@@ -2940,5 +2928,54 @@
     "secretHidden": "verborgen (Geheimnis)",
     "variableWithheld": "durch die Mandantenvariable gesetzt",
     "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
+  },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Beenden",
+      "title": "Bedrohung auf {{device}} beenden?",
+      "message": "SentinelOne beendet den laufenden Prozess der Bedrohung. Nicht gespeicherte Arbeit in diesem Prozess geht verloren."
+    },
+    "rollback": {
+      "label": "Zurücksetzen",
+      "title": "Änderungen der Bedrohung auf {{device}} zurücksetzen?",
+      "message": "SentinelOne stellt frühere Kopien der Dateien wieder her, die die Bedrohung geändert hat. Seitdem vorgenommene Änderungen an diesen Dateien können verloren gehen."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne verschiebt die Datei in die Quarantäne. Dort kann sie niemand öffnen, und ein Programm, das die Datei benötigt, funktioniert nicht mehr."
+    },
+    "quarantine": {
+      "label": "In Quarantäne verschieben",
+      "title": "Bedrohung auf {{device}} in Quarantäne verschieben?",
+      "titleMany_one": "{{count}} Bedrohung in Quarantäne verschieben?",
+      "titleMany_other": "{{count}} Bedrohungen in Quarantäne verschieben?",
+      "message_one": "Sobald das Gerät die Anforderung erhält, verschiebt es die Datei in die Quarantäne. Dort kann sie niemand öffnen, und ein Programm, das die Datei benötigt, funktioniert nicht mehr.",
+      "message_other": "Sobald ein Gerät seine Anforderung erhält, verschiebt es die Datei in die Quarantäne. Dort kann niemand die Dateien öffnen, und Programme, die sie benötigen, funktionieren nicht mehr."
+    },
+    "remove": {
+      "label": "Entfernen",
+      "title": "Bedrohung auf {{device}} entfernen?",
+      "titleMany_one": "{{count}} Bedrohung entfernen?",
+      "titleMany_other": "{{count}} Bedrohungen entfernen?",
+      "message_one": "Sobald das Gerät die Anforderung erhält, löscht es die Datei von seinem Datenträger. Breeze kann sie nicht zurückholen.",
+      "message_other": "Sobald ein Gerät seine Anforderung erhält, löscht es die Datei von seinem Datenträger. Breeze kann die Dateien nicht zurückholen."
+    },
+    "restore": {
+      "label": "Wiederherstellen",
+      "title": "Datei auf {{device}} wiederherstellen?",
+      "message": "Breeze fordert das Gerät auf, die Datei an ihren Fundort zurückzulegen. Dort kann sie geöffnet und erneut ausgeführt werden, auch wenn sie schädlich ist."
+    },
+    "target": "„{{threat}}“ auf {{device}}",
+    "targetInOrganization": "„{{threat}}“ auf {{device}}, Organisation {{organization}}",
+    "more_one": "und {{count}} weitere",
+    "more_other": "und {{count}} weitere",
+    "devices_one": "Auf {{count}} Gerät.",
+    "devices_other": "Auf {{count}} Geräten.",
+    "unknownDevice": "Unbekanntes Gerät",
+    "unknownThreat": "Unbekannte Bedrohung",
+    "deviceInFlight": "Eine Anforderung für dieses Gerät wird noch gesendet",
+    "threatInFlight": "Eine Anforderung für diese Bedrohung wird noch gesendet",
+    "s1Requested": "{{action}}: Anforderung an SentinelOne gesendet",
+    "s1RequestedWithWarning": "{{action}}: Anforderung an SentinelOne gesendet, mit einer Warnung",
+    "s1Failed": "{{action}}: Die Anforderung ist fehlgeschlagen"
   }
 }

@@ -207,6 +207,7 @@ describe('ThreatList', () => {
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await desktop.findByTestId('threat-row-select-t1'));
     fireEvent.click(screen.getByTestId('threat-bulk-quarantine'));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'error' }),
@@ -267,10 +268,60 @@ describe('ThreatList', () => {
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     fireEvent.click(await desktop.findByTestId('threat-row-select-t1'));
     fireEvent.click(screen.getByTestId('threat-bulk-quarantine'));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'success' }),
     ));
+  });
+});
+
+describe('ThreatList asks before it acts', () => {
+  const two = [threatFixture, { ...threatFixture, id: 't2', name: 'Blocked script' }];
+  const posts = () => fetchWithAuthMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
+
+  it.each([
+    ['quarantine', /moves the file into quarantine/i, 'Quarantine 2 threats?'],
+    ['remove', /deletes the file from its disk/i, 'Remove 2 threats?'],
+  ])('%s: number, names and what happens, and nothing sent before the answer', async (action, effect, title) => {
+    routeFetch(two);
+    render(<ThreatList />);
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    fireEvent.click(await desktop.findByTestId('threat-row-select-t1'));
+    fireEvent.click(desktop.getByTestId('threat-row-select-t2'));
+    fireEvent.click(screen.getByTestId(`threat-bulk-${action}`));
+    const dialog = screen.getByTestId('threat-action-dialog');
+    expect(dialog).toHaveTextContent(title);
+    expect(dialog).toHaveTextContent(effect);
+    expect(dialog).toHaveTextContent('“Emotet” on');
+    expect(dialog).toHaveTextContent('“Blocked script” on');
+    expect(posts()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(posts()).toEqual([]);
+
+    fireEvent.click(screen.getByTestId(`threat-bulk-${action}`));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(posts()).toEqual([`/security/threats/t1/${action}`, `/security/threats/t2/${action}`]));
+  });
+
+  it('takes no second question while a request is being sent, and reads with the filters of that moment', async () => {
+    let settle!: (r: Response) => void;
+    fetchWithAuthMock.mockImplementation((async (_url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? new Promise<Response>((resolve) => { settle = resolve; }) : makeJsonResponse({ data: two })) as never);
+    render(<ThreatList />);
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    fireEvent.click(await desktop.findByTestId('threat-row-select-t1'));
+    fireEvent.click(screen.getByTestId('threat-bulk-quarantine'));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(settle).toBeDefined());
+    expect(screen.getByTestId('threat-bulk-remove')).toBeDisabled();
+
+    fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'high' } });
+    await waitFor(() => expect(String(fetchWithAuthMock.mock.calls.at(-1)![0])).toContain('severity=high'));
+    const before = fetchWithAuthMock.mock.calls.length;
+    settle(makeJsonResponse({ data: {} }));
+    await waitFor(() => expect(fetchWithAuthMock.mock.calls.length).toBe(before + 1));
+    expect(String(fetchWithAuthMock.mock.calls.at(-1)![0])).toContain('severity=high');
   });
 });
 

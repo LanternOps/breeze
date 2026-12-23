@@ -19,6 +19,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
 import DeviceSecurityStatus from '../security/DeviceSecurityStatus';
 import RecoveryKeysPanel from '../security/RecoveryKeysPanel';
+import { ThreatActionDialog, type ThreatActionRequest } from '../security/ThreatActionDialog';
+import { hasThreatRequest, runThreatRequest, threatRequestKey, useThreatRequests } from '../security/threatRequests';
 import DeviceEdrPanel from './DeviceEdrPanel';
 import TpmKeyPanel from './TpmKeyPanel';
 
@@ -26,8 +28,12 @@ type ThreatSeverity = 'low' | 'medium' | 'high' | 'critical';
 type ThreatStatus = 'active' | 'quarantined' | 'removed';
 type ScanStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'expired';
 
+type BreezeThreatAction = 'quarantine' | 'remove' | 'restore';
+
 type ThreatRecord = {
   id: string;
+  deviceName?: string | null;
+  deviceDisplayName?: string | null;
   name: string;
   severity: ThreatSeverity;
   status: ThreatStatus;
@@ -89,12 +95,14 @@ function compactPath(value: string): string {
 
 export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceSecurityTabProps) {
   const { t } = useTranslation('devices');
+  const { t: tSecurity } = useTranslation('security');
   const [threats, setThreats] = useState<ThreatRecord[]>([]);
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [runningFullScan, setRunningFullScan] = useState(false);
-  const [actingThreatId, setActingThreatId] = useState<string | null>(null);
+  const [threatRequest, setThreatRequest] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
   const [cancellingScanId, setCancellingScanId] = useState<string | null>(null);
 
   const fetchSecurityData = useCallback(async () => {
@@ -188,23 +196,42 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
     }
   };
 
-  const runThreatAction = async (threatId: string, action: 'quarantine' | 'remove' | 'restore') => {
-    if (!ENABLE_ENDPOINT_AV_FEATURES) return;
+  const askThreatAction = (threat: ThreatRecord, action: BreezeThreatAction) => {
+    if (hasThreatRequest(threatRequestKey(threat.id))) return;
+    setThreatRequest({
+      action,
+      targets: [{
+        id: threat.id,
+        threatName: threat.name,
+        deviceId,
+        deviceName: threat.deviceName ?? null,
+        deviceDisplayName: threat.deviceDisplayName,
+        orgId,
+      }],
+    });
+  };
 
-    setActingThreatId(threatId);
+  // The server only queues the command: the message says so, and the status in
+  // the list changes when the device has reported.
+  const runThreatAction = async (threatId: string, action: BreezeThreatAction) => {
+    const queued = {
+      quarantine: tSecurity('securityThreatDetail.quarantineQueued'),
+      remove: tSecurity('securityThreatDetail.removeQueued'),
+      restore: tSecurity('securityThreatDetail.restoreQueued'),
+    };
     setError(undefined);
-
-    try {
-      const response = await fetchWithAuth(`/security/threats/${threatId}/${action}`, { method: 'POST' });
-      if (!response.ok) {
-        throw new Error(`${response.status} ${response.statusText}`);
+    await runThreatRequest(threatRequestKey(threatId), async () => {
+      try {
+        await runAction({
+          request: () => fetchWithAuth(`/security/threats/${threatId}/${action}`, { method: 'POST' }),
+          errorFallback: tSecurity('securityThreatDetail.actionFailed'),
+          successMessage: queued[action],
+        });
+        await fetchSecurityData();
+      } catch (err) {
+        handleActionError(err, tSecurity('securityThreatDetail.actionFailed'));
       }
-      await fetchSecurityData();
-    } catch (err) {
-      setError(friendlyFetchError(err));
-    } finally {
-      setActingThreatId(null);
-    }
+    });
   };
 
   if (!ENABLE_ENDPOINT_AV_FEATURES) {
@@ -310,18 +337,24 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
                       <>
                         <button
                           type="button"
-                          onClick={() => runThreatAction(threat.id, 'quarantine')}
-                          disabled={actingThreatId === threat.id}
-                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                          data-testid={`device-threat-quarantine-${threat.id}`}
+                          onClick={() => askThreatAction(threat, 'quarantine')}
+                          // Not `disabled`: the question returns the focus here.
+                          aria-disabled={inFlight.has(threatRequestKey(threat.id))}
+                          title={inFlight.has(threatRequestKey(threat.id)) ? tSecurity('threatActionDialog.threatInFlight') : undefined}
+                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
-                          {actingThreatId === threat.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldOff className="h-3.5 w-3.5" />}
+                          {inFlight.has(threatRequestKey(threat.id)) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldOff className="h-3.5 w-3.5" />}
                           {t('deviceSecurityTab.quarantine')}
                         </button>
                         <button
                           type="button"
-                          onClick={() => runThreatAction(threat.id, 'remove')}
-                          disabled={actingThreatId === threat.id}
-                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                          data-testid={`device-threat-remove-${threat.id}`}
+                          onClick={() => askThreatAction(threat, 'remove')}
+                          // Not `disabled`: the question returns the focus here.
+                          aria-disabled={inFlight.has(threatRequestKey(threat.id))}
+                          title={inFlight.has(threatRequestKey(threat.id)) ? tSecurity('threatActionDialog.threatInFlight') : undefined}
+                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
                           <AlertTriangle className="h-3.5 w-3.5" />
                           {t('common:actions.remove')}
@@ -332,11 +365,14 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
                     {threat.status === 'quarantined' && (
                       <button
                         type="button"
-                        onClick={() => runThreatAction(threat.id, 'restore')}
-                        disabled={actingThreatId === threat.id}
-                        className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
+                        data-testid={`device-threat-restore-${threat.id}`}
+                        onClick={() => askThreatAction(threat, 'restore')}
+                        // Not `disabled`: the question returns the focus here.
+                        aria-disabled={inFlight.has(threatRequestKey(threat.id))}
+                        title={inFlight.has(threatRequestKey(threat.id)) ? tSecurity('threatActionDialog.threatInFlight') : undefined}
+                        className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                       >
-                        {actingThreatId === threat.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                        {inFlight.has(threatRequestKey(threat.id)) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
                         {t('deviceSecurityTab.restore')}
                       </button>
                     )}
@@ -403,6 +439,17 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
           )}
         </div>
       </div>
+
+      {threatRequest && (
+        <ThreatActionDialog
+          request={threatRequest}
+          onClose={() => setThreatRequest(null)}
+          onConfirm={() => {
+            setThreatRequest(null);
+            void runThreatAction(threatRequest.targets[0].id, threatRequest.action as BreezeThreatAction);
+          }}
+        />
+      )}
     </div>
   );
 }

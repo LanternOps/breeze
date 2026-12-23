@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
@@ -340,6 +340,33 @@ describe('SecurityDashboard', () => {
       expect(el).toHaveTextContent('It is not known how many devices have reported their admin accounts.');
       expect(within(el).queryByText('0')).toBeNull();
       expect(el).not.toHaveTextContent('0 devices flagged');
+    });
+
+    it('a slow admin read holds back only its own card, which says that it loads', async () => {
+      routeAdmin([], new Error('unused'), { defaultAccounts: 0, weakAccounts: 0 });
+      const route = fetchWithAuth.getMockImplementation()!;
+      let settle!: (r: Response) => void;
+      fetchWithAuth.mockImplementation((url: string) =>
+        url.startsWith('/security/admin-audit') ? new Promise<Response>((resolve) => { settle = resolve; }) : route(url));
+      const el = await card();
+      expect(screen.getByRole('button', { name: /refresh/i })).toBeEnabled();
+      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('Unknown');
+
+      settle(ok({ data: [], summary: { totalDevices: 43, devicesWithIssues: 0, notReported: 0 } }));
+      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+      expect(within(el).queryByTestId('security-overview-admin-loading')).toBeNull();
+    });
+
+    it('a tenant with no devices reads "no devices", not "it is not known"', async () => {
+      routeAdmin([], { totalDevices: 0, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      expect(el).toHaveTextContent('There are no devices.');
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(el).not.toHaveTextContent('No weak admin accounts detected.');
+      expect(el).not.toHaveTextContent('Unknown');
     });
 
     it('never puts the counts of one organization beside the devices of another', async () => {

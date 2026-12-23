@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.fn();
 
-vi.mock('@/stores/auth', () => ({
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
@@ -258,6 +259,55 @@ describe('ThreatDetail', () => {
     expect(screen.queryByText('breeze')).toBeNull();
   });
 
+  it.each([
+    ['Quarantine', 'quarantine', /moves the file into quarantine/i],
+    ['Restore', 'restore', /put the file back where it was found/i],
+    ['Remove', 'remove', /deletes the file from its disk/i],
+  ])('%s asks first, and a request in flight blocks a second one', async (name, action, effect) => {
+    const sent: Array<(r: Response) => void> = [];
+    route({ details: ok({ data: { threat: quarantinedThreat, rule: null } }), list: ok({ data: [], pagination: { total: 0 } }) });
+    const reads = fetchWithAuth.getMockImplementation()!;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
+      init?.method === 'POST' ? new Promise<Response>((resolve) => sent.push(resolve)) : reads(url, init));
+    render(<ThreatDetail threatId="t1" />);
+    fireEvent.click(await screen.findByRole('button', { name }));
+    const dialog = screen.getByTestId('threat-action-dialog');
+    expect(dialog).toHaveTextContent('“Emotet” on Workstation 1');
+    expect(dialog).toHaveTextContent(effect);
+    expect(sent).toHaveLength(0);
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(fetchWithAuth).toHaveBeenCalledWith(`/security/threats/t1/${action}`, expect.objectContaining({ method: 'POST' }));
+    for (const other of ['Quarantine', 'Restore', 'Remove']) {
+      fireEvent.click(screen.getByRole('button', { name: other }));
+      expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
+    }
+    sent[0](ok({ data: {} }));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+  });
+
+  it('an action on an earlier threat does not bring that threat back under a later one', async () => {
+    let settle!: (r: Response) => void;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>((resolve) => { settle = resolve; });
+      const id = /threats\/(t\d)\/details/.exec(url)?.[1];
+      return Promise.resolve(id
+        ? ok({ data: { threat: { ...quarantinedThreat, id, name: `Name ${id}` }, rule: null } })
+        : ok({ data: [], pagination: { total: 0 } }));
+    });
+    const { rerender } = render(<ThreatDetail threatId="t1" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(settle).toBeDefined());
+    rerender(<ThreatDetail threatId="t2" />);
+    await screen.findByRole('heading', { name: 'Name t2' });
+    settle(ok({ data: {} }));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await screen.findByRole('heading', { name: 'Name t2' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Name t1' })).toBeNull();
+  });
+
   it('toasts a queued action as queued, not as completed', async () => {
     fetchWithAuth.mockImplementation(async (url: string, init?: { method?: string }) =>
       init?.method === 'POST'
@@ -270,6 +320,7 @@ describe('ThreatDetail', () => {
     await screen.findByText('Emotet');
 
     fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     const toast = showToast.mock.calls[0][0] as { message: string };

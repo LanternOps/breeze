@@ -69,6 +69,8 @@ type SecurityOverview = {
     total: number;
   };
   passwordCompliance: number;
+  /** `null` when the answer does not say it. */
+  totalDevices: number | null;
   adminAudit: {
     defaultAccounts: number;
     weakAccounts: number;
@@ -86,6 +88,7 @@ type AdminReporting = {
   devicesWithIssues: number;
   notReported: number;
   reported: number;
+  total: number;
 };
 /** `/security/dashboard` sends at most this many flagged devices. */
 const FLAGGED_DEVICES_MAX = 10;
@@ -132,6 +135,7 @@ const defaultOverview: SecurityOverview = {
     total: 0,
   },
   passwordCompliance: 0,
+  totalDevices: null,
   adminAudit: {
     defaultAccounts: 0,
     weakAccounts: 0,
@@ -474,6 +478,7 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
       total: encryptionTotal ?? bitlockerEnabled + filevaultEnabled,
     },
     passwordCompliance,
+    totalDevices: parseNumber(data.totalDevices) ?? null,
     adminAudit,
     recommendations,
     trend,
@@ -497,9 +502,9 @@ const normalizeAdminReporting = (raw: unknown): AdminReporting | null => {
   const total = parseNumber(summary.totalDevices);
   const devicesWithIssues = parseNumber(summary.devicesWithIssues);
   const notReported = parseNumber(summary.notReported);
-  if (!total || devicesWithIssues === undefined || notReported === undefined)
+  if (total === undefined || devicesWithIssues === undefined || notReported === undefined)
     return null;
-  return { devicesWithIssues, notReported, reported: total - notReported };
+  return { devicesWithIssues, notReported, reported: total - notReported, total };
 };
 const fetchJson = async (url: string) => {
   const response = await fetchWithAuth(url);
@@ -539,6 +544,9 @@ export default function SecurityDashboard({
   } | null>(null);
   const adminReporting =
     adminAnswer?.orgId === overviewOrgId ? (adminAnswer?.reporting ?? null) : null;
+  // The admin counts are a read of their own: only their card waits for it.
+  const [adminPending, setAdminPending] = useState(true);
+  const adminLoading = adminPending && !adminReporting;
   const [loading, setLoading] = useState(true);
   // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
   // the same "failed" bit as a 500 and offered a Retry that could never
@@ -559,6 +567,23 @@ export default function SecurityDashboard({
     const isCurrent = () => seq === requestSeq.current;
     const orgId = useOrgStore.getState().currentOrgId ?? null;
     setLoading(true);
+    setAdminPending(true);
+    void (async () => {
+      // The dashboard answer counts every device and cuts its list of flagged
+      // ones, so the card reads the audit's own counts. A failure is said in
+      // the card, not in the page banner: every other card is unaffected.
+      let reporting: AdminReporting | null = null;
+      try {
+        reporting = normalizeAdminReporting(
+          await fetchJson("/security/admin-audit?limit=1"),
+        );
+      } catch (err) {
+        console.warn("[SecurityDashboard] admin audit counts failed:", err);
+      }
+      if (!isCurrent()) return;
+      setAdminAnswer(reporting && { orgId, reporting });
+      setAdminPending(false);
+    })();
     const failures: { overview: LoadErrorKind; vulnerabilities: LoadErrorKind } =
       { overview: "none", vulnerabilities: "none" };
     await Promise.all([
@@ -583,20 +608,6 @@ export default function SecurityDashboard({
         } catch (err) {
           failures.vulnerabilities = errorKindOf(err);
         }
-      })(),
-      (async () => {
-        // The dashboard answer counts every device and cuts its list of flagged
-        // ones, so the card reads the audit's own counts. A failure is said in
-        // the card, not in the page banner: every other card is unaffected.
-        let reporting: AdminReporting | null = null;
-        try {
-          reporting = normalizeAdminReporting(
-            await fetchJson("/security/admin-audit?limit=1"),
-          );
-        } catch (err) {
-          console.warn("[SecurityDashboard] admin audit counts failed:", err);
-        }
-        if (isCurrent()) setAdminAnswer(reporting && { orgId, reporting });
       })(),
     ]);
     if (!isCurrent()) return;
@@ -716,10 +727,25 @@ export default function SecurityDashboard({
     !adminReporting && ovData.adminAudit.devices.length >= FLAGGED_DEVICES_MAX;
   const noDeviceReportedAdmins =
     adminReporting?.reported === 0 && flaggedDevices === 0;
+  const noAdminDevices = (adminReporting?.total ?? ovData.totalDevices) === 0;
   const adminCount = (value: number) =>
     // A zero is a reading only when some device reported.
     value === 0 && !adminReporting?.reported ? (
-      <MissingValue reason={adminReporting ? "notReported" : "unknown"} />
+      adminLoading ? (
+        <span aria-hidden="true" className="text-muted-foreground">
+          …
+        </span>
+      ) : (
+        <MissingValue
+          reason={
+            noAdminDevices
+              ? "notApplicable"
+              : adminReporting
+                ? "notReported"
+                : "unknown"
+          }
+        />
+      )
     ) : (
       formatNumber(value)
     );
@@ -1458,7 +1484,19 @@ export default function SecurityDashboard({
                         </p>
                       )
                     )}
-                    {!adminReporting ? (
+                    {adminLoading ? (
+                      <p
+                        role="status"
+                        data-testid="security-overview-admin-loading"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {t("common:states.loading")}
+                      </p>
+                    ) : noAdminDevices ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t("securitySecurityDashboard.adminNoDevices")}
+                      </p>
+                    ) : !adminReporting ? (
                       <p className="text-xs text-muted-foreground">
                         {t("securitySecurityDashboard.adminReportingUnknown")}
                       </p>

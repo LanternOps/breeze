@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import {
   AlertTriangle,
@@ -22,9 +22,17 @@ import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import ThreatRulePanel from "./ThreatRulePanel";
+import { ThreatActionDialog, type ThreatActionRequest } from "./ThreatActionDialog";
+import {
+  hasThreatRequest,
+  runThreatRequest,
+  threatRequestKey,
+  useThreatRequests,
+} from "./threatRequests";
 import { getThreatDetails } from "./detectionRules/ruleSetsApi";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
+type BreezeThreatAction = "quarantine" | "restore" | "remove";
 type ThreatDetailData = {
   id: string;
   deviceId: string;
@@ -110,10 +118,17 @@ export default function ThreatDetail({
   const [rule, setRule] = useState<YaraThreatRuleView | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(false);
+  const [request, setRequest] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  const acting = threat !== null && inFlight.has(threatRequestKey(threat.id));
+  const readSeq = useRef(0);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const fetchThreat = useCallback(async () => {
+    // Only the newest read may write: an answer for an earlier threat can come later.
+    const seq = ++readSeq.current;
+    const isCurrent = () => seq === readSeq.current;
+    setRequest(null);
     setLoading(true);
     setError(undefined);
     setErrorKind("none");
@@ -133,12 +148,15 @@ export default function ThreatDetail({
     // could leave this device's out and still look like "none".
     try {
       const details = await getThreatDetails(threatId);
+      if (!isCurrent()) return;
       const selected = details.threat as unknown as ThreatDetailData;
       setThreat(selected);
       setRule(details.rule ?? null);
       // A failed related read is surfaced, never shown as "no related threats".
-      setRelatedThreats(await readRelated(selected));
+      const related = await readRelated(selected);
+      if (isCurrent()) setRelatedThreats(related);
     } catch (err) {
+      if (!isCurrent()) return;
       // HttpError keeps the status, so a 403 renders AccessDenied and a 404
       // is "not found" — never another threat picked from the list (#2472).
       if (err instanceof HttpError && err.status === 404) {
@@ -152,35 +170,39 @@ export default function ThreatDetail({
       // 'denied' renders AccessDenied, which supplies its own copy.
       if (kind === "other") setError(friendlyFetchError(err));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [threatId]);
   useEffect(() => {
     fetchThreat();
   }, [fetchThreat]);
-  const threatActionSuccessMessage: Record<"quarantine" | "restore" | "remove", string> = {
+  const fetchThreatRef = useRef(fetchThreat);
+  fetchThreatRef.current = fetchThreat;
+  const threatActionSuccessMessage: Record<BreezeThreatAction, string> = {
     quarantine: t("securityThreatDetail.quarantineQueued"),
     restore: t("securityThreatDetail.restoreQueued"),
     remove: t("securityThreatDetail.removeQueued"),
   };
-  const performThreatAction = async (action: "quarantine" | "restore" | "remove") => {
-    if (!threat) return;
-    setActing(true);
+  const ask = (action: BreezeThreatAction) => {
+    if (!threat || hasThreatRequest(threatRequestKey(threat.id))) return;
+    setRequest({ action, targets: [{ ...threat, threatName: threat.name }] });
+  };
+  const performThreatAction = async (id: string, action: BreezeThreatAction) => {
     setError(undefined);
-    try {
-      await runAction({
-        request: () =>
-          fetchWithAuth(`/security/threats/${threat.id}/${action}`, { method: "POST" }),
-        errorFallback: t("securityThreatDetail.actionFailed"),
-        successMessage: threatActionSuccessMessage[action],
-      });
-      await fetchThreat();
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
-      if (!(err instanceof ActionError)) showToast({ message: String(err), type: "error" });
-    } finally {
-      setActing(false);
-    }
+    await runThreatRequest(threatRequestKey(id), async () => {
+      try {
+        await runAction({
+          request: () =>
+            fetchWithAuth(`/security/threats/${id}/${action}`, { method: "POST" }),
+          errorFallback: t("securityThreatDetail.actionFailed"),
+          successMessage: threatActionSuccessMessage[action],
+        });
+        await fetchThreatRef.current();
+      } catch (err) {
+        if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
+        if (!(err instanceof ActionError)) showToast({ message: String(err), type: "error" });
+      }
+    });
   };
   const timeline = useMemo<TimelineEvent[]>(() => {
     if (!threat) return [];
@@ -341,9 +363,11 @@ export default function ThreatDetail({
             <div className="mt-6 flex flex-wrap gap-3">
               <button
                 type="button"
-                disabled={acting}
-                onClick={() => performThreatAction("quarantine")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+                // Not `disabled`: the question returns the focus here.
+                aria-disabled={acting}
+                title={acting ? t("threatActionDialog.threatInFlight") : undefined}
+                onClick={() => ask("quarantine")}
+                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 {acting ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -354,18 +378,22 @@ export default function ThreatDetail({
               </button>
               <button
                 type="button"
-                disabled={acting}
-                onClick={() => performThreatAction("restore")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+                // Not `disabled`: the question returns the focus here.
+                aria-disabled={acting}
+                title={acting ? t("threatActionDialog.threatInFlight") : undefined}
+                onClick={() => ask("restore")}
+                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 <CheckCircle2 className="h-4 w-4" />
                 {t("securityThreatDetail.restore")}
               </button>
               <button
                 type="button"
-                disabled={acting}
-                onClick={() => performThreatAction("remove")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-60"
+                // Not `disabled`: the question returns the focus here.
+                aria-disabled={acting}
+                title={acting ? t("threatActionDialog.threatInFlight") : undefined}
+                onClick={() => ask("remove")}
+                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
               >
                 <Trash2 className="h-4 w-4" />
                 {t("securityThreatDetail.remove")}
@@ -500,6 +528,16 @@ export default function ThreatDetail({
           </div>
         </div>
       </div>
+      {request && (
+        <ThreatActionDialog
+          request={request}
+          onClose={() => setRequest(null)}
+          onConfirm={() => {
+            setRequest(null);
+            void performThreatAction(request.targets[0].id, request.action as BreezeThreatAction);
+          }}
+        />
+      )}
     </div>
   );
 }

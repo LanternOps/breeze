@@ -8,12 +8,7 @@ import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { handleActionError } from "../../lib/runAction";
-import {
-  fetchS1Threats,
-  runS1ThreatAction,
-  type S1Threat,
-  type S1ThreatActionType,
-} from "../../lib/edr";
+import { fetchS1Threats, type S1Threat } from "../../lib/edr";
 import { promoteToIncident, s1ThreatToIncident } from "../../lib/incidents";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
@@ -23,9 +18,17 @@ import {
 } from "../shared/ResponsiveTable";
 import { FilterSelect } from "../shared/FilterSelect";
 import { DeviceCell } from "../shared/list";
-import { ConfirmDialog } from "../shared/ConfirmDialog";
-/** One device takes one request at a time, whichever of its threats it is for. */
-const inFlightKey = (threat: S1Threat) => threat.deviceId ?? `threat:${threat.id}`;
+import {
+  ThreatActionDialog,
+  threatActionLabel,
+  type ThreatActionRequest,
+} from "./ThreatActionDialog";
+import {
+  hasThreatRequest,
+  s1RequestKey,
+  useThreatRequests,
+} from "./threatRequests";
+import { S1_ACTIONS, s1ActionName, sendS1ThreatRequest } from "./s1ThreatRequest";
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -76,16 +79,13 @@ export default function S1ThreatList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [pendingAction, setPendingAction] = useState<{
-    threat: S1Threat;
-    action: S1ThreatActionType;
-  } | null>(null);
-  // The ref is the guard (a second click can land before the re-render); the
-  // state only draws it.
-  const inFlightRef = useRef(new Set<string>());
-  const [inFlight, setInFlight] = useState<ReadonlySet<string>>(new Set());
+  const [pendingAction, setPendingAction] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  const readSeq = useRef(0);
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const load = useCallback(async () => {
+    // Only the newest read may write: an older answer can come later.
+    const seq = ++readSeq.current;
     setLoading(true);
     setError(undefined);
     setErrorKind("none");
@@ -98,9 +98,11 @@ export default function S1ThreatList() {
         start: toStartIso(startDate),
         end: toEndIso(endDate),
       });
+      if (seq !== readSeq.current) return;
       setThreats(result.rows);
       setTotal(result.total);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       const kind = errorKindOf(err);
       setErrorKind(kind);
       // 'denied' renders AccessDenied, which supplies its own copy.
@@ -108,70 +110,16 @@ export default function S1ThreatList() {
       setThreats([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [endDate, query, severityFilter, startDate, statusFilter]);
   useEffect(() => {
     void load();
   }, [load]);
-  const actionLabel: Record<S1ThreatActionType, string> = {
-    kill: t("securityS1ThreatList.kill"),
-    quarantine: t("securityS1ThreatList.quarantine"),
-    rollback: t("securityS1ThreatList.rollback"),
-  };
-  const confirmText = (threat: S1Threat, action: S1ThreatActionType) => {
-    const names = {
-      device: deviceDisplayLabel(
-        threat.deviceDisplayName,
-        threat.deviceName,
-        threat.deviceId ?? t("securityS1ThreatList.unknownDevice"),
-      ),
-      threat: threat.threatName ?? t("securityS1ThreatList.unknownThreat"),
-    };
-    switch (action) {
-      case "kill":
-        return {
-          title: t("securityS1ThreatList.confirmKillTitle", names),
-          message: t("securityS1ThreatList.confirmKillMessage", names),
-        };
-      case "quarantine":
-        return {
-          title: t("securityS1ThreatList.confirmQuarantineTitle", names),
-          message: t("securityS1ThreatList.confirmQuarantineMessage", names),
-        };
-      case "rollback":
-        return {
-          title: t("securityS1ThreatList.confirmRollbackTitle", names),
-          message: t("securityS1ThreatList.confirmRollbackMessage", names),
-        };
-    }
-  };
-  const doThreatAction = async (
-    threat: S1Threat,
-    action: S1ThreatActionType,
-  ) => {
-    const key = inFlightKey(threat);
-    if (inFlightRef.current.has(key)) return;
-    inFlightRef.current.add(key);
-    setInFlight(new Set(inFlightRef.current));
-    const messages = {
-      success: t("securityS1ThreatList.actionRequested", {
-        action: actionLabel[action],
-      }),
-      error: t("securityS1ThreatList.actionFailed", {
-        action: actionLabel[action],
-      }),
-    };
-    try {
-      await runS1ThreatAction(threat.orgId, threat.id, action, messages);
-      await load();
-    } catch (err) {
-      handleActionError(err, messages.error);
-    } finally {
-      inFlightRef.current.delete(key);
-      setInFlight(new Set(inFlightRef.current));
-    }
-  };
+  // An action can outlast a change of the filters: the read after it takes the
+  // ones on screen at that moment.
+  const loadRef = useRef(load);
+  loadRef.current = load;
   const openDevice = (threat: S1Threat) => {
     if (threat.deviceId) navigateTo(`/devices/${threat.deviceId}`);
   };
@@ -227,26 +175,26 @@ export default function S1ThreatList() {
       deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, "-")
     );
   const renderActions = (threat: S1Threat) => {
-    const deviceBusy = inFlight.has(inFlightKey(threat));
+    const deviceBusy = inFlight.has(s1RequestKey(threat));
     return (
       <div className="flex flex-wrap items-center gap-2">
         {threat.status === "active" &&
           !threat.integrationDisconnected &&
-          (["kill", "quarantine", "rollback"] as const).map((action) => (
+          S1_ACTIONS.map((action) => (
             <button
               key={action}
               type="button"
-              data-testid={`s1-threat-${action}-${threat.id}`}
+              data-testid={`s1-threat-${s1ActionName(action)}-${threat.id}`}
               onClick={(event) => {
                 event.stopPropagation();
-                if (inFlightRef.current.has(inFlightKey(threat))) return;
-                setPendingAction({ threat, action });
+                if (hasThreatRequest(s1RequestKey(threat))) return;
+                setPendingAction({ action, targets: [threat] });
               }}
               // Not `disabled`: the question returns the focus to this button.
               aria-disabled={deviceBusy}
               title={
                 deviceBusy
-                  ? t("securityS1ThreatList.deviceRequestInFlight")
+                  ? t("threatActionDialog.deviceInFlight")
                   : undefined
               }
               className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
@@ -254,7 +202,7 @@ export default function S1ThreatList() {
               {deviceBusy && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
-              {actionLabel[action]}
+              {threatActionLabel(t, action)}
             </button>
           ))}
         <button
@@ -533,17 +481,13 @@ export default function S1ThreatList() {
         }
       />
       {pendingAction && (
-        <ConfirmDialog
-          open
+        <ThreatActionDialog
+          request={pendingAction}
           onClose={() => setPendingAction(null)}
           onConfirm={() => {
             setPendingAction(null);
-            void doThreatAction(pendingAction.threat, pendingAction.action);
+            void sendS1ThreatRequest(t, pendingAction, () => loadRef.current());
           }}
-          {...confirmText(pendingAction.threat, pendingAction.action)}
-          confirmLabel={actionLabel[pendingAction.action]}
-          confirmTestId="s1-threat-action-confirm"
-          dialogTestId="s1-threat-action-dialog"
         />
       )}
     </div>

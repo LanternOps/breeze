@@ -561,20 +561,7 @@
     "threatsMatchYourFilters": "{{count}} ameaças correspondem aos filtros",
     "unknownThreat": "Ameaça desconhecida",
     "severityFilterLabel": "Gravidade",
-    "statusFilterLabel": "Status da ameaça",
-    "kill": "Encerrar",
-    "quarantine": "Colocar em quarentena",
-    "rollback": "Reverter",
-    "unknownDevice": "Dispositivo desconhecido",
-    "deviceRequestInFlight": "Uma solicitação para este dispositivo ainda está sendo enviada",
-    "actionRequested": "{{action}}: solicitação enviada ao SentinelOne",
-    "actionFailed": "{{action}}: a solicitação falhou",
-    "confirmKillTitle": "Encerrar a ameaça em {{device}}?",
-    "confirmKillMessage": "O SentinelOne interrompe o processo em execução de “{{threat}}” em {{device}}. O trabalho não salvo nesse processo é perdido.",
-    "confirmQuarantineTitle": "Colocar em quarentena a ameaça em {{device}}?",
-    "confirmQuarantineMessage": "O SentinelOne move o arquivo para a quarentena: “{{threat}}” em {{device}}. Ninguém consegue abri-lo ali, e um programa que precise do arquivo deixa de funcionar.",
-    "confirmRollbackTitle": "Reverter as alterações da ameaça em {{device}}?",
-    "confirmRollbackMessage": "O SentinelOne restaura cópias anteriores dos arquivos que “{{threat}}” alterou em {{device}}. As alterações feitas nesses arquivos desde então podem ser perdidas."
+    "statusFilterLabel": "Status da ameaça"
   },
   "securityScoreDetailPage": {
     "a": "A",
@@ -676,7 +663,8 @@
     "viewAllFlagged": "Ver todos os dispositivos sinalizados",
     "adminReportingUnknown": "Não se sabe quantos dispositivos informaram suas contas de administrador.",
     "adminNotReported_one": "{{countLabel}} dispositivo não informou suas contas de administrador.",
-    "adminNotReported_other": "{{countLabel}} dispositivos não informaram suas contas de administrador."
+    "adminNotReported_other": "{{countLabel}} dispositivos não informaram suas contas de administrador.",
+    "adminNoDevices": "Não há dispositivos."
   },
   "securitySecurityPageHeader": {
     "refresh": "Atualizar",
@@ -2940,5 +2928,54 @@
     "secretHidden": "oculto (segredo)",
     "variableWithheld": "definido pela variável do locatário",
     "stale": "Esta solicitação não corresponde mais à sugestão, ao script ou a um valor que ele lê. Aprová-la não permitirá que seja executada; peça uma nova solicitação."
+  },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Encerrar",
+      "title": "Encerrar a ameaça em {{device}}?",
+      "message": "O SentinelOne interrompe o processo em execução da ameaça. O trabalho não salvo nesse processo é perdido."
+    },
+    "rollback": {
+      "label": "Reverter",
+      "title": "Reverter as alterações da ameaça em {{device}}?",
+      "message": "O SentinelOne restaura cópias anteriores dos arquivos que a ameaça alterou. As alterações feitas nesses arquivos desde então podem ser perdidas."
+    },
+    "s1Quarantine": {
+      "message": "O SentinelOne move o arquivo para a quarentena. Ninguém consegue abri-lo ali, e um programa que precise do arquivo deixa de funcionar."
+    },
+    "quarantine": {
+      "label": "Colocar em quarentena",
+      "title": "Colocar em quarentena a ameaça em {{device}}?",
+      "titleMany_one": "Colocar {{count}} ameaça em quarentena?",
+      "titleMany_other": "Colocar {{count}} ameaças em quarentena?",
+      "message_one": "Quando o dispositivo recebe a solicitação, ele move o arquivo para a quarentena. Ninguém consegue abri-lo ali, e um programa que precise do arquivo deixa de funcionar.",
+      "message_other": "Quando um dispositivo recebe a sua solicitação, ele move o arquivo para a quarentena. Ninguém consegue abrir os arquivos ali, e os programas que precisem deles deixam de funcionar."
+    },
+    "remove": {
+      "label": "Remover",
+      "title": "Remover a ameaça em {{device}}?",
+      "titleMany_one": "Remover {{count}} ameaça?",
+      "titleMany_other": "Remover {{count}} ameaças?",
+      "message_one": "Quando o dispositivo recebe a solicitação, ele exclui o arquivo do disco. O Breeze não consegue recuperá-lo.",
+      "message_other": "Quando um dispositivo recebe a sua solicitação, ele exclui o arquivo do disco. O Breeze não consegue recuperar os arquivos."
+    },
+    "restore": {
+      "label": "Restaurar",
+      "title": "Restaurar o arquivo em {{device}}?",
+      "message": "O Breeze pede ao dispositivo que coloque o arquivo de volta onde foi encontrado. Ali ele pode ser aberto e executado novamente, mesmo que seja nocivo."
+    },
+    "target": "“{{threat}}” em {{device}}",
+    "targetInOrganization": "“{{threat}}” em {{device}}, organização {{organization}}",
+    "more_one": "e mais {{count}}",
+    "more_other": "e mais {{count}}",
+    "devices_one": "Em {{count}} dispositivo.",
+    "devices_other": "Em {{count}} dispositivos.",
+    "unknownDevice": "Dispositivo desconhecido",
+    "unknownThreat": "Ameaça desconhecida",
+    "deviceInFlight": "Uma solicitação para este dispositivo ainda está sendo enviada",
+    "threatInFlight": "Uma solicitação para esta ameaça ainda está sendo enviada",
+    "s1Requested": "{{action}}: solicitação enviada ao SentinelOne",
+    "s1RequestedWithWarning": "{{action}}: solicitação enviada ao SentinelOne, com um aviso",
+    "s1Failed": "{{action}}: a solicitação falhou"
   }
 }

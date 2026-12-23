@@ -22,11 +22,14 @@ import {
 } from "../shared/ResponsiveTable";
 import { DeviceCell } from "../shared/list";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
+import { ThreatActionDialog, type ThreatActionRequest } from "./ThreatActionDialog";
+import { runThreatRequest, threatRequestKey, useThreatRequests } from "./threatRequests";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
 type Threat = {
   id: string;
   deviceId: string;
+  orgId?: string;
   deviceName: string;
   deviceDisplayName?: string | null;
   name: string;
@@ -74,7 +77,11 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [threats, setThreats] = useState<Threat[]>([]);
   const [loading, setLoading] = useState(true);
-  const [acting, setActing] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  // The detail panel beside this list can have a request out for the same threat.
+  const acting = sending || [...selectedIds].some((id) => inFlight.has(threatRequestKey(id)));
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const abortRef = useRef<AbortController | null>(null);
@@ -128,6 +135,10 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     fetchThreats();
     return () => abortRef.current?.abort();
   }, [fetchThreats]);
+  // A batch can outlast a change of the filters: the read after it takes the
+  // ones on screen at that moment.
+  const fetchThreatsRef = useRef(fetchThreats);
+  fetchThreatsRef.current = fetchThreats;
   const deviceOptions = useMemo(
     () =>
       Array.from(
@@ -154,25 +165,30 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     else next.delete(id);
     setSelectedIds(next);
   };
+  const ask = (action: "quarantine" | "remove") => {
+    const targets = threats.filter((threat) => selectedIds.has(threat.id));
+    if (acting || targets.length === 0) return;
+    setQuestion({ action, targets: targets.map((threat) => ({ ...threat, threatName: threat.name })) });
+  };
   // Sequential runAction per id (rather than Promise.all + one throw) so each
   // failure surfaces its own toast instead of one call silently masking the
   // rest, and a single aggregate success toast fires once at the end instead
   // of N toasts for an N-device bulk action.
-  const handleBulkAction = async (action: "quarantine" | "remove") => {
-    if (selectedIds.size === 0) return;
-    setActing(true);
+  const handleBulkAction = async (action: "quarantine" | "remove", ids: string[]) => {
+    setSending(true);
     setError(undefined);
-    const ids = Array.from(selectedIds);
     let succeeded = 0;
     try {
       for (const id of ids) {
         try {
-          await runAction({
-            request: () =>
-              fetchWithAuth(`/security/threats/${id}/${action}`, { method: "POST" }),
-            errorFallback: t("securityThreatList.actionFailed"),
+          const wasSent = await runThreatRequest(threatRequestKey(id), async () => {
+            await runAction({
+              request: () =>
+                fetchWithAuth(`/security/threats/${id}/${action}`, { method: "POST" }),
+              errorFallback: t("securityThreatList.actionFailed"),
+            });
           });
-          succeeded += 1;
+          if (wasSent) succeeded += 1;
         } catch (err) {
           if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
           // Non-401 ActionErrors were already toasted by runAction; keep going
@@ -185,9 +201,9 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           type: "success",
         });
       }
-      await fetchThreats();
+      await fetchThreatsRef.current();
     } finally {
-      setActing(false);
+      setSending(false);
     }
   };
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
@@ -369,7 +385,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           <button
             type="button"
             data-testid="threat-bulk-quarantine"
-            onClick={() => handleBulkAction("quarantine")}
+            onClick={() => ask("quarantine")}
             disabled={acting}
             className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >
@@ -383,7 +399,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           <button
             type="button"
             data-testid="threat-bulk-remove"
-            onClick={() => handleBulkAction("remove")}
+            onClick={() => ask("remove")}
             disabled={acting}
             className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
           >
@@ -541,6 +557,19 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
           )
         }
       />
+      {question && (
+        <ThreatActionDialog
+          request={question}
+          onClose={() => setQuestion(null)}
+          onConfirm={() => {
+            setQuestion(null);
+            void handleBulkAction(
+              question.action as "quarantine" | "remove",
+              question.targets.map((target) => target.id),
+            );
+          }}
+        />
+      )}
     </div>
   );
 }
