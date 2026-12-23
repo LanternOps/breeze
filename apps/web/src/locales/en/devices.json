@@ -4409,6 +4409,11 @@
     "never": "Never",
     "none": "None",
     "noDomain": "No reported AD domain",
+    "pageNote": "Groups only the devices on this page: {{shown}} of {{total}} in the report.",
+    "onThisPage": "Devices on this page: {{shown}}",
+    "showDomain": "Show this domain’s devices from all pages",
+    "domain": "AD domain",
+    "clearDomain": "Show all domains",
     "pdcContext": "The PDC is pinned for context and may be outside the selected filters or page.",
     "pdcMissing": "PDC not enrolled in your accessible inventory. It may be outside your access.",
     "exportCurrent": "Export current CSV",
@@ -5758,6 +5763,10 @@
     "agent": "Agent",
     "forbidden": "You do not have access to this device.",
     "errorTitle": "This device could not be loaded",
-    "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date."
+    "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date.",
+    "remoteToolsPolicy": "Remote tools disabled by policy",
+    "remoteToolsPolicyNamed": "Remote tools disabled by policy \"{{name}}\"",
+    "actionBusy": "Another action is still being sent. Try again in a moment.",
+    "removalPending": "This device is already being removed. Use Undo to stop it."
   }
 }

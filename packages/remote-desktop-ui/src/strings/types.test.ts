@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { en } from './en';
 import {
   ENGLISH, formatViewerString, viewerStrings, type ViewerStringOverrides, type ViewerStrings,
 } from './types';
+import { TunnelRequestError, createVncTunnel } from '../tunnel';
+import { AgentSessionError, RelayRequiredError, SessionEndedError } from '../webrtc';
 import { errorText, ViewerTextError } from './viewerText';
 
 describe('formatViewerString', () => {
@@ -64,6 +66,31 @@ describe('errorText', () => {
     const err = new ViewerTextError({ code: 'E_API 4' } as unknown as string);
     expect(errorText(err, german)).toBe('[object Object]');
     expect(err.message).toBe('[object Object]');
+  });
+});
+
+describe('a server that gives no reason', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([
+    ['SessionEndedError', SessionEndedError, 'sessionEnded'],
+    ['AgentSessionError', AgentSessionError, 'agentStartFailed'],
+    ['RelayRequiredError', RelayRequiredError, 'relayRequired'],
+  ] as const)('%s takes the text of the catalog for an empty or blank one, and any other as it is', (_name, Failure, key) => {
+    const other = viewerStrings({ [key]: 'Anders.' });
+    for (const blank of ['', ' \n ']) {
+      expect(errorText(new Failure(blank), other)).toBe('Anders.');
+      expect(new Failure(blank).message).toBe(en[key]);
+    }
+    expect(errorText(new Failure('E_API 1'), other)).toBe('E_API 1');
+    expect(errorText(new Failure((s) => s.close), other)).toBe('Close');
+  });
+
+  it.each(['', '  '])('nor does a refused tunnel: "%s"', async (error) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error }), { status: 502 })));
+    const err = await createVncTunnel('d1', { apiUrl: 'https://api.example.test', accessToken: 't' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(TunnelRequestError);
+    expect(errorText(err, ENGLISH)).toBe('Tunnel create failed (502)');
   });
 });
 

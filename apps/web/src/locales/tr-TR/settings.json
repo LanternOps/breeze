@@ -5727,6 +5727,9 @@
     "saveTheItemFirstThenAddAProductImage": "Önce öğeyi kaydedin, ardından bir ürün resmi ekleyin.",
     "thisItemIsABundle": "Bu öğe bir pakettir",
     "groupsOtherCatalogItemsSoldTogether": "Birlikte satılan diğer katalog ürünlerini gruplandırır.",
+    "taxable": "Vergiye tabi",
+    "taxableHint": "Yeni satırlar bu değeri alır. Tekliflerdeki ve faturalardaki satırlar kendi değerini korur; bir sözleşmeden oluşturulan sonraki fatura öğenin yeni değerini alır. Destek kayıtlarındaki parçalar her zaman vergiye tabi olarak faturalandırılır.",
+    "taxableBundleHint": "Bir faturaya eklenen paket, buradaki ayar ne olursa olsun her zaman vergiye tabidir. Yeni satırlar bu değeri alır. Tekliflerdeki ve faturalardaki satırlar kendi değerini korur; bir sözleşmeden oluşturulan sonraki fatura öğenin yeni değerini alır. Destek kayıtlarındaki parçalar her zaman vergiye tabi olarak faturalandırılır.",
     "itemsIncludedInThisBundle": "Bu pakete dahil olan öğeler",
     "addComponent": "Bileşen ekle",
     "loadingComponents": "Bileşenler yükleniyor.",
@@ -5819,6 +5822,7 @@
     "sKU": "Ürün Kodu",
     "cost": "Maliyet",
     "bundle": "Paket",
+    "notTaxable": "Vergiye tabi değil",
     "loadingComponents": "Bileşenler yükleniyor.",
     "couldnRsquoTLoadComponents": "Bileşenler yüklenemedi.",
     "retry": "Tekrar dene",
@@ -8497,12 +8501,14 @@
       "title": "İş ortağı üst sınırı",
       "description": "Bu iş ortağına bağlı herhangi bir kuruluşun kullanabileceği en geniş ayar. Tek tek kuruluşlar bunu yalnızca daraltabilir.",
       "readOnly": "Üst sınırı yalnızca tam kuruluş erişimine sahip bir iş ortağı yöneticisi değiştirebilir.",
+      "readFailed": "İş ortağı üst sınırı okunamadı.",
       "missing": "İş ortağınız henüz bir üst sınır belirlemedi, bu nedenle gözetimsiz kanal burada etkinleştirilemez."
     },
     "orgCard": {
       "title": "Bu kuruluş",
       "description": "Açık bir izin. Hem iş ortağı üst sınırı hem de bu anahtar izin verene kadar gözetimsiz kanal kapalı kalır.",
-      "noOrgSelected": "Betik yazımı ayarlarını yönetmek için bir kuruluş seçin."
+      "noOrgSelected": "Betik yazımı ayarlarını yönetmek için bir kuruluş seçin.",
+      "notSavedAfterSwitch": "Ayarlar kaydedilmeden önce kuruluş değiştirildi. Hiçbir şey kaydedilmedi."
     },
     "fields": {
       "proposingEnabled": "Yapay zekânın betik önermesine izin ver",
@@ -8892,6 +8898,7 @@
     "limitedOrgs": "Yalnızca {{count}} kuruluş",
     "catchAll": "Her talebe uyar",
     "noActions": "Hiçbir şey ayarlamaz",
+    "categoryOff": "Kategori kapalı: {{name}}",
     "enabledLabel": "{{name}} kuralını etkinleştir",
     "enabledOn": "Kural etkinleştirildi",
     "enabledOff": "Kural devre dışı bırakıldı",
@@ -8968,6 +8975,9 @@
       "noChange": "Değişiklik yok",
       "unavailableUser": "Kullanılamayan kullanıcı",
       "unavailableStatus": "Kullanılamayan durum",
+      "unavailableCategory": "Kullanılamayan kategori",
+      "categoryOff": "{{name}} (kapalı)",
+      "categoryNotRead": "Kayıtlı kategori, adı okunamadı",
       "enabled": "Etkin",
       "save": "Kaydet",
       "saving": "Kaydediliyor...",

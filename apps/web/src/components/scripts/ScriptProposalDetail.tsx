@@ -1,22 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePageItemName } from '../layout/usePageItemName';
+import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatRemaining, REVIEW_VERDICT_KEY } from '../ai/scriptProposalWords';
+import { ScriptProposalEvidence } from './ScriptProposalEvidence';
 
-// The as-built detail DTO (packages/shared/src/types/scriptProposals.ts,
-// ScriptProposalDetailDto) — this read-only page renders only the fields
-// spec §4.9 asks for: goal, status, risk tier, and the reviewer's summary.
 type RiskTier = 'low' | 'medium' | 'high' | 'critical';
-
-interface ScriptProposalDetailDto {
-  proposal: {
-    status: string;
-    goal: string;
-    riskTier: RiskTier | string | null;
-  };
-  review: { summary: string | null } | null;
-}
 
 const RISK_KEYS: Record<RiskTier, string> = {
   low: 'scriptProposalDetail.riskLow',
@@ -46,12 +38,15 @@ const STATUS_KEYS: Record<string, string> = {
 // library (verified). See ScriptProposalApprovalCard.
 const ACTIONABLE_STATUSES = new Set(['proposed', 'reviewed', 'approved', 'review_failed', 'verified']);
 
+// Not decided yet: from here on `expiresAt` ends the proposal.
+const UNDECIDED_STATUSES = new Set(['proposed', 'reviewed', 'approved', 'review_failed']);
+
 function isRiskTier(value: string | null): value is RiskTier {
   return value === 'low' || value === 'medium' || value === 'high' || value === 'critical';
 }
 
 export default function ScriptProposalDetail({ proposalId }: { proposalId: string }) {
-  const { t } = useTranslation('scripts');
+  const { t } = useTranslation(['scripts', 'ai']);
   const [state, setState] = useState<'loading' | 'erased' | 'error' | 'ready'>('loading');
   const [proposal, setProposal] = useState<ScriptProposalDetailDto | null>(null);
 
@@ -106,42 +101,74 @@ export default function ScriptProposalDetail({ proposalId }: { proposalId: strin
     return <p className="text-sm text-destructive">{t('scriptProposalDetail.loadError')}</p>;
   }
 
-  const riskTier = proposal.proposal.riskTier;
   const rawStatus = proposal.proposal.status;
+  // The words of the approval card. A review that failed has no risk and no summary to go by.
+  const reviewFailure = proposal.reviewFailure ?? (rawStatus === 'review_failed' && !proposal.review ? { reason: null, humanApproved: false } : null);
+  const review = reviewFailure ? null : proposal.review;
+  const verdict = review?.recommendedAction ? REVIEW_VERDICT_KEY[review.recommendedAction] : undefined;
+  const riskTier = reviewFailure ? null : (review?.riskTier ?? proposal.proposal.riskTier);
+  const { expiresAt } = proposal.proposal;
   // An unknown future status falls back to the raw value rather than a blank.
   const statusLabel = (status: string) => (STATUS_KEYS[status] ? t(/* i18n-dynamic */ STATUS_KEYS[status]) : status);
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <h1 className="text-lg font-semibold">{proposal.proposal.goal}</h1>
-      <dl className="mt-4 space-y-2 text-sm">
-        <div>
-          <dt className="text-muted-foreground">{t('scriptProposalDetail.statusLabel')}</dt>
-          <dd>{statusLabel(proposal.proposal.status)}</dd>
-        </div>
-        {riskTier && isRiskTier(riskTier) && (
+    <div className="space-y-6">
+      <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <h1 className="text-lg font-semibold">{proposal.proposal.goal}</h1>
+        <dl className="mt-4 space-y-2 text-sm">
           <div>
-            <dt className="text-muted-foreground">{t('scriptProposalDetail.riskTierLabel')}</dt>
-            <dd>{t(/* i18n-dynamic */ RISK_KEYS[riskTier])}</dd>
+            <dt className="text-muted-foreground">{t('scriptProposalDetail.statusLabel')}</dt>
+            <dd>{statusLabel(proposal.proposal.status)}</dd>
+          </div>
+          {riskTier && isRiskTier(riskTier) && (
+            <div>
+              <dt className="text-muted-foreground">{t('scriptProposalDetail.riskTierLabel')}</dt>
+              <dd>{t(/* i18n-dynamic */ RISK_KEYS[riskTier])}</dd>
+            </div>
+          )}
+          {review?.summary && (
+            <div>
+              <dt className="text-muted-foreground">{t('scriptProposalDetail.reviewSummaryLabel')}</dt>
+              <dd>{review.summary}</dd>
+            </div>
+          )}
+        </dl>
+        {verdict && <p className="mt-4 text-sm font-medium" data-testid="script-proposal-review-verdict">{t(/* i18n-dynamic */ verdict)}</p>}
+        {/* Without it the missing findings would read as "nothing was found". */}
+        {!review && (
+          <div className="mt-4 text-sm" data-testid="script-proposal-review-state">
+            {reviewFailure ? (
+              <>
+                <p className="font-medium text-destructive">
+                  {reviewFailure.humanApproved ? t('ai:scriptProposal.overrideApproved') : t('ai:scriptProposal.reviewFailedTitle')}
+                </p>
+                <p>{reviewFailure.reason ?? t('ai:scriptProposal.reviewFailureUnknown')}</p>
+              </>
+            ) : (
+              <p className="font-medium">{t('scriptProposalDetail.noReview')}</p>
+            )}
           </div>
         )}
-        {proposal.review?.summary && (
-          <div>
-            <dt className="text-muted-foreground">{t('scriptProposalDetail.reviewSummaryLabel')}</dt>
-            <dd>{proposal.review.summary}</dd>
-          </div>
+        {UNDECIDED_STATUSES.has(rawStatus) && (
+          <p className="mt-4 text-sm text-muted-foreground" data-testid="script-proposal-expiry">
+            {new Date(expiresAt).getTime() > Date.now()
+              ? t('ai:scriptProposal.expiresIn', { duration: formatRemaining(expiresAt) })
+              : statusLabel('expired')}
+            {` · ${formatDateTime(expiresAt)}`}
+          </p>
         )}
-      </dl>
-      {ACTIONABLE_STATUSES.has(rawStatus) && (
-        // bare-hash-anchor-exempt: rendered on /scripts pages only, a real cross-page link
-        <a
-          href={`/approvals#proposal-${proposalId}`}
-          className="mt-4 inline-block text-sm font-medium text-primary hover:underline"
-          data-testid="script-proposal-review-link"
-        >
-          {t('scriptProposalDetail.reviewInApprovals')}
-        </a>
-      )}
+        {ACTIONABLE_STATUSES.has(rawStatus) && (
+          // bare-hash-anchor-exempt: rendered on /scripts pages only, a real cross-page link
+          <a
+            href={`/approvals#proposal-${proposalId}`}
+            className="mt-4 inline-block text-sm font-medium text-primary hover:underline"
+            data-testid="script-proposal-review-link"
+          >
+            {t('scriptProposalDetail.reviewInApprovals')}
+          </a>
+        )}
+      </div>
+      <ScriptProposalEvidence detail={proposal} />
     </div>
   );
 }

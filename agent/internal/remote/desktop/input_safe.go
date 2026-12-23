@@ -29,10 +29,10 @@ const (
 // SafeInput wraps a platform InputHandler so that one worker goroutine owns
 // every injection for a session (spec §2):
 //
-//   - Windows binds SendInput to the thread's desktop. The platform handler
-//     calls LockOSThread/SetThreadDesktop on whichever goroutine first injects,
-//     and pion delivers each data channel's messages on its own goroutine, so
-//     input, pasted text and offsets used to land on different threads (M5).
+//   - pion delivers each data channel's messages on its own goroutine; one
+//     worker keeps input, pasted text and releases in one order (M5). On
+//     Windows the worker hands each injection to the process's input thread
+//     (inputThread), which all sessions share.
 //   - The macOS handler's drag state has no lock; one goroutine needs none.
 //   - It records what is held and releases it all on ReleaseAll/Close, so a
 //     viewer that vanishes mid-chord cannot leave Shift down on the customer's
@@ -124,6 +124,9 @@ func (s *SafeInput) loop() {
 		select {
 		case <-s.done:
 			s.failQueued(errInputClosed)
+			// Input can still have run between the release in Close and the end.
+			// Nothing runs after this one: only this goroutine takes jobs.
+			s.releaseHeld("closed")
 			return
 		case j := <-s.urgent:
 			s.run(j)
@@ -474,8 +477,9 @@ func (s *SafeInput) Epochs() (reset, geo uint32) {
 // cannot press anything again. Legacy input is unaffected by the epoch. Safe to
 // call at any time, including after Close. It never blocks longer than the
 // close timeout, and the epoch has moved by the time it returns, even if the
-// release itself timed out.
-func (s *SafeInput) ReleaseAll(reason string) { s.reset(reason, false, true) }
+// release itself timed out. It returns how many keys and buttons were released
+// by then.
+func (s *SafeInput) ReleaseAll(reason string) int { return s.reset(reason, false, true) }
 
 // modifierStateResetter is implemented by platform handlers that can clear
 // modifier keys the OS still has down although no held record names them: a
@@ -507,13 +511,13 @@ func (s *SafeInput) LeaveSequencedMode() {
 	s.orderMu.Unlock()
 }
 
-func (s *SafeInput) reset(reason string, geometry, announce bool) {
-	s.resetWith(reason, geometry, announce, false)
+func (s *SafeInput) reset(reason string, geometry, announce bool) int {
+	return s.resetWith(reason, geometry, announce, false)
 }
 
 // resetWith is reset; resetModifiers also runs the platform's
-// modifierStateResetter after the releases.
-func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers bool) {
+// modifierStateResetter after the releases. It returns how many releases landed.
+func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers bool) int {
 	s.orderMu.Lock()
 	s.order.agentReset(geometry)
 	epoch, geo := s.order.resetEpoch, s.order.geoEpoch
@@ -526,12 +530,13 @@ func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers 
 	if h := s.hooks.Load(); announce && h != nil && h.onReset != nil {
 		h.onReset(reason)
 	}
+	var released atomic.Int64 // the job may outlive the wait for it
 	err := s.submit(true, s.closeTimeout, func() error {
 		if gen > s.discardBelow {
 			s.discardBelow = gen
 		}
 		s.takeMove()
-		s.releaseHeld(reason)
+		released.Store(int64(s.releaseHeld(reason)))
 		if resetModifiers {
 			s.resetModifierState()
 		}
@@ -541,10 +546,12 @@ func (s *SafeInput) resetWith(reason string, geometry, announce, resetModifiers 
 	if err != nil && !errors.Is(err, errInputClosed) {
 		slog.Warn("Releasing held remote input failed", "session", s.label, "reason", reason, "error", err.Error())
 	}
+	return int(released.Load())
 }
 
-// releaseHeld injects a release for everything held. Worker goroutine only.
-func (s *SafeInput) releaseHeld(reason string) {
+// releaseHeld injects a release for everything held and returns how many of
+// them landed. Worker goroutine only.
+func (s *SafeInput) releaseHeld(reason string) int {
 	releases := s.held.releases()
 	failed := 0
 	for _, ev := range releases {
@@ -558,6 +565,7 @@ func (s *SafeInput) releaseHeld(reason string) {
 	if len(releases) > 0 {
 		slog.Info("Released held remote input", "session", s.label, "reason", reason, "count", len(releases)-failed, "failed", failed)
 	}
+	return len(releases) - failed
 }
 
 // resetModifierState runs the platform's modifier reset, if it has one.
@@ -582,7 +590,8 @@ func (s *SafeInput) InjectText(text string, done <-chan struct{}) error {
 // Close releases everything held and stops the worker. Idempotent, and
 // bounded by twice the close timeout (release, then worker exit) even if the
 // platform handler is wedged; a release that timed out still runs when the
-// handler returns.
+// handler returns. The worker releases once more as it exits, for input that
+// ran after the first release.
 func (s *SafeInput) Close() {
 	s.closeOnce.Do(func() {
 		s.reset("closed", false, false)

@@ -52,6 +52,7 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
   const { enabled, loaded } = useBrowserDesktopGate();
   const [current, setView] = useState<View>({ kind: 'checking' });
   const run = useRef<Run | null>(null);
+  const [engine, setEngine] = useState<'chromium' | 'other'>('chromium');
   // One for the page: a launch waits for the create request of an abandoned
   // one. Overtaken by it, the new session would be the one the server ends.
   const [{ launch, endUnused }] = useState(() => {
@@ -79,6 +80,7 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
     let left = false;
     void runMediaPreflight().then((result) => {
       if (left) return;
+      if (result.ok) setEngine(result.engine);
       setView(result.ok ? { kind: 'ready', engine: result.engine } : { kind: 'unsupported', variant: result.reason });
     });
     return () => { left = true; };
@@ -238,7 +240,7 @@ export default function BrowserDesktopPage({ deviceId }: { deviceId: string }) {
           </StateCard>
         );
       case 'unsupported':
-        return <UnsupportedBrowserCard key={view.variant} deviceId={deviceId} variant={view.variant} />;
+        return <UnsupportedBrowserCard key={view.variant} deviceId={deviceId} variant={view.variant} pluginMayBeLoading={engine === 'other'} />;
       case 'ready':
         return (
           <StateCard

@@ -62,6 +62,17 @@ describe('InvoiceLineDevices (#3205 W07)', () => {
     expect(screen.getByTestId('invoice-line-device-e2')).toBeTruthy();
   });
 
+  it('links a billed device to its page, and leaves a removed one as text', async () => {
+    fetchSpy.mockResolvedValue(response({ recorded: true, total: 2, nextCursor: null, devices: [
+      device(), device({ id: 'e2', deviceId: null, hostname: 'gone-01' }),
+    ] }));
+    render(<InvoiceLineDevices invoiceId="i1" line={line()} />);
+    await userEvent.click(screen.getByTestId('invoice-line-devices-toggle-l1'));
+    expect(await screen.findByRole('link', { name: 'alpha-01' })).toHaveAttribute('href', '/devices/d1');
+    expect(screen.getByTestId('invoice-line-device-e2')).toHaveTextContent('gone-01');
+    expect(screen.queryByRole('link', { name: 'gone-01' })).toBeNull();
+  });
+
   it('shows the device-removed marker for a null deviceId', async () => {
     fetchSpy.mockResolvedValue(response({ recorded: true, total: 1, nextCursor: null, devices: [device({ deviceId: null })] }));
     render(<InvoiceLineDevices invoiceId="i1" line={line({ deviceCount: 1 })} />);

@@ -2,7 +2,8 @@ import { createContext, useContext, useRef, type ReactNode } from "react";
 import { fetchWithAuth } from "../../../stores/auth";
 
 export type EntityRead = { ok: boolean; status: number; body: any };
-type ReadEntity = (url: string) => Promise<EntityRead>;
+/** `again`: do not take the answer that was kept; the new one is kept in its place. */
+type ReadEntity = (url: string, options?: { again?: boolean }) => Promise<EntityRead>;
 
 const readNow: ReadEntity = async (url) => {
   const res = await fetchWithAuth(url);
@@ -18,12 +19,15 @@ const EntityReadsContext = createContext<ReadEntity>(readNow);
  */
 export function EntityReads({ children }: { children: ReactNode }) {
   const reads = useRef(new Map<string, Promise<EntityRead>>());
-  const readShared = useRef<ReadEntity>((url) => {
+  const readShared = useRef<ReadEntity>((url, options) => {
     const known = reads.current.get(url);
-    if (known) return known;
+    if (known && !options?.again) return known;
     const read = readNow(url);
     reads.current.set(url, read);
-    const forget = () => reads.current.delete(url);
+    // Only this read: a newer one may stand in its place.
+    const forget = () => {
+      if (reads.current.get(url) === read) reads.current.delete(url);
+    };
     read.then((answer) => { if (!answer.ok) forget(); }, forget);
     return read;
   });

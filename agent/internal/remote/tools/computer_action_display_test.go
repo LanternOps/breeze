@@ -43,6 +43,30 @@ func runAs(t *testing.T, goos string, origin func(int) (int, int, error), payloa
 
 func runOnDesktop(t *testing.T, goos string, secure bool, origin func(int) (int, int, error), payload map[string]any) (*windowsInput, CommandResult) {
 	t.Helper()
+	stubFrameSizes(t, fixedSize(1920, 1080), fixedSize(1920, 1080))
+	return runWithFrameSizes(t, goos, secure, origin, payload)
+}
+
+type frameSize func(monitor int) (int, int, error)
+
+func fixedSize(w, h int) frameSize {
+	return func(int) (int, int, error) { return w, h, nil }
+}
+
+func unreadableSize(int) (int, int, error) { return 0, 0, errors.New("no size") }
+
+// stubFrameSizes replaces the display sizes, so no test reads the real screen.
+func stubFrameSizes(t *testing.T, display, primary frameSize) {
+	t.Helper()
+	prevSize, prevPrimary := captureSize, primaryCaptureSize
+	t.Cleanup(func() { captureSize, primaryCaptureSize = prevSize, prevPrimary })
+	captureSize = display
+	primaryCaptureSize = func() (int, int, error) { return primary(0) }
+}
+
+// runWithFrameSizes is runOnDesktop after the test's own stubFrameSizes.
+func runWithFrameSizes(t *testing.T, goos string, secure bool, origin func(int) (int, int, error), payload map[string]any) (*windowsInput, CommandResult) {
+	t.Helper()
 	prevInput, prevOrigin, prevSecure, prevOS := newInputHandler, findScreenOrigin, onSecureDesktop, inputOS
 	defer func() {
 		newInputHandler, findScreenOrigin, onSecureDesktop, inputOS = prevInput, prevOrigin, prevSecure, prevOS
@@ -127,7 +151,8 @@ func TestComputerActionOnWindowsSecureDesktopKeepsThePosition(t *testing.T) {
 	}
 }
 
-// macOS keeps the coordinates it was given and never asks for an origin.
+// On a display that is not wider than the picture, macOS keeps the coordinates
+// it was given. It never asks for an origin.
 func TestComputerActionOnDarwinIsUnchanged(t *testing.T) {
 	origin := func(int) (int, int, error) {
 		t.Error("origin looked up on darwin")

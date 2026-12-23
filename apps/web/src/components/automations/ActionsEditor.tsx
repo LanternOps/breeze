@@ -12,9 +12,9 @@ type ScriptsT = TFunction<'scripts'>;
 // module for its default export) — a back-edge there would recreate the
 // circular-init hazard `automationActions.ts` documents for the shared
 // validators. Trivial one-line shapes; duplication is cheaper than the risk.
-export type Script = { id: string; name: string; runAs?: 'system' | 'user' | 'elevated' };
-export type NotificationChannel = { id: string; name: string; type: string };
-export type SoftwareCatalogItem = { id: string; name: string; vendor?: string };
+export type Script = { id: string; name: string; orgId?: string | null; runAs?: 'system' | 'user' | 'elevated' };
+export type NotificationChannel = { id: string; name: string; type: string; orgId?: string | null };
+export type SoftwareCatalogItem = { id: string; name: string; vendor?: string; orgId?: string | null };
 
 const getActionTypeOptions = (t: ScriptsT, allowAiTriage: boolean) => [
   { value: 'run_script', label: t('automationForm.actionTypes.runScript') },

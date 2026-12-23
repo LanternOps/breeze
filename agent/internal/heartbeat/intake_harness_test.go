@@ -87,9 +87,22 @@ func (s *hookedStore) Disown(id, requestID string) (identity cmdstore.Identity, 
 	return identity, err
 }
 
+func (s *hookedStore) Recover() (err error) {
+	if hooked := s.around("Recover", "", func() { err = s.Store.Recover() }); hooked != nil {
+		return hooked
+	}
+	if err == nil {
+		s.degraded.Store(false)
+	}
+	return err
+}
+
 func (s *hookedStore) Renew() (err error) {
 	if hooked := s.around("Renew", "", func() { err = s.Store.Renew() }); hooked != nil {
 		return hooked
+	}
+	if err == nil {
+		s.degraded.Store(false)
 	}
 	return err
 }

@@ -112,6 +112,66 @@ describe('InvoicesPage bulk actions', () => {
     wireDefault();
   });
 
+  describe('Issue for a selection', () => {
+    const posts = () => fetchWithAuth.mock.calls.filter((c) => String(c[0]).includes('/bulk-issue'));
+    const answer = (issue: () => Promise<Response>) => fetchWithAuth.mockImplementation((url: string) => {
+      if (String(url).includes('/bulk-issue')) return issue();
+      if (String(url) === '/accounting/providers') return Promise.resolve(json(providersBody));
+      if (String(url).includes('/orgs/organizations')) return Promise.resolve(json({ data: [] }));
+      return Promise.resolve(json({ data: INVOICES }));
+    });
+    const ask = async () => {
+      render(<InvoicesPage />);
+      await screen.findByTestId(`invoices-row-${I1}`);
+      fireEvent.click(screen.getByTestId(`invoices-select-${I1}`));
+      fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+      fireEvent.click(screen.getByTestId('invoices-bulk-action-issue'));
+      return screen.findByTestId('invoices-bulk-issue-question');
+    };
+
+    it('asks first and says what becomes of the invoices', async () => {
+      const question = await ask();
+      expect(question).toHaveTextContent('2');
+      expect(question).toHaveTextContent(/automatic payment .* notice/i);
+      expect(question).toHaveTextContent(/cannot be issued, are skipped/i);
+      expect(question).toHaveTextContent(/invoice number/i);
+      expect(question).toHaveTextContent(/no longer be edited/i);
+      expect(question).toHaveTextContent(/skipped/i);
+      expect(posts()).toHaveLength(0);
+    });
+
+    it('sends the invoices that were asked about, once', async () => {
+      await ask();
+      answer(async () => json({ data: { total: 2, succeeded: 2, skipped: 0, failed: 0, skippedReasons: {} } }));
+      const confirm = screen.getByTestId('invoices-bulk-issue-confirm');
+      act(() => { confirm.click(); confirm.click(); });
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' })));
+      expect(posts()).toHaveLength(1);
+      expect(JSON.parse(posts()[0]![1].body).ids.sort()).toEqual([I1, I2].sort());
+    });
+
+    it('sends the invoices that the question named, also when the selection changed behind it', async () => {
+      await ask();
+      answer(async () => json({ data: { total: 2, succeeded: 2, skipped: 0, failed: 0, skippedReasons: {} } }));
+      fireEvent.click(screen.getByTestId(`invoices-select-${I2}`));
+      expect(screen.getByTestId(`invoices-select-${I2}`)).not.toBeChecked();
+      fireEvent.click(screen.getByTestId('invoices-bulk-issue-confirm'));
+      await waitFor(() => expect(posts()).toHaveLength(1));
+      expect(JSON.parse(posts()[0]![1].body).ids.sort()).toEqual([I1, I2].sort());
+    });
+
+    it('says that the result is not known when no answer came, and reads the list again', async () => {
+      await ask();
+      answer(() => Promise.reject(new TypeError('Failed to fetch')));
+      const lists = () => fetchWithAuth.mock.calls.filter((c) => /^\/invoices(\?|$)/.test(String(c[0]))).length;
+      const before = lists();
+      fireEvent.click(screen.getByTestId('invoices-bulk-issue-confirm'));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+      await waitFor(() => expect(lists()).toBeGreaterThan(before));
+      expect(posts()).toHaveLength(1);
+    });
+  });
+
   it('selects rows and posts ids to /invoices/bulk-delete', async () => {
     render(<InvoicesPage />);
     await screen.findByTestId(`invoices-row-${I1}`);

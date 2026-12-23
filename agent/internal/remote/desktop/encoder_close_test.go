@@ -52,6 +52,9 @@ var encoderAfterCloseCalls = map[string]struct {
 	"BackendName":           {false, func(v *VideoEncoder) error { v.BackendName(); return nil }},
 	"BackendIsHardware":     {false, func(v *VideoEncoder) error { v.BackendIsHardware(); return nil }},
 	"BackendIsPlaceholder":  {false, func(v *VideoEncoder) error { v.BackendIsPlaceholder(); return nil }},
+	"Bitrate":               {false, func(v *VideoEncoder) error { v.Bitrate(); return nil }},
+	"DropOldPictures":       {false, func(v *VideoEncoder) error { v.DropOldPictures(); return nil }},
+	"RefreshesQuality":      {false, func(v *VideoEncoder) error { v.RefreshesQuality(); return nil }},
 }
 
 // #14989: a viewer message that arrives while the session closes reaches the

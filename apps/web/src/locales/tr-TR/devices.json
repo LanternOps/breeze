@@ -4409,6 +4409,11 @@
     "never": "Hiçbir zaman",
     "none": "Yok",
     "noDomain": "Bildirilen AD etki alanı yok",
+    "pageNote": "Yalnızca bu sayfadaki cihazları gruplandırır: rapordaki {{total}} cihazdan {{shown}} tanesi.",
+    "onThisPage": "Bu sayfadaki cihazlar: {{shown}}",
+    "showDomain": "Bu etki alanının tüm sayfalardaki cihazlarını göster",
+    "domain": "AD etki alanı",
+    "clearDomain": "Tüm etki alanlarını göster",
     "pdcContext": "PDC, bağlam sağlamak için en üste sabitlenir ve seçilen filtrelerin veya sayfanın dışında kalabilir.",
     "pdcMissing": "PDC, erişebildiğiniz envantere kayıtlı değil. Erişim kapsamınızın dışında olabilir.",
     "exportCurrent": "Güncel CSV’yi dışa aktar",
@@ -5758,6 +5763,10 @@
     "agent": "Temsilci",
     "forbidden": "Bu cihaza erişiminiz yok.",
     "errorTitle": "Bu cihaz yüklenemedi",
-    "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantı güncel olmayabilir."
+    "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantı güncel olmayabilir.",
+    "remoteToolsPolicy": "Uzaktan araçlar bir politika nedeniyle devre dışı bırakıldı",
+    "remoteToolsPolicyNamed": "Uzaktan araçlar \"{{name}}\" politikası tarafından devre dışı bırakıldı",
+    "actionBusy": "Başka bir işlem hâlâ gönderiliyor. Birazdan yeniden deneyin.",
+    "removalPending": "Bu cihaz zaten çıkarılıyor. Durdurmak için \"Geri al\" seçeneğini kullanın."
   }
 }

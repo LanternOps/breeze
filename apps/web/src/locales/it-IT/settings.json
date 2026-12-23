@@ -5717,6 +5717,9 @@
     "saveTheItemFirstThenAddAProductImage": "Salva prima l'articolo, poi aggiungi un'immagine prodotto.",
     "thisItemIsABundle": "Questo articolo è un bundle",
     "groupsOtherCatalogItemsSoldTogether": "Raggruppa altri articoli del catalogo venduti insieme.",
+    "taxable": "Imponibile",
+    "taxableHint": "Le nuove righe riprendono questo valore. Le righe di preventivi e fatture mantengono il proprio; la prossima fattura da un contratto riprende il nuovo valore dell’articolo. Le parti dei ticket sono sempre fatturate come imponibili.",
+    "taxableBundleHint": "Un bundle aggiunto a una fattura è sempre imponibile, qualunque sia questo valore. Le nuove righe riprendono questo valore. Le righe di preventivi e fatture mantengono il proprio; la prossima fattura da un contratto riprende il nuovo valore dell’articolo. Le parti dei ticket sono sempre fatturate come imponibili.",
     "itemsIncludedInThisBundle": "Articoli inclusi in questo bundle",
     "addComponent": "Aggiungi componente",
     "loadingComponents": "Caricamento componenti.",
@@ -5809,6 +5812,7 @@
     "sKU": "SKU",
     "cost": "Costo",
     "bundle": "Bundle",
+    "notTaxable": "Non imponibile",
     "loadingComponents": "Caricamento componenti.",
     "couldnRsquoTLoadComponents": "Impossibile caricare i componenti.",
     "retry": "Riprova",
@@ -8497,12 +8501,14 @@
       "title": "Limite del partner",
       "description": "L'impostazione più ampia che qualsiasi organizzazione di questo partner può utilizzare. Le singole organizzazioni possono solo restringerla.",
       "readOnly": "Solo un amministratore partner con accesso completo alle organizzazioni può modificare il limite.",
+      "readFailed": "Non è stato possibile leggere il limite del partner.",
       "missing": "Il tuo partner non ha ancora concesso un limite, quindi la modalità non presidiata non può essere abilitata qui."
     },
     "orgCard": {
       "title": "Questa organizzazione",
       "description": "Un'autorizzazione esplicita. La modalità non presidiata resta disattivata finché sia il limite del partner sia questo interruttore non lo consentono.",
-      "noOrgSelected": "Seleziona un'organizzazione per gestirne le impostazioni di creazione script."
+      "noOrgSelected": "Seleziona un'organizzazione per gestirne le impostazioni di creazione script.",
+      "notSavedAfterSwitch": "L’organizzazione è stata cambiata prima del salvataggio delle impostazioni. Non è stato salvato nulla."
     },
     "fields": {
       "proposingEnabled": "Consenti all'IA di proporre script",
@@ -8892,6 +8898,7 @@
     "limitedOrgs": "Solo {{count}} org",
     "catchAll": "Corrisponde a ogni ticket",
     "noActions": "Non imposta nulla",
+    "categoryOff": "Categoria disattivata: {{name}}",
     "enabledLabel": "Attiva la regola {{name}}",
     "enabledOn": "Regola attivata",
     "enabledOff": "Regola disattivata",
@@ -8968,6 +8975,9 @@
       "noChange": "Nessuna modifica",
       "unavailableUser": "Utente non disponibile",
       "unavailableStatus": "Stato non disponibile",
+      "unavailableCategory": "Categoria non disponibile",
+      "categoryOff": "{{name}} (disattivata)",
+      "categoryNotRead": "Categoria salvata, impossibile leggerne il nome",
       "enabled": "Attiva",
       "save": "Salva",
       "saving": "Salvataggio...",

@@ -4409,6 +4409,11 @@
     "never": "Mai",
     "none": "Nessuno",
     "noDomain": "Nessun dominio AD segnalato",
+    "pageNote": "Raggruppa solo i dispositivi di questa pagina: {{shown}} di {{total}} nel report.",
+    "onThisPage": "Dispositivi in questa pagina: {{shown}}",
+    "showDomain": "Mostra i dispositivi di questo dominio da tutte le pagine",
+    "domain": "Dominio AD",
+    "clearDomain": "Mostra tutti i domini",
     "pdcContext": "Il PDC è fissato in alto come riferimento e potrebbe non rientrare nei filtri o nella pagina selezionati.",
     "pdcMissing": "Il PDC non è registrato nell’inventario accessibile. Potrebbe essere fuori dal tuo ambito di accesso.",
     "exportCurrent": "Esporta CSV attuale",
@@ -5758,6 +5763,10 @@
     "agent": "Agente",
     "forbidden": "Non hai accesso a questo dispositivo.",
     "errorTitle": "Impossibile caricare questo dispositivo",
-    "notFoundDetail": "Dispositivo non trovato. Potrebbe essere stato eliminato oppure il link non è aggiornato."
+    "notFoundDetail": "Dispositivo non trovato. Potrebbe essere stato eliminato oppure il link non è aggiornato.",
+    "remoteToolsPolicy": "Strumenti remoti disabilitati da un criterio",
+    "remoteToolsPolicyNamed": "Strumenti remoti disabilitati dal criterio \"{{name}}\"",
+    "actionBusy": "È ancora in corso l'invio di un'altra azione. Riprova tra un momento.",
+    "removalPending": "La rimozione di questo dispositivo è già in corso. Usa \"Annulla\" per interromperla."
   }
 }

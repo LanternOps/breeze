@@ -89,6 +89,22 @@ export default function TicketRoutingRuleDrawer({
   const partnerWide = form.ownerScope === 'partner';
   const disabled = readOnly || saving;
 
+  /** The rule's category, while the list of active ones does not hold it. */
+  const storedCategoryOption = (id: string) => {
+    if (!id) return null;
+    const category = lookups.categoryState(id);
+    if (category.kind === 'active') return null;
+    const label =
+      category.kind === 'off'
+        ? t('ticketRouting.drawer.categoryOff', { name: category.name })
+        : category.kind === 'unavailable'
+          ? t('ticketRouting.drawer.unavailableCategory')
+          : category.kind === 'notRead'
+            ? t('ticketRouting.drawer.categoryNotRead')
+            : t('common:states.loading');
+    return <option value={id}>{label}</option>;
+  };
+
   const validate = (): string | null => {
     if (!form.name.trim()) return t('ticketRouting.errors.nameRequired');
     if (isCreate && form.ownerScope === 'organization' && !form.orgId) return t('ticketRouting.errors.orgRequired');
@@ -348,6 +364,7 @@ export default function TicketRoutingRuleDrawer({
               onChange={(e) => set('matchCategoryId', e.target.value)}
             >
               <option value="">{t('ticketRouting.drawer.any')}</option>
+              {storedCategoryOption(form.matchCategoryId)}
               {lookups.categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -444,6 +461,7 @@ export default function TicketRoutingRuleDrawer({
               onChange={(e) => set('setCategoryId', e.target.value)}
             >
               <option value="">{t('ticketRouting.drawer.noChange')}</option>
+              {storedCategoryOption(form.setCategoryId)}
               {lookups.categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}

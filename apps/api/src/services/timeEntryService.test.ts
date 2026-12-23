@@ -2327,6 +2327,15 @@ it('timesheet selects billing stamps and the archived-capable work type label', 
   }));
 });
 
+it('the timesheet and the entry list select the name of the entry\'s organization', async () => {
+  dbMocks.selectArgs = [];
+  dbMocks.selectResults = [[], [], [{ count: 0 }]];
+  await getTimesheet('u-1', new Date('2026-06-08T00:00:00Z'));
+  await listTimeEntries({ limit: 50, offset: 0 });
+  expect(dbMocks.selectArgs[0]).toHaveProperty('orgName');
+  expect(dbMocks.selectArgs[1]).toHaveProperty('orgName');
+});
+
 describe('workTypeId validation (finding 1: unvalidated id -> composite FK 23503 -> raw 500)', () => {
   const unknownWorkType = '99999999-9999-4999-8999-999999999999';
   const span = {

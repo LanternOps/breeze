@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} of the {{total}} selected flows have a step that needs approval. They will wait for a person at that step on every run. To approve steps in advance, enable each flow on its own.",
     "enableNoneWaiting": "None of the {{total}} selected flows has a step that needs approval.",
     "webhookSecretCleared": "Enabling cleared the webhook secret of the flows below. Every request to them is refused until you create a new secret and give it to the sender.",
+    "webhookSecretUnread": "The flows below were enabled, but it could not be read whether that cleared their webhook secret. If it did, requests to them are refused until you create a new secret.",
     "alreadyEnabled": "Already enabled",
     "notEnabled": "Not enabled",
     "notDraft": "Only a draft that was never published can be deleted",
@@ -380,8 +381,13 @@
     "draftDeleted": "Draft deleted"
   },
   "disable": {
-    "title": "Disable flow",
-    "message": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later."
+    "title_one": "Disable flow",
+    "title_other": "Disable {{count}} flows",
+    "message_one": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later.",
+    "message_other": "Disabling stops new runs of these flows and cancels their runs that are in progress. You can enable the flows again later.",
+    "leftOut_one": "{{count}} of the selected flows is left out, because it is not enabled.",
+    "leftOut_other": "{{count}} of the selected flows are left out, because they are not enabled.",
+    "none": "None of the selected flows is enabled, so there is nothing to disable."
   },
   "webhook": {
     "title": "Webhook",
@@ -839,7 +845,9 @@
     "owner": {
       "title": "Owner",
       "organization": "This organization only",
-      "partner": "All organizations"
+      "oneOrganization": "One organization",
+      "partner": "All organizations",
+      "unset": "Choose whether this flow is for one organization or for all of them before saving."
     },
     "enabledReadOnly": "This flow is enabled, so it can't be edited. Disable it to make changes, then enable it again.",
     "disableAndEdit": "Disable and edit",
@@ -983,6 +991,7 @@
     "shadowLine": "This flow is shadowing a job. It goes live from the job's Switch, not from here.",
     "triggersInvalid": "Fix the triggers marked above before saving.",
     "targetUnset": "Choose the devices in the Devices section before saving.",
+    "orgUnset": "Choose the organization this flow belongs to before saving.",
     "validation": {
       "name": "Give the flow a name (up to 120 characters).",
       "steps": "A flow needs at least one action, and no more than the limit.",

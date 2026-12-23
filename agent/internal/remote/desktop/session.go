@@ -128,9 +128,8 @@ type Session struct {
 	cursorStreamEnabled atomic.Bool
 
 	// localInputBlocked tracks whether THIS session currently holds a local-input
-	// block reference with the InputBlockManager (issue #966). It guards the
-	// refcount so that repeated block_local_input toggles and the session-end
-	// cleanup each adjust the manager's refcount at most once per session.
+	// block reference with the InputBlockManager (issue #966), so that doCleanup
+	// goes to the manager only when there is something to give back.
 	// Disabled by default; viewer engages via the block_local_input control msg.
 	localInputBlocked atomic.Bool
 	// inputBlockEnded is set by doCleanup before it looks at
@@ -143,6 +142,11 @@ type Session struct {
 	// message of the old one is handled. doCleanup does not take it: the end
 	// of a session must not wait for the operating system to engage a block.
 	inputBlockMu sync.Mutex
+	// inputBlockWatched is the manager that tells this session about changes of
+	// the block, once the viewer has used the switch.
+	inputBlockWatched atomic.Pointer[InputBlockManager]
+	// inputBlockStatusSent sees every status sent to the viewer. Tests only.
+	inputBlockStatusSent func(body map[string]any)
 
 	// capturerSwapped is set by switch_monitor. The capture loop checks and
 	// clears it to re-read s.capturer and reinitialize GPU pipeline state.
@@ -155,6 +159,24 @@ type Session struct {
 	// capturersReleased is set under mu once doCleanup has taken the capturers
 	// to close them. A monitor switch that finishes later closes its own.
 	capturersReleased bool
+	// cursorSource is the capturer the session started with. The cursor stream
+	// reads the pointer from it for the whole session, also after a monitor
+	// switch. Set in StartSession before the capture loop starts.
+	cursorSource ScreenCapturer
+
+	// freshFrameDue (unix nanos, 0 = nobody asked) is when the viewer's oldest
+	// open request for a fresh picture may be taken. Any goroutine sets it
+	// (requestFreshFrame), the capture goroutine takes it.
+	freshFrameDue atomic.Int64
+	// monitorSwitchedAt (unix nanos, 0 = never) is when monitor_switched was
+	// last sent for a monitor switch. The re-sends count from it.
+	monitorSwitchedAt atomic.Int64
+	// idleAnswered: a PLI/FIR from the viewer's idle timer was answered in this
+	// still period. The RTCP reader sets it (answerPictureLoss), a frame that
+	// shows a change clears it.
+	idleAnswered atomic.Bool
+	// fresh is the capture goroutine's side of them.
+	fresh freshFrames
 
 	// gpuEncodeErrors tracks consecutive GPU encode failures. The GPU path
 	// is only permanently disabled after 3+ consecutive errors to allow the
@@ -714,6 +736,21 @@ func (s *Session) doCleanup() {
 		// Before anything else is torn down: nothing this session pressed may
 		// stay pressed on the customer's machine.
 		s.closeInput()
+		// Auto-release any local-input block this session engaged (issue #966).
+		// Early, so that nothing below can delay it, but after the held keys
+		// were released on the input thread.
+		// A block that is being engaged right now is released by
+		// handleBlockLocalInput, which sees inputBlockEnded.
+		s.inputBlockEnded.Store(true)
+		if m := s.inputBlockWatched.Load(); m != nil {
+			m.unwatch(s)
+		}
+		if s.localInputBlocked.CompareAndSwap(true, false) {
+			if err := GetInputBlockManager().releaseFor(s); err != nil {
+				slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())
+			}
+		}
+
 		if s.trickle != nil {
 			s.trickle.stop()
 		}
@@ -727,6 +764,7 @@ func (s *Session) doCleanup() {
 			s.cursorDC.Close()
 		}
 		s.clearCachedEncodedFrame()
+		s.dropKeptFrame() // the capture loop has ended
 		if enc := s.encoder.Load(); enc != nil {
 			enc.Close()
 		}
@@ -759,19 +797,6 @@ func (s *Session) doCleanup() {
 
 		if err := GetWallpaperManager().Restore(); err != nil {
 			slog.Warn("Failed to restore wallpaper", "session", s.id, "error", err.Error())
-		}
-
-		// Auto-release any local-input block this session engaged (issue #966).
-		// CompareAndSwap ensures we only decrement the manager's refcount if this
-		// session was actually holding a block — never leave the local user
-		// locked out after a session ends.
-		// A block that is being engaged right now is released by
-		// handleBlockLocalInput, which sees inputBlockEnded.
-		s.inputBlockEnded.Store(true)
-		if s.localInputBlocked.CompareAndSwap(true, false) {
-			if err := GetInputBlockManager().Release(); err != nil {
-				slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())
-			}
 		}
 
 		// Last: in helper mode this is an IPC write that can block, and

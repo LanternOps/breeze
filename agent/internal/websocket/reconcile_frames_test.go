@@ -80,7 +80,8 @@ func TestReconcileConstantsMatchFixture(t *testing.T) {
 		},
 		"limits": map[string]any{
 			"commandsPerRequest":      ReconcileCommandsPerRequest,
-			"requestsPerConnection":   ReconcileRequestsPerConnection,
+			"requestsPerWindow":       ReconcileRequestsPerWindow,
+			"requestWindowMs":         ReconcileRequestWindow.Milliseconds(),
 			"answerTtlMs":             ReconcileAnswerTTL.Milliseconds(),
 			"inFlightWindowMs":        ReconcileInFlightWindow.Milliseconds(),
 			"lostHeartbeatAskAfterMs": ReconcileLostHeartbeatAskAfter.Milliseconds(),

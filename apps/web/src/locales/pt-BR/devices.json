@@ -4409,6 +4409,11 @@
     "never": "Nunca",
     "none": "Nenhum",
     "noDomain": "Nenhum domínio do AD informado",
+    "pageNote": "Agrupa apenas os dispositivos desta página: {{shown}} de {{total}} no relatório.",
+    "onThisPage": "Dispositivos nesta página: {{shown}}",
+    "showDomain": "Mostrar os dispositivos deste domínio de todas as páginas",
+    "domain": "Domínio do AD",
+    "clearDomain": "Mostrar todos os domínios",
     "pdcContext": "O PDC é fixado como referência e pode estar fora dos filtros ou da página selecionados.",
     "pdcMissing": "O PDC não está cadastrado no inventário acessível. Ele pode estar fora do seu escopo de acesso.",
     "exportCurrent": "Exportar CSV atual",
@@ -5758,6 +5763,10 @@
     "agent": "Agente",
     "forbidden": "Você não tem acesso a este dispositivo.",
     "errorTitle": "Não foi possível carregar este dispositivo",
-    "notFoundDetail": "Dispositivo não encontrado. Ele pode ter sido excluído ou o link está desatualizado."
+    "notFoundDetail": "Dispositivo não encontrado. Ele pode ter sido excluído ou o link está desatualizado.",
+    "remoteToolsPolicy": "Ferramentas remotas desativadas por uma política",
+    "remoteToolsPolicyNamed": "Ferramentas remotas desativadas pela política \"{{name}}\"",
+    "actionBusy": "Outra ação ainda está sendo enviada. Tente novamente em instantes.",
+    "removalPending": "Este dispositivo já está sendo removido. Use \"Desfazer\" para interromper."
   }
 }

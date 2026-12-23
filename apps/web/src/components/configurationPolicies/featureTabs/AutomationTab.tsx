@@ -780,6 +780,7 @@ export default function AutomationTab({
                                   }
                                   endpoint="/scripts?limit=200"
                                   itemEndpoint="/scripts"
+                                  serverSearch
                                   label={i18n.t(
                                     "policies:configurationPolicies.featureTabs.automationTab.script",
                                   )}
@@ -928,6 +929,7 @@ export default function AutomationTab({
                                     }
                                     endpoint="/software/catalog?limit=100"
                                     itemEndpoint="/software/catalog"
+                                    serverSearch
                                     label={i18n.t(
                                       "policies:configurationPolicies.featureTabs.automationTab.software",
                                     )}

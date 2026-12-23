@@ -248,7 +248,8 @@ describe('first-frame input gate (#12358)', () => {
     }
     await act(async () => { read('copied here'); });
     await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
-    expect(s.peer.clipboard.sent).toHaveLength(1);
+    // Neither the clipboard nor the key: the paste was cancelled as a whole.
+    expect(s.peer.clipboard.sent).toHaveLength(replaced ? 0 : 1);
     expect(inputTypes(s.peer)).toEqual(sent);
   });
 

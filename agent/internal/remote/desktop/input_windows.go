@@ -5,11 +5,9 @@ package desktop
 import (
 	"fmt"
 	"log/slog"
-	"runtime"
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 	"unsafe"
 )
 
@@ -81,12 +79,11 @@ type input struct {
 
 // Compile-time proof that the Windows handler offers literal text injection, so
 // InjectText takes the layout-independent path rather than key synthesis.
-var (
-	_ TextTyper       = (*WindowsInputHandler)(nil)
-	_ TypeCharHandler = (*WindowsInputHandler)(nil)
-)
+var _ threadInjector = (*WindowsInputHandler)(nil)
 
-// WindowsInputHandler handles input on Windows
+// WindowsInputHandler injects input on Windows. Its injecting methods run only
+// on the input thread, which is attached to the active input desktop: callers
+// get it from NewInputHandler, behind a threadInputHandler.
 type WindowsInputHandler struct {
 	mu           sync.Mutex
 	buttonDown   bool // true while any mouse button is held (between down/up)
@@ -98,12 +95,6 @@ type WindowsInputHandler struct {
 	cachedCH     int
 	metricsValid bool
 
-	// Secure desktop support: the input handler goroutine must be on the
-	// same desktop as the active input desktop for SendInput to work.
-	threadLocked    bool
-	lastDesktopSync time.Time
-	currentDesktop  uintptr
-
 	// W2c lock-key sync (sequenced sessions only; see lockSyncFor).
 	capsSync lockKeySync
 	numSync  lockKeySync
@@ -111,7 +102,7 @@ type WindowsInputHandler struct {
 
 // NewInputHandler creates a Windows input handler
 func NewInputHandler(_ string) InputHandler {
-	return &WindowsInputHandler{}
+	return &threadInputHandler{thread: windowsInputThread, inner: &WindowsInputHandler{}}
 }
 
 // InputAvailable always returns true on Windows — SendInput works in all
@@ -128,11 +119,6 @@ func (h *WindowsInputHandler) SetDisplayOffset(x, y int) {
 func (h *WindowsInputHandler) SetAtLoginWindow(_ bool) {}
 
 func (h *WindowsInputHandler) SendMouseMove(x, y int) error {
-	// Ensure we're on the active input desktop. Without this, SendInput from
-	// a standalone InputHandler (e.g., computer_action) is silently dropped
-	// by Windows for DWM-managed elements (title bar, Start, taskbar).
-	h.ensureInputDesktop()
-
 	h.mu.Lock()
 	dragging := h.buttonDown
 	h.mu.Unlock()
@@ -204,10 +190,6 @@ func (h *WindowsInputHandler) screenToAbsolute(x, y int) (absX, absY int32, ok b
 }
 
 func (h *WindowsInputHandler) SendMouseClick(x, y int, button string) error {
-	// Ensure we're on the active input desktop so DWM-managed elements
-	// (title bar buttons, Start menu, taskbar) receive the click.
-	h.ensureInputDesktop()
-
 	// Ensure screen metrics are cached for coordinate conversion.
 	h.mu.Lock()
 	if !h.metricsValid {
@@ -344,7 +326,6 @@ func (h *WindowsInputHandler) SendKeyPress(key string, modifiers []string) error
 // sendKeyPress is SendKeyPress with the W2c physical key code. Modifiers stay
 // on the VK path: they are names, not physical keys.
 func (h *WindowsInputHandler) sendKeyPress(code, key string, modifiers []string) error {
-	h.ensureInputDesktop()
 	// Press modifiers
 	for _, mod := range modifiers {
 		h.sendModifierKey(mod, false)
@@ -408,7 +389,6 @@ func (h *WindowsInputHandler) sendModifierKey(mod string, up bool) {
 // ResetModifierState releases every modifier key Windows reports down:
 // "Release stuck keys" for a modifier no held record names (issue #9595).
 func (h *WindowsInputHandler) ResetModifierState() error {
-	h.ensureInputDesktop()
 	releases := winStuckModifiers(func(vk uint16) bool {
 		r, _, _ := getAsyncKeyState.Call(uintptr(vk))
 		return r&0x8000 != 0
@@ -431,7 +411,6 @@ func (h *WindowsInputHandler) SendKeyDown(key string) error {
 // sendKeyDown presses the key identified by code (W2c, scancode) or, when
 // code is empty or not in winCodeKeys, by key name exactly as before W2c.
 func (h *WindowsInputHandler) sendKeyDown(code, key string) error {
-	h.ensureInputDesktop()
 	k, ok := winKeyInputFor(code, key, false, vkToScanCode)
 	if !ok {
 		slog.Warn("Unknown key — no VK mapping, input dropped", "key", key)
@@ -470,7 +449,8 @@ func (h *WindowsInputHandler) syncLockKeys(plan lockSyncPlan) {
 }
 
 // syncLockKey taps the lock key vk when its toggle state differs from want.
-// GetKeyState's low bit is the toggle state.
+// GetKeyState's low bit is the toggle state. It reads the calling thread's
+// state, and the input thread is also the one that injects the tap.
 func (h *WindowsInputHandler) syncLockKey(s *lockKeySync, vk uint16, want bool) {
 	read := func() (bool, bool) {
 		r, _, _ := getKeyState.Call(uintptr(vk))
@@ -502,20 +482,12 @@ const windowsUnicodeChunkUnits = 64
 // machine's keyboard layout — the macOS counterpart of the same guarantee is
 // CGEventKeyboardSetUnicodeString (issue #4089).
 func (h *WindowsInputHandler) TypeText(text string) error {
-	h.ensureInputDesktop()
 	for _, chunk := range chunkUTF16(text, windowsUnicodeChunkUnits) {
 		if err := sendUnicodeUnits(chunk); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-// TypeChar types a single Unicode character using KEYEVENTF_UNICODE.
-// This bypasses VK code mapping entirely and works for any character
-// including ":", "!", "@", non-ASCII, emoji, etc.
-func (h *WindowsInputHandler) TypeChar(ch rune) error {
-	return h.TypeText(string(ch))
 }
 
 // sendUnicodeUnits posts a key-down/key-up pair for each UTF-16 code unit in a
@@ -584,55 +556,7 @@ func (h *WindowsInputHandler) sendKeyUp(code, key string) error {
 	return nil
 }
 
-// ensureInputDesktop switches the input handler's thread to the active input
-// desktop so that SendInput works on the Winlogon/UAC secure desktop.
-// Only re-checks every 500ms to avoid overhead on every input event.
-func (h *WindowsInputHandler) ensureInputDesktop() {
-	h.mu.Lock()
-	now := time.Now()
-	if now.Sub(h.lastDesktopSync) < 500*time.Millisecond {
-		h.mu.Unlock()
-		return
-	}
-	h.lastDesktopSync = now
-	needsLock := !h.threadLocked
-	h.mu.Unlock()
-
-	// LockOSThread must be called outside the mutex to avoid scheduler issues.
-	if needsLock {
-		runtime.LockOSThread()
-		h.mu.Lock()
-		h.threadLocked = true
-		h.mu.Unlock()
-	}
-
-	hDesk, _, _ := procOpenInputDesktop.Call(0, 0, uintptr(desktopGenericAll))
-	if hDesk == 0 {
-		return
-	}
-
-	ret, _, _ := procSetThreadDesktop.Call(hDesk)
-	if ret == 0 {
-		// Already on this desktop, or can't switch — close the handle.
-		procCloseDesktop.Call(hDesk)
-		return
-	}
-
-	// Successfully switched — close old handle, store new one.
-	h.mu.Lock()
-	oldDesktop := h.currentDesktop
-	h.currentDesktop = hDesk
-	h.mu.Unlock()
-
-	if oldDesktop != 0 {
-		procCloseDesktop.Call(oldDesktop)
-	}
-}
-
 func (h *WindowsInputHandler) HandleEvent(event InputEvent) error {
-	// Ensure we're on the active input desktop (handles Winlogon/UAC switch).
-	h.ensureInputDesktop()
-
 	// Translate viewer-relative coordinates to virtual screen coordinates.
 	h.mu.Lock()
 	event.X += h.offsetX

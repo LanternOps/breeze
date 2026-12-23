@@ -28,6 +28,7 @@
     "enableWaiting_other": "{{waiting}} de los {{total}} flujos seleccionados tienen un paso que necesita aprobación. Esperarán a una persona en ese paso en cada ejecución. Para aprobar pasos por adelantado, habilita cada flujo por separado.",
     "enableNoneWaiting": "Ninguno de los {{total}} flujos seleccionados tiene un paso que necesite aprobación.",
     "webhookSecretCleared": "Al habilitar se borró el secreto del webhook de los flujos siguientes. Se rechazan todas sus solicitudes hasta que crees un secreto nuevo y se lo entregues al remitente.",
+    "webhookSecretUnread": "Los flujos siguientes se habilitaron, pero no se pudo leer si eso borró su secreto del webhook. Si fue así, sus solicitudes se rechazan hasta que crees un secreto nuevo.",
     "alreadyEnabled": "Ya está habilitado",
     "notEnabled": "No está habilitado",
     "notDraft": "Solo se puede eliminar un borrador que nunca se publicó",
@@ -380,8 +381,13 @@
     "draftDeleted": "Borrador eliminado"
   },
   "disable": {
-    "title": "Desactivar flujo",
-    "message": "Al desactivarlo se detienen las nuevas ejecuciones y se cancelan las que están en curso. Puede volver a activar el flujo más tarde."
+    "title_one": "Desactivar flujo",
+    "title_other": "Desactivar {{count}} flujos",
+    "message_one": "Al desactivarlo se detienen las nuevas ejecuciones y se cancelan las que están en curso. Puede volver a activar el flujo más tarde.",
+    "message_other": "Al desactivarlos se detienen las nuevas ejecuciones de estos flujos y se cancelan las que están en curso. Puede volver a activar los flujos más tarde.",
+    "leftOut_one": "Se omite {{count}} de los flujos seleccionados porque no está habilitado.",
+    "leftOut_other": "Se omiten {{count}} de los flujos seleccionados porque no están habilitados.",
+    "none": "Ninguno de los flujos seleccionados está habilitado, así que no hay nada que desactivar."
   },
   "webhook": {
     "title": "Webhook",
@@ -839,7 +845,9 @@
     "owner": {
       "title": "Propietario",
       "organization": "Solo esta organización",
-      "partner": "Todas las organizaciones"
+      "oneOrganization": "Una organización",
+      "partner": "Todas las organizaciones",
+      "unset": "Antes de guardar, elige si este flujo es para una organización o para todas."
     },
     "enabledReadOnly": "Este flujo está habilitado, por lo que no se puede editar. Deshabilítalo para hacer cambios y vuelve a habilitarlo después.",
     "disableAndEdit": "Deshabilitar y editar",
@@ -983,6 +991,7 @@
     "shadowLine": "Este flujo está en modo sombra para un trabajo. Entra en vivo desde el cambio del trabajo, no desde aquí.",
     "triggersInvalid": "Corrige los desencadenadores marcados arriba antes de guardar.",
     "targetUnset": "Elige los dispositivos en la sección Dispositivos antes de guardar.",
+    "orgUnset": "Elige la organización a la que pertenece este flujo antes de guardar.",
     "validation": {
       "name": "Ponle un nombre al flujo (hasta 120 caracteres).",
       "steps": "Un flujo necesita al menos una acción y no más que el límite.",

@@ -238,6 +238,20 @@ type Client struct {
 	// read without a lock.
 	OnConnected func()
 
+	// OnDisconnected, if set, is called once for each connection that was up, as
+	// soon as nothing more is read from it: also when the agent closed it itself
+	// (ForceReconnect), but not for a failed dial, and not after Stop. The write
+	// pump may still be busy. underWay holds the desktop sessions whose input is
+	// still being handled; the channel closes when that is through. No other
+	// input of that connection starts after the call. Must not block: it runs on
+	// the reconnect loop. Set once before Start().
+	OnDisconnected func(underWay map[string]<-chan struct{})
+
+	// QuickReconnectWanted, if set, says whether something depends on a quick
+	// return of a lost connection (quick_reconnect.go). Asked once for each wait
+	// of the reconnect loop. Must not block. Set once before Start().
+	QuickReconnectWanted func() bool
+
 	// OnResultWriteFailed, if set, is invoked from writePump when a command
 	// result popped off resultChan cannot be delivered to the wire — either the
 	// connection was already torn down (conn == nil) or WriteMessage returned an
@@ -479,7 +493,7 @@ func New(cfg *Config, handler CommandHandler) *Client {
 		cmdHandler:      handler,
 		done:            make(chan struct{}),
 		sendChan:        make(chan []byte, 256),
-		boundChan:       make(chan boundFrame, 1+ReconcileRequestsPerConnection),
+		boundChan:       make(chan boundFrame, 2+ReconcileRequestsPerWindow),
 		resultChan:      make(chan outboundResult, 256),
 		binaryFrameChan: make(chan []byte, 30),
 		orderedCmdChan:  make(chan Command, 512),
@@ -771,11 +785,13 @@ func (c *Client) buildWSURL() (string, error) {
 // again. Every path back to dial waits first (#8841): a failed dial waits the
 // jittered exponential step (or the server's Retry-After, if longer), and a
 // connection that ended waits according to who closed it and how — see
-// reconnectBackoff. The step resets only after a connection that lasted past
+// reconnectBackoff, and quickReturn for the shorter waits while a remote desktop
+// session depends on the connection. The step resets only after a connection that lasted past
 // stableConnectionThreshold.
 func (c *Client) reconnectLoop() {
 	backoff := newReconnectBackoff(wsRand)
 	backoff.firstWindow = c.firstWindow
+	waits := reconnectWaits{backoff: backoff, wanted: c.QuickReconnectWanted}
 
 	// Spread the first dial of the process (W09, #8148): a fleet restarted
 	// together must not upgrade in the same second.
@@ -808,7 +824,7 @@ func (c *Client) reconnectLoop() {
 				log.Debug("upgrade refused: device awaiting assignment")
 				continue
 			}
-			sleep = backoff.afterDialFailure(err)
+			sleep = waits.afterDialFailure(err)
 			log.Warn("connection failed", "error", err.Error(), "retryIn", sleep)
 		} else {
 			// Stop may have run while the dial was in flight: closeCurrentConn
@@ -830,6 +846,11 @@ func (c *Client) reconnectLoop() {
 			go c.writePump(pumpDone, writerDone)
 			readErr := c.readPump()
 			close(pumpDone)
+			// Before the wait for the write pump, which can hang in a write.
+			underWay := c.endDesktopInput()
+			if c.OnDisconnected != nil && !c.stopped() {
+				c.OnDisconnected(underWay)
+			}
 			<-writerDone
 			c.closeCurrentConn(false)
 			lasted := wsClock.Now().Sub(connStart)
@@ -839,13 +860,13 @@ func (c *Client) reconnectLoop() {
 			}
 
 			kind, code := classifyDisconnect(readErr, c.localClose.Swap(false))
-			if within, ok := c.takeDrainHint(); ok {
-				sleep = backoff.afterDrainedDisconnect(kind, lasted, within)
+			within, drained := c.takeDrainHint()
+			sleep = waits.afterLoss(kind, code, lasted, within, drained)
+			if drained {
 				log.Info("disconnected", "kind", kind.String(), "closeCode", code,
 					"connectedFor", lasted.Round(time.Second), "retryIn", sleep,
 					"drainWithin", within)
 			} else {
-				sleep = backoff.afterDisconnect(kind, lasted)
 				log.Info("disconnected", "kind", kind.String(), "closeCode", code,
 					"connectedFor", lasted.Round(time.Second), "retryIn", sleep)
 			}
