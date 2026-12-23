@@ -111,7 +111,14 @@ func (b Binding) Resolver() *net.Resolver {
 			if len(network) >= 3 && network[:3] == "tcp" {
 				protocol = "tcp"
 			}
-			return b.plainDialer(protocol, 0).DialContext(ctx, network, server.String())
+			conn, err := b.plainDialer(protocol, 0).DialContext(ctx, network, server.String())
+			if err != nil {
+				return nil, err
+			}
+			// The resolver does not look at ctx while it waits for the answer. It
+			// ends ctx itself after each exchange.
+			context.AfterFunc(ctx, func() { _ = conn.Close() })
+			return conn, nil
 		},
 	}
 }

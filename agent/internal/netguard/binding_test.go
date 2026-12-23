@@ -242,3 +242,27 @@ func TestBinding_ResolverSendsNothingWithoutAProof(t *testing.T) {
 		t.Fatal(err, srv.queries.Load(), asked)
 	}
 }
+
+// Go's resolver does not look at its context while it waits for an answer.
+func TestBinding_CancelEndsAWaitingLookup(t *testing.T) {
+	silent, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = silent.Close() }()
+	b := loopbackBinding(t)
+	b.Nameservers = []netip.AddrPort{silent.LocalAddr().(*net.UDPAddr).AddrPort()}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	conn, err := b.Resolver().Dial(ctx, "udp", "203.0.113.20:53")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	began := time.Now()
+	cancel()
+	if _, err := conn.Read(make([]byte, 512)); err == nil || time.Since(began) > 2*time.Second {
+		t.Fatal(err, time.Since(began))
+	}
+}
