@@ -73,6 +73,7 @@ import { resetSignalRecordingWindowForTests } from '../../jobs/backupSignalRecor
 import { reapStaleBackupJobs } from '../../jobs/staleCommandReaper';
 import { authMiddleware, type AuthContext } from '../../middleware/auth';
 import { createAgentWsHandlers } from '../../routes/agentWs';
+import { commandsRoutes } from '../../routes/agents/commands';
 import { hypervRoutes } from '../../routes/backup/hyperv';
 import { mssqlRoutes } from '../../routes/backup/mssql';
 import type { AiTool } from '../../services/aiTools';
@@ -421,6 +422,48 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     expect(job.errorLog).toContain('no completion after 24h');
   }, TIMEOUT);
 
+  runDb('is held to the no-transfer rule once a byte counter has advanced', async () => {
+    const { fx, jobId, commandId } = await start(kind);
+    await deliver(fx, fx, { type: 'backup_progress', commandId, progress: { phase: 'uploading', current: 10, total: 100 } });
+    expect((await readJob(jobId)).transferredSize).toBe(10);
+    await elapse(jobId, commandId, 3 * HOUR);
+    await progress(fx, commandId, 'executing');
+    await reap();
+    const job = await readJob(jobId);
+    expect(job.status).toBe('failed');
+    expect(job.errorLog).toContain('no data transferred or verified');
+  }, TIMEOUT);
+
+  runDb('records an acknowledgement that arrives over HTTP', async () => {
+    const { fx, jobId, commandId } = await start(kind);
+    // As if nothing had come over the socket.
+    await getTestDb().update(backupJobs).set({ lastKeepaliveAt: null }).where(eq(backupJobs.id, jobId));
+    await getTestDb().update(deviceCommands).set({ status: 'sent', result: null, completedAt: null })
+      .where(eq(deviceCommands.id, commandId));
+    const orgId = fx.env.organization.id;
+    const app = new Hono();
+    app.use('*', async (c, next) => {
+      c.set('agent', {
+        installIncarnation: 1, deviceId: fx.deviceId, agentId: fx.agentId, orgId,
+        partnerId: fx.env.partner.id, siteId: fx.env.site.id, role: 'agent',
+      });
+      await withDbAccessContext(
+        { scope: 'organization', orgId, accessibleOrgIds: [orgId], accessiblePartnerIds: [], currentPartnerId: null },
+        async () => { await next(); },
+      );
+    });
+    app.route('/agents', commandsRoutes);
+    const res = await app.request(`/agents/${fx.agentId}/commands/${commandId}/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commandId, status: 'completed', exitCode: 0, durationMs: 1, result: { started: true } }),
+    });
+    expect(res.status, await res.text()).toBe(200);
+    const job = await readJob(jobId);
+    expect(job.status).toBe('running');
+    expect(job.lastKeepaliveAt).not.toBeNull();
+  }, TIMEOUT);
+
   runDb('is not touched by another device, or by another command of the same device', async () => {
     const { fx, jobId, commandId } = await start(kind);
     const other = await addDevice(fx.env);
@@ -552,3 +595,14 @@ describe.each(KINDS)('an on-demand $name backup', (kind) => {
     await expectRecordedOnce(kind, jobId, snapshotId);
   }, TIMEOUT);
 });
+
+runDb('a scheduled SQL Server job still falls under the no-transfer rule', async () => {
+  const fx = await seed();
+  const [job] = await getTestDb().insert(backupJobs).values({
+    orgId: fx.env.organization.id, deviceId: fx.deviceId, configId: config.byDevice.get(fx.deviceId)!,
+    type: 'scheduled', status: 'running', backupMode: 'mssql', backupType: 'database',
+    startedAt: new Date(Date.now() - 3 * HOUR), createdAt: new Date(Date.now() - 3 * HOUR), lastKeepaliveAt: new Date(),
+  }).returning({ id: backupJobs.id });
+  await reap();
+  expect((await readJob(job!.id)).errorLog).toContain('no data transferred or verified');
+}, TIMEOUT);

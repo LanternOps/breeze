@@ -63,6 +63,8 @@ Use the search box and state filter to find specific VMs. There's no VM pick-lis
 
 The backup job appears in the Recent Jobs feed on the Overview tab.
 
+**How long it may take.** A backup you start by hand can run for up to 24 hours. While it runs, the agent reports every 15 seconds that it is still working, and the job shows **Running**; if the device is busy with another backup, the job stays **Pending** until its turn comes. The job is marked failed earlier if the device goes offline or stops reporting. If the backup then finishes on the device anyway, its result is still recorded as a restore point, unless you cancelled the job.
+
 ### Scheduled Backup
 
 To back up VMs automatically, create a [backup policy](/backup/policies/) with the **Hyper-V** mode. By default, every VM on an assigned host is included; there's no VM pick-list. Add VMs to the policy's exclude list to skip specific ones (e.g., test or development VMs). The policy can also set where each export is staged on the host; see [Where the export is staged](#where-the-export-is-staged).

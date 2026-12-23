@@ -75,6 +75,8 @@ SQL Server supports three backup types:
 
 There's no field to choose the output path. Breeze runs `BACKUP DATABASE ... TO DISK` into the instance's **default backup directory**, under a `breeze` subfolder, then uploads the resulting `.bak`/`.trn` file and deletes the local copy — it doesn't accumulate on the SQL Server host. Backups are compressed except on **Express Edition**, which doesn't support backup compression.
 
+**How long it may take.** A backup you start by hand can run for up to 24 hours. While it runs, the agent reports every 15 seconds that it is still working, and the job shows **Running**; if the device is busy with another backup, the job stays **Pending** until its turn comes. The job is marked failed earlier if the device goes offline or stops reporting. If the backup then finishes on the device anyway, its result is still recorded as a restore point, unless you cancelled the job.
+
 ### Scheduled Backups
 
 Create a [backup policy](/backup/policies/) with the **MSSQL** mode to automate SQL Server backups. Like Hyper-V, MSSQL mode uses **all-by-default targeting** against the discovered inventory — see the discovery note above. Use exclude lists for databases that don't need backup (e.g., `tempdb`).

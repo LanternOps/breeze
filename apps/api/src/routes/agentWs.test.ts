@@ -5184,7 +5184,8 @@ describe('D20 — queued-workload (mssql_backup/hyperv_backup) queue-ack handlin
       };
       vi.mocked(db.select)
         .mockReturnValueOnce(selectOwnedCommandResult([commandRow]) as any)
-        .mockReturnValueOnce(selectOwnedCommandResult([]) as any); // isAgentDeviceStillAuthorized: no row → fail-open
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any) // isAgentDeviceStillAuthorized: no row → fail-open
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any); // the job the ack is recorded on
       const updateChain = updateResult([{ id: commandId }]);
       vi.mocked(db.update).mockReturnValue(updateChain as any);
 
@@ -5216,10 +5217,10 @@ describe('D20 — queued-workload (mssql_backup/hyperv_backup) queue-ack handlin
       // (all fields optional → vacuous success) and complete the backup job
       // with no snapshot.
       expect(applyBackupCommandResultToJob).not.toHaveBeenCalled();
-      // The device_commands lookup and the Finding #3 lifecycle recheck only —
-      // a THIRD db.select would mean the handler dispatched and tried its own
-      // backupJobs lookup.
-      expect(db.select).toHaveBeenCalledTimes(2);
+      // The device_commands lookup, the Finding #3 lifecycle recheck and the
+      // ack's own job lookup only — a FOURTH db.select would mean the handler
+      // dispatched and tried its own backupJobs lookup.
+      expect(db.select).toHaveBeenCalledTimes(3);
 
       expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
     },
