@@ -113,6 +113,11 @@ The first full `-race` run failed in `TestVideoEncoderEveryMethodIsSafeAfterClos
 
 `TestLiveStillScreen` with Xvfb and OpenH264 2.4.1 passed: 0 frames in 10 s unasked; one request 21 frames with 1 keyframe; ten requests 24 and 2; a request every 50 ms for 5 s 15 and 11; monitor switch 23 and 1. It ran before the review fixes.
 
+### CI on the tip
+
+- `Test Agent` failed, and with it `CI Success`: `TestRestoreConcurrentVerifyRSSFast` in `agent/internal/backup` measured a peak of 115.8 MiB, above its limit. The pull request changes nothing in that package. The desktop package passed in the same job.
+- The job was not started again: that needs your go-ahead. `Test Agent (race)` and the Strix review were still running when this was written.
+
 ## Seen red
 
 - First 13 new tests against `05eea57d98`: 11 failed for the expected reason. `TestIsOrdinaryDesktop` and `TestRefinementAsksForNoRepaint` passed; they are guards.
