@@ -71,7 +71,7 @@ describe('dates and words in the language of the console', () => {
   });
 
   it('translates the triggers of a task and its root folder', async () => {
-    const task = { path: '\\Backup', folder: '\\', status: 'Ready' as const };
+    const task = { path: '\\Backup', folder: '\\', status: 'ready' as const };
     render(<ScheduledTasks deviceId="d" tasks={[
       { ...task, name: 'one', triggers: [{ type: 'Daily', schedule: '2026-02-08T03:00:00' }] },
       // What the list of a Windows device says, and a word nobody knows.

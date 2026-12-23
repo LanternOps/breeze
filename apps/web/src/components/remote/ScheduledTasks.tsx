@@ -31,10 +31,7 @@ import '@/lib/i18n';
 // Types
 export type TaskStatus = 'ready' | 'running' | 'disabled' | 'queued' | 'unknown';
 
-export type TaskTrigger = {
-  description: string;
-  enabled: boolean;
-};
+export type TaskTrigger = TaskTriggerInfo & { enabled: boolean };
 
 export type TaskAction = {
   /** The device's own word; `execute` starts a program. */

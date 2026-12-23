@@ -31,6 +31,7 @@ import {
 
 // xterm.js will be loaded dynamically
 type XTermInstance = {
+  getSelection: () => string;
   loadAddon: (addon: unknown) => void;
   open: (container: HTMLElement) => void;
   write: (data: string) => void;
