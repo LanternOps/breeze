@@ -16,7 +16,8 @@
  * entry goes when the last turn has ended or the hold is over, so the maps hold
  * only agents with a write under way or just given back.
  *
- * Not ordered: a socket that took its place on another API process.
+ * Not ordered here: a socket that took its place on another API process. A restart
+ * schedule or a setting is ordered across processes by its claim (services/commandOlderInFlight.ts).
  */
 
 import { deliveryOrderGroup } from './commandReconcilePolicy';
