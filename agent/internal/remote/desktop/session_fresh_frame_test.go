@@ -967,3 +967,222 @@ func TestWatchdogStillFindsAStallUnderRequests(t *testing.T) {
 		})
 	}
 }
+
+// A capturer that has the current picture is asked for it: a desktop on which a
+// repaint brings no frame gets its answer all the same.
+func TestRequestNeedsNoRepaintWhereThePictureIsKept(t *testing.T) {
+	for _, k := range loopKinds[:3] {
+		t.Run(k.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newFreshRig(t, k)
+				r.start()
+				r.screen.set(func() { r.screen.noRepaint = true; r.repaints = 0 })
+				captured := r.s.lastCaptureUnixNano.Load()
+				for i := range 2 { // the kept picture is kept again
+					r.request()
+					time.Sleep(time.Second)
+					if got := r.sink.take(); len(got) != 1 || !got[0].key || got[0].px != 1 {
+						t.Errorf("request %d: frames = %v, want one keyframe", i, got)
+					}
+				}
+				if k.name == "DXGI, CPU branch" && r.s.lastCaptureUnixNano.Load() != captured {
+					t.Error("a kept picture counted as a sign of life of the capturer")
+				}
+				r.stop()
+				if r.repaints != 0 {
+					t.Errorf("%d repaints, want none", r.repaints)
+				}
+			})
+		})
+	}
+}
+
+// The kept picture is not used once it is not the current one any more.
+func TestKeptPictureIsDroppedWhenItIsOutdated(t *testing.T) {
+	for name, outdate := range map[string]func(r *freshRig){
+		"another size":   func(r *freshRig) { r.screen.w = 32 },
+		"desktop switch": func(r *freshRig) { r.s.handleDesktopSwitch() },
+		"monitor switch": func(r *freshRig) { r.s.capturerSwapped.Store(true); r.s.takeCapturerSwap() },
+		"left DXGI":      func(r *freshRig) { r.screen.tight = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newFreshRig(t, loopKinds[2])
+				cap := fakeSwitchingDXGI{fakeDXGI{r.screen}}
+				requestDesktopRepaint = func() {} // newFreshRig restores it
+				r.s.capturer, r.s.captureCap = cap, cap
+				r.s.captureAndSendFrame(16 * ms)
+				img := r.s.unchangedPicture(cap)
+				if img == nil {
+					t.Fatal("no picture was kept")
+				}
+				r.s.retireFrame(cap, img, true)
+				outdate(r)
+				if r.s.unchangedPicture(cap) != nil {
+					t.Error("an outdated picture was used")
+				}
+				r.s.inputHandler.(*SafeInput).Close()
+			})
+		})
+	}
+}
+
+type fakeSwitchingDXGI struct{ fakeDXGI }
+
+func (fakeSwitchingDXGI) ConsumeDesktopSwitch() bool { return true }
+func (fakeSwitchingDXGI) OnSecureDesktop() bool      { return true }
+
+// Requests that arrive while a keyframe is still on its way out are answered by
+// that keyframe.
+func TestRequestsWhileOneIsPendingAreFolded(t *testing.T) {
+	eachLoop(t, func(t *testing.T, r *freshRig) {
+		r.start()
+		r.sink.setFail(true)
+		r.request()
+		time.Sleep(100 * ms)
+		r.request()
+		time.Sleep(200 * ms)
+		r.sink.setFail(false)
+		time.Sleep(5 * time.Second)
+		if got := r.sink.take(); len(got) != 1 || !got[0].key {
+			t.Errorf("frames = %v, want one keyframe", got)
+		}
+		r.stop()
+	})
+}
+
+// The answer to a request is no activity: the next change on the screen is sent
+// without a keyframe following it.
+func TestAnswerDoesNotEndTheIdleState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[3])
+		r.start()
+		r.request()
+		time.Sleep(time.Second)
+		if got := r.sink.take(); keyframes(got) != 1 {
+			t.Errorf("frames = %v, want one keyframe", got)
+		}
+		r.enc.mu.Lock()
+		if r.enc.key {
+			t.Error("the answer marked one more keyframe")
+		}
+		r.enc.mu.Unlock()
+		r.stop()
+	})
+}
+
+// While a second switch waits for the loop, the capturer in use is not yet the
+// one the viewer waits for.
+func TestNoResendBeforeTheSwapIsTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &Session{}
+		enc := &VideoEncoder{backend: &fakeH264{}}
+		s.monitorSwitchedAt.Store(time.Now().UnixNano())
+		s.capturerSwapped.Store(true)
+		if s.wantFreshFrame(enc) {
+			t.Error("a frame of the old monitor is sent as the new one's")
+		}
+		s.capturerSwapped.Store(false)
+		if !s.wantFreshFrame(enc) {
+			t.Error("no frame is due after the swap")
+		}
+	})
+}
+
+// What the swap leaves to the first frame of the new monitor, and what not.
+func TestCapturerSwapPreparesTheEncoder(t *testing.T) {
+	for _, size := range [][2]int{{16, 16}, {32, 24}} {
+		for _, k := range loopKinds {
+			t.Run(fmt.Sprintf("%s %v", k.name, size), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					r := newFreshRig(t, k)
+					next := newFakeScreen(7)
+					next.w, next.h = size[0], size[1]
+					r.s.oldCapturers = []ScreenCapturer{r.s.capturer}
+					r.s.capturer = k.cap(next)
+					r.s.capturerSwapped.Store(true)
+					if _, ok := r.s.takeCapturerSwap(); !ok {
+						t.Fatal("swap not taken")
+					}
+					if _, ok := r.s.takeCapturerSwap(); ok {
+						t.Error("swap taken twice")
+					}
+					if w, h := r.s.encoder.Load().Dimensions(); w != size[0] || h != size[1] {
+						t.Errorf("encoder at %dx%d, want %v", w, h, size)
+					}
+					if r.enc.setDims != 2 { // at the start and at the swap
+						t.Errorf("encoder size set %d times, want 2", r.enc.setDims)
+					}
+					if k.gpu && r.enc.device != 7 {
+						t.Errorf("encoder on device %d, want 7", r.enc.device)
+					}
+					_, dxgi := r.s.capturer.(fakeDXGI)
+					if adopted := r.s.captureCap == r.s.capturer; adopted != (dxgi || k.gpu) {
+						t.Errorf("capture size adopted at the swap: %v", adopted)
+					}
+					wantClosedOutsideCapture(t, "old capturer", r.screen)
+					r.s.inputHandler.(*SafeInput).Close()
+				})
+			})
+		}
+	}
+}
+
+// AMF and the hardware MFT give each frame out with the next one. The last
+// change is then still in the encoder when the request comes.
+func TestRequestWithAnEncoderOneFrameLate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[3])
+		r.start()
+		r.enc.mu.Lock()
+		r.enc.hold = 1
+		r.enc.mu.Unlock()
+		r.screen.draw(2)
+		time.Sleep(10 * time.Second)
+		r.sink.take()
+		asked := time.Now()
+		r.request()
+		time.Sleep(2 * time.Second)
+		got := r.sink.take()
+		if keyframes(got) != 1 || !got[len(got)-1].key || got[len(got)-1].px != 2 {
+			t.Errorf("frames = %v, want them to end with the only keyframe", got)
+		} else if d := got[len(got)-1].at.Sub(asked); d > 200*ms {
+			t.Errorf("keyframe after %v", d)
+		}
+		r.enc.mu.Lock()
+		if r.enc.key || len(r.enc.queue) != 1 || r.enc.queue[0][4]&0x1f == 5 {
+			t.Errorf("a second keyframe is on its way: marked %v, held %v", r.enc.key, r.enc.queue)
+		}
+		r.enc.mu.Unlock()
+		r.stop()
+	})
+}
+
+// One repaint can bring several frames; none of them is activity.
+func TestRepaintThatBringsTwoFramesIsNoActivity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newFreshRig(t, loopKinds[3])
+		r.start()
+		r.request()
+		time.Sleep(40 * ms)
+		r.screen.draw(1)
+		time.Sleep(time.Second)
+		if got := r.sink.take(); len(got) != 2 || keyframes(got) != 1 {
+			t.Errorf("frames = %v, want the keyframe and one more", got)
+		}
+		r.enc.mu.Lock()
+		if r.enc.key {
+			t.Error("one more keyframe is marked")
+		}
+		r.enc.mu.Unlock()
+		// Real activity afterwards is still seen.
+		r.screen.draw(2)
+		time.Sleep(time.Second)
+		r.enc.mu.Lock()
+		if !r.enc.key {
+			t.Error("activity after the idle time went unnoticed")
+		}
+		r.enc.mu.Unlock()
+		r.stop()
+	})
+}

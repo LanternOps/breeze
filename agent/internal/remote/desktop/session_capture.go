@@ -310,9 +310,9 @@ type freshFrames struct {
 	resends    int
 	otherFrame bool
 
-	// answered: the last written frame was one of these, not (only) a change
-	// on the screen.
-	answered bool
+	// notActivity: the last written frame came soon after a repaint for one of
+	// these, so it is no sign that something changed on the screen.
+	notActivity bool
 
 	// kept is the last frame a tight-loop (DXGI) capturer delivered on the CPU
 	// path, and keptFrom that capturer. Such a capturer delivers every change
@@ -424,16 +424,24 @@ func (s *Session) advanceMonitorResend(now time.Time) {
 // write may fail.
 func (s *Session) noteFreshFrameWritten(h264Data []byte) {
 	f := &s.fresh
-	f.answered = f.picture
+	now := time.Now()
+	// One repaint can bring more than one frame.
+	f.notActivity = now.Sub(f.repaintAt) < freshRetryEvery
 	if f.picture {
 		f.picture = false
 	} else {
 		f.otherFrame = true
 	}
-	if f.keyframe && h264ContainsIDR(h264Data) {
-		f.answered = true
+	switch {
+	case !f.keyframe:
+	case h264ContainsIDR(h264Data):
 		f.keyframe = false
-		f.notBefore = time.Now().Add(freshKeyframeInterval)
+		f.notBefore = now.Add(freshKeyframeInterval)
+	default:
+		// An older frame that was still in the encoder (AMF and the hardware MFT
+		// give each frame out with the next one). The keyframe needs one more
+		// frame behind it: do not wait for the next repaint.
+		f.repaintAt = time.Time{}
 	}
 }
 
@@ -521,7 +529,6 @@ func (s *Session) takeCapturerSwap() (newCap ScreenCapturer, swapped bool) {
 	}
 
 	s.dropKeptFrame()
-	s.differ.Reset() // two monitors can show the same picture
 	s.gpuEncodeErrors = 0
 	s.frameIdx = 0 // reset so first frames after switch are logged
 
@@ -878,8 +885,8 @@ func (s *Session) captureLoopDXGI() captureMode {
 			if handled {
 				frameSent = sent
 				sleepDur := frameDuration
-				if sent && s.fresh.answered {
-					// A frame the viewer asked for says nothing about activity on
+				if sent && s.fresh.notActivity {
+					// A frame for the viewer's request says nothing about activity on
 					// the screen: like the idle catch-up, it leaves the idle
 					// tracking alone, so it causes no second keyframe and no
 					// bitrate reset.
