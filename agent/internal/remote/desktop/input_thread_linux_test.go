@@ -575,10 +575,12 @@ func TestHangingThreadsAreBounded(t *testing.T) {
 	timing.inject = 5 * time.Millisecond
 	timing.settle = time.Millisecond
 	l := newInputLab(t, timing)
+	var wg sync.WaitGroup
+	t.Cleanup(wg.Wait) // after the hanging calls were let go
 	l.hangInjection()
 	h := &threadInputHandler{thread: l.thread, inner: &fakeInjector{f: l.win}}
 	for range maxLingeringInputThreads + 4 {
-		go func() { _ = h.HandleEvent(InputEvent{Type: "key_down", Key: "q"}) }()
+		wg.Go(func() { _ = h.HandleEvent(InputEvent{Type: "key_down", Key: "q"}) })
 	}
 	l.eventually("the bound is reached", func() bool { return l.win.inHang.Load() == maxLingeringInputThreads+1 })
 	time.Sleep(100 * time.Millisecond)
