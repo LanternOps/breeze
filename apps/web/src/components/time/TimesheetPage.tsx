@@ -392,12 +392,13 @@ export default function TimesheetPage() {
   // Not when the person has left the page either: the hash is another page's.
   const onPage = useRef(true);
   useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
-  const showEntryDay = useCallback((logged: LoggedTime) => {
+  // `saved` false: no answer came, so the day is shown but not marked.
+  const showEntryDay = useCallback((logged: LoggedTime, saved: boolean) => {
     const now = viewRef.current;
     if (!onPage.current || !isMine(now.tech)) return;
     const day = timesheetDayOf(logged.startedAt);
     const entryWeek = timesheetWeekOf(day);
-    setLoggedDay(day);
+    setLoggedDay(saved ? day : null);
     dayToShow.current = day;
     if (entryWeek === now.week) {
       void loadSheet(now.week, now.tech);
@@ -519,6 +520,8 @@ export default function TimesheetPage() {
 
   // Inline edit
   const startEdit = useCallback((entry: TsEntry) => {
+    // Its box goes while it is edited; a tick nobody sees must not be approved.
+    setSelected((prev) => new Set([...prev].filter((id) => id !== entry.id)));
     setEditingId(entry.id);
     setEditForm({
       workTypeId: entry.workTypeId ?? null,
@@ -689,8 +692,8 @@ export default function TimesheetPage() {
           <TicketQuickTimeEntry
             chooseTicket
             testIdPrefix="timesheet-log"
-            onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged); }}
-            onNotKnown={showEntryDay}
+            onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged, true); }}
+            onNotKnown={(logged) => showEntryDay(logged, false)}
           />
         </section>
       )}

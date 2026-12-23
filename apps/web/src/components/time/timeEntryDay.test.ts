@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { entrySpan, localDayOf, timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
+import { entrySpan, localDayOf, longestEntryOf, timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
 
 // Runs in each zone below: CI's own zone is UTC, where the person's day and the
 // timesheet's day are the same. Expectations are stated as rules, never as hours.
@@ -9,6 +9,8 @@ const ZONES = [
 const DAY_MS = 86_400_000;
 /** Every day of two years: each zone's clock changes and both year ends. */
 const YEARS = { from: Date.UTC(2025, 11, 1, 12), days: 760 };
+
+const utcDay = (d: Date) => timesheetDayOf(d.toISOString());
 
 function* days(): Generator<string> {
   for (let i = 0; i < YEARS.days; i++) yield new Date(YEARS.from + i * DAY_MS).toISOString().slice(0, 10);
@@ -26,13 +28,31 @@ describe.each(ZONES)('in %s', (zone, januaryOffset) => {
   describe('entrySpan for an earlier day', () => {
     const now = new Date('2028-06-15T18:00:00Z');
 
-    it.each([1, 15, 60, 480, 720])('stands on the chosen day for the person and on the timesheet (%i min)', (minutes) => {
+    it.each([15, 240, 480, 720])('starts and ends on the chosen day, for the person and for invoices (%i min)', (minutes) => {
       for (const day of days()) {
-        const { start, end } = entrySpan(day, minutes, now);
-        expect([day, localDayOf(start)]).toEqual([day, day]);
-        expect([day, timesheetDayOf(start.toISOString())]).toEqual([day, day]);
-        expect(end.getTime() - start.getTime()).toBe(minutes * 60_000);
+        const longest = longestEntryOf(day);
+        const length = Math.min(minutes, longest);
+        const { start, end } = entrySpan(day, length, now);
+        expect([day, localDayOf(start), utcDay(start), localDayOf(end), utcDay(end)]).toEqual([day, day, day, day, day]);
+        expect(end.getTime() - start.getTime()).toBe(length * 60_000);
       }
+    });
+
+    it('names the longest length: it fills all that the two days share, to the minute', () => {
+      for (const day of days()) {
+        const { start, end } = entrySpan(day, longestEntryOf(day), now);
+        const before = new Date(start.getTime() - 60_000);
+        const after = new Date(end.getTime() + 60_000);
+        expect([day, localDayOf(start), utcDay(start), localDayOf(end), utcDay(end)]).toEqual([day, day, day, day, day]);
+        expect([localDayOf(before), utcDay(before)]).not.toEqual([day, day]);
+        expect([localDayOf(after), utcDay(after)]).not.toEqual([day, day]);
+      }
+    });
+
+    it('a start the person chose is taken as it is', () => {
+      const { start, end } = entrySpan('2026-07-10', 90, now, '22:45');
+      expect(start).toEqual(new Date(2026, 6, 10, 22, 45));
+      expect(end).toEqual(new Date(2026, 6, 11, 0, 15));
     });
 
     it('starts at noon where noon is on the same timesheet day', () => {
@@ -44,7 +64,7 @@ describe.each(ZONES)('in %s', (zone, januaryOffset) => {
 
     it('does not end in the future when yesterday is chosen shortly after midnight', () => {
       const justAfterMidnight = new Date(2026, 6, 11, 0, 5);
-      const { start, end } = entrySpan('2026-07-10', 600, justAfterMidnight);
+      const { start, end } = entrySpan('2026-07-10', 540, justAfterMidnight);
       expect(end.getTime()).toBeLessThanOrEqual(justAfterMidnight.getTime());
       expect(localDayOf(start)).toBe('2026-07-10');
       expect(timesheetDayOf(start.toISOString())).toBe('2026-07-10');
@@ -63,6 +83,18 @@ describe.each(ZONES)('in %s', (zone, januaryOffset) => {
       const now = new Date(2026, 6, 10, 0, 20);
       expect(entrySpan(localDayOf(now), 45, now).end).toEqual(now);
     });
+  });
+});
+
+describe('a long entry at the end of a month, west of Greenwich', () => {
+  const before = process.env.TZ;
+  beforeEach(() => { process.env.TZ = 'America/Los_Angeles'; });
+  afterEach(() => { if (before === undefined) delete process.env.TZ; else process.env.TZ = before; });
+
+  it('is on the invoice of that month: 8 hours for 31 January end on 31 January', () => {
+    const { start, end } = entrySpan('2026-01-31', 480, new Date('2026-02-03T18:00:00Z'));
+    expect(start.toISOString()).toBe('2026-01-31T15:45:00.000Z');
+    expect(end.toISOString()).toBe('2026-01-31T23:45:00.000Z');
   });
 });
 

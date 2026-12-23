@@ -2,16 +2,26 @@ import { useEffect, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import type { TicketStatus } from './ticketConfig';
 
 export interface ChosenTicket {
   id: string;
   internalNumber: string | null;
   subject: string;
   orgName?: string | null;
+  status?: TicketStatus;
+  statusName?: string | null;
 }
 
 const SEARCH_DEBOUNCE_MS = 300;
 const RESULT_LIMIT = 10;
+
+/** Says so when a ticket is resolved or closed; nothing for one still open. */
+function ClosedMark({ ticket }: { ticket: ChosenTicket }) {
+  const { t } = useTranslation('tickets');
+  if (ticket.status !== 'closed' && ticket.status !== 'resolved') return null;
+  return <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-muted-foreground">{ticket.statusName || t(/* i18n-dynamic */ `ticketQueueList.status.${ticket.status}`)}</span>;
+}
 
 /** Find one ticket by number or subject, across the organizations the person can reach. */
 export default function TicketChoice({ value, onChange, testId, labelId, describedBy }: {
@@ -26,6 +36,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
   const { t } = useTranslation('tickets');
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<ChosenTicket[]>([]);
+  const [more, setMore] = useState(false);
   const [state, setState] = useState<'idle' | 'searching' | 'done' | 'failed'>('idle');
 
   useEffect(() => {
@@ -38,10 +49,11 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
       void fetchWithAuth(`/tickets?${new URLSearchParams({ search: q, limit: String(RESULT_LIMIT) })}`, { skipOrgIdInjection: true })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)
-        .then((body: { data?: ChosenTicket[] } | null) => {
+        .then((body: { data?: ChosenTicket[]; pagination?: { total?: number } } | null) => {
           if (cancelled) return;
           if (!Array.isArray(body?.data)) { setState('failed'); return; }
           setHits(body.data);
+          setMore((body.pagination?.total ?? 0) > body.data.length);
           setState('done');
         });
     }, SEARCH_DEBOUNCE_MS);
@@ -55,6 +67,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
           <span className="font-mono">{value.internalNumber ?? '·'}</span> {value.subject}
           {value.orgName && <span className="text-muted-foreground"> · {value.orgName}</span>}
         </span>
+        <ClosedMark ticket={value} />
         <button
           type="button"
           onClick={() => { setQuery(''); onChange(null); }}
@@ -83,6 +96,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
         {state === 'searching' && t('ticketLinks.searching')}
         {state === 'failed' && <span className="text-destructive-ink" data-testid={`${testId}-search-error`}>{t('ticketLinks.searchFailed')}</span>}
         {state === 'done' && hits.length === 0 && <span data-testid={`${testId}-no-results`}>{t('ticketLinks.noResults')}</span>}
+        {state === 'done' && more && <span data-testid={`${testId}-first-matches`}>{t('ticketLinks.firstMatches', { shown: hits.length })}</span>}
       </div>
       {hits.length > 0 && (
         <ul className="mt-1 max-h-56 divide-y overflow-y-auto rounded-md border bg-background">
@@ -96,6 +110,7 @@ export default function TicketChoice({ value, onChange, testId, labelId, describ
               >
                 <span className="shrink-0 font-mono text-muted-foreground">{hit.internalNumber ?? '·'}</span>
                 <span className="min-w-0 flex-1 truncate">{hit.subject}</span>
+                <ClosedMark ticket={hit} />
                 {hit.orgName && <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">{hit.orgName}</span>}
               </button>
             </li>

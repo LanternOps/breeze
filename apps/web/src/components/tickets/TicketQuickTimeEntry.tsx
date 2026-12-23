@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -8,8 +8,9 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
 import { watchOutcome } from '../../lib/billingWrite';
 import { requireApiAnswer } from '../../lib/unknownOutcome';
-import { formatDate } from '../../lib/dateTimeFormat';
-import { entrySpan, localDayOf, timesheetDayOf } from '../time/timeEntryDay';
+import { formatDate, formatTime } from '../../lib/dateTimeFormat';
+import { formatMinutes } from '../../lib/timeFormat';
+import { clockTimeOf, earliestLogDay, entrySpan, localDayOf, longestEntryOf, timesheetDayOf } from '../time/timeEntryDay';
 import TicketChoice, { type ChosenTicket } from './TicketChoice';
 import BillingOutcome, { type BillingOutcomeStamp } from '../time/BillingOutcome';
 import WorkTypeSelect from '../shared/WorkTypeSelect';
@@ -36,6 +37,13 @@ interface Props {
   onNotKnown?: (logged: LoggedTime) => void;
 }
 
+const MAX_MINUTES = 24 * 60;
+/** How often an open form looks whether midnight has passed. */
+const DAY_CHECK_MS = 30_000;
+
+/** A calendar day, written without moving it into a time zone. */
+const writeDay = (day: string, dateStyle: 'medium' | 'full' = 'medium') => formatDate(`${day}T00:00:00Z`, { timeZone: 'UTC', dateStyle });
+
 function Problem({ id, children }: { id: string; children: string }) {
   return <p id={id} role="alert" className="text-xs text-destructive-ink" data-testid={id}>{children}</p>;
 }
@@ -57,8 +65,10 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   const defaults = defaultsProp === undefined ? loadedDefaults : defaultsProp;
   const [chosen, setChosen] = useState<ChosenTicket | null>(null);
   const ticketId = fixedTicketId ?? chosen?.id;
-  const today = localDayOf(new Date());
-  const [day, setDay] = useState(today);
+  // null = today, whatever day that is when Save is pressed.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  // null = the start `entrySpan` proposes for an earlier day.
+  const [chosenStart, setChosenStart] = useState<string | null>(null);
   const [minutes, setMinutes] = useState('');
   const [description, setDescription] = useState('');
   const [billableOverride, setBillableOverride] = useState<boolean | undefined>(undefined);
@@ -80,6 +90,18 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // What is missing is said after the first press of Save, not while typing.
   const [asked, setAsked] = useState(false);
+  // A day being typed passes through years like 0002: judged once it is left.
+  const [dayLeft, setDayLeft] = useState(false);
+  // An open form moves on to the new day at midnight.
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    let shown = localDayOf(new Date());
+    const timer = setInterval(() => {
+      const now = localDayOf(new Date());
+      if (now !== shown) { shown = now; redraw(); }
+    }, DAY_CHECK_MS);
+    return () => clearInterval(timer);
+  }, []);
   const id = (part: string) => `${testIdPrefix}-${part}`;
 
   // Without a host-supplied summary (the composer), read the defaults once.
@@ -123,15 +145,45 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
 
   const mins = Math.round(Number(minutes));
   const minutesMissing = !Number.isFinite(mins) || mins <= 0;
-  const dayProblem = day === '' ? t('ticketTimeBilling.dayMissing') : day > today ? t('ticketTimeBilling.dayInFuture') : null;
-  // The timesheet goes by the UTC day. Only an entry of today can differ (an
-  // earlier day is placed where the two agree), and then it is said here.
-  const listedDay = !minutesMissing && day === today ? timesheetDayOf(entrySpan(day, mins).start.toISOString()) : day;
+  // Everything that depends on the clock, for the moment it is asked for: once
+  // to draw the form, and again when Save is pressed.
+  const planAt = (now: Date) => {
+    const today = localDayOf(now);
+    const earliest = earliestLogDay(now);
+    const day = pickedDay ?? today;
+    const dayProblem = day === '' ? t('ticketTimeBilling.dayMissing')
+      // Years of other lengths than four do not sort as text.
+      : !/^\d{4}-\d\d-\d\d$/.test(day) || day < earliest ? t('ticketTimeBilling.dayTooEarly', { from: writeDay(earliest) })
+      : day > today ? t('ticketTimeBilling.dayInFuture')
+      : null;
+    const isEarlier = !dayProblem && day < today;
+    const startTime = isEarlier ? chosenStart : null;
+    // Said at once: it is wrong as typed, not merely missing.
+    const lengthProblem = minutesMissing ? null
+      : mins > MAX_MINUTES ? t('ticketTimeBilling.minutesTooMany')
+      : isEarlier && !startTime && mins > longestEntryOf(day) ? t('ticketTimeBilling.minutesTooLong', { max: formatMinutes(longestEntryOf(day)) })
+      : null;
+    const span = dayProblem || minutesMissing || lengthProblem ? null : entrySpan(day, mins, now, startTime);
+    const startProblem = span && span.end > now ? t('ticketTimeBilling.startInFuture') : null;
+    return { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem };
+  };
+  const { today, earliest, day, dayProblem, isEarlier, startTime, lengthProblem, span, startProblem } = planAt(new Date());
+  const showDayProblem = (asked || dayLeft) && dayProblem;
+  const minutesProblem = lengthProblem ?? (asked && minutesMissing ? t('ticketTimeBilling.minutesMissing') : null);
+  const startShown = isEarlier ? startTime ?? clockTimeOf(entrySpan(day, lengthProblem || minutesMissing ? 1 : mins).start) : '';
+  // The timesheet goes by the UTC day of the start, invoices by that of the
+  // end. Where one is not the chosen day (today, or a chosen start), say so.
+  const settled = startProblem ? null : span;
+  const listedDay = settled ? timesheetDayOf(settled.start.toISOString()) : day;
+  const invoiceDay = settled ? timesheetDayOf(settled.end.toISOString()) : day;
+  const endDay = settled ? localDayOf(settled.end) : day;
 
   const submit = async () => {
     if (sending.current) return;
     setAsked(true);
-    if (!ticketId || minutesMissing || dayProblem) return;
+    const plan = planAt(new Date());
+    if (!ticketId || !plan.span || plan.startProblem) return;
+    const { start, end } = plan.span;
     // Blank stays blank: omit hourlyRate so the server's org/category default
     // still applies. A typed rate is sent at the minor-unit precision the API
     // validator accepts (multipleOf 0.01). An invalid one is already named
@@ -140,7 +192,6 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     const rateNumber = parsedRate;
     sending.current = true;
     setBusy(true);
-    const { start, end } = entrySpan(day, mins);
     const outcome = watchOutcome();
     try {
       const saved = await runAction({
@@ -171,7 +222,9 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
       setRateDirty(false);
       setBillableOverride(undefined);
       setChosen(null);
-      setDay(localDayOf(new Date()));
+      setPickedDay(null);
+      setChosenStart(null);
+      setDayLeft(false);
       setAsked(false);
       await onLogged({ startedAt: saved.data?.startedAt ?? start.toISOString() }, mounted.current);
       // Notify the focus view's feed (and other billing listeners) so the new
@@ -211,18 +264,26 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
         <input
           type="date"
           value={day}
+          min={earliest}
           max={today}
-          onChange={(e) => setDay(e.target.value)}
-          aria-invalid={asked && dayProblem ? true : undefined}
-          aria-describedby={asked && dayProblem ? id('day-problem') : undefined}
+          onChange={(e) => setPickedDay(e.target.value)}
+          onBlur={() => setDayLeft(true)}
+          aria-invalid={showDayProblem ? true : undefined}
+          aria-describedby={showDayProblem ? id('day-problem') : id('day-words')}
           className="w-full rounded-md border bg-background px-2 py-1 text-xs text-foreground"
           data-testid={id('day')}
         />
       </label>
-      {asked && dayProblem && <Problem id={id('day-problem')}>{dayProblem}</Problem>}
+      {showDayProblem && <Problem id={id('day-problem')}>{showDayProblem}</Problem>}
+      {!dayProblem && <p id={id('day-words')} className="text-xs text-foreground" data-testid={id('day-words')}>{writeDay(day, 'full')}</p>}
       {listedDay !== day && (
         <p className="text-xs text-muted-foreground" data-testid={id('listed-day')}>
-          {t('ticketTimeBilling.timesheetDay', { day: formatDate(`${listedDay}T00:00:00Z`, { timeZone: 'UTC', dateStyle: 'medium' }) })}
+          {t('ticketTimeBilling.timesheetDay', { day: writeDay(listedDay) })}
+        </p>
+      )}
+      {invoiceDay !== day && (
+        <p className="text-xs text-muted-foreground" data-testid={id('invoice-day')}>
+          {t('ticketTimeBilling.invoiceDay', { day: writeDay(invoiceDay) })}
         </p>
       )}
       <input
@@ -233,12 +294,38 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
         onChange={(e) => setMinutes(e.target.value)}
         placeholder={t('ticketTimeBilling.minutes')}
         aria-label={t('ticketTimeBilling.minutes')}
-        aria-invalid={asked && minutesMissing ? true : undefined}
-        aria-describedby={asked && minutesMissing ? id('minutes-problem') : undefined}
+        aria-invalid={minutesProblem ? true : undefined}
+        aria-describedby={minutesProblem ? id('minutes-problem') : undefined}
         className="w-full rounded-md border bg-background px-2 py-1 text-xs"
         data-testid={id('minutes')}
       />
-      {asked && minutesMissing && <Problem id={id('minutes-problem')}>{t('ticketTimeBilling.minutesMissing')}</Problem>}
+      {minutesProblem && <Problem id={id('minutes-problem')}>{minutesProblem}</Problem>}
+      {isEarlier && (
+        <label className="block text-xs text-muted-foreground">
+          {t('ticketTimeBilling.start')}
+          <input
+            type="time"
+            value={startShown}
+            // Emptied: back to the proposed start.
+            onChange={(e) => setChosenStart(e.target.value || null)}
+            aria-invalid={startProblem ? true : undefined}
+            aria-describedby={startProblem ? id('start-problem') : settled ? id('span') : undefined}
+            className="w-full rounded-md border bg-background px-2 py-1 text-xs text-foreground"
+            data-testid={id('start')}
+          />
+        </label>
+      )}
+      {startProblem && <Problem id={id('start-problem')}>{startProblem}</Problem>}
+      {isEarlier && settled && (
+        <p id={id('span')} className="text-xs text-foreground" data-testid={id('span')}>
+          {t('ticketTimeBilling.savedSpan', { start: formatTime(settled.start, { timeStyle: 'short' }), end: formatTime(settled.end, { timeStyle: 'short' }) })}
+        </p>
+      )}
+      {isEarlier && endDay !== day && (
+        <p className="text-xs text-muted-foreground" data-testid={id('end-day')}>
+          {t('ticketTimeBilling.endDay', { day: writeDay(endDay) })}
+        </p>
+      )}
       <input
         type="text"
         value={description}

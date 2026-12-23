@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 vi.mock('../../lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
@@ -26,7 +26,15 @@ const value = (field: string) => (screen.getByTestId(`${P}-${field}`) as HTMLInp
 const save = () => fireEvent.click(screen.getByTestId(`${P}-submit`));
 const daysAgo = (n: number) => { const d = new Date(); return localDayOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n, 12)); };
 
+let searchAnswer: (url: string) => Promise<Response>;
+const hit = (n: number, over = {}) => ({ id: `tk-${n}`, internalNumber: `T-2026-000${n}`, subject: 'Printer', orgName: 'Contoso', status: 'open', ...over });
+const problem = (part: string) => screen.queryByTestId(`${P}-${part}-problem`)?.textContent ?? null;
+
 beforeEach(() => {
+  searchAnswer = async () => json({ data: [
+    { id: 'tk-7', internalNumber: 'T-2026-0007', subject: 'Printer down', orgName: 'Contoso' },
+    { id: 'tk-8', internalNumber: 'T-2026-0008', subject: 'Printer jam', orgName: 'Fabrikam' },
+  ] });
   resetWorkTypeCache();
   showToast.mockReset();
   fetchWithAuth.mockReset();
@@ -34,10 +42,7 @@ beforeEach(() => {
   fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
     if (url === '/billing-profiles/work-types') return json({ workTypes: [] });
     if (init?.method === 'POST') return post(init);
-    if (url.startsWith('/tickets?')) return json({ data: [
-      { id: 'tk-7', internalNumber: 'T-2026-0007', subject: 'Printer down', orgName: 'Contoso' },
-      { id: 'tk-8', internalNumber: 'T-2026-0008', subject: 'Printer jam', orgName: 'Fabrikam' },
-    ] });
+    if (url.startsWith('/tickets?')) return searchAnswer(url);
     if (url === '/tickets/tk-7/billing-summary') return json({ data: { defaults: { isBillable: true, hourlyRate: '70.00', currencyCode: 'USD' } } });
     return json({ data: {} });
   });
@@ -73,6 +78,170 @@ describe('Log time: the day (F1)', () => {
     type('day', '');
     save();
     expect(screen.getByTestId(`${P}-day-problem`)).toHaveTextContent('Choose the day the work was done.');
+    expect(posts()).toHaveLength(0);
+  });
+});
+
+describe('Log time: when the entry stands, in the zone of the person', () => {
+  const zone = process.env.TZ;
+  const at = (tz: string, iso: string) => {
+    process.env.TZ = tz;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(iso));
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  });
+  const form = () => render(<TicketQuickTimeEntry ticketId="tk-1" defaults={defaults} onLogged={vi.fn()} />);
+
+  it('today is the day of the person, not the UTC day', async () => {
+    // 20:30 on 10 June in Los Angeles; 11 June in UTC.
+    at('America/Los_Angeles', '2026-06-11T03:30:00Z');
+    form();
+    expect(value('day')).toBe('2026-06-10');
+    type('minutes', '30');
+    expect(screen.getByTestId(`${P}-listed-day`)).toHaveTextContent('The timesheet lists this entry under Jun 11, 2026.');
+    save();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent()).toMatchObject({ startedAt: '2026-06-11T03:00:00.000Z', endedAt: '2026-06-11T03:30:00.000Z' });
+  });
+
+  it('says for today too when only the end falls on another day of the invoices', () => {
+    at('America/Los_Angeles', '2026-06-11T00:30:00Z');
+    form();
+    type('minutes', '60');
+    expect(screen.queryByTestId(`${P}-listed-day`)).toBeNull();
+    expect(screen.getByTestId(`${P}-invoice-day`)).toHaveTextContent('Invoices count it on Jun 11, 2026, the day it ends.');
+  });
+
+  it('open over midnight, today stays today and the entry ends when it is saved', async () => {
+    at('Europe/Berlin', '2026-06-10T21:50:00Z');
+    form();
+    type('minutes', '15');
+    vi.setSystemTime(new Date('2026-06-10T22:20:00Z'));
+    save();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent()).toMatchObject({ startedAt: '2026-06-10T22:05:00.000Z', endedAt: '2026-06-10T22:20:00.000Z' });
+  });
+
+  it('shows the new day after midnight without a key pressed', () => {
+    vi.useFakeTimers();
+    process.env.TZ = 'Europe/Berlin';
+    vi.setSystemTime(new Date('2026-06-10T21:59:30Z'));
+    form();
+    expect(value('day')).toBe('2026-06-10');
+    act(() => { vi.advanceTimersByTime(61_000); });
+    expect(value('day')).toBe('2026-06-11');
+  });
+
+  it('a day the person picked stays that day over midnight', async () => {
+    at('Europe/Berlin', '2026-06-10T21:50:00Z');
+    form();
+    type('day', '2026-06-09');
+    type('minutes', '15');
+    vi.setSystemTime(new Date('2026-06-10T22:20:00Z'));
+    save();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent().startedAt).toBe('2026-06-09T10:00:00.000Z');
+  });
+
+  it('an entry longer than the day holds is refused before saving, with the longest length', () => {
+    // On 5 January, Auckland and the timesheet share 13:00 to 24:00.
+    at('Pacific/Auckland', '2026-01-10T00:00:00Z');
+    form();
+    type('day', '2026-01-05');
+    type('minutes', '720');
+    expect(problem('minutes')).toBe('At most 10h 59m fit on this day. Enter less, or change the start.');
+    save();
+    expect(posts()).toHaveLength(0);
+    type('minutes', '659');
+    expect(problem('minutes')).toBeNull();
+  });
+
+  it('more than 24 hours are refused, for today too', () => {
+    at('UTC', '2026-06-10T12:00:00Z');
+    form();
+    type('minutes', '1441');
+    expect(problem('minutes')).toBe('An entry can be 24 hours at most.');
+    save();
+    expect(posts()).toHaveLength(0);
+    type('minutes', '1440');
+    expect(problem('minutes')).toBeNull();
+    type('day', '2026-06-08');
+    type('start', '08:00');
+    type('minutes', '1441');
+    save();
+    expect(problem('minutes')).toBe('An entry can be 24 hours at most.');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it.each([
+    ['0026-12-20', 'Choose a day from Jun 10, 2025 up to today.'],
+    ['2025-06-09', 'Choose a day from Jun 10, 2025 up to today.'],
+    ['2026-06-11', 'The day cannot be in the future.'],
+  ])('refuses %s beside the field, before Save as well', (day, message) => {
+    at('UTC', '2026-06-10T12:00:00Z');
+    form();
+    type('minutes', '30');
+    type('day', day);
+    fireEvent.blur(screen.getByTestId(`${P}-day`));
+    expect(problem('day')).toBe(message);
+    expect(screen.queryByTestId(`${P}-day-words`)).toBeNull();
+    save();
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('takes the day one year ago, and says the chosen day in words', async () => {
+    at('UTC', '2026-06-10T12:00:00Z');
+    form();
+    expect(screen.getByTestId(`${P}-day-words`)).toHaveTextContent('Wednesday, June 10, 2026');
+    expect(screen.getByTestId(`${P}-day`)).toHaveAttribute('min', '2025-06-10');
+    type('day', '2025-06-10');
+    expect(screen.getByTestId(`${P}-day-words`)).toHaveTextContent('Tuesday, June 10, 2025');
+    type('minutes', '30');
+    save();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent().startedAt).toBe('2025-06-10T12:00:00.000Z');
+  });
+
+  it('shows the time of an earlier day, and saves exactly that', async () => {
+    at('America/Los_Angeles', '2026-06-20T18:00:00Z');
+    form();
+    expect(screen.queryByTestId(`${P}-start`)).toBeNull();
+    type('day', '2026-06-08');
+    type('minutes', '480');
+    expect(value('start')).toBe('08:45');
+    expect(screen.getByTestId(`${P}-span`)).toHaveTextContent(/8:45\sAM to 4:45\sPM/);
+    type('start', '08:00');
+    expect(screen.getByTestId(`${P}-span`)).toHaveTextContent(/8:00\sAM to 4:00\sPM/);
+    save();
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(sent()).toMatchObject({ startedAt: '2026-06-08T15:00:00.000Z', endedAt: '2026-06-08T23:00:00.000Z' });
+  });
+
+  it('a chosen start on another day of the timesheet, or an end on another day, is said', () => {
+    at('America/Los_Angeles', '2026-06-20T18:00:00Z');
+    form();
+    type('day', '2026-06-08');
+    type('minutes', '60');
+    expect(screen.queryByTestId(`${P}-listed-day`)).toBeNull();
+    type('start', '16:30');
+    expect(screen.queryByTestId(`${P}-listed-day`)).toBeNull();
+    expect(screen.getByTestId(`${P}-invoice-day`)).toHaveTextContent('Jun 9, 2026');
+    type('start', '23:30');
+    expect(screen.getByTestId(`${P}-listed-day`)).toHaveTextContent('Jun 9, 2026');
+    expect(screen.getByTestId(`${P}-end-day`)).toHaveTextContent('The entry ends on Jun 9, 2026.');
+  });
+
+  it('a chosen start must not make the entry end in the future', () => {
+    at('Europe/Berlin', '2026-06-10T22:30:00Z');
+    form();
+    type('day', '2026-06-10');
+    type('start', '23:00');
+    type('minutes', '180');
+    expect(problem('start')).toBe('The entry would end in the future.');
+    save();
     expect(posts()).toHaveLength(0);
   });
 });
@@ -178,6 +347,40 @@ describe('Log time with a choice of ticket (/timesheet F2)', () => {
     render(<TicketQuickTimeEntry chooseTicket onLogged={vi.fn()} />);
     fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: 'printer' } });
     await waitFor(() => expect(fetchWithAuth.mock.calls.find(([u]) => String(u).startsWith('/tickets?'))?.[1]).toMatchObject({ skipOrgIdInjection: true }));
+  });
+
+  it('says when a ticket is closed, also after it was picked', async () => {
+    searchAnswer = async () => json({ data: [hit(1), hit(2, { status: 'closed' })] });
+    render(<TicketQuickTimeEntry chooseTicket onLogged={vi.fn()} />);
+    fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: 'printer' } });
+    expect(await screen.findByTestId(`${P}-ticket-result-tk-2`)).toHaveTextContent('Closed');
+    expect(screen.getByTestId(`${P}-ticket-result-tk-1`)).not.toHaveTextContent('Open');
+    fireEvent.click(screen.getByTestId(`${P}-ticket-result-tk-2`));
+    expect(screen.getByTestId(`${P}-ticket-picked`)).toHaveTextContent('Closed');
+  });
+
+  it.each([[37, true], [10, false]])('of %i matches it shows ten, and says so when there are more', async (total, said) => {
+    searchAnswer = async () => json({ data: Array.from({ length: 10 }, (_, i) => hit(i)), pagination: { total } });
+    render(<TicketQuickTimeEntry chooseTicket onLogged={vi.fn()} />);
+    fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: 'printer' } });
+    await screen.findByTestId(`${P}-ticket-result-tk-1`);
+    expect(screen.queryByTestId(`${P}-ticket-first-matches`)?.textContent ?? null).toBe(said ? 'Only the first 10 matches are shown.' : null);
+  });
+
+  it('a late answer for an earlier search is never shown', async () => {
+    let late!: () => void;
+    searchAnswer = (url) => (url.includes('search=old')
+      ? new Promise((r) => { late = () => r(json({ data: [hit(1)] })); })
+      : Promise.resolve(json({ data: [hit(2)] })));
+    render(<TicketQuickTimeEntry chooseTicket onLogged={vi.fn()} />);
+    const box = screen.getByTestId(`${P}-ticket-search`);
+    fireEvent.change(box, { target: { value: 'old' } });
+    await waitFor(() => expect(late).toBeDefined());
+    fireEvent.change(box, { target: { value: 'new' } });
+    await screen.findByTestId(`${P}-ticket-result-tk-2`);
+    await act(async () => { late(); });
+    expect(screen.queryByTestId(`${P}-ticket-result-tk-1`)).toBeNull();
+    expect(screen.getByTestId(`${P}-ticket-result-tk-2`)).toBeInTheDocument();
   });
 
   it('a rate typed for one ticket does not go to another', async () => {
