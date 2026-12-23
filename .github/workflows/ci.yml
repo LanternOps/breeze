@@ -2754,7 +2754,7 @@ jobs:
     runs-on: windows-latest
     needs: [changes]
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.app == 'true' && needs.changes.outputs.agent_code == 'true' && !contains(needs.changes.outputs.thin_skip, ',test-agent-windows,')
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -3087,17 +3087,33 @@ jobs:
           CGO_ENABLED: "0"
         shell: pwsh
         run: |
-          # Collect both native exit codes even under pwsh's Stop preference.
-          $PSNativeCommandUseErrorActionPreference = $false
+          # The runs go side by side to save time.
+          # The three of internal/backup share one pattern, and each -skip is the
+          # -run of another, so that no test can fall between them.
+          $seeding = 'Seed|^TestCheckpoint|^TestSlice|^TestBareD|^TestDriveRoot|^TestAutoNameWindowsMembership$'
+          $tests = @(
+            @{ name = 'internal/backup, selected folders'; pkg = './internal/backup'; run = '^TestSeedRootFo'; skip = '^$'; min = 8 }
+            @{ name = 'internal/backup, other selected items'; pkg = './internal/backup'; run = '^TestSeedRoot'; skip = '^TestSeedRootFo'; min = 13 }
+            @{ name = 'internal/backup, the rest'; pkg = './internal/backup'; run = $seeding; skip = '^TestSeedRoot'; min = 170 }
+            @{ name = 'cmd/breeze-backup'; pkg = './cmd/breeze-backup'; run = 'Seed'; skip = '^$'; min = 20 }
+            @{ name = 'seedinventory'; pkg = './internal/backup/seedinventory'; run = '.'; skip = '^$'; min = 38 }
+          )
+          $results = @($tests | ForEach-Object -ThrottleLimit 4 -Parallel {
+            # Collect every native exit code even under pwsh's Stop preference.
+            $PSNativeCommandUseErrorActionPreference = $false
+            $out = go test $_.pkg -run $_.run -skip $_.skip -timeout 20m -v 2>&1
+            @{ name = $_.name; min = $_.min; exit = $LASTEXITCODE; out = $out }
+          })
           $failures = @()
-          foreach ($t in @(@('./internal/backup', 'Seed|^TestCheckpoint|^TestSlice|^TestBareD|^TestDriveRoot|^TestAutoNameWindowsMembership$', 147), @('./cmd/breeze-backup', 'Seed', 20), @('./internal/backup/seedinventory', '.', 38))) {
-            $out = go test $t[0] -run $t[1] -timeout 20m -v 2>&1
-            $exit = $LASTEXITCODE
-            $out | ForEach-Object { Write-Host $_ }
-            if ($exit -ne 0) { $failures += "go test $($t[0]) failed (exit $exit)" }
-            $passes = @($out | Select-String -Pattern '^--- PASS: Test').Count
-            if ($passes -lt $t[2]) { $failures += "only $passes seeding tests passed in $($t[0]), expected at least $($t[2])" }
+          foreach ($r in $results) {
+            Write-Host "::group::$($r.name)"
+            $r.out | ForEach-Object { Write-Host $_ }
+            Write-Host '::endgroup::'
+            if ($r.exit -ne 0) { $failures += "go test $($r.name) failed (exit $($r.exit))" }
+            $passes = @($r.out | Select-String -Pattern '^--- PASS: Test').Count
+            if ($passes -lt $r.min) { $failures += "only $passes seeding tests passed in $($r.name), expected at least $($r.min)" }
           }
+          if ($results.Count -ne $tests.Count) { $failures += "only $($results.Count) of $($tests.Count) test runs finished" }
           if ($failures.Count) { throw ($failures -join "`n") }
 
       # The local backup store resolves every key through one root handle and
