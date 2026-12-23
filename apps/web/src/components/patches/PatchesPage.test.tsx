@@ -112,6 +112,7 @@ describe('PatchesPage', () => {
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
     expect(screen.queryByText('Failed to approve patches')).toBeNull();
@@ -172,6 +173,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Feature Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 2' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -443,6 +445,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     // Guard must NOT throw — the request must fire
     await waitFor(() => {
@@ -484,6 +487,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await screen.findByText(/patch approvals are managed at the partner level/i);
     expect(fetchMock).not.toHaveBeenCalledWith('/patches/bulk-approve', expect.anything());
@@ -1747,6 +1751,7 @@ describe('PatchesPage', () => {
       expect(screen.getByText('333 selected')).toBeTruthy();
 
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
       await waitFor(() => {
         const submitted = approvedBatches.flat();
@@ -1803,6 +1808,7 @@ describe('PatchesPage', () => {
       fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
       fireEvent.click(await screen.findByTestId('patch-select-all-matching'));
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
       // The abort message must not erase the 3 the server already refused.
       const err = await screen.findByText(/3 patches were also rejected/);
