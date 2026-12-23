@@ -785,6 +785,26 @@
         "replaces": "Les nouveaux devis qui utilisent « {{name}} » reçoivent la version {{number}} au lieu de la version {{current}}. Les devis qui contiennent déjà le modèle gardent leur version. Une version publiée ne peut plus être modifiée.",
         "older": "La version {{number}} de « {{name}} » est plus ancienne que la version utilisée : les nouveaux devis continuent d'utiliser la version {{current}}. Une version publiée ne peut plus être modifiée."
       },
+      "version": {
+        "open": "Ouvrir v{{number}}",
+        "title": "Version {{number}}",
+        "unknownTitle": "Version introuvable",
+        "unknown": "Ce modèle ne comporte pas cette version.",
+        "notEdited": "Lecture seule. Ce n’est pas la version en cours de modification.",
+        "edited": "Lecture seule. Le texte de l’éditeur est parti de cette version ; voici le texte tel qu’il a été enregistré.",
+        "saved": "Enregistrée",
+        "published": "Publiée",
+        "notPublished": "Non publiée",
+        "author": "Auteur",
+        "authorHidden": "Non visible pour vous",
+        "authorLoading": "Chargement du nom…",
+        "authorUnknown": "Le nom n’a pas pu être lu",
+        "readFailed": "Le texte de cette version n’a pas pu être lu",
+        "empty": "Cette version ne contient aucun texte.",
+        "uploaded": "Cette version est un PDF importé.",
+        "download": "Télécharger le PDF",
+        "fileFailed": "Le PDF de cette version n’a pas pu être lu"
+      },
       "details": {
         "title": "Nom et description",
         "success": "Détails du modèle enregistrés",

@@ -2666,6 +2666,7 @@
         "affectedDevices": {
           "heading": "Betroffene Geräte, die Sie sehen können ({{total}})",
           "none": "Für diesen Vorfall gibt es kein betroffenes Gerät, das Sie sehen können.",
+          "gone": "Entfernt oder nicht anzeigbar",
           "shownOfTotal": "{{shown}} von {{total}} angezeigt",
           "showMore": "Mehr anzeigen"
         }

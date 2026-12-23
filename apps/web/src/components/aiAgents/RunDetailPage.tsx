@@ -2275,7 +2275,7 @@ export default function RunDetailPage({ runId }: RunDetailPageProps) {
 
       <RunChainSection steps={run.chain} currentRunId={run.id} />
       <RunWorkspaceSection workspace={run.workspace} />
-      <RunArtifactsSection artifacts={run.artifacts} />
+      <RunArtifactsSection artifacts={run.artifacts} orgId={run.orgId ?? null} />
 
       <div className="rounded-lg border bg-card p-4">
         <h2 className="text-sm font-semibold">{t('aiAgentsPage.runs.detail.trace.title')}</h2>

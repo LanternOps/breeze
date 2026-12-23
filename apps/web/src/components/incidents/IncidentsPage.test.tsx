@@ -180,8 +180,8 @@ describe('IncidentsPage names the device (F2)', () => {
       ]),
     );
     render(<IncidentsPage />);
-    expect(await screen.findAllByRole('link', { name: 'Front desk' })).toHaveLength(2);
-    expect(screen.getAllByRole('link', { name: 'Front desk' })[0]).toHaveAttribute('href', `/devices/${D1}`);
+    expect(await screen.findAllByRole('link', { name: 'Front desk (WS-1)' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Front desk (WS-1)' })[0]).toHaveAttribute('href', `/devices/${D1}`);
     expect(screen.getByRole('link', { name: 'WS-2' })).toHaveAttribute('href', `/devices/${D2}`);
     const lookups = fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options'));
     expect(lookups).toHaveLength(1);

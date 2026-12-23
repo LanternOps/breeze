@@ -844,6 +844,11 @@
       "preparing": "La connessione è in preparazione e non può più essere annullata. Tra un momento potrai chiudere questa finestra."
     }
   },
+  "connectDevice": {
+    "title": "Connetti",
+    "chooseTitle": "Connetti con…",
+    "tabHint": "Lo strumento si apre in una nuova scheda. Se non se ne è aperta nessuna, il browser l’ha bloccata: premi di nuovo il pulsante di connessione."
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Dettagli della sessione",
     "errors": {
