@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FilterFieldDefinition } from '@breeze/shared';
 import { CLOSED, FIELDS, Host, IMPORTED, OPEN, PRINTER, and, newSeen, or } from './testHost';
 import type { FilterBarProps, FilterBarState, FilterSupports, QuickFilter } from './types';
 
@@ -214,7 +215,6 @@ describe('FilterBar: Add filter', () => {
     const seen = show();
     await userEvent.click(get('add'));
     await userEvent.click(get('field-subject'));
-    expect(get('chip-subject-apply')).toBeDisabled();
     await userEvent.click(document.body);
     expect(seen.filter).toBeNull();
     expect(query('active')).toBeNull();
@@ -308,6 +308,31 @@ describe('FilterBar: Advanced', () => {
     expect(seen.filter).toEqual(or(PRINTER, IMPORTED));
     await userEvent.type(panel.getAllByRole('textbox')[1]!, 'x');
     expect(seen.filter).toEqual(or(PRINTER, IMPORTED, { ...PRINTER, value: 'x' }));
+  });
+
+  it('an applied edit keeps the row being typed in and another one still without a value', async () => {
+    const seen = show({ quickFilters: undefined }, { filter: and(PRINTER) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    const first = panel.getAllByRole('textbox')[0]!;
+    await userEvent.type(first, 's 2');
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers 2' }));
+    expect(first).toHaveFocus();
+    expect(panel.getAllByRole('textbox')).toHaveLength(2);
+  });
+
+  it('two choices on a field are still either of them beside a row on it without a value', async () => {
+    const OWNER = { key: 'owner', label: 'Owner', category: 'people', categoryLabel: 'People', type: 'string', operators: ['equals', 'in'] } as FilterFieldDefinition;
+    const ann = { field: 'owner', operator: 'equals', value: 'ann' } as const;
+    const seen = show({ fields: [OWNER], quickFilters: undefined }, { filter: and(ann) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    await userEvent.type(panel.getAllByRole('textbox')[1]!, 'bob');
+    expect(seen.filter).toEqual(and({ field: 'owner', operator: 'in', value: ['ann', 'bob'] }));
+    expect(panel.getAllByRole('textbox')).toHaveLength(3);
   });
 
   it('follows a change made elsewhere', async () => {

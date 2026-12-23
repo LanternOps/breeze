@@ -28,7 +28,7 @@ import { OEM_VENDOR_NAMES } from '../devices/vendorUpdatesApi';
 import type { ListColumn } from '../shared/list/types';
 import { listClassFromHash } from '../devices/list/DeviceListView';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
-import { PATCHES_TABS, VENDOR_UPDATES_LIST_HASH_PREFIX, parsePatchesHash } from './patchesHash';
+import { PATCHES_TABS, VENDOR_UPDATES_LIST_HASH_PREFIX, heldFilterValue, parsePatchesHash } from './patchesHash';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -187,9 +187,9 @@ function lanesOf(condition: FilterCondition): OemLane[] | null {
  */
 export function fleetCountsView(hash: string): FleetCountsView {
   const opts = { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS };
-  const { filter, unreadableFilter, groupIds, search } = parseListHash(hash, opts);
-  // The list holds on a filter it cannot read; no counts describe it.
-  if (unreadableFilter !== undefined) return HIDDEN;
+  const { filter, groupIds, search } = parseListHash(hash, opts);
+  // The list holds on a filter it cannot read or with a condition without a value; no counts describe it.
+  if (heldFilterValue(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== undefined) return HIDDEN;
   if (search.trim() !== '' || groupIds.length > 0) return HIDDEN;
   if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return HIDDEN;
   const conditions = filter?.conditions ?? [];
@@ -229,7 +229,7 @@ export function adoptVendorUpdatesLink(hash: string): string | null {
   if (tab !== 'vendor-updates') return null;
   if (params.state === undefined && params.lane === undefined) return null;
   const { vendorState, vendorLane } = parsePatchesHash(hash);
-  const { unreadableFilter } = parseListHash(hash, { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
+  const held = heldFilterValue(hash, VENDOR_UPDATES_LIST_HASH_PREFIX);
   const isOne = (values: string[] | undefined, known: string | null) => values === undefined || (values.length === 1 && known !== null);
   const known = isOne(params.state, vendorState) && isOne(params.lane, vendorLane);
   const conditions = [
@@ -244,7 +244,7 @@ export function adoptVendorUpdatesLink(hash: string): string | null {
     {
       state: null,
       lane: null,
-      [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters`]: [unreadableFilter ?? (known ? encodeListFilter(filter) : unknown)],
+      [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters`]: [held ?? (known ? encodeListFilter(filter) : unknown)],
       [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.page`]: null,
     },
     PATCHES_TABS,

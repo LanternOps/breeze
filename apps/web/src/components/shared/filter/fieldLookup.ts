@@ -22,11 +22,18 @@ export function fieldLookup(
 
 const LIST_OPERATORS: readonly FilterOperator[] = ['in', 'notIn', 'hasAny', 'hasAll'];
 
-/** A value to ask `supports` about before the user has chosen one. */
+const SAMPLE_DAY = '2026-01-01';
+
+/** A value to ask `supports` about before the user has chosen one: always a whole one, so it is the operator that is judged. */
 function sampleValue(field: FilterFieldDefinition, operator: FilterOperator): FilterValue {
   if (LIST_OPERATORS.includes(operator)) return field.enumValues?.slice(0, 1) ?? ['a'];
+  if (operator === 'between') {
+    return (field.type === 'number' ? { from: 0, to: 1 } : { from: SAMPLE_DAY, to: SAMPLE_DAY }) as unknown as FilterValue;
+  }
   const value = defaultFilterValue(field, operator);
-  return value === '' && field.type === 'string' ? 'a' : value;
+  if (value && typeof value === 'object' && 'name' in value) return { name: 'a', version: '1' };
+  if (value !== '') return value;
+  return field.type === 'date' || field.type === 'datetime' ? SAMPLE_DAY : 'a';
 }
 
 type Placed = (condition: FilterCondition) => FilterConditionGroup | null;

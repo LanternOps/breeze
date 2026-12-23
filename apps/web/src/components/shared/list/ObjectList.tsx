@@ -47,6 +47,8 @@ export interface ListToolbarApi {
   clearFilters(): void;
   /** The link names a filter that cannot be read; `filter` is null then, which is not "no filter". */
   unreadable: boolean;
+  /** The link value that cannot be read, for a bar that names what in it could not be. */
+  unreadableFilter?: string;
   /**
    * The list loads nothing because its filter cannot be read or sent. A page
    * offers nothing that acts on "the list as filtered" meanwhile (export, counts).
@@ -515,6 +517,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     setGroupIds: (groupIds) => update({ groupIds }),
     clearFilters,
     unreadable,
+    unreadableFilter: hash.unreadableFilter,
     held,
     rowsCurrent,
     selection:

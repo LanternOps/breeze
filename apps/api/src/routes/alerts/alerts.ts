@@ -1579,9 +1579,27 @@ alertsRoutes.get(
       ...alertWithActorNames, deviceName: device?.displayName || device?.hostname,
     }]);
 
+    // Whose alert it is. Only after getAlertWithOrgCheck let the caller read
+    // this alert, and by the site it checked: the alert's own site first, else
+    // the site its device is in.
+    const siteId = alert.topologySiteId ?? device?.siteId ?? null;
+    const [org] = await db
+      .select({ name: organizations.name })
+      .from(organizations)
+      .where(eq(organizations.id, alert.orgId))
+      .limit(1);
+    const [site] = siteId === null ? [] : await db
+      .select({ name: sites.name })
+      .from(sites)
+      .where(and(eq(sites.id, siteId), eq(sites.orgId, alert.orgId)))
+      .limit(1);
+
     return c.json(withMlAlertContext(fillStoredAlertCopy({
       ...alertWithActorNames,
       ...alertWithSubject,
+      orgName: org?.name ?? null,
+      siteId,
+      siteName: site?.name ?? null,
       device: device ? {
         id: device.id,
         hostname: device.hostname,
