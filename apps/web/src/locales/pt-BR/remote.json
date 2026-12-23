@@ -53,6 +53,7 @@
       "providerUnavailable": "Essa ferramenta remota não está mais disponível para este dispositivo. Atualize a página e tente novamente."
     },
     "fallback": {
+      "openInBrowser": "Abrir no navegador",
       "linuxLimitation": "O visualizador para Linux ainda não consegue abrir uma área de trabalho remota em um dispositivo cujo agente é executado como serviço, o que inclui todos os dispositivos Windows.",
       "linuxFirstRun": "No Linux, torne o arquivo baixado executável (chmod +x) e execute-o uma vez. Isso registra o visualizador, e as sessões passam a abrir automaticamente.",
       "linuxFuse": "Se ele encerrar sem abrir nenhuma janela, é porque falta o FUSE 2: instale libfuse2t64 (Debian 13 / Ubuntu 24.04+) ou libfuse2 em versões anteriores, ou execute-o com --appimage-extract-and-run.",
@@ -115,6 +116,9 @@
     },
     "opensNewWindow": "(abre em uma nova janela)",
     "split": {
+      "connectInBrowser": "Conectar no navegador",
+      "openInBrowser": "Abrir no navegador",
+      "openInBrowserUnsupported": "Este navegador não consegue exibir a área de trabalho remota.",
       "builtInViewer": "Visualizador integrado",
       "connectWith": "Conectar com {{name}}",
       "connectWithBuiltIn": "Conectar com o visualizador integrado",
@@ -328,7 +332,9 @@
       "linksLeftOut": "Links não são copiados. Omitidos: {{links}}."
     },
     "truncated_one": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Um arquivo ausente aqui ainda pode existir.",
-    "truncated_other": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos, sem critério de seleção. Um arquivo ausente aqui ainda pode existir."
+    "truncated_other": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos, sem critério de seleção. Um arquivo ausente aqui ainda pode existir.",
+    "selectAll": "Selecionar tudo",
+    "selectItem": "Selecionar {{name}}"
   },
   "folderPickerDialog": {
     "errors": {
@@ -371,7 +377,11 @@
     "totalCpu": "CPU total",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Monitorar isto"
+    "monitorThis": "Monitorar isto",
+    "listedOf": "{{listed}} de {{total}}",
+    "listedCpu": "CPU dos listados",
+    "listedMemory": "Memória dos listados",
+    "listCut": "Mostrando {{shown}}. O dispositivo listou {{listed}} de {{total}} processos; a busca, a ordem e as somas abrangem apenas esses."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -412,6 +422,10 @@
     "agentMoved": {
       "title": "Conexão interrompida",
       "body": "Abrindo a página novamente..."
+    },
+    "closedByUser": {
+      "title": "Você fechou esta sessão",
+      "body": "A conexão com a página do dispositivo foi encerrada. Reconectar abre uma nova sessão."
     }
   },
   "registryEditor": {
@@ -515,7 +529,7 @@
     "deviceNotFoundTitle": "Dispositivo não encontrado",
     "deviceOfflineDescription": "O dispositivo está {{status}}. O acesso remoto a arquivos só fica disponível quando ele está online.",
     "deviceOfflineTitle": "Dispositivo offline",
-    "errorTitle": "Erro no acesso remoto a arquivos",
+    "errorTitle": "Não foi possível abrir o gerenciador de arquivos",
     "errors": {
       "deviceNotFound": "Dispositivo não encontrado",
       "fetchDevice": "Falha ao carregar o dispositivo",
@@ -553,12 +567,17 @@
       "failed": "Falhou",
       "reconnecting": "Reconectando"
     },
-    "welcome": "Bem-vindo"
+    "welcome": "Bem-vindo",
+    "copy": {
+      "copied": "Copiado",
+      "nothingSelected": "Nada está selecionado no terminal",
+      "failed": "Não foi possível copiar a seleção. Verifique se este navegador pode usar a área de transferência e tente novamente."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "O dispositivo solicitado não existe ou você não tem acesso a ele.",
     "deviceNotFoundTitle": "Dispositivo não encontrado",
-    "errorTitle": "Erro no terminal remoto",
+    "errorTitle": "Não foi possível abrir o terminal",
     "errors": {
       "deviceNotFound": "Dispositivo não encontrado",
       "fetchDevice": "Falha ao carregar o dispositivo",
@@ -616,7 +635,12 @@
       "tasks": "Tarefas Agendadas",
       "terminal": "Terminal"
     },
-    "title": "Ferramentas Remotas"
+    "title": "Ferramentas Remotas",
+    "restartGaveUp": {
+      "title": "A página parou de esperar pelo agente",
+      "body": "O agente Breeze não respondeu em até um minuto após a reinicialização. Verifique se o dispositivo está ligado e conectado à rede e se o serviço do agente Breeze está em execução nele e, em seguida, atualize a lista.",
+      "statusUnread": "Não foi possível ler o status do dispositivo no minuto após a reinicialização, portanto não se sabe se o agente Breeze voltou. Atualize a lista para ver se o dispositivo responde."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -674,7 +698,22 @@
     "notScheduled": "Não agendada",
     "detailsFailed": "Não foi possível ler esta tarefa",
     "historyFailed": "Não foi possível ler o histórico",
-    "listCut": "O dispositivo lista apenas as primeiras {{limit}} tarefas. As pastas e a busca abrangem somente as {{count}} listadas."
+    "listCut": "O dispositivo lista apenas as primeiras {{limit}} tarefas. As pastas e a busca abrangem somente as {{count}} listadas.",
+    "rootFolder": "Biblioteca do Agendador de Tarefas",
+    "triggerFrom": "{{trigger}}, a partir de {{when}}",
+    "trigger": {
+      "registration": "Ao criar a tarefa",
+      "boot": "Na inicialização",
+      "logon": "Ao fazer logon",
+      "idle": "Quando ocioso",
+      "time": "Uma vez",
+      "daily": "Diariamente",
+      "weekly": "Semanalmente",
+      "monthly": "Mensalmente",
+      "event": "Em um evento",
+      "sessionChange": "Quando uma sessão de usuário muda",
+      "schedule": "Conforme uma programação"
+    }
   },
   "servicesManager": {
     "account": "Conta",
@@ -690,7 +729,7 @@
     "allStatus": "Todos os status",
     "cannotStartMasked": "Unidades mascaradas não podem ser iniciadas. Remova primeiro o mascaramento da unidade no dispositivo.",
     "cannotStopAgent": "Não é possível parar o agente",
-    "cannotStopWatchdog": "O watchdog do Breeze não pode ser parado. Use Reiniciar.",
+    "cannotStopWatchdog": "O watchdog do Breeze não pode ser parado. Use “Reiniciar serviço”.",
     "changeStartupType": "Alterar tipo de inicialização",
     "confirmAction": "Confirmar ação",
     "dependencies": "Dependências",
@@ -729,7 +768,9 @@
       "manual": "Manual",
       "masked": "Mascarado",
       "unknown": "Desconhecido"
-    }
+    },
+    "summaryCut": "Mostrando {{shown}} em {{device}}",
+    "listCut": "O dispositivo tem mais serviços do que os {{listed}} listados aqui. A busca e o filtro abrangem apenas esses."
   },
   "sessionHistory": {
     "columns": {
@@ -793,6 +834,14 @@
     "subtitleAllUsers": "Sessões remotas encerradas de todos os usuários",
     "errors": {
       "load": "Não foi possível carregar as sessões"
+    },
+    "openDevice": "Abrir dispositivo",
+    "connectAgain": {
+      "title": "Conectar novamente",
+      "readFailed": "Não foi possível ler o estado atual de {{device}}",
+      "openTerminal": "Abrir terminal",
+      "openFiles": "Abrir gerenciador de arquivos",
+      "preparing": "A conexão está sendo preparada e não pode mais ser cancelada. Você poderá fechar esta janela em instantes."
     }
   },
   "sessionHistoryPage": {
@@ -822,7 +871,8 @@
     "teardownPending": "Aguardando confirmação do dispositivo",
     "title": "Histórico de Sessões",
     "viewDevice": "Ver dispositivo",
-    "viewRecording": "Ver gravação"
+    "viewRecording": "Ver gravação",
+    "exportPartial": "O arquivo contém apenas {{shown}} de {{total}} sessões. Exporte novamente para obter todas."
   },
   "trashView": {
     "columns": {
@@ -850,8 +900,19 @@
     "restoreSelected": "Restaurar selecionados ({{count}})",
     "itemCount_one": "{{count}} item na lixeira",
     "itemCount_other": "{{count}} itens na lixeira",
-    "truncated_one": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Esvaziar a lixeira exclui todos.",
-    "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. Esvaziar a lixeira exclui todos."
+    "truncated_one": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. “Esvaziar lixeira” exclui todos.",
+    "truncated_other": "A lixeira contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos. “Esvaziar lixeira” exclui todos.",
+    "purgeLeft_one": "Não foi possível excluir permanentemente {{count}} item.",
+    "purgeLeft_other": "Não foi possível excluir permanentemente {{count}} itens.",
+    "purgeLeftAtLeast_one": "Não foi possível excluir permanentemente pelo menos {{count}} item.",
+    "purgeLeftAtLeast_other": "Não foi possível excluir permanentemente pelo menos {{count}} itens.",
+    "purgeLeftHint": "O que não pôde ser excluído ainda pode estar no dispositivo, mesmo que a lixeira não o mostre mais.",
+    "purgeNamesAtMost": "O dispositivo informa o nome de no máximo {{count}} itens.",
+    "purgeUnnamed": "O dispositivo não informa o nome de {{count}} deles.",
+    "restoreFailed_one": "Não foi possível restaurar {{count}} item.",
+    "restoreFailed_other": "Não foi possível restaurar {{count}} itens.",
+    "restoreUnconfirmed_one": "O dispositivo não confirmou {{count}} item.",
+    "restoreUnconfirmed_other": "O dispositivo não confirmou {{count}} itens."
   },
   "vncViewer": {
     "connect": "Conectar",
@@ -885,7 +946,13 @@
       "passwordRequired": "Senha obrigatória"
     },
     "syncClipboard": "Sincronizar a área de transferência com o remoto",
-    "tunnel": "Túnel {{id}}"
+    "tunnel": "Túnel {{id}}",
+    "clipboard": {
+      "sent": "O texto da área de transferência foi enviado ao dispositivo remoto",
+      "empty": "A área de transferência não contém texto para enviar",
+      "failed": "Não foi possível enviar o texto da área de transferência. Verifique se este navegador pode ler a área de transferência e tente novamente.",
+      "partlySent": "O texto da área de transferência foi enviado, mas esta conexão não consegue transmitir alguns dos caracteres. Cada um deles chega como “?”."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "A conexão com o dispositivo foi interrompida. Abrindo uma nova sessão...",
@@ -911,8 +978,8 @@
     "newSession": "Nova sessão de suporte",
     "form": {
       "title": "Iniciar uma sessão de suporte",
-      "attributionOrg": "Atribuir a um cliente (opcional)",
-      "attributionOrgHint": "Somente para relatórios: isso não concede nem altera o acesso aos dados desse cliente.",
+      "attributionOrg": "Organização (opcional)",
+      "attributionOrgHint": "Somente para relatórios: isso não concede nem altera o acesso aos dados dessa organização.",
       "attributionOrgNone": "Sem atribuição",
       "attributionLabel": "Rótulo de referência (opcional)",
       "attributionLabelPlaceholder": "Para quem ou para que serve esta sessão?",
@@ -940,7 +1007,11 @@
       "heading": "Detalhes da sessão",
       "noCode": "Nenhum código é exibido para esta sessão. Gere um novo código se a pessoa ainda precisar de um.",
       "attribution": "Referência",
-      "close": "Fechar os detalhes da sessão"
+      "close": "Fechar os detalhes da sessão",
+      "startedBy": "Iniciada por",
+      "you": "Você",
+      "anotherUser": "Outro usuário",
+      "endReason": "Motivo do término"
     },
     "status": {
       "heading": "Andamento da sessão",
@@ -959,7 +1030,11 @@
       "button": "Encerrar sessão",
       "success": "Sessão de suporte encerrada",
       "error": "Não foi possível encerrar a sessão de suporte",
-      "alreadyEnded": "Essa sessão de suporte já havia sido encerrada"
+      "alreadyEnded": "Essa sessão de suporte já havia sido encerrada",
+      "confirmTitle": "Encerrar esta sessão em andamento?",
+      "confirmMessage": "A pessoa que você está ajudando é desconectada imediatamente. Para continuar, você precisa de uma nova sessão e um novo código.",
+      "confirmUnknownTitle": "Encerrar esta sessão?",
+      "confirmUnknownMessage": "Não foi possível ler o status, portanto não se sabe se a pessoa que você está ajudando já entrou. Se já entrou, encerrar a sessão a desconecta. Para continuar, você precisa de uma nova sessão e um novo código."
     },
     "errors": {
       "create": "Não foi possível criar a sessão de suporte",
@@ -976,6 +1051,11 @@
       "openSession": "Abrir os detalhes da sessão",
       "cut": "Apenas as {{shown}} sessões mais recentes são listadas.",
       "more": "Mostrar mais"
+    },
+    "endReasons": {
+      "expired": "O tempo se esgotou",
+      "error": "O cliente nunca concluiu a conexão",
+      "endUser": "O usuário fechou o cliente ou o dispositivo ficou offline"
     }
   },
   "activeSessionsBanner": {

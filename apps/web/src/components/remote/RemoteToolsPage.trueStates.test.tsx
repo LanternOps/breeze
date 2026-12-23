@@ -493,6 +493,19 @@ describe('RemoteToolsPage actions whose outcome is not known', () => {
 });
 
 describe('RemoteToolsPage device', () => {
+  it('names the device and its organization as links', async () => {
+    on((url) => (url.pathname === '/devices/device-1'
+      ? answer({ hostname: 'pc-9', displayName: 'Front desk', osType: 'windows', orgId: 'org-1', orgName: 'Contoso' })
+      : undefined));
+    open('processes');
+    const org = await screen.findByRole('link', { name: 'Contoso' });
+    expect(org).toHaveAttribute('href', '/organizations/org-1');
+    const line = within(screen.getByTestId('remote-device-line'));
+    expect(line.getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/device-1');
+    expect(line.getByText('pc-9')).toBeInTheDocument();
+    expect(line.getByText('(Windows)')).toBeInTheDocument();
+  });
+
   it('says that the device could not be read, and reads it again', async () => {
     let status = 500;
     on((url) => (url.pathname === '/devices/device-1' ? (status === 200 ? answer({ hostname: 'host-real', osType: 'linux' }) : answer({ error: 'Database is busy.' }, status)) : undefined));
@@ -502,7 +515,108 @@ describe('RemoteToolsPage device', () => {
     expect(error).toHaveTextContent('Database is busy.');
     status = 200;
     fireEvent.click(screen.getByTestId('remote-tools-device-error-retry'));
-    expect(await screen.findByText('host-real (Linux)')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'host-real' })).toBeInTheDocument();
     expect(screen.queryByTestId('remote-tools-device-error')).toBeNull();
+  });
+});
+
+describe('RemoteToolsPage agent restart', () => {
+  const agent = { name: 'BreezeAgent', displayName: 'Breeze Agent', status: 'running', startType: 'auto', account: 'x' };
+
+  const restartAndWait = async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    open('services');
+    fireEvent.click(await screen.findByTitle('Restart Service'));
+    fireEvent.click(await screen.findByText('Restart Service', { selector: 'button' }));
+    await screen.findByText('Agent Restarting');
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('says that it stopped waiting, and what to check', async () => {
+    let restarted = false;
+    on((url, init) => {
+      if (init?.method === 'POST') { restarted = true; return answer({ success: true }); }
+      if (url.pathname.endsWith('/services')) return restarted ? answer({ error: 'The device is offline.' }, 503) : answer({ data: [agent], meta: { total: 1 } });
+      if (url.pathname === '/devices/device-1') return answer({ hostname: 'host-1', osType: 'windows', status: 'offline' });
+      return undefined;
+    });
+    await restartAndWait();
+    const notice = await screen.findByTestId('agent-restart-gave-up');
+    expect(notice).toHaveTextContent('stopped waiting');
+    expect(notice).toHaveTextContent('turned on');
+    expect(notice).toHaveTextContent('did not report back');
+    expect(screen.queryByText('Agent Restarting')).toBeNull();
+  });
+
+  it.each([
+    ['was refused', () => answer({ error: 'Database is busy.' }, 500)],
+    ['got no answer', () => { throw new TypeError('Failed to fetch'); }],
+  ])('says that the status could not be read when every request for it %s', async (_case, status) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let restarted = false;
+    on((url, init) => {
+      if (init?.method === 'POST') { restarted = true; return answer({ success: true }); }
+      if (url.pathname.endsWith('/services')) return restarted ? answer({ error: 'The device is offline.' }, 503) : answer({ data: [agent], meta: { total: 1 } });
+      if (url.pathname === '/devices/device-1') return restarted ? status() : answer({ hostname: 'host-1', osType: 'windows', status: 'online' });
+      return undefined;
+    });
+    await restartAndWait();
+    const notice = await screen.findByTestId('agent-restart-gave-up');
+    expect(notice).toHaveTextContent('status of the device could not be read');
+    expect(notice).not.toHaveTextContent('did not report back');
+  });
+
+  it('takes the notice back once the device answers', async () => {
+    let away = false;
+    on((url, init) => {
+      if (init?.method === 'POST') { away = true; return answer({ success: true }); }
+      if (url.pathname.endsWith('/services')) return away ? answer({ error: 'The device is offline.' }, 503) : answer({ data: [agent], meta: { total: 1 } });
+      if (url.pathname === '/devices/device-1') return answer({ hostname: 'host-1', osType: 'windows', status: 'offline' });
+      return undefined;
+    });
+    await restartAndWait();
+    await screen.findByTestId('agent-restart-gave-up');
+    away = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(screen.queryByTestId('agent-restart-gave-up')).toBeNull());
+  });
+});
+
+describe('RemoteToolsPage lists that are only a part', () => {
+  const proc = { pid: 7, name: 'node', user: 'x', cpuPercent: 3, memoryMB: 10 };
+  const service = { name: 'svc', displayName: 'Svc', status: 'running', startType: 'auto', account: 'x' };
+
+  it('Processes says how many of all are listed, and the tiles claim no total', async () => {
+    on((url) => (url.pathname.endsWith('/processes') ? answer({ data: [proc], meta: { total: 812 } }) : undefined));
+    open('processes');
+    expect(await screen.findByTestId('processes-coverage')).toHaveTextContent(/1 of 812/);
+    expect(screen.getByTestId('processes-tiles')).toHaveTextContent('1 of 812');
+    expect(screen.getByText('CPU of those listed')).toBeInTheDocument();
+    expect(screen.getByText('Memory of those listed')).toBeInTheDocument();
+    expect(screen.queryByText('Total CPU')).toBeNull();
+    expect(screen.queryByText(/Showing 1 of 1/)).toBeNull();
+  });
+
+  it('Processes says nothing of the kind when the list is whole', async () => {
+    on((url) => (url.pathname.endsWith('/processes') ? answer({ data: [proc], meta: { total: 1 } }) : undefined));
+    open('processes');
+    await screen.findByText('node');
+    expect(screen.queryByTestId('processes-coverage')).toBeNull();
+    expect(screen.getByText('Total CPU')).toBeInTheDocument();
+  });
+
+  it('Services says that the device has more, without a total it does not know', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? answer({ data: [service], meta: { total: 512 } }) : undefined));
+    open('services');
+    expect(await screen.findByTestId('services-coverage')).toHaveTextContent('The device has more services than the 1 listed here.');
+    expect(screen.queryByText(/1 of 1 services/)).toBeNull();
+  });
+
+  it('Services shows its count when the list is whole', async () => {
+    on((url) => (url.pathname.endsWith('/services') ? answer({ data: [service], meta: { total: 1 } }) : undefined));
+    open('services');
+    expect(await screen.findByText(/1 of 1 services/)).toBeInTheDocument();
+    expect(screen.queryByTestId('services-coverage')).toBeNull();
   });
 });

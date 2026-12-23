@@ -8,6 +8,7 @@ import {
   ChevronDown,
   CheckCircle,
   XCircle,
+  Bell,
   BellOff,
   MoreHorizontal,
   Calendar,
@@ -37,6 +38,8 @@ import AlertVerdictBadge, { submitVerdictFeedback } from './AlertVerdictBadge';
 import AlertSubjectChip, { isDeviceAlert, type AlertSubjectFields } from './AlertSubjectChip';
 import { EntityLink } from '@/components/shared/EntityLink';
 import { DeviceCell } from '@/components/shared/list';
+import AlertSuppressedUntil from './AlertSuppressedUntil';
+import ResolveButton from './ResolveButton';
 
 export type { AlertSeverity, AlertStatus };
 
@@ -67,6 +70,8 @@ export type Alert = AlertSubjectFields & {
   // Why/how it resolved (#13577): stored note + machine reason, e.g. 'source_retired'.
   resolutionNote?: string | null;
   resolutionReason?: string | null;
+  // Set while suppressed: the end of the suppression, null = no end.
+  suppressedUntil?: string | null;
   context?: Record<string, unknown>;
   contextData?: Record<string, unknown>;
   anomalyContext?: MetricAnomalyAlertContext | null;
@@ -123,10 +128,16 @@ type AlertListProps = {
   onAcknowledge?: (alert: Alert) => void;
   onResolve?: (alert: Alert) => void;
   onSuppress?: (alert: Alert) => void;
+  onUnsuppress?: (alert: Alert) => void;
   onDismiss?: (alert: Alert) => void;
   onBulkAction?: (action: string, alerts: Alert[]) => void;
+  /** Alerts a bulk action is done with; a new array takes them out of the selection. */
+  bulkDone?: readonly string[];
   actionsBlocked?: boolean;
-  submittingId?: string | null;
+  /** A bulk action is running; a second one would not be sent. */
+  bulkSubmitting?: boolean;
+  /** Alerts with a request in flight; their rows show a spinner in place of the actions. */
+  submittingIds?: ReadonlySet<string>;
   pageSize?: number;
   alertCorrelationDisabled?: boolean;
   /** Fleet (All-organizations) view: show which org each alert belongs to. */
@@ -163,10 +174,13 @@ export default function AlertList({
   onAcknowledge,
   onResolve,
   onSuppress,
+  onUnsuppress,
   onDismiss,
   onBulkAction,
+  bulkDone,
   actionsBlocked = false,
-  submittingId,
+  bulkSubmitting = false,
+  submittingIds,
   pageSize = 25,
   alertCorrelationDisabled = false,
   showOrgColumn = false,
@@ -283,6 +297,11 @@ export default function AlertList({
     if (actionsBlocked) setBulkMenuOpen(false);
   }, [actionsBlocked, filteredAlerts]);
 
+  useEffect(() => {
+    if (!bulkDone?.length) return;
+    setSelectedIds(previous => new Set([...previous].filter(id => !bulkDone.includes(id))));
+  }, [bulkDone]);
+
   const matchingCount = server ? server.total : filteredAlerts.length;
   const totalPages = Math.ceil(matchingCount / pageSize);
   const startIndex = (currentPage - 1) * pageSize;
@@ -312,8 +331,9 @@ export default function AlertList({
     if (actionsBlocked) return;
     const selected = filteredAlerts.filter(a => selectedIds.has(a.id));
     if (selected.length) onBulkAction?.(action, selected);
+    // The selection stays: the action may ask first, and Cancel or a refusal
+    // must not cost it. `bulkDone` ends it.
     setBulkMenuOpen(false);
-    setSelectedIds(new Set());
   };
 
   const clearFilters = () => {
@@ -537,13 +557,13 @@ export default function AlertList({
           <div className="relative">
             <button
               type="button"
-              disabled={actionsBlocked}
+              disabled={actionsBlocked || bulkSubmitting}
               onClick={() => setBulkMenuOpen(!bulkMenuOpen)}
               aria-expanded={bulkMenuOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted"
+              className="flex items-center gap-1 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-50"
             >
-              {t('alertList.bulkActions')}
+              {bulkSubmitting ? t('common:states.processing') : t('alertList.bulkActions')}
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
             {bulkMenuOpen && !actionsBlocked && (
@@ -651,7 +671,7 @@ export default function AlertList({
               </tr>
             ) : (
               paginatedAlerts.map(alert => {
-                const isSubmitting = submittingId === alert.id;
+                const isSubmitting = !!submittingIds?.has(alert.id);
                 const correlationChildCount =
                   alert.correlationChildCount ?? Math.max((alert.correlationMemberCount ?? 0) - 1, 0);
                 const hasCorrelationSummary = Boolean(alert.correlationGroupId && correlationChildCount > 0);
@@ -690,7 +710,9 @@ export default function AlertList({
                     )}
                     <td className="max-w-[280px] px-4 py-3">
                       <div className="min-w-0">
-                        <p className="truncate text-sm font-medium" title={alert.title}>{alert.title}</p>
+                        <p className="flex min-w-0 text-sm font-medium" title={alert.title}>
+                          <EntityLink kind="alert" id={alert.id} name={alert.title} />
+                        </p>
                         <p className="text-xs text-muted-foreground truncate max-w-xs">
                           {alert.message}
                         </p>
@@ -760,6 +782,7 @@ export default function AlertList({
                       >
                         {t(/* i18n-dynamic */ `alertList.statusLabel.${alert.status}`)}
                       </span>
+                      <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1 max-w-[160px]" />
                     </td>
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                       {alert.aiVerdict ? (
@@ -800,19 +823,11 @@ export default function AlertList({
                               </button>
                             )}
                             {canWrite && (alert.status === 'active' || alert.status === 'acknowledged') && (
-                              <button
-                                type="button"
-                                onClick={e => {
-                                  e.stopPropagation();
-                                  onResolve?.(alert);
-                                }}
-                                title={t('alertList.closeThisAlertMarksTheIssueAs')}
-                                aria-label={t('alertList.resolveAlert', { title: alert.title })}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-success hover:bg-success/10"
-                              >
-                                <CheckCircle className="h-3.5 w-3.5" />
-                                {t('alertList.resolve')}
-                              </button>
+                              <ResolveButton
+                                alertTitle={alert.title}
+                                look="row"
+                                onResolve={() => onResolve?.(alert)}
+                              />
                             )}
                             {canWrite && alert.status !== 'suppressed' && alert.status !== 'resolved' && alert.status !== 'dismissed' && (
                               <button
@@ -826,7 +841,22 @@ export default function AlertList({
                                 className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
                               >
                                 <BellOff className="h-3.5 w-3.5" />
-                                {t('alertList.mute')}
+                                {t('alertList.suppress')}
+                              </button>
+                            )}
+                            {canWrite && alert.status === 'suppressed' && (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  onUnsuppress?.(alert);
+                                }}
+                                title={t('alertActions.endSuppressionHint')}
+                                aria-label={t('alertActions.endSuppressionFor', { title: alert.title })}
+                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                              >
+                                <Bell className="h-3.5 w-3.5" />
+                                {t('alertActions.endSuppression')}
                               </button>
                             )}
                             {canWrite && alert.status !== 'dismissed' && (

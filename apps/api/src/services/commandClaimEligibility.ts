@@ -135,7 +135,12 @@ export type ClaimHoldReason =
    * (it arrived after that read, its arm changed hands, or the type's preparer
    * threw — logged there). The next claim prepares it.
    */
-  | 'revalidation_unprepared';
+  | 'revalidation_unprepared'
+  /**
+   * #15086: an older command of its group may still be on its way to the agent
+   * (services/commandOlderInFlight.ts). Only a claim asks for it, never a reconcile re-send.
+   */
+  | 'behind_older_command';
 
 /**
  * The device facts claim-time eligibility needs. Deliberately NOT carrying a
@@ -217,6 +222,12 @@ export type ClaimPartition = {
   cancelled: ClaimCancellation[];
   held: Array<{ id: string; reason: ClaimHoldReason }>;
 };
+
+/** Which of the rows that may be delivered must wait behind an older command (`holdBehindOlder` in commandOlderInFlight.ts). */
+export type HoldBehindOlder = (
+  claimable: readonly ClaimCandidate[],
+  cancelled: readonly ClaimCancellation[],
+) => Promise<ReadonlySet<string>>;
 
 /**
  * Disruptive power-state changes. Claimed alone and only when nothing else is
@@ -835,7 +846,8 @@ export async function partitionClaimable(
   rows: ClaimCandidate[],
   // `prepared`: what `prepareCommandRevalidations` resolved before the caller
   // locked these rows (#7268). Omitted, every prepared type's row is held.
-  opts: { inFlight?: number; prepared?: CommandRevalidationPreparation } = {},
+  // `holdBehindOlder`: the order rule, for a claim that has rows it applies to.
+  opts: { inFlight?: number; prepared?: CommandRevalidationPreparation; holdBehindOlder?: HoldBehindOlder } = {},
 ): Promise<ClaimPartition> {
   const claimable: ClaimCandidate[] = [];
   const cancelled: ClaimCancellation[] = [];
@@ -1184,6 +1196,16 @@ export async function partitionClaimable(
     }
 
     claimable.push(row);
+  }
+
+  // Before the barrier: a command that waits does not go out, so it must not
+  // keep a restart waiting.
+  if (opts.holdBehindOlder) {
+    const waiting = await opts.holdBehindOlder(claimable, cancelled);
+    if (waiting.size > 0) {
+      held.push(...claimable.filter(({ id }) => waiting.has(id)).map(({ id }) => ({ id, reason: 'behind_older_command' as const })));
+      claimable.splice(0, claimable.length, ...claimable.filter(({ id }) => !waiting.has(id)));
+    }
   }
 
   // Power-state barrier. Runs over the SURVIVORS only, so a reboot that was
