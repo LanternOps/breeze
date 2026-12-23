@@ -207,8 +207,10 @@ test.describe('AI agents — guided create flow', () => {
     await agents.stepperStep(3).click();
     await expect(agents.summaryCard()).toBeVisible();
 
-    // No create — cancel the flow so nothing needs cleanup.
+    // No create — cancel the flow so nothing needs cleanup. The draft was
+    // changed, so Cancel asks before it throws the draft away.
     await agents.flowCancel().click();
+    await agents.flowDiscardConfirm().click();
     await expect(agents.flowRoot()).toHaveCount(0);
   });
 });
