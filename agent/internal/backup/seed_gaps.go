@@ -108,37 +108,50 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 		}
 	}
 	names := r.seed.names
-	inside := func(key, label string) {
+	folders := map[int]bool{} // selected folders that held folders, at least
+	inside := func(key, label string, held map[int]bool) {
 		if r.seed.excluded(key, label) {
 			return
 		}
 		for i := range leaves {
 			if rel, err := names.relative(r.seed.roots[i], key); err == nil && rel != "." && filepath.IsLocal(rel) {
-				found.kept[i] = true
+				held[i] = true
 			}
 		}
 	}
 	if r.base != nil && len(leaves) > 0 {
 		for _, j := range r.base.metadata.Junctions {
-			inside(names.liveKey(junctionKey(j)), "")
+			inside(names.liveKey(junctionKey(j)), "", found.kept)
 		}
 		if err := r.base.entries.Drain(func(row []byte) error {
 			if ctx.Err() != nil {
 				return errBackupStopped
 			}
 			f, _, err := decodeCheckpoint(row, r.base.names.entryKey)
-			if err == nil {
-				inside(string(walkKey(row)), f.SeedRoot)
+			if err == nil && f.Kind == KindDir {
+				inside(string(walkKey(row)), f.SeedRoot, folders)
+			} else if err == nil {
+				inside(string(walkKey(row)), f.SeedRoot, found.kept)
 			}
 			return err
 		}); err != nil {
 			return found, err
 		}
 	}
+	for i := range found.kept {
+		found.leaves = append(found.leaves, leaves[i])
+	}
+	for i := range folders {
+		// Folders alone are no content, as in matchProtected. They only stay if
+		// no file would come in their place.
+		if leaf := leaves[i]; !found.kept[i] && (found.leaf(leaf) || !r.takes(leaf, paths)) {
+			found.kept[i] = true
+			found.leaves = append(found.leaves, leaf)
+		}
+	}
 	for i, leaf := range leaves {
 		switch {
 		case found.kept[i]:
-			found.leaves = append(found.leaves, leaf)
 		case leaf == cleanBackupRoot(paths[i]):
 			checks[i] = seedinventory.RootIdentity{File: true}
 		default:
@@ -150,6 +163,20 @@ func (r *streamRun) findReplacedRoots(ctx context.Context, paths []string, check
 		found.gone[i] = !found.leaf(leaf) && r.walks(leaf, paths)
 	}
 	return found, nil
+}
+
+// takes reports whether the regular file at path can get into the backup.
+func (r *streamRun) takes(path string, paths []string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || !r.walks(path, paths) {
+		return false
+	}
+	// Never open what the walk would not read, such as a cloud file.
+	if _, skip := skipBackupDataFile(path, info); skip {
+		return false
+	}
+	f, err := os.Open(path)
+	return err == nil && f.Close() == nil
 }
 
 // walks reports whether the walk of any selected folder takes the file at

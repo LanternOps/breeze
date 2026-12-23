@@ -4,6 +4,7 @@ package backup
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -455,5 +456,124 @@ func TestSeedBothKindsJunction(t *testing.T) {
 	wantNames(t, closed, nil, []string{":" + child})
 	if len(closed.Junctions) != 1 || closed.Junctions[0].SourcePath != item {
 		t.Errorf("junctions %+v", closed.Junctions)
+	}
+}
+
+// The previous part holds nothing of a selected folder but folders. A file in
+// its place, or in place of the folder around it, then counts, unless it would
+// not get into the backup.
+func TestSeedRootOnlyFoldersReplaced(t *testing.T) {
+	const taken, takenAbove, kept, gone = "taken", "taken above", "kept", "gone"
+	for _, tc := range []struct {
+		name, want string
+		content    bool // the folder also holds a file
+		replace    func(t *testing.T, s *seriesServer, outer, inner string) string
+	}{
+		{"file", taken, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			return settledFile(t, outer, "inner", "current")
+		}},
+		{"link", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			linkKind(t, settledFile(t, t.TempDir(), "target", "through the link"), inner)
+			return inner
+		}},
+		{"link to a folder", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			linkKind(t, t.TempDir(), inner)
+			return inner
+		}},
+		{"link without a target", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			linkKind(t, filepath.Join(t.TempDir(), "gone"), inner)
+			return inner
+		}},
+		{"pipe", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner), syscall.Mkfifo(inner, 0600))
+			return inner
+		}},
+		{"file above", takenAbove, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(outer))
+			return settledFile(t, s.root, "outer", "current")
+		}},
+		{"file that cannot be read", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			settledFile(t, outer, "inner", "current")
+			mustKind(t, os.Chmod(inner, 0))
+			if _, err := os.ReadFile(inner); err == nil {
+				t.Skip("requires an unprivileged read")
+			}
+			return inner
+		}},
+		{"file above that is excluded", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(outer))
+			s.excludes, s.next.FilterFingerprint = []string{"/outer"}, "outer"
+			return settledFile(t, s.root, "outer", "current")
+		}},
+		{"file above another folder with content", kept, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(outer))
+			return settledFile(t, s.root, "outer", "current")
+		}},
+		{"folder with content", kept, true, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			return settledFile(t, outer, "inner", "current")
+		}},
+		{"nothing", gone, false, func(t *testing.T, s *seriesServer, outer, inner string) string {
+			mustKind(t, os.RemoveAll(inner))
+			return inner
+		}},
+	} {
+		for _, fresh := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/fresh=%t", tc.name, fresh), func(t *testing.T) {
+				eachSeries(t, func(t *testing.T, auto bool) {
+					s := kindSeries(t, "", auto, true)
+					outer := filepath.Join(s.root, "outer")
+					inner := filepath.Join(outer, "inner")
+					empty, private := filepath.Join(inner, "empty"), filepath.Join(inner, "private")
+					mustKind(t, os.MkdirAll(empty, 0755), os.Mkdir(private, 0700), os.Mkdir(filepath.Join(private, "sub"), 0755))
+					settledFile(t, outer, "other", "beside")
+					s.extraRoots = []string{inner}
+					stay := []string{"dir:" + empty, "dir:" + private}
+					if tc.content {
+						stay = append(stay, ":"+newFolder(t, private, "child", "old"))
+					}
+					if tc.name == "file above another folder with content" {
+						full := filepath.Join(outer, "full")
+						stay = append(stay, ":"+newFolder(t, full, "child", "old"))
+						s.extraRoots = append(s.extraRoots, full)
+					}
+					s.startKind(t, auto)
+					leaf := tc.replace(t, s, outer, inner)
+					if fresh {
+						s.stage = privateStreamStage(t, t.TempDir())
+					}
+					s.pendingPart(t, "part")
+					if tc.want == taken {
+						s.settleKind(t, "")
+						return
+					}
+					j, closed := s.closeKinds(t, "")
+					assertRestorable(t, closed)
+					message := strings.Contains(j.Warning, inner+" is no longer a folder")
+					switch tc.want {
+					case takenAbove:
+						wantNames(t, closed, []string{":" + leaf}, stay)
+						if message || j.Status != jobStatusCompleted || j.ErrorCount != 1 {
+							t.Errorf("status %s errors %d warning %q", j.Status, j.ErrorCount, j.Warning)
+						}
+					case kept:
+						wantNames(t, closed, stay, []string{":" + leaf})
+						if !message || j.Status != jobStatusPartial {
+							t.Errorf("status %s warning %q", j.Status, j.Warning)
+						}
+					case gone:
+						wantNames(t, closed, stay, nil)
+						if message || j.ErrorCount != 1 || j.SeedResult.UnknownSubtrees != 1 {
+							t.Errorf("errors %d unknown %d warning %q", j.ErrorCount, j.SeedResult.UnknownSubtrees, j.Warning)
+						}
+					}
+				})
+			})
+		}
 	}
 }
