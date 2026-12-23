@@ -21,3 +21,8 @@ export function requireApiAnswer(data: unknown): object {
   if (typeof data !== 'object' || data === null) throw new Error('not an API answer');
   return data;
 }
+
+/** Thrown for an action whose answer does not say whether it ran; `message` says so to the user. */
+export class UnknownOutcomeError extends Error {
+  override name = 'UnknownOutcomeError';
+}

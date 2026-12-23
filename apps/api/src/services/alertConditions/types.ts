@@ -42,6 +42,8 @@ export interface EventLogCondition {
   level: 'info' | 'warning' | 'error' | 'critical';
   sourcePattern?: string;
   messagePattern?: string;
+  /** Windows event IDs to count (#14799). Empty or absent = no ID filter. */
+  eventIds?: number[];
   countThreshold: number;
   windowMinutes: number;
 }

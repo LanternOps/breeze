@@ -2760,6 +2760,7 @@
       "title_other": "{{count}} Geräte endgültig löschen?"
     },
     "confirmRunAction": "Führen Sie {{script}} aus",
+    "confirmRunOrgsUnknown": "{{action}}? Anzahl der Geräte: {{total}}. Die Liste hat nicht alle angezeigt, sie können daher zu mehreren Organisationen gehören.",
     "confirmScriptRun": "Bestätigen Sie die Ausführung des Skripts",
     "emptyDescription": "Beginnen Sie mit dem Hinzufügen Ihres ersten Geräts. Das Installationsprogramm und der Registrierungsschlüssel werden automatisch generiert.",
     "gridView": "Rasteransicht",
@@ -2817,6 +2818,9 @@
       "permanentlyDeleted": "{{hostname}} endgültig gelöscht",
       "restored": "Wiederhergestellt",
       "scriptQueueFailed": "Skript konnte nicht in die Warteschlange gestellt werden",
+      "scriptOutcomeNotKnown": "Der Server hat nicht geantwortet, daher ist nicht bekannt, ob das Skript eingereiht wurde. Die Liste der Ausführungen des Skripts zeigt es.",
+      "openScriptRuns": "Liste der Ausführungen öffnen",
+      "scriptNotPermitted": "Sie haben keine Berechtigung, Skripte auszuführen.",
       "scriptQueuedMany": "Skript \"{{script}}\" für {{count}} Geräte in die Warteschlange gestellt",
       "scriptQueuedOne": "Skript \"{{script}}\" für {{hostname}} in die Warteschlange gestellt",
       "selectDeviceForScript": "Wählen Sie mindestens ein Gerät aus, um ein Skript auszuführen",
