@@ -112,7 +112,7 @@ func TestHowLongACommandIsHeldBack(t *testing.T) {
 	}
 	last := uuid.NewString()
 	p.arrive(t, "websocket", last, deliveryTestType, "")
-	within(t, hangs, "a lifecycle command", func() {
+	p.within(t, hangs, "a lifecycle command", func() {
 		p.HandleCommand(websocket.Command{ID: uuid.NewString(), Type: tools.CmdScriptListRunning})
 	})
 	if len(ran()) != 0 {

@@ -179,15 +179,14 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 		}()
 		select {
 		case <-delivered:
-		case <-ctx.Done():
-			t.Error("a delivery never ended")
+		case <-ctx.Done(): // reported below
 		}
 		if h.pool != nil {
 			h.pool.StopAccepting()
 			h.pool.Drain(ctx)
 		}
 		if ctx.Err() != nil {
-			t.Error("a command never ended")
+			t.Error("a delivery or a command never ended")
 		}
 		guard.close()
 		// Answers, and what was recorded late, may still be on their way to

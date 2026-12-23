@@ -354,7 +354,7 @@ func TestStalledStoreStillKnowsItsCommands(t *testing.T) {
 					session = next.commandJournal.Session()
 				}
 				release := stalled(t, next)
-				within(t, hangs, "a duplicate", func() {
+				next.within(t, hangs, "a duplicate", func() {
 					if res := next.HandleCommand(websocket.Command{ID: id, Type: deliveryTestType, AgentSession: session, Reconcile: websocket.KnownReconcileOffer(true)}); res.Status != "duplicate" {
 						t.Errorf("answered %+v, want nothing", res)
 					}
@@ -594,7 +594,7 @@ func TestDuplicateOfARefusedCommandDoesNotHoldUpTheIntakeQueue(t *testing.T) {
 	release, stored := stallDisk(t, p.resultOutbox, uuid.NewString())
 	later := uuid.NewString()
 	// Held up, each of the two beats would take polledIntakeWait.
-	within(t, 2*polledIntakeWait, "the heartbeat", func() {
+	p.within(t, 2*polledIntakeWait, "the heartbeat", func() {
 		p.takePolled([]Command{{ID: refused, Type: deliveryTestType}})
 		p.takePolled([]Command{{ID: later, Type: deliveryTestType}})
 	})
