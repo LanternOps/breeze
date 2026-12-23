@@ -149,10 +149,7 @@ func parseResolvedDNS(value, domains any) (ResolverSection, error) {
 		return ResolverSection{}, ErrMalformed
 	}
 	domainRows, ok := domains.([]any)
-	if !ok {
-		return ResolverSection{}, ErrMalformed
-	}
-	c := resolverRows{mechanism: "systemd_resolved"}
+	c := resolverRows{mechanism: "systemd_resolved", lostDomain: !ok}
 	byLink := map[int][]Domain{}
 	for _, v := range domainRows {
 		row, ok := v.([]any)
@@ -190,8 +187,11 @@ func readResolved(ctx context.Context, runner CommandRunner) (ResolverSection, e
 		return ResolverSection{}, e
 	}
 	domains, e := busProperty(ctx, runner, "org.freedesktop.resolve1", "/org/freedesktop/resolve1", "org.freedesktop.resolve1.Manager", "Domains")
+	if ctx.Err() != nil {
+		return ResolverSection{}, ctx.Err()
+	}
 	if e != nil {
-		return ResolverSection{}, e
+		domains = nil // The servers still count; parseResolvedDNS marks the loss.
 	}
 	return parseResolvedDNS(dns, domains)
 }

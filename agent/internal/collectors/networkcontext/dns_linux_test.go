@@ -165,6 +165,9 @@ func TestReadResolved(t *testing.T) {
 		{"octet out of range", `{"type":"a(iiay)","data":[[2,2,[10,0,0,256]],[2,2,[10,0,0,1]]]}`, recordedBusDomainsNone, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifindex:2 -"}},
 		{"entry of another shape", `{"type":"a(iiay)","data":["x",[2,2],[2,2,[10,0,0,1]]]}`, recordedBusDomainsNone, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifindex:2 -"}},
 		{"link-local without an interface", `{"type":"a(iiay)","data":[[0,10,` + linkLocal + `],[2,2,[10,0,0,1]]]}`, recordedBusDomainsNone, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifindex:2 -"}},
+		{"IPv6 server that is not link-local", `{"type":"a(iiay)","data":[[2,10,[32,1,13,184,0,0,0,0,0,0,0,0,0,0,0,83]]]}`, recordedBusDomainsNone, Complete, "", []string{"2001:db8::53 linux-ifindex:2 -"}},
+		{"domains without data", recordedBusDNSOne, `{"type":"a(isb)"}`, Partial, "split_dns_unavailable", []string{"10.0.0.1 linux-ifindex:2 -"}},
+		{"domains are not a list", recordedBusDNSOne, `{"type":"s","data":"x"}`, Partial, "split_dns_unavailable", []string{"10.0.0.1 linux-ifindex:2 -"}},
 		{"domain entry of another shape", recordedBusDNSOne, `{"type":"a(isb)","data":[[2,"example.test"],[2,"lab.example.test",false]]}`, Partial, "split_dns_unavailable", []string{"10.0.0.1 linux-ifindex:2 - lab.example.test"}},
 		{"unreadable server and domain", `{"type":"a(iiay)","data":[[2,2,[10]],[2,2,[10,0,0,1]]]}`, `{"type":"a(isb)","data":[[2]]}`, Partial, "resolver_entry_unreadable", []string{"10.0.0.1 linux-ifindex:2 -"}},
 	} {
@@ -177,12 +180,11 @@ func TestReadResolved(t *testing.T) {
 
 func TestReadResolvedRefusesAnUnusableAnswer(t *testing.T) {
 	for name, bus := range map[string]fakeBus{
-		"no data":              {"DNS": `{"type":"a(iiay)"}`, "Domains": recordedBusDomainsNone},
-		"null data":            {"DNS": `{"type":"a(iiay)","data":null}`, "Domains": recordedBusDomainsNone},
-		"data is not a list":   {"DNS": `{"type":"s","data":"x"}`, "Domains": recordedBusDomainsNone},
-		"not JSON":             {"DNS": `a(iiay) 0`, "Domains": recordedBusDomainsNone},
-		"no server readable":   {"DNS": `{"type":"a(iiay)","data":[[2,2,[10]]]}`, "Domains": recordedBusDomainsNone},
-		"domains without data": {"DNS": recordedBusDNSOne, "Domains": `{"type":"a(isb)"}`},
+		"no data":            {"DNS": `{"type":"a(iiay)"}`, "Domains": recordedBusDomainsNone},
+		"null data":          {"DNS": `{"type":"a(iiay)","data":null}`, "Domains": recordedBusDomainsNone},
+		"data is not a list": {"DNS": `{"type":"s","data":"x"}`, "Domains": recordedBusDomainsNone},
+		"not JSON":           {"DNS": `a(iiay) 0`, "Domains": recordedBusDomainsNone},
+		"no server readable": {"DNS": `{"type":"a(iiay)","data":[[2,2,[10]]]}`, "Domains": recordedBusDomainsNone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if s, e := readResolved(context.Background(), bus); !errors.Is(e, ErrMalformed) {
@@ -193,6 +195,29 @@ func TestReadResolvedRefusesAnUnusableAnswer(t *testing.T) {
 	if _, e := readResolved(context.Background(), fakeBus{}); !errors.Is(e, errNoService) {
 		t.Fatal(e)
 	}
+}
+
+func TestReadResolvedKeepsServersWhenDomainsCannotBeRead(t *testing.T) {
+	s, e := readResolved(context.Background(), fakeBus{"DNS": recordedBusDNSOne})
+	checkSection(t, s, e, "systemd_resolved", Partial, "split_dns_unavailable", []string{"10.0.0.1 linux-ifindex:2 -"})
+
+	// A cancelled read is not a list without domains.
+	ctx, cancel := context.WithCancel(context.Background())
+	s, e = readResolved(ctx, cancelAfterDNS{fakeBus{"DNS": recordedBusDNSOne}, cancel})
+	if !errors.Is(e, context.Canceled) {
+		t.Fatal(describe(s.Rows), e)
+	}
+}
+
+type cancelAfterDNS struct {
+	fakeBus
+	cancel context.CancelFunc
+}
+
+func (b cancelAfterDNS) Output(ctx context.Context, name string, args ...string) ([]byte, error) {
+	out, e := b.fakeBus.Output(ctx, name, args...)
+	b.cancel()
+	return out, e
 }
 
 func TestBusPropertyReturnsTheValueAsItIs(t *testing.T) {
@@ -332,7 +357,15 @@ func TestLinuxResolversCarryTheInventoryInterfaceKey(t *testing.T) {
 			if e != nil || len(s.Rows) != 4 {
 				t.Fatal(describe(s.Rows), e)
 			}
+			if wantPartial := name == "systemd-resolved"; wantPartial != (s.Outcome == Partial && s.ReasonCode == "split_dns_unavailable") {
+				t.Fatalf("outcome %q %q", s.Outcome, s.ReasonCode)
+			}
+			keys := map[string]bool{}
 			for _, row := range s.Rows {
+				if keys[row.RowKey] {
+					t.Fatalf("%s: row key used twice", row.Address)
+				}
+				keys[row.RowKey] = true
 				if row.Address == "192.0.2.1" {
 					if row.InterfaceKey != nil {
 						t.Fatalf("a global server has interface %q", *row.InterfaceKey)
