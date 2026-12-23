@@ -3,10 +3,14 @@ import BillingOutcome, { type BillingOutcomeStamp } from './BillingOutcome';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { sourceBadgeLabelKey } from './timeEntrySource';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import AccessDenied from '../shared/AccessDenied';
+import { PageHeader } from '../shared/PageHeader';
+import TicketQuickTimeEntry, { type LoggedTime } from '../tickets/TicketQuickTimeEntry';
+import { scrollWithinNearest } from '../../lib/scrollWithin';
+import { timesheetDayOf, timesheetWeekOf } from './timeEntryDay';
 import { formatMinutes } from '../../lib/timeFormat';
 import { formatMoney } from '../billing/shared/format';
 import { ApproximateMoneyLine } from '../billing/shared/ApproximateMoneyLine';
@@ -110,10 +114,7 @@ interface EditForm {
 // ---------------------------------------------------------------------------
 
 function mondayUtc(d: Date): string {
-  const utc = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const dow = (utc.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
-  utc.setUTCDate(utc.getUTCDate() - dow);
-  return utc.toISOString().slice(0, 10);
+  return timesheetWeekOf(timesheetDayOf(d.toISOString()));
 }
 
 /** The date the approximate line asks rates for. A timesheet is HISTORICAL, so
@@ -209,6 +210,16 @@ export default function TimesheetPage() {
   // The view on screen NOW, read by requests and mutations when they settle.
   const viewRef = useRef({ week, tech });
   viewRef.current = { week, tech };
+  // Log time writes for the person signed in, so it is offered on their own
+  // sheet only. A link may name them (`tech=<own id>`).
+  const myId = useAuthStore((s) => s.user?.id);
+  const isMine = useCallback((who: string | null) => who === null || who === myId, [myId]);
+  const canLogTime = canWriteTime && isMine(tech);
+  const [logOpen, setLogOpen] = useState(false);
+  // The day an entry was just logged on: marked, and brought into view once its
+  // week has been read.
+  const [loggedDay, setLoggedDay] = useState<string | null>(null);
+  const dayToShow = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   // Monotonic id of the newest in-flight timesheet request (see loadSheet).
   const fetchSeq = useRef(0);
@@ -321,20 +332,51 @@ export default function TimesheetPage() {
     return onTimerChanged(() => void loadSheet(week, tech));
   }, [week, tech, loadSheet]);
 
+  useEffect(() => {
+    const day = dayToShow.current;
+    if (!day || !sheet?.days.some((d) => d.date === day)) return;
+    const el = document.getElementById(`timesheet-day-${day}`);
+    if (!el) return;
+    dayToShow.current = null;
+    el.focus({ preventScroll: true });
+    scrollWithinNearest(el, { block: 'center' });
+  }, [sheet]);
+
+  // Show the week and day an entry stands on. Not when the person has moved on
+  // to somebody else's sheet meanwhile.
+  const showEntryDay = useCallback((logged: LoggedTime) => {
+    const now = viewRef.current;
+    if (!isMine(now.tech)) return;
+    const day = timesheetDayOf(logged.startedAt);
+    const entryWeek = timesheetWeekOf(day);
+    setLoggedDay(day);
+    dayToShow.current = day;
+    if (entryWeek === now.week) {
+      void loadSheet(now.week, now.tech);
+    } else {
+      setWeek(entryWeek);
+      writeHash(entryWeek, now.tech);
+    }
+  }, [isMine, loadSheet]);
+
   // Navigation helpers
+  const leaveLoggedDay = () => { setLoggedDay(null); dayToShow.current = null; };
   const goToPrevWeek = useCallback(() => {
+    leaveLoggedDay();
     const newWeek = shiftWeek(week, -1);
     setWeek(newWeek);
     writeHash(newWeek, tech);
   }, [week, tech]);
 
   const goToNextWeek = useCallback(() => {
+    leaveLoggedDay();
     const newWeek = shiftWeek(week, 1);
     setWeek(newWeek);
     writeHash(newWeek, tech);
   }, [week, tech]);
 
   const goToThisWeek = useCallback(() => {
+    leaveLoggedDay();
     // mondayUtc(new Date()) buckets by UTC — late-Sunday users west of UTC may land on "next" week; matches the API's UTC day-bucketing.
     const newWeek = mondayUtc(new Date());
     setWeek(newWeek);
@@ -342,6 +384,8 @@ export default function TimesheetPage() {
   }, [tech]);
 
   const handleTechChange = useCallback((userId: string) => {
+    leaveLoggedDay();
+    setLogOpen(false);
     const newTech = userId || null;
     setTech(newTech);
     setAdminDenied(false);
@@ -495,10 +539,7 @@ export default function TimesheetPage() {
 
   return (
     <div className="flex flex-col gap-4" data-testid="timesheet-page">
-      {/* Header */}
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">{t('longTail.time.TimesheetPage.title')}</h1>
-
+      <PageHeader title={t('longTail.time.TimesheetPage.title')} testId="timesheet-header" actions={<>
         {users.length > 0 && (
           <select
             value={tech ?? ''}
@@ -514,7 +555,7 @@ export default function TimesheetPage() {
           </select>
         )}
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={goToPrevWeek}
@@ -543,7 +584,29 @@ export default function TimesheetPage() {
             {t('longTail.time.TimesheetPage.thisWeek')}
           </button>
         </div>
-      </div>
+        {canLogTime && (
+          <button
+            type="button"
+            onClick={() => setLogOpen((open) => !open)}
+            aria-expanded={logOpen}
+            data-testid="timesheet-log-time"
+            className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            {t('tickets:ticketTimeBilling.logTime')}
+          </button>
+        )}
+      </>} />
+
+      {canLogTime && logOpen && (
+        <section className="w-full max-w-md rounded-lg border bg-card p-4" aria-label={t('tickets:ticketTimeBilling.logTime')} data-testid="timesheet-log-panel">
+          <TicketQuickTimeEntry
+            chooseTicket
+            testIdPrefix="timesheet-log"
+            onLogged={(logged, stillOpen) => { if (stillOpen) setLogOpen(false); showEntryDay(logged); }}
+            onNotKnown={showEntryDay}
+          />
+        </section>
+      )}
 
       {/* Admin notice */}
       {adminDenied && (
@@ -624,8 +687,11 @@ export default function TimesheetPage() {
           {sheet.days.map((day) => (
             <section
               key={day.date}
+              id={`timesheet-day-${day.date}`}
+              tabIndex={-1}
+              data-just-logged={loggedDay === day.date || undefined}
               data-testid={`timesheet-day-${day.date}`}
-              className="rounded-lg border"
+              className={`rounded-lg border focus:outline-none ${loggedDay === day.date ? 'ring-2 ring-ring' : ''}`}
             >
               <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-2">
                 <span className="text-sm font-medium">

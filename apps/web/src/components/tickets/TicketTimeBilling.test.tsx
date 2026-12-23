@@ -1030,3 +1030,54 @@ describe('TicketTimeBilling failed reads', () => {
     expect(screen.getByTestId('ticket-billing-time-total')).toBeInTheDocument();
   });
 });
+
+describe('how many entries there are (F10)', () => {
+  const many = Array.from({ length: 27 }, (_, i) => ({ ...entries[0], id: `m-${i}` }));
+  const serve = (rows: typeof many) => fetchWithAuth.mockImplementation(async (url: string) => {
+    if (!/^\/tickets\/tk-\d\/time-entries/.test(url)) return route(url.replace('tk-2', 'tk-1'));
+    const q = new URLSearchParams(url.split('?')[1]);
+    const from = Number(q.get('offset') ?? 0);
+    return { ok: true, status: 200, json: async () => ({ data: rows.slice(from, from + Number(q.get('limit'))), total: rows.length }) } as Response;
+  });
+
+  it('names the total and leads to the rest, step by step', async () => {
+    serve(many);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-billing-entry-count')).toHaveTextContent('Newest 5 of 27 entries');
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entry-count')).toHaveTextContent('Newest 25 of 27 entries'));
+    fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entry-count')).toHaveTextContent('27 entries'));
+    expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(27);
+    expect(screen.queryByTestId('ticket-billing-more-entries')).toBeNull();
+  });
+
+  it('reads past the most the server gives in one answer', async () => {
+    const lots = Array.from({ length: 230 }, (_, i) => ({ ...entries[0], id: `l-${i}` }));
+    serve(lots);
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    await screen.findByTestId('ticket-billing-entry-count');
+    for (let shown = 5; shown < 230; shown += 20) {
+      fireEvent.click(screen.getByTestId('ticket-billing-more-entries'));
+      const next = Math.min(shown + 20, 230);
+      await waitFor(() => expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(next));
+    }
+    expect(screen.queryByTestId('ticket-billing-more-entries')).toBeNull();
+  });
+
+  it('one entry is one entry, with nothing more to show', async () => {
+    render(<TicketTimeBilling ticketId="tk-1" />);
+    expect(await screen.findByTestId('ticket-billing-entry-count')).toHaveTextContent('1 entry');
+    expect(screen.queryByTestId('ticket-billing-more-entries')).toBeNull();
+  });
+
+  it('another ticket starts with its newest entries again', async () => {
+    serve(many);
+    const { rerender } = render(<TicketTimeBilling ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-billing-more-entries'));
+    await waitFor(() => expect(screen.getByTestId('ticket-billing-entries').children).toHaveLength(25));
+    fetchWithAuth.mockClear();
+    rerender(<TicketTimeBilling ticketId="tk-2" />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/tickets/tk-2/time-entries?limit=5'));
+  });
+});

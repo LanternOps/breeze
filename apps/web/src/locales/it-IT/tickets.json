@@ -278,6 +278,12 @@
     "unitPrice": "Prezzo unitario",
     "costPlaceholder": "Costo (facoltativo)",
     "cost": "Costo",
+    "missing": {
+      "description": "Inserisci una descrizione.",
+      "quantity": "Inserisci una quantità maggiore di 0.",
+      "unitPrice": "Inserisci un prezzo unitario pari o superiore a 0.",
+      "cost": "Inserisci un costo pari o superiore a 0, oppure lascia vuoto."
+    },
     "billable": "Fatturabile",
     "update": "Aggiorna",
     "toast": {
@@ -309,6 +315,13 @@
     "startTimer": "Avvia timer",
     "logTime": "Registra tempo",
     "minutes": "Minuti",
+    "minutesMissing": "Inserisci i minuti lavorati, almeno 1.",
+    "day": "Giorno di lavoro",
+    "dayMissing": "Scegli il giorno in cui è stato svolto il lavoro.",
+    "dayInFuture": "Il giorno non può essere nel futuro.",
+    "timesheetDay": "La scheda attività riporta questa voce sotto {{day}}.",
+    "chooseTicket": "Ticket a cui appartiene il tempo",
+    "ticketMissing": "Scegli il ticket a cui appartiene il tempo.",
     "rate": "Tariffa oraria",
     "rateWithCurrency": "Tariffa oraria ({{currency}})",
     "rateInvalid": "Inserisci una tariffa pari o superiore a 0.",
@@ -316,11 +329,16 @@
     "descriptionPlaceholder": "Descrizione (facoltativa)",
     "techFallback": "Tecnico",
     "running": "in esecuzione",
+    "entryCount_one": "{{count}} voce",
+    "entryCount_other": "{{count}} voci",
+    "entriesShown": "Le {{shown}} voci più recenti su {{total}}",
+    "showMoreEntries": "Mostra altre voci",
     "toast": {
       "startTimerFailed": "Impossibile avviare il timer.",
       "logFailed": "Impossibile registrare il tempo",
       "logged": "Tempo registrato",
       "logFailedSentence": "Impossibile registrare il tempo.",
+      "notKnown": "Non è arrivata alcuna risposta, quindi non si sa se il salvataggio sia avvenuto. Controlla le voci prima di riprovare.",
       "deleted": "Voce di tempo eliminata",
       "deleteFailed": "Impossibile eliminare la voce di tempo."
     },
@@ -578,6 +596,7 @@
       "missingRateHeading": "Voci di tempo senza tariffa oraria (non fatturate — imposta una tariffa e crea di nuovo la fattura):",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Imposta una tariffa nel foglio ore",
+      "setRateFor": "Imposta una tariffa nel foglio ore per {{description}}",
       "heldForHourBlock_one": "{{count}} registrazione di tempo ({{hours}} ore) è trattenuta per il monte ore di questa organizzazione e verrà fatturata alla chiusura del periodo del monte ore.",
       "heldForHourBlock_other": "{{count}} registrazioni di tempo ({{hours}} ore) sono trattenute per il monte ore di questa organizzazione e verranno fatturate alla chiusura del periodo del monte ore."
     },

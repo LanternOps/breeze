@@ -278,6 +278,12 @@
     "unitPrice": "Prix unitaire",
     "costPlaceholder": "Coût (optionnel)",
     "cost": "Coût",
+    "missing": {
+      "description": "Saisissez une description.",
+      "quantity": "Saisissez une quantité supérieure à 0.",
+      "unitPrice": "Saisissez un prix unitaire de 0 ou plus.",
+      "cost": "Saisissez un coût de 0 ou plus, ou laissez vide."
+    },
     "billable": "Facturable",
     "update": "Mettre à jour",
     "toast": {
@@ -309,6 +315,13 @@
     "startTimer": "Démarrer le minuteur",
     "logTime": "Consigner du temps",
     "minutes": "Minutes",
+    "minutesMissing": "Saisissez les minutes travaillées, 1 ou plus.",
+    "day": "Jour travaillé",
+    "dayMissing": "Choisissez le jour où le travail a été fait.",
+    "dayInFuture": "Le jour ne peut pas être dans le futur.",
+    "timesheetDay": "La feuille de temps place cette entrée au {{day}}.",
+    "chooseTicket": "Ticket auquel le temps se rapporte",
+    "ticketMissing": "Choisissez le ticket auquel le temps se rapporte.",
     "rate": "Taux horaire",
     "rateWithCurrency": "Taux horaire ({{currency}})",
     "rateInvalid": "Saisissez un taux de 0 ou plus.",
@@ -316,11 +329,16 @@
     "descriptionPlaceholder": "Description (optionnelle)",
     "techFallback": "Technicien",
     "running": "En cours",
+    "entryCount_one": "{{count}} entrée",
+    "entryCount_other": "{{count}} entrées",
+    "entriesShown": "Les {{shown}} entrées les plus récentes sur {{total}}",
+    "showMoreEntries": "Afficher plus d’entrées",
     "toast": {
       "startTimerFailed": "Impossible de démarrer le minuteur.",
       "logFailed": "Impossible d’enregistrer le temps",
       "logged": "Temps enregistré",
       "logFailedSentence": "Impossible de noter le temps.",
+      "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Vérifiez les entrées avant de réessayer.",
       "deleted": "Entrée de temps supprimée",
       "deleteFailed": "Impossible de supprimer l’entrée de temps."
     },
@@ -578,6 +596,7 @@
       "missingRateHeading": "Entrées de temps sans taux horaire (non facturées — définissez un taux puis recréez la facture) :",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Définir un taux dans la feuille de temps",
+      "setRateFor": "Définir un taux dans la feuille de temps pour {{description}}",
       "heldForHourBlock_one": "{{count}} saisie de temps ({{hours}} heures) est retenue pour la banque d'heures de cette organisation et sera facturée à la clôture de la période de la banque.",
       "heldForHourBlock_other": "{{count}} saisies de temps ({{hours}} heures) sont retenues pour la banque d'heures de cette organisation et seront facturées à la clôture de la période de la banque."
     },

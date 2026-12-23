@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
+import { watchOutcome } from '../../lib/billingWrite';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import ReadFailed from '../shared/ReadFailed';
 import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
@@ -82,6 +83,10 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   const [costBasis, setCostBasis] = useState('');
   const [billable, setBillable] = useState(true);
   const [busy, setBusy] = useState(false);
+  // State is a render late: the ref is what makes two quick presses one part.
+  const sending = useRef(false);
+  // What is missing is said after the first press of Save, not while typing.
+  const [asked, setAsked] = useState(false);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
   // Optional catalog link (#1368): pick an item to prefill description/price/cost
   // and record ticket_parts.catalog_item_id. Catalog + ticket parts share the
@@ -165,6 +170,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     setBillable(true);
     setConfirmingDeleteId(null);
     setCatalogItemId(null);
+    setAsked(false);
   }, [ticketId]);
 
   const resetForm = () => {
@@ -176,6 +182,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     setCostBasis('');
     setBillable(true);
     setCatalogItemId(null);
+    setAsked(false);
   };
 
   const openAdd = () => { resetForm(); setFormOpen(true); };
@@ -189,16 +196,26 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     setCostBasis(part.costBasis != null ? String(Number(part.costBasis)) : '');
     setBillable(part.isBillable);
     setCatalogItemId(part.catalogItemId ?? null);
+    setAsked(false);
     setFormOpen(true);
   };
 
+  const locked = Boolean(editingId) && editingBilled;
+  const qty = Number(quantity);
+  const price = Number(unitPrice);
+  const cost = Number(costBasis);
+  const problems = {
+    description: description.trim() ? null : t('ticketPartsCard.missing.description'),
+    quantity: locked || (Number.isFinite(qty) && qty > 0) ? null : t('ticketPartsCard.missing.quantity'),
+    // Empty is missing, not zero: Number('') would add the part for nothing.
+    unitPrice: locked || (unitPrice.trim() !== '' && Number.isFinite(price) && price >= 0) ? null : t('ticketPartsCard.missing.unitPrice'),
+    cost: locked || (Number.isFinite(cost) && cost >= 0) ? null : t('ticketPartsCard.missing.cost'),
+  };
+
   const submitForm = async () => {
-    if (!description.trim()) return;
-    const locked = Boolean(editingId) && editingBilled;
-    const qty = Number(quantity);
-    const price = Number(unitPrice);
-    if (!locked && (!Number.isFinite(qty) || qty <= 0)) return;
-    if (!locked && (!Number.isFinite(price) || price < 0)) return;
+    if (sending.current) return;
+    setAsked(true);
+    if (Object.values(problems).some(Boolean)) return;
 
     // A billed part: the API 409s when ANY locked field is present, so the
     // body carries only what may still change.
@@ -216,7 +233,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
       body.costBasis = cb !== '' ? Number(cb) : null;
     }
 
+    sending.current = true;
     setBusy(true);
+    const outcome = watchOutcome();
+    // The card is reused for the next ticket: its form is not this one's to clear.
+    const sameTicket = () => latestTicketId.current === ticketId;
     try {
       if (editingId) {
         await runAction({
@@ -227,6 +248,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             }),
           errorFallback: t('ticketPartsCard.toast.updateFailed'),
           successMessage: t('ticketPartsCard.toast.updated'),
+          suppressErrorToast: outcome.suppressErrorToast,
         });
       } else {
         await runAction({
@@ -237,21 +259,28 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             }),
           errorFallback: t('ticketPartsCard.toast.addFailed'),
           successMessage: t('ticketPartsCard.toast.added'),
+          suppressErrorToast: outcome.suppressErrorToast,
         });
       }
-      resetForm();
+      if (sameTicket()) resetForm();
       await refresh();
       broadcastBillingChanged();
     } catch (err) {
+      if (outcome.saidNotKnown()) {
+        await refresh();
+        broadcastBillingChanged();
+        return;
+      }
       handleActionError(err, editingId ? t('ticketPartsCard.toast.updateFailedSentence') : t('ticketPartsCard.toast.addFailedSentence'));
       // BQ-7: a 404 on an edit means the part was deleted out from under it
       // (e.g. by another session) — leaving the form open just edits a ghost
       // row. Exit edit mode and refetch so it disappears from the list.
       if (editingId && err instanceof ActionError && err.status === 404) {
-        resetForm();
+        if (sameTicket()) resetForm();
         await refresh();
       }
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -444,8 +473,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             placeholder={t('common:labels.description')}
             aria-label={t('common:labels.description')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            aria-invalid={asked && problems.description ? true : undefined}
+            aria-describedby={asked && problems.description ? 'ticket-parts-form-description-problem' : undefined}
             data-testid="ticket-parts-form-description"
           />
+          {asked && problems.description && <p id="ticket-parts-form-description-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-description-problem">{problems.description}</p>}
           <input
             type="number"
             min={0.01}
@@ -456,8 +488,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             aria-label={t('ticketPartsCard.quantity')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.quantity ? true : undefined}
+            aria-describedby={asked && problems.quantity ? 'ticket-parts-form-quantity-problem' : undefined}
             data-testid="ticket-parts-form-quantity"
           />
+          {asked && problems.quantity && <p id="ticket-parts-form-quantity-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-quantity-problem">{problems.quantity}</p>}
           <input
             type="number"
             min={0}
@@ -468,8 +503,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             aria-label={t('ticketPartsCard.unitPrice')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.unitPrice ? true : undefined}
+            aria-describedby={asked && problems.unitPrice ? 'ticket-parts-form-unit-price-problem' : undefined}
             data-testid="ticket-parts-form-unit-price"
           />
+          {asked && problems.unitPrice && <p id="ticket-parts-form-unit-price-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-unit-price-problem">{problems.unitPrice}</p>}
           <input
             type="number"
             min={0}
@@ -480,8 +518,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             aria-label={t('ticketPartsCard.cost')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.cost ? true : undefined}
+            aria-describedby={asked && problems.cost ? 'ticket-parts-form-cost-basis-problem' : undefined}
             data-testid="ticket-parts-form-cost-basis"
           />
+          {asked && problems.cost && <p id="ticket-parts-form-cost-basis-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-cost-basis-problem">{problems.cost}</p>}
           <label className="flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"
@@ -497,7 +538,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
               type="button"
               onClick={() => void submitForm()}
               disabled={busy}
-              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
               data-testid="ticket-parts-form-submit"
             >
               {busy ? t('common:states.saving') : editingId ? t('ticketPartsCard.update') : t('ticketPartsCard.addPart')}

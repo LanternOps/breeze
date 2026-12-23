@@ -11,7 +11,8 @@ vi.mock('../../stores/auth', () => ({
     { getState: () => ({ tokens: authToken.value ? { accessToken: authToken.value } : null }) },
   ),
 }));
-vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
+const showToast = vi.fn();
+vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
 import TicketPartsCard from './TicketPartsCard';
 
@@ -73,6 +74,49 @@ describe('TicketPartsCard', () => {
       expect(call).toBeTruthy();
       expect(JSON.parse((call![1] as RequestInit).body as string)).toMatchObject({ description: 'RAM 16GB', quantity: 1, unitPrice: 45.5 });
     });
+  });
+
+  it('says what is missing instead of doing nothing (F6)', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    expect(screen.queryByTestId('ticket-parts-form-description-problem')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    expect(screen.getByTestId('ticket-parts-form-description-problem')).toHaveTextContent('Enter a description.');
+    expect(screen.getByTestId('ticket-parts-form-quantity-problem')).toHaveTextContent('Enter a quantity above 0.');
+    // An empty price is missing, not zero: a part without a price must not land on an invoice for nothing.
+    expect(screen.getByTestId('ticket-parts-form-unit-price-problem')).toHaveTextContent('Enter a unit price of 0 or more.');
+    fireEvent.change(screen.getByTestId('ticket-parts-form-cost-basis'), { target: { value: '-1' } });
+    expect(screen.getByTestId('ticket-parts-form-cost-basis-problem')).toHaveTextContent('Enter a cost of 0 or more');
+    expect(fetchWithAuth.mock.calls.some((a) => (a[1] as RequestInit)?.method === 'POST')).toBe(false);
+  });
+
+  it('two quick presses add one part; an explicit price of 0 is allowed', async () => {
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '0' } });
+    act(() => { const b = screen.getByTestId('ticket-parts-form-submit'); b.click(); b.click(); });
+    await waitFor(() => expect(screen.queryByTestId('ticket-parts-form')).toBeNull());
+    expect(fetchWithAuth.mock.calls.filter((a) => (a[1] as RequestInit)?.method === 'POST')).toHaveLength(1);
+  });
+
+  it('no answer to Add part: not known, the parts are read again, the form stays', async () => {
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') throw new TypeError('Failed to fetch');
+      return url === '/tickets/tk-1/parts' ? jsonRes(parts) : jsonRes({});
+    });
+    render(<TicketPartsCard ticketId="tk-1" />);
+    fireEvent.click(await screen.findByTestId('ticket-parts-add-toggle'));
+    fireEvent.change(screen.getByTestId('ticket-parts-form-description'), { target: { value: 'Cable' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '5' } });
+    const reads = () => fetchWithAuth.mock.calls.filter((a) => a[0] === '/tickets/tk-1/parts' && !(a[1] as RequestInit)?.method).length;
+    const before = reads();
+    fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('not known') })));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('Cable');
   });
 
   it('requires confirmation before deleting — first Delete click does not call the API', async () => {
@@ -297,6 +341,8 @@ describe('TicketPartsCard', () => {
     expect(screen.getByTestId('ticket-parts-form-description')).toHaveValue('NVMe 1TB');
 
     fireEvent.change(screen.getByTestId('ticket-parts-form-quantity'), { target: { value: '1' } });
+    // The item carries no price in this ticket's currency: it has to be entered.
+    fireEvent.change(screen.getByTestId('ticket-parts-form-unit-price'), { target: { value: '150' } });
     fireEvent.click(screen.getByTestId('ticket-parts-form-submit'));
     await waitFor(() => {
       const call = fetchWithAuth.mock.calls.find(

@@ -1,6 +1,7 @@
 import type { BillingOutcomeStamp } from '../components/time/BillingOutcome';
 import { fetchWithAuth } from '../stores/auth';
 import { runAction } from './runAction';
+import { watchOutcome } from './billingWrite';
 
 export const TIMER_CHANGED_EVENT = 'breeze:timer-changed';
 export const BILLING_CHANGED_EVENT = 'breeze:billing-changed';
@@ -92,20 +93,27 @@ export async function stopTimerAction(input: { description?: string; isBillable?
  * the header timer must clear, and the ticket rail and workbench already
  * reload on it. Any other entry fires the billing event. Firing both would
  * reload every listener subscribed to both (rail, workbench) twice.
- * @throws {ActionError} Failures are already toasted by runAction — callers should swallow
- * ActionError and only toast non-ActionError.
+ * @throws {ActionError} Failures are already toasted, "no answer came" as not
+ * known. Callers read the entries again, and only toast a non-ActionError.
  */
 export async function deleteTimeEntryAction(
   entry: { id: string; endedAt: string | null },
   messages: { errorFallback: string; successMessage: string },
   friendlyOverride?: (code: string) => string | undefined,
 ): Promise<void> {
-  await runAction({
-    request: () => fetchWithAuth(`/time-entries/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }),
-    errorFallback: messages.errorFallback,
-    successMessage: messages.successMessage,
-    friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
-  });
+  const outcome = watchOutcome();
+  try {
+    await runAction({
+      request: () => fetchWithAuth(`/time-entries/${encodeURIComponent(entry.id)}`, { method: 'DELETE' }),
+      errorFallback: messages.errorFallback,
+      successMessage: messages.successMessage,
+      friendly: (code) => friendlyOverride?.(code) ?? friendly(code),
+      suppressErrorToast: outcome.suppressErrorToast,
+    });
+  } catch (err) {
+    outcome.saidNotKnown();
+    throw err;
+  }
   if (entry.endedAt == null) broadcastTimerChanged();
   else broadcastBillingChanged();
 }

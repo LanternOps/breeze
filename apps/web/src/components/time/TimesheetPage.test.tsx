@@ -9,7 +9,13 @@ vi.mock('../../lib/permissions', () => ({
 }));
 beforeEach(() => { canManageBilling = true; canWriteTime = true; });
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => {
+  const state = { user: { id: 'u-me' }, tokens: null };
+  return {
+    fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a),
+    useAuthStore: Object.assign((sel: (s: unknown) => unknown) => sel(state), { getState: () => state }),
+  };
+});
 const showToast = vi.fn();
 vi.mock('../shared/Toast', () => ({ showToast: (...a: unknown[]) => showToast(...a) }));
 
@@ -836,5 +842,109 @@ describe('TimesheetPage failed reads', () => {
     answers['2026-06-08'] = answer;
     render(<TimesheetPage />);
     expect(await screen.findByTestId('timesheet-error')).toBeInTheDocument();
+  });
+});
+
+describe('Log time from the timesheet (F2)', () => {
+  const P = 'timesheet-log';
+  // The entry stands in the week of 8 June 2026; the page starts on another one.
+  const logged = { id: 'te-new', startedAt: '2026-06-10T10:00:00.000Z' };
+  let answer: () => Promise<Response>;
+  const sheetFor = (weekStart: string) => {
+    const days = Array.from({ length: 7 }, (_, i) => ({
+      date: new Date(Date.parse(`${weekStart}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10),
+      totalMinutes: 0, billableMinutes: 0, entries: [],
+    }));
+    return { weekStart, days, totals: { totalMinutes: 0, billableMinutes: 0, billableAmounts: [] } };
+  };
+  const sheetReads = () => fetchWithAuth.mock.calls.map(([u]) => u as string).filter((u) => u.startsWith('/time-entries/timesheet'));
+  const posts = () => fetchWithAuth.mock.calls.filter(([u, i]) => u === '/time-entries' && i?.method === 'POST');
+
+  beforeEach(() => {
+    showToast.mockReset();
+    answer = async () => jsonRes(logged, 201);
+    window.location.hash = '#week=2026-06-22';
+    fetchWithAuth.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/time-entries' && init?.method === 'POST') return answer();
+      if (url.startsWith('/time-entries/timesheet')) return jsonRes(sheetFor(new URLSearchParams(url.split('?')[1]).get('weekStart')!));
+      if (url.startsWith('/users')) return jsonRes([{ id: 'u-1', name: 'Todd', email: 't@x' }, { id: 'u-me', name: 'Me', email: 'm@x' }]);
+      if (url.startsWith('/tickets?')) return jsonRes([{ id: 'tk-7', internalNumber: 'T-2026-0007', subject: 'Printer down', orgName: 'Contoso' }]);
+      return jsonRes({});
+    });
+  });
+
+  const fillAndSave = async () => {
+    fireEvent.click(await screen.findByTestId('timesheet-log-time'));
+    fireEvent.change(screen.getByTestId(`${P}-ticket-search`), { target: { value: 'printer' } });
+    fireEvent.click(await screen.findByTestId(`${P}-ticket-result-tk-7`));
+    fireEvent.change(screen.getByTestId(`${P}-minutes`), { target: { value: '30' } });
+    fireEvent.click(screen.getByTestId(`${P}-submit`));
+  };
+
+  it('saves for the chosen ticket and shows the week and the day of the entry', async () => {
+    render(<TimesheetPage />);
+    await fillAndSave();
+    expect(await screen.findByTestId('timesheet-day-2026-06-10')).toHaveAttribute('data-just-logged', 'true');
+    expect(screen.getByTestId('timesheet-day-2026-06-10')).toHaveFocus();
+    expect(window.location.hash).toBe('#week=2026-06-08');
+    expect(screen.queryByTestId(P)).toBeNull();
+    expect(posts()).toHaveLength(1);
+    expect(JSON.parse(posts()[0]![1].body)).toMatchObject({ ticketId: 'tk-7' });
+    fireEvent.click(screen.getByTestId('timesheet-next-week'));
+    fireEvent.click(await screen.findByTestId('timesheet-prev-week'));
+    expect(await screen.findByTestId('timesheet-day-2026-06-10')).not.toHaveAttribute('data-just-logged');
+  });
+
+  it('reads the week again when the entry stands in the week on screen', async () => {
+    window.location.hash = '#week=2026-06-08';
+    render(<TimesheetPage />);
+    await screen.findByTestId('timesheet-day-2026-06-10');
+    const before = sheetReads().length;
+    await fillAndSave();
+    await waitFor(() => expect(sheetReads()).toHaveLength(before + 1));
+    await waitFor(() => expect(screen.getByTestId('timesheet-day-2026-06-10')).toHaveAttribute('data-just-logged', 'true'));
+  });
+
+  it('no answer: keeps the form and reads the week where the entry would stand', async () => {
+    answer = async () => { throw new TypeError('Failed to fetch'); };
+    render(<TimesheetPage />);
+    await fillAndSave();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+    const start = JSON.parse(posts()[0]![1].body).startedAt.slice(0, 10) as string;
+    expect(await screen.findByTestId(`timesheet-day-${start}`)).toBeInTheDocument();
+    expect(screen.getByTestId(`${P}-minutes`)).toHaveValue(30);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('an answer that comes while another technician is on screen moves nothing', async () => {
+    let settle!: (r: Response) => void;
+    answer = () => new Promise((resolve) => { settle = resolve; });
+    render(<TimesheetPage />);
+    await fillAndSave();
+    fireEvent.change(await screen.findByTestId('timesheet-tech-select'), { target: { value: 'u-1' } });
+    await waitFor(() => expect(sheetReads().at(-1)).toContain('userId=u-1'));
+    const before = sheetReads().length;
+    await act(async () => { settle(jsonRes(logged, 201)); });
+    expect(window.location.hash).toBe('#week=2026-06-22&tech=u-1');
+    expect(sheetReads()).toHaveLength(before);
+  });
+
+  it('is offered on the person\'s own timesheet only', async () => {
+    window.location.hash = '#week=2026-06-08&tech=u-1';
+    const { unmount } = render(<TimesheetPage />);
+    await screen.findByTestId('timesheet-day-2026-06-10');
+    expect(screen.queryByTestId('timesheet-log-time')).toBeNull();
+    unmount();
+    // A link may name the person themselves.
+    window.location.hash = '#week=2026-06-08&tech=u-me';
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-log-time')).toBeInTheDocument();
+  });
+
+  it('is not offered without the right to write time', async () => {
+    canWriteTime = false;
+    render(<TimesheetPage />);
+    await screen.findByTestId('timesheet-day-2026-06-22');
+    expect(screen.queryByTestId('timesheet-log-time')).toBeNull();
   });
 });

@@ -3359,6 +3359,29 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
   });
 
+  it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
+    const ticket = makeTicket({ id: 'tk-1' });
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if ((!init?.method || init.method === 'GET') && url === '/tickets/tk-1') return makeJsonResponse({ data: ticket });
+      if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
+        return makeJsonResponse({
+          error: '1 billable time entry has no hourly rate in USD',
+          code: 'ALL_MISSING_RATE',
+          details: { missingRate: [{ timeEntryId: 'te-9', ticketId: 'tk-1', description: 'Unrated work', hours: '0.25', day: '2026-06-10', technicianId: 'u-4' }] },
+        }, false, 409);
+      }
+      return otherwise(url);
+    });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await clickCreateInvoice();
+    await screen.findByTestId('ticket-invoice-missing-rate-te-9');
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4');
+    expect(screen.queryByTestId('ticket-invoice-set-rate')).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
   it('on 409 ALL_MISSING_RATE lists the entries with the set-rate link and no draft link', async () => {
     const ticket = makeTicket({ id: 'tk-1' });
     fetchMock.mockImplementation(async (input, init) => {

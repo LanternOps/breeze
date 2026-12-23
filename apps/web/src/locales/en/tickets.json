@@ -278,6 +278,12 @@
     "unitPrice": "Unit price",
     "costPlaceholder": "Cost (optional)",
     "cost": "Cost",
+    "missing": {
+      "description": "Enter a description.",
+      "quantity": "Enter a quantity above 0.",
+      "unitPrice": "Enter a unit price of 0 or more.",
+      "cost": "Enter a cost of 0 or more, or leave it empty."
+    },
     "billable": "Billable",
     "update": "Update",
     "toast": {
@@ -309,6 +315,13 @@
     "startTimer": "Start timer",
     "logTime": "Log time",
     "minutes": "Minutes",
+    "minutesMissing": "Enter the minutes worked, 1 or more.",
+    "day": "Day worked",
+    "dayMissing": "Choose the day the work was done.",
+    "dayInFuture": "The day cannot be in the future.",
+    "timesheetDay": "The timesheet lists this entry under {{day}}.",
+    "chooseTicket": "Ticket the time belongs to",
+    "ticketMissing": "Choose the ticket the time belongs to.",
     "rate": "Hourly rate",
     "rateWithCurrency": "Hourly rate ({{currency}})",
     "rateInvalid": "Enter a rate of 0 or more.",
@@ -316,11 +329,16 @@
     "descriptionPlaceholder": "Description (optional)",
     "techFallback": "Tech",
     "running": "running",
+    "entryCount_one": "{{count}} entry",
+    "entryCount_other": "{{count}} entries",
+    "entriesShown": "Newest {{shown}} of {{total}} entries",
+    "showMoreEntries": "Show more entries",
     "toast": {
       "startTimerFailed": "Failed to start timer.",
       "logFailed": "Failed to log time",
       "logged": "Time logged",
       "logFailedSentence": "Failed to log time.",
+      "notKnown": "No answer came back, so it is not known whether this was saved. Check the entries before you try again.",
       "deleted": "Time entry deleted",
       "deleteFailed": "Failed to delete time entry."
     },
@@ -578,6 +596,7 @@
       "missingRateHeading": "Time entries with no hourly rate (not invoiced — set a rate and create the invoice again):",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Set a rate on the timesheet",
+      "setRateFor": "Set a rate on the timesheet for {{description}}",
       "heldForHourBlock_one": "{{count}} time entry ({{hours}} hours) is held for this organization's block hours and will be billed when the block period closes.",
       "heldForHourBlock_other": "{{count}} time entries ({{hours}} hours) are held for this organization's block hours and will be billed when the block period closes."
     },
