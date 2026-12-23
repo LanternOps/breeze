@@ -266,6 +266,31 @@ func TestConnectionsThatDoNotLastShareOneWindow(t *testing.T) {
 	}
 }
 
+// A connection opens a new window only if it lasted longer than the threshold.
+func TestWindowOpensAgainAfterTheThreshold(t *testing.T) {
+	for _, tt := range []struct {
+		lasted time.Duration
+		quick  bool
+	}{
+		{30*time.Second - time.Millisecond, false},
+		{30 * time.Second, false},
+		{30*time.Second + time.Millisecond, true},
+	} {
+		clk := installFakeWSClock(t)
+		w := newTestWaits(fixedRand(0.5), always)
+		clk.Advance(w.brokenAfter(afterStable))
+		clk.Advance(tt.lasted)
+		plain := *w.backoff
+		want := plain.afterDisconnect(disconnectAbnormal, tt.lasted)
+		if tt.quick {
+			want = 1125 * time.Millisecond // the middle of 250 ms to 2 s
+		}
+		if got := w.brokenAfter(tt.lasted); got != want {
+			t.Errorf("wait after %v = %v, want %v", tt.lasted, got, want)
+		}
+	}
+}
+
 func TestQuickReturnEndsWithTheSession(t *testing.T) {
 	installFakeWSClock(t)
 	live, asked := true, 0

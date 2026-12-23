@@ -21,11 +21,16 @@ import (
 // heldKeyRecorder stands in for the platform's input handler.
 type heldKeyRecorder struct {
 	desktop.InputHandler
-	mu    sync.Mutex
-	calls []string
+	input   *desktop.SafeInput
+	mu      sync.Mutex
+	calls   []string
+	onEvent func() // before the event is recorded; set before the first one
 }
 
 func (r *heldKeyRecorder) HandleEvent(ev desktop.InputEvent) error {
+	if r.onEvent != nil {
+		r.onEvent()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, ev.Type+":"+ev.Key)
@@ -47,7 +52,8 @@ func startHeldKeyStream(t *testing.T, mgr *desktop.WsSessionManager, id string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	setUnexportedField(t, stream, "inputHandler", desktop.InputHandler(desktop.NewSafeInput(rec, id)))
+	rec.input = desktop.NewSafeInput(rec, id)
+	setUnexportedField(t, stream, "inputHandler", desktop.InputHandler(rec.input))
 	t.Cleanup(func() { mgr.StopSession(id) })
 	return rec
 }
@@ -141,6 +147,44 @@ func TestConnectionLostLeavesTheNewHoldsOfOtherSessions(t *testing.T) {
 	waitForCalls(t, slow, 5*time.Second, "key_down:shift", "key_up:shift", "key_down:ctrl", "key_up:ctrl")
 	time.Sleep(20 * time.Millisecond)
 	waitForCalls(t, other, 0, "key_down:shift", "key_up:shift", "key_down:alt")
+}
+
+// The second release of a session does not wait for another session that hangs.
+// Later than that, it would let go of a key pressed again after the reconnect.
+func TestSecondReleaseDoesNotWaitForAnotherSession(t *testing.T) {
+	h := &Heartbeat{wsDesktopMgr: newTestStreamManager()}
+	const hungID = "hung-stream"
+	rec := startHeldKeyStream(t, h.wsDesktopMgr, streamSessionID)
+	hung := startHeldKeyStream(t, h.wsDesktopMgr, hungID)
+	press := func(id, key string) {
+		_ = h.wsDesktopMgr.HandleInput(id, desktop.InputEvent{Type: "key_down", Key: key})
+	}
+	press(streamSessionID, "shift")
+	setUnexportedField(t, hung.input, "closeTimeout", time.Minute) // not given up during the test
+	entered, unblock := make(chan struct{}, 4), make(chan struct{})
+	hung.onEvent = func() { entered <- struct{}{}; <-unblock }
+	hungThrough, through := make(chan struct{}), make(chan struct{})
+	go func() { defer close(hungThrough); press(hungID, "alt") }()
+	<-entered
+
+	h.onCommandConnectionLost(map[string]<-chan struct{}{streamSessionID: through, hungID: hungThrough})
+	waitForCalls(t, rec, 5*time.Second, "key_down:shift", "key_up:shift")
+	press(streamSessionID, "ctrl") // the input that was under way
+	close(through)
+	for deadline := time.Now().Add(5 * time.Second); len(rec.snapshot()) < 4; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Error("the second release waits for the hung session")
+			break
+		}
+	}
+
+	press(streamSessionID, "shift") // over the next connection
+	close(unblock)
+	waitForCalls(t, hung, 5*time.Second, "key_down:alt", "key_up:alt")
+	time.Sleep(50 * time.Millisecond)
+	if calls := rec.snapshot(); calls[len(calls)-1] != "key_down:shift" {
+		t.Fatalf("injected %q: Shift does not stay down", calls)
+	}
 }
 
 // The whole way with a real server and the real client: Shift goes down, the

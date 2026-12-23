@@ -268,3 +268,52 @@ func TestALostConnectionLeavesTunnelLanes(t *testing.T) {
 		t.Errorf("%d lanes, want the tunnel's", n)
 	}
 }
+
+// The input of a lost connection can hang while the next connection's input of
+// the same session has a lane already. When the old one ends, the new one stays.
+func TestAnOldLaneLeavesTheNewOneInPlace(t *testing.T) {
+	release := map[string]chan struct{}{"old": make(chan struct{}), "new": make(chan struct{})}
+	entered := make(chan string, 4)
+	c := newTestClient("http://127.0.0.1:0", func(cmd Command) CommandResult {
+		entered <- cmd.ID
+		if block := release[cmd.ID]; block != nil {
+			<-block
+		}
+		return CommandResult{Status: "completed"}
+	})
+	input := func(id string) {
+		c.dispatchCommand(Command{ID: id, Type: "desktop_input", Payload: map[string]any{
+			"sessionId": "s1", "event": map[string]any{"type": "key_down", "key": "a"},
+		}})
+	}
+	handled := func(want string) {
+		t.Helper()
+		select {
+		case got := <-entered:
+			if got != want {
+				t.Fatalf("handled %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%q not handled within 5s", want)
+		}
+	}
+	input("old")
+	handled("old")
+	old := c.endDesktopInput()["s1"]
+	input("new")
+	handled("new")
+	close(release["old"])
+	waitClosed(t, "the old lane", old)
+
+	if n := c.streams.count(); n != 1 {
+		t.Errorf("%d lanes after the old one ended, want the new one", n)
+	}
+	// In order behind "new", not beside it.
+	input("next")
+	select {
+	case id := <-entered:
+		t.Errorf("%q ran beside the input before it", id)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release["new"])
+}
