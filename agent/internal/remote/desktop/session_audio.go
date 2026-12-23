@@ -129,7 +129,7 @@ func (s *Session) setAudioEnabled(enabled bool) {
 func (s *Session) audioGone() {
 	s.audio.mu.Lock()
 	s.audio.gone = true
-	tell := s.audioEnabled.Swap(false) && !s.audio.stopped
+	tell := s.audioEnabled.Swap(false)
 	s.audio.mu.Unlock()
 	if tell {
 		s.sendAudioUnavailable()

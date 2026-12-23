@@ -177,6 +177,19 @@ describe('an attempt that is over', () => {
     expect(s.sounds[1].stopped()).toBe(false);
   });
 
+  it('of two tracks that arrive before the attempt is adopted, the first is stopped', async () => {
+    let goOn = () => {};
+    const s = script({ until: new Promise<void>((r) => { goOn = r; }) });
+    await open();
+    const second = new FakeAudio();
+    s.callbacks[0].onAudioTrack(second as unknown as HTMLAudioElement);
+    expect(s.sounds[0].stopped()).toBe(true);
+    await act(async () => { goOn(); });
+    await connected(s.peers[0]);
+    await clickEntry();
+    expect(second.muted).toBe(false);
+  });
+
   it('a second track in one attempt takes the place of the first', async () => {
     const s = script({});
     const { host } = await open();
