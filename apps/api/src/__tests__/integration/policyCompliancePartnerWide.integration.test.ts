@@ -315,6 +315,11 @@ describe('compliance of a partner-wide configuration policy (real Postgres)', ()
     expect(await level(people[0]!, s.wideChild.id)).toBe('warn');
     // No device is evaluated for an archived policy itself.
     expect(await level(people[0]!, s.wide.id)).toBe('monitor');
+    // The strictest rule decides, for the policy and for those that inherit it.
+    await setStatus(s.wide.id, 'active');
+    await getTestDb().insert(configPolicyComplianceRules)
+      .values({ featureLinkId: s.wideLink, name: 'Strict rule', rules: [], enforcementLevel: 'enforce' });
+    for (const policy of [s.wide.id, s.wideChild.id, s.orgChild.id]) expect(await level(people[0]!, policy)).toBe('enforce');
   });
 
   it('pages in one order when results were updated at the same time', async () => {
