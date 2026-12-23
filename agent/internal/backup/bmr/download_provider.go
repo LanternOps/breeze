@@ -733,7 +733,6 @@ func openDownloadTarget(path string) (file *os.File, created bool, err error) {
 	if err == nil || !os.IsExist(err) {
 		return file, err == nil, err
 	}
-	beforeOpenExisting(path)
 	file, err = openNoLink(path, os.O_RDWR)
 	return file, false, err
 }
@@ -742,6 +741,7 @@ func openDownloadTarget(path string) (file *os.File, created bool, err error) {
 // name. Where the system cannot refuse one while opening (Windows), it is
 // recognized before anything in the file changes.
 func openNoLink(path string, flag int) (*os.File, error) {
+	beforeOpenExisting(path)
 	f, err := os.OpenFile(path, flag|noFollow, 0)
 	info, statErr := os.Lstat(path)
 	switch {

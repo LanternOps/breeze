@@ -75,13 +75,16 @@ func (s *attestedStager) restore(ctx context.Context, file manifestFile, targetP
 
 // replaceLink puts a file of an unattested recovery in the place of a link.
 // The link stands until the file is complete, and is never written through.
-func (s *attestedStager) replaceLink(file manifestFile, targetPath string) (fidelity []string, err error) {
-	return s.stage(file, targetPath, func(f *os.File, stagingPath string) error {
+// written is the file that takes its place, nil if unknown.
+func (s *attestedStager) replaceLink(file manifestFile, targetPath string) (written os.FileInfo, fidelity []string, err error) {
+	fidelity, err = s.stage(file, targetPath, func(f *os.File, stagingPath string) error {
 		if err := s.provider.Download(file.BackupPath, stagingPath); err != nil {
 			return err
 		}
+		written, _ = f.Stat()
 		return sameFileAsHandle(f, stagingPath)
 	})
+	return written, fidelity, err
 }
 
 // stage fetches one object into a staging file and publishes it.

@@ -1397,7 +1397,7 @@ func restoreFiles(
 		var written os.FileInfo
 		if statErr == nil && info.Mode()&os.ModeSymlink != 0 {
 			var fidelity []string
-			fidelity, dlErr = stager.replaceLink(file, targetPath)
+			written, fidelity, dlErr = stager.replaceLink(file, targetPath)
 			for _, msg := range fidelity {
 				addFidelityFailure("%s for %s", msg, origPath)
 			}
@@ -1749,10 +1749,10 @@ func recreateSymlink(linkTarget, targetPath string, create func(target, path str
 // reachable, hence the duplicate. On Windows, Go maps the
 // FILE_ATTRIBUTE_READONLY attribute to exactly this bit (0o200), so this
 // doubles as "clear the ReadOnly attribute" there. It never touches
-// directories and never follows symlinks (Lstat), and it is a no-op — not
-// an error — when dst is already writable. restored reports whether it
-// actually changed anything, so callers only retry (and only log) when a
-// change was made.
+// directories, never follows symlinks and changes only the file it looked at
+// (pinRestored), and it is a no-op — not an error — when dst is already
+// writable. restored reports whether it actually changed anything, so callers
+// only retry (and only log) when a change was made.
 func clearReadOnly(dst string) (restored bool, err error) {
 	info, err := os.Lstat(dst)
 	if err != nil {
@@ -1765,7 +1765,13 @@ func clearReadOnly(dst string) (restored bool, err error) {
 	if perm&0o200 != 0 {
 		return false, nil
 	}
-	if err := os.Chmod(dst, perm|0o200); err != nil {
+	_ = os.SameFile(info, info) // Windows reads the identity only when asked.
+	f, err := pinRestored(dst, info)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }() // Read-only.
+	if err := chmodRestored(f, dst, perm|0o200); err != nil {
 		return false, err
 	}
 	return true, nil
