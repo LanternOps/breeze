@@ -5,6 +5,7 @@ package executor
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"syscall"
 	"unsafe"
@@ -164,6 +165,11 @@ func startContained(running *runningExecution, cmd *exec.Cmd) error {
 }
 
 // terminateProcessTree kills the script's whole tree via its Job Object.
+// os.ErrProcessDone means that the script had ended by itself: nothing was
+// stopped, and what it left running lives on, as after any script that ends.
 func terminateProcessTree(running *runningExecution, graceSeconds int) error {
+	if leaderExited(running.command()) {
+		return os.ErrProcessDone
+	}
 	return terminateProcessTreeWindows(running, graceSeconds)
 }

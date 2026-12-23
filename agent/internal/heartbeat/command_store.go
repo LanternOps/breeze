@@ -20,6 +20,7 @@ type commandStore interface {
 	Acked(id string) error
 	Disown(id, requestID string) (cmdstore.Identity, error)
 	Renew() error
+	Recover() error
 	Close() error
 	// These never wait.
 	Preview(id, typ, redeliveryOf string) cmdstore.IntakeDecision
