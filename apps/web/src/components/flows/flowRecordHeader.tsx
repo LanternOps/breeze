@@ -44,7 +44,7 @@ export interface FlowHeaderOptions {
 export function flowHeader(t: TFunction<'flows'>, flow: FlowRecord, options: FlowHeaderOptions): RecordHeaderSpec<FlowRecord> {
   return {
     title: flow.name,
-    testIds: { title: 'flow-name' },
+    testIds: { title: 'flow-name', breadcrumbLink: 'flow-back' },
     identity: [{ label: t('flows:flowRecord.slug'), value: flow.slug, mono: true, testId: 'flow-slug' }],
     status: { label: t(/* i18n-dynamic */ `flows:status.${flow.status}`), role: STATUS_ROLE[flow.status] },
     scope: { orgId: flow.orgId, partnerWide: flow.ownerScope === 'partner' },
@@ -208,8 +208,6 @@ function flowBanners(t: TFunction<'flows'>, flow: FlowRecord, options: FlowHeade
       </div>
     ),
   ];
-  if (!banners.some(Boolean)) return [];
-  // One node: the header's own spacing does not reach through the wrapper it puts around each banner.
-  // Keyed by place in the full list, so a notice is not drawn anew when one above it goes away.
-  return [<div className="space-y-3">{banners.map((banner, place) => (banner ? <div key={place}>{banner}</div> : null))}</div>];
+  // With its gaps: the header keys a banner by its place, so a notice is not drawn anew when one above it goes away.
+  return banners.some(Boolean) ? banners : [];
 }

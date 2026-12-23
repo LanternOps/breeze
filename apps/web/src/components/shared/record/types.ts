@@ -145,8 +145,12 @@ export interface RecordSource<T> {
   setRecord?(next: T): void;
 }
 
-/** What the page knows about a record that was not found: a detail inside the state, or a card in its place. */
-export type NotFoundAnswer = ReactNode | { card: ReactNode };
+/**
+ * What the page knows about a record that was not found: a detail inside the
+ * state, or a card in its place. `hasHeading` when the card draws the page's
+ * first-level heading; otherwise the layout keeps its own.
+ */
+export type NotFoundAnswer = ReactNode | { card: ReactNode; hasHeading?: boolean };
 
 export interface RecordTabsContent<T> {
   /** Overview first: it is what an unknown tab falls back to. */

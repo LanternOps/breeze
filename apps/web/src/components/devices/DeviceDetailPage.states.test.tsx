@@ -52,14 +52,16 @@ beforeEach(() => {
 });
 
 describe('DeviceDetailPage: the first read', () => {
-  it('403 shows access denied and forgets nothing', async () => {
+  it('403 shows access denied, with a Retry that reads again, and forgets nothing', async () => {
     answer(403, { error: 'Forbidden' });
     render(<DeviceDetailPage deviceId={ID} />);
     expect(await screen.findByTestId('device-record-forbidden')).toBeInTheDocument();
     expect(screen.queryByTestId('record')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Back to devices' })).toHaveAttribute('href', '/devices');
     expect(recentIds()).toEqual([ID]);
+    answer(404);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('device-record-not-found')).toBeInTheDocument();
   });
 
   it('404 shows not found and drops the device from recents', async () => {
@@ -68,6 +70,18 @@ describe('DeviceDetailPage: the first read', () => {
     expect(await screen.findByTestId('device-record-not-found')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(recentIds()).toEqual([]);
+  });
+
+  it.each([
+    [403, 'device-record-forbidden'],
+    [404, 'device-record-not-found'],
+    [500, 'device-record-error'],
+  ])('a %i has exactly one first-level heading, and so has the loading state before it', async (status, testId) => {
+    answer(status);
+    render(<DeviceDetailPage deviceId={ID} />);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    await screen.findByTestId(testId);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Device');
   });
 
   it('a 200 without a device is not found', async () => {

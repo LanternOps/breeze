@@ -187,7 +187,9 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	// intentionally not in session.wg, so the StopSession call below cannot
 	// deadlock on wg.Wait.
 	session.recordInputActivity()
-	go m.watchSessionLifetime(sessionID, session, policy, watchdogTickInterval)
+	go rtcguard.Func("session lifetime watcher", func() {
+		m.watchSessionLifetime(sessionID, session, policy, watchdogTickInterval)
+	})()
 
 	// Create H264 video track
 	videoTrack, err := webrtc.NewTrackLocalStaticSample(
@@ -213,7 +215,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 	}
 
 	// Drain RTCP so we don't block on backpressure.
-	go func() {
+	go rtcguard.Func("RTCP reader", func() {
 		rtcpBuf := make([]byte, 1500)
 		var lastKF time.Time
 		firstKF := true
@@ -251,7 +253,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 				}
 			}
 		}
-	}()
+	})()
 
 	// Create screen capturer (optionally targeting a specific display)
 	capturerStart := time.Now()
@@ -270,7 +272,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 		// The source can end on its own (the user stops sharing); that ends
 		// the session with share_stopped or capture_ended. Exits on
 		// session.done, like watchSessionLifetime, so not in session.wg.
-		go m.watchSessionBackend(sessionID, session, session.backend)
+		backend := session.backend
+		go rtcguard.Func("capture session watcher", func() {
+			m.watchSessionBackend(sessionID, session, backend)
+		})()
 	}
 
 	// Set display offset so input handler translates viewer-relative coords
@@ -669,14 +674,14 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			logSelectedPair("connected")
 			session.startStreaming()
 			if m.OnSessionStarted != nil {
-				go m.OnSessionStarted(sessionID)
+				go rtcguard.Func1("session started report", m.OnSessionStarted)(sessionID)
 			}
 
 		case webrtc.PeerConnectionStateDisconnected:
 			// Release now, not after the grace: a viewer that may never come
 			// back cannot send its key-ups. Off the pion callback goroutine,
 			// because the release waits on the input worker.
-			go session.onPeerDisconnected()
+			go rtcguard.Func("peer disconnect release", session.onPeerDisconnected)()
 			// Transient: a brief network blip enters this state. We deliberately
 			// do NOT fire OnSessionStopped (peer_disconnected) here — doing so
 			// would mark the server session disconnected+revoked on a hiccup.
@@ -697,7 +702,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			// without any agent<->viewer signaling. A true ICE restart would
 			// require the viewer to re-offer with ICERestart=true (agent is
 			// the answerer) — tracked as follow-up.
-			disconnectTimer = time.AfterFunc(20*time.Second, func() {
+			disconnectTimer = time.AfterFunc(20*time.Second, rtcguard.Func("disconnect timer", func() {
 				currentState := peerConn.ConnectionState()
 				if currentState != webrtc.PeerConnectionStateConnected {
 					slog.Warn("Desktop WebRTC did not recover from disconnected state, stopping",
@@ -708,10 +713,10 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 						// #5300: carries the no-video watchdog's swallowed
 						// capture error through, when StopWithReason already
 						// closed peerConn and landed the session here.
-						go m.OnSessionStopped(sessionID, session.LastStopReason())
+						go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
 					}
 				}
-			})
+			}))
 
 		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
 			// The report does not always end the server session at once: when
@@ -722,7 +727,7 @@ func (m *SessionManager) StartSession(sessionID string, offer string, iceServers
 			m.StopSession(sessionID)
 			if m.OnSessionStopped != nil {
 				// #5300: same rationale as the disconnect-timeout branch above.
-				go m.OnSessionStopped(sessionID, session.LastStopReason())
+				go rtcguard.Func2("session stopped report", m.OnSessionStopped)(sessionID, session.LastStopReason())
 			}
 		}
 	}))
