@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const m = vi.hoisted(() => ({ fetch: vi.fn() }));
 vi.mock('../../../stores/auth', () => ({ fetchWithAuth: m.fetch, registerOrgIdProvider: vi.fn() }));
@@ -58,7 +58,14 @@ describe('FleetTimeSyncReport and the organization of the header', () => {
     expect(window.location.hash).not.toContain('domain');
   });
 
-  it('names the organization in the address of a filter, and drops it when Back brings it to another one', async () => {
+  it('writes the organization of the header into the address when a filter is used', async () => {
+    render(<FleetTimeSyncReport />);
+    await choose({ currentOrgId: B });
+    fireEvent.change(screen.getByTestId('time-filter-health'), { target: { value: 'healthy' } });
+    expect(window.location.hash).toContain(`orgId=${B}`);
+  });
+
+  it('drops the filters when Back brings the address of another organization', async () => {
     render(<FleetTimeSyncReport />);
     await choose({ currentOrgId: B });
     window.location.hash = `${FILTERS}&orgId=${B}`;
