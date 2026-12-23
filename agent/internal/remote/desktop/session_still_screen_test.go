@@ -748,17 +748,9 @@ func (hardwareH264) IsHardware() bool { return true }
 // The switch back to the ordinary desktop can bring the hardware encoder back;
 // the iteration that found it must not go on with the closed one.
 func TestIterationEndsWhenTheSwitchReplacesTheEncoder(t *testing.T) {
-	hardwareFactoriesMu.Lock()
-	prev := hardwareFactories
-	hardwareFactories = []taggedFactory{{factory: func(EncoderConfig) (encoderBackend, error) { return hardwareH264{&fakeH264{}}, nil }}}
-	hardwareFactoriesMu.Unlock()
-	defer func() {
-		hardwareFactoriesMu.Lock()
-		hardwareFactories = prev
-		hardwareFactoriesMu.Unlock()
-	}()
 	synctest.Test(t, func(t *testing.T) {
 		r := newFreshRig(t, loopKinds[3])
+		useHardwareEncoders(t, taggedFactory{factory: func(EncoderConfig) (encoderBackend, error) { return hardwareH264{&fakeH264{}}, nil }})
 		defer r.s.inputHandler.(*SafeInput).Close()
 		sw := &switchingScreen{fakeDXGI: fakeDXGI{r.screen}}
 		r.s.capturer = switchingGPU{sw}

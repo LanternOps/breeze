@@ -348,7 +348,24 @@ func newFreshRig(t *testing.T, kind loopKind) *freshRig {
 		})
 	}
 	t.Cleanup(func() { requestDesktopRepaint = prev })
+	// A real encoder has its own threads: on macOS, VideoToolbox calls back from
+	// outside the synctest bubble, and that ends the test process.
+	useHardwareEncoders(t)
 	return r
+}
+
+// useHardwareEncoders replaces the hardware encoders of this machine.
+func useHardwareEncoders(t *testing.T, factories ...taggedFactory) {
+	t.Helper()
+	hardwareFactoriesMu.Lock()
+	defer hardwareFactoriesMu.Unlock()
+	prev := hardwareFactories
+	hardwareFactories = factories
+	t.Cleanup(func() {
+		hardwareFactoriesMu.Lock()
+		defer hardwareFactoriesMu.Unlock()
+		hardwareFactories = prev
+	})
 }
 
 func (c *fakeScreen) screen() *fakeScreen { return c }
