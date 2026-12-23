@@ -380,8 +380,10 @@
     "draftDeleted": "Brouillon supprimé"
   },
   "disable": {
-    "title": "Désactiver le flux",
-    "message": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard."
+    "title_one": "Désactiver le flux",
+    "title_other": "Désactiver {{count}} flux",
+    "message_one": "La désactivation arrête les nouvelles exécutions et annule celles en cours. Vous pourrez réactiver le flux plus tard.",
+    "message_other": "La désactivation arrête les nouvelles exécutions de ces flux et annule celles en cours. Vous pourrez réactiver les flux plus tard."
   },
   "webhook": {
     "title": "Webhook",

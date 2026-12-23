@@ -380,8 +380,10 @@
     "draftDeleted": "Entwurf gelöscht"
   },
   "disable": {
-    "title": "Flow deaktivieren",
-    "message": "Beim Deaktivieren starten keine neuen Läufe mehr und laufende Läufe werden abgebrochen. Sie können den Flow später wieder aktivieren."
+    "title_one": "Flow deaktivieren",
+    "title_other": "{{count}} Flows deaktivieren",
+    "message_one": "Beim Deaktivieren starten keine neuen Läufe mehr und laufende Läufe werden abgebrochen. Sie können den Flow später wieder aktivieren.",
+    "message_other": "Beim Deaktivieren starten keine neuen Läufe dieser Flows mehr und ihre laufenden Läufe werden abgebrochen. Sie können die Flows später wieder aktivieren."
   },
   "webhook": {
     "title": "Webhook",

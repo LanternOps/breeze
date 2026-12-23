@@ -14,9 +14,10 @@ import { navigateTo } from '../../lib/navigation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showBulkResult } from '../shared/list/bulkResultToast';
-import type { ActionTargets, ObjectAction } from '../shared/list/types';
+import type { ObjectAction } from '../shared/list/types';
 import { formatNumber } from '../../lib/i18n/format';
 import { getFlow } from './api';
+import { FlowDisableDialog } from './FlowDisableDialog';
 import { FlowEnableDialog } from './FlowEnableDialog';
 
 export type FlowBulkAction = 'enable' | 'disable' | 'delete_draft';
@@ -65,6 +66,7 @@ function parseResult(data: unknown): BulkItemsResult<string, FlowBulkCode> {
  * Open, Enable, Disable and Delete draft on the shared Flows list. Enable,
  * Disable and Delete draft go through `POST /flows/bulk` (#14660), one request
  * for a row or for a selection, each flow with the version the list showed.
+ * Disable asks first, for one flow and for several, in the words of the record.
  * Enable for one flow opens the dialog of its record instead, where approvals
  * can be given in advance. The bulk request carries none, so a bulk enable
  * first says how many of the flows would wait for a person.
@@ -80,6 +82,8 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   const { t } = useTranslation('flows');
   const [pendingDelete, setPendingDelete] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [pendingDisable, setPendingDisable] = useState<string[] | null>(null);
+  const [disabling, setDisabling] = useState(false);
   const [pendingEnable, setPendingEnable] = useState<string[] | null>(null);
   const [enabling, setEnabling] = useState(false);
   const [enableTarget, setEnableTarget] = useState<{ flow: FlowDetailDto; validation: FlowValidationResult } | null>(null);
@@ -133,9 +137,6 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
     [rowFor, refresh, t],
   );
   const actions = useMemo<FlowAction[]>(() => {
-    const send = (action: FlowBulkAction) => async (targets: ActionTargets<unknown>) => {
-      if (targets.mode === 'ids') await sendBulk(action, targets.ids);
-    };
     const common = { matching: false, maxTargets: FLOW_BULK_MAX } as const;
     return [
       {
@@ -166,7 +167,10 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         permission: 'automations:write',
         appliesTo: (row) => (row.status === 'enabled' || row.status === 'paused' ? true : { reason: t('bulk.notEnabled') }),
         surfaces: ['row', 'bulk'],
-        run: send('disable'),
+        // It cancels runs in progress: the page asks first, then sends (see `element`).
+        run: async (targets) => {
+          if (targets.mode === 'ids') setPendingDisable(targets.ids);
+        },
         ...common,
       },
       {
@@ -183,7 +187,7 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
         ...common,
       },
     ];
-  }, [t, sendBulk, openEnable]);
+  }, [t, openEnable]);
 
   // A flow with a step of tier 3 asks a person at that step, unless it was approved in advance.
   const waiting = (pendingEnable ?? []).filter((id) => rowFor(id)?.effectiveTier === 3).length;
@@ -212,6 +216,21 @@ export function useFlowListActions({ rowFor, refresh }: UseFlowListActionsArgs):
   const element = (
     <>
       {deleteDialog}
+      {pendingDisable && (
+        <FlowDisableDialog
+          open
+          count={pendingDisable.length}
+          isLoading={disabling}
+          onClose={() => setPendingDisable(null)}
+          onConfirm={() => {
+            setDisabling(true);
+            void sendBulk('disable', pendingDisable).finally(() => {
+              setDisabling(false);
+              setPendingDisable(null);
+            });
+          }}
+        />
+      )}
       {pendingEnable && (
         <ConfirmDialog
           open

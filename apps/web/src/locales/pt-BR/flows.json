@@ -380,8 +380,10 @@
     "draftDeleted": "Rascunho excluído"
   },
   "disable": {
-    "title": "Desativar fluxo",
-    "message": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois."
+    "title_one": "Desativar fluxo",
+    "title_other": "Desativar {{count}} fluxos",
+    "message_one": "Desativar interrompe novas execuções e cancela as que estão em andamento. Você pode ativar o fluxo novamente depois.",
+    "message_other": "Desativar interrompe novas execuções destes fluxos e cancela as que estão em andamento. Você pode ativar os fluxos novamente depois."
   },
   "webhook": {
     "title": "Webhook",

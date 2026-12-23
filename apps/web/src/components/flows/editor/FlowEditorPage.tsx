@@ -678,7 +678,7 @@ export default function FlowEditorPage({ flowId: initialFlowId }: { flowId?: str
         open={disableOpen}
         onClose={() => setDisableOpen(false)}
         onConfirm={confirmDisable}
-        title={t('disable.title')}
+        title={t('disable.title', { count: 1 })}
         message={(
           <>
             {t('flowEditor.disableMessage')}

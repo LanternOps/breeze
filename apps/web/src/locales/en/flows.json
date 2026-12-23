@@ -380,8 +380,10 @@
     "draftDeleted": "Draft deleted"
   },
   "disable": {
-    "title": "Disable flow",
-    "message": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later."
+    "title_one": "Disable flow",
+    "title_other": "Disable {{count}} flows",
+    "message_one": "Disabling stops new runs and cancels runs that are in progress. You can enable the flow again later.",
+    "message_other": "Disabling stops new runs of these flows and cancels their runs that are in progress. You can enable the flows again later."
   },
   "webhook": {
     "title": "Webhook",

@@ -380,8 +380,10 @@
     "draftDeleted": "Bozza eliminata"
   },
   "disable": {
-    "title": "Disattiva flusso",
-    "message": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito."
+    "title_one": "Disattiva flusso",
+    "title_other": "Disattiva {{count}} flussi",
+    "message_one": "La disattivazione interrompe le nuove esecuzioni e annulla quelle in corso. Potrai riattivare il flusso in seguito.",
+    "message_other": "La disattivazione interrompe le nuove esecuzioni di questi flussi e annulla quelle in corso. Potrai riattivare i flussi in seguito."
   },
   "webhook": {
     "title": "Webhook",

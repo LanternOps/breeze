@@ -54,6 +54,11 @@ function bulkAnswer(over: Record<string, unknown> = {}) {
   );
 }
 
+const confirmDisable = () =>
+  act(async () => {
+    fireEvent.click(screen.getByTestId('flow-disable-confirm'));
+  });
+
 const confirmBulkEnable = () =>
   act(async () => {
     fireEvent.click(screen.getByTestId('flow-bulk-enable-confirm'));
@@ -68,6 +73,7 @@ describe('useFlowListActions', () => {
     fetchWithAuth.mockResolvedValue(bulkAnswer());
     const { run, refresh } = mount();
     await run('disable', ['b', 'c']);
+    await confirmDisable();
     expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body)).toMatchObject({
       action: 'disable',
       items: [{ id: 'b', expectedVersion: 7 }, { id: 'c', expectedVersion: 2 }],
@@ -145,6 +151,7 @@ describe('useFlowListActions', () => {
     );
     const { run } = mount();
     await run('disable', ['b']);
+    await confirmDisable();
     expect(toast.mock.calls.some(([a]) => a.type === 'success')).toBe(false);
   });
 
@@ -169,6 +176,32 @@ describe('useFlowListActions', () => {
     expect(get('enable').surfaces).toEqual(['row', 'bulk']);
     expect(get('disable').surfaces).toEqual(['row', 'bulk']);
     expect(get('delete_draft').surfaces).toEqual(['bulk']);
+  });
+});
+
+describe('Disable from the list', () => {
+  it.each([
+    { ids: ['b'], title: 'Disable flow', text: 'cancels runs that are in progress' },
+    { ids: ['b', 'c'], title: 'Disable 2 flows', text: 'cancels their runs that are in progress' },
+  ])('asks first and says that runs in progress are cancelled ($title)', async ({ ids, title, text }) => {
+    fetchWithAuth.mockResolvedValue(bulkAnswer({ total: ids.length, succeeded: ids.length }));
+    const { run } = mount();
+    await run('disable', ids);
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog', { name: title })).toHaveTextContent(text);
+
+    await confirmDisable();
+    expect(fetchWithAuth).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(fetchWithAuth.mock.calls[0]![1].body)).toMatchObject({ action: 'disable', items: ids.map((id) => ({ id })) });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('Cancel sends nothing', async () => {
+    const { run } = mount();
+    await run('disable', ['b']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(fetchWithAuth).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
 
