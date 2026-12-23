@@ -7971,7 +7971,8 @@
       "email": "Geben Sie eine gültige E-Mail-Adresse ein",
       "nameRequired": "Name ist erforderlich",
       "roleRequired": "Wählen Sie eine Rolle aus",
-      "orgRequired": "Geben Sie mindestens eine Organisation an"
+      "orgRequired": "Geben Sie mindestens eine Organisation an",
+      "siteRequired": "Wählen Sie mindestens einen Standort aus"
     },
     "actions": {
       "sendInvite": "Einladung senden",
@@ -7985,6 +7986,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Rolle auswählen"
+    },
+    "siteAccess": {
+      "title": "Standortzugriff",
+      "all": "Alle Standorte",
+      "selected": "Bestimmte Standorte",
+      "sites": "Standorte",
+      "searchPlaceholder": "Standorte suchen...",
+      "noSites": "Diese Organisation hat keine Standorte.",
+      "noMatches": "Keine Standorte entsprechen Ihrer Suche.",
+      "removeSite": "{{name}} entfernen",
+      "loadError": "Die Standorte konnten nicht geladen werden."
     },
     "orgAccess": {
       "title": "Organisationszugriff",
@@ -8013,7 +8025,13 @@
     "searchLabel": "Benutzer suchen",
     "searchPlaceholder": "Nach Name, E-Mail oder Rolle suchen",
     "count": "{{filtered}} von {{total}} Benutzern",
+    "siteAccess": {
+      "all": "Alle Standorte",
+      "count_one": "{{count}} Standort",
+      "count_other": "{{count}} Standorte"
+    },
     "columns": {
+      "siteAccess": "Standortzugriff",
       "email": "E-Mail",
       "role": "Rolle",
       "lastLogin": "Letzter Login",
@@ -8081,6 +8099,7 @@
       "messageSuffix": "Sie verlieren sofort den Zugriff."
     },
     "toasts": {
+      "noInviteLink": "An {{email}} wurde keine Einladung gesendet: Es konnte kein Einladungslink erstellt werden. Senden Sie die Einladung später erneut.",
       "resendManual": "Die Einladung wurde für {{email}} erneut gesendet, aber die E-Mail konnte nicht gesendet werden. Kopieren Sie den Einladungslink, um ihn manuell zu teilen.",
       "resent": "Einladung erneut an {{email}} gesendet",
       "inviteManual": "Einladung für {{email}} erstellt, aber die E-Mail konnte nicht gesendet werden. Kopieren Sie den Einladungslink, um ihn manuell zu teilen.",

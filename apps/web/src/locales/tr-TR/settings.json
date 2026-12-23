@@ -8034,7 +8034,8 @@
       "email": "Geçerli bir e-posta adresi girin",
       "nameRequired": "İsim gerekli",
       "roleRequired": "Bir rol seçin",
-      "orgRequired": "En az bir kuruluş sağlayın"
+      "orgRequired": "En az bir kuruluş sağlayın",
+      "siteRequired": "En az bir site seçin"
     },
     "actions": {
       "sendInvite": "Davet Gönder",
@@ -8048,6 +8049,17 @@
       "name": "Jane Smith",
       "email": "isim@şirket.com",
       "role": "Bir rol seçin"
+    },
+    "siteAccess": {
+      "title": "Site erişimi",
+      "all": "Tüm siteler",
+      "selected": "Belirli siteler",
+      "sites": "Siteler",
+      "searchPlaceholder": "Site ara...",
+      "noSites": "Bu kuruluşun sitesi yok.",
+      "noMatches": "Aramanızla eşleşen site yok.",
+      "removeSite": "{{name}} öğesini kaldır",
+      "loadError": "Siteler yüklenemedi."
     },
     "orgAccess": {
       "title": "Kuruluş erişimi",
@@ -8076,7 +8088,13 @@
     "searchLabel": "Kullanıcıları arayın",
     "searchPlaceholder": "Ada, e-postaya veya role göre arayın",
     "count": "{{filtered}} / {{total}} kullanıcı",
+    "siteAccess": {
+      "all": "Tüm siteler",
+      "count_one": "{{count}} site",
+      "count_other": "{{count}} site"
+    },
     "columns": {
+      "siteAccess": "Site erişimi",
       "email": "E-posta",
       "role": "Rol",
       "lastLogin": "Son giriş",
@@ -8144,6 +8162,7 @@
       "messageSuffix": "Erişimi hemen kaybedecekler."
     },
     "toasts": {
+      "noInviteLink": "{{email}} adresine davet gönderilmedi: davet bağlantısı oluşturulamadı. Daveti daha sonra yeniden gönderin.",
       "resendManual": "{{email}} için davet yeniden gönderildi ancak e-posta gönderilemedi. Manuel olarak paylaşmak için davet bağlantısını kopyalayın.",
       "resent": "{{email}} adlı kişiye davetiye yeniden gönderildi",
       "inviteManual": "{{email}} için davet oluşturuldu ancak e-posta gönderilemedi. Manuel olarak paylaşmak için davet bağlantısını kopyalayın.",

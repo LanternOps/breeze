@@ -7971,7 +7971,8 @@
       "email": "Saisissez une adresse e-mail valide",
       "nameRequired": "Le nom est requis",
       "roleRequired": "Choisir un rôle",
-      "orgRequired": "Fournir au moins une organisation"
+      "orgRequired": "Fournir au moins une organisation",
+      "siteRequired": "Sélectionnez au moins un site"
     },
     "actions": {
       "sendInvite": "Envoyer une invitation",
@@ -7985,6 +7986,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Choisissez un rôle"
+    },
+    "siteAccess": {
+      "title": "Accès aux sites",
+      "all": "Tous les sites",
+      "selected": "Sites spécifiques",
+      "sites": "Sites",
+      "searchPlaceholder": "Rechercher des sites...",
+      "noSites": "Cette organisation n’a aucun site.",
+      "noMatches": "Aucun site ne correspond à votre recherche.",
+      "removeSite": "Retirer {{name}}",
+      "loadError": "Impossible de charger les sites."
     },
     "orgAccess": {
       "title": "Accès à l’organisation",
@@ -8013,7 +8025,13 @@
     "searchLabel": "Rechercher des utilisateurs",
     "searchPlaceholder": "Rechercher par nom, e-mail ou rôle",
     "count": "{{filtered}} d’utilisateurs {{total}}",
+    "siteAccess": {
+      "all": "Tous les sites",
+      "count_one": "{{count}} site",
+      "count_other": "{{count}} sites"
+    },
     "columns": {
+      "siteAccess": "Accès aux sites",
       "email": "E-mail",
       "role": "Rôle",
       "lastLogin": "Dernière connexion",
@@ -8081,6 +8099,7 @@
       "messageSuffix": " Ils perdront immédiatement l’access."
     },
     "toasts": {
+      "noInviteLink": "Aucune invitation n’a été envoyée à {{email}} : le lien n’a pas pu être créé. Renvoyez l’invitation plus tard.",
       "resendManual": "Invitation renvoyée pour {{email}} mais l’e-mail n’a pas pu être envoyé. Copiez le lien de l’invitation pour le partager manuellement.",
       "resent": "Invitation envoyée à {{email}}",
       "inviteManual": "Invitation créée pour {{email}} mais l’e-mail n’a pas pu être envoyé. Copiez le lien de l’invitation pour le partager manuellement.",

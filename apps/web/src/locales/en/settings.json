@@ -8029,7 +8029,8 @@
       "email": "Enter a valid email address",
       "nameRequired": "Name is required",
       "roleRequired": "Select a role",
-      "orgRequired": "Provide at least one organization"
+      "orgRequired": "Provide at least one organization",
+      "siteRequired": "Select at least one site"
     },
     "actions": {
       "sendInvite": "Send Invite",
@@ -8043,6 +8044,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Choose a role"
+    },
+    "siteAccess": {
+      "title": "Site access",
+      "all": "All sites",
+      "selected": "Specific sites",
+      "sites": "Sites",
+      "searchPlaceholder": "Search sites...",
+      "noSites": "This organization has no sites.",
+      "noMatches": "No sites match your search.",
+      "removeSite": "Remove {{name}}",
+      "loadError": "The sites could not be loaded."
     },
     "orgAccess": {
       "title": "Organization access",
@@ -8071,7 +8083,13 @@
     "searchLabel": "Search users",
     "searchPlaceholder": "Search by name, email, or role",
     "count": "{{filtered}} of {{total}} users",
+    "siteAccess": {
+      "all": "All sites",
+      "count_one": "{{count}} site",
+      "count_other": "{{count}} sites"
+    },
     "columns": {
+      "siteAccess": "Site access",
       "email": "Email",
       "role": "Role",
       "lastLogin": "Last login",
@@ -8139,6 +8157,7 @@
       "messageSuffix": " They will lose access immediately."
     },
     "toasts": {
+      "noInviteLink": "{{email}} was not sent an invitation: no invite link could be created. Resend the invite later.",
       "resendManual": "Invite resent for {{email}} but the email could not be sent. Copy the invite link to share manually.",
       "resent": "Invitation resent to {{email}}",
       "inviteManual": "Invite created for {{email}} but the email could not be sent. Copy the invite link to share manually.",

@@ -103,3 +103,79 @@ describe('UserInviteForm — organization access', () => {
     expect(onSubmit.mock.calls[0][0]).toMatchObject({ orgAccess: 'all' });
   });
 });
+
+// #12683 — an organization member can be limited to some of the organization's sites.
+describe('UserInviteForm — site access', () => {
+  const SITES = [
+    { id: 'site-a-uuid', name: 'Head office' },
+    { id: 'site-b-uuid', name: 'Warehouse' },
+  ];
+  const submit = () => fireEvent.click(screen.getByTestId('invite-submit'));
+  const pickSelected = () => fireEvent.change(screen.getByTestId('invite-site-access'), { target: { value: 'selected' } });
+
+  it('is not offered unless asked for', () => {
+    render(<UserInviteForm roles={ROLES} sites={SITES} />);
+    expect(screen.queryByTestId('invite-site-access')).toBeNull();
+  });
+
+  it('starts at all sites', async () => {
+    const onSubmit = vi.fn();
+    render(<UserInviteForm roles={ROLES} showSiteAccess sites={SITES} onSubmit={onSubmit} />);
+    fillIdentity();
+    chooseRole();
+    submit();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ siteAccess: 'all', siteIds: [] });
+  });
+
+  it('submits the chosen sites, and not one that was taken off again', async () => {
+    const onSubmit = vi.fn();
+    render(<UserInviteForm roles={ROLES} showSiteAccess sites={SITES} onSubmit={onSubmit} />);
+    fillIdentity();
+    chooseRole();
+    pickSelected();
+    for (const site of SITES) {
+      fireEvent.click(screen.getByTestId('invite-site-search'));
+      fireEvent.click(await screen.findByTestId(`invite-site-option-${site.id}`));
+    }
+    fireEvent.click(screen.getByTestId('invite-site-remove-site-a-uuid'));
+    submit();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ siteAccess: 'selected', siteIds: ['site-b-uuid'] });
+  });
+
+  it('Escape closes the open list and not the dialog', async () => {
+    const onCancel = vi.fn();
+    render(<UserInviteForm roles={ROLES} showSiteAccess sites={SITES} onCancel={onCancel} />);
+    pickSelected();
+    const search = screen.getByTestId('invite-site-search');
+    search.focus();
+    fireEvent.click(search);
+    await screen.findByTestId('invite-site-options');
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(screen.queryByTestId('invite-site-options')).toBeNull();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks 'Specific sites' with none chosen", async () => {
+    const onSubmit = vi.fn();
+    render(<UserInviteForm roles={ROLES} showSiteAccess sites={SITES} onSubmit={onSubmit} />);
+    fillIdentity();
+    chooseRole();
+    pickSelected();
+    submit();
+    expect(await screen.findByText('Select at least one site')).toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('says that the sites could not be loaded and reads them again on request', () => {
+    const onRetrySites = vi.fn();
+    render(<UserInviteForm roles={ROLES} showSiteAccess sites={null} sitesFailed onRetrySites={onRetrySites} />);
+    pickSelected();
+    expect(screen.getByTestId('invite-site-error')).toHaveTextContent('The sites could not be loaded.');
+    fireEvent.click(screen.getByTestId('invite-site-retry'));
+    expect(onRetrySites).toHaveBeenCalledTimes(1);
+  });
+});

@@ -65,7 +65,6 @@ components/settings/Pax8CatalogDrawer.tsx
 components/settings/RoleManager.tsx
 components/settings/SsoProvidersPage.tsx
 components/settings/TicketChecklistTemplatesPage.tsx
-components/settings/UserInviteForm.tsx
 components/settings/UsersPage.tsx
 components/software/ComplianceDashboard.tsx
 components/support/SupportModal.tsx
