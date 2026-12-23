@@ -24,7 +24,7 @@ Every report has a `type` that determines which data is queried and how the outp
 | `device_inventory` | Full hardware and software asset listing per device | hostname, OS, agent version, CPU model, RAM, disk, serial number |
 | `software_inventory` | The applications in each targeted device's last accepted inventory report, one row per title, version and device | software name, version, publisher, install date, device hostname |
 | `alert_summary` | Alert history with severity breakdown | title, severity, status, triggered/acknowledged/resolved timestamps, rule name |
-| `compliance` | Device health and compliance posture | hostname, OS, status, last seen, compliance flag, identified issues |
+| `compliance` | Which devices were in contact in the last 7 days. No policy is checked | hostname, OS, status, last seen, compliance flag, identified issues |
 | `performance` | Aggregated CPU, RAM, and disk metrics per device | avg/max CPU %, avg/max RAM %, avg/max disk % |
 | `executive_summary` | High-level fleet overview with device counts, alert stats, OS distribution, and site breakdown (see [Executive Summary Report](#executive-summary-report)) | device counts by status, share of devices seen in the last 7 days, critical/high alert counts, resolution rate, reporting period |
 | `hardware_lifecycle` | Customer-facing device replacement plan for one organization, with a Storage section for drives filling up (see [Hardware Lifecycle Report](#hardware-lifecycle-report)) | replacement status per computer (Replace now, Due soon, On track, Unknown), OS support, replace-by quarter, other equipment, drives projected to fill within 90 and 180 days |
@@ -52,11 +52,21 @@ The three business report types below read only Breeze's own ticket, time and in
 
 ## Report Configuration
 
-When creating a saved report, you provide a `config` object that controls date ranges, filters, column selection, and sorting.
+When creating a saved report, you provide a `config` object that controls the date range and the filters. Each report type has its own fixed columns.
+
+The report builder makes five types: **Devices** (`device_inventory`), **Alerts** (`alert_summary`), **Software** (`software_inventory`), **Compliance** (`compliance`) and **Performance** (`performance`). It offers only choices that change the report:
+
+- **Period**, for Alerts and Performance. A new report starts with the last 30 days. A saved report without a period shows **All time** and keeps it until you choose another one; a Performance report without a period covers the last 30 days, and the form says so. Custom dates are whole days in UTC, not in the organization's time zone.
+- **Device group**, for Devices, Software and Compliance.
+- One **export format**, the schedule and the recipients.
+
+The **Live preview** shows the first rows of the report exactly as it would be saved, with the report's own columns, and says how many rows the report has ("First 5 of 37 rows"). The preview of a saved report uses the sites that were stored with the report, as its runs do. If those are not the same as the sites you can see, the page says so. Filters that a template or an API call set on the report, for example the severity of the **Alert Summary Report** template, are shown as one line ("Also limited to: severity critical, high").
+
+If a report was saved with filter rules in an earlier version, its edit page says **This report's filter was never applied** and lists them. The report has always contained every row, and still does. The rules stay with the report until you choose **Remove these rules** and save.
 
 ### Date Range Presets
 
-The `config.dateRange` object supports preset shortcuts or custom boundaries:
+The `config.dateRange` object supports preset shortcuts or custom boundaries. Alert Summary, Performance and Executive Summary read it; Device Inventory, Software Inventory and Compliance do not. Without it, an Alert Summary report covers all time and a Performance report covers the last 30 days.
 
 | Preset | Meaning |
 |--------|---------|
@@ -64,6 +74,8 @@ The `config.dateRange` object supports preset shortcuts or custom boundaries:
 | `last_30_days` | Data from the past 30 days |
 | `last_90_days` | Data from the past 90 days |
 | `custom` | Use the explicit `start` and `end` ISO date strings |
+
+A `start` or `end` with only a date means the start of that day in UTC. To include the whole last day, send its last moment, for example `2026-01-31T23:59:59.999Z`; the report builder does this for you.
 
 A preset is a rolling window evaluated when each run generates, so a weekly report with `last_7_days` covers the seven days before that run. Explicit `start`/`end` values take precedence over a preset. In the Executive Summary the window bounds the alert figures (alerts in the period, severity counts, resolution rate, and the named critical and high alerts), and the PDF prints the period. The device status counts are a snapshot of the fleet at generation time; the headline score uses the 7 days before generation (see [Executive Summary Report](#executive-summary-report)).
 
@@ -74,11 +86,11 @@ The `config.filters` object narrows the data:
 | Filter | Applies to | Accepts |
 |--------|-----------|---------|
 | `siteIds` | device_inventory, software_inventory, compliance | Array of site UUIDs |
-| `deviceIds` | software_inventory | Array of device UUIDs |
+| `deviceIds` | device_inventory, software_inventory | Array of device UUIDs |
 | `osTypes` | device_inventory | `windows`, `macos`, `linux` |
-| `status` | alert_summary | Array of status strings |
 | `severity` | alert_summary | Array of severity strings |
 | `groupIds` | device_inventory, software_inventory, compliance | Array of device group UUIDs (up to 100) |
+| `includeManualAssets` | device_inventory | `false` leaves out assets entered by hand (default `true`) |
 
 ### Scope a report to a device group
 
@@ -154,7 +166,6 @@ curl -X POST /api/v1/reports/generate \
     "format": "csv",
     "orgId": "ORG_UUID",
     "config": {
-      "dateRange": { "preset": "last_30_days" },
       "filters": {
         "osTypes": ["windows", "linux"]
       }
@@ -179,6 +190,12 @@ The response includes:
 <Aside type="tip">
   Ad-hoc generation returns the data directly in the response body. For large datasets, consider creating a saved report and using the run-based flow, which processes the report asynchronously and provides a download URL.
 </Aside>
+
+To look at a report before generating all of it, add `previewRows` (1 to 50). The report is made in the same way with the same permission checks, but `data.rows` holds only the first rows; `data.rowCount` is still the number of rows in the whole report. The size limit of the software report does not apply to a preview.
+
+To preview a saved report with other settings before you save them, add its `reportId` as well. The preview then uses the report's organization and the sites stored with it, and `storedScopeDiffers` in the answer says whether those sites differ from the ones you can see. `reportId` works only together with `previewRows`, for a report of one organization, and `type` must be the type of the report.
+
+The **Ad-hoc Report** page works the same way: **Preview** shows up to 50 rows, **Generate** brings the whole report, and both use the same choices. An export always holds the whole report, also after a preview. If you manage several organizations, choose one first.
 
 ### Saved Report Generation
 
@@ -568,7 +585,7 @@ On **New Report** (or a Hardware Lifecycle / Security & Compliance Posture templ
 
 Only active and trial organizations receive a copy. A suspended or offboarding organization's copy is archived, and it comes back automatically if the organization is reactivated.
 
-Site, device and group filters are unavailable here, because each organization's copy covers the whole organization.
+Only partner-wide device groups can be chosen here, because every other group belongs to one organization.
 
 A multi-org report always runs on a schedule (daily, weekly or monthly); it can't be one-time. When you start from a one-time template, choose how often it is sent before creating it.
 

@@ -29,14 +29,32 @@ import {
 import {
   resolveRequestPartnerReportAuthority,
   resolveRequestReportAuthority,
+  type PersistedSiteScopeColumns,
   type ReportExecutionAuthority,
 } from '../../services/siteScope';
-import { ensureOrgAccess, REPORT_TENANT_INACTIVE } from './helpers';
+import {
+  ensureOrgAccess,
+  getReportWithOrgCheck,
+  isSystemManagedReportDefinition,
+  REPORT_TENANT_INACTIVE,
+  savedReportAuthority,
+} from './helpers';
 import { generateReportSchema } from './schemas';
 
 export const generateRoutes = new Hono();
 
 generateRoutes.use('*', authMiddleware);
+
+/** The first `limit` rows of a finished report, with the size of the whole.
+ *  Most types ignore `rowLimit` and return every row. */
+function previewOf(report: ReportResult, limit: number): ReportResult {
+  if (!report.rows) return report;
+  return {
+    ...report,
+    rows: report.rows.slice(0, limit),
+    rowCount: report.rowCount ?? report.rows.length,
+  };
+}
 
 // POST /reports/generate - Generate ad-hoc report
 generateRoutes.post(
@@ -52,6 +70,7 @@ generateRoutes.post(
     let scope: ReportScope;
     let authority: ReportExecutionAuthority;
     let auditOrgId: string | null | undefined;
+    let storedScopeDiffers: boolean | undefined;
 
     if (data.ownerScope === 'partner') {
       // #3198 — a partner-wide ad-hoc aggregate over every active org of the
@@ -116,8 +135,27 @@ generateRoutes.post(
       ) {
         return c.json(REPORT_TYPE_PERMISSION_DENIED, 403);
       }
+      // A preview of a saved report: loaded as the run route loads it, so one
+      // that the caller may not open answers 404.
+      const report = data.reportId === undefined
+        ? undefined
+        : await getReportWithOrgCheck(data.reportId, auth, permissions, 'read_history');
+      if (report === null) {
+        return c.json({ error: 'Report not found' }, 404);
+      }
+      if (report && isSystemManagedReportDefinition(report)) {
+        return c.json({ error: 'system_managed_report' }, 409);
+      }
+      if (
+        report
+        && (report.owner.orgId === undefined
+          || report.type !== data.type
+          || (data.orgId !== undefined && data.orgId !== report.owner.orgId))
+      ) {
+        return c.json({ error: 'reportId names another type of report or organization' }, 400);
+      }
       // Determine orgId
-      let orgId = data.orgId;
+      let orgId = report?.owner.orgId ?? data.orgId;
 
       if (auth.scope === 'organization') {
         if (!auth.orgId) {
@@ -152,6 +190,13 @@ generateRoutes.post(
           : c.json({ error: 'Device not found or access denied' }, 403);
       }
       authority = authorityResult.authority;
+      if (report) {
+        const saved = savedReportAuthority(report as unknown as PersistedSiteScopeColumns, report.owner, authorityResult.authority);
+        if (saved === 'denied') return c.json({ error: 'Access to report scope denied' }, 403);
+        if (saved === 'undecodable') return c.json({ error: 'Report not found' }, 404);
+        authority = saved.authority;
+        storedScopeDiffers = saved.storedScopeDiffers;
+      }
       scope = organizationScope(orgId!);
       auditOrgId = orgId ?? auth.orgId;
     }
@@ -165,8 +210,9 @@ generateRoutes.post(
         scope,
         config,
         authority,
-        // A person pressed Generate: see ReportRunOrigin (#12048).
-        { origin: 'on_demand' },
+        // A person pressed Generate: see ReportRunOrigin (#12048). A type that
+        // applies the row limit reads only the rows a preview shows.
+        { origin: 'on_demand', ...(data.previewRows === undefined ? {} : { rowLimit: data.previewRows }) },
       );
     } catch (error) {
       // Also maps ReportScopeMismatchError (a subclass, ruling P11).
@@ -201,16 +247,22 @@ generateRoutes.post(
       orgId: auditOrgId,
       action: 'report.generate.adhoc',
       resourceType: 'report',
-      details: scope.kind === 'partner'
-        ? { type: data.type, format: data.format, ownerScope: 'partner', partnerId: scope.partnerId }
-        : { type: data.type, format: data.format }
+      details: {
+        type: data.type,
+        format: data.format,
+        ...(scope.kind === 'partner' ? { ownerScope: 'partner', partnerId: scope.partnerId } : {}),
+        ...(data.previewRows === undefined ? {} : { preview: true }),
+        ...(data.reportId === undefined ? {} : { reportId: data.reportId }),
+      }
     });
 
     return c.json({
       type: data.type,
       format: data.format,
       generatedAt: new Date().toISOString(),
-      data: reportData
+      // Only for a saved report: its stored sites are not those of the caller.
+      ...(storedScopeDiffers === undefined ? {} : { storedScopeDiffers }),
+      data: data.previewRows === undefined ? reportData : previewOf(reportData, data.previewRows)
     });
   }
 );

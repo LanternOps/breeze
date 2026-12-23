@@ -10,10 +10,9 @@ import {
   FileText
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
-import { isDateOnly } from '@/lib/dateOnly';
-import { DISPLAY_ACRONYMS } from '@/lib/displayAcronyms';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import type { ReportType } from './ReportsList';
+import { formatReportCell, formatReportColumnHeader } from './reportCellFormat';
 import { TicketSlaPerformancePreview } from './TicketSlaPerformancePreview';
 import HardwareLifecycleStoragePreview from './HardwareLifecycleStoragePreview';
 import { useTranslation } from 'react-i18next';
@@ -115,31 +114,13 @@ export default function ReportPreview({
 
   const totalPages = Math.ceil(rows.length / pageSize);
 
-  // Format cell value for display
-  const formatCellValue = (value: unknown): string => {
-    if (value === null || value === undefined) return '-';
-    if (typeof value === 'boolean') return value ? t('reports.reportPreview.values.yes') : t('reports.reportPreview.values.no');
-    if (value instanceof Date) return formatDateTime(value, { timeZone: effectiveTimezone });
-    // A bare calendar date has no instant: format it in UTC so it cannot shift a day (#13284).
-    if (typeof value === 'string' && isDateOnly(value)) return formatDate(value, { timeZone: 'UTC' });
-    if (typeof value === 'string' && value.match(/^\d{4}-\d{2}-\d{2}/)) {
-      return formatDateTime(value, { timeZone: effectiveTimezone });
-    }
-    if (Array.isArray(value)) return value.join(', ');
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
-  };
-
-  // Format column header
-  const formatColumnHeader = (column: string): string => {
-    return column
-      .replace(/([A-Z])/g, ' $1')
-      .replace(/_/g, ' ')
-      .trim()
-      .split(/\s+/)
-      .map(word => DISPLAY_ACRONYMS[word.toLowerCase()] ?? word.charAt(0).toUpperCase() + word.slice(1))
-      .join(' ');
-  };
+  const formatCellValue = (value: unknown): string =>
+    formatReportCell(value, {
+      yes: t('reports.reportPreview.values.yes'),
+      no: t('reports.reportPreview.values.no'),
+      timeZone: effectiveTimezone
+    });
+  const formatColumnHeader = formatReportColumnHeader;
 
   if (loading) {
     return (
@@ -182,6 +163,10 @@ export default function ReportPreview({
     );
   }
 
+  // The first rows of a longer report (`previewRows`): say so. `onExport` saves
+  // the whole report.
+  const isPartial = data.data.rowCount !== undefined && rows.length > 0 && rows.length < data.data.rowCount;
+
   const hasChartData =
     data.type === 'alert_summary' ||
     data.type === 'compliance' ||
@@ -204,6 +189,11 @@ export default function ReportPreview({
                 date: formatDateTime(data.generatedAt, { timeZone: effectiveTimezone })
               })}
           </p>
+          {isPartial && (
+            <p className="text-sm text-muted-foreground" data-testid="report-preview-partial">
+              {t('reports.reportBuilder.livePreview.firstRows', { shown: rows.length, total: data.data.rowCount })}
+            </p>
+          )}
           {data.data.deviceGroups && data.data.deviceGroups.length > 0 && (
             <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground" data-testid="report-preview-device-groups">
               {data.data.deviceGroups.map((group) => (

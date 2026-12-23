@@ -641,192 +641,7 @@
         "saveReport": "Raporu kaydet",
         "updateReport": "Raporu güncelle"
       },
-      "addCondition": "Koşul ekle",
       "addRecipient": "Alıcı ekle",
-      "aggregation": "Toplama",
-      "aggregationField": "Toplama alanı",
-      "aggregationOptions": {
-        "avg": "Ortalama",
-        "count": "Sayım",
-        "sum": "Toplam"
-      },
-      "availableFields": "Mevcut alanlar",
-      "chart": {
-        "notEnoughData": "Grafik oluşturmak için yeterli veri yok.",
-        "pieChartPreview": "Pasta grafiği önizlemesi"
-      },
-      "chartTypes": {
-        "bar": "Bar",
-        "line": "Hat",
-        "pie": "Pasta",
-        "table": "Masa"
-      },
-      "dataSource": {
-        "activity": {
-          "includeSystem": {
-            "label": "Sistem hesaplarını dahil et"
-          },
-          "region": {
-            "label": "Bölge",
-            "options": {
-              "all": "Tüm bölgeler",
-              "apac": "Asya Pasifik",
-              "emea": "EMEA",
-              "na": "Kuzey Amerika"
-            }
-          },
-          "source": {
-            "label": "Etkinlik kaynağı",
-            "options": {
-              "admin": "Yönetici işlemleri",
-              "api": "API etkinliği",
-              "auth": "Kimlik Doğrulaması",
-              "system": "Sistem olayları"
-            }
-          },
-          "timeWindow": {
-            "label": "Zaman penceresi",
-            "options": {
-              "last_24h": "Son 24 saat",
-              "last_30d": "Son 30 gün",
-              "last_7d": "Son 7 gün"
-            }
-          }
-        },
-        "alerts": {
-          "severity": {
-            "label": "Önem",
-            "options": {
-              "all": "Tüm önem dereceleri",
-              "critical": "Kritik",
-              "high": "Yüksek",
-              "low": "Düşük",
-              "medium": "Orta"
-            }
-          },
-          "source": {
-            "label": "Uyarı kaynağı",
-            "options": {
-              "all": "Tüm kaynaklar",
-              "monitoring": "İzleme",
-              "operations": "İşlemler",
-              "security": "Güvenlik"
-            }
-          },
-          "status": {
-            "label": "Uyarı durumu",
-            "options": {
-              "acknowledged": "Onaylandı",
-              "all": "Tüm durumlar",
-              "open": "Aç",
-              "resolved": "Çözüldü"
-            }
-          },
-          "timeWindow": {
-            "label": "Zaman penceresi",
-            "options": {
-              "last_24h": "Son 24 saat",
-              "last_30d": "Son 30 gün",
-              "last_7d": "Son 7 gün"
-            }
-          }
-        },
-        "compliance": {
-          "includeExceptions": {
-            "label": "İstisnaları dahil et"
-          },
-          "policySet": {
-            "label": "Politika seti",
-            "options": {
-              "cis": "CIS Benchmarks",
-              "custom": "Özel politikalar",
-              "hipaa": "HIPAA",
-              "iso27001": "ISO 27001"
-            }
-          },
-          "scoring": {
-            "label": "Puanlama yöntemi",
-            "options": {
-              "pass_fail": "Başarılı / başarısız",
-              "weighted": "Ağırlıklı puanlama"
-            }
-          }
-        },
-        "devices": {
-          "includeInactive": {
-            "label": "Etkin olmayan cihazları dahil et"
-          },
-          "inventorySource": {
-            "label": "Envanter kaynağı",
-            "options": {
-              "agent": "Temsilci bildirdi",
-              "cmdb": "CMDB içe aktarma",
-              "combined": "Birleştirilmiş kaynaklar"
-            }
-          },
-          "ownership": {
-            "label": "Mülkiyet",
-            "options": {
-              "all": "Tüm cihazlar",
-              "managed": "Yönetilen cihazlar",
-              "unmanaged": "Yönetilmeyen cihazlar"
-            }
-          },
-          "platform": {
-            "label": "Platform",
-            "options": {
-              "all": "Tüm platformlar",
-              "linux": "Linux",
-              "macos": "macOS",
-              "windows": "Windows"
-            }
-          },
-          "scope": {
-            "label": "Cihaz kapsamı",
-            "options": {
-              "all_devices": "Tüm cihazlar",
-              "by_site": "Siteye göre",
-              "by_tag": "Etikete göre"
-            }
-          }
-        },
-        "patches": {
-          "approval": {
-            "label": "Onay durumu",
-            "options": {
-              "approved": "Onaylandı",
-              "deployed": "Dağıtıldı",
-              "pending": "Onay bekleniyor"
-            }
-          },
-          "catalog": {
-            "label": "Yama kataloğu",
-            "options": {
-              "firmware": "Firmware ve BIOS",
-              "os_updates": "İşletim sistemi güncellemeleri",
-              "third_party": "Üçüncü taraf uygulamalar"
-            }
-          },
-          "priority": {
-            "label": "Öncelik",
-            "options": {
-              "critical": "Kritik",
-              "important": "Önemli",
-              "routine": "Rutin"
-            }
-          },
-          "vendor": {
-            "label": "Satıcı",
-            "options": {
-              "all": "Tüm satıcılar",
-              "apple": "Apple",
-              "linux": "Linux",
-              "microsoft": "Microsoft"
-            }
-          }
-        }
-      },
-      "dataSourceSummary": "{{label}}: {{value}}",
       "dayOfMonth": "Ayın günü",
       "dayOfWeek": "Haftanın günü",
       "emailDistributionList": "E-posta dağıtım listesi",
@@ -837,8 +652,6 @@
         "loadLivePreview": "Canlı önizleme yüklenemedi",
         "reportNameRequired": "Rapor adı gerekli.",
         "saveReport": "Rapor kaydedilemedi",
-        "selectExportFormat": "En az bir dışa aktarma formatı seçin.",
-        "templateNameRequired": "Şablon adı gerekli.",
         "validEmail": "Geçerli bir e-posta adresi girin."
       },
       "exportFormats": {
@@ -855,7 +668,7 @@
           "label": "PDF"
         }
       },
-      "exportFormatsTitle": "Dışa aktarma formatları",
+      "exportFormatsTitle": "Dışa aktarma biçimi",
       "fields": {
         "activity": {
           "action": "Eylem",
@@ -915,45 +728,24 @@
         }
       },
       "fieldsShared": {
-        "reportName": "Rapor adı",
-        "saveAsTemplate": "Şablon olarak kaydet",
-        "templateName": "Şablon adı"
-      },
-      "filterOperators": {
-        "contains": "İçerir",
-        "gt": "Büyüktür",
-        "is": "",
-        "is_not": "Değil",
-        "lt": "Daha az"
-      },
-      "groupBy": "Gruplama ölçütü",
-      "groupedMetric": {
-        "avg": "Ort. {{field}}",
-        "count": "Sayım",
-        "sum": "Toplam {{field}}",
-        "value": "Değer"
+        "reportName": "Rapor adı"
       },
       "livePreview": {
-        "description": "Siz raporu yapılandırdıkça güncellenir.",
+        "description": "Raporun kaydedileceği haliyle ilk satırları.",
         "loading": "Canlı önizleme yükleniyor...",
-        "noData": "Geçerli yapılandırma için önizleme verisi yok.",
-        "previewRows": "Satırları önizleyin",
         "title": "Canlı önizleme",
-        "untitledReport": "Başlıksız rapor"
+        "untitledReport": "Başlıksız rapor",
+        "firstRows": "{{total}} satırın ilk {{shown}} satırı",
+        "allRows_one": "Raporda {{count}} satır var",
+        "allRows_other": "Raporda {{count}} satır var",
+        "emptyTitle": "Bu raporda satır yok",
+        "emptyDescription": "Bu seçimlerle rapor boş olurdu.",
+        "needsPeriod": "Önizleme için iki tarihi de seçin.",
+        "storedScope": "Bu rapor, sizin görebildiğiniz sitelerle aynı olmayan kendi siteleriyle kaydedildi; önizleme kayıtlı siteleri kullanır."
       },
-      "logic": {
-        "and": "VE",
-        "or": "VEYA"
-      },
-      "noFieldsSelected": "Henüz hiçbir alan seçilmedi.",
-      "noFilters": "Henüz filtre yok. İlk koşulunuzu ekleyin.",
-      "noGrouping": "Gruplandırma yok",
-      "noNumericFields": "Sayısal alan yok",
       "placeholders": {
         "email": "isim@şirket.com",
-        "reportName": "Aylık Güvenliğe Genel Bakış",
-        "templateName": "Üç Aylık Uyumluluk Paketi",
-        "value": "Değer"
+        "reportName": "Aylık Güvenliğe Genel Bakış"
       },
       "recipients": {
         "contacts": "Kuruluş kişileri",
@@ -971,29 +763,26 @@
         "oneTimeNotEmailed": "Tek seferlik raporlar e-postayla gönderilmez. Bu raporu kişilere göndermek için yinelenen bir zamanlama seçin.",
         "emailAddresses": "E-posta adresleri"
       },
-      "previewTable": {
-        "selectFields": "Önizleme tablosunun doldurulacağı alanları seçin."
-      },
       "reportTypes": {
-        "activity": {
-          "description": "Kullanıcı, yönetici ve sistem etkinliği kayıtları",
-          "label": "Etkinlik"
+        "device_inventory": {
+          "label": "Cihazlar",
+          "description": "Cihaz başına bir satır: sistem, aracı, donanım ve son iletişim"
         },
-        "alerts": {
-          "description": "Uyarı hacmi, önem derecesi ve yanıt performansı",
-          "label": "Uyarılar"
+        "alert_summary": {
+          "label": "Uyarılar",
+          "description": "Dönemdeki her uyarı için bir satır, önem derecesine göre sayılarla"
+        },
+        "software_inventory": {
+          "label": "Yazılım",
+          "description": "Her cihazda yüklü her uygulama için bir satır"
         },
         "compliance": {
-          "description": "Denetime hazırlık ve politika uyumu görünürlüğü",
-          "label": "Uyumluluk"
+          "label": "Uyumluluk",
+          "description": "Son 7 günde iletişim kuran cihazlar. Hiçbir ilke denetlenmez."
         },
-        "devices": {
-          "description": "Yönetilen uç noktalarda envanter ve sağlık durumu",
-          "label": "Cihazlar"
-        },
-        "patches": {
-          "description": "Yama hazırlığı, dağıtım durumu ve kullanıma sunma",
-          "label": "Yamalar"
+        "performance": {
+          "label": "Performans",
+          "description": "Dönemde cihaz başına ortalama ve en yüksek CPU, bellek ve disk kullanımı"
         }
       },
       "runTime": "Çalıştırma zamanı",
@@ -1017,49 +806,23 @@
         }
       },
       "sections": {
-        "chartType": {
-          "description": "Raporun nasıl görselleştirileceğini seçin.",
-          "title": "Grafik türü"
-        },
-        "columns": {
-          "description": "Alanları seçin ve yeniden sıralamak için sürükleyin.",
-          "title": "Sütunlar ve alanlar"
-        },
-        "dataSource": {
-          "description": "Bu rapor türü için veri kümesini yapılandırın.",
-          "title": "Veri kaynağı"
-        },
         "delivery": {
-          "description": "Tempoyu, formatları ve alıcıları ayarlayın.",
+          "description": "Sıklığı, biçimi ve alıcıları ayarlayın.",
           "title": "Program ve teslimat"
         },
-        "filters": {
-          "description": "Rapor verilerini kayıtlara veya cihaz özelliklerine göre filtreleyin.",
-          "title": "Filtreler"
-        },
-        "grouping": {
-          "description": "Verileri sayımlar, toplamlar veya ortalamalarla özetleyin.",
-          "title": "Gruplandırma ve toplama"
-        },
         "reportDetails": {
-          "description": "Rapora bir ad verin ve şablon olup olmayacağına karar verin.",
+          "description": "Rapora bir ad verin.",
           "title": "Rapor ayrıntıları"
         },
         "reportType": {
           "description": "Oluşturduğunuz rapor türünü seçin.",
-          "title": "Rapor türü"
+          "title": "Rapor türü",
+          "fixed": "Kaydedilmiş bir rapor türünü korur."
         }
       },
-      "removeField": "{{field}} alanını kaldır",
-      "selectedFields": "Seçilen alanlar",
       "success": {
         "created": "\"{{name}}\" raporu kaydedildi.",
         "updated": "\"{{name}}\" raporu güncellendi."
-      },
-      "values": {
-        "enabled": "Etkin",
-        "off": "Kapalı",
-        "on": "Açık"
       },
       "weekDays": {
         "friday": "Cuma",
@@ -1070,16 +833,70 @@
         "tuesday": "Salı",
         "wednesday": "Çarşamba"
       },
-      "where": "Nerede",
-      "filterLabels": {
-        "logic": "Filtre mantığı",
-        "field": "Filtre alanı",
-        "operator": "Filtre operatörü"
-      },
       "deviceScope": {
         "description": "Bu raporu bir veya daha fazla cihaz grubunun üyeleriyle sınırlayın. Raporun diğer filtreleriyle birleşir.",
         "seriesDescription": "Yalnızca iş ortağı genelindeki cihaz grupları. Her kuruluşun raporu, grubun o kuruluştaki üyelerini kapsar.",
         "title": "Cihaz grubu"
+      },
+      "period": {
+        "title": "Dönem",
+        "description": "Raporun kapsadığı günler.",
+        "presets": {
+          "all_time": "Tüm zamanlar",
+          "last_7_days": "Son 7 gün",
+          "last_30_days": "Son 30 gün",
+          "last_90_days": "Son 90 gün",
+          "custom": "Özel tarihler"
+        },
+        "defaultDays": "Dönemi olmayan bir performans raporu son {{days}} günü kapsar.",
+        "zone": {
+          "wholeDays": "Tarihler UTC’ye göre tam günlerdir.",
+          "between": "Kayıtlı dönem {{start}} ile {{end}} arasındadır (UTC).",
+          "from": "Kayıtlı dönem {{start}} (UTC) tarihinde başlar.",
+          "until": "Kayıtlı dönem {{end}} (UTC) tarihinde biter."
+        }
+      },
+      "fixedFilters": {
+        "line": "Ayrıca şununla sınırlı: {{filters}}",
+        "severity": "önem derecesi {{values}}",
+        "system": "sistem {{values}}",
+        "sites_one": "{{count}} seçili site",
+        "sites_other": "{{count}} seçili site",
+        "devices_one": "{{count}} seçili cihaz",
+        "devices_other": "{{count}} seçili cihaz",
+        "noManualAssets": "aracısı olan cihazlar, elle girilen varlıklar hariç"
+      },
+      "severityValues": {
+        "critical": "kritik",
+        "high": "yüksek",
+        "medium": "orta",
+        "low": "düşük",
+        "info": "bilgi"
+      },
+      "unappliedRules": {
+        "title": "Bu raporun filtresi hiç uygulanmadı",
+        "body": "Önizleme filtrelenmiş satırları gösteriyordu, ancak rapor her zaman tüm satırları içerdi. Raporla birlikte şu kurallar kaydedildi:",
+        "later": "Çalışan bir filtre sonraki bir sürümde gelecek.",
+        "series": "Bu, serideki her kuruluş için geçerlidir.",
+        "remove": "Bu kuralları kaldır",
+        "removed": "Rapor olduğu gibi kalır: tüm satırlar.",
+        "platform": "Platform",
+        "operators": {
+          "is": "{{field}}: {{value}}",
+          "is_not": "{{field}}: {{value}} değil",
+          "contains": "{{field}}: {{value}} içerir",
+          "gt": "{{field}}: {{value}} değerinden büyük",
+          "lt": "{{field}}: {{value}} değerinden küçük"
+        },
+        "and": "ve {{rule}}",
+        "or": "veya {{rule}}"
+      },
+      "unsaved": {
+        "leave": "Kaydedilmemiş değişiklikleriniz var. Bu sayfadan çıkıp değişiklikleri silmek istiyor musunuz?",
+        "title": "Değişiklikler atılsın mı?",
+        "message": "Bu raporda kaydedilmemiş değişiklikler var. Ayrılırsanız kaybolur.",
+        "discard": "Değişiklikleri at",
+        "keep": "Düzenlemeye devam et"
       }
     },
     "reportTemplates": {
@@ -1100,19 +917,15 @@
       "last30Days": "son 30 gün",
       "previewAlt": "{{name}} önizleme",
       "reportTypes": {
-        "activity": "Etkinlik",
         "ai_fleet_design": "Filo Tasarımı",
         "ai_org_narrative": "Haftalık Yapay Zeka Operasyon Anlatısı",
         "alert_summary": "Uyarı Özeti",
-        "alerts": "Uyarılar",
         "compliance": "Uyumluluk Raporu",
         "device_inventory": "Cihaz Envanteri",
-        "devices": "Cihazlar",
         "executive_summary": "Yönetici Özeti",
         "hardware_lifecycle": "Donanım Yaşam Döngüsü",
         "vulnerability_management": "Güvenlik Açığı Yönetimi",
         "identity_access_review": "Kimlik ve Erişim İncelemesi",
-        "patches": "Yamalar",
         "performance": "Performans Raporu",
         "security_compliance_posture": "Güvenlik ve Uyumluluk Duruşu",
         "software_inventory": "Yazılım Envanteri",
@@ -1152,7 +965,7 @@
           "name": "Uyarı Özeti Raporu"
         },
         "device_health": {
-          "description": "Cihaz durumu puanlamasıyla CPU, bellek ve çalışma süresi eğilimleri.",
+          "description": "Dönemde cihaz başına ortalama ve en yüksek CPU, bellek ve disk kullanımı.",
           "name": "Cihaz Sağlık Raporu"
         },
         "executive_summary": {
@@ -1234,7 +1047,8 @@
         "noContacts": "Bu kuruluşun e-posta adresi olan kişisi yok.",
         "removeEmail": "{{email}} adresini kaldır",
         "recipientsFailed": "\"{{name}}\" raporu oluşturuldu, ancak alıcılarının tümü eklenemedi. Bunları rapordan ekleyin."
-      }
+      },
+      "standardRange": "Standart"
     },
     "threatDetectionOptions": {
       "cancel": "İptal",
@@ -1453,7 +1267,6 @@
         "previewNoTargets": "Raporu kimin alacağını görmek için kuruluşları seçin."
       },
       "builder": {
-        "filtersDisabled": "Site, cihaz ve grup filtreleri burada kullanılamaz: her kuruluşun kopyası kuruluşun tamamını kapsar.",
         "created": "“{{name}}” çok kuruluşlu raporu oluşturuldu",
         "saved": "“{{name}}” çok kuruluşlu raporu kaydedildi",
         "saveFailed": "Çok kuruluşlu rapor kaydedilemedi.",

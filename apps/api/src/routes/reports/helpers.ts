@@ -13,6 +13,7 @@ import {
 } from '../../services/reportTypePermissions';
 import {
   decodeSiteScope,
+  intersectSiteScopes,
   isSiteScopeSubset,
   reportDefinitionScopeSqlPredicate,
   reportAnyPartnerWideScopeSqlPredicate,
@@ -20,6 +21,7 @@ import {
   reportRunScopeSqlPredicate,
   resolveRequestPartnerReportAuthority,
   resolveRequestReportAuthority,
+  siteScopeFingerprint,
   type LiveReportAuthorityResult,
   type LiveSiteScopeV1,
   type PartnerWideScopeSqlTarget,
@@ -27,6 +29,7 @@ import {
   type ReportAuthorityAction,
   type ReportExecutionAuthority,
   type ReportOwner,
+  type SiteScopeV1,
 } from '../../services/siteScope';
 import {
   isReportHistoryOrg,
@@ -412,6 +415,39 @@ export async function getReportWithOwnerCheck(
   } catch {
     return null;
   }
+}
+
+/**
+ * The authority that a saved report runs with when `live` asks for it: the
+ * scope stored on the report, narrowed by the caller's own. Shared by "Generate
+ * now" and the builder's preview, so both read the same devices. 'denied' when
+ * nothing is left; 'undecodable' when the stored scope cannot be read.
+ */
+export function savedReportAuthority(
+  report: PersistedSiteScopeColumns,
+  owner: ReportOwner,
+  live: Extract<LiveReportAuthorityResult, { ok: true }>['authority'],
+): { authority: ReportExecutionAuthority; storedScopeDiffers: boolean } | 'denied' | 'undecodable' {
+  let stored: SiteScopeV1;
+  try {
+    stored = decodeSiteScope(report, decodeOwnerKey(owner));
+  } catch {
+    return 'undecodable';
+  }
+  const scope = intersectSiteScopes(stored, live.scope);
+  if (!scope || scope.kind === 'legacy_unscoped' || (scope.kind === 'restricted' && scope.siteIds.length === 0)) {
+    return 'denied';
+  }
+  return {
+    authority: {
+      principalKind: 'user',
+      scope,
+      principalUserId: live.principalUserId,
+      capturedAt: live.capturedAt,
+      fingerprint: siteScopeFingerprint(scope),
+    },
+    storedScopeDiffers: siteScopeFingerprint(stored) !== siteScopeFingerprint(live.scope),
+  };
 }
 
 /** @deprecated #3198 W01 alias — remove in W02 once every caller uses the owner-aware name. */

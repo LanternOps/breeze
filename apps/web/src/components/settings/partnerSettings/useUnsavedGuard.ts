@@ -1,13 +1,22 @@
 import { useEffect, useRef } from 'react';
 import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
+import { claimSamePageHistory } from '@/lib/samePageHistory';
 
 // How long a confirmed Leave stays armed waiting for its navigation to start.
 const LEAVING_GRACE_MS = 1000;
 
+const pageUrl = () => location.pathname + location.search;
+/** The page and its place in the history, as Astro's router numbers entries. */
+const placeOf = (before?: { index: number | null }) => ({
+  page: pageUrl(),
+  index: typeof history.state?.index === 'number' ? (history.state.index as number) : before?.index ?? null,
+});
+
 /**
  * Warns before unsaved edits are discarded (spec §3.6): a click guard for links
  * (sidebar links, the Ticketing rail link), `beforeunload` for a full
- * navigation, `astro:before-preparation` for any other Astro soft navigation.
+ * navigation, a history claim for the browser's Back and Forward, and
+ * `astro:before-preparation` for any other Astro soft navigation.
  */
 export function useUnsavedGuard(isDirty: boolean, confirmMessage: string): void {
   const dirtyRef = useRef(isDirty);
@@ -57,10 +66,37 @@ export function useUnsavedGuard(isDirty: boolean, confirmMessage: string): void 
         e.stopPropagation();
       }
     };
+    // Back and Forward: the address has already changed when the page hears of
+    // it. Asked about before Astro's router sees the step, for the same reason
+    // as a link click; to stay, step back to this page's own entry.
+    let place = placeOf();
+    let returning = false;
+    const onHashChange = () => { place = placeOf(place); };
+    const releaseHistory = claimSamePageHistory((e) => {
+      if (returning) {
+        returning = false;
+        return true;
+      }
+      // Without a state the browser handles the step itself: a fragment.
+      if (!e.state || pageUrl() === place.page) {
+        place = placeOf(place);
+        return false;
+      }
+      if (!dirtyRef.current || leaving) return false;
+      setLeaving(window.confirm(messageRef.current));
+      if (leaving) return false;
+      const to = placeOf().index;
+      returning = true;
+      history.go(place.index !== null && to !== null && to !== place.index ? place.index - to : 1);
+      return true;
+    });
+    window.addEventListener('hashchange', onHashChange);
     window.addEventListener('beforeunload', onBeforeUnload);
     document.addEventListener('astro:before-preparation', onAstroNav);
     document.addEventListener('click', onClick, true);
     return () => {
+      releaseHistory();
+      window.removeEventListener('hashchange', onHashChange);
       window.removeEventListener('beforeunload', onBeforeUnload);
       document.removeEventListener('astro:before-preparation', onAstroNav);
       document.removeEventListener('click', onClick, true);
