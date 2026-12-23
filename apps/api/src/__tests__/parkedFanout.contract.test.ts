@@ -224,6 +224,7 @@ const VISIBILITY_MODULES: Record<string, string> = {
   'services/patchInstallFailures.ts': 'per-patch failure counts for patch dashboards; RLS-scoped read, no action selection',
   'services/patchSeverityOverlay.ts': 'effective per-device severity/category SQL fragments + aggregate for the patch catalog list (#9387 gap 1); read model only, applied inside a device_patches query the caller already scoped via resolveOutstandingDeviceScope, selects no targets',
   'services/patchReportedAttributes.ts': 'per-device reboot flag/description SQL fragments and catalog-row visibility for patch read paths; read model only, scoped by the caller\'s device_patches row or resolveOutstandingDeviceScope (which already leaves parked devices out), selects no targets',
+  'services/ringHeldIndefinitely.ts': 'count of the patches an update ring holds with no end date (#13079); read only, device rows under resolveOutstandingDeviceScope (which already leaves parked and Quick Support devices out), selects no targets',
   'services/patchSeveritySource.ts': 'provenance (vendor/derived) of device-reported severities for the patch catalog read path (#9387 gap 2); RLS + resolveOutstandingDeviceScope-scoped read, selects no targets',
   'services/scriptProposals/queries.ts': 'Proposal detail read model for the UI; device ids derived from an org-scoped proposal row',
   'services/scriptProposals/reviewOverride.ts': 'A person signing one proposal (#10954): reads only its own targetDeviceIds, pinned to its org, each re-checked as parked by dispatchScriptToDevice',
