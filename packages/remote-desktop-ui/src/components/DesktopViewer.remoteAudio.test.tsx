@@ -249,6 +249,22 @@ describe('after a new connection', () => {
     expect(toggles(s.peers[1])).toEqual([1]);
   });
 
+  it('a monitor switch leaves the sound on, on the same element', async () => {
+    const s = script({});
+    await open();
+    await connected(s.peers[0]);
+    await clickEntry();
+    const monitors = [{ index: 0, name: 'Left', width: 1920, height: 1080, isPrimary: true }, { index: 1, name: 'Right', width: 2560, height: 1440, isPrimary: false }];
+    await act(async () => { s.peers[0].control.receive({ type: 'monitors', monitors }); });
+    await act(async () => { fireEvent.click(screen.getByTitle(/2560x1440/)); });
+    await act(async () => { s.peers[0].control.receive({ type: 'monitor_switched', index: 1 }); });
+    expect(s.peers[0].control.sent).toContainEqual(expect.objectContaining({ type: 'switch_monitor', value: 1 }));
+    expect(entry()).toBe('on');
+    expect(s.sounds[0].stopped()).toBe(false);
+    expect(s.sounds[0].muted).toBe(false);
+    expect(toggles(s.peers[0])).toEqual([1]);
+  });
+
   it('a session on another device does not take the sound over', async () => {
     const s = script({});
     const { host, rerender } = await open();

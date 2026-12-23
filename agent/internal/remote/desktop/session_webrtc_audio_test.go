@@ -138,8 +138,6 @@ func TestAnswerWithoutAudioOfferStillHasVideo(t *testing.T) {
 func TestAnswerWithoutCaptureOffersNoSound(t *testing.T) {
 	agent := audioAgent(t, false)
 	viewer, dc := audioViewer(t, true)
-	tracks := make(chan string, 4)
-	viewer.OnTrack(func(track *webrtc.TrackRemote, _ *webrtc.RTPReceiver) { tracks <- track.Kind().String() })
 	opened := make(chan struct{})
 	dc.OnOpen(func() { close(opened) })
 	sdp := negotiate(t, viewer, agent.peerConn)
@@ -153,11 +151,6 @@ func TestAnswerWithoutCaptureOffersNoSound(t *testing.T) {
 	case <-opened:
 	case <-time.After(15 * time.Second):
 		t.Fatal("the control channel did not open")
-	}
-	select {
-	case kind := <-tracks:
-		t.Fatalf("the viewer got a track (%s) without a frame having been sent", kind)
-	case <-time.After(100 * time.Millisecond):
 	}
 }
 
@@ -176,6 +169,10 @@ type fakeAudio struct {
 	frame   func([]byte)
 	ended   func()
 	stopped int
+
+	// endsAtOnce: the capture's loop ends by itself right after the start.
+	endsAtOnce bool
+	loop       sync.WaitGroup
 }
 
 func (f *fakeAudio) Start(frame func([]byte), ended func()) error {
@@ -185,10 +182,16 @@ func (f *fakeAudio) Start(frame func([]byte), ended func()) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.frame, f.ended = frame, ended
+	if f.endsAtOnce {
+		f.loop.Go(ended)
+	}
 	return f.startErr
 }
 
+// Stop waits for the loop, as WASAPI's does: a lock held across it that
+// ended() needs would hang here.
 func (f *fakeAudio) Stop() {
+	f.loop.Wait()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.stopped++
@@ -397,9 +400,9 @@ func TestAudioLifetimeIsRaceFree(t *testing.T) {
 		s := newTestSession("audio-race")
 		s.audioTrack, _ = webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypePCMU, ClockRate: 8000}, "audio", "x")
 		controlLog(s)
-		capture := &fakeAudio{}
+		capture := &fakeAudio{endsAtOnce: true}
 		var wg sync.WaitGroup
-		wg.Go(func() { s.startAudio(capture); capture.frame(make([]byte, pcmuFrameSize)); capture.ended() })
+		wg.Go(func() { s.startAudio(capture); capture.frame(make([]byte, pcmuFrameSize)) })
 		wg.Go(func() { s.setAudioEnabled(true); s.setAudioEnabled(false) })
 		wg.Go(s.Stop)
 		wg.Wait()

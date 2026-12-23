@@ -63,8 +63,23 @@ func (e *pcmuEncoder) writeSilence(n int) {
 	}
 }
 
+// captureErrorLimit is about two seconds of failed reads, one every 10 ms.
+const captureErrorLimit = 200
+
+// captureErrors counts failed reads in a row. 0 is ready to use.
+type captureErrors int
+
+func (c *captureErrors) read() { *c = 0 }
+
+// failed reports whether the capture is over: for an error that never goes
+// away at once, for any other when no read has worked for a while.
+func (c *captureErrors) failed(hr uint32) bool {
+	*c++
+	return audioCaptureLost(hr) || *c >= captureErrorLimit
+}
+
 // audioCaptureLost reports whether a WASAPI error means that this capture
-// never gives sound again. Other errors are tried again.
+// never gives sound again.
 func audioCaptureLost(hr uint32) bool {
 	switch hr {
 	case 0x88890004, // AUDCLNT_E_DEVICE_INVALIDATED

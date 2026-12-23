@@ -221,6 +221,7 @@ func (w *wasapiCapturer) Start(callback func([]byte), ended func()) error {
 
 func (w *wasapiCapturer) captureLoop(callback func([]byte), channels, sampleRate, bitsPerSample int, isFloat bool) {
 	enc := newPCMUEncoder(sampleRate, callback)
+	var errs captureErrors
 
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
@@ -247,13 +248,14 @@ func (w *wasapiCapturer) captureLoop(callback func([]byte), channels, sampleRate
 				0, // qpcPosition
 			)
 			if int32(hr) < 0 {
-				if audioCaptureLost(uint32(hr)) {
-					slog.Warn("Audio device lost, stopping capture", "hr", fmt.Sprintf("0x%08X", uint32(hr)))
+				if errs.failed(uint32(hr)) {
+					slog.Warn("Audio capture lost, stopping it", "hr", fmt.Sprintf("0x%08X", uint32(hr)))
 					return
 				}
 				slog.Debug("WASAPI GetBuffer transient error", "hr", fmt.Sprintf("0x%08X", uint32(hr)))
 				break // retry on next tick
 			}
+			errs.read()
 			if numFrames == 0 {
 				break
 			}

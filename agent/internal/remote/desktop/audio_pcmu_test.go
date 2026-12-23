@@ -143,6 +143,29 @@ func TestAudioCaptureLost(t *testing.T) {
 	}
 }
 
+func TestCaptureErrorsInARowEndTheCapture(t *testing.T) {
+	const transient, lost = 0x88890001, 0x88890004
+	var errs captureErrors
+	for range 3 { // a read that works starts the count again
+		for i := range captureErrorLimit - 1 {
+			if errs.failed(transient) {
+				t.Fatalf("the capture ended after %d failed reads", i+1)
+			}
+		}
+		errs.read()
+	}
+	for range captureErrorLimit - 1 {
+		errs.failed(transient)
+	}
+	if !errs.failed(transient) {
+		t.Fatalf("the capture goes on after %d failed reads in a row", captureErrorLimit)
+	}
+	errs.read()
+	if !errs.failed(lost) {
+		t.Fatal("a lost device must end the capture at once")
+	}
+}
+
 func TestLinearToMulaw_Silence(t *testing.T) {
 	// Silence (0) should encode to μ-law 0xFF
 	got := linearToMulaw(0)
