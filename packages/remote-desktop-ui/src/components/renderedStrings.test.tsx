@@ -283,11 +283,6 @@ const toolbarScenarios: Record<string, Scenario> = {
       Reflect.deleteProperty(document, 'fullscreenElement');
     }
   },
-  'on a Mac, whose shortcuts have other names': async () => {
-    vi.stubGlobal('navigator', Object.create(navigator, { userAgent: { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' } }));
-    vi.resetModules();
-    return toolbar({}, (await import('./ViewerToolbar')).default);
-  },
 };
 
 const chipScenarios: Record<string, Scenario> = {
@@ -308,6 +303,7 @@ const chipScenarios: Record<string, Scenario> = {
     { kind: 'webrtc', state: { ...OPEN, lastTransfer: { ...TRANSFER, direction: 'to-remote', type: 'image', bytes: 3 << 20 } } },
     { kind: 'webrtc', state: { ...OPEN, lastTransfer: { ...TRANSFER, bytes: 12, at: 0 } } },
     { kind: 'webrtc', state: { ...OPEN, lastTransfer: { ...TRANSFER, direction: 'to-remote', at: 0 } } },
+    { kind: 'webrtc', state: { ...OPEN, lastTransfer: { ...TRANSFER, type: 'image', at: 0 } } },
   ]),
   'a held remote change': () => chips([
     { kind: 'webrtc', state: { ...OPEN, remoteHeld: 'item' } },
@@ -985,4 +981,12 @@ it('host.strings overrides one key and leaves the rest English', async () => {
   const { before } = await desktop('windows', { strings: { moreOptions: 'Weitere Optionen' } });
   expect(before).toContain('button[title]: Weitere Optionen');
   expect(before).toEqual(english.map((line) => line.replace('More options', 'Weitere Optionen')));
+});
+
+// Last: it loads the modules anew, and whatever loads after that has classes of
+// its own, so that an error of one copy is not an error of the other.
+it('the toolbar on a Mac, whose shortcuts have other names', async () => {
+  vi.stubGlobal('navigator', Object.create(navigator, { userAgent: { value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' } }));
+  vi.resetModules();
+  expect(await toolbar({}, (await import('./ViewerToolbar')).default)).toMatchSnapshot();
 });

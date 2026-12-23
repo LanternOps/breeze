@@ -228,18 +228,18 @@ exports[`cards > a failure without a text 1`] = `
 exports[`cards > already ended 1`] = `
 [
   "p: Session ended",
-  "p: This remote session has ended. The session has ended. Start it again from the Breeze dashboard.",
+  "p: This remote session has ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
-  "onError: This remote session has ended.",
+  "onError: This remote session has ended. Relaunch it from the Breeze dashboard.",
 ]
 `;
 
 exports[`cards > already ended, with the code of the API 1`] = `
 [
   "p: Session ended",
-  "p: revoked:permissions_changed. The session has ended. Start it again from the Breeze dashboard.",
+  "p: Your remote access permissions changed, so the session was ended. Relaunch it from the Breeze dashboard.",
   "button: Close",
-  "onError: revoked:permissions_changed",
+  "onError: Your remote access permissions changed, so the session was ended. Relaunch it from the Breeze dashboard.",
 ]
 `;
 
@@ -627,18 +627,18 @@ exports[`cards > never connected: viewer_network 1`] = `
 exports[`cards > not approved on the device 1`] = `
 [
   "p: Session ended",
-  "p: The remote session was not approved on the device. The session has ended. Start it again from the Breeze dashboard.",
+  "p: The remote session was not approved on the device. Relaunch it from the Breeze dashboard.",
   "button: Close",
-  "onError: The remote session was not approved on the device.",
+  "onError: The remote session was not approved on the device. Relaunch it from the Breeze dashboard.",
 ]
 `;
 
 exports[`cards > not approved, with the reason of the API 1`] = `
 [
   "p: Session ended",
-  "p: E_API 3. The session has ended. Start it again from the Breeze dashboard.",
+  "p: E_API 3. Relaunch it from the Breeze dashboard.",
   "button: Close",
-  "onError: E_API 3.",
+  "onError: E_API 3. Relaunch it from the Breeze dashboard.",
 ]
 `;
 
@@ -1242,6 +1242,13 @@ Last: 2.1 KB text to remote",
   "span: Clipboard",
   "div: The agent did not report clipboard status (older agent): text only, policy unknown.
 Last: 2.1 KB text to remote",
+  "button: Copy remote clipboard",
+  "button: Send clipboard to remote",
+  "button[title]: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 2.1 KB image from remote",
+  "span: Clipboard",
+  "div: The agent did not report clipboard status (older agent): text only, policy unknown.
+Last: 2.1 KB image from remote",
   "button: Copy remote clipboard",
   "button: Send clipboard to remote",
 ]
@@ -2299,65 +2306,6 @@ exports[`the toolbar > fullscreen 1`] = `
 ]
 `;
 
-exports[`the toolbar > on a Mac, whose shortcuts have other names 1`] = `
-[
-  "span: PC-1",
-  "span: WebRTC",
-  "span: 30 FPS",
-  "button[title]: Stream quality",
-  "span: Quality",
-  "span: Max bitrate",
-  "span: 2.5 Mbps",
-  "button[title]: Paste clipboard text as keystrokes (⌃⌥⌘V)",
-  "span: Paste Text",
-  "button[title]: Send key combination",
-  "span: Send Keys",
-  "span: Ctrl+Alt+Del",
-  "span: Security screen",
-  "span: Ctrl+Shift+Esc",
-  "span: Task Manager",
-  "span: Alt+Tab",
-  "span: Switch windows",
-  "span: Alt+F4",
-  "span: Close window",
-  "span: Win+L",
-  "span: Lock workstation",
-  "span: Win+R",
-  "span: Run dialog",
-  "span: Win+E",
-  "span: File Explorer",
-  "span: Win+D",
-  "span: Show desktop",
-  "button[title]: Keyboard mode: Type what I see",
-  "span: Type what I see",
-  "div: Keyboard mode",
-  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
-  "span: Type what I see",
-  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
-  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
-  "span: Physical keys",
-  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
-  "button[title]: Fullscreen (⌃⌥⌘F)",
-  "button[title]: More options",
-  "div: Session options",
-  "span: Remote audio",
-  "span: Cmd↔Ctrl remap",
-  "button[title]: Use if a key or mouse button seems stuck down on the remote (⌃⌥⌘R)",
-  "button: Release stuck keys",
-  "button[title]: Stop sending your keyboard and mouse to the remote",
-  "span: View only",
-  "button[title]: Block the keyboard and mouse at the remote device while you work",
-  "span: Block remote input",
-  "span: Stats overlay",
-  "button: Copy screenshot",
-  "button: Save screenshot",
-  "div: Scaling",
-  "span: Fit to window",
-  "span: 100% (scroll)",
-  "span: Remote cursor",
-]
-`;
-
 exports[`the toolbar > pasting 1`] = `
 [
   "span: PC-1",
@@ -2677,6 +2625,65 @@ exports[`the toolbar > view only 1`] = `
   "span: Remote audio",
   "span: Cmd↔Ctrl remap",
   "button[title]: Use if a key or mouse button seems stuck down on the remote (Ctrl+Alt+Shift+R)",
+  "button: Release stuck keys",
+  "button[title]: Stop sending your keyboard and mouse to the remote",
+  "span: View only",
+  "button[title]: Block the keyboard and mouse at the remote device while you work",
+  "span: Block remote input",
+  "span: Stats overlay",
+  "button: Copy screenshot",
+  "button: Save screenshot",
+  "div: Scaling",
+  "span: Fit to window",
+  "span: 100% (scroll)",
+  "span: Remote cursor",
+]
+`;
+
+exports[`the toolbar on a Mac, whose shortcuts have other names 1`] = `
+[
+  "span: PC-1",
+  "span: WebRTC",
+  "span: 30 FPS",
+  "button[title]: Stream quality",
+  "span: Quality",
+  "span: Max bitrate",
+  "span: 2.5 Mbps",
+  "button[title]: Paste clipboard text as keystrokes (⌃⌥⌘V)",
+  "span: Paste Text",
+  "button[title]: Send key combination",
+  "span: Send Keys",
+  "span: Ctrl+Alt+Del",
+  "span: Security screen",
+  "span: Ctrl+Shift+Esc",
+  "span: Task Manager",
+  "span: Alt+Tab",
+  "span: Switch windows",
+  "span: Alt+F4",
+  "span: Close window",
+  "span: Win+L",
+  "span: Lock workstation",
+  "span: Win+R",
+  "span: Run dialog",
+  "span: Win+E",
+  "span: File Explorer",
+  "span: Win+D",
+  "span: Show desktop",
+  "button[title]: Keyboard mode: Type what I see",
+  "span: Type what I see",
+  "div: Keyboard mode",
+  "button[title]: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "span: Type what I see",
+  "span: Types the characters your keyboard shows, whatever the remote layout. Supports IME and accents.",
+  "button[title]: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "span: Physical keys",
+  "span: Sends physical keys; the remote keyboard layout decides the characters. For games, VMs and raw-key apps.",
+  "button[title]: Fullscreen (⌃⌥⌘F)",
+  "button[title]: More options",
+  "div: Session options",
+  "span: Remote audio",
+  "span: Cmd↔Ctrl remap",
+  "button[title]: Use if a key or mouse button seems stuck down on the remote (⌃⌥⌘R)",
   "button: Release stuck keys",
   "button[title]: Stop sending your keyboard and mouse to the remote",
   "span: View only",
