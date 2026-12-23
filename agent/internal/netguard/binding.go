@@ -11,14 +11,18 @@ package netguard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/netip"
+	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/breeze-rmm/agent/internal/netbind"
+	"github.com/breeze-rmm/agent/internal/observability"
 )
 
 // ExpectedGateway is one gateway a guarded command accepts.
@@ -48,6 +52,15 @@ type Binding struct {
 	Reported func() (held bool, next context.Context)
 	// Sending is told of each write; nil unless the session has an observer.
 	Sending func(kind string)
+	// failed is told when the binding itself, and not the target, is why a probe
+	// did not run. An Attempt sets it.
+	failed func(error)
+}
+
+func (b Binding) fail(err error) {
+	if b.failed != nil {
+		b.failed(err)
+	}
 }
 
 // errReported: a change was reported before a probe was through. The probe says
@@ -63,9 +76,19 @@ var errIncomplete = errors.New("netguard: the binding names no interface or no s
 // Control binds a socket to the interface; an incomplete binding fails the open.
 func (b Binding) Control() func(network, address string, c syscall.RawConn) error {
 	if b.InterfaceIndex == 0 || !b.SourceAddress.Is4() || b.SourceAddress.IsUnspecified() {
-		return func(string, string, syscall.RawConn) error { return errIncomplete }
+		return func(string, string, syscall.RawConn) error {
+			b.fail(errIncomplete)
+			return errIncomplete
+		}
 	}
-	return netbind.Control(b.InterfaceIndex, false)
+	bind := netbind.Control(b.InterfaceIndex, false)
+	return func(network, address string, c syscall.RawConn) error {
+		err := bind(network, address, c)
+		if err != nil {
+			b.fail(fmt.Errorf("netguard: a socket could not be bound to the interface: %w", err))
+		}
+		return err
+	}
 }
 
 // Dialer dials TCP from the bound interface and source address. A connect fails
@@ -121,15 +144,41 @@ func (b Binding) plainDialer(protocol string, timeout time.Duration) *net.Dialer
 // long in all. The system repeats an unanswered SYN by itself, so a report closes
 // the socket at once; the connect is tried again after the next proof, for the time
 // that is left.
+//
+// The connection stays behind the guard: it is closed when a report comes in or ctx
+// ends, and each write waits for a proof.
 func (b Binding) DialTCP(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) {
+	return b.dialStream(ctx, "tcp", address, timeout, stream{kind: "tcp", age: ProbeProofAge, connectAge: RepeatedProbeAge(timeout)})
+}
+
+// DialRequest is DialTCP for a connection whose writes may carry credentials.
+func (b Binding) DialRequest(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) {
+	return b.dialStream(ctx, "tcp", address, timeout, stream{kind: "http", age: CredentialProofAge, connectAge: CredentialProofAge})
+}
+
+// stream is what a connection is for: the name of its writes, and how old the proof
+// may be for them and for the connect.
+type stream struct {
+	kind            string
+	age, connectAge time.Duration
+}
+
+func (b Binding) dialStream(ctx context.Context, network, address string, timeout time.Duration, use stream) (conn net.Conn, err error) {
+	defer b.recovered(&err)
+	var held time.Duration
 	for left := timeout; ; {
-		if err := b.AwaitProof(ctx, RepeatedProbeAge(timeout)); err != nil {
+		asked := time.Now()
+		if err := b.AwaitProof(ctx, use.connectAge); err != nil {
 			return nil, err
 		}
 		began := time.Now()
-		conn, err := b.dialUntilReport(ctx, "tcp", address, left)
+		held += began.Sub(asked)
+		conn, err := b.dialUntilReport(ctx, network, address, left)
+		if err == nil {
+			return b.gateTCP(ctx, conn, use, held), nil
+		}
 		if !errors.Is(err, errReported) || ctx.Err() != nil {
-			return conn, err
+			return nil, err
 		}
 		if left -= time.Since(began); left <= 0 {
 			return nil, err
@@ -150,6 +199,9 @@ func (b Binding) dialUntilReport(ctx context.Context, network, address string, t
 		if errors.Is(context.Cause(dial), errReported) {
 			err = errReported
 		}
+		if errors.Is(err, syscall.EADDRNOTAVAIL) {
+			b.fail(fmt.Errorf("netguard: the proven source address cannot be used: %w", err))
+		}
 		return nil, err
 	}
 	return conn, nil
@@ -162,93 +214,161 @@ func (b Binding) ListenConfig() net.ListenConfig {
 }
 
 // Resolver looks names up at Nameservers only, through the bound interface.
-func (b Binding) Resolver() *net.Resolver {
+func (b Binding) Resolver() *net.Resolver { return b.resolver(nil, b.Nameservers) }
+
+// LookupResolver asks these servers only, through the bound interface, for a lookup
+// that ends with ctx. The resolver's own limits do not run while the guard holds a
+// question back.
+func (b Binding) LookupResolver(ctx context.Context, servers []netip.AddrPort) *net.Resolver {
+	return b.resolver(ctx, servers)
+}
+
+// resolver takes the servers in turn. Without lookup, each exchange ends with the
+// context the resolver gives it, held or not.
+func (b Binding) resolver(lookup context.Context, servers []netip.AddrPort) *net.Resolver {
 	var turn atomic.Uint32
 	return &net.Resolver{
 		PreferGo: true,
-		// The address Go chose is one of the system's servers.
-		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			if len(b.Nameservers) == 0 {
+		// The address Go chose is one of the system's servers. The dialers here have no
+		// resolver of their own: the server is an address.
+		Dial: func(exchange context.Context, network, _ string) (_ net.Conn, err error) {
+			defer b.recovered(&err)
+			if len(servers) == 0 {
 				return nil, ErrNoNameserver
 			}
-			server := b.Nameservers[int((turn.Add(1)-1)%uint32(len(b.Nameservers)))]
-			await := func() error { return b.AwaitProof(ctx, ProbeProofAge) }
-			if err := await(); err != nil {
+			server := servers[int((turn.Add(1)-1)%uint32(len(servers)))].String()
+			ctx, limit := exchange, time.Duration(0)
+			if lookup != nil {
+				ctx = lookup
+				if end, ok := exchange.Deadline(); ok {
+					limit = max(time.Until(end), time.Millisecond)
+				}
+			}
+			if strings.HasPrefix(network, "tcp") {
+				return b.dialStream(ctx, network, server, limit, stream{kind: "dns", age: ProbeProofAge, connectAge: RepeatedProbeAge(limit)})
+			}
+			asked := time.Now()
+			if err := b.AwaitProof(ctx, ProbeProofAge); err != nil {
 				return nil, err
 			}
-			// Without a resolver of its own: the server is an address.
-			var conn net.Conn
-			var err error
-			if strings.HasPrefix(network, "tcp") {
-				if conn, err = b.dialUntilReport(ctx, network, server.String(), 0); err != nil {
-					return nil, err
-				}
-				// The system repeats what is not acknowledged.
-				held, next := b.Reported()
-				open := conn
-				stop := context.AfterFunc(next, func() { _ = open.Close() })
-				if held {
-					_ = open.Close()
-				}
-				conn = &gatedTCP{Conn: open, await: await, b: b, stop: stop}
-			} else {
-				if conn, err = b.plainDialer("udp", 0).DialContext(ctx, network, server.String()); err != nil {
-					return nil, err
-				}
-				udp, ok := conn.(*net.UDPConn)
-				if !ok {
-					_ = conn.Close()
-					return nil, errIncomplete
-				}
-				conn = &gatedUDP{UDPConn: udp, await: await, b: b}
+			held := time.Since(asked)
+			conn, err := b.plainDialer("udp", limit).DialContext(ctx, network, server)
+			if err != nil {
+				return nil, err
 			}
-			// The resolver does not look at ctx while it waits for the answer. It
-			// ends ctx itself after each exchange.
-			context.AfterFunc(ctx, func() { _ = conn.Close() })
-			return conn, nil
+			udp, ok := conn.(*net.UDPConn)
+			if !ok {
+				_ = conn.Close()
+				return nil, errIncomplete
+			}
+			c := &gatedUDP{UDPConn: udp, gate: gate{b: b, kind: "dns", age: ProbeProofAge, ctx: ctx, held: held}}
+			// The resolver does not look at ctx while it waits for the answer.
+			c.forget = context.AfterFunc(ctx, func() { _ = udp.Close() })
+			return c, nil
 		},
 	}
 }
 
-// gatedUDP and gatedTCP await a proof directly before each question. The resolver
-// tells the two apart by net.PacketConn, so they are not one type.
+// gate holds each write of an open connection until the gateway is proven. The time
+// a write is held is added to the deadline of the connection.
+type gate struct {
+	b    Binding
+	kind string
+	age  time.Duration
+	ctx  context.Context
+
+	mu       sync.Mutex
+	held     time.Duration
+	deadline time.Time
+}
+
+func (g *gate) setDeadline(t time.Time, set func(time.Time) error) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.deadline = t; !t.IsZero() {
+		t = t.Add(g.held)
+	}
+	return set(t)
+}
+
+// write asks for the proof, takes the last look and writes.
+func (g *gate) write(p []byte, set func(time.Time) error, write func([]byte) (int, error)) (n int, err error) {
+	defer g.b.recovered(&err)
+	for {
+		asked := time.Now()
+		if err := g.b.AwaitProof(g.ctx, g.age); err != nil {
+			return 0, err
+		}
+		g.mu.Lock()
+		g.held += time.Since(asked)
+		deadline := g.deadline
+		g.mu.Unlock()
+		if !deadline.IsZero() {
+			if err := g.setDeadline(deadline, set); err != nil {
+				return 0, err
+			}
+		}
+		if g.b.MaySend(g.kind) {
+			return write(p)
+		}
+	}
+}
+
+// gatedUDP and gatedTCP are not one type: the resolver tells the two apart by
+// net.PacketConn.
 type gatedUDP struct {
 	*net.UDPConn
-	await func() error
-	b     Binding
+	gate
+	forget func() bool
 }
 
+func (c *gatedUDP) SetDeadline(t time.Time) error { return c.setDeadline(t, c.UDPConn.SetDeadline) }
 func (c *gatedUDP) Write(p []byte) (int, error) {
-	if err := awaitSend(c.await, c.b, "dns"); err != nil {
-		return 0, err
-	}
-	return c.UDPConn.Write(p)
+	return c.write(p, c.UDPConn.SetDeadline, c.UDPConn.Write)
+}
+func (c *gatedUDP) Close() error {
+	c.forget()
+	return c.UDPConn.Close()
 }
 
+// gatedTCP is every open connection of a guarded run. The system repeats what is not
+// acknowledged by itself, so a report closes it.
 type gatedTCP struct {
 	net.Conn
-	await func() error
-	b     Binding
-	stop  func() bool // forgets the connection at the hub's alarm
+	gate
+	stop   func() bool // forgets the connection at the hub's alarm
+	forget func() bool // and at its context
 }
 
+func (b Binding) gateTCP(ctx context.Context, conn net.Conn, use stream, held time.Duration) *gatedTCP {
+	reported, next := b.Reported()
+	c := &gatedTCP{Conn: conn, gate: gate{b: b, kind: use.kind, age: use.age, ctx: ctx, held: held}}
+	c.stop = context.AfterFunc(next, func() { _ = conn.Close() })
+	c.forget = context.AfterFunc(ctx, func() { _ = conn.Close() })
+	if reported {
+		_ = conn.Close()
+	}
+	return c
+}
+
+func (c *gatedTCP) SetDeadline(t time.Time) error { return c.setDeadline(t, c.Conn.SetDeadline) }
+func (c *gatedTCP) Write(p []byte) (int, error)   { return c.write(p, c.Conn.SetDeadline, c.Conn.Write) }
 func (c *gatedTCP) Close() error {
 	c.stop()
+	c.forget()
 	return c.Conn.Close()
 }
 
-func (c *gatedTCP) Write(p []byte) (int, error) {
-	if err := awaitSend(c.await, c.b, "dns"); err != nil {
-		return 0, err
-	}
-	return c.Conn.Write(p)
-}
+var errPanicked = errors.New("netguard: the guard stopped on an internal error")
 
-func awaitSend(await func() error, b Binding, kind string) error {
-	for {
-		if err := await(); err != nil || b.MaySend(kind) {
-			return err
-		}
+// recovered turns a panic into an error: net and net/http dial and write in
+// goroutines of their own, where one would end the process. Only its type is
+// reported, because its value may hold what the probe had in hand.
+func (b Binding) recovered(err *error) {
+	if p := recover(); p != nil {
+		observability.ReportPanic("netguard.connection", fmt.Sprintf("guarded connection: %T", p), string(debug.Stack()))
+		b.fail(errPanicked)
+		*err = errPanicked
 	}
 }
 

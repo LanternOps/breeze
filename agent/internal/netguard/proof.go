@@ -122,10 +122,7 @@ func (s *Session) awaitProof(ctx context.Context, maxAge time.Duration) error {
 // Reprove has the gateway answer again. A failure ends the session, and the
 // error wraps ErrNetworkChanged.
 func (s *Session) Reprove(ctx context.Context) error {
-	s.proof.mu.Lock()
-	asked := s.proof.begun
-	s.proof.mu.Unlock()
-	err := s.awaitProofThat(ctx, func(p *goodProof) bool { return p.renewal > asked })
+	err := s.awaitNewProof(ctx)
 	if err != nil && s.ctx.Err() == nil {
 		s.cancel(fmt.Errorf("%w: %w", ErrNetworkChanged, err))
 	}
@@ -133,6 +130,21 @@ func (s *Session) Reprove(ctx context.Context) error {
 		return s.lost()
 	}
 	return nil
+}
+
+// awaitNewProof returns once the gateway has answered a proof that began after this
+// call.
+func (s *Session) awaitNewProof(ctx context.Context) error {
+	s.proof.mu.Lock()
+	asked := s.proof.begun
+	s.proof.mu.Unlock()
+	return s.awaitProofThat(ctx, func(p *goodProof) bool { return p.renewal > asked })
+}
+
+// stands tells whether the last proof is that young and nothing was reported since.
+func (s *Session) stands(maxAge time.Duration) bool {
+	p := s.proof.last.Load()
+	return s.ctx.Err() == nil && p != nil && proofAge(p.at) <= maxAge && !s.reported(p)
 }
 
 func (s *Session) awaitProofThat(ctx context.Context, counts func(*goodProof) bool) error {
