@@ -1,22 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ScriptProposalDetailDto } from '@breeze/shared';
 import '@/lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
 import { usePageItemName } from '../layout/usePageItemName';
+import { ScriptProposalEvidence } from './ScriptProposalEvidence';
 
-// The as-built detail DTO (packages/shared/src/types/scriptProposals.ts,
-// ScriptProposalDetailDto) — this read-only page renders only the fields
-// spec §4.9 asks for: goal, status, risk tier, and the reviewer's summary.
 type RiskTier = 'low' | 'medium' | 'high' | 'critical';
-
-interface ScriptProposalDetailDto {
-  proposal: {
-    status: string;
-    goal: string;
-    riskTier: RiskTier | string | null;
-  };
-  review: { summary: string | null } | null;
-}
 
 const RISK_KEYS: Record<RiskTier, string> = {
   low: 'scriptProposalDetail.riskLow',
@@ -112,36 +102,39 @@ export default function ScriptProposalDetail({ proposalId }: { proposalId: strin
   const statusLabel = (status: string) => (STATUS_KEYS[status] ? t(/* i18n-dynamic */ STATUS_KEYS[status]) : status);
 
   return (
-    <div className="rounded-lg border bg-card p-6 shadow-xs">
-      <h1 className="text-lg font-semibold">{proposal.proposal.goal}</h1>
-      <dl className="mt-4 space-y-2 text-sm">
-        <div>
-          <dt className="text-muted-foreground">{t('scriptProposalDetail.statusLabel')}</dt>
-          <dd>{statusLabel(proposal.proposal.status)}</dd>
-        </div>
-        {riskTier && isRiskTier(riskTier) && (
+    <div className="space-y-6">
+      <div className="rounded-lg border bg-card p-6 shadow-xs">
+        <h1 className="text-lg font-semibold">{proposal.proposal.goal}</h1>
+        <dl className="mt-4 space-y-2 text-sm">
           <div>
-            <dt className="text-muted-foreground">{t('scriptProposalDetail.riskTierLabel')}</dt>
-            <dd>{t(/* i18n-dynamic */ RISK_KEYS[riskTier])}</dd>
+            <dt className="text-muted-foreground">{t('scriptProposalDetail.statusLabel')}</dt>
+            <dd>{statusLabel(proposal.proposal.status)}</dd>
           </div>
+          {riskTier && isRiskTier(riskTier) && (
+            <div>
+              <dt className="text-muted-foreground">{t('scriptProposalDetail.riskTierLabel')}</dt>
+              <dd>{t(/* i18n-dynamic */ RISK_KEYS[riskTier])}</dd>
+            </div>
+          )}
+          {proposal.review?.summary && (
+            <div>
+              <dt className="text-muted-foreground">{t('scriptProposalDetail.reviewSummaryLabel')}</dt>
+              <dd>{proposal.review.summary}</dd>
+            </div>
+          )}
+        </dl>
+        {ACTIONABLE_STATUSES.has(rawStatus) && (
+          // bare-hash-anchor-exempt: rendered on /scripts pages only, a real cross-page link
+          <a
+            href={`/approvals#proposal-${proposalId}`}
+            className="mt-4 inline-block text-sm font-medium text-primary hover:underline"
+            data-testid="script-proposal-review-link"
+          >
+            {t('scriptProposalDetail.reviewInApprovals')}
+          </a>
         )}
-        {proposal.review?.summary && (
-          <div>
-            <dt className="text-muted-foreground">{t('scriptProposalDetail.reviewSummaryLabel')}</dt>
-            <dd>{proposal.review.summary}</dd>
-          </div>
-        )}
-      </dl>
-      {ACTIONABLE_STATUSES.has(rawStatus) && (
-        // bare-hash-anchor-exempt: rendered on /scripts pages only, a real cross-page link
-        <a
-          href={`/approvals#proposal-${proposalId}`}
-          className="mt-4 inline-block text-sm font-medium text-primary hover:underline"
-          data-testid="script-proposal-review-link"
-        >
-          {t('scriptProposalDetail.reviewInApprovals')}
-        </a>
-      )}
+      </div>
+      <ScriptProposalEvidence detail={proposal} />
     </div>
   );
 }

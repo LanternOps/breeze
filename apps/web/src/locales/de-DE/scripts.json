@@ -1354,6 +1354,7 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
+    "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
     "riskLow": "Niedrig",
     "riskMedium": "Mittel",
     "riskHigh": "Hoch",
@@ -1373,6 +1374,12 @@
       "verified": "Verifiziert",
       "verification_failed": "Verifizierung fehlgeschlagen",
       "promoted": "In der Bibliothek gespeichert"
-    }
+    },
+    "runs": "Läufe",
+    "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
+    "noDevices": "Kein für Sie sichtbares Zielgerät.",
+    "unlistedDevices_one": "{{count}} weiteres Zielgerät ist nicht aufgeführt.",
+    "unlistedDevices_other": "{{count}} weitere Zielgeräte sind nicht aufgeführt.",
+    "deviceUnnamed": "Gerät ohne Namen"
   }
 }

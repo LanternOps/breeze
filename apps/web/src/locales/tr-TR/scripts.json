@@ -1354,6 +1354,7 @@
     "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
+    "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
     "riskLow": "Düşük",
     "riskMedium": "Orta",
     "riskHigh": "Yüksek",
@@ -1373,6 +1374,12 @@
       "verified": "Doğrulandı",
       "verification_failed": "Doğrulama başarısız",
       "promoted": "Kütüphaneye kaydedildi"
-    }
+    },
+    "runs": "Çalıştırmalar",
+    "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
+    "noDevices": "Görebildiğiniz hedef cihaz yok.",
+    "unlistedDevices_one": "{{count}} hedef cihaz daha listelenmiyor.",
+    "unlistedDevices_other": "{{count}} hedef cihaz daha listelenmiyor.",
+    "deviceUnnamed": "Adı olmayan cihaz"
   }
 }

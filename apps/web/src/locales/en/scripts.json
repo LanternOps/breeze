@@ -1354,6 +1354,7 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risk tier",
     "reviewSummaryLabel": "Reviewer summary",
+    "dangerousPatterns": "Dangerous patterns found in the script",
     "riskLow": "Low",
     "riskMedium": "Medium",
     "riskHigh": "High",
@@ -1373,6 +1374,12 @@
       "verified": "Verified",
       "verification_failed": "Verification failed",
       "promoted": "Saved to library"
-    }
+    },
+    "runs": "Runs",
+    "noRuns": "This script has not run on a device you can see.",
+    "noDevices": "No target device that you can see.",
+    "unlistedDevices_one": "{{count}} more target device is not listed.",
+    "unlistedDevices_other": "{{count}} more target devices are not listed.",
+    "deviceUnnamed": "Device without a name"
   }
 }

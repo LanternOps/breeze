@@ -1354,6 +1354,7 @@
     "statusLabel": "Status",
     "riskTierLabel": "Nível de risco",
     "reviewSummaryLabel": "Resumo do revisor",
+    "dangerousPatterns": "Padrões perigosos encontrados no script",
     "riskLow": "Baixo",
     "riskMedium": "Médio",
     "riskHigh": "Alto",
@@ -1373,6 +1374,12 @@
       "verified": "Verificado",
       "verification_failed": "Falha na verificação",
       "promoted": "Salvo na biblioteca"
-    }
+    },
+    "runs": "Execuções",
+    "noRuns": "Este script não foi executado em nenhum dispositivo que você possa ver.",
+    "noDevices": "Nenhum dispositivo alvo que você possa ver.",
+    "unlistedDevices_one": "Mais {{count}} dispositivo alvo não está na lista.",
+    "unlistedDevices_other": "Mais {{count}} dispositivos alvo não estão na lista.",
+    "deviceUnnamed": "Dispositivo sem nome"
   }
 }
