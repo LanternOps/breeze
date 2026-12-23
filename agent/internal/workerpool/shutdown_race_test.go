@@ -72,6 +72,10 @@ func TestSubmitRacingShutdown(t *testing.T) {
 
 				var ran, accepted [submitters * perWorker]atomic.Bool
 				start := make(chan struct{})
+				// Stoppers wait for the first accepted task, so that no round
+				// passes because the pool stopped before anyone submitted.
+				firstAccepted := make(chan struct{})
+				var once sync.Once
 				var submitting, stopping sync.WaitGroup
 
 				for s := 0; s < submitters; s++ {
@@ -81,7 +85,10 @@ func TestSubmitRacingShutdown(t *testing.T) {
 						<-start
 						for i := 0; i < perWorker; i++ {
 							id := s*perWorker + i
-							accepted[id].Store(p.Submit(func() { ran[id].Store(true) }))
+							if p.Submit(func() { ran[id].Store(true) }) {
+								accepted[id].Store(true)
+								once.Do(func() { close(firstAccepted) })
+							}
 						}
 					}()
 				}
@@ -89,7 +96,7 @@ func TestSubmitRacingShutdown(t *testing.T) {
 					stopping.Add(1)
 					go func() {
 						defer stopping.Done()
-						<-start
+						<-firstAccepted
 						stopper(p)
 					}()
 				}
@@ -130,6 +137,8 @@ func TestUnhurriedDrainWaitsForRacingSubmit(t *testing.T) {
 		var ran atomic.Int32
 		var accepted atomic.Int32
 		start := make(chan struct{})
+		firstAccepted := make(chan struct{})
+		var once sync.Once
 		var submitting sync.WaitGroup
 		for s := 0; s < submitters; s++ {
 			submitting.Add(1)
@@ -139,12 +148,14 @@ func TestUnhurriedDrainWaitsForRacingSubmit(t *testing.T) {
 				for i := 0; i < perWorker; i++ {
 					if p.Submit(func() { ran.Add(1) }) {
 						accepted.Add(1)
+						once.Do(func() { close(firstAccepted) })
 					}
 				}
 			}()
 		}
 
 		close(start)
+		waitOrFail(t, firstAccepted, "the first accepted task")
 		p.Drain(context.Background())
 		ranAtReturn := ran.Load()
 
@@ -194,13 +205,13 @@ func TestTimedOutDrainStillRunsAcceptedTasks(t *testing.T) {
 	p := New(1, 4)
 	started := make(chan struct{})
 	blocker := make(chan struct{})
-	var queuedRan atomic.Bool
+	queuedRan := make(chan struct{})
 
 	if !p.Submit(func() { close(started); <-blocker }) {
 		t.Fatal("first Submit should return true")
 	}
 	waitOrFail(t, started, "the blocking task")
-	if !p.Submit(func() { queuedRan.Store(true) }) {
+	if !p.Submit(func() { close(queuedRan) }) {
 		t.Fatal("second Submit should return true")
 	}
 
@@ -208,16 +219,22 @@ func TestTimedOutDrainStillRunsAcceptedTasks(t *testing.T) {
 	if p.Submit(func() {}) {
 		t.Fatal("Submit after a timed-out Drain should return false")
 	}
-	if queuedRan.Load() {
+	select {
+	case <-queuedRan:
 		t.Fatal("the queued task ran while the only worker was blocked")
+	default:
 	}
 
 	close(blocker)
-	drainWithoutHurry(t, p)
-	if !queuedRan.Load() {
-		t.Fatal("the queued task should have run after the blocking one")
-	}
-	if _, open := <-p.queue; open {
-		t.Fatal("the queue should be closed and empty")
+	waitOrFail(t, queuedRan, "the queued task")
+	// No second Drain here: the one that ran out of time must have closed the
+	// queue, or the workers would never exit.
+	select {
+	case _, open := <-p.queue:
+		if open {
+			t.Fatal("the queue should be empty")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a Drain that ran out of time should close the queue")
 	}
 }
