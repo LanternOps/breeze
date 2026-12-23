@@ -64,6 +64,7 @@ const eventLogConditionSchema = z.object({
   level: z.enum(['info', 'warning', 'error', 'critical']),
   sourcePattern: z.string().max(500).optional(),
   messagePattern: z.string().max(500).optional(),
+  eventIds: z.array(z.number().int().min(0).max(65535)).max(50).optional(),
   countThreshold: z.number().int().min(1).max(10000).default(1),
   windowMinutes: z.number().int().min(1).max(1440).default(15),
 });
