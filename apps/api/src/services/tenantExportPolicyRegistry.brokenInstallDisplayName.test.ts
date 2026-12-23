@@ -10,7 +10,7 @@ import { getTenantExportPolicyRegistry } from './tenantExportPolicyRegistry';
  * (Integration Tests only), so the column is pinned here in Test API: the Drizzle schema, the export
  * policy and the migration agree on it.
  */
-const MIGRATION = '../../migrations/2027-02-28-100000-broken-install-display-name.sql';
+const MIGRATION = '../../migrations/2027-02-28-200000-broken-install-display-name.sql';
 
 describe('device_broken_installs.display_name', () => {
   it('is in the Drizzle schema', () => {

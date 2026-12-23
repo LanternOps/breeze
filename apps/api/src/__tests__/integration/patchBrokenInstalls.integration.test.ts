@@ -190,7 +190,7 @@ describe('broken installs (#14129 W2a Task 5)', () => {
 // the app goes missing, while the record can stay open far longer.
 // ---------------------------------------------------------------------------
 
-const DISPLAY_NAME_MIGRATION = '2027-02-28-100000-broken-install-display-name.sql';
+const DISPLAY_NAME_MIGRATION = '2027-02-28-200000-broken-install-display-name.sql';
 
 /** A package id no seeded catalog row names. */
 const freshPackage = () => `Acme.T${randomUUID().replace(/-/g, '').slice(0, 10)}`;

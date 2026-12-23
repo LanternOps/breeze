@@ -23,7 +23,7 @@ import { sql, type SQL } from 'drizzle-orm';
  * package the catalog does not describe, that is the first device's report, possibly another
  * tenant's. NULL when nothing names the app; the banner then shows the package id.
  *
- * The backfill in `2027-02-28-100000-broken-install-display-name.sql` applies the same rules.
+ * The backfill in `2027-02-28-200000-broken-install-display-name.sql` applies the same rules.
  */
 export function brokenInstallDisplayNameSql(input: {
   orgId: string;
