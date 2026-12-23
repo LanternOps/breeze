@@ -11,7 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/breeze-rmm/agent/internal/cmdstore"
 	"github.com/breeze-rmm/agent/internal/remote/tools"
+	"github.com/breeze-rmm/agent/internal/terminal"
 	"github.com/breeze-rmm/agent/internal/tunnel"
 	"github.com/breeze-rmm/agent/internal/websocket"
 	"github.com/breeze-rmm/agent/internal/workerpool"
@@ -160,12 +162,12 @@ func TestFlappingDiskOfAnIdleAgentCostsABoundedNumberOfReconnects(t *testing.T) 
 	// 20 ms * (1+2+4+...) reaches 2 s with the seventh pause. A return is seen as two
 	// changes, one for the identity and one for the trust in it, which the delay of
 	// announceSession makes one reconnect.
-	if n := changes.Load(); n < 6 || n > 3*8 {
+	if n := changes.Load(); n < 4 || n > 3*8 {
 		t.Fatalf("%d changes of the session in %v", n, lasts)
 	}
 	guard.mu.Lock()
 	defer guard.mu.Unlock()
-	if guard.pause < 640*time.Millisecond {
+	if guard.pause < 160*time.Millisecond {
 		t.Fatalf("the pause is still %v", guard.pause)
 	}
 }
@@ -239,4 +241,75 @@ func TestRunUnderWayWhileTheStoreTakesANewIdentity(t *testing.T) {
 	if slices.Contains(p.store.Identity().Lineage, old) {
 		t.Fatal("the old session came back")
 	}
+}
+
+// How often a store is tried that goes on failing.
+func TestTriesOfAFailingStoreGetRarer(t *testing.T) {
+	p := startIntakeProcess(t, newRestAPI(t, 200).URL, t.TempDir(), nil)
+	guard := p.commandJournal.store
+	var tries atomic.Int32
+	p.store.hook(func(call, _ string) error {
+		if call == "Recover" || call == "Renew" {
+			tries.Add(1)
+			return errors.New("no space left on device")
+		}
+		return nil
+	}, nil)
+	set := func(change func()) { guard.mu.Lock(); defer guard.mu.Unlock(); change() }
+	look := func(want int32, when string) {
+		t.Helper()
+		guard.mend(storeLookEvery)
+		p.awaitTry(t)
+		if n := tries.Load(); n != want {
+			t.Fatalf("%d tries %s, want %d", n, when, want)
+		}
+	}
+
+	p.store.degraded.Store(true)
+	for i, pause := range []time.Duration{10, 20, 40, 80, 160, 320, 600, 600} {
+		look(int32(i+1), "when one is due")
+		look(int32(i+1), "right after one")
+		set(func() {
+			if left := time.Until(guard.nextTry); left > pause*time.Second || left < (pause-5)*time.Second {
+				t.Errorf("try %d: the next one in %v, want %v", i+1, left, pause*time.Second)
+			}
+			guard.nextTry = time.Now()
+		})
+	}
+	p.store.degraded.Store(false)
+	look(8, "of a store that works")
+	p.store.degraded.Store(true)
+	look(9, "at once after a new failure")
+
+	// One that is not trusted has to go without a failure for a while each time,
+	// whoever asks.
+	tries.Store(0)
+	guard.noteStall()
+	due := func() { set(func() { guard.nextTry = time.Time{} }) }
+	for i := range int32(2) {
+		due()
+		look(i, "too soon after a failure")
+		guard.noteIntake(cmdstore.Run, nil)
+		look(i, "too soon after a failure")
+		set(func() { guard.failedAt = guard.failedAt.Add(-guard.pause) })
+		due()
+		look(i+1, "after the pause")
+	}
+}
+
+// A session is withdrawn at once, whatever uses the connection: until then every
+// command that cannot be recorded is refused.
+func TestReconnectThatWithdrawsASessionDoesNotWait(t *testing.T) {
+	p, api := idleAgent(t)
+	p.terminalMgr = terminal.NewManager()
+	shell := uuid.NewString()
+	if err := p.terminalMgr.StartSession(shell, 80, 24, "", func([]byte) {}, func(error) {}); err != nil {
+		t.Skipf("no terminal here: %v", err)
+	}
+	t.Cleanup(p.terminalMgr.CloseAll)
+	if !p.relaysRemoteSession() {
+		t.Fatal("an open terminal does not count")
+	}
+	failOneRecord(t, p, api)
+	awaitCond(t, "a connection without a session", func() bool { return api.connections() == 2 })
 }

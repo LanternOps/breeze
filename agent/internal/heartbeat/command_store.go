@@ -53,8 +53,9 @@ const (
 	// and off, and starts over when the store has worked for storeResumeMax.
 	storeResumeAfter = time.Minute
 	storeResumeMax   = time.Hour
-	// storeRetryMax bounds the pause between two tries to write (mend). The first
-	// comes with the first look, and the pause doubles.
+	// storeRetryMax bounds the doubling pause between two tries to write (mend).
+	// The first comes with the first look. If the store has failed to record a
+	// command, each also waits for the pause of storeResumeAfter.
 	storeRetryMax = 10 * time.Minute
 	// storeCloseWait bounds Stop's wait. The process ends right after it, which
 	// frees the store too.
@@ -75,10 +76,12 @@ var errStoreStalled = errors.New("the command store waits for a disk that does n
 //
 // What was handed over under the session before the store failed can have run
 // without a record too: the store will never list it, and after a restart nothing
-// else knows of it. So the session that is withdrawn is never named again. The
-// store is trusted anew only under a new identity (try), which answers for nothing
-// that came before. It does not matter then what still arrives, runs or ends of
-// the old one.
+// else knows of it. So this process never names the session again that it has
+// withdrawn. It trusts the store anew only under a new identity (try), which
+// answers for nothing that came before, whatever still arrives, runs or ends of
+// it. If the process ends first, the next one does answer for the old session. It
+// is the server that notes no session for a delivery that may run without a
+// record (#14985).
 type storeGuard struct {
 	store commandStore
 	// onSession runs when Session's answer may have changed. It must not block.
@@ -105,6 +108,8 @@ type storeGuard struct {
 	failing             bool
 	failedAt, trustedAt time.Time
 	pause               time.Duration
+	// renewFailed: a try to take the new identity has failed since.
+	renewFailed bool
 	// trying: a try to write has not returned. There is one at a time, however many
 	// connections come and go meanwhile. mend makes the next one after nextTry.
 	trying   bool
@@ -346,13 +351,15 @@ func (g *storeGuard) try(failing bool, failedAt time.Time) {
 	}
 	var err error
 	g.call(func() { err = write() })
-	if err != nil {
-		log.Debug("the command store still cannot write", "error", err.Error())
-	}
 	if !failing {
+		if err != nil {
+			log.Debug("the command store still cannot write", "error", err.Error())
+		}
 		return
 	}
 	g.mu.Lock()
+	again := g.renewFailed
+	g.renewFailed = err != nil
 	switch {
 	case err != nil:
 		g.failedAt = time.Now()
@@ -361,6 +368,13 @@ func (g *storeGuard) try(failing bool, failedAt time.Time) {
 	}
 	is := g.failing
 	g.mu.Unlock()
+	if err != nil {
+		report := log.Warn
+		if again {
+			report = log.Debug
+		}
+		report("the command store could not take a new identity; trying again later", "error", err.Error())
+	}
 	g.report(true, is, err)
 }
 

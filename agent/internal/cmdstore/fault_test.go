@@ -1102,6 +1102,7 @@ func TestFinishWithoutRoomIsRemembered(t *testing.T) {
 func TestRenewThatFailsOrIsCutOffAtAnyStep(t *testing.T) {
 	d := installDisk(t)
 	type died struct{}
+	var renewFirst string
 	renewed := func(t *testing.T, step int, dies bool) (points int) {
 		root, c := t.TempDir(), newClocks()
 		s, _ := mustOpen(t, root, testAgent, c.options())
@@ -1114,6 +1115,9 @@ func TestRenewThatFailsOrIsCutOffAtAnyStep(t *testing.T) {
 		point := ""
 		d.fail = func(p, path string) error {
 			points++
+			if points == 1 {
+				renewFirst = filepath.Base(path)
+			}
 			if points != step {
 				return nil
 			}
@@ -1165,6 +1169,11 @@ func TestRenewThatFailsOrIsCutOffAtAnyStep(t *testing.T) {
 		return points
 	}
 	steps := renewed(t, 0, false)
+	// A rewrite that fails half way can leave the store unusable, so it is not begun
+	// on a disk that has not just taken a write.
+	if renewFirst != headerName+tmpSuffix {
+		t.Errorf("Renew begins with %q", renewFirst)
+	}
 	if steps < 10 {
 		t.Fatalf("setup: only %d steps", steps)
 	}
