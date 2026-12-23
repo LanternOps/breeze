@@ -28,6 +28,7 @@ vi.mock('./SessionPickerModal', () => ({
       <>
         <button type="button" onClick={() => { onSelect(3); onClose(); }}>pick session 3</button>
         <button type="button" onClick={() => { onSelectSignInScreen(); onClose(); }}>pick sign-in screen</button>
+        <button type="button" onClick={onClose}>cancel</button>
       </>
     ) : null,
 }));
@@ -52,7 +53,8 @@ const res = (body: unknown, status = 200) =>
 function flag(state: 'on' | 'off' | 'unknown' | 'unreadable') {
   const known = state === 'on' || state === 'off';
   useFeaturesStore.setState({
-    features: { ...initialFeatures.features, browserDesktop: state === 'on' },
+    // While not known, a value from before must not count.
+    features: { ...initialFeatures.features, browserDesktop: state === 'on' || state === 'unknown' },
     loaded: state !== 'unknown',
     configOk: known,
   });
@@ -134,7 +136,7 @@ describe('Open in browser: the menu', () => {
 
   it('the built-in viewer still opens from the menu', async () => {
     platform('Linux x86_64');
-    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-builtin'));
     await waitFor(() => expect(deepLinks[0]).toMatch(/^breeze:\/\/connect\?session=sess-1/));
     expect(openSpy).not.toHaveBeenCalled();
@@ -144,7 +146,7 @@ describe('Open in browser: the menu', () => {
 describe('Open in browser: the main click', () => {
   it.each(['Win32', 'MacIntel'])('opens the built-in viewer on %s', async (value) => {
     platform(value);
-    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
     expect(main()).toHaveAttribute('title', 'Connect with the built-in viewer');
     fireEvent.click(main());
     await waitFor(() => expect(deepLinks).toHaveLength(1));
@@ -153,7 +155,7 @@ describe('Open in browser: the main click', () => {
 
   it('opens the browser on Linux, inside the click and without a request', async () => {
     platform('Linux x86_64');
-    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
     expect(main()).toHaveAttribute('title', 'Connect in the browser');
     fireEvent.click(main());
     expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1', ...TAB]]);
@@ -164,7 +166,7 @@ describe('Open in browser: the main click', () => {
   it('opens the built-in viewer on Linux once the check said no', async () => {
     platform('Linux x86_64');
     useSharedPreflight.setState({ state: 'unsupported' });
-    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
     fireEvent.click(main());
     await waitFor(() => expect(deepLinks).toHaveLength(1));
     expect(openSpy).not.toHaveBeenCalled();
@@ -196,7 +198,7 @@ describe('Open in browser: the main click', () => {
 
 describe('Open in browser: a host with several sessions', () => {
   const open = () => {
-    render(<ConnectDesktopButton deviceId="dev-1" helperLifecycleMode="on-demand" remoteAccessDefaultProviderId={null} />);
+    render(<ConnectDesktopButton deviceId="dev-1" helperLifecycleMode="on-demand" noDefaultTool />);
   };
 
   it('RDS: picker confirm opens #ws=<n>', () => {
@@ -225,9 +227,24 @@ describe('Open in browser: a host with several sessions', () => {
     expect(openSpy.mock.calls).toEqual([['/remote/desktop/dev-1#ws=3', ...TAB]]);
   });
 
+  it('the card of a viewer that did not open waits for the pick, which ends its session', async () => {
+    vi.useFakeTimers();
+    open();
+    fireEvent.click(main());
+    fireEvent.click(screen.getByText('pick session 3'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    log = [];
+    fireEvent.click(screen.getByText('pick session 3'));
+    expect(log).toEqual(['/remote/sessions/sess-1/end', 'open /remote/desktop/dev-1#ws=3']);
+  });
+
   it('a browser choice that was cancelled does not stick to the next main click', async () => {
     open();
     fireEvent.click(openMenu().getByTestId('connect-desktop-tool-browser'));
+    fireEvent.click(screen.getByText('cancel'));
+    expect(openSpy).not.toHaveBeenCalled();
     fireEvent.click(main());
     fireEvent.click(screen.getByText('pick session 3'));
     await waitFor(() => expect(deepLinks[0]).toMatch(/&targetSessionId=3$/));
@@ -330,7 +347,7 @@ describe('Open in browser: compact and icon', () => {
 
   it.each([{ compact: true }, { iconOnly: true }])('on Linux %o connects in the browser and offers the built-in viewer', async (variant) => {
     platform('Linux x86_64');
-    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} {...variant} />);
+    render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool {...variant} />);
     fireEvent.click(screen.getByTitle('Connect in the browser'));
     expect(openSpy).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('connect-desktop-tool-browser')).not.toBeInTheDocument();
@@ -349,6 +366,33 @@ describe('Open in browser: compact and icon', () => {
   });
 });
 
+describe('Open in browser: the entry beside a compact button', () => {
+  it('stays in place when the check fails on Linux, with the focus on it', () => {
+    platform('Linux x86_64');
+    render(<ConnectDesktopButton deviceId="dev-1" compact noDefaultTool />);
+    const viewer = screen.getByTestId('connect-desktop-tool-builtin');
+    viewer.focus();
+    act(() => useSharedPreflight.setState({ state: 'unsupported' }));
+    expect(screen.getByTestId('connect-desktop-tool-builtin')).toBe(viewer);
+    expect(viewer).toHaveFocus();
+    expect(screen.getByTestId('connect-desktop-tool-browser')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('is a button that Tab reaches outside a menu', () => {
+    render(<ConnectDesktopButton deviceId="dev-1" compact standalone />);
+    const entry = screen.getByTestId('connect-desktop-tool-browser');
+    expect(entry).not.toHaveAttribute('role');
+    expect(entry.tabIndex).toBe(0);
+  });
+
+  it('the icons differ when the main one opens the browser', () => {
+    platform('Linux x86_64');
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" iconOnly noDefaultTool />);
+    const icons = [...container.querySelectorAll('svg')].map((icon) => icon.getAttribute('class'));
+    expect(icons).toEqual([expect.stringContaining('globe'), expect.stringContaining('monitor')]);
+  });
+});
+
 describe('Open in browser: never a way around', () => {
   const variants = [{}, { compact: true }, { iconOnly: true }];
   const denied = [
@@ -361,7 +405,7 @@ describe('Open in browser: never a way around', () => {
 
   it.each(denied.flatMap(([name, props]) => variants.map((variant) => [name, { ...props, ...variant }] as const)))('%s: %o', (_, props) => {
     platform('Linux x86_64');
-    const { container } = render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} {...props} />);
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool {...props} />);
     expect(container.querySelector('[data-testid^="connect-desktop-tool"]')).toBeNull();
     fireEvent.pointerEnter(container.firstElementChild!);
     for (const button of container.querySelectorAll('button')) fireEvent.click(button);
@@ -372,7 +416,7 @@ describe('Open in browser: never a way around', () => {
   it.each(variants)('no permission: %o', (variant) => {
     grants.remote = false;
     platform('Linux x86_64');
-    const { container } = render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} {...variant} />);
+    const { container } = render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool {...variant} />);
     expect(container.querySelectorAll('button')).toHaveLength(1);
     fireEvent.click(container.querySelector('button')!);
     expect(openSpy).not.toHaveBeenCalled();
@@ -400,7 +444,7 @@ describe('Open in browser: flag off', () => {
   const hosts = [
     {}, { compact: true }, { iconOnly: true }, { disabled: true, disabledTitle: 'Device is offline' },
     { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: 'rustdesk' },
-    { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: null },
+    { remoteAccessProviders: TOOLS, remoteAccessDefaultProviderId: null, noDefaultTool: true },
   ];
 
   /** The markup with the menu open, without React's running ids. */
@@ -426,10 +470,27 @@ describe('Open in browser: flag off', () => {
     expect(preflight.start).not.toHaveBeenCalled();
   });
 
+  it('flag off keeps the menu and the titles of today', () => {
+    platform('Linux x86_64');
+    flag('off');
+    const view = render(<ConnectDesktopButton deviceId="dev-1" remoteAccessProviders={TOOLS} remoteAccessDefaultProviderId="rustdesk" />);
+    expect(main()).toHaveAttribute('title', 'Connect with RustDesk');
+    expect(items()).toEqual([expect.stringContaining('ScreenConnect'), 'Built-in viewer']);
+    view.unmount();
+    const compact = render(<ConnectDesktopButton deviceId="dev-1" compact noDefaultTool />);
+    expect(compact.container.querySelectorAll('button')).toHaveLength(1);
+    expect(compact.container.querySelector('button')).not.toHaveAttribute('title');
+    compact.unmount();
+    const icon = render(<ConnectDesktopButton deviceId="dev-1" iconOnly noDefaultTool />);
+    expect(icon.container.querySelectorAll('button')).toHaveLength(1);
+    expect(icon.container.querySelector('button')).toHaveAttribute('title', 'Connect Desktop');
+    expect(icon.container.firstElementChild!.className.trim()).toBe('relative');
+  });
+
   it('flag off hides every browser entry, on Linux too', async () => {
     platform('Linux x86_64');
     flag('off');
-    render(<ConnectDesktopButton deviceId="dev-1" remoteAccessDefaultProviderId={null} />);
+    render(<ConnectDesktopButton deviceId="dev-1" noDefaultTool />);
     expect(screen.queryByRole('button', { name: /choose how to connect/i })).not.toBeInTheDocument();
     expect(main()).not.toHaveAttribute('title');
     fireEvent.click(main());

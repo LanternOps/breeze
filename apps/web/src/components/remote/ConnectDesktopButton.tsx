@@ -75,11 +75,12 @@ interface Props {
    * offers these plus the built-in viewer. The server re-checks every pick.
    */
   remoteAccessProviders?: RemoteToolOption[] | null;
-  /**
-   * The tool the primary click launches (null = the built-in viewer). Leave it
-   * out where the screen does not know, or while it does not know yet.
-   */
+  /** The tool the primary click launches (null = the built-in viewer). */
   remoteAccessDefaultProviderId?: string | null;
+  /** From `hasNoDefaultTool`. Leave it out where the screen does not know: the click then asks the server. */
+  noDefaultTool?: boolean;
+  /** The compact button outside a menu. */
+  standalone?: boolean;
 }
 
 /**
@@ -104,7 +105,7 @@ function isLoginWindowRefusal(errorMessage: string | null | undefined): boolean 
   return typeof errorMessage === 'string' && errorMessage.includes(LOGIN_WINDOW_REFUSAL_CODE);
 }
 
-export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId }: Props) {
+export default function ConnectDesktopButton({ deviceId, className = '', compact = false, iconOnly = false, disabled = false, disabledTitle, isHeadless = false, desktopAccess = null, remoteAccessPolicy = null, helperLifecycleMode = null, remoteAccessProviders = null, remoteAccessDefaultProviderId = null, noDefaultTool = false, standalone = false }: Props) {
   const { t } = useTranslation('remote');
   // #11621: every Connect entry point renders this component, so the
   // `remote:access` gate lives here. Grants still loading (undefined) are not
@@ -155,6 +156,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   const connectMenu = buildConnectMenu({
     providers: toolOptions,
     defaultProviderId: remoteAccessDefaultProviderId,
+    noDefaultTool,
     browser: { flag: browserFlag, preflight },
     os: browserFlag ? detectOS() : null,
     needsVnc: canFallbackToVNC(desktopAccess, remoteAccessPolicy),
@@ -668,6 +670,8 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
     if (choice?.kind !== 'provider' && helperLifecycleMode === 'on-demand') {
       setPickerChoice(choice);
       setPickerOpen(true);
+      // The card of a viewer that did not open stays meanwhile: the pick ends its session.
+      if (choice?.kind === 'browser') clearTimeout(autoDismissTimerRef.current);
       return;
     }
     if (choice?.kind === 'browser') openDesktopTab();
@@ -1224,6 +1228,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   );
 
   if (iconOnly) {
+    const PrimaryIcon = primaryChoice === 'browser' ? Globe : Monitor;
     return (
       <div className={`relative ${browserItem ? 'flex ' : ''}${className}`} {...checkBrowser}>
         <button
@@ -1236,7 +1241,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
           {status === 'creating' || status === 'launching' ? (
             <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
           ) : (
-            <Monitor className="h-4 w-4" />
+            <PrimaryIcon className="h-4 w-4" />
           )}
         </button>
         <CompactConnectItems menu={connectMenu} iconOnly onChoose={handleChoose} />
@@ -1272,7 +1277,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
             <span className="sr-only"> {t('connectDesktopButton.opensNewWindow')}</span>
           )}
         </button>
-        <CompactConnectItems menu={connectMenu} onChoose={handleChoose} />
+        <CompactConnectItems menu={connectMenu} standalone={standalone} onChoose={handleChoose} />
         {fallbackContent}
         {deniedContent}
       {endingContent}
@@ -1293,7 +1298,7 @@ export default function ConnectDesktopButton({ deviceId, className = '', compact
   let primaryTitle = browserTitle;
   if (showToolMenu && defaultTool) primaryTitle = t('connectDesktopButton.split.connectWith', { name: defaultTool.label });
   // Not when the default is unknown: the click may then launch a tool.
-  else if (showToolMenu && !browserTitle && (toolOptions.length > 0 || remoteAccessDefaultProviderId === null)) {
+  else if (showToolMenu && !browserTitle && (toolOptions.length > 0 || noDefaultTool)) {
     primaryTitle = t('connectDesktopButton.split.connectWithBuiltIn');
   }
 

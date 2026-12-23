@@ -775,7 +775,7 @@ export default function QuickSupportPage() {
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {canConnect && selectedSession?.deviceId ? (
                 <span data-testid="quick-support-connect">
-                  <ConnectDesktopButton deviceId={selectedSession.deviceId} compact />
+                  <ConnectDesktopButton deviceId={selectedSession.deviceId} compact standalone />
                 </span>
               ) : (
                 !isTerminal && (

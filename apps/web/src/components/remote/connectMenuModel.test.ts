@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildConnectMenu, compactItems, type ConnectMenuInput } from './connectMenuModel';
+import { buildConnectMenu, hasNoDefaultTool, type ConnectMenuInput } from './connectMenuModel';
 
 const RUSTDESK = { id: 'rustdesk', label: 'RustDesk', kind: 'protocol' as const };
 const SCREENCONNECT = { id: 'sc', label: 'ScreenConnect', kind: 'web' as const };
@@ -8,6 +8,7 @@ const SCREENCONNECT = { id: 'sc', label: 'ScreenConnect', kind: 'web' as const }
 const menu = (input: Partial<ConnectMenuInput> = {}) => buildConnectMenu({
   providers: [],
   defaultProviderId: null,
+  noDefaultTool: true,
   browser: { flag: true, preflight: 'ok' },
   os: 'windows',
   needsVnc: false,
@@ -47,9 +48,9 @@ describe('buildConnectMenu', () => {
     expect(result.items.at(-1)).toMatchObject({ kind: 'browser', disabled: false, unsupported: false });
   });
 
-  it('Linux: a default tool that is not known, or not in the list, keeps the route that asks the server', () => {
-    expect(menu({ os: 'linux', defaultProviderId: undefined }).primary).toBe('builtin');
-    expect(menu({ os: 'linux', defaultProviderId: 'gone' }).primary).toBe('builtin');
+  it('Linux: unless it is sure that there is no default tool, the click asks the server', () => {
+    expect(menu({ os: 'linux', noDefaultTool: false }).primary).toBe('builtin');
+    expect(menu({ os: 'linux', noDefaultTool: false, defaultProviderId: 'gone' }).primary).toBe('builtin');
   });
 
   it.each(['windows', 'macos', null] as const)('%s → primary builtin, browser in menu', (os) => {
@@ -64,7 +65,7 @@ describe('buildConnectMenu', () => {
   });
 
   it('needsVnc keeps the VNC route and offers no browser, which has no VNC', () => {
-    expect(menu({ os: 'linux', needsVnc: true })).toEqual({ primary: 'vnc', items: [], sessionOptions: [] });
+    expect(menu({ os: 'linux', needsVnc: true })).toEqual({ primary: 'vnc', items: [], compactItems: [], sessionOptions: [] });
     expect(kinds({ needsVnc: true, providers: [RUSTDESK] })).toEqual(['rustdesk', 'builtin']);
   });
 
@@ -91,17 +92,32 @@ describe('buildConnectMenu', () => {
 });
 
 describe('compactItems', () => {
-  const compact = (input?: Partial<ConnectMenuInput>) => compactItems(menu(input)).map((item) => item.kind);
+  const compact = (input?: Partial<ConnectMenuInput>) => menu(input).compactItems.map((item) => item.kind);
 
   it('adds the browser beside the built-in viewer, and the built-in viewer beside the browser', () => {
     expect(compact()).toEqual(['browser']);
     expect(compact({ os: 'linux' })).toEqual(['builtin']);
-    expect(compact({ os: 'linux', browser: { flag: true, preflight: 'unsupported' } })).toEqual(['browser']);
+    expect(compact({ os: 'linux', noDefaultTool: false })).toEqual(['browser']);
+  });
+
+  it('keeps the built-in viewer in its place when the media check fails', () => {
+    expect(compact({ os: 'linux', browser: { flag: true, preflight: 'unsupported' } })).toEqual(['builtin', 'browser']);
   });
 
   it('lists no third-party tool, and nothing with the flag off', () => {
     expect(compact({ providers: [RUSTDESK] })).toEqual(['browser']);
     expect(compact({ browser: OFF })).toEqual([]);
     expect(compact({ browser: OFF, providers: [RUSTDESK] })).toEqual([]);
+  });
+});
+
+describe('hasNoDefaultTool', () => {
+  it('is sure only when the server says that none is set up', () => {
+    expect(hasNoDefaultTool({ hasRemoteAccessLauncher: false, remoteAccessLaunchSkipReason: 'no_provider_configured' })).toBe(true);
+    for (const reason of ['missing_device_identifier', 'provider_disabled', 'empty_url_template', 'config_error', null, undefined]) {
+      expect(hasNoDefaultTool({ hasRemoteAccessLauncher: false, remoteAccessLaunchSkipReason: reason })).toBe(false);
+    }
+    expect(hasNoDefaultTool({ hasRemoteAccessLauncher: true, remoteAccessLaunchSkipReason: null })).toBe(false);
+    expect(hasNoDefaultTool({})).toBe(false);
   });
 });

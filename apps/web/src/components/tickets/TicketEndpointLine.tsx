@@ -79,6 +79,7 @@ export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint,
           isHeadless={device.isHeadless}
           helperLifecycleMode={device.helperLifecycleMode}
           remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
+          noDefaultTool={device.noDefaultRemoteTool}
         />
       )}
     </div>

@@ -2,7 +2,7 @@ import { Globe, Monitor } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import type { ActionMenuItem } from '@/components/shared/ActionMenu';
-import { compactItems, type ConnectMenu } from './connectMenuModel';
+import type { ConnectMenu } from './connectMenuModel';
 
 /** A pick from the menu. */
 export type ConnectChoice = { kind: 'builtin' } | { kind: 'provider'; id: string } | { kind: 'browser' };
@@ -46,13 +46,15 @@ export function useConnectMenuItems({ items }: ConnectMenu, onChoose: (choice: C
 interface CompactProps {
   menu: ConnectMenu;
   iconOnly?: boolean;
+  /** Not inside a menu: a button of its own, which Tab reaches. */
+  standalone?: boolean;
   onChoose: (choice: ConnectChoice) => void;
 }
 
 /** The same choice for the buttons without a menu: one more entry under or beside the main one. */
-export function CompactConnectItems({ menu, iconOnly = false, onChoose }: CompactProps) {
+export function CompactConnectItems({ menu, iconOnly = false, standalone = iconOnly, onChoose }: CompactProps) {
   const { t } = useTranslation('remote');
-  return compactItems(menu).map((item) => {
+  return menu.compactItems.map((item) => {
     const browser = item.kind === 'browser';
     const label = browser ? t('connectDesktopButton.split.openInBrowser') : t('connectDesktopButton.split.builtInViewer');
     const reason = item.kind === 'browser' && item.unsupported ? t('connectDesktopButton.split.openInBrowserUnsupported') : undefined;
@@ -61,8 +63,8 @@ export function CompactConnectItems({ menu, iconOnly = false, onChoose }: Compac
       <button
         key={item.kind}
         type="button"
-        role={iconOnly ? undefined : 'menuitem'}
-        tabIndex={iconOnly ? undefined : -1}
+        role={standalone ? undefined : 'menuitem'}
+        tabIndex={standalone ? undefined : -1}
         data-testid={`connect-desktop-tool-${item.kind}`}
         aria-label={iconOnly ? label : undefined}
         aria-disabled={item.disabled || undefined}
