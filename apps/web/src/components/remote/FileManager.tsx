@@ -1291,6 +1291,9 @@ export default function FileManager({
           refreshDirectory(currentPath);
           addActivity('restore', paths, result, reason);
           if (result !== 'success') setShowActivity(true);
+        }} onPurgeLeft={({ paths, error: reason }) => {
+          addActivity('purge', paths, 'failure', reason);
+          setShowActivity(true);
         }} />
       ) : (
         <div

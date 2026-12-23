@@ -666,6 +666,32 @@ describe('FileManager and a backslash in a name', () => {
   });
 });
 
+describe('FileManager records a purge that left something', () => {
+  const trash = [{ ...file('/srv/a.txt'), trashId: 't-1', originalPath: '/srv/a.txt', deletedAt: '2026-04-11T10:00:00Z', isDirectory: false, sizeBytes: 1 }];
+  const empty = async (answered: object) => {
+    open('/srv', { path: '/srv', data: trash }, () => answer(answered));
+    await waitFor(() => expect(mockFetchWithAuth).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Trash' }));
+    fireEvent.click(await screen.findByText('Empty Trash'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Empty Trash' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  };
+
+  it('as one entry with the item and the reason, and the list opens', async () => {
+    await empty({ success: true, purged: 0, errors: ['t-1: directory not empty'] });
+    expect(await screen.findByText('File Activity')).toBeInTheDocument();
+    expect(screen.getAllByText('Purge')).toHaveLength(1);
+    expect(screen.getAllByText('Failed')).toHaveLength(1);
+    expect(screen.getAllByTitle(/could not be deleted permanently[^]*a\.txt: directory not empty/).length).toBeGreaterThan(0);
+  });
+
+  it('and records none when nothing was left', async () => {
+    await empty({ success: true, purged: 1 });
+    await screen.findByText('Empty Trash');
+    expect(screen.queryByText('File Activity')).toBeNull();
+  });
+});
+
 describe('FileManager records a restore as what it was', () => {
   it('a restore that failed for one item: failed, with the item and the reason, and the list opens', async () => {
     const trash = [{ ...file('/srv/a.txt'), trashId: 't-1', originalPath: '/srv/a.txt', deletedAt: '2026-04-11T10:00:00Z', isDirectory: false, sizeBytes: 1 }];

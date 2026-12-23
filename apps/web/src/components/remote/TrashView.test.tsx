@@ -64,7 +64,7 @@ describe('TrashView restore outcomes', () => {
       then();
       throw new UnverifiedOperationError('not known, may still happen');
     });
-    render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
+    render(<TrashView deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);
     await screen.findByText('/tmp/one.txt');
     fireEvent.click(screen.getByRole('button', { name: 'Empty Trash' }));
     fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Empty Trash' }));
@@ -74,7 +74,7 @@ describe('TrashView restore outcomes', () => {
 
   it('reads the trash again and does not say "failed" when nobody knows the outcome', async () => {
     mockRestoreFromTrash.mockRejectedValueOnce(new UnverifiedOperationError('may have been made'));
-    render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
+    render(<TrashView deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);
     await screen.findByText('/tmp/one.txt');
     fireEvent.click(screen.getAllByRole('checkbox')[0]!);
     fireEvent.click(screen.getByText(/Restore Selected/));
@@ -90,7 +90,7 @@ describe('TrashView restore outcomes', () => {
       ],
     });
 
-    render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
+    render(<TrashView deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);
     await screen.findByText('/tmp/one.txt');
 
     // Select all via header checkbox
@@ -110,7 +110,7 @@ describe('TrashView restore outcomes', () => {
       ],
     });
 
-    render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
+    render(<TrashView deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);
     await screen.findByText('/tmp/one.txt');
 
     const checkboxes = screen.getAllByRole('checkbox');
@@ -132,7 +132,7 @@ describe('TrashView restore outcomes', () => {
     });
     mockListTrash.mockResolvedValueOnce({ items: [], truncated: false });
 
-    render(<TrashView deviceId="dev-1" onRestore={() => {}} />);
+    render(<TrashView deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);
     await screen.findByText('/tmp/one.txt');
 
     const checkboxes = screen.getAllByRole('checkbox');
@@ -148,7 +148,7 @@ describe('TrashView restore outcomes', () => {
   it('names the whole trash when it is emptied', async () => {
     mockListTrash.mockResolvedValue({ items: twoItems, truncated: false });
     mockPurgeTrash.mockResolvedValue({ success: true });
-    render(<TrashView deviceId="dev-1" onRestore={vi.fn()} />);
+    render(<TrashView deviceId="dev-1" onRestore={vi.fn()} onPurgeLeft={vi.fn()} />);
     fireEvent.click(await screen.findByText('Empty Trash'));
     const buttons = await screen.findAllByRole('button', { name: /Empty Trash/ });
     fireEvent.click(buttons.at(-1)!);
@@ -158,14 +158,16 @@ describe('TrashView restore outcomes', () => {
 
 describe('TrashView says what the device could not do', () => {
   const [one, two] = twoItems;
+  const onPurgeLeft = vi.fn();
   beforeEach(() => {
+    onPurgeLeft.mockReset();
     mockListTrash.mockReset().mockResolvedValue({ items: twoItems, truncated: false });
     mockRestoreFromTrash.mockReset();
     mockPurgeTrash.mockReset();
   });
 
   const open = async (onRestore = vi.fn()) => {
-    render(<TrashView deviceId="dev-1" onRestore={onRestore} />);
+    render(<TrashView deviceId="dev-1" onRestore={onRestore} onPurgeLeft={onPurgeLeft} />);
     await screen.findByText(one!.originalPath);
     return onRestore;
   };
@@ -229,7 +231,7 @@ describe('TrashView says what the device could not do', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('3 items could not be deleted permanently.');
     expect(alert).toHaveTextContent('/tmp/2: b: busy');
-    expect(alert).toHaveTextContent('The device does not name 2 more.');
+    expect(alert).toHaveTextContent('The device does not name 2 of them.');
   });
 
   it('emptying the trash names what is left, also what was not in the list', async () => {
@@ -247,7 +249,7 @@ describe('TrashView says what the device could not do', () => {
     await purge(/^Empty Trash/);
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('2 items could not be deleted permanently.');
-    expect(alert).toHaveTextContent('The device does not name 1 more.');
+    expect(alert).toHaveTextContent('The device does not name 1 of them.');
   });
 
   it('says that the outcome is not known when the device did not report a count', async () => {
@@ -259,6 +261,69 @@ describe('TrashView says what the device could not do', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  describe('what a purge left behind', () => {
+    const left = { success: true, purged: 1, errors: ['trash-1: directory not empty'] };
+    const readAgain = async () => {
+      const reads = mockListTrash.mock.calls.length;
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(mockListTrash).toHaveBeenCalledTimes(reads + 1));
+      await screen.findByText('Empty');
+    };
+
+    it('stays on screen when the list no longer holds the item, until it is closed', async () => {
+      mockPurgeTrash.mockResolvedValue(left);
+      await open();
+      mockListTrash.mockResolvedValue({ items: [], truncated: false });
+      await purge(/^Empty Trash/);
+      expect(await screen.findByRole('alert')).toHaveTextContent('/tmp/one.txt: directory not empty');
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+
+      await readAgain();
+      expect(screen.getByRole('alert')).toHaveTextContent('/tmp/one.txt: directory not empty');
+      expect(screen.getByRole('alert')).toHaveTextContent(/may still be on the device/);
+
+      fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByText('Empty')).toBeInTheDocument();
+    });
+
+    it('goes when the trash was emptied again and nothing was left', async () => {
+      mockPurgeTrash.mockResolvedValueOnce(left).mockResolvedValueOnce({ success: true, purged: 2 });
+      await open();
+      await purge(/^Empty Trash/);
+      await screen.findByRole('alert');
+      await purge(/^Empty Trash/);
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    });
+
+    it('stays when emptying again was refused', async () => {
+      mockPurgeTrash.mockResolvedValueOnce(left).mockRejectedValueOnce(new Error('The device is offline.'));
+      await open();
+      await purge(/^Empty Trash/);
+      await screen.findByRole('alert');
+      await purge(/^Empty Trash/);
+      await screen.findByText('The device is offline.');
+      expect(screen.getByText(/one\.txt: directory not empty/)).toBeInTheDocument();
+    });
+
+    it('gives no exact number when the device named as many as it names at most', async () => {
+      mockPurgeTrash.mockResolvedValue({ success: true, purged: 3, errors: Array.from({ length: 32 }, (_, i) => `id-${i}: in use`) });
+      await open();
+      await purge(/^Empty Trash/);
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('At least 32 items could not be deleted permanently.');
+      expect(alert).toHaveTextContent('The device names at most 32 items.');
+    });
+
+    it('is told once, for the Activity list', async () => {
+      mockPurgeTrash.mockResolvedValue(left);
+      await open();
+      await purge(/^Empty Trash/);
+      await screen.findByRole('alert');
+      expect(onPurgeLeft.mock.calls).toEqual([[{ paths: ['/tmp/one.txt'], error: expect.stringContaining('directory not empty') }]]);
+    });
+  });
+
   it('says nothing of the kind when all went', async () => {
     mockPurgeTrash.mockResolvedValue({ success: true, purged: 2 });
     await open();
@@ -266,5 +331,6 @@ describe('TrashView says what the device could not do', () => {
     await waitFor(() => expect(mockListTrash).toHaveBeenCalledTimes(2));
     await screen.findByText(one!.originalPath);
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(onPurgeLeft).not.toHaveBeenCalled();
   });
 });

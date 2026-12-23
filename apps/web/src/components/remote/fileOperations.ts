@@ -91,28 +91,41 @@ export type PurgeAnswer = {
   errors?: string[];
 };
 
+/** The agent names no more items than this in one answer (`maxTrashPurgeErrors` in `agent/internal/remote/tools/fileops.go`). */
+export const PURGE_NAMES_MAX = 32;
+
 /**
  * What a purge left behind: each item by the path it was deleted from, and how many the device did not name.
  * `remaining` is how many items the trash still holds, read after everything was to go.
+ * `atLeast`: the device named as many as it can, so there may be more than `count`.
  */
 export function purgeLeftovers(
   answer: PurgeAnswer,
   asked: string[] | 'all',
   items: TrashItem[],
   remaining: number | null,
-): { count: number; named: string[]; unnamed: number } {
+): { count: number; atLeast: boolean; named: string[]; unnamed: number; paths: string[] } {
   // An id can hold ": " itself, so the longest one that fits is meant.
   const byLength = [...items].sort((a, b) => b.trashId.length - a.trashId.length);
-  const named = (answer.errors ?? []).map((entry) => {
+  const entries = (answer.errors ?? []).map((entry) => {
     const item = byLength.find(({ trashId }) => entry.startsWith(`${trashId}: `));
-    return item ? `${item.originalPath}${entry.slice(item.trashId.length)}` : entry;
+    return item
+      ? { path: item.originalPath, text: `${item.originalPath}${entry.slice(item.trashId.length)}` }
+      : { path: entry.split(': ')[0]!, text: entry };
   });
+  const named = entries.map(({ text }) => text);
   // Something put into the trash meanwhile is no leftover: the list counts only when the device named one.
   const missing = asked === 'all'
     ? (named.length > 0 ? remaining ?? 0 : 0)
     : asked.length - (answer.purged ?? asked.length);
   const count = Math.max(named.length, missing);
-  return { count, named, unnamed: count - named.length };
+  return {
+    count,
+    atLeast: named.length >= PURGE_NAMES_MAX,
+    named,
+    unnamed: count - named.length,
+    paths: entries.map(({ path }) => path),
+  };
 }
 
 export async function purgeTrash(

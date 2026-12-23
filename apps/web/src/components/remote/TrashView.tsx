@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, type ReactNode } from 'react';
 import {
   Trash2,
   RotateCcw,
@@ -7,12 +7,14 @@ import {
   File,
   Loader2,
   AlertTriangle,
+  X,
 } from 'lucide-react';
 import {
   listTrash,
   restoreFromTrash,
   purgeTrash,
   purgeLeftovers,
+  PURGE_NAMES_MAX,
   summarizeBulkResults,
   bulkReasons,
   UnverifiedOperationError,
@@ -31,6 +33,8 @@ type TrashViewProps = {
   deviceId: string;
   /** A restore was asked for and this is how it ended. The files on the device may have changed. */
   onRestore: (outcome: RestoreOutcome) => void;
+  /** A purge left something behind: where those the device named were deleted from, and what the page says about it. */
+  onPurgeLeft: (left: { paths: string[]; error: string }) => void;
 };
 
 export type RestoreOutcome = {
@@ -53,14 +57,19 @@ function formatSize(bytes?: number): string {
   return `${formatNumber(bytes / (1024 * 1024 * 1024 * 1024), { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TB`;
 }
 
-export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
+export default function TrashView({ deviceId, onRestore, onPurgeLeft }: TrashViewProps) {
   const { t } = useTranslation('remote');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<TrashItem[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The list itself could not be read: only then does reading it again repeat what failed.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
+  // What a purge left behind. The device can drop an item from its list and
+  // still hold its data, so no read of the list takes this back.
+  const [purgeNote, setPurgeNote] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [actionLoading, setActionLoading] = useState<
     'restore' | 'purge' | 'empty' | null
@@ -76,12 +85,14 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
       const data = await listTrash(deviceId, stableT('trashView.errors.load'));
       setItems(data.items);
       setTruncated(data.truncated);
+      setLoadFailed(false);
       setSelected(new Set());
       return data.items.length;
     } catch (err) {
       const message =
         err instanceof Error ? err.message : stableT('trashView.errors.load');
       setError(message);
+      setLoadFailed(true);
       setItems([]);
       setTruncated(false);
       return null;
@@ -191,11 +202,19 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
       }
       const left = purgeLeftovers(answer, asked, items, remaining);
       if (left.count > 0) {
-        setError([
-          t('trashView.purgeLeft', { count: left.count }),
+        const names = left.atLeast
+          ? [t('trashView.purgeNamesAtMost', { count: PURGE_NAMES_MAX })]
+          : left.unnamed > 0 ? [t('trashView.purgeUnnamed', { count: left.unnamed })] : [];
+        const note = [
+          left.atLeast ? t('trashView.purgeLeftAtLeast', { count: left.count }) : t('trashView.purgeLeft', { count: left.count }),
           ...left.named,
-          ...(left.unnamed > 0 ? [t('trashView.purgeUnnamed', { count: left.unnamed })] : []),
-        ].join('\n'));
+          ...names,
+          t('trashView.purgeLeftHint'),
+        ].join('\n');
+        setPurgeNote(note);
+        onPurgeLeft({ paths: left.paths, error: note });
+      } else if (action === 'empty') {
+        setPurgeNote(null);
       }
     } catch (err) {
       if (await wasUnverified(err)) return;
@@ -205,7 +224,7 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     } finally {
       setActionLoading(null);
     }
-  }, [confirmAction, deviceId, selected, items, fetchTrash, wasUnverified, t]);
+  }, [confirmAction, deviceId, selected, items, fetchTrash, wasUnverified, onPurgeLeft, t]);
 
   const allSelected = items.length > 0 && selected.size === items.length;
   const someSelected = selected.size > 0 && selected.size < items.length;
@@ -218,19 +237,40 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
     </div>
   );
 
+  const purgeBanner = purgeNote && (
+    <div role="alert" className="flex items-start gap-2 border-b border-red-800 bg-red-900/30 px-4 py-2 text-xs text-red-400">
+      <p className="max-h-40 min-w-0 flex-1 overflow-auto whitespace-pre-line">{purgeNote}</p>
+      <button
+        type="button"
+        onClick={() => setPurgeNote(null)}
+        aria-label={t('common:actions.close')}
+        className="shrink-0 rounded p-0.5 hover:bg-red-900/50"
+      >
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  );
+  // One place in every state, so that a read of the list does not take it away and announce it anew.
+  const framed = (body: ReactNode) => (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {purgeBanner}
+      {body}
+    </div>
+  );
+
   // Loading state
   if (loading) {
-    return (
+    return framed(
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
         <Loader2 className="h-8 w-8 animate-spin" />
         <p className="mt-3 text-sm">{t('trashView.loading')}</p>
-      </div>
+      </div>,
     );
   }
 
   // Error state
   if (error && items.length === 0) {
-    return (
+    return framed(
       <>
       {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
@@ -241,16 +281,16 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           onClick={fetchTrash}
           className="mt-3 text-xs text-blue-400 hover:underline"
         >
-          {t('common:actions.retry')}
+          {loadFailed ? t('common:actions.retry') : t('common:actions.refresh')}
         </button>
       </div>
-      </>
+      </>,
     );
   }
 
   // Empty state
   if (items.length === 0 && !truncated) {
-    return (
+    return framed(
       <>
       {warningBanner}
       <div className="flex flex-col items-center justify-center py-16 text-gray-400">
@@ -265,12 +305,12 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
           {t('common:actions.refresh')}
         </button>
       </div>
-      </>
+      </>,
     );
   }
 
-  return (
-    <div className="flex flex-col">
+  return framed(
+    <>
       {/* Action bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-700 bg-gray-900/50 px-4 py-2">
         <div className="flex items-center gap-2">
@@ -442,6 +482,6 @@ export default function TrashView({ deviceId, onRestore }: TrashViewProps) {
         variant="destructive"
         isLoading={actionLoading !== null}
       />
-    </div>
+    </>,
   );
 }
