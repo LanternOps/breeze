@@ -2,11 +2,13 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 
 interface Props {
   requiresUsername: boolean;
+  /** The previous answer to this prompt was refused by the device. */
+  rejected?: boolean;
   onSubmit: (creds: { username?: string; password: string }) => void;
   onCancel: () => void;
 }
 
-export default function CredentialsPromptModal({ requiresUsername, onSubmit, onCancel }: Props) {
+export default function CredentialsPromptModal({ requiresUsername, rejected, onSubmit, onCancel }: Props) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const firstInputRef = useRef<HTMLInputElement>(null);
@@ -78,6 +80,11 @@ export default function CredentialsPromptModal({ requiresUsername, onSubmit, onC
             ? 'Enter a macOS user account with Screen Sharing access.'
             : 'Enter the VNC password configured in System Settings.'}
         </p>
+        {rejected && (
+          <p role="alert" className="mb-4 text-sm text-red-400">
+            {requiresUsername ? 'The name or password was not accepted. Try again.' : 'The password was not accepted. Try again.'}
+          </p>
+        )}
         {requiresUsername && (
           <input
             ref={firstInputRef}

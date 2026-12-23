@@ -47,6 +47,7 @@ func projectSpoolRows(previous, base, journalBytes, perBase uint64) uint64 {
 // base and decision sorts borrow Dir. The run closes their shared workspace
 // after all of them have finished, including on failure or cancellation.
 type fileSpool struct {
+	names *autoSelection
 	*extsort.Dir
 	// leaf is the verified .breeze-file-spool directory and run is a locked slot below it,
 	// opened through it. Every create, open and removal in the workspace

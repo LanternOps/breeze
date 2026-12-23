@@ -156,8 +156,13 @@ func (j *snapshotJournal) recordVerification(entry SnapshotFile, v journalVerifi
 	return nil
 }
 
+func (j *snapshotJournal) sameKey(f SnapshotFile, key string) bool {
+	name := journalEntryKey(f)
+	return name == key || j.replay != nil && j.replay.names.liveKey(name) == j.replay.names.liveKey(key)
+}
+
 func (j *snapshotJournal) currentFor(key string) *journalEntryLine {
-	if j.current != nil && journalEntryKey(j.current.SnapshotFile) == key {
+	if j.current != nil && j.sameKey(j.current.SnapshotFile, key) {
 		return j.current
 	}
 	return nil
@@ -185,7 +190,7 @@ func (j *snapshotJournal) latestForClear(key string, prior *journalEntryLine) *j
 		if line == nil || line.joinedSeq <= prior.joinedSeq {
 			return prior
 		}
-		if journalEntryKey(line.SnapshotFile) == key {
+		if j.sameKey(line.SnapshotFile, key) {
 			return line
 		}
 	}
@@ -211,7 +216,7 @@ func (j *snapshotJournal) clearVerification(key string, joined ...journalEntryLi
 	// Only the default journal supports random access by key.
 	if j.appendOnly {
 		prior := j.currentFor(key)
-		if prior == nil && len(joined) == 1 && journalEntryKey(joined[0].SnapshotFile) == key {
+		if prior == nil && len(joined) == 1 && j.sameKey(joined[0].SnapshotFile, key) {
 			// Another evidence write may have displaced this key's newer
 			// proof. A redundant plain line is cheaper than losing the journal,
 			// but only when we can recover its latest metadata.
@@ -987,6 +992,11 @@ func (v *resumeVerifier) startNextWindow(ctx context.Context) error {
 // independently of the order in which the broker answers.
 func (v *resumeVerifier) metadataMatch(ctx context.Context, key string, e SnapshotFile) (bool, error) {
 	if v.journal.appendOnly {
+		// Lookahead uses the receipt spelling. Use that same spelling
+		// for the request only after matching the walk to this receipt.
+		if v.journal.sameKey(e, key) {
+			key = journalEntryKey(e)
+		}
 		// A source key alone cannot carry a positive HEAD across a
 		// retraction, displacement or replacement of the upload proof.
 		proof := v.uploadProof(key)

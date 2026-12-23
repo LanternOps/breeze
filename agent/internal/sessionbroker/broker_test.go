@@ -588,125 +588,34 @@ func TestPreferredDesktopSession_LoginWindow_DeterministicRegardlessOfOrder(t *t
 	}
 }
 
-func TestCloseSessionsByDesktopContext(t *testing.T) {
-	now := time.Now()
+func TestSessionsByDesktopContext(t *testing.T) {
+	sessions := make(map[string]*Session)
+	for id, desktopContext := range map[string]string{
+		"user-desktop-1": ipc.DesktopContextUserSession,
+		"user-desktop-2": ipc.DesktopContextUserSession,
+		"login-desktop":  ipc.DesktopContextLoginWindow,
+		"notify-only":    "",
+	} {
+		server, client := createSocketPair(t)
+		t.Cleanup(func() { _ = client.Close() })
+		session := NewSession(ipc.NewConn(server), 1000, "1000", "alice", "", id, []string{"desktop"})
+		session.DesktopContext = desktopContext
+		sessions[id] = session
+	}
+	b := &Broker{sessions: sessions, byIdentity: make(map[string][]*Session)}
 
-	userSess, userClient := createSocketPair(t)
-	defer userClient.Close()
-	userSession := NewSession(ipc.NewConn(userSess), 1000, "1000", "alice", "", "user-desktop", []string{"desktop"})
-	userSession.BinaryKind = ipc.HelperBinaryDesktopHelper
-	userSession.DesktopContext = ipc.DesktopContextUserSession
-	userSession.Capabilities = &ipc.Capabilities{CanCapture: true}
-	userSession.ConnectedAt = now
-
-	loginSess, loginClient := createSocketPair(t)
-	defer loginClient.Close()
-	loginSession := NewSession(ipc.NewConn(loginSess), 0, "0", "loginwindow", "", "login-desktop", []string{"desktop"})
-	loginSession.BinaryKind = ipc.HelperBinaryDesktopHelper
-	loginSession.DesktopContext = ipc.DesktopContextLoginWindow
-	loginSession.Capabilities = &ipc.Capabilities{CanCapture: true}
-	loginSession.ConnectedAt = now
-
-	notifySess, notifyClient := createSocketPair(t)
-	defer notifyClient.Close()
-	notifySession := NewSession(ipc.NewConn(notifySess), 1000, "1000", "alice", "", "notify-only", []string{"notify"})
-	notifySession.ConnectedAt = now
-
-	b := &Broker{
-		sessions: map[string]*Session{
-			userSession.SessionID:   userSession,
-			loginSession.SessionID:  loginSession,
-			notifySession.SessionID: notifySession,
-		},
-		byIdentity: make(map[string][]*Session),
+	matches := b.SessionsByDesktopContext(ipc.DesktopContextUserSession)
+	got := make(map[string]bool)
+	for _, s := range matches {
+		got[s.SessionID] = true
+	}
+	if len(matches) != 2 || !got["user-desktop-1"] || !got["user-desktop-2"] {
+		t.Fatalf("user_session helpers = %v, want the two user desktops", got)
 	}
 
-	closed := b.CloseSessionsByDesktopContext(ipc.DesktopContextUserSession)
-	if closed != 1 {
-		t.Fatalf("CloseSessionsByDesktopContext returned %d, want 1", closed)
-	}
-
-	// Verify user session was closed. Note: without RecvLoop running,
-	// removeSession won't fire, so we check the session's closed field
-	// directly instead of using SessionByID.
-	userSession.mu.Lock()
-	userClosed := userSession.closed
-	userSession.mu.Unlock()
-	if !userClosed {
-		t.Fatal("user-desktop session should be closed")
-	}
-
-	// Verify login and notify sessions were NOT closed.
-	loginSession.mu.Lock()
-	loginClosed := loginSession.closed
-	loginSession.mu.Unlock()
-	if loginClosed {
-		t.Fatal("login-desktop session should not be closed")
-	}
-
-	notifySession.mu.Lock()
-	notifyClosed := notifySession.closed
-	notifySession.mu.Unlock()
-	if notifyClosed {
-		t.Fatal("notify-only session should not be closed")
-	}
-}
-
-func TestCloseSessionsByDesktopContext_MultipleMatches(t *testing.T) {
-	now := time.Now()
-
-	sess1Conn, sess1Client := createSocketPair(t)
-	defer sess1Client.Close()
-	sess1 := NewSession(ipc.NewConn(sess1Conn), 1000, "1000", "alice", "", "user-desktop-1", []string{"desktop"})
-	sess1.DesktopContext = ipc.DesktopContextUserSession
-	sess1.ConnectedAt = now
-
-	sess2Conn, sess2Client := createSocketPair(t)
-	defer sess2Client.Close()
-	sess2 := NewSession(ipc.NewConn(sess2Conn), 1000, "1000", "alice", "", "user-desktop-2", []string{"desktop"})
-	sess2.DesktopContext = ipc.DesktopContextUserSession
-	sess2.ConnectedAt = now
-
-	loginConn, loginClient := createSocketPair(t)
-	defer loginClient.Close()
-	loginSess := NewSession(ipc.NewConn(loginConn), 0, "0", "loginwindow", "", "login-desktop", []string{"desktop"})
-	loginSess.DesktopContext = ipc.DesktopContextLoginWindow
-	loginSess.ConnectedAt = now
-
-	b := &Broker{
-		sessions: map[string]*Session{
-			sess1.SessionID:     sess1,
-			sess2.SessionID:     sess2,
-			loginSess.SessionID: loginSess,
-		},
-		byIdentity: make(map[string][]*Session),
-	}
-
-	closed := b.CloseSessionsByDesktopContext(ipc.DesktopContextUserSession)
-	if closed != 2 {
-		t.Fatalf("CloseSessionsByDesktopContext returned %d, want 2", closed)
-	}
-
-	sess1.mu.Lock()
-	s1Closed := sess1.closed
-	sess1.mu.Unlock()
-	sess2.mu.Lock()
-	s2Closed := sess2.closed
-	sess2.mu.Unlock()
-	if !s1Closed || !s2Closed {
-		t.Fatalf("both user sessions should be closed: sess1=%v, sess2=%v", s1Closed, s2Closed)
-	}
-
-	loginSess.mu.Lock()
-	lClosed := loginSess.closed
-	loginSess.mu.Unlock()
-	if lClosed {
-		t.Fatal("login session should not be closed")
-	}
-
-	// No-match case: returns 0 without panic.
-	if b.CloseSessionsByDesktopContext("nonexistent") != 0 {
-		t.Fatal("expected 0 for nonexistent context")
+	// No-match case: empty without panic.
+	if n := len(b.SessionsByDesktopContext("nonexistent")); n != 0 {
+		t.Fatalf("sessions for an unknown context = %d, want 0", n)
 	}
 }
 

@@ -270,6 +270,7 @@ func openSnapshotJournalAt(path journalPath, identity string, maxAge time.Durati
 // journal releases only the replay runs, never sibling walk or base runs.
 func openSpoolingJournal(path journalPath, identity string, maxAge time.Duration, workspace *fileSpool, budget int) (*snapshotJournal, bool, error) {
 	builder := newJournalReplay(workspace.Dir, budget)
+	builder.names = workspace.names
 	j, resumed, err := openJournalFile(path, identity, maxAge, builder)
 	// Stale, mismatched and corrupt journals may have left partial runs.
 	if closeErr := builder.lines.Close(); closeErr != nil {

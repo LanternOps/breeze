@@ -5901,5 +5901,14 @@
     "presetLabel": "Sede: {{name}}",
     "empty": "Nessun dispositivo presso {{name}} per ora",
     "addDevice": "Aggiungi dispositivo"
+  },
+  "deviceRecord": {
+    "object": "dispositivo",
+    "hostname": "Nome host",
+    "os": "Sistema operativo",
+    "agent": "Agente",
+    "forbidden": "Non hai accesso a questo dispositivo.",
+    "errorTitle": "Impossibile caricare questo dispositivo",
+    "notFoundDetail": "Dispositivo non trovato. Potrebbe essere stato eliminato oppure il link non è aggiornato."
   }
 }
