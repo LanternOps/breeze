@@ -68,10 +68,14 @@ func TestRecoveryLinks_InPlaceTheLinkStaysWhenItsVolumeIsAway(t *testing.T) {
 		}
 		comesBack()
 		wantFile(t, filepath.Join(link, "db"), "db of the machine")
+		if !strings.Contains(t.Name(), "another_kind") { // One that stood there was not touched.
+			wantOpenFolder(t, link)
+		}
 		if res = recoverLinks(t, attested, nil, nil, entries...); res.Status != "completed" || res.FilesRestored != 3 {
 			t.Fatalf("second run = %+v", res)
 		}
 		wantFile(t, filepath.Join(data, "conf", "a"), "a")
+		wantOpenFolder(t, link)
 	})
 }
 
@@ -246,6 +250,38 @@ func TestRecoveryLinks_AnotherJunctionOnTheWayStays(t *testing.T) {
 	wantLinkTo(t, dest, old)
 }
 
+// The target of a link can name a folder with a short name (`PROGRA~1`), the
+// backup with the long one. A link that belongs there is found all the same.
+func TestRecoveryLinks_ShortNamesOnTheWay(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder := filepath.Join(root, "Program Files")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, "x", filepath.Join(root, "probe"))
+	short := filepath.Join(root, "PROGRA~1")
+	orig := longNames
+	longNames = func(path string) string { return strings.Replace(path, "PROGRA~1", "Program Files", 1) }
+	t.Cleanup(func() { longNames = orig })
+	dest := filepath.Join(folder, "cur")
+	e, ok := placeEntry(dest, dest, linkcontent.Link)
+	found, err := linkcontent.Find(func(_ bool, visit func(linkcontent.Entry) error) error { return visit(e) }, linkcontent.MapIndex{}, nil)
+	if !ok || err != nil {
+		t.Fatal(err)
+	}
+	r := &recoveryLinks{found: found, standing: map[string]string{}, carriers: map[string]*carrier{}}
+	r.each = func(visit func(recordedLink) error) error {
+		return visit(recordedLink{Entry: e, orig: dest, dest: dest, target: "v1", file: &manifestFile{SourcePath: dest, Kind: "symlink", LinkTarget: "v1"}})
+	}
+	if err := r.putLinkAt(filepath.Join(short, "cur")); err != nil {
+		t.Fatal(err)
+	}
+	wantLinkTo(t, dest, "v1")
+}
+
 // Two spellings of one folder are one folder: the content passes.
 func TestRecoveryLinks_ContentPassesWhenTheLinkLeadsToTheSameFolder(t *testing.T) {
 	root := t.TempDir()
@@ -258,14 +294,15 @@ func TestRecoveryLinks_ContentPassesWhenTheLinkLeadsToTheSameFolder(t *testing.T
 	cur, alias := filepath.Join(root, "cur"), filepath.Join(root, "alias")
 	symlinkOrSkip(t, v1, alias)
 	symlinkOrSkip(t, alias, cur)
-	r := &recoveryLinks{standing: map[string]string{cur: v1}}
+	r := &recoveryLinks{standing: map[string]string{}}
+	r.standing[r.key(cur)] = v1
 	if link, wrong := r.wrongLink(filepath.Join(cur, "a"), "", false); wrong {
 		t.Fatalf("%s leads to the recorded folder, but was refused", link)
 	}
 	if _, wrong := r.wrongLink(filepath.Join(cur, "a"), "", true); !wrong {
 		t.Fatal("a mapped destination has no link of its own")
 	}
-	r.standing[cur] = other
+	r.standing[r.key(cur)] = other
 	if _, wrong := r.wrongLink(filepath.Join(cur, "a"), "", false); !wrong {
 		t.Fatal("a link to another folder was followed")
 	}

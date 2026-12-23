@@ -220,7 +220,8 @@ func (r *recoveryLinks) refused(dest string) bool {
 
 // create puts the link at its path: over another link, a file or an empty
 // folder, never over a folder with content. A link that is there already is
-// not touched.
+// not touched. The backup holds content behind the link, so it leads to a
+// folder, also when that is missing now.
 func (l *recordedLink) create() error {
 	info, err := os.Lstat(l.dest)
 	if err == nil && l.stands(info) {
@@ -230,7 +231,7 @@ func (l *recordedLink) create() error {
 		return errors.New("a volume or another special folder stands there")
 	}
 	if l.junction == nil {
-		return restoreContentlessEntry(l.dest, *l.file)
+		return recreateSymlink(l.target, l.dest, linkToFolder)
 	}
 	if err == nil && (info.IsDir() || isLink(l.dest, info)) {
 		if err := os.Remove(l.dest); err != nil {
@@ -278,7 +279,11 @@ func (r *recoveryLinks) giveWay(c *carrier) {
 // lead to one.
 func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 	place, followErr := follow(c.dest, r.putLinkAt)
-	info, err := os.Stat(c.dest)
+	info, err := statFn(c.dest)
+	if err != nil && followErr == nil {
+		// Windows opens no folder through a link of the wrong kind.
+		info, err = statFn(place)
+	}
 	if err != nil {
 		switch {
 		case errors.Is(followErr, errLinkLoop):
@@ -289,7 +294,7 @@ func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 			mkdirAllFn(place, 0o750) != nil:
 			return false
 		}
-		if info, err = os.Stat(c.dest); err != nil {
+		if info, err = statFn(place); err != nil {
 			return false
 		}
 	}
@@ -300,15 +305,15 @@ func (r *recoveryLinks) leadsToFolder(c *carrier) bool {
 	return c.junction != nil || linkOpensFolder(c.dest) || c.remake() == nil
 }
 
-// remake creates the symlink anew now that it leads to a folder: Windows
-// fixes at its creation whether a link does. The old one stays until the new
-// one is there.
+// remake creates a symlink of the machine anew that leads to a folder but is
+// a link to a file: Windows fixes the kind at its creation. The old one stays
+// until the new one is there.
 func (c *carrier) remake() error {
 	aside, err := integrity.StagingPath(filepath.Dir(c.dest))
 	if err != nil {
 		return err
 	}
-	if err := symlinkFile(c.target, aside); err != nil {
+	if err := linkToFolder(c.target, aside); err != nil {
 		return err
 	}
 	if err := os.Remove(c.dest); err != nil {
@@ -318,6 +323,16 @@ func (c *carrier) remake() error {
 	return os.Rename(aside, c.dest)
 }
 
+// linkToFolder creates a symlink that leads to a folder. Windows has two
+// kinds of links. os.Symlink takes the kind from the target, which can be
+// missing: that makes a link to a file, which opens no folder later.
+func linkToFolder(target, path string) error {
+	if _, err := statFn(linkDestination(path, target)); err == nil {
+		return symlinkFile(target, path)
+	}
+	return symlinkFolderFn(target, path)
+}
+
 // putLinkAt puts the recorded link that belongs at place there, if one does
 // and is still missing: no folder may take its place. Its own turn comes
 // later and finds it done.
@@ -325,7 +340,7 @@ func (r *recoveryLinks) putLinkAt(place string) error {
 	if r.pending == nil {
 		r.findPending()
 	}
-	l := r.pending[r.key(place)]
+	l := r.pending[r.key(longNames(place))]
 	if l == nil {
 		return nil
 	}
@@ -379,7 +394,7 @@ func (r *recoveryLinks) findPending() {
 			folder, _ = follow(parent, nil) // As far as it goes.
 			folders[parent] = folder
 		}
-		r.pending[r.key(filepath.Join(folder, filepath.Base(l.dest)))] = &l
+		r.pending[r.key(longNames(filepath.Join(folder, filepath.Base(l.dest))))] = &l
 		return nil
 	})
 }

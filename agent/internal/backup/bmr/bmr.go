@@ -45,6 +45,7 @@ const (
 // why ownership is best-effort (EPERM is common when not running as root).
 var (
 	mkdirAllFn  = os.MkdirAll
+	statFn      = os.Stat
 	chmodFile   = os.Chmod
 	chtimesFile = os.Chtimes
 	// applyWinAttrsFile reapplies the manifest's captured Windows file
@@ -1658,20 +1659,7 @@ func symlinkAncestorBase(origPath, targetPath string) string {
 func restoreContentlessEntry(targetPath string, file manifestFile) error {
 	switch file.Kind {
 	case "symlink":
-		if mkErr := mkdirAllFn(filepath.Dir(targetPath), 0o750); mkErr != nil {
-			return mkErr
-		}
-		if existing, statErr := os.Lstat(targetPath); statErr == nil {
-			if existing.Mode()&os.ModeSymlink != 0 {
-				if cur, readErr := os.Readlink(targetPath); readErr == nil && cur == file.LinkTarget {
-					return nil // already correct (resume / idempotent replay)
-				}
-			}
-			if rmErr := os.Remove(targetPath); rmErr != nil {
-				return rmErr
-			}
-		}
-		return symlinkFile(file.LinkTarget, targetPath)
+		return recreateSymlink(file.LinkTarget, targetPath, symlinkFile)
 	case "dir":
 		// Placeholder (review fix, #5493): mirrors backup.RestoreContentlessEntry's
 		// KindDir case (agent/internal/backup/restore.go) — an already-existing
@@ -1698,6 +1686,25 @@ func restoreContentlessEntry(targetPath string, file manifestFile) error {
 	default:
 		return fmt.Errorf("entry %s has content; use the download path", restoreSourcePath(file))
 	}
+}
+
+// recreateSymlink puts a symlink at targetPath with create, over another
+// link, a file or an empty folder. One that is already right stays.
+func recreateSymlink(linkTarget, targetPath string, create func(target, path string) error) error {
+	if err := mkdirAllFn(filepath.Dir(targetPath), 0o750); err != nil {
+		return err
+	}
+	if existing, err := os.Lstat(targetPath); err == nil {
+		if existing.Mode()&os.ModeSymlink != 0 {
+			if cur, err := os.Readlink(targetPath); err == nil && cur == linkTarget {
+				return nil // already correct (resume / idempotent replay)
+			}
+		}
+		if err := os.Remove(targetPath); err != nil {
+			return err
+		}
+	}
+	return create(linkTarget, targetPath)
 }
 
 // clearReadOnly clears the owner-write bit on dst so a subsequent

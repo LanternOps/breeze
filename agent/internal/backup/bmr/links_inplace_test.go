@@ -17,10 +17,12 @@ import (
 // What stands at the path of a recorded link before a recovery in place.
 var machineStates = map[string]func(t *testing.T, link, target, elsewhere string){
 	"nothing":       func(*testing.T, string, string, string) {},
-	"the same link": func(t *testing.T, link, target, _ string) { symlinkOrSkip(t, target, link) },
-	"another link":  func(t *testing.T, link, _, elsewhere string) { symlinkOrSkip(t, elsewhere, link) },
-	"a dead link":   func(t *testing.T, link, _, _ string) { symlinkOrSkip(t, "nowhere", link) },
-	"a loop":        func(t *testing.T, link, _, _ string) { symlinkOrSkip(t, filepath.Base(link), link) },
+	"the same link": func(t *testing.T, link, target, _ string) { folderLinkOrSkip(t, target, link) },
+	// On Windows a link to a file, because the target can be missing here.
+	"the same link of another kind": func(t *testing.T, link, target, _ string) { symlinkOrSkip(t, target, link) },
+	"another link":                  func(t *testing.T, link, _, elsewhere string) { symlinkOrSkip(t, elsewhere, link) },
+	"a dead link":                   func(t *testing.T, link, _, _ string) { symlinkOrSkip(t, "nowhere", link) },
+	"a loop":                        func(t *testing.T, link, _, _ string) { symlinkOrSkip(t, filepath.Base(link), link) },
 	"an empty folder": func(t *testing.T, link, _, _ string) {
 		if err := os.MkdirAll(link, 0o755); err != nil {
 			t.Fatal(err)
@@ -34,6 +36,24 @@ var machineStates = map[string]func(t *testing.T, link, target, elsewhere string
 			t.Fatal(err)
 		}
 	},
+}
+
+func folderLinkOrSkip(t *testing.T, target, name string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := symlinkFolderFn(target, name); err != nil {
+		t.Skipf("symlink: %v", err)
+	}
+}
+
+// wantOpenFolder checks that the link at name opens the folder it leads to.
+func wantOpenFolder(t *testing.T, name string) {
+	t.Helper()
+	if info, err := statFn(name); err != nil || !info.IsDir() {
+		t.Fatalf("%s does not open its folder: %v %v", name, info, err)
+	}
 }
 
 func forEachState(t *testing.T, test func(t *testing.T, prepare func(t *testing.T, link, target, elsewhere string), attested, reversed bool)) {
@@ -117,7 +137,40 @@ func TestRecoveryLinks_InPlaceChainsAndMissingTargets(t *testing.T) {
 		wantLinkTo(t, at("gone/inner"), at("deep"))
 		wantFile(t, at("gone/b"), "b")
 		wantFile(t, at("deep/c"), "c")
+		for _, link := range []string{"one", "two", "gone/inner"} {
+			wantOpenFolder(t, at(link))
+		}
 	})
+}
+
+// A link that stands and is right is not made anew, whether its folder is
+// there or not.
+func TestRecoveryLinks_ARightLinkIsNotTouched(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		root := filepath.Join(t.TempDir(), "sys")
+		link, target := filepath.Join(root, "cur"), filepath.Join(root, "v1")
+		if !missing {
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		folderLinkOrSkip(t, "v1", link)
+		before, err := os.Lstat(link)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !os.SameFile(before, before) { // Windows can read the identity only now.
+			t.Fatal("the link has no identity")
+		}
+		res := recoverLinks(t, false, nil, nil, linkFile{path: link, link: "v1"}, linkFile{path: filepath.Join(link, "a"), content: "a"})
+		if res.Status != "completed" {
+			t.Fatalf("result = %+v", res)
+		}
+		wantFile(t, filepath.Join(target, "a"), "a")
+		if after, err := os.Lstat(link); err != nil || !os.SameFile(before, after) {
+			t.Fatalf("target missing %v: the link was made anew (%v)", missing, err)
+		}
+	}
 }
 
 // A link that cannot carry its content (a loop, or a file at its target)
@@ -150,6 +203,22 @@ func TestRecoveryLinks_InPlaceALinkThatLeadsNowhereGivesWay(t *testing.T) {
 			t.Fatalf("notes = %q", notes)
 		}
 	})
+}
+
+// On Windows a link to a folder can lead to a file. It cannot carry either.
+func TestRecoveryLinks_InPlaceAFolderLinkToAFileGivesWay(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "sys")
+	link, plain := filepath.Join(root, "cur"), filepath.Join(root, "plain")
+	folderLinkOrSkip(t, "plain", link)
+	if err := os.WriteFile(plain, []byte("p"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := recoverLinks(t, false, nil, nil, linkFile{path: link, link: "plain"}, linkFile{path: filepath.Join(link, "a"), content: "a"})
+	if res.Status != "completed" || res.FilesRestored != 1 || !strings.Contains(linkNotes(res), "ordinary folder") {
+		t.Fatalf("result = %+v", res)
+	}
+	wantFile(t, filepath.Join(link, "a"), "a")
+	wantFile(t, plain, "p")
 }
 
 // A folder with something in it stays, and the content joins it.

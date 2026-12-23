@@ -73,7 +73,7 @@ func symlinkOrSkip(t *testing.T, target, name string) {
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(target, name); err != nil {
+	if err := symlinkFile(target, name); err != nil {
 		t.Skipf("symlink: %v", err)
 	}
 }

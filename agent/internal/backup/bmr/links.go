@@ -408,10 +408,10 @@ func sameHostPath(a, b string) bool {
 // sameFolder reports whether two paths lead to one folder, for example
 // because they differ only by case.
 func sameFolder(a, b string) bool {
-	x, err := os.Stat(a)
+	x, err := statFn(a)
 	if err != nil {
 		return false
 	}
-	y, err := os.Stat(b)
+	y, err := statFn(b)
 	return err == nil && x.IsDir() && os.SameFile(x, y)
 }
