@@ -261,4 +261,16 @@ describe('Decline for ticked patches', () => {
     fireEvent.click(screen.getByTestId('confirm-bulk-decline'));
     expect(onConfirm).toHaveBeenCalledWith({ ringId: 'ring-9' });
   });
+
+  it('sends nothing more and shows no failure once the session has ended', async () => {
+    serve(() => Promise.reject(Object.assign(new Error('expired'), { name: 'AuthSessionExpiredError' })));
+    await open();
+    tick('Alpha Update');
+    tick('Beta Update');
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+    await waitFor(() => expect(screen.queryByTestId('confirm-bulk-decline')).toBeNull());
+    expect(declines()).toHaveLength(1);
+    expect(screen.queryByText(/Failed:/)).toBeNull();
+  });
 });

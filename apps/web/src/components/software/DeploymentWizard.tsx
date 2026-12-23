@@ -1094,9 +1094,12 @@ export default function DeploymentWizard({
       if (err instanceof ActionError && err.status === 401) return;
       const msg = err instanceof Error ? err.message : "Deployment failed";
       setError(msg);
-      // The refusal can be about the window, so read them again: one that is gone
-      // is no longer offered, and the effect above goes back to the schedule.
-      if (scheduleType === "maintenance" && err instanceof ActionError) maintenanceWindows.reload();
+      // A refusal can be about the window, so read them again: one that is gone is
+      // no longer offered, and the effect above goes back to the schedule. A lost
+      // request or a server fault says nothing about the window.
+      if (scheduleType === "maintenance" && err instanceof ActionError && err.status >= 400 && err.status < 500) {
+        maintenanceWindows.reload();
+      }
       if (!(err instanceof ActionError))
         showToast({ message: msg, type: "error" });
     } finally {

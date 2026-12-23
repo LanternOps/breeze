@@ -331,4 +331,42 @@ describe('DeploymentWizard maintenance window', () => {
     expect(option()).not.toHaveAccessibleName(/try again|retry/i);
     expect(option()).toHaveAccessibleDescription(/could not be loaded/);
   });
+
+  it.each([
+    ['the server fails', () => Promise.resolve(reply({ error: 'Broken' }, 500))],
+    ['the network fails', () => Promise.reject(new Error('offline'))],
+  ])('keeps the chosen window on the last step when %s: that is no refusal', async (_name, answer) => {
+    let reads = 0;
+    let sent = 0;
+    serveWizard(fetchMock, (url, init) => {
+      if (url.startsWith('/maintenance/windows')) return ++reads === 1 ? reply({ data: [SOON] }) : reply({}, 500);
+      if (url === '/software/deployments' && init?.method === 'POST') { sent += 1; return answer(); }
+      return undefined;
+    });
+    await openConfigure();
+    await chooseWindow('w-soon');
+    next();
+    create();
+    await waitFor(() => expect(sent).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByTestId('deployment-create-button')).toBeEnabled();
+    expect(reads).toBe(1);
+  });
+
+  it('tells a split deployment for a window as created, with the window', async () => {
+    serveWizard(fetchMock, (url, init) => {
+      if (url.startsWith('/maintenance/windows')) return reply({ data: [SOON] });
+      if (url === '/software/deployments' && init?.method === 'POST') {
+        return reply({ data: { id: 'd1' }, deployments: [{ id: 'd1' }, { id: 'd2' }] });
+      }
+      return undefined;
+    });
+    await openConfigure();
+    await chooseWindow('w-soon');
+    next();
+    create();
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({
+      message: expect.stringMatching(/^2 deployments created\. They run in the maintenance window Tuesday night/), type: 'success',
+    }));
+  });
 });
