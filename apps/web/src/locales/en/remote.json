@@ -161,7 +161,7 @@
     "clearAll": "Clear All",
     "copyMessage": "Copy Message",
     "dateRange": "Date Range",
-    "detailsTitle": "Details Title",
+    "detailsTitle": "Event details",
     "eventCount": "Event Count",
     "eventIdPlaceholder": "e.g., 7036",
     "eventLogs": "Event Logs",
@@ -329,7 +329,8 @@
     },
     "truncated_one": "This folder holds more than the device listed. Only {{count}} item is shown. A file that is missing here may still exist.",
     "truncated_other": "This folder holds more than the device listed. Only {{count}} items are shown, in no particular order. A file that is missing here may still exist.",
-    "selectAll": "Select all"
+    "selectAll": "Select all",
+    "selectItem": "Select {{name}}"
   },
   "folderPickerDialog": {
     "errors": {
@@ -524,7 +525,7 @@
     "deviceNotFoundTitle": "Device not found",
     "deviceOfflineDescription": "The device is currently {{status}}. Remote file access is only available when the device is online.",
     "deviceOfflineTitle": "Device is offline",
-    "errorTitle": "Error Title",
+    "errorTitle": "The file manager could not be opened",
     "errors": {
       "deviceNotFound": "Device not found",
       "fetchDevice": "Failed to fetch device",
@@ -572,7 +573,7 @@
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "The device you're looking for doesn't exist or you don't have access to it.",
     "deviceNotFoundTitle": "Device not found",
-    "errorTitle": "Error Title",
+    "errorTitle": "The terminal could not be opened",
     "errors": {
       "deviceNotFound": "Device not found",
       "fetchDevice": "Failed to fetch device",
@@ -692,7 +693,22 @@
     "notScheduled": "Not scheduled",
     "detailsFailed": "This task could not be read",
     "historyFailed": "The history could not be read",
-    "listCut": "The device lists only its first {{limit}} tasks. The folders and the search cover only the {{count}} listed."
+    "listCut": "The device lists only its first {{limit}} tasks. The folders and the search cover only the {{count}} listed.",
+    "rootFolder": "Task Scheduler Library",
+    "triggerFrom": "{{trigger}}, from {{when}}",
+    "trigger": {
+      "registration": "When the task is created",
+      "boot": "At startup",
+      "logon": "At log on",
+      "idle": "When idle",
+      "time": "Once",
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly",
+      "event": "On an event",
+      "sessionChange": "When a user session changes",
+      "schedule": "On a schedule"
+    }
   },
   "servicesManager": {
     "account": "Account",
@@ -823,7 +839,7 @@
     }
   },
   "sessionHistoryPage": {
-    "detailsTitle": "Details Title",
+    "detailsTitle": "Session details",
     "errors": {
       "exportFetch": "Failed to fetch sessions for export"
     },
@@ -932,7 +948,7 @@
       "invalidTicket": "Invalid tunnel ticket response",
       "obtainTicket": "Failed to obtain VNC tunnel ticket"
     },
-    "sessionTitle": "Session Title",
+    "sessionTitle": "VNC session",
     "ended": {
       "password": "The device refused the password",
       "refused": "The device refused the connection",

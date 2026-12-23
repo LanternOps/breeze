@@ -25,9 +25,6 @@ components/patches/UpdateRingList.tsx
 components/patches/patchHelpers.ts
 components/peripherals/PeripheralPoliciesList.tsx
 components/psa/PsaTicketList.tsx
-components/remote/EventViewer.tsx
-components/remote/FileManager.tsx
-components/remote/ProcessManager.tsx
 components/restorePoints/RestorePointBadge.tsx
 components/scripts/ScriptVersionHistory.tsx
 components/sensitiveData/FindingsTab.tsx

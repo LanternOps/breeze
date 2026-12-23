@@ -329,7 +329,8 @@
     },
     "truncated_one": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} item é exibido. Um arquivo ausente aqui ainda pode existir.",
     "truncated_other": "Esta pasta contém mais do que o dispositivo listou. Apenas {{count}} itens são exibidos, sem critério de seleção. Um arquivo ausente aqui ainda pode existir.",
-    "selectAll": "Selecionar tudo"
+    "selectAll": "Selecionar tudo",
+    "selectItem": "Selecionar {{name}}"
   },
   "folderPickerDialog": {
     "errors": {
@@ -524,7 +525,7 @@
     "deviceNotFoundTitle": "Dispositivo não encontrado",
     "deviceOfflineDescription": "O dispositivo está {{status}}. O acesso remoto a arquivos só fica disponível quando ele está online.",
     "deviceOfflineTitle": "Dispositivo offline",
-    "errorTitle": "Erro no acesso remoto a arquivos",
+    "errorTitle": "Não foi possível abrir o gerenciador de arquivos",
     "errors": {
       "deviceNotFound": "Dispositivo não encontrado",
       "fetchDevice": "Falha ao carregar o dispositivo",
@@ -572,7 +573,7 @@
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "O dispositivo solicitado não existe ou você não tem acesso a ele.",
     "deviceNotFoundTitle": "Dispositivo não encontrado",
-    "errorTitle": "Erro no terminal remoto",
+    "errorTitle": "Não foi possível abrir o terminal",
     "errors": {
       "deviceNotFound": "Dispositivo não encontrado",
       "fetchDevice": "Falha ao carregar o dispositivo",
@@ -692,7 +693,22 @@
     "notScheduled": "Não agendada",
     "detailsFailed": "Não foi possível ler esta tarefa",
     "historyFailed": "Não foi possível ler o histórico",
-    "listCut": "O dispositivo lista apenas as primeiras {{limit}} tarefas. As pastas e a busca abrangem somente as {{count}} listadas."
+    "listCut": "O dispositivo lista apenas as primeiras {{limit}} tarefas. As pastas e a busca abrangem somente as {{count}} listadas.",
+    "rootFolder": "Biblioteca do Agendador de Tarefas",
+    "triggerFrom": "{{trigger}}, a partir de {{when}}",
+    "trigger": {
+      "registration": "Ao criar a tarefa",
+      "boot": "Na inicialização",
+      "logon": "Ao fazer logon",
+      "idle": "Quando ocioso",
+      "time": "Uma vez",
+      "daily": "Diariamente",
+      "weekly": "Semanalmente",
+      "monthly": "Mensalmente",
+      "event": "Em um evento",
+      "sessionChange": "Quando uma sessão de usuário muda",
+      "schedule": "Conforme uma programação"
+    }
   },
   "servicesManager": {
     "account": "Conta",

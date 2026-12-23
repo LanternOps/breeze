@@ -161,7 +161,7 @@
     "clearAll": "Borrar todo",
     "copyMessage": "Copiar mensaje",
     "dateRange": "Rango de fechas",
-    "detailsTitle": "Detalles Título",
+    "detailsTitle": "Detalles del evento",
     "eventCount": "Recuento de eventos",
     "eventIdPlaceholder": "p. ej., 7036",
     "eventLogs": "Registros de eventos",
@@ -329,7 +329,8 @@
     },
     "truncated_one": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestra {{count}} elemento. Un archivo que falta aquí puede existir de todos modos.",
     "truncated_other": "Esta carpeta contiene más de lo que el dispositivo enumeró. Solo se muestran {{count}} elementos, sin un criterio de selección. Un archivo que falta aquí puede existir de todos modos.",
-    "selectAll": "Seleccionar todo"
+    "selectAll": "Seleccionar todo",
+    "selectItem": "Seleccionar {{name}}"
   },
   "folderPickerDialog": {
     "errors": {
@@ -524,7 +525,7 @@
     "deviceNotFoundTitle": "Dispositivo no encontrado",
     "deviceOfflineDescription": "El dispositivo es actualmente {{status}}. El acceso remoto a archivos solo está disponible cuando el dispositivo está en línea.",
     "deviceOfflineTitle": "El dispositivo está sin conexión",
-    "errorTitle": "Título del error",
+    "errorTitle": "No se pudo abrir el gestor de archivos",
     "errors": {
       "deviceNotFound": "Dispositivo no encontrado",
       "fetchDevice": "No se pudo recuperar el dispositivo",
@@ -572,7 +573,7 @@
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "El dispositivo que busca no existe o no tiene acceso a él.",
     "deviceNotFoundTitle": "Dispositivo no encontrado",
-    "errorTitle": "Título del error",
+    "errorTitle": "No se pudo abrir la terminal",
     "errors": {
       "deviceNotFound": "Dispositivo no encontrado",
       "fetchDevice": "No se pudo recuperar el dispositivo",
@@ -692,7 +693,22 @@
     "notScheduled": "Sin programar",
     "detailsFailed": "No se pudo leer esta tarea",
     "historyFailed": "No se pudo leer el historial",
-    "listCut": "El dispositivo solo enumera sus primeras {{limit}} tareas. Las carpetas y la búsqueda abarcan solo las {{count}} enumeradas."
+    "listCut": "El dispositivo solo enumera sus primeras {{limit}} tareas. Las carpetas y la búsqueda abarcan solo las {{count}} enumeradas.",
+    "rootFolder": "Biblioteca del Programador de tareas",
+    "triggerFrom": "{{trigger}}, desde el {{when}}",
+    "trigger": {
+      "registration": "Al crear la tarea",
+      "boot": "Al iniciar el equipo",
+      "logon": "Al iniciar sesión",
+      "idle": "Al estar inactivo",
+      "time": "Una vez",
+      "daily": "Diariamente",
+      "weekly": "Semanalmente",
+      "monthly": "Mensualmente",
+      "event": "Al producirse un evento",
+      "sessionChange": "Al cambiar una sesión de usuario",
+      "schedule": "Según una programación"
+    }
   },
   "servicesManager": {
     "account": "Cuenta",
@@ -823,7 +839,7 @@
     }
   },
   "sessionHistoryPage": {
-    "detailsTitle": "Detalles Título",
+    "detailsTitle": "Detalles de la sesión",
     "errors": {
       "exportFetch": "No se pudieron obtener las sesiones para exportar"
     },
@@ -932,7 +948,7 @@
       "invalidTicket": "Respuesta de ticket de túnel no válida",
       "obtainTicket": "No se pudo obtener el ticket del túnel de VNC"
     },
-    "sessionTitle": "Título de la sesión",
+    "sessionTitle": "Sesión VNC",
     "ended": {
       "password": "El dispositivo rechazó la contraseña",
       "refused": "El dispositivo rechazó la conexión",

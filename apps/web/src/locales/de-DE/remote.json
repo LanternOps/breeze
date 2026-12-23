@@ -161,7 +161,7 @@
     "clearAll": "Alles löschen",
     "copyMessage": "Nachricht kopieren",
     "dateRange": "Datumsbereich",
-    "detailsTitle": "Details Titel",
+    "detailsTitle": "Ereignisdetails",
     "eventCount": "Ereignisanzahl",
     "eventIdPlaceholder": "z. B. 7036",
     "eventLogs": "Ereignisprotokolle",
@@ -329,7 +329,8 @@
     },
     "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
     "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
-    "selectAll": "Alle auswählen"
+    "selectAll": "Alle auswählen",
+    "selectItem": "{{name}} auswählen"
   },
   "folderPickerDialog": {
     "errors": {
@@ -524,7 +525,7 @@
     "deviceNotFoundTitle": "Gerät nicht gefunden",
     "deviceOfflineDescription": "Das Gerät ist derzeit {{status}}. Der Fernzugriff auf Dateien ist nur verfügbar, wenn das Gerät online ist.",
     "deviceOfflineTitle": "Gerät ist offline",
-    "errorTitle": "Fehlertitel",
+    "errorTitle": "Der Dateimanager konnte nicht geöffnet werden",
     "errors": {
       "deviceNotFound": "Gerät nicht gefunden",
       "fetchDevice": "Gerät konnte nicht abgerufen werden",
@@ -572,7 +573,7 @@
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
     "deviceNotFoundTitle": "Gerät nicht gefunden",
-    "errorTitle": "Fehlertitel",
+    "errorTitle": "Das Terminal konnte nicht geöffnet werden",
     "errors": {
       "deviceNotFound": "Gerät nicht gefunden",
       "fetchDevice": "Gerät konnte nicht abgerufen werden",
@@ -692,7 +693,22 @@
     "notScheduled": "Nicht geplant",
     "detailsFailed": "Diese Aufgabe konnte nicht gelesen werden",
     "historyFailed": "Der Verlauf konnte nicht gelesen werden",
-    "listCut": "Das Gerät listet nur seine ersten {{limit}} Aufgaben auf. Ordner und Suche umfassen nur die {{count}} aufgelisteten."
+    "listCut": "Das Gerät listet nur seine ersten {{limit}} Aufgaben auf. Ordner und Suche umfassen nur die {{count}} aufgelisteten.",
+    "rootFolder": "Aufgabenplanungsbibliothek",
+    "triggerFrom": "{{trigger}}, ab {{when}}",
+    "trigger": {
+      "registration": "Bei der Aufgabenerstellung",
+      "boot": "Beim Start",
+      "logon": "Bei der Anmeldung",
+      "idle": "Im Leerlauf",
+      "time": "Einmal",
+      "daily": "Täglich",
+      "weekly": "Wöchentlich",
+      "monthly": "Monatlich",
+      "event": "Bei einem Ereignis",
+      "sessionChange": "Bei Änderung einer Benutzersitzung",
+      "schedule": "Nach Zeitplan"
+    }
   },
   "servicesManager": {
     "account": "Konto",
@@ -823,7 +839,7 @@
     }
   },
   "sessionHistoryPage": {
-    "detailsTitle": "Details Titel",
+    "detailsTitle": "Sitzungsdetails",
     "errors": {
       "exportFetch": "Sitzungen für den Export konnten nicht abgerufen werden"
     },
@@ -932,7 +948,7 @@
       "invalidTicket": "Ungültige Antwort für Tunnel-Ticket",
       "obtainTicket": "VNC-Tunnel-Ticket konnte nicht abgerufen werden"
     },
-    "sessionTitle": "Sitzungstitel",
+    "sessionTitle": "VNC-Sitzung",
     "ended": {
       "password": "Das Gerät hat das Kennwort abgelehnt",
       "refused": "Das Gerät hat die Verbindung abgelehnt",

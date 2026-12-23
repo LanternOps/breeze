@@ -161,7 +161,7 @@
     "clearAll": "Tout effacer",
     "copyMessage": "Copie du message",
     "dateRange": "Plage de dates",
-    "detailsTitle": "Détails Titre",
+    "detailsTitle": "Détails de l’événement",
     "eventCount": "Nombre d’événements",
     "eventIdPlaceholder": "p. ex., 7036",
     "eventLogs": "Journaux d’événements",
@@ -329,7 +329,8 @@
     },
     "truncated_one": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seul {{count}} élément est affiché. Un fichier absent ici peut tout de même exister.",
     "truncated_other": "Ce dossier contient plus d'éléments que l'appareil n'en a listé. Seuls {{count}} éléments sont affichés, sans ordre de sélection. Un fichier absent ici peut tout de même exister.",
-    "selectAll": "Tout sélectionner"
+    "selectAll": "Tout sélectionner",
+    "selectItem": "Sélectionner {{name}}"
   },
   "folderPickerDialog": {
     "errors": {
@@ -524,7 +525,7 @@
     "deviceNotFoundTitle": "Appareil introuvable",
     "deviceOfflineDescription": "L’appareil est actuellement {{status}}. L’accès à distance aux fichiers n’est disponible que lorsque l’appareil est en ligne.",
     "deviceOfflineTitle": "L’appareil est hors ligne",
-    "errorTitle": "Erreur Titre",
+    "errorTitle": "Impossible d’ouvrir le gestionnaire de fichiers",
     "errors": {
       "deviceNotFound": "Dispositif non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
@@ -572,7 +573,7 @@
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "L’appareil recherché n’existe pas ou vous n’y avez pas accès.",
     "deviceNotFoundTitle": "Appareil introuvable",
-    "errorTitle": "Erreur Titre",
+    "errorTitle": "Impossible d’ouvrir le terminal",
     "errors": {
       "deviceNotFound": "Dispositif non trouvé",
       "fetchDevice": "Impossible de récupérer l’appareil",
@@ -692,7 +693,22 @@
     "notScheduled": "Non planifiée",
     "detailsFailed": "Cette tâche n’a pas pu être lue",
     "historyFailed": "L’historique n’a pas pu être lu",
-    "listCut": "L’appareil ne liste que ses {{limit}} premières tâches. Les dossiers et la recherche ne couvrent que les {{count}} listées."
+    "listCut": "L’appareil ne liste que ses {{limit}} premières tâches. Les dossiers et la recherche ne couvrent que les {{count}} listées.",
+    "rootFolder": "Bibliothèque du Planificateur de tâches",
+    "triggerFrom": "{{trigger}}, à partir du {{when}}",
+    "trigger": {
+      "registration": "À la création de la tâche",
+      "boot": "Au démarrage",
+      "logon": "À l’ouverture de session",
+      "idle": "En cas d’inactivité",
+      "time": "Une fois",
+      "daily": "Tous les jours",
+      "weekly": "Toutes les semaines",
+      "monthly": "Tous les mois",
+      "event": "Lors d’un événement",
+      "sessionChange": "Au changement d’une session utilisateur",
+      "schedule": "Selon une planification"
+    }
   },
   "servicesManager": {
     "account": "Compte",
@@ -823,7 +839,7 @@
     }
   },
   "sessionHistoryPage": {
-    "detailsTitle": "Détails Titre",
+    "detailsTitle": "Détails de la session",
     "errors": {
       "exportFetch": "Impossible de récupérer les sessions pour l'exportation"
     },
@@ -932,7 +948,7 @@
       "invalidTicket": "Réponse de ticket de tunnel invalide",
       "obtainTicket": "Impossible d'obtenir le ticket du tunnel VNC"
     },
-    "sessionTitle": "Titre de la session",
+    "sessionTitle": "Session VNC",
     "ended": {
       "password": "L'appareil a refusé le mot de passe",
       "refused": "L'appareil a refusé la connexion",

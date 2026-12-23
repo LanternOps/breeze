@@ -289,13 +289,6 @@ const normalizeTaskStatus = (state?: string): TaskStatus => {
   }
 };
 
-const formatTaskTriggerSummary = (trigger: { type: string; schedule?: string }): string => {
-  if (trigger.schedule) {
-    return `${trigger.type} at ${trigger.schedule}`;
-  }
-  return trigger.type;
-};
-
 /** Windows gives a task that never ran this date. */
 const NEVER_RAN = '1999-11-30T00:00:00';
 
@@ -311,14 +304,15 @@ const mapTaskSummary = (task: ApiTask): ScheduledTask => {
     nextRun: task.nextRunTime ?? undefined,
     author: task.author,
     description: task.description,
-    triggers: (task.triggers ?? []).map(formatTaskTriggerSummary)
+    triggers: (task.triggers ?? []).map(({ type, schedule }) => ({ type, schedule }))
   };
 };
 
 const mapTaskDetails = (task: ApiTask): TaskDetails => ({
   ...mapTaskSummary(task),
   triggers: (task.triggers ?? []).map((trigger) => ({
-    description: formatTaskTriggerSummary(trigger),
+    type: trigger.type,
+    schedule: trigger.schedule,
     enabled: trigger.enabled
   })),
   // The device's own word for the kind of action: only `execute` starts a program.

@@ -17,6 +17,7 @@ import {
 import { cn, widthPercentClass } from '@/lib/utils';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { UnverifiedOperationError } from './fileOperations';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -63,10 +64,7 @@ function formatMemory(mb: number): string {
 
 function formatStartTime(dateString?: string): string {
   if (!dateString) return '-';
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-
-  return date.toLocaleDateString(undefined, {
+  return formatDateTime(dateString, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',

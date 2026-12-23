@@ -161,7 +161,7 @@
     "clearAll": "Tümünü Temizle",
     "copyMessage": "Mesajı Kopyala",
     "dateRange": "Tarih Aralığı",
-    "detailsTitle": "Ayrıntılar Başlığı",
+    "detailsTitle": "Olay ayrıntıları",
     "eventCount": "Etkinlik Sayısı",
     "eventIdPlaceholder": "ör. 7036",
     "eventLogs": "Olay Günlükleri",
@@ -329,7 +329,8 @@
     },
     "truncated_one": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Burada görünmeyen bir dosya yine de var olabilir.",
     "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir.",
-    "selectAll": "Tümünü seç"
+    "selectAll": "Tümünü seç",
+    "selectItem": "{{name}} öğesini seç"
   },
   "folderPickerDialog": {
     "errors": {
@@ -524,7 +525,7 @@
     "deviceNotFoundTitle": "Cihaz bulunamadı",
     "deviceOfflineDescription": "Cihaz şu anda {{status}}. Uzaktan dosya erişimi yalnızca cihaz çevrimiçi olduğunda kullanılabilir.",
     "deviceOfflineTitle": "Cihaz çevrimdışı",
-    "errorTitle": "Hata Başlığı",
+    "errorTitle": "Dosya yöneticisi açılamadı",
     "errors": {
       "deviceNotFound": "Cihaz bulunamadı",
       "fetchDevice": "Cihaz getirilemedi",
@@ -572,7 +573,7 @@
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Aradığınız cihaz mevcut değil veya erişiminiz yok.",
     "deviceNotFoundTitle": "Cihaz bulunamadı",
-    "errorTitle": "Hata Başlığı",
+    "errorTitle": "Terminal açılamadı",
     "errors": {
       "deviceNotFound": "Cihaz bulunamadı",
       "fetchDevice": "Cihaz getirilemedi",
@@ -692,7 +693,22 @@
     "notScheduled": "Zamanlanmadı",
     "detailsFailed": "Bu görev okunamadı",
     "historyFailed": "Geçmiş okunamadı",
-    "listCut": "Cihaz yalnızca ilk {{limit}} görevini listeler. Klasörler ve arama yalnızca listelenen {{count}} görevi kapsar."
+    "listCut": "Cihaz yalnızca ilk {{limit}} görevini listeler. Klasörler ve arama yalnızca listelenen {{count}} görevi kapsar.",
+    "rootFolder": "Görev Zamanlayıcı Kitaplığı",
+    "triggerFrom": "{{trigger}}, başlangıç: {{when}}",
+    "trigger": {
+      "registration": "Görev oluşturulduğunda",
+      "boot": "Başlangıçta",
+      "logon": "Oturum açıldığında",
+      "idle": "Boştayken",
+      "time": "Bir kez",
+      "daily": "Günlük",
+      "weekly": "Haftalık",
+      "monthly": "Aylık",
+      "event": "Bir olay gerçekleştiğinde",
+      "sessionChange": "Bir kullanıcı oturumu değiştiğinde",
+      "schedule": "Zamanlamaya göre"
+    }
   },
   "servicesManager": {
     "account": "Hesap",
@@ -823,7 +839,7 @@
     }
   },
   "sessionHistoryPage": {
-    "detailsTitle": "Ayrıntılar Başlığı",
+    "detailsTitle": "Oturum ayrıntıları",
     "errors": {
       "exportFetch": "Dışa aktarma için oturumlar alınamadı"
     },
@@ -932,7 +948,7 @@
       "invalidTicket": "Geçersiz tünel bileti yanıtı",
       "obtainTicket": "VNC tünel bileti alınamadı"
     },
-    "sessionTitle": "Oturum Başlığı",
+    "sessionTitle": "VNC oturumu",
     "ended": {
       "password": "Cihaz parolayı reddetti",
       "refused": "Cihaz bağlantıyı reddetti",

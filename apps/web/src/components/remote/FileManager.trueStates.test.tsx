@@ -537,7 +537,7 @@ describe('FileManager and a folder of the same name in the target', () => {
   const pickAll = async (...names: string[]) => {
     await screen.findByText(names[0]!);
     // The box of the row: a click on the name of a folder opens it.
-    names.forEach((name) => fireEvent.click(screen.getByText(name).closest('tr')!.querySelector('td div.cursor-pointer')!));
+    names.forEach((name) => fireEvent.click(screen.getByText(name).closest('tr')!.querySelector('[role="checkbox"]')!));
   };
   const run = async (action: 'Copy to' | 'Move to') => {
     const picker = await openPicker(action);
