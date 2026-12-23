@@ -149,7 +149,7 @@ export class ReliableInputRouter {
         return this.send(event);
       }
       if (ch.bufferedAmount > MAX_RELIABLE_BUFFERED_BYTES && !RELEASES.has(event.type as string)) {
-        this.deps.onNotice('inputBackedUp');
+        if (event.type !== 'mouse_scroll') this.deps.onNotice('inputBackedUp');
         return 'dropped';
       }
     }
