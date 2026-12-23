@@ -539,26 +539,11 @@ export type ConfigPolicyComplianceInfo = {
 /**
  * Fetches config policy compliance rule metadata for config policies within the given org IDs.
  * Returns a map keyed by featureLinkId (which is stored as configPolicyId in automationPolicyCompliance).
- * @param partnerWide For one partner-wide policy, in place of `orgIds`: its
- *   partner and its effective links. Only rules on those links count, and only
- *   when a partner-wide policy of that same partner holds them.
  */
 export async function getConfigPolicyComplianceRuleInfo(
-  orgIds: string[],
-  partnerWide?: { partnerId: string; featureLinkIds: string[] }
+  orgIds: string[]
 ): Promise<Map<string, ConfigPolicyComplianceInfo[]>> {
-  const owned = partnerWide
-    ? partnerWide.featureLinkIds.length > 0
-      ? and(
-          isNull(configurationPolicies.orgId),
-          eq(configurationPolicies.partnerId, partnerWide.partnerId),
-          inArray(configPolicyFeatureLinks.id, partnerWide.featureLinkIds)
-        )
-      : undefined
-    : orgIds.length > 0
-      ? inArray(configurationPolicies.orgId, orgIds)
-      : undefined;
-  if (!owned) {
+  if (orgIds.length === 0) {
     return new Map();
   }
 
@@ -583,7 +568,7 @@ export async function getConfigPolicyComplianceRuleInfo(
         eq(configurationPolicies.status, 'active')
       )
     )
-    .where(owned);
+    .where(inArray(configurationPolicies.orgId, orgIds));
 
   const infoMap = new Map<string, ConfigPolicyComplianceInfo[]>();
   for (const row of rows) {

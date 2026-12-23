@@ -17,7 +17,6 @@ import {
   currentConfigRuleResult,
   ensureOrgAccess,
   extractViolationsFromComplianceDetails,
-  getConfigPolicyComplianceRuleInfo,
 } from './helpers';
 
 type ComplianceStatus = 'compliant' | 'non_compliant' | 'pending' | 'error';
@@ -53,6 +52,32 @@ function partnerWideDeviceCondition(auth: AuthContext, partnerId: string, orgId?
     auth.orgCondition(devices.orgId),
     orgId ? eq(devices.orgId, orgId) : undefined
   ) as SQL;
+}
+
+/**
+ * The strictest level among the rules that `scanDueComplianceChecks` evaluates
+ * for the policy, found by its join: the effective rules, inherited ones also
+ * when the parent is archived, of a policy that is itself active.
+ */
+async function scannedEnforcementLevel(policyId: string): Promise<'monitor' | 'warn' | 'enforce'> {
+  const rules = await db
+    .select({ enforcementLevel: configPolicyComplianceRules.enforcementLevel })
+    .from(configPolicyComplianceRules)
+    .innerJoin(
+      configPolicyEffectiveFeatureLinks,
+      eq(configPolicyComplianceRules.featureLinkId, configPolicyEffectiveFeatureLinks.id)
+    )
+    .innerJoin(
+      configurationPolicies,
+      and(
+        eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id),
+        eq(configurationPolicies.status, 'active')
+      )
+    )
+    .where(eq(configurationPolicies.id, policyId));
+  const levels = new Set<string>(rules.map((rule) => rule.enforcementLevel));
+  if (levels.has('enforce')) return 'enforce';
+  return levels.has('warn') ? 'warn' : 'monitor';
 }
 
 /**
@@ -176,7 +201,8 @@ export async function configPolicyCompliance(request: ComplianceRequest) {
 
   if (featureLinkIds.length === 0 || allowedSiteIds?.length === 0) {
     const none = buildComplianceSummary([]);
-    return answer(fourNumbers(none), none, 'monitor', [], []);
+    const level = featureLinkIds.length === 0 ? 'monitor' : await scannedEnforcementLevel(id);
+    return answer(fourNumbers(none), none, level, [], []);
   }
 
   const resultCondition = and(
@@ -217,17 +243,7 @@ export async function configPolicyCompliance(request: ComplianceRequest) {
     .limit(limit)
     .offset(offset);
 
-  const ruleInfoMap = partnerId === null
-    ? await getConfigPolicyComplianceRuleInfo([configPolicy.orgId!])
-    : await getConfigPolicyComplianceRuleInfo([], { partnerId, featureLinkIds });
-  let enforcementLevel = 'monitor';
-  for (const info of [...ruleInfoMap.values()].flat()) {
-    // By organization the map holds every policy of it; for a partner-wide
-    // policy it holds this policy's effective rules only.
-    if (partnerId === null && info.configPolicyId !== id) continue;
-    if (info.enforcementLevel === 'enforce') enforcementLevel = 'enforce';
-    else if (info.enforcementLevel === 'warn' && enforcementLevel !== 'enforce') enforcementLevel = 'warn';
-  }
+  const enforcementLevel = await scannedEnforcementLevel(id);
 
   // A partner-wide policy covers several organizations, so each row names its own.
   const orgIds = partnerId === null

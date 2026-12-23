@@ -122,7 +122,9 @@ async function seed() {
   const orgChild = await policy({ orgId: a1.id, name: 'Child of A1', parentPolicyId: wide.id });
   const wideChild = await policy({ orgId: null, partnerId: partnerA.id, name: 'Wide child', parentPolicyId: wide.id });
   await assignToPartner(wideChild.id, partnerA.id);
-  // Never assigned, and stricter: neither its rule nor its level may show elsewhere.
+  // Stricter than the others: neither their rules nor their levels may show elsewhere.
+  const strict = await policy({ orgId: a1.id, name: 'Stricter policy of A1' });
+  await link(strict.id, 'Disk', 'enforce');
   const unassigned = await policy({ orgId: null, partnerId: partnerA.id, name: 'Unassigned' });
   const unassignedLink = await link(unassigned.id, 'Disk', 'enforce');
   const noRules = await policy({ orgId: null, partnerId: partnerA.id, name: 'No rules' });
@@ -132,8 +134,11 @@ async function seed() {
   await assignToPartner(wideB.id, partnerB.id);
 
   let minute = 0;
+  // The ids grow with each row, and are new for each test.
+  const ids = randomUUID();
+  const resultId = () => `${ids.slice(0, 24)}${String(minute).padStart(12, '0')}`;
   const result = (configPolicyId: string, configItemName: string, deviceId: string, status: Status) => ({
-    configPolicyId, configItemName, deviceId, status, details: {}, lastCheckedAt: new Date(),
+    id: resultId(), configPolicyId, configItemName, deviceId, status, details: {}, lastCheckedAt: new Date(),
     updatedAt: new Date(Date.UTC(2026, 0, 1, 0, minute++)),
   });
   await testDb.insert(automationPolicyCompliance).values([
@@ -159,7 +164,7 @@ async function seed() {
     (await app.request(`/api/v1/configuration-policies/${policyId}`, { headers: { Authorization: `Bearer ${token}` } })).status;
   return {
     partnerA, partnerB, a1, a2, b1, b2, a1Main, a1Branch, d,
-    wide, orgChild, wideChild, unassigned, noRules, wideB, request, opens,
+    wide, wideLink, orgChild, wideChild, unassigned, noRules, wideB, request, opens,
   };
 }
 
@@ -267,6 +272,69 @@ describe('compliance of a partner-wide configuration policy (real Postgres)', ()
       otherPartner: [404, 404, 200],
       otherOrg: [404, 404, 200],
     });
+  });
+
+  it('answers 404 for a policy the person cannot read, whatever organization the request names', async () => {
+    const s = await seed();
+    for (const token of [await member('partner', s.partnerB.id, null), await member('organization', s.partnerB.id, s.b1.id)]) {
+      for (const orgId of [s.a1.id, s.b1.id, s.b2.id, randomUUID()]) {
+        expect(await s.request(token, s.wide.id, `?orgId=${orgId}`)).toEqual({ status: 404, body: { error: 'Policy not found' } });
+      }
+    }
+    // Of the same partner, but this policy reaches none of the person's organizations.
+    for (const token of [await member('partner', s.partnerA.id, null, { orgIds: [s.a1.id] }), await member('organization', s.partnerA.id, s.a1.id)]) {
+      for (const orgId of [s.a1.id, s.a2.id, s.b1.id]) {
+        expect(await s.request(token, s.unassigned.id, `?orgId=${orgId}`)).toEqual({ status: 404, body: { error: 'Policy not found' } });
+      }
+    }
+  });
+
+  it('answers 400 for an organization that is no id', async () => {
+    const s = await seed();
+    const token = await member('partner', s.partnerA.id, null);
+    expect((await s.request(token, s.wide.id, '?orgId=a1')).status).toBe(400);
+  });
+
+  it('gives the enforcement level that the scanner applies', async () => {
+    const s = await seed();
+    const level = async (token: string, policyId: string) =>
+      (await s.request(token, policyId)).body.policies[0].enforcementLevel;
+    const people = [
+      await member('partner', s.partnerA.id, null),
+      await member('organization', s.partnerA.id, s.a1.id),
+      await member('organization', s.partnerA.id, s.a1.id, { siteIds: [] }),
+    ];
+    // The inherited level, not that of a stricter policy of the same organization.
+    for (const token of people) expect(await level(token, s.orgChild.id)).toBe('warn');
+    // Archiving a parent does not stop the rules its children inherit.
+    const setStatus = (id: string, status: 'archived' | 'active') =>
+      getTestDb().update(configurationPolicies).set({ status }).where(eq(configurationPolicies.id, id));
+    await setStatus(s.wide.id, 'archived');
+    for (const token of people) expect(await level(token, s.orgChild.id)).toBe('warn');
+    expect(await level(people[0]!, s.wideChild.id)).toBe('warn');
+    // No device is evaluated for an archived policy itself.
+    expect(await level(people[0]!, s.wide.id)).toBe('monitor');
+  });
+
+  it('pages in one order when results were updated at the same time', async () => {
+    const s = await seed();
+    const testDb = getTestDb();
+    await testDb.update(automationPolicyCompliance).set({ updatedAt: new Date('2026-02-01T00:00:00.000Z') })
+      .where(eq(automationPolicyCompliance.configPolicyId, s.wideLink));
+    const token = await member('partner', s.partnerA.id, null);
+    const ids: string[] = [];
+    for (const page of [1, 2, 3, 4]) ids.push((await s.request(token, s.wide.id, `?limit=1&page=${page}`)).body.data[0].id);
+    expect(new Set(ids).size).toBe(4);
+    expect(ids).toEqual([...ids].sort().reverse());
+  });
+
+  it('counts the results that could not be evaluated', async () => {
+    const s = await seed();
+    await getTestDb().update(automationPolicyCompliance).set({ status: 'error' })
+      .where(eq(automationPolicyCompliance.deviceId, s.d.a1Child));
+    const { body } = await s.request(await member('partner', s.partnerA.id, null), s.wide.id, '?status=error');
+    expect(body.data.map((r: any) => r.deviceId)).toEqual([s.d.a1Child]);
+    expect(body.totals).toEqual({ total: 4, compliant: 1, nonCompliant: 2, pending: 0, error: 1 });
   });
 
   it('a child reports the rule it inherits: its own organization, or the partner when it is partner-wide', async () => {

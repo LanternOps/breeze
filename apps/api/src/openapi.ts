@@ -5225,10 +5225,10 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                   properties: {
                     data: { type: 'array', items: { $ref: '#/components/schemas/PolicyCompliance' } },
                     pagination: { $ref: '#/components/schemas/Pagination' },
-                    overall: { type: 'object', description: 'Numbers of the results that match status' },
-                    totals: { type: 'object', description: 'Numbers of all results; configuration policies only' },
+                    overall: { type: 'object', description: 'Numbers of the results that match status; they change with the status parameter' },
+                    totals: { type: 'object', description: 'Numbers of all results, whatever status asks for; configuration policies only' },
                     hasRules: { type: 'boolean', description: 'Configuration policies only' },
-                    coverage: { type: 'object', description: 'Partner-wide configuration policies only' },
+                    coverage: { type: 'object', description: 'Partner-wide configuration policies only. Describes the policy, not the organizations the caller sees' },
                     trend: { type: 'array', items: { type: 'object' } },
                     policies: { type: 'array', items: { type: 'object' } },
                     nonCompliantDevices: { type: 'array', items: { type: 'object' } }
