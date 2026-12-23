@@ -768,6 +768,56 @@
     "status2": "Durum",
     "type": "Tür"
   },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Sonlandır",
+      "title": "{{device}} üzerindeki tehdit sonlandırılsın mı?",
+      "message": "SentinelOne, tehdidin çalışan işlemini durdurur. Bu işlemdeki kaydedilmemiş çalışmalar kaybolur."
+    },
+    "rollback": {
+      "label": "Geri al",
+      "title": "Tehdidin {{device}} üzerindeki değişiklikleri geri alınsın mı?",
+      "message": "SentinelOne, tehdidin değiştirdiği dosyaların önceki kopyalarını geri yükler. O zamandan beri bu dosyalarda yapılan değişiklikler kaybolabilir."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne dosyayı karantinaya taşır. Orada dosyayı kimse açamaz ve dosyaya ihtiyaç duyan bir program çalışmaz olur."
+    },
+    "quarantine": {
+      "label": "Karantinaya al",
+      "title": "{{device}} üzerindeki tehdit karantinaya alınsın mı?",
+      "titleMany_one": "{{count}} tehdit karantinaya alınsın mı?",
+      "titleMany_other": "{{count}} tehdit karantinaya alınsın mı?",
+      "message_one": "Cihaz isteği aldığında dosyayı karantinaya taşır. Orada dosyayı kimse açamaz ve dosyaya ihtiyaç duyan bir program çalışmaz olur.",
+      "message_other": "Bir cihaz isteğini aldığında dosyayı karantinaya taşır. Orada dosyaları kimse açamaz ve bunlara ihtiyaç duyan programlar çalışmaz olur."
+    },
+    "remove": {
+      "label": "Kaldır",
+      "title": "{{device}} üzerindeki tehdit kaldırılsın mı?",
+      "titleMany_one": "{{count}} tehdit kaldırılsın mı?",
+      "titleMany_other": "{{count}} tehdit kaldırılsın mı?",
+      "message_one": "Cihaz isteği aldığında dosyayı diskinden siler. Breeze dosyayı geri getiremez.",
+      "message_other": "Bir cihaz isteğini aldığında dosyayı diskinden siler. Breeze dosyaları geri getiremez."
+    },
+    "restore": {
+      "label": "Geri yükle",
+      "title": "{{device}} üzerindeki dosya geri yüklensin mi?",
+      "message": "Breeze, cihazdan dosyayı bulunduğu yere geri koymasını ister. Cihaz bunu yapabilirse dosya zararlı olsa bile orada açılabilir ve yeniden çalışabilir. Yapamazsa dosya karantinada kalır."
+    },
+    "target": "{{device}} üzerinde “{{threat}}”",
+    "targetInOrganization": "{{device}} üzerinde “{{threat}}”, kuruluş: {{organization}}",
+    "more_one": "ve {{count}} tane daha",
+    "more_other": "ve {{count}} tane daha",
+    "devices_one": "{{count}} cihazda.",
+    "devices_other": "{{count}} cihazda.",
+    "unknownDevice": "Bilinmeyen cihaz",
+    "unknownThreat": "Bilinmeyen tehdit",
+    "deviceInFlight": "Bu cihaz için bir istek hâlâ gönderiliyor",
+    "threatInFlight": "Bu tehdit için bir istek hâlâ gönderiliyor",
+    "s1Requested": "{{action}}: istek SentinelOne'a gönderildi",
+    "s1RequestedWithWarning": "{{action}}: istek SentinelOne'a gönderildi, bir uyarı var",
+    "s1Failed": "{{action}}: istek başarısız oldu",
+    "onlyActive": "Yalnızca etkin bir tehdit karantinaya alınabilir veya kaldırılabilir"
+  },
   "securityThreatDetail": {
     "actionFailed": "İşlem başarısız oldu",
     "detected": "Algılandı",
@@ -2923,55 +2973,5 @@
     "secretHidden": "gizli",
     "variableWithheld": "kiracı değişkeninden gelir",
     "stale": "Bu istek artık öneriyle, betiğiyle veya okuduğu bir değerle eşleşmiyor. Onaylamak çalışmasını sağlamaz; yeni bir istek isteyin."
-  },
-  "threatActionDialog": {
-    "kill": {
-      "label": "Sonlandır",
-      "title": "{{device}} üzerindeki tehdit sonlandırılsın mı?",
-      "message": "SentinelOne, tehdidin çalışan işlemini durdurur. Bu işlemdeki kaydedilmemiş çalışmalar kaybolur."
-    },
-    "rollback": {
-      "label": "Geri al",
-      "title": "Tehdidin {{device}} üzerindeki değişiklikleri geri alınsın mı?",
-      "message": "SentinelOne, tehdidin değiştirdiği dosyaların önceki kopyalarını geri yükler. O zamandan beri bu dosyalarda yapılan değişiklikler kaybolabilir."
-    },
-    "s1Quarantine": {
-      "message": "SentinelOne dosyayı karantinaya taşır. Orada dosyayı kimse açamaz ve dosyaya ihtiyaç duyan bir program çalışmaz olur."
-    },
-    "quarantine": {
-      "label": "Karantinaya al",
-      "title": "{{device}} üzerindeki tehdit karantinaya alınsın mı?",
-      "titleMany_one": "{{count}} tehdit karantinaya alınsın mı?",
-      "titleMany_other": "{{count}} tehdit karantinaya alınsın mı?",
-      "message_one": "Cihaz isteği aldığında dosyayı karantinaya taşır. Orada dosyayı kimse açamaz ve dosyaya ihtiyaç duyan bir program çalışmaz olur.",
-      "message_other": "Bir cihaz isteğini aldığında dosyayı karantinaya taşır. Orada dosyaları kimse açamaz ve bunlara ihtiyaç duyan programlar çalışmaz olur."
-    },
-    "remove": {
-      "label": "Kaldır",
-      "title": "{{device}} üzerindeki tehdit kaldırılsın mı?",
-      "titleMany_one": "{{count}} tehdit kaldırılsın mı?",
-      "titleMany_other": "{{count}} tehdit kaldırılsın mı?",
-      "message_one": "Cihaz isteği aldığında dosyayı diskinden siler. Breeze dosyayı geri getiremez.",
-      "message_other": "Bir cihaz isteğini aldığında dosyayı diskinden siler. Breeze dosyaları geri getiremez."
-    },
-    "restore": {
-      "label": "Geri yükle",
-      "title": "{{device}} üzerindeki dosya geri yüklensin mi?",
-      "message": "Breeze, cihazdan dosyayı bulunduğu yere geri koymasını ister. Cihaz bunu yapabilirse dosya zararlı olsa bile orada açılabilir ve yeniden çalışabilir. Yapamazsa dosya karantinada kalır."
-    },
-    "target": "{{device}} üzerinde “{{threat}}”",
-    "targetInOrganization": "{{device}} üzerinde “{{threat}}”, kuruluş: {{organization}}",
-    "more_one": "ve {{count}} tane daha",
-    "more_other": "ve {{count}} tane daha",
-    "devices_one": "{{count}} cihazda.",
-    "devices_other": "{{count}} cihazda.",
-    "unknownDevice": "Bilinmeyen cihaz",
-    "unknownThreat": "Bilinmeyen tehdit",
-    "deviceInFlight": "Bu cihaz için bir istek hâlâ gönderiliyor",
-    "threatInFlight": "Bu tehdit için bir istek hâlâ gönderiliyor",
-    "s1Requested": "{{action}}: istek SentinelOne'a gönderildi",
-    "s1RequestedWithWarning": "{{action}}: istek SentinelOne'a gönderildi, bir uyarı var",
-    "s1Failed": "{{action}}: istek başarısız oldu",
-    "onlyActive": "Yalnızca etkin bir tehdit karantinaya alınabilir veya kaldırılabilir"
   }
 }

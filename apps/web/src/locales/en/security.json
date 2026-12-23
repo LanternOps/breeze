@@ -768,6 +768,56 @@
     "status2": "Status",
     "type": "Type"
   },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Kill",
+      "title": "Kill the threat on {{device}}?",
+      "message": "SentinelOne stops the running process of the threat. Unsaved work in that process is lost."
+    },
+    "rollback": {
+      "label": "Roll back",
+      "title": "Roll back the threat's changes on {{device}}?",
+      "message": "SentinelOne restores earlier copies of the files that the threat changed. Changes made to those files since then can be lost."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working."
+    },
+    "quarantine": {
+      "label": "Quarantine",
+      "title": "Quarantine the threat on {{device}}?",
+      "titleMany_one": "Quarantine {{count}} threat?",
+      "titleMany_other": "Quarantine {{count}} threats?",
+      "message_one": "When the device receives the request, it moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working.",
+      "message_other": "When a device receives its request, it moves the file into quarantine. Nobody can open the files there, and programs that need them stop working."
+    },
+    "remove": {
+      "label": "Remove",
+      "title": "Remove the threat on {{device}}?",
+      "titleMany_one": "Remove {{count}} threat?",
+      "titleMany_other": "Remove {{count}} threats?",
+      "message_one": "When the device receives the request, it deletes the file from its disk. Breeze cannot bring it back.",
+      "message_other": "When a device receives its request, it deletes the file from its disk. Breeze cannot bring the files back."
+    },
+    "restore": {
+      "label": "Restore",
+      "title": "Restore the file on {{device}}?",
+      "message": "Breeze asks the device to put the file back where it was found. If the device can do that, the file can be opened and run there again, also when it is harmful. If it cannot, the file stays in quarantine."
+    },
+    "target": "“{{threat}}” on {{device}}",
+    "targetInOrganization": "“{{threat}}” on {{device}}, organization {{organization}}",
+    "more_one": "and {{count}} more",
+    "more_other": "and {{count}} more",
+    "devices_one": "On {{count}} device.",
+    "devices_other": "On {{count}} devices.",
+    "unknownDevice": "Unknown device",
+    "unknownThreat": "Unknown threat",
+    "deviceInFlight": "A request for this device is still being sent",
+    "threatInFlight": "A request for this threat is still being sent",
+    "s1Requested": "{{action}}: request sent to SentinelOne",
+    "s1RequestedWithWarning": "{{action}}: request sent to SentinelOne, with a warning",
+    "s1Failed": "{{action}}: the request failed",
+    "onlyActive": "Only an active threat can be quarantined or removed"
+  },
   "securityThreatDetail": {
     "actionFailed": "Action failed",
     "detected": "Detected",
@@ -2923,55 +2973,5 @@
     "secretHidden": "hidden (secret)",
     "variableWithheld": "set by its tenant variable",
     "stale": "This request no longer matches the suggestion, its script or a value it reads. Approving it will not let it run; ask for a new request."
-  },
-  "threatActionDialog": {
-    "kill": {
-      "label": "Kill",
-      "title": "Kill the threat on {{device}}?",
-      "message": "SentinelOne stops the running process of the threat. Unsaved work in that process is lost."
-    },
-    "rollback": {
-      "label": "Roll back",
-      "title": "Roll back the threat's changes on {{device}}?",
-      "message": "SentinelOne restores earlier copies of the files that the threat changed. Changes made to those files since then can be lost."
-    },
-    "s1Quarantine": {
-      "message": "SentinelOne moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working."
-    },
-    "quarantine": {
-      "label": "Quarantine",
-      "title": "Quarantine the threat on {{device}}?",
-      "titleMany_one": "Quarantine {{count}} threat?",
-      "titleMany_other": "Quarantine {{count}} threats?",
-      "message_one": "When the device receives the request, it moves the file into quarantine. Nobody can open it there, and a program that needs the file stops working.",
-      "message_other": "When a device receives its request, it moves the file into quarantine. Nobody can open the files there, and programs that need them stop working."
-    },
-    "remove": {
-      "label": "Remove",
-      "title": "Remove the threat on {{device}}?",
-      "titleMany_one": "Remove {{count}} threat?",
-      "titleMany_other": "Remove {{count}} threats?",
-      "message_one": "When the device receives the request, it deletes the file from its disk. Breeze cannot bring it back.",
-      "message_other": "When a device receives its request, it deletes the file from its disk. Breeze cannot bring the files back."
-    },
-    "restore": {
-      "label": "Restore",
-      "title": "Restore the file on {{device}}?",
-      "message": "Breeze asks the device to put the file back where it was found. If the device can do that, the file can be opened and run there again, also when it is harmful. If it cannot, the file stays in quarantine."
-    },
-    "target": "“{{threat}}” on {{device}}",
-    "targetInOrganization": "“{{threat}}” on {{device}}, organization {{organization}}",
-    "more_one": "and {{count}} more",
-    "more_other": "and {{count}} more",
-    "devices_one": "On {{count}} device.",
-    "devices_other": "On {{count}} devices.",
-    "unknownDevice": "Unknown device",
-    "unknownThreat": "Unknown threat",
-    "deviceInFlight": "A request for this device is still being sent",
-    "threatInFlight": "A request for this threat is still being sent",
-    "s1Requested": "{{action}}: request sent to SentinelOne",
-    "s1RequestedWithWarning": "{{action}}: request sent to SentinelOne, with a warning",
-    "s1Failed": "{{action}}: the request failed",
-    "onlyActive": "Only an active threat can be quarantined or removed"
   }
 }

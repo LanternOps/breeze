@@ -768,6 +768,56 @@
     "status2": "Stato",
     "type": "Tipo"
   },
+  "threatActionDialog": {
+    "kill": {
+      "label": "Termina",
+      "title": "Terminare la minaccia su {{device}}?",
+      "message": "SentinelOne interrompe il processo in esecuzione della minaccia. Il lavoro non salvato in quel processo va perso."
+    },
+    "rollback": {
+      "label": "Ripristina lo stato precedente",
+      "title": "Ripristinare lo stato precedente su {{device}}?",
+      "message": "SentinelOne ripristina copie precedenti dei file che la minaccia ha modificato. Le modifiche apportate da allora a quei file possono andare perse."
+    },
+    "s1Quarantine": {
+      "message": "SentinelOne sposta il file in quarantena. Lì nessuno può aprirlo, e un programma che ha bisogno del file smette di funzionare."
+    },
+    "quarantine": {
+      "label": "Metti in quarantena",
+      "title": "Mettere in quarantena la minaccia su {{device}}?",
+      "titleMany_one": "Mettere in quarantena {{count}} minaccia?",
+      "titleMany_other": "Mettere in quarantena {{count}} minacce?",
+      "message_one": "Quando il dispositivo riceve la richiesta, sposta il file in quarantena. Lì nessuno può aprirlo, e un programma che ha bisogno del file smette di funzionare.",
+      "message_other": "Quando un dispositivo riceve la propria richiesta, sposta il file in quarantena. Lì nessuno può aprire i file, e i programmi che ne hanno bisogno smettono di funzionare."
+    },
+    "remove": {
+      "label": "Rimuovi",
+      "title": "Rimuovere la minaccia su {{device}}?",
+      "titleMany_one": "Rimuovere {{count}} minaccia?",
+      "titleMany_other": "Rimuovere {{count}} minacce?",
+      "message_one": "Quando il dispositivo riceve la richiesta, elimina il file dal disco. Breeze non può recuperarlo.",
+      "message_other": "Quando un dispositivo riceve la propria richiesta, elimina il file dal disco. Breeze non può recuperare i file."
+    },
+    "restore": {
+      "label": "Ripristina",
+      "title": "Ripristinare il file su {{device}}?",
+      "message": "Breeze chiede al dispositivo di rimettere il file dove è stato trovato. Se il dispositivo ci riesce, il file può essere aperto ed eseguito lì di nuovo, anche se è dannoso. Se non ci riesce, il file resta in quarantena."
+    },
+    "target": "“{{threat}}” su {{device}}",
+    "targetInOrganization": "“{{threat}}” su {{device}}, organizzazione {{organization}}",
+    "more_one": "e un'altra ({{count}})",
+    "more_other": "e altre {{count}}",
+    "devices_one": "Su {{count}} dispositivo.",
+    "devices_other": "Su {{count}} dispositivi.",
+    "unknownDevice": "Dispositivo sconosciuto",
+    "unknownThreat": "Minaccia sconosciuta",
+    "deviceInFlight": "Una richiesta per questo dispositivo è ancora in fase di invio",
+    "threatInFlight": "Una richiesta per questa minaccia è ancora in fase di invio",
+    "s1Requested": "{{action}}: richiesta inviata a SentinelOne",
+    "s1RequestedWithWarning": "{{action}}: richiesta inviata a SentinelOne, con un avviso",
+    "s1Failed": "{{action}}: la richiesta non è riuscita",
+    "onlyActive": "Solo una minaccia attiva può essere messa in quarantena o rimossa"
+  },
   "securityThreatDetail": {
     "actionFailed": "Azione non riuscita",
     "detected": "Rilevata",
@@ -2923,55 +2973,5 @@
     "secretHidden": "nascosto (segreto)",
     "variableWithheld": "impostato dalla variabile del tenant",
     "stale": "Questa richiesta non corrisponde più al suggerimento, al suo script o a un valore letto. Approvarla non ne consentirà l’avvio; chiedi una nuova richiesta."
-  },
-  "threatActionDialog": {
-    "kill": {
-      "label": "Termina",
-      "title": "Terminare la minaccia su {{device}}?",
-      "message": "SentinelOne interrompe il processo in esecuzione della minaccia. Il lavoro non salvato in quel processo va perso."
-    },
-    "rollback": {
-      "label": "Ripristina lo stato precedente",
-      "title": "Ripristinare lo stato precedente su {{device}}?",
-      "message": "SentinelOne ripristina copie precedenti dei file che la minaccia ha modificato. Le modifiche apportate da allora a quei file possono andare perse."
-    },
-    "s1Quarantine": {
-      "message": "SentinelOne sposta il file in quarantena. Lì nessuno può aprirlo, e un programma che ha bisogno del file smette di funzionare."
-    },
-    "quarantine": {
-      "label": "Metti in quarantena",
-      "title": "Mettere in quarantena la minaccia su {{device}}?",
-      "titleMany_one": "Mettere in quarantena {{count}} minaccia?",
-      "titleMany_other": "Mettere in quarantena {{count}} minacce?",
-      "message_one": "Quando il dispositivo riceve la richiesta, sposta il file in quarantena. Lì nessuno può aprirlo, e un programma che ha bisogno del file smette di funzionare.",
-      "message_other": "Quando un dispositivo riceve la propria richiesta, sposta il file in quarantena. Lì nessuno può aprire i file, e i programmi che ne hanno bisogno smettono di funzionare."
-    },
-    "remove": {
-      "label": "Rimuovi",
-      "title": "Rimuovere la minaccia su {{device}}?",
-      "titleMany_one": "Rimuovere {{count}} minaccia?",
-      "titleMany_other": "Rimuovere {{count}} minacce?",
-      "message_one": "Quando il dispositivo riceve la richiesta, elimina il file dal disco. Breeze non può recuperarlo.",
-      "message_other": "Quando un dispositivo riceve la propria richiesta, elimina il file dal disco. Breeze non può recuperare i file."
-    },
-    "restore": {
-      "label": "Ripristina",
-      "title": "Ripristinare il file su {{device}}?",
-      "message": "Breeze chiede al dispositivo di rimettere il file dove è stato trovato. Se il dispositivo ci riesce, il file può essere aperto ed eseguito lì di nuovo, anche se è dannoso. Se non ci riesce, il file resta in quarantena."
-    },
-    "target": "“{{threat}}” su {{device}}",
-    "targetInOrganization": "“{{threat}}” su {{device}}, organizzazione {{organization}}",
-    "more_one": "e un'altra ({{count}})",
-    "more_other": "e altre {{count}}",
-    "devices_one": "Su {{count}} dispositivo.",
-    "devices_other": "Su {{count}} dispositivi.",
-    "unknownDevice": "Dispositivo sconosciuto",
-    "unknownThreat": "Minaccia sconosciuta",
-    "deviceInFlight": "Una richiesta per questo dispositivo è ancora in fase di invio",
-    "threatInFlight": "Una richiesta per questa minaccia è ancora in fase di invio",
-    "s1Requested": "{{action}}: richiesta inviata a SentinelOne",
-    "s1RequestedWithWarning": "{{action}}: richiesta inviata a SentinelOne, con un avviso",
-    "s1Failed": "{{action}}: la richiesta non è riuscita",
-    "onlyActive": "Solo una minaccia attiva può essere messa in quarantena o rimossa"
   }
 }
