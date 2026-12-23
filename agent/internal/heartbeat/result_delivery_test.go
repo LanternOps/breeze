@@ -44,6 +44,8 @@ type fakeAPI struct {
 	conns    []*gwebsocket.Conn
 	// send is written to every new connection after the welcome.
 	send []any
+	// others holds the frames that are no result, by connection.
+	others map[*gwebsocket.Conn][][]byte
 }
 
 func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
@@ -82,10 +84,15 @@ func newFakeAPI(t *testing.T, acks bool, rest http.HandlerFunc) *fakeAPI {
 				return
 			}
 			var res websocket.CommandResult
+			f.mu.Lock()
 			if json.Unmarshal(raw, &res) != nil || res.Type != "command_result" {
+				if f.others == nil {
+					f.others = map[*gwebsocket.Conn][][]byte{}
+				}
+				f.others[conn] = append(f.others[conn], raw)
+				f.mu.Unlock()
 				continue
 			}
-			f.mu.Lock()
 			f.wsFrames = append(f.wsFrames, res)
 			f.wsAt = append(f.wsAt, time.Now())
 			if f.acks {

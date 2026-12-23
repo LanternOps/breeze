@@ -64,7 +64,8 @@
       "syncNow": "Sync now",
       "syncFailed": "Tenant sync could not be requested.",
       "syncSucceeded": "Tenant sync requested.",
-      "connectTenant": "Connect tenant"
+      "connectTenant": "Connect tenant",
+      "retestNeedsAttention": "Retest finished, but the connection still needs attention."
     },
     "sync": {
       "lastSynced": "Last synced {{relative}}",
@@ -284,8 +285,8 @@
   },
   "connectionHealthPanel": {
     "title": "Connection health",
-    "allHealthy": "All connections are healthy",
-    "allHealthyDetail": "Connected integrations are checked automatically. Problems show here and beside the integration in the list.",
+    "allHealthy": "No problems in the connections you can see",
+    "allHealthyDetail": "This covers connected integrations that Breeze checks automatically and that your access includes. Problems show here and beside the integration in the list.",
     "loadError": "Could not load connection health.",
     "retry": "Retry",
     "since": "since {{time}}",
@@ -374,6 +375,10 @@
     "showKey": "Show key",
     "updateConnection": "Update connection",
     "saveAndVerify": "Save & verify",
+    "chooseOrganization": "A Google Workspace belongs to one organization. Choose the organization to see or connect its Workspace.",
+    "needsAttention": "Needs attention",
+    "checkFailedAt": "The last check of this connection failed ({{time}}). Breeze cannot use the Workspace until this is fixed.",
+    "checkFailed": "The last check of this connection failed. Breeze cannot use the Workspace until this is fixed.",
     "loadFailed": "The Google Workspace connection could not be loaded",
     "disconnectConfirm": {
       "title": "Disconnect Google Workspace?",
@@ -607,6 +612,7 @@
     "unmappedWorkloadsSummary": "{{customers}} unmapped customers, {{devices}} workloads",
     "workloadMappingHelp": "Map each provider customer to a Breeze organization. Workloads under unmapped customers are counted but never stored.",
     "deleteWorkloadsConfirm": "Delete \"{{name}}\"? Its synced workloads and history are removed from Breeze. The backup product itself is untouched.",
+    "errorLoadCustomers": "The customers of this connection could not be loaded",
     "remapConfirm": {
       "title": "Change the organization of {{customer}}?",
       "message": "{{customer}} moves from {{from}} to {{to}}. Breeze deletes its stored devices ({{devices}}) and their backup history now. The next sync brings the devices back under the new organization, but not the earlier history. The backups at the provider are not touched.",
@@ -868,7 +874,9 @@
     "observingQuantity": "observing quantity",
     "observationPaused": "observation paused",
     "pauseObservations": "Pause observations",
-    "resumeObservations": "Resume observations"
+    "resumeObservations": "Resume observations",
+    "searchSubscriptions": "Search by product, vendor or company",
+    "subscriptionsLoadFailed": "The subscriptions could not be loaded"
   },
   "accountingProviders": {
     "connected": "Connected",
@@ -1435,9 +1443,7 @@
     "errorLink": "Could not link the endpoint.",
     "errorLoadTenants": "Could not load the vendor tenants. Try again.",
     "errorLoadEndpoints": "Could not load the endpoints. Try again.",
-    "errorLoadDevices": "Could not load devices",
     "tenantRemapConfirm": "Changing the mapping for {{tenant}} from {{from}} to {{to}} removes this tenant's synced endpoints from {{from}} and detaches its detections. They re-sync under the new mapping. Continue?",
-    "devicesTruncated": "Showing the first 200 devices.",
     "createdToast": "Connection added",
     "savedToast": "Connection saved",
     "deletedToast": "Connection deleted",
@@ -1522,7 +1528,6 @@
     "stateAsOf": "as of {{time}}",
     "health": "Health",
     "device": "Device",
-    "selectDevice": "Select device",
     "link": "Link",
     "healthValue": {
       "healthy": "Healthy",
@@ -1557,7 +1562,9 @@
     "pushTestError": "Could not send the test event.",
     "pushTestNote": "The test event can take a few minutes to arrive.",
     "pushLast": "Last push event: {{relative}}",
-    "pushNone": "No push events received yet"
+    "pushNone": "No push events received yet",
+    "linkDevice": "Link to a device",
+    "linkEndpointTitle": "Link {{name}} to a device"
   },
   "connectionHealthSettings": {
     "title": "Health notifications",

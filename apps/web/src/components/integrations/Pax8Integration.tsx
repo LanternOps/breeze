@@ -15,6 +15,12 @@ import { fetchWithAuth } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { showToast } from "../shared/Toast";
+import { ListPager } from "../shared/list/ListPager";
+import { ErrorState } from "../shared/states/ErrorState";
+import { LoadingState } from "../shared/states/LoadingState";
+import { NoMatchState } from "../shared/states/NoMatchState";
+import { StateRegion } from "../shared/states/StateRegion";
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import { navigateTo } from "@/lib/navigation";
 import { loginPathWithNext, getJwtClaims } from "../../lib/authScope";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -98,6 +104,8 @@ function isMfaError(err: unknown): boolean {
   );
 }
 
+const SUBSCRIPTIONS_PER_PAGE = 50;
+
 export default function Pax8Integration() {
   const { t } = useTranslation("integrations");
   const [loading, setLoading] = useState(true);
@@ -121,6 +129,13 @@ export default function Pax8Integration() {
   // Companies + subscriptions
   const [companies, setCompanies] = useState<Pax8Company[]>([]);
   const [subscriptions, setSubscriptions] = useState<Pax8Subscription[]>([]);
+  const [subsSearch, setSubsSearch] = useState("");
+  const [subsLoading, setSubsLoading] = useState(false);
+  const [subsError, setSubsError] = useState<LoadError | null>(null);
+  // What the rows on screen are the answer to; null before the first one.
+  const [subsAnswer, setSubsAnswer] = useState<{ page: number; search: string; total: number } | null>(null);
+  const subsQueryRef = useRef({ page: 1, search: "" });
+  const subsSeq = useRef(0);
   const [orgOptions, setOrgOptions] = useState<OrgOption[]>([]);
   const [mappingCompanyId, setMappingCompanyId] = useState<string | null>(null);
   const [linkingSub, setLinkingSub] = useState<Pax8Subscription | null>(null);
@@ -162,28 +177,59 @@ export default function Pax8Integration() {
     return data;
   }, []);
 
-  const reloadSubscriptions = useCallback(async () => {
-    const res = await fetchWithAuth("/pax8/subscriptions?limit=100");
-    const json = await res.json().catch(() => ({}));
-    if (res.ok) {
-      setSubscriptions((json as { data?: Pax8Subscription[] }).data ?? []);
-    } else {
-      // The mutation already toasted success; warn that the refreshed list could
-      // not load so the user knows the rows below may be stale.
-      showToast({
-        type: "error",
-        message: t("pax8Integration.subscriptionsListCouldNotBeRefreshedItMay"),
-      });
+  /** One page of the partner's subscriptions, whatever organization is selected. False = the read failed. */
+  const loadSubscriptions = useCallback(async (page = subsQueryRef.current.page, search = subsQueryRef.current.search): Promise<boolean> => {
+    const seq = ++subsSeq.current;
+    subsQueryRef.current = { page, search };
+    setSubsLoading(true);
+    let error: LoadError | null = null;
+    try {
+      const params = new URLSearchParams({ page: String(page), limit: String(SUBSCRIPTIONS_PER_PAGE) });
+      if (search) params.set("search", search);
+      const res = await fetchWithAuth(`/pax8/subscriptions?${params}`, { skipOrgIdInjection: true });
+      const json = (await res.json().catch(() => null)) as {
+        data?: Pax8Subscription[];
+        pagination?: { total?: number };
+      } | null;
+      if (seq !== subsSeq.current) return true;
+      if (res.ok && Array.isArray(json?.data)) {
+        setSubscriptions(json.data);
+        setSubsAnswer({ page, search, total: json.pagination?.total ?? json.data.length });
+      } else {
+        error = loadErrorFromStatus(res.ok ? 500 : res.status, json);
+      }
+    } catch (err) {
+      if (seq !== subsSeq.current) return true;
+      error = loadErrorFromThrown(err);
     }
+    setSubsError(error);
+    setSubsLoading(false);
+    return error === null;
   }, []);
 
+  const reloadSubscriptions = useCallback(async () => {
+    if (await loadSubscriptions()) return;
+    // The mutation already toasted success; its row may be out of date.
+    showToast({
+      type: "error",
+      message: t("pax8Integration.subscriptionsListCouldNotBeRefreshedItMay"),
+    });
+  }, [loadSubscriptions, t]);
+
+  // The search runs on the server, over every page, once typing pauses.
+  useEffect(() => {
+    const search = subsSearch.trim();
+    if (search === subsQueryRef.current.search) return;
+    const timer = window.setTimeout(() => void loadSubscriptions(1, search), 300);
+    return () => window.clearTimeout(timer);
+  }, [subsSearch, loadSubscriptions]);
+
   const fetchCompaniesAndSubs = useCallback(async () => {
-    const [companiesRes, subsRes] = await Promise.all([
+    const [companiesRes] = await Promise.all([
       fetchWithAuth("/pax8/companies"),
-      fetchWithAuth("/pax8/subscriptions?limit=100"),
+      loadSubscriptions(),
     ]);
     const companiesJson = await companiesRes.json().catch(() => ({}));
-    const subsJson = await subsRes.json().catch(() => ({}));
     let loadedCompanies: Pax8Company[] | null = null;
     if (companiesRes.ok) {
       const body = companiesJson as {
@@ -194,8 +240,6 @@ export default function Pax8Integration() {
       setCompanies(loadedCompanies);
       setSummary(body.summary ?? null);
     }
-    if (subsRes.ok)
-      setSubscriptions((subsJson as { data?: Pax8Subscription[] }).data ?? []);
     try {
       const orgs = await fetchAllOrganizationsFrom<OrgOption>("/orgs/organizations");
       setOrgOptions(orgs);
@@ -203,7 +247,7 @@ export default function Pax8Integration() {
       // Preserve prior behavior: a failed org fetch leaves orgOptions as-is.
     }
     return loadedCompanies;
-  }, []);
+  }, [loadSubscriptions]);
 
   /**
    * Re-read companies after a mutation that already succeeded. A failed or
@@ -1083,7 +1127,35 @@ export default function Pax8Integration() {
               "pax8Integration.subscriptionObservationDescription",
             )}
           </p>
-          {subscriptions.length === 0 ? (
+          <StateRegion label={t("pax8Integration.subscriptions")}>
+          {(subsAnswer?.total || subsSearch || subsAnswer?.search) ? (
+            <input
+              type="search"
+              value={subsSearch}
+              onChange={(event) => setSubsSearch(event.target.value)}
+              placeholder={t("pax8Integration.searchSubscriptions")}
+              aria-label={t("pax8Integration.searchSubscriptions")}
+              data-testid="pax8-subscriptions-search"
+              className="mb-4 h-9 w-full max-w-sm rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            />
+          ) : null}
+          {subsError ? (
+            <ErrorState
+              title={t("pax8Integration.subscriptionsLoadFailed")}
+              message={subsError.message}
+              busy={subsLoading}
+              onRetry={subsError.retryable ? () => void loadSubscriptions() : undefined}
+              testId="pax8-subscriptions-error"
+            />
+          ) : !subsAnswer ? (
+            <LoadingState layout="rows" columns={5} rows={5} testId="pax8-subscriptions-loading" />
+          ) : subscriptions.length === 0 && subsAnswer.search ? (
+            <NoMatchState
+              object={t("pax8Integration.subscriptions")}
+              onClearFilters={() => setSubsSearch("")}
+              testId="pax8-subscriptions-no-match"
+            />
+          ) : subscriptions.length === 0 && subsAnswer.total === 0 ? (
             <p
               className="text-sm text-muted-foreground"
               data-testid="pax8-subscriptions-empty"
@@ -1191,6 +1263,21 @@ export default function Pax8Integration() {
               </tbody>
             </table>
           )}
+          {!subsError && subsAnswer && subsAnswer.total > SUBSCRIPTIONS_PER_PAGE && (
+            <div className="mt-4">
+              <ListPager
+                page={subsAnswer.page}
+                pageSize={SUBSCRIPTIONS_PER_PAGE}
+                pageSizes={[SUBSCRIPTIONS_PER_PAGE]}
+                total={subsAnswer.total}
+                pageRowCount={subscriptions.length}
+                onPageChange={(page) => void loadSubscriptions(page)}
+                onPageSizeChange={() => undefined}
+                testId="pax8-subscriptions-pager"
+              />
+            </div>
+          )}
+          </StateRegion>
           {linkingSub && integration && linkingSub.orgId && (
             <LinkSubscriptionPicker
               key={linkingSub.id}

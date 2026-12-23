@@ -2616,7 +2616,6 @@
   "accessReviewForm": {
     "reviewNameIsRequired": "Il nome della revisione è obbligatorio",
     "basics": "Informazioni di base",
-    "scopeReviewers": "Ambito e revisori",
     "deadline": "Scadenza",
     "createAccessReview": "Crea revisione accessi",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Avvia una nuova revisione accessi per verificare le autorizzazioni degli utenti. Verranno generati elementi di revisione per tutti gli utenti nell'ambito.",
@@ -2625,25 +2624,20 @@
     "q12024AccessReview": "Revisione accessi Q1 2024",
     "descriptionOptional": "Descrizione (opzionale)",
     "describeThePurposeOfThisAccessReview": "Descrivi lo scopo di questa revisione accessi...",
-    "scope": "Ambito",
-    "currentWorkspace": "Workspace corrente",
-    "organization": "Organizzazione",
-    "partner": "Partner",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "L'ambito è determinato dal contesto corrente di organizzazione o partner.",
-    "reviewers": "Revisori",
     "searchReviewers": "Cerca revisori",
     "noReviewersFound": "Nessun revisore trovato.",
-    "reviewer": "revisore",
-    "selected": "selezionato.",
+    "reviewer": "Revisore",
     "setADeadlineToKeepReviewersOnSchedule": "Imposta una scadenza per mantenere i revisori nei tempi.",
-    "emailReviewersWhenTheCampaignStarts": "Invia email ai revisori all'avvio della campagna.",
     "cancel": "Annulla",
     "back": "Indietro",
     "next": "Avanti",
     "creating": "Creazione in corso...",
     "createReview": "Crea revisione",
-    "reviewersSelectedCount_one": "{{count}} revisore selezionato.",
-    "reviewersSelectedCount_other": "{{count}} revisori selezionati."
+    "oneReviewer": "Una revisione ha un solo revisore. Se non scegli nessuno, il revisore sei tu.",
+    "youDefault": "Tu (predefinito)",
+    "coversPartnerStaff": "Viene verificato tutto il personale del tuo partner. Le persone delle organizzazioni clienti non ne fanno parte.",
+    "coversOrganization": "Vengono verificate tutte le persone della tua organizzazione.",
+    "emailReviewerWhenTheReviewStarts": "Invia un'e-mail al revisore quando inizia la revisione."
   },
   "accessReviewList": {
     "noDeadline": "Nessuna scadenza",
@@ -2749,7 +2743,6 @@
     "noReviewerEmailsAvailableForNotifications": "Nessuna email revisore disponibile per le notifiche",
     "unableToLaunchEmailNotification": "Impossibile avviare la notifica email",
     "reviewersEmailed": "Revisore assegnato notificato via email",
-    "assignedReviewerEmailedOnly": "Revisore assegnato notificato via email. Gli altri revisori selezionati non hanno ricevuto l’email: una revisione memorizza un solo revisore assegnato.",
     "fallbackToMailClient": "{{reason}} Verrà aperto invece il tuo client di posta.",
     "fallbackEmailNotConfigured": "L’invio delle email non è configurato su questo server.",
     "fallbackNoReviewerEmail": "Il revisore assegnato non ha un indirizzo email registrato.",
@@ -2774,7 +2767,11 @@
     "selfDecidedHint": "Deciso dall'utente stesso, perché nessun altro amministratore poteva esaminarlo (eccezione per amministratore unico).",
     "ownItemBlocked": "Non puoi decidere sul tuo accesso. Un altro amministratore con permessi di gestione utenti deve esaminare questo elemento.",
     "ownItemBlockedShort": "Serve un altro revisore",
-    "ownItemSelfDecisionWarning": "Sei l'unico amministratore che può esaminarlo, quindi puoi decidere sul tuo accesso. Verrà registrato come autodecisione."
+    "ownItemSelfDecisionWarning": "Sei l'unico amministratore che può esaminarlo, quindi puoi decidere sul tuo accesso. Verrà registrato come autodecisione.",
+    "reviewCreated": "Revisione degli accessi creata",
+    "reviewCompleted": "Revisione degli accessi completata",
+    "createdButNotNotified": "La revisione è stata creata, ma il revisore non è stato avvisato.",
+    "reviewerNotNotified": "Il revisore non è stato avvisato di questa revisione."
   },
   "aiUsagePage": {
     "aIUsageBudget": "Utilizzo AI",
@@ -5680,10 +5677,10 @@
     "close": "Chiudi",
     "imported": "\"{{name}}\" importato nel catalogo",
     "importedWithoutCleanup": "\"{{name}}\" importato: la pulizia AI non era disponibile, è stato mantenuto il titolo originale.",
-    "couldNotImportTheDistributorItem": "Impossibile importare l'articolo del distributore."
+    "couldNotImportTheDistributorItem": "Impossibile importare l'articolo del distributore.",
+    "markupNotRead": "Non è stato possibile leggere il ricarico predefinito. Il prezzo iniziale è il prezzo di listino."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Impossibile caricare componenti e prezzi di questo articolo. Riapri per riprovare prima di salvare.",
     "pickAnOrganization": "Scegli un'organizzazione.",
     "enterAValidOverridePrice": "Inserisci un prezzo sostitutivo valido.",
     "overrideSaved": "Prezzo sostitutivo salvato",
@@ -5779,7 +5776,11 @@
     "frequencyAnnual": "Annuale",
     "commitmentTerm": "Durata dell'impegno (mesi)",
     "commitmentTermPlaceholder": "ad es. 12",
-    "commitmentTermRange": "Durata dell'impegno: inserisci un numero intero da 1 a 120 mesi."
+    "commitmentTermRange": "Durata dell'impegno: inserisci un numero intero da 1 a 120 mesi.",
+    "itemDetails": "Dettagli dell'articolo",
+    "detailNotRead": "Non è stato possibile leggere i prezzi per organizzazione e il contenuto del pacchetto di questo articolo",
+    "orgPricesUnknown": "Non noto: non è stato possibile leggere i prezzi per organizzazione.",
+    "choicesNotRead": "Non è stato possibile leggere gli articoli che si possono aggiungere"
   },
   "catalogItemsTab": {
     "viewActive": "Attivi",
@@ -5800,12 +5801,10 @@
     "importFromPax8": "Importa da Pax8",
     "addItem": "Aggiungi elemento",
     "catalogFailedToLoad": "Caricamento catalogo non riuscito.",
-    "tryAgain": "Riprova",
     "noArchivedItems": "Nessun elemento archiviato.",
     "buildYourCatalog": "Crea il tuo catalogo",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Aggiungi gli elementi hardware, software e servizi che vendi. Gli elementi del catalogo alimentano preventivi, contratti e fatture.",
     "addYourFirstItem": "Aggiungi il primo elemento",
-    "noItemsMatchTheseFilters": "Nessun elemento corrisponde a questi filtri.",
     "type": "Tipo",
     "sKU": "SKU",
     "cost": "Costo",
@@ -5817,7 +5816,6 @@
     "onInvoice": "in fattura",
     "componentCost": "Costo componente",
     "bundleMargin": "Margine bundle",
-    "capNote": "Visualizzazione dei primi {{limit}} elementi. Usa la ricerca per restringere l'elenco.",
     "archiveItem": "Archivia elemento",
     "rowActions": "Azioni riga",
     "edit": "Modifica",
@@ -5839,7 +5837,8 @@
     "marginUnavailable": "Margine non disponibile",
     "marginUnavailableCostIn": "Costo in {{currency}} — margine non disponibile",
     "marginUnknownMissingCost_one": "Margine sconosciuto — {{count}} componente non ha un costo",
-    "marginUnknownMissingCost_other": "Margine sconosciuto — {{count}} componenti non hanno un costo"
+    "marginUnknownMissingCost_other": "Margine sconosciuto — {{count}} componenti non hanno un costo",
+    "listLabel": "Articoli del catalogo"
   },
   "catalogSettingsPage": {
     "productCatalog": "Catalogo prodotti",
@@ -6497,7 +6496,6 @@
     "description": "Descrizione",
     "cancel": "Annulla",
     "imported": "{{name}} importato",
-    "failed": "non riuscito",
     "tDSYNNEXSettingsFailedToSave": "Impossibile salvare le impostazioni TD SYNNEX.",
     "tDSYNNEXConnectionTestFailed": "Test connessione TD SYNNEX non riuscito.",
     "tDSYNNEXItemImportFailed": "Importazione articolo TD SYNNEX non riuscita.",
@@ -8031,7 +8029,7 @@
   },
   "userList": {
     "title": "Utenti",
-    "description": "Gestisci accessi, ruoli e attività per la tua organizzazione.",
+    "description": "Gestisci accessi e ruoli.",
     "actions": {
       "invite": "Invita utente",
       "resendInvite": "Reinvia invito",
@@ -8061,7 +8059,11 @@
       "suspended": "Sospeso",
       "pending": "In sospeso"
     },
-    "empty": "Nessun utente corrisponde alla ricerca."
+    "empty": "Nessun utente corrisponde alla ricerca.",
+    "partnerTitle": "Personale del partner",
+    "partnerDescription": "Le persone del tuo team, qualunque sia il cliente selezionato. Gli utenti di un cliente non sono elencati qui.",
+    "organizationTitle": "Utenti dell'organizzazione",
+    "organizationDescription": "Le persone che accedono per questa organizzazione, con ruolo e ultimo accesso."
   },
   "usersPage": {
     "loading": "Caricamento utenti...",
@@ -8144,8 +8146,7 @@
       "save": "Salva",
       "cancel": "Annulla",
       "edit": "Modifica variabile",
-      "delete": "Elimina variabile",
-      "confirmDelete": "Conferma"
+      "delete": "Elimina variabile"
     },
     "fields": {
       "key": "Chiave",
@@ -8194,6 +8195,18 @@
       "saveFailed": "Impossibile salvare la variabile",
       "deleted": "Variabile eliminata",
       "deleteFailed": "Impossibile eliminare la variabile"
+    },
+    "delete": {
+      "title": "Eliminare {{name}}?",
+      "message": "Il valore salvato viene rimosso e non può essere recuperato. Uno script che usa la variabile non riesce, a meno che un altro valore non valga per l'organizzazione del dispositivo.",
+      "usageLoading": "Verifica degli script che la usano…",
+      "usageUnknown": "Non è stato possibile verificare quali script usano questa variabile.",
+      "usageNone": "Nessuno script visibile per te usa questa variabile.",
+      "usedBy_one": "{{count}} script usa questa variabile:",
+      "usedBy_other": "{{count}} script usano questa variabile:",
+      "moreScripts_one": "e un altro ({{count}})",
+      "moreScripts_other": "e altri {{count}}",
+      "packagesNote": "Anche i pacchetti software possono usare variabili; qui non vengono verificati."
     }
   },
   "officeAddinBindings": {

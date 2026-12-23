@@ -15,6 +15,8 @@ vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 // price-book write, so the lookup is gated on it (#3775 review #3).
 const partnerCurrency = { currency: 'USD' as string | null, failed: false, retry: vi.fn() };
 vi.mock('../../lib/usePartnerCurrency', () => ({ usePartnerCurrency: () => ({ ...partnerCurrency }) }));
+const markup = { markupPct: null as number | null, failed: false };
+vi.mock('../../lib/usePartnerDefaultMarkup', () => ({ usePartnerDefaultMarkup: () => ({ ...markup }) }));
 
 import CatalogDistributorDrawer from './CatalogDistributorDrawer';
 import type { EcProduct } from '../../lib/api/distributors';
@@ -28,6 +30,7 @@ const product = (currency: string | null): EcProduct => ({
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
 
 beforeEach(() => {
+  markup.markupPct = null; markup.failed = false;
   ecExpressImport.mockReset(); ecExpressLookup.mockReset(); tdSynnexSftpProducts.mockReset();
   partnerCurrency.currency = 'USD'; partnerCurrency.failed = false; partnerCurrency.retry = vi.fn();
   tdSynnexSftpProducts.mockResolvedValue(ok([]));
@@ -42,6 +45,18 @@ const search = async () => {
 };
 
 describe('CatalogDistributorDrawer', () => {
+  it('fills in the cost plus the default markup, and says so when the markup could not be read', async () => {
+    markup.markupPct = 50;
+    const { unmount } = render(<CatalogDistributorDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    await search();
+    expect((screen.getByTestId('quote-distributor-price-ABC123') as HTMLInputElement).value).toBe('120.00');
+    expect(screen.queryByTestId('catalog-distributor-markup-error')).toBeNull();
+    unmount();
+    markup.markupPct = null; markup.failed = true;
+    render(<CatalogDistributorDrawer open onClose={vi.fn()} onImported={vi.fn()} />);
+    expect(screen.getByTestId('catalog-distributor-markup-error')).toBeTruthy();
+  });
+
   it('prefills MSRP and imports when the feed row is in the partner currency', async () => {
     const onImported = vi.fn();
     render(<CatalogDistributorDrawer open onClose={vi.fn()} onImported={onImported} />);

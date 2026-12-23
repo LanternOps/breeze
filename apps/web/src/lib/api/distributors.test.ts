@@ -35,8 +35,18 @@ describe('distributors client', () => {
   });
 
   it('sellPriceDefault prefers msrp, falls back to cost, then empty', () => {
-    expect(sellPriceDefault(product)).toBe('100.00');
-    expect(sellPriceDefault({ ...product, msrp: null })).toBe('80.00');
-    expect(sellPriceDefault({ ...product, msrp: null, cost: null })).toBe('');
+    expect(sellPriceDefault(product, null, 'USD')).toBe('100.00');
+    expect(sellPriceDefault({ ...product, msrp: null }, null, 'USD')).toBe('80.00');
+    expect(sellPriceDefault({ ...product, msrp: null, cost: null }, null, 'USD')).toBe('');
+    expect(sellPriceDefault(product, 25, 'USD')).toBe('100.00');
+    expect(sellPriceDefault(product, 10, 'USD')).toBe('88.00');
+  });
+
+  it('a cost of 0 starts from the list price, not from 0.00', () => {
+    expect(sellPriceDefault({ ...product, cost: 0 }, 25, 'USD')).toBe('100.00');
+  });
+
+  it('rounds to the minor unit of the currency', () => {
+    expect(sellPriceDefault({ ...product, cost: 1333 }, 25, 'JPY')).toBe('1666.00');
   });
 });
