@@ -6,6 +6,7 @@ import { isDeviceAlert } from './AlertSubjectChip';
 import AlertList, { DEFAULT_ALERT_LIST_QUERY, type Alert, type AlertListQuery, type AlertListServerMode } from './AlertList';
 import AlertDetails, { type NotificationHistory, type LinkedAlertTicket } from './AlertDetails';
 import SuppressAlertDialog from './SuppressAlertDialog';
+import { PageHeader } from '../shared/PageHeader';
 import AlertActionDialogs from './AlertActionDialogs';
 import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
@@ -760,19 +761,21 @@ export default function AlertsPage() {
   const pageHeading = (
     <>
       <AlertsTabStrip currentPath="/alerts" />
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">{t('alertsPage.alerts')}</h1>
-        <p className="text-sm text-muted-foreground mt-1" data-testid="alerts-subtitle">
-          <Trans
-            i18nKey="alertsPage.subtitle"
-            t={t}
-            components={{
-              monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
-              policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
-            }}
-          />
-        </p>
-      </div>
+      <PageHeader
+        title={t('alertsPage.alerts')}
+        description={(
+          <span data-testid="alerts-subtitle">
+            <Trans
+              i18nKey="alertsPage.subtitle"
+              t={t}
+              components={{
+                monitors: <a href="/alerts/monitors" className="text-primary hover:underline" />,
+                policies: <a href="/configuration-policies" className="text-primary hover:underline" />,
+              }}
+            />
+          </span>
+        )}
+      />
     </>
   );
   const siteChip = (
@@ -944,7 +947,7 @@ export default function AlertsPage() {
             className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
           >
             <Settings2 className="h-4 w-4" />
-            {t('alertsPage.setUpAlertRules')}
+            {t('alertsPage.setUpMonitors')}
           </a>
         </div>
       ) : (

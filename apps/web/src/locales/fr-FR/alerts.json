@@ -480,7 +480,7 @@
     "installYourFirstDevice": "Installer votre premier appareil",
     "noActiveAlerts": "Aucune alerte active",
     "deviceStatusUnavailable": "Impossible de charger l'état de vos appareils. Actualisez pour réessayer.",
-    "setUpAlertRules": "Mettez en place des règles d’alerte",
+    "setUpMonitors": "Configurer les moniteurs",
     "failedToFetchAlerts": "Impossible de récupérer les alertes",
     "unknownDevice": "Inconnu",
     "genericError": "Une erreur est survenue",
@@ -769,8 +769,6 @@
   "createTicketFromAlertDialog": {
     "createTicketFromAlert": "Créer un ticket depuis l’alerte",
     "close": "Fermer",
-    "thisAlertAlreadyHasOpenTicket": "Cette alerte a déjà ouvert un ticket",
-    "creatingAnotherIsAllowedButMayDuplicate": ". En créer un autre est autorisé mais peut dupliquer le travail.",
     "couldnTCheckForExistingTicketsOn": "Impossible de vérifier s’il y avait des tickets existants sur cette alerte — un doublon pourrait déjà être ouvert.",
     "openTicketNoNumberWarning": "Cette alerte a déjà un ticket ouvert. Vous pouvez en créer un autre, mais cela risque de dupliquer le travail.",
     "subject": "Sujet",

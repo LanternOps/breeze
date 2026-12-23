@@ -475,7 +475,7 @@
     "cancel": "İptal",
     "allClear": "Her şey yolunda",
     "noActiveAlertsYourFleetIsHealthy": "Etkin uyarı yok. Filonuz sağlıklı.",
-    "setUpAlertRules": "Uyarı kurallarını ayarlama",
+    "setUpMonitors": "Monitörleri ayarla",
     "failedToFetchAlerts": "Uyarılar yüklenemedi",
     "unknownDevice": "Bilinmiyor",
     "genericError": "Bir hata oluştu",
@@ -769,8 +769,6 @@
   "createTicketFromAlertDialog": {
     "createTicketFromAlert": "Uyarıdan bilet oluştur",
     "close": "Kapat",
-    "thisAlertAlreadyHasOpenTicket": "Bu uyarının zaten açık bileti var",
-    "creatingAnotherIsAllowedButMayDuplicate": ". Başka bir tane oluşturmaya izin verilir ancak çalışma çoğaltılabilir.",
     "couldnTCheckForExistingTicketsOn": "Bu uyarıda mevcut biletler kontrol edilemedi; bir kopya zaten açık olabilir.",
     "openTicketNoNumberWarning": "Bu uyarının zaten açık bir bileti var. Başka bir tane oluşturabilirsiniz, ancak iş tekrarlanabilir.",
     "subject": "Konu",

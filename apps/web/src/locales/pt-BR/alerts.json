@@ -480,7 +480,7 @@
     "installYourFirstDevice": "Instale seu primeiro dispositivo",
     "noActiveAlerts": "Nenhum alerta ativo",
     "deviceStatusUnavailable": "Não foi possível carregar o status dos seus dispositivos. Atualize para tentar novamente.",
-    "setUpAlertRules": "Configurar regras de alerta",
+    "setUpMonitors": "Configurar monitores",
     "failedToFetchAlerts": "Falha ao buscar alertas",
     "unknownDevice": "Desconhecido",
     "genericError": "Ocorreu um erro",
@@ -769,8 +769,6 @@
   "createTicketFromAlertDialog": {
     "createTicketFromAlert": "Criar chamado a partir do alerta",
     "close": "Fechar",
-    "thisAlertAlreadyHasOpenTicket": "Este alerta já tem um chamado aberto",
-    "creatingAnotherIsAllowedButMayDuplicate": ". É permitido criar outro, mas isso pode duplicar o trabalho.",
     "couldnTCheckForExistingTicketsOn": "Não foi possível verificar se há chamados neste alerta — talvez já exista um chamado duplicado aberto.",
     "openTicketNoNumberWarning": "Este alerta já tem um chamado aberto. É possível criar outro, mas o trabalho pode ser duplicado.",
     "subject": "Assunto",

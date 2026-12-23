@@ -607,8 +607,8 @@ export default function AlertDetailPage({ alertId }: AlertDetailPageProps) {
                     name={ticket.internalNumber ? `${ticket.internalNumber} — ${ticket.subject}` : ticket.subject}
                     className="font-medium"
                   />
-                  <span className="rounded-full border px-2 py-0.5 text-xs capitalize text-muted-foreground">
-                    {ticket.status.replace('_', ' ')}
+                  <span className="shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs text-muted-foreground">
+                    {t(/* i18n-dynamic */ `tickets:ticketWorkbench.status.${ticket.status}`, { defaultValue: ticket.status.replace('_', ' ') })}
                   </span>
                 </li>
               ))}

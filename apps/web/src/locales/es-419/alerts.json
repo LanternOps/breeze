@@ -480,7 +480,7 @@
     "installYourFirstDevice": "Instale su primer dispositivo",
     "noActiveAlerts": "No hay alertas activas",
     "deviceStatusUnavailable": "No pudimos cargar el estado de sus dispositivos. Actualice para volver a intentarlo.",
-    "setUpAlertRules": "Configurar reglas de alerta",
+    "setUpMonitors": "Configurar monitores",
     "failedToFetchAlerts": "No se pudieron recuperar las alertas",
     "unknownDevice": "Desconocido",
     "genericError": "Ocurrió un error",
@@ -769,8 +769,6 @@
   "createTicketFromAlertDialog": {
     "createTicketFromAlert": "Crear ticket desde alerta",
     "close": "Cerrar",
-    "thisAlertAlreadyHasOpenTicket": "Esta alerta ya tiene ticket abierto",
-    "creatingAnotherIsAllowedButMayDuplicate": ". Se permite crear otro, pero puede duplicar el trabajo.",
     "couldnTCheckForExistingTicketsOn": "No se pudieron verificar los tickets existentes en esta alerta; es posible que ya haya un duplicado abierto.",
     "openTicketNoNumberWarning": "Esta alerta ya tiene un ticket abierto. Puedes crear otro, pero se podría duplicar el trabajo.",
     "subject": "Asunto",

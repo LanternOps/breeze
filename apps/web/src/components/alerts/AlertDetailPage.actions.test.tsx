@@ -1,4 +1,5 @@
-import '../../lib/i18n';
+import { i18n } from '../../lib/i18n';
+import germanTickets from '../../locales/de-DE/tickets.json';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -180,5 +181,19 @@ describe('AlertDetailPage: whose alert, and its tickets', () => {
     await open();
     expect(await screen.findByRole('link', { name: 'Disk full' })).toHaveAttribute('href', '/tickets/t-1');
     expect(screen.getByRole('link', { name: 'T-7 — Slow' })).toHaveAttribute('href', '/tickets/t-2');
+  });
+
+  it('shows the status of a linked ticket in the language of the page', async () => {
+    i18n.addResourceBundle('de-DE', 'tickets', germanTickets, true, true);
+    await i18n.changeLanguage('de-DE');
+    try {
+      withTickets([{ id: 't-2', internalNumber: 'T-7', subject: 'Slow', status: 'closed', priority: 'normal' }]);
+      await open();
+      const list = await screen.findByTestId('alert-linked-tickets');
+      expect(within(list).getByText('Geschlossen')).toBeInTheDocument();
+      expect(within(list).queryByText('closed')).toBeNull();
+    } finally {
+      await act(() => i18n.changeLanguage('en'));
+    }
   });
 });

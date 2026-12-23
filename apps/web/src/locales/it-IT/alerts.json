@@ -480,7 +480,7 @@
     "installYourFirstDevice": "Installa il tuo primo dispositivo",
     "noActiveAlerts": "Nessun avviso attivo",
     "deviceStatusUnavailable": "Impossibile caricare lo stato dei dispositivi. Aggiorna per riprovare.",
-    "setUpAlertRules": "Configura regole avviso",
+    "setUpMonitors": "Configura i monitor",
     "failedToFetchAlerts": "Impossibile recuperare gli avvisi",
     "unknownDevice": "Sconosciuto",
     "genericError": "Si è verificato un errore",
@@ -769,8 +769,6 @@
   "createTicketFromAlertDialog": {
     "createTicketFromAlert": "Crea ticket da avviso",
     "close": "Chiudi",
-    "thisAlertAlreadyHasOpenTicket": "Questo avviso ha già un ticket aperto",
-    "creatingAnotherIsAllowedButMayDuplicate": ". È consentito crearne un altro, ma potrebbe duplicare il lavoro.",
     "couldnTCheckForExistingTicketsOn": "Impossibile verificare l'esistenza di ticket per questo avviso - potrebbe già essere aperto un duplicato.",
     "openTicketNoNumberWarning": "Questo avviso ha già un ticket aperto. È possibile crearne un altro, ma il lavoro potrebbe essere duplicato.",
     "subject": "Oggetto",

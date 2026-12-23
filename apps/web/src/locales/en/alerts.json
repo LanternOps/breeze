@@ -480,7 +480,7 @@
     "installYourFirstDevice": "Install your first device",
     "noActiveAlerts": "No active alerts",
     "deviceStatusUnavailable": "We couldn't load your device status. Refresh to try again.",
-    "setUpAlertRules": "Set up alert rules",
+    "setUpMonitors": "Set up monitors",
     "failedToFetchAlerts": "Couldn't load alerts",
     "unknownDevice": "Unknown",
     "genericError": "An error occurred",
@@ -769,8 +769,6 @@
   "createTicketFromAlertDialog": {
     "createTicketFromAlert": "Create ticket from alert",
     "close": "Close",
-    "thisAlertAlreadyHasOpenTicket": "This alert already has open ticket",
-    "creatingAnotherIsAllowedButMayDuplicate": ". Creating another is allowed but may duplicate work.",
     "couldnTCheckForExistingTicketsOn": "Couldn't check for existing tickets on this alert — a duplicate may already be open.",
     "openTicketNoNumberWarning": "This alert already has an open ticket. Creating another is allowed but may duplicate work.",
     "subject": "Subject",

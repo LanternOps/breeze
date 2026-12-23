@@ -480,7 +480,7 @@
     "installYourFirstDevice": "Erstes Gerät installieren",
     "noActiveAlerts": "Keine aktiven Warnungen",
     "deviceStatusUnavailable": "Der Gerätestatus konnte nicht geladen werden. Aktualisieren Sie, um es erneut zu versuchen.",
-    "setUpAlertRules": "Richten Sie Benachrichtigungsregeln ein",
+    "setUpMonitors": "Monitore einrichten",
     "failedToFetchAlerts": "Warnungen konnten nicht abgerufen werden",
     "unknownDevice": "Unbekannt",
     "genericError": "Ein Fehler ist aufgetreten",
@@ -769,8 +769,6 @@
   "createTicketFromAlertDialog": {
     "createTicketFromAlert": "Ticket aus Benachrichtigung erstellen",
     "close": "Schließen",
-    "thisAlertAlreadyHasOpenTicket": "Für diese Warnung gibt es bereits ein offenes Ticket",
-    "creatingAnotherIsAllowedButMayDuplicate": ". Das Erstellen eines weiteren ist zulässig, es kann jedoch zu doppelter Arbeit kommen.",
     "couldnTCheckForExistingTicketsOn": "Bei dieser Warnung konnte nicht nach vorhandenen Tickets gesucht werden – möglicherweise ist bereits ein Duplikat geöffnet.",
     "openTicketNoNumberWarning": "Dieser Alarm hat bereits ein offenes Ticket. Ein weiteres ist erlaubt, kann aber doppelte Arbeit verursachen.",
     "subject": "Betreff",
