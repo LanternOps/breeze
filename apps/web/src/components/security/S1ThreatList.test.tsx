@@ -13,6 +13,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: (...args: unknown[]) => navigat
 
 import { i18n, loadLocale } from '@/lib/i18n';
 import S1ThreatList from './S1ThreatList';
+import { hasThreatRequest } from './threatRequests';
 
 function ok(body: unknown) {
   return { ok: true, status: 200, statusText: 'OK', json: async () => body } as Response;
@@ -474,6 +475,19 @@ describe('S1ThreatList reads and answers (round 2)', () => {
     settle(ok({ data: {} }));
     await waitFor(() => expect(getS1ThreatUrls()).toHaveLength(before + 1));
     expect(getS1ThreatUrls().at(-1)).toContain('severity=high');
+  });
+
+  it('frees the device once the request is sent, not only when the list was read again', async () => {
+    let held = false;
+    fetchWithAuth.mockImplementation((url: string) => {
+      if (url === '/s1/threat-action') { held = true; return Promise.resolve(ok({ data: {} })); }
+      return held ? new Promise<Response>(() => {}) : Promise.resolve(list('1'));
+    });
+    render(<S1ThreatList />);
+    fireEvent.click(await within(await screen.findByTestId('responsive-table-desktop')).findByTestId('s1-threat-kill-1'));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(showToast).toHaveBeenCalled());
+    await waitFor(() => expect(hasThreatRequest('s1:device:dev-1')).toBe(false));
   });
 
   it('shows the warnings of an answer, and does not call the request a plain success', async () => {

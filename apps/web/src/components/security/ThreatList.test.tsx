@@ -12,6 +12,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 }));
 vi.mock('../shared/Toast', () => ({ showToast: showToastMock }));
 
+import ThreatDetail from './ThreatDetail';
 import ThreatList from './ThreatList';
 
 const fetchWithAuthMock = fetchWithAuth;
@@ -304,6 +305,41 @@ describe('ThreatList asks before it acts', () => {
     await waitFor(() => expect(posts()).toEqual([`/security/threats/t1/${action}`, `/security/threats/t2/${action}`]));
   });
 
+  it('a batch holds every threat it named, also the ones it has not reached yet', async () => {
+    const sent: Array<{ url: string; settle: (r: Response) => void }> = [];
+    fetchWithAuthMock.mockImplementation((async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Promise<Response>((settle) => sent.push({ url, settle }));
+      if (url.includes('/details')) return makeJsonResponse({ data: { threat: two[1], rule: null } });
+      return makeJsonResponse({ data: two });
+    }) as never);
+    render(<><ThreatList /><ThreatDetail threatId="t2" /></>);
+    const desktop = within((await screen.findAllByTestId('responsive-table-desktop'))[0]);
+    fireEvent.click(await desktop.findByTestId('threat-row-select-t1'));
+    fireEvent.click(desktop.getByTestId('threat-row-select-t2'));
+    const remove = await screen.findByRole('button', { name: 'Remove' });
+    fireEvent.click(screen.getByTestId('threat-bulk-quarantine'));
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(remove);
+    expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
+
+    sent[0].settle(makeJsonResponse({ data: {} }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    sent[1].settle(makeJsonResponse({ data: {} }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove' })).toHaveAttribute('aria-disabled', 'false'));
+    expect(sent.map(({ url }) => url)).toEqual(['/security/threats/t1/quarantine', '/security/threats/t2/quarantine']);
+  });
+
+  it('only an active threat can be ticked: the others have no such file any more', async () => {
+    routeFetch([threatFixture, { ...threatFixture, id: 't2', status: 'quarantined' }]);
+    render(<ThreatList />);
+    const desktop = within(await screen.findByTestId('responsive-table-desktop'));
+    expect(await desktop.findByTestId('threat-row-select-t2')).toBeDisabled();
+    fireEvent.click(desktop.getAllByRole('checkbox')[0]);
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+  });
+
   it('takes no second question while a request is being sent, and reads with the filters of that moment', async () => {
     let settle!: (r: Response) => void;
     fetchWithAuthMock.mockImplementation((async (_url: string, init?: RequestInit) =>
@@ -314,7 +350,7 @@ describe('ThreatList asks before it acts', () => {
     fireEvent.click(screen.getByTestId('threat-bulk-quarantine'));
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
     await waitFor(() => expect(settle).toBeDefined());
-    expect(screen.getByTestId('threat-bulk-remove')).toBeDisabled();
+    expect(screen.getByTestId('threat-bulk-remove')).toHaveAttribute('aria-disabled', 'true');
 
     fireEvent.change(screen.getByDisplayValue('All severities'), { target: { value: 'high' } });
     await waitFor(() => expect(String(fetchWithAuthMock.mock.calls.at(-1)![0])).toContain('severity=high'));

@@ -29,17 +29,32 @@ export const threatRequestKey = (threatId: string): string => `threat:${threatId
 /** True at once, also for a second click that lands before the next render. */
 export const hasThreatRequest = (key: string): boolean => inFlight.has(key);
 
-/** Runs `send` unless a request for `key` is under way; then it does nothing and answers false. */
-export async function runThreatRequest(key: string, send: () => Promise<void>): Promise<boolean> {
-  if (inFlight.has(key)) return false;
-  inFlight.add(key);
+/**
+ * Holds these keys and answers the ones that were free. A batch holds all of
+ * its threats before the first request, so nothing else is sent for one that
+ * still waits its turn. The caller releases every key it got.
+ */
+export function claimThreatRequests(keys: readonly string[]): ReadonlySet<string> {
+  const claimed = new Set(keys.filter((key) => !inFlight.has(key)));
+  if (claimed.size > 0) {
+    claimed.forEach((key) => inFlight.add(key));
+    publish();
+  }
+  return claimed;
+}
+
+export function releaseThreatRequests(keys: Iterable<string>): void {
+  for (const key of keys) inFlight.delete(key);
   publish();
+}
+
+/** Runs `send` unless a request for `key` is under way. */
+export async function runThreatRequest(key: string, send: () => Promise<void>): Promise<void> {
+  if (claimThreatRequests([key]).size === 0) return;
   try {
     await send();
-    return true;
   } finally {
-    inFlight.delete(key);
-    publish();
+    releaseThreatRequests([key]);
   }
 }
 

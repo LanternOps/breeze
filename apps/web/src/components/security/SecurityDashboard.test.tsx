@@ -360,6 +360,22 @@ describe('SecurityDashboard', () => {
       expect(within(el).queryByTestId('security-overview-admin-loading')).toBeNull();
     });
 
+    it('says that it loads, not "not known", when the admin answer of another organization comes first', async () => {
+      act(() => useOrgStore.setState({ currentOrgId: 'org-a' }));
+      routeAdmin([], { totalDevices: 43, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
+      const el = await card();
+      const route = fetchWithAuth.getMockImplementation()!;
+      let settle!: () => void;
+      fetchWithAuth.mockImplementation((url: string) =>
+        url === '/security/dashboard' ? new Promise((resolve) => { settle = () => resolve(route(url)); }) : route(url));
+      act(() => useOrgStore.setState({ currentOrgId: 'org-b' }));
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(el).not.toHaveTextContent('It is not known');
+      expect(within(el).getByTestId('security-overview-admin-loading')).toBeInTheDocument();
+      settle();
+      await waitFor(() => expect(el).toHaveTextContent('No weak admin accounts detected.'));
+    });
+
     it('a tenant with no devices reads "no devices", not "it is not known"', async () => {
       routeAdmin([], { totalDevices: 0, devicesWithIssues: 0, notReported: 0 }, { defaultAccounts: 0, weakAccounts: 0 });
       const el = await card();

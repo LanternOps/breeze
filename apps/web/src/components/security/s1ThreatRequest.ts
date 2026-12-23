@@ -26,12 +26,13 @@ export async function sendS1ThreatRequest(
     warning: t('security:threatActionDialog.s1RequestedWithWarning', words),
     error: t('security:threatActionDialog.s1Failed', words),
   };
-  await runThreatRequest(s1RequestKey(target), async () => {
-    try {
-      await runS1ThreatAction(orgId, target.id, s1ActionName(request.action as S1ActionKind), messages);
-      await afterwards();
-    } catch (err) {
-      handleActionError(err, messages.error);
-    }
-  });
+  try {
+    await runThreatRequest(s1RequestKey(target), () =>
+      runS1ThreatAction(orgId, target.id, s1ActionName(request.action as S1ActionKind), messages),
+    );
+    // Outside the request: a slow read must not say that one is still being sent.
+    await afterwards();
+  } catch (err) {
+    handleActionError(err, messages.error);
+  }
 }

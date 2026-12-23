@@ -23,7 +23,7 @@ import {
 import { DeviceCell } from "../shared/list";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { ThreatActionDialog, type ThreatActionRequest } from "./ThreatActionDialog";
-import { runThreatRequest, threatRequestKey, useThreatRequests } from "./threatRequests";
+import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from "./threatRequests";
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
 type Threat = {
@@ -152,9 +152,11 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
       ).sort((a, b) => a.label.localeCompare(b.label)),
     [threats],
   );
+  // Only an active threat still has its file where it was found.
+  const selectable = threats.filter((threat) => threat.status === "active");
   const handleSelectAll = (checked: boolean) => {
     if (checked) {
-      setSelectedIds(new Set(threats.map((threat) => threat.id)));
+      setSelectedIds(new Set(selectable.map((threat) => threat.id)));
     } else {
       setSelectedIds(new Set());
     }
@@ -178,21 +180,27 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     setSending(true);
     setError(undefined);
     let succeeded = 0;
+    const held = claimThreatRequests(ids.map(threatRequestKey));
     try {
       for (const id of ids) {
+        const key = threatRequestKey(id);
+        if (!held.has(key)) {
+          showToast({ message: t("threatActionDialog.threatInFlight"), type: "error" });
+          continue;
+        }
         try {
-          const wasSent = await runThreatRequest(threatRequestKey(id), async () => {
-            await runAction({
-              request: () =>
-                fetchWithAuth(`/security/threats/${id}/${action}`, { method: "POST" }),
-              errorFallback: t("securityThreatList.actionFailed"),
-            });
+          await runAction({
+            request: () =>
+              fetchWithAuth(`/security/threats/${id}/${action}`, { method: "POST" }),
+            errorFallback: t("securityThreatList.actionFailed"),
           });
-          if (wasSent) succeeded += 1;
+          succeeded += 1;
         } catch (err) {
           if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
           // Non-401 ActionErrors were already toasted by runAction; keep going
           // so one failing device doesn't block the rest of the batch.
+        } finally {
+          releaseThreatRequests([key]);
         }
       }
       if (succeeded > 0) {
@@ -203,6 +211,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
       }
       await fetchThreatsRef.current();
     } finally {
+      releaseThreatRequests(held);
       setSending(false);
     }
   };
@@ -218,7 +227,7 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
     );
   }
   const allSelected =
-    threats.length > 0 && threats.every((threat) => selectedIds.has(threat.id));
+    selectable.length > 0 && selectable.every((threat) => selectedIds.has(threat.id));
   const someSelected = threats.some((threat) => selectedIds.has(threat.id));
   // Row pieces shared by the desktop table and the mobile cards.
   const renderSelectCheckbox = (threat: Threat) => (
@@ -226,6 +235,8 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
       type="checkbox"
       data-testid={`threat-row-select-${threat.id}`}
       checked={selectedIds.has(threat.id)}
+      disabled={threat.status !== "active"}
+      title={threat.status !== "active" ? t("threatActionDialog.onlyActive") : undefined}
       onChange={(event) => handleSelectOne(threat.id, event.target.checked)}
       onClick={(event) => event.stopPropagation()}
       className="h-4 w-4 rounded border-border"
@@ -386,8 +397,9 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
             type="button"
             data-testid="threat-bulk-quarantine"
             onClick={() => ask("quarantine")}
-            disabled={acting}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             {acting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -400,8 +412,9 @@ export default function ThreatList({ timezone, onSelectThreat }: ThreatListProps
             type="button"
             data-testid="threat-bulk-remove"
             onClick={() => ask("remove")}
-            disabled={acting}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
             {t("securityThreatList.removeSelected")}

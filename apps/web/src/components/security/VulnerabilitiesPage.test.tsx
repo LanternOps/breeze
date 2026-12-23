@@ -227,8 +227,8 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     select('1');
     fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Quarantine' })).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Quarantine' })).toHaveAttribute('aria-disabled', 'true'));
+    expect(screen.getByRole('button', { name: 'Remove' })).toHaveAttribute('aria-disabled', 'true');
     settle(ok({ success: true }));
     await table().findByText('Quarantine sent, not confirmed by the device yet');
   });
@@ -260,7 +260,7 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Quarantine' }));
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
     await waitFor(() => expect(posts()).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Quarantine' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Quarantine' })).toHaveAttribute('aria-disabled', 'false'));
     expect(screen.queryByTestId('vulnerabilities-action-error')).toBeNull();
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -307,8 +307,11 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
       await screen.findAllByText('Threat-1');
       select('1');
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Threat-2' } });
-      expect(bulk('Remove')).toBeDisabled();
-      expect(bulk('Quarantine')).toBeDisabled();
+      for (const button of [bulk('Remove'), bulk('Quarantine')]) {
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        fireEvent.click(button);
+      }
+      expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
       await waitFor(() => expect(table().queryByText('Threat-1')).toBeNull());
       expect(screen.queryByTestId('threats-selected-count')).toBeNull();
     });
@@ -343,6 +346,22 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
       expect(posts()).toEqual([]);
       fireEvent.click(screen.getByTestId('threat-action-confirm'));
       await waitFor(() => expect(posts()).toEqual(['/security/threats/1/quarantine', '/security/threats/3/quarantine']));
+    });
+
+    it('only an active threat can be ticked, and a ticked one that stopped being active is let go', async () => {
+      const rows = [threat('1'), threat('2'), threat('3', 'quarantined')];
+      serve(rows);
+      render(<VulnerabilitiesPage />);
+      await screen.findAllByText('Threat-1');
+      const box = table().getByRole('checkbox', { name: 'Select threat Threat-3' });
+      expect(box).toBeDisabled();
+      expect(box).toHaveAttribute('title', 'Only an active threat can be quarantined or removed');
+      fireEvent.click(table().getByRole('checkbox', { name: 'Select all threats' }));
+      expect(screen.getByTestId('threats-selected-count')).toHaveTextContent('2 selected');
+      rows[0] = threat('1', 'removed');
+      fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+      await table().findByText('removed');
+      expect(screen.getByTestId('threats-selected-count')).toHaveTextContent('1 selected');
     });
 
     it('names the first ones and counts the rest', async () => {

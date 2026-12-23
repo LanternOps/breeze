@@ -546,8 +546,11 @@ export default function SecurityDashboard({
     adminAnswer?.orgId === overviewOrgId ? (adminAnswer?.reporting ?? null) : null;
   // The admin counts are a read of their own: only their card waits for it.
   const [adminPending, setAdminPending] = useState(true);
-  const adminLoading = adminPending && !adminReporting;
   const [loading, setLoading] = useState(true);
+  // Also while the devices on screen are still those of another organization.
+  const adminLoading =
+    !adminReporting &&
+    (adminPending || (loading && adminAnswer?.orgId !== overviewOrgId));
   // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
   // the same "failed" bit as a 500 and offered a Retry that could never
   // succeed (#2429).

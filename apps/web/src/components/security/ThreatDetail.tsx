@@ -22,7 +22,11 @@ import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
 import ThreatRulePanel from "./ThreatRulePanel";
-import { ThreatActionDialog, type ThreatActionRequest } from "./ThreatActionDialog";
+import {
+  ThreatActionDialog,
+  threatActionLabel,
+  type ThreatActionRequest,
+} from "./ThreatActionDialog";
 import {
   hasThreatRequest,
   runThreatRequest,
@@ -59,6 +63,16 @@ type TimelineEvent = {
     className?: string;
   }>;
 };
+/**
+ * What the device can still do. Quarantining moves the file away and removing
+ * deletes it: after either, the file is no longer at its path.
+ */
+const OFFERED: Record<ThreatStatus, readonly BreezeThreatAction[]> = {
+  active: ["quarantine", "remove"],
+  quarantined: ["restore"],
+  removed: [],
+};
+const ACTION_ICON = { quarantine: Shield, restore: CheckCircle2, remove: Trash2 };
 const severityBadge: Record<ThreatSeverity, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -189,20 +203,20 @@ export default function ThreatDetail({
   };
   const performThreatAction = async (id: string, action: BreezeThreatAction) => {
     setError(undefined);
-    await runThreatRequest(threatRequestKey(id), async () => {
-      try {
+    try {
+      await runThreatRequest(threatRequestKey(id), async () => {
         await runAction({
           request: () =>
             fetchWithAuth(`/security/threats/${id}/${action}`, { method: "POST" }),
           errorFallback: t("securityThreatDetail.actionFailed"),
           successMessage: threatActionSuccessMessage[action],
         });
-        await fetchThreatRef.current();
-      } catch (err) {
-        if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
-        if (!(err instanceof ActionError)) showToast({ message: String(err), type: "error" });
-      }
-    });
+      });
+      await fetchThreatRef.current();
+    } catch (err) {
+      if (err instanceof ActionError && err.status === 401) return; // let the auth redirect handle it
+      if (!(err instanceof ActionError)) showToast({ message: String(err), type: "error" });
+    }
   };
   const timeline = useMemo<TimelineEvent[]>(() => {
     if (!threat) return [];
@@ -361,43 +375,27 @@ export default function ThreatDetail({
               </div>
             </div>
             <div className="mt-6 flex flex-wrap gap-3">
-              <button
-                type="button"
-                // Not `disabled`: the question returns the focus here.
-                aria-disabled={acting}
-                title={acting ? t("threatActionDialog.threatInFlight") : undefined}
-                onClick={() => ask("quarantine")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-              >
-                {acting ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Shield className="h-4 w-4" />
-                )}
-                {t("securityThreatDetail.quarantine")}
-              </button>
-              <button
-                type="button"
-                // Not `disabled`: the question returns the focus here.
-                aria-disabled={acting}
-                title={acting ? t("threatActionDialog.threatInFlight") : undefined}
-                onClick={() => ask("restore")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {t("securityThreatDetail.restore")}
-              </button>
-              <button
-                type="button"
-                // Not `disabled`: the question returns the focus here.
-                aria-disabled={acting}
-                title={acting ? t("threatActionDialog.threatInFlight") : undefined}
-                onClick={() => ask("remove")}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-              >
-                <Trash2 className="h-4 w-4" />
-                {t("securityThreatDetail.remove")}
-              </button>
+              {(OFFERED[threat.status] ?? []).map((action) => {
+                const Icon = ACTION_ICON[action];
+                return (
+                  <button
+                    key={action}
+                    type="button"
+                    // Not `disabled`: the question returns the focus here.
+                    aria-disabled={acting}
+                    title={acting ? t("threatActionDialog.threatInFlight") : undefined}
+                    onClick={() => ask(action)}
+                    className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                  >
+                    {acting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Icon className="h-4 w-4" />
+                    )}
+                    {threatActionLabel(t, action)}
+                  </button>
+                );
+              })}
             </div>
           </div>
 

@@ -781,12 +781,9 @@
     "otherDetectionsOnThisDevice": "Other detections on this device.",
     "provider": "Provider",
     "providerUnknown": "Unknown",
-    "quarantine": "Quarantine",
     "quarantineQueued": "Quarantine queued. The device will report back.",
     "relatedThreats": "Related Threats",
-    "remove": "Remove",
     "removeQueued": "Removal queued. The device will report back.",
-    "restore": "Restore",
     "restoreQueued": "Restore queued. The device will report back.",
     "severity": "Severity",
     "status": "Status",
@@ -966,10 +963,8 @@
     "pageOfTotal": "Page {{page}} of {{totalPages}} ({{total}} total)",
     "previous": "Previous",
     "pup": "PUP",
-    "quarantine": "Quarantine",
     "quarantined": "Quarantined",
     "ransomware": "Ransomware",
-    "remove": "Remove",
     "removed": "Removed",
     "searchThreats": "Search threats...",
     "selectAllThreats": "Select all threats",
@@ -2962,7 +2957,7 @@
     "restore": {
       "label": "Restore",
       "title": "Restore the file on {{device}}?",
-      "message": "Breeze asks the device to put the file back where it was found. There it can be opened and can run again, also when it is harmful."
+      "message": "Breeze asks the device to put the file back where it was found. If the device can do that, the file can be opened and run there again, also when it is harmful. If it cannot, the file stays in quarantine."
     },
     "target": "“{{threat}}” on {{device}}",
     "targetInOrganization": "“{{threat}}” on {{device}}, organization {{organization}}",
@@ -2976,6 +2971,7 @@
     "threatInFlight": "A request for this threat is still being sent",
     "s1Requested": "{{action}}: request sent to SentinelOne",
     "s1RequestedWithWarning": "{{action}}: request sent to SentinelOne, with a warning",
-    "s1Failed": "{{action}}: the request failed"
+    "s1Failed": "{{action}}: the request failed",
+    "onlyActive": "Only an active threat can be quarantined or removed"
   }
 }

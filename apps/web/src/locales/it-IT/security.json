@@ -781,12 +781,9 @@
     "otherDetectionsOnThisDevice": "Altri rilevamenti su questo dispositivo.",
     "provider": "Provider",
     "providerUnknown": "Sconosciuto",
-    "quarantine": "Quarantena",
     "quarantineQueued": "Quarantena in coda. Il dispositivo riporterà l'esito.",
     "relatedThreats": "Minacce correlate",
-    "remove": "Rimuovi",
     "removeQueued": "Rimozione in coda. Il dispositivo riporterà l'esito.",
-    "restore": "Ripristina",
     "restoreQueued": "Ripristino in coda. Il dispositivo riporterà l'esito.",
     "severity": "Gravità",
     "status": "Stato",
@@ -966,10 +963,8 @@
     "pageOfTotal": "Pagina {{page}} di {{totalPages}} ({{total}} totali)",
     "previous": "Indietro",
     "pup": "PUP",
-    "quarantine": "Quarantena",
     "quarantined": "In quarantena",
     "ransomware": "Ransomware",
-    "remove": "Rimuovi",
     "removed": "Rimossa",
     "searchThreats": "Cerca minacce...",
     "selectAllThreats": "Seleziona tutte le minacce",
@@ -2962,7 +2957,7 @@
     "restore": {
       "label": "Ripristina",
       "title": "Ripristinare il file su {{device}}?",
-      "message": "Breeze chiede al dispositivo di rimettere il file dove è stato trovato. Lì può essere aperto ed eseguito di nuovo, anche se è dannoso."
+      "message": "Breeze chiede al dispositivo di rimettere il file dove è stato trovato. Se il dispositivo ci riesce, il file può essere aperto ed eseguito lì di nuovo, anche se è dannoso. Se non ci riesce, il file resta in quarantena."
     },
     "target": "“{{threat}}” su {{device}}",
     "targetInOrganization": "“{{threat}}” su {{device}}, organizzazione {{organization}}",
@@ -2976,6 +2971,7 @@
     "threatInFlight": "Una richiesta per questa minaccia è ancora in fase di invio",
     "s1Requested": "{{action}}: richiesta inviata a SentinelOne",
     "s1RequestedWithWarning": "{{action}}: richiesta inviata a SentinelOne, con un avviso",
-    "s1Failed": "{{action}}: la richiesta non è riuscita"
+    "s1Failed": "{{action}}: la richiesta non è riuscita",
+    "onlyActive": "Solo una minaccia attiva può essere messa in quarantena o rimossa"
   }
 }

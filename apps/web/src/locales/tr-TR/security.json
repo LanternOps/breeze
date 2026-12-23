@@ -781,12 +781,9 @@
     "otherDetectionsOnThisDevice": "Bu cihazdaki diğer algılamalar.",
     "provider": "Sağlayıcı",
     "providerUnknown": "Bilinmiyor",
-    "quarantine": "Karantina",
     "quarantineQueued": "Karantina sıraya alındı. Cihaz sonucu bildirecek.",
     "relatedThreats": "İlgili Tehditler",
-    "remove": "Kaldır",
     "removeQueued": "Kaldırma sıraya alındı. Cihaz sonucu bildirecek.",
-    "restore": "Geri Yükle",
     "restoreQueued": "Geri yükleme sıraya alındı. Cihaz sonucu bildirecek.",
     "severity": "Önem",
     "status": "Durum",
@@ -966,10 +963,8 @@
     "pageOfTotal": "Sayfa {{page}} / {{totalPages}} ({{total}} toplam)",
     "previous": "Önceki",
     "pup": "YAVRU",
-    "quarantine": "Karantina",
     "quarantined": "Karantinaya alındı",
     "ransomware": "Fidye yazılımı",
-    "remove": "Kaldır",
     "removed": "Kaldırıldı",
     "searchThreats": "Arama tehditleri...",
     "selectAllThreats": "Tüm tehditleri seç",
@@ -2962,7 +2957,7 @@
     "restore": {
       "label": "Geri yükle",
       "title": "{{device}} üzerindeki dosya geri yüklensin mi?",
-      "message": "Breeze, cihazdan dosyayı bulunduğu yere geri koymasını ister. Dosya zararlı olsa bile orada açılabilir ve yeniden çalışabilir."
+      "message": "Breeze, cihazdan dosyayı bulunduğu yere geri koymasını ister. Cihaz bunu yapabilirse dosya zararlı olsa bile orada açılabilir ve yeniden çalışabilir. Yapamazsa dosya karantinada kalır."
     },
     "target": "{{device}} üzerinde “{{threat}}”",
     "targetInOrganization": "{{device}} üzerinde “{{threat}}”, kuruluş: {{organization}}",
@@ -2976,6 +2971,7 @@
     "threatInFlight": "Bu tehdit için bir istek hâlâ gönderiliyor",
     "s1Requested": "{{action}}: istek SentinelOne'a gönderildi",
     "s1RequestedWithWarning": "{{action}}: istek SentinelOne'a gönderildi, bir uyarı var",
-    "s1Failed": "{{action}}: istek başarısız oldu"
+    "s1Failed": "{{action}}: istek başarısız oldu",
+    "onlyActive": "Yalnızca etkin bir tehdit karantinaya alınabilir veya kaldırılabilir"
   }
 }

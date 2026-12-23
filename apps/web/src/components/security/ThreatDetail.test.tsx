@@ -260,12 +260,12 @@ describe('ThreatDetail', () => {
   });
 
   it.each([
-    ['Quarantine', 'quarantine', /moves the file into quarantine/i],
-    ['Restore', 'restore', /put the file back where it was found/i],
-    ['Remove', 'remove', /deletes the file from its disk/i],
-  ])('%s asks first, and a request in flight blocks a second one', async (name, action, effect) => {
+    ['Quarantine', 'quarantine', 'active', /moves the file into quarantine/i],
+    ['Restore', 'restore', 'quarantined', /put the file back where it was found.*If it cannot, the file stays in quarantine/i],
+    ['Remove', 'remove', 'active', /deletes the file from its disk/i],
+  ])('%s asks first, and a request in flight blocks a second one', async (name, action, status, effect) => {
     const sent: Array<(r: Response) => void> = [];
-    route({ details: ok({ data: { threat: quarantinedThreat, rule: null } }), list: ok({ data: [], pagination: { total: 0 } }) });
+    route({ details: ok({ data: { threat: { ...quarantinedThreat, status }, rule: null } }), list: ok({ data: [], pagination: { total: 0 } }) });
     const reads = fetchWithAuth.getMockImplementation()!;
     fetchWithAuth.mockImplementation((url: string, init?: RequestInit) =>
       init?.method === 'POST' ? new Promise<Response>((resolve) => sent.push(resolve)) : reads(url, init));
@@ -278,12 +278,24 @@ describe('ThreatDetail', () => {
     fireEvent.click(screen.getByTestId('threat-action-confirm'));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(fetchWithAuth).toHaveBeenCalledWith(`/security/threats/t1/${action}`, expect.objectContaining({ method: 'POST' }));
-    for (const other of ['Quarantine', 'Restore', 'Remove']) {
+    for (const other of status === 'active' ? ['Quarantine', 'Remove'] : ['Restore']) {
+      expect(screen.getByRole('button', { name: other })).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(screen.getByRole('button', { name: other }));
       expect(screen.queryByTestId('threat-action-dialog')).toBeNull();
     }
     sent[0](ok({ data: {} }));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
+  });
+
+  it.each([
+    ['active', ['Quarantine', 'Remove']],
+    ['quarantined', ['Restore']],
+    ['removed', []],
+  ])('offers for a threat that is %s only what the device can still do', async (status, offered) => {
+    route({ details: ok({ data: { threat: { ...quarantinedThreat, status }, rule: null } }), list: ok({ data: [], pagination: { total: 0 } }) });
+    render(<ThreatDetail threatId="t1" />);
+    await screen.findByRole('heading', { name: 'Emotet' });
+    expect(['Quarantine', 'Restore', 'Remove'].filter((name) => screen.queryByRole('button', { name }))).toEqual(offered);
   });
 
   it('an action on an earlier threat does not bring that threat back under a later one', async () => {
@@ -292,7 +304,7 @@ describe('ThreatDetail', () => {
       if (init?.method === 'POST') return new Promise<Response>((resolve) => { settle = resolve; });
       const id = /threats\/(t\d)\/details/.exec(url)?.[1];
       return Promise.resolve(id
-        ? ok({ data: { threat: { ...quarantinedThreat, id, name: `Name ${id}` }, rule: null } })
+        ? ok({ data: { threat: { ...quarantinedThreat, status: 'active', id, name: `Name ${id}` }, rule: null } })
         : ok({ data: [], pagination: { total: 0 } }));
     });
     const { rerender } = render(<ThreatDetail threatId="t1" />);

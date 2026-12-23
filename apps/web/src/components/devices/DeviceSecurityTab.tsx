@@ -19,7 +19,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
 import DeviceSecurityStatus from '../security/DeviceSecurityStatus';
 import RecoveryKeysPanel from '../security/RecoveryKeysPanel';
-import { ThreatActionDialog, type ThreatActionRequest } from '../security/ThreatActionDialog';
+import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest } from '../security/ThreatActionDialog';
 import { hasThreatRequest, runThreatRequest, threatRequestKey, useThreatRequests } from '../security/threatRequests';
 import DeviceEdrPanel from './DeviceEdrPanel';
 import TpmKeyPanel from './TpmKeyPanel';
@@ -220,18 +220,18 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
       restore: tSecurity('securityThreatDetail.restoreQueued'),
     };
     setError(undefined);
-    await runThreatRequest(threatRequestKey(threatId), async () => {
-      try {
+    try {
+      await runThreatRequest(threatRequestKey(threatId), async () => {
         await runAction({
           request: () => fetchWithAuth(`/security/threats/${threatId}/${action}`, { method: 'POST' }),
           errorFallback: tSecurity('securityThreatDetail.actionFailed'),
           successMessage: queued[action],
         });
-        await fetchSecurityData();
-      } catch (err) {
-        handleActionError(err, tSecurity('securityThreatDetail.actionFailed'));
-      }
-    });
+      });
+      await fetchSecurityData();
+    } catch (err) {
+      handleActionError(err, tSecurity('securityThreatDetail.actionFailed'));
+    }
   };
 
   if (!ENABLE_ENDPOINT_AV_FEATURES) {
@@ -345,7 +345,7 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
                           className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
                           {inFlight.has(threatRequestKey(threat.id)) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldOff className="h-3.5 w-3.5" />}
-                          {t('deviceSecurityTab.quarantine')}
+                          {threatActionLabel(tSecurity, 'quarantine')}
                         </button>
                         <button
                           type="button"
@@ -357,7 +357,7 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
                           className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                         >
                           <AlertTriangle className="h-3.5 w-3.5" />
-                          {t('common:actions.remove')}
+                          {threatActionLabel(tSecurity, 'remove')}
                         </button>
                       </>
                     )}
@@ -373,7 +373,7 @@ export default function DeviceSecurityTab({ deviceId, orgId, timezone }: DeviceS
                         className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
                       >
                         {inFlight.has(threatRequestKey(threat.id)) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-                        {t('deviceSecurityTab.restore')}
+                        {threatActionLabel(tSecurity, 'restore')}
                       </button>
                     )}
                   </div>

@@ -781,12 +781,9 @@
     "otherDetectionsOnThisDevice": "Outras detecções neste dispositivo.",
     "provider": "Provedor",
     "providerUnknown": "Desconhecido",
-    "quarantine": "Quarentena",
     "quarantineQueued": "Quarentena na fila. O dispositivo informará o resultado.",
     "relatedThreats": "Ameaças relacionadas",
-    "remove": "Remover",
     "removeQueued": "Remoção na fila. O dispositivo informará o resultado.",
-    "restore": "Restaurar",
     "restoreQueued": "Restauração na fila. O dispositivo informará o resultado.",
     "severity": "Severidade",
     "status": "Status",
@@ -966,10 +963,8 @@
     "pageOfTotal": "Página {{page}} de {{totalPages}} ({{total}} no total)",
     "previous": "Anterior",
     "pup": "PUP",
-    "quarantine": "Quarentena",
     "quarantined": "Em quarentena",
     "ransomware": "Ransomware",
-    "remove": "Remover",
     "removed": "Removido",
     "searchThreats": "Pesquisar ameacas...",
     "selectAllThreats": "Selecionar todas as ameaças",
@@ -2962,7 +2957,7 @@
     "restore": {
       "label": "Restaurar",
       "title": "Restaurar o arquivo em {{device}}?",
-      "message": "O Breeze pede ao dispositivo que coloque o arquivo de volta onde foi encontrado. Ali ele pode ser aberto e executado novamente, mesmo que seja nocivo."
+      "message": "O Breeze pede ao dispositivo que coloque o arquivo de volta onde foi encontrado. Se o dispositivo conseguir, o arquivo poderá ser aberto e executado ali novamente, mesmo que seja nocivo. Se não conseguir, o arquivo permanece em quarentena."
     },
     "target": "“{{threat}}” em {{device}}",
     "targetInOrganization": "“{{threat}}” em {{device}}, organização {{organization}}",
@@ -2976,6 +2971,7 @@
     "threatInFlight": "Uma solicitação para esta ameaça ainda está sendo enviada",
     "s1Requested": "{{action}}: solicitação enviada ao SentinelOne",
     "s1RequestedWithWarning": "{{action}}: solicitação enviada ao SentinelOne, com um aviso",
-    "s1Failed": "{{action}}: a solicitação falhou"
+    "s1Failed": "{{action}}: a solicitação falhou",
+    "onlyActive": "Só é possível colocar em quarentena ou remover uma ameaça ativa"
   }
 }

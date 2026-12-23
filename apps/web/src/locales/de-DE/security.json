@@ -781,12 +781,9 @@
     "otherDetectionsOnThisDevice": "Weitere Erkennungen auf diesem Gerät.",
     "provider": "Anbieter",
     "providerUnknown": "Unbekannt",
-    "quarantine": "Unter Quarantäne stellen",
     "quarantineQueued": "Quarantäne in Warteschlange. Das Gerät meldet das Ergebnis zurück.",
     "relatedThreats": "Verwandte Bedrohungen",
-    "remove": "Entfernen",
     "removeQueued": "Entfernung in Warteschlange. Das Gerät meldet das Ergebnis zurück.",
-    "restore": "Wiederherstellen",
     "restoreQueued": "Wiederherstellung in Warteschlange. Das Gerät meldet das Ergebnis zurück.",
     "severity": "Schweregrad",
     "status": "Status",
@@ -966,10 +963,8 @@
     "pageOfTotal": "Seite {{page}} von {{totalPages}} ({{total}} insgesamt)",
     "previous": "Zurück",
     "pup": "PUP",
-    "quarantine": "Unter Quarantäne stellen",
     "quarantined": "Unter Quarantäne gestellt",
     "ransomware": "Ransomware",
-    "remove": "Entfernen",
     "removed": "Entfernt",
     "searchThreats": "Bedrohungen suchen...",
     "selectAllThreats": "Alle Bedrohungen auswählen",
@@ -2962,7 +2957,7 @@
     "restore": {
       "label": "Wiederherstellen",
       "title": "Datei auf {{device}} wiederherstellen?",
-      "message": "Breeze fordert das Gerät auf, die Datei an ihren Fundort zurückzulegen. Dort kann sie geöffnet und erneut ausgeführt werden, auch wenn sie schädlich ist."
+      "message": "Breeze fordert das Gerät auf, die Datei an ihren Fundort zurückzulegen. Gelingt dies, kann die Datei dort geöffnet und erneut ausgeführt werden, auch wenn sie schädlich ist. Andernfalls bleibt die Datei in Quarantäne."
     },
     "target": "„{{threat}}“ auf {{device}}",
     "targetInOrganization": "„{{threat}}“ auf {{device}}, Organisation {{organization}}",
@@ -2976,6 +2971,7 @@
     "threatInFlight": "Eine Anforderung für diese Bedrohung wird noch gesendet",
     "s1Requested": "{{action}}: Anforderung an SentinelOne gesendet",
     "s1RequestedWithWarning": "{{action}}: Anforderung an SentinelOne gesendet, mit einer Warnung",
-    "s1Failed": "{{action}}: Die Anforderung ist fehlgeschlagen"
+    "s1Failed": "{{action}}: Die Anforderung ist fehlgeschlagen",
+    "onlyActive": "Nur eine aktive Bedrohung kann in Quarantäne verschoben oder entfernt werden"
   }
 }

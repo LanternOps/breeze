@@ -35,8 +35,8 @@ import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { ActionError, runAction } from '../../lib/runAction';
 import { showToast } from '../shared/Toast';
 import { useOrgStore } from '../../stores/orgStore';
-import { ThreatActionDialog, type ThreatActionRequest, type ThreatTarget } from './ThreatActionDialog';
-import { runThreatRequest, threatRequestKey, useThreatRequests } from './threatRequests';
+import { ThreatActionDialog, threatActionLabel, type ThreatActionRequest, type ThreatTarget } from './ThreatActionDialog';
+import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from './threatRequests';
 type Threat = {
   id: string;
   deviceId: string;
@@ -120,12 +120,24 @@ export default function VulnerabilitiesPage() {
         : undefined,
     [pagination.totalPages, threats],
   );
+  const isSelectable = useCallback(
+    (row: Threat): true | { reason: string } =>
+      row.status === "active" ||
+      { reason: t("threatActionDialog.onlyActive") },
+    [t],
+  );
   const selection = useListSelection<Threat>({
     getRowId: threatId,
+    isSelectable,
     resetKey: shownListKey ?? "",
     presentIds,
   });
   const ticked = selection.tickedRows();
+  // A ticked threat that the device has dealt with meanwhile is let go.
+  const { untickRows } = selection;
+  useEffect(() => {
+    untickRows(threats.filter((row) => row.status !== "active"));
+  }, [threats, untickRows]);
   const [question, setQuestion] = useState<ThreatActionRequest | null>(null);
   const [sending, setSending] = useState(false);
   const inFlight = useThreatRequests();
@@ -221,24 +233,28 @@ export default function VulnerabilitiesPage() {
     setActionError(undefined);
     setSending(true);
     const doneIds = new Set<string>();
+    const held = claimThreatRequests(targets.map(({ id }) => threatRequestKey(id)));
     let failedCount = 0;
     let failureReason = "";
     let sentCount = 0;
     try {
       for (const { id } of targets) {
+        const key = threatRequestKey(id);
+        if (!held.has(key)) {
+          failedCount += 1;
+          failureReason = t("threatActionDialog.threatInFlight");
+          continue;
+        }
         try {
           // One toast and one error line for the whole batch, not one per threat.
-          const wasSent = await runThreatRequest(threatRequestKey(id), async () => {
-            await runAction({
-              request: () =>
-                fetchWithAuth(`/security/threats/${id}/${action}`, {
-                  method: "POST",
-                }),
-              errorFallback: t("securityVulnerabilitiesPage.requestFailed"),
-              suppressErrorToast: () => true,
-            });
+          await runAction({
+            request: () =>
+              fetchWithAuth(`/security/threats/${id}/${action}`, {
+                method: "POST",
+              }),
+            errorFallback: t("securityVulnerabilitiesPage.requestFailed"),
+            suppressErrorToast: () => true,
           });
-          if (!wasSent) continue;
           doneIds.add(id);
           sentCount += 1;
           setSent((marks) => ({ ...marks, [id]: action }));
@@ -250,10 +266,12 @@ export default function VulnerabilitiesPage() {
             err instanceof ActionError
               ? err.message
               : t("securityVulnerabilitiesPage.requestFailed");
+        } finally {
+          releaseThreatRequests([key]);
         }
       }
       // The failed ones stay selected, unless the list has dropped them meanwhile.
-      selection.untickRows([...ticked.values()].flatMap(({ row }) => (doneIds.has(row.id) ? [row] : [])));
+      untickRows([...ticked.values()].flatMap(({ row }) => (doneIds.has(row.id) ? [row] : [])));
       if (sentCount > 0) {
         showToast({
           type: "success",
@@ -279,6 +297,7 @@ export default function VulnerabilitiesPage() {
       }
       void fetchDataRef.current(requestedPageRef.current);
     } finally {
+      releaseThreatRequests(held);
       setSending(false);
     }
   };
@@ -505,20 +524,22 @@ export default function VulnerabilitiesPage() {
           <button
             type="button"
             onClick={() => ask("quarantine")}
-            disabled={acting || !listIsCurrent}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting || !listIsCurrent}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <ShieldAlert className="h-4 w-4" />
-            {t("securityVulnerabilitiesPage.quarantine")}
+            {threatActionLabel(t, "quarantine")}
           </button>
           <button
             type="button"
             onClick={() => ask("remove")}
-            disabled={acting || !listIsCurrent}
-            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+            // Not `disabled`: the question returns the focus here.
+            aria-disabled={acting || !listIsCurrent}
+            className="flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
           >
             <ShieldCheck className="h-4 w-4" />
-            {t("securityVulnerabilitiesPage.remove")}
+            {threatActionLabel(t, "remove")}
           </button>
           <button
             type="button"
@@ -588,7 +609,8 @@ export default function VulnerabilitiesPage() {
                           name: threat.name,
                         })}
                         checked={selection.isSelected(threat.id)}
-                        disabled={acting}
+                        disabled={acting || selection.selectableReason(threat) !== null}
+                        title={selection.selectableReason(threat) ?? undefined}
                         onChange={() => selection.toggleRow(threat)}
                         className="h-4 w-4 rounded border-border"
                       />
@@ -635,7 +657,8 @@ export default function VulnerabilitiesPage() {
                       name: threat.name,
                     })}
                     checked={selection.isSelected(threat.id)}
-                    disabled={acting}
+                    disabled={acting || selection.selectableReason(threat) !== null}
+                    title={selection.selectableReason(threat) ?? undefined}
                     onChange={() => selection.toggleRow(threat)}
                     className="mt-1 h-4 w-4 shrink-0 rounded border-border"
                   />
