@@ -5913,6 +5913,7 @@
     "errorTitle": "Impossibile caricare questo dispositivo",
     "notFoundDetail": "Dispositivo non trovato. Potrebbe essere stato eliminato oppure il link non è aggiornato.",
     "remoteToolsPolicy": "Strumenti remoti disabilitati da un criterio",
-    "remoteToolsPolicyNamed": "Strumenti remoti disabilitati dal criterio \"{{name}}\""
+    "remoteToolsPolicyNamed": "Strumenti remoti disabilitati dal criterio \"{{name}}\"",
+    "actionBusy": "È ancora in corso l'invio di un'altra azione. Riprova tra un momento."
   }
 }

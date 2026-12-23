@@ -5913,6 +5913,7 @@
     "errorTitle": "Bu cihaz yüklenemedi",
     "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantı güncel olmayabilir.",
     "remoteToolsPolicy": "Uzaktan araçlar bir politika nedeniyle devre dışı bırakıldı",
-    "remoteToolsPolicyNamed": "Uzaktan araçlar \"{{name}}\" politikası tarafından devre dışı bırakıldı"
+    "remoteToolsPolicyNamed": "Uzaktan araçlar \"{{name}}\" politikası tarafından devre dışı bırakıldı",
+    "actionBusy": "Başka bir işlem hâlâ gönderiliyor. Birazdan yeniden deneyin."
   }
 }

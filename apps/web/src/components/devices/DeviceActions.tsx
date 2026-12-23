@@ -16,7 +16,6 @@ import type { RestartBitLockerOptions } from "../../services/deviceActions";
 import RunVendorUpdatesDialog from "./RunVendorUpdatesDialog";
 import { announceOemRunQueued, readOemStatus } from "./vendorUpdatesApi";
 import { showToast } from "../shared/Toast";
-import { isCommandQueueable } from "./bulkActionGating";
 import {
   DEVICE_ACTION_ICONS,
   DEVICE_MENU_HANDLERS,
@@ -64,12 +63,11 @@ import "../../lib/i18n";
 // doomed request, it REMOVES working functionality. The only status that can
 // never service a queued command is `decommissioned` (agent-less by definition).
 //
-// Run Script is gated that way here (#13116): `isCommandQueueable` /
-// `notQueueableTitle` from bulkActionGating.ts, as the device row menus and the
-// grid card do through the registry. When the device is not online (and not
+// Run Script is gated that way (#13116) by the registry, here as in the device
+// row menus and the grid card. When the device is not online (and not
 // decommissioned) it stays enabled, is labelled "Run script when online", and
 // its title says the run waits for the next check-in. A decommissioned device gets it disabled,
-// with the `notQueueableTitle` reason.
+// with the registry's reason.
 //
 // The `!online` gates BELOW on the other queued commands — refresh, reboot,
 // reboot_safe_mode, shutdown, and the Power dropdown trigger — are still
@@ -164,7 +162,9 @@ export interface DeviceActionOptions extends RestartBitLockerOptions {
 
 type DeviceActionsProps = {
   device: Device;
-  onAction?: (action: string, device: Device, opts?: DeviceActionOptions) => void | Promise<void>;
+  /** Resolves to `false` when the action was not started and the page has said why:
+   *  the question it was confirmed in then stays open. */
+  onAction?: (action: string, device: Device, opts?: DeviceActionOptions) => void | Promise<void | false>;
   /** Page-level secondary actions (e.g. the Wisp link) rendered in the same
    *  wrapping row as the device actions, so they never sit in a separate column
    *  that squeezes into a two-line button. */
@@ -426,9 +426,10 @@ function DeviceRecordActions({
       // for no reason, so the two shapes stay distinct.
       const restart = restartBitLockerAnswer(bitLockerBoxVisible, skipBitLockerSuspend);
       const answer = opts || restart ? { ...opts, ...restart } : undefined;
-      await (answer
+      const started = await (answer
         ? onAction?.(modalType, device, answer)
         : onAction?.(modalType, device));
+      if (started === false) return;
       setModalType("none");
       setSkipBitLockerSuspend(false);
     } finally {

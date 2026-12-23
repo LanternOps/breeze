@@ -5913,6 +5913,7 @@
     "errorTitle": "Impossible de charger cet appareil",
     "notFoundDetail": "Appareil introuvable. Il a peut-être été supprimé, ou le lien n’est plus à jour.",
     "remoteToolsPolicy": "Outils à distance désactivés par une politique",
-    "remoteToolsPolicyNamed": "Outils à distance désactivés par la politique « {{name}} »"
+    "remoteToolsPolicyNamed": "Outils à distance désactivés par la politique « {{name}} »",
+    "actionBusy": "Une autre action est encore en cours d'envoi. Réessayez dans un instant."
   }
 }

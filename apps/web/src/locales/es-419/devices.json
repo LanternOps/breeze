@@ -5913,6 +5913,7 @@
     "errorTitle": "No se pudo cargar este dispositivo",
     "notFoundDetail": "No se encontró el dispositivo. Es posible que se haya eliminado o que el enlace esté desactualizado.",
     "remoteToolsPolicy": "Herramientas remotas deshabilitadas por una política",
-    "remoteToolsPolicyNamed": "Herramientas remotas deshabilitadas por la política \"{{name}}\""
+    "remoteToolsPolicyNamed": "Herramientas remotas deshabilitadas por la política \"{{name}}\"",
+    "actionBusy": "Todavía se está enviando otra acción. Vuelve a intentarlo en un momento."
   }
 }

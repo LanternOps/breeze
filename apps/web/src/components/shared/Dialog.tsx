@@ -93,7 +93,7 @@ const GUARDED_EVENTS = ['mousedown', 'mouseup', 'click', 'dblclick'] as const;
 
 let disarmActiveGestureTailGuard: (() => void) | null = null;
 
-function armGestureTailGuard() {
+export function armGestureTailGuard() {
   if (typeof document === 'undefined') return;
   // Stacked dialogs: only ever one guard installed.
   disarmActiveGestureTailGuard?.();

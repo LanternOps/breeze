@@ -80,6 +80,12 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   const [status, setStatus] = useState<RecordStatus>("loading");
   // A ref, not state: it holds from the first press, before anything is redrawn.
   const actionInProgress = useRef(false);
+  // The same, drawn: the page's own questions wait with it.
+  const [sending, setSending] = useState(false);
+  const markSending = (on: boolean) => {
+    actionInProgress.current = on;
+    setSending(on);
+  };
   // #3987: Remove has to ask what happens to the agent before it runs.
   // DeviceActions asks in its own dialog and passes the answer down; any
   // caller that fires Remove without an answer gets the page's dialog.
@@ -133,8 +139,17 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
   // Each fetch takes a number; only the newest may apply its result, so two
   // refreshes in a row cannot land out of order and put older data back.
   const fetchSeq = useRef(0);
-  const currentDeviceId = useRef(deviceId);
+  const currentDeviceId = useRef<string | null>(deviceId);
   currentDeviceId.current = deviceId;
+  // No device once the person has gone to another page: an answer that comes
+  // late must not take them away from there or write into its address.
+  useEffect(() => {
+    currentDeviceId.current = deviceId;
+    return () => {
+      currentDeviceId.current = null;
+    };
+  }, [deviceId]);
+  const isShown = (shown: Device) => currentDeviceId.current === shown.id;
 
   // `silent` refetches in place: no loading state, and when it fails without an
   // answer the device stays on screen (the edit itself was saved) with a warning
@@ -483,15 +498,17 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         type: "success",
         message: `${device.hostname} has been permanently deleted`,
       });
-      void navigateTo("/devices");
+      if (isShown(device)) void navigateTo("/devices");
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      // "Delete anyway?" is asked only on the page of the device it is about;
+      // elsewhere the refusal, which nothing has shown yet, is a message.
       const state = uninstallNotConfirmedState(err);
-      if (state) {
+      if (state && isShown(device)) {
         setForceDelete({ device, state });
         return;
       }
-      if (!(err instanceof ActionError)) {
+      if (state || !(err instanceof ActionError)) {
         showToast({
           type: "error",
           message: `Failed to delete ${device.hostname}`,
@@ -506,9 +523,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     // #3987: RemoveDeviceDialog's agent answer, present only for Remove;
     // #13204: the restart confirm's BitLocker answer, only for a restart.
     opts?: DeviceActionOptions,
-  ) => {
-    if (actionInProgress.current) return;
-
+  ): Promise<void | false> => {
     // Gate/execute split, mirroring DevicesPage. A `decommission` that carries
     // no agent answer has not been through a dialog yet — open one and come
     // back through here with `opts` set. Keying on the ABSENCE of `opts` (not on
@@ -524,9 +539,13 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
       setPendingPermanentDelete(device);
       return;
     }
+    if (actionInProgress.current) {
+      showToast({ type: "warning", message: t("deviceRecord.actionBusy") });
+      return false;
+    }
 
     try {
-      actionInProgress.current = true;
+      markSending(true);
 
       switch (action) {
         case "reboot":
@@ -769,7 +788,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
                 type: "success",
                 message: `${device.hostname} has been removed`,
               });
-              void navigateTo("/devices");
+              if (isShown(device)) void navigateTo("/devices");
             } catch (err) {
               showToast({
                 type: "error",
@@ -839,7 +858,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             : `Failed to ${action} ${device.hostname}`,
       });
     } finally {
-      actionInProgress.current = false;
+      markSending(false);
     }
   };
 
@@ -849,10 +868,14 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
     parameters?: Record<string, unknown>,
     targetSessionId?: number,
   ) => {
-    if (actionInProgress.current || !device) return;
+    if (!device) return;
+    if (actionInProgress.current) {
+      showToast({ type: "warning", message: t("deviceRecord.actionBusy") });
+      return;
+    }
 
     try {
-      actionInProgress.current = true;
+      markSending(true);
       const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId);
       const target = result.targets.find(candidate => candidate.requestedDeviceId === device.id);
       if (target?.admission === "admitted") {
@@ -865,7 +888,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
         // happened to trigger the run from (often Overview). Same page, so a
         // direct hash write is enough — DeviceDetails' useHashState picks up
         // the resulting hashchange (the CLAUDE.md tab-state convention).
-        window.location.hash = deviceScriptsHash(target.executionId);
+        if (isShown(device)) window.location.hash = deviceScriptsHash(target.executionId);
       } else {
         showToast({
           type: "error",
@@ -881,7 +904,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             : t("deviceDetailPage.failedToQueueScript"),
       });
     } finally {
-      actionInProgress.current = false;
+      markSending(false);
     }
   };
 
@@ -950,6 +973,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
             setPendingRemove(null);
             void handleAction("decommission", target, choice);
           }}
+          isLoading={sending}
           confirmTestId="detail-remove-confirm"
         />
       )}
@@ -988,6 +1012,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           })}
           confirmLabel={t("deviceActions.confirm.permanentDelete.confirm")}
           variant="destructive"
+          isLoading={sending}
           confirmTestId="detail-permanent-delete-confirm"
         />
       )}

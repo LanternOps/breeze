@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   phone: false,
   denied: new Set<string>(),
   operator: false,
+  script: false,
   toast: vi.fn(),
   navigate: vi.fn(),
   fetch: vi.fn(),
@@ -54,7 +55,10 @@ vi.mock('./DeviceDetails', async () => {
   const { default: DeviceActions } = await vi.importActual<typeof import('./DeviceActions')>('./DeviceActions');
   return {
     default: ({ device, onAction }: { device: Device; onAction: (action: string, device: Device) => void }) => (
-      <DeviceActions device={device} onAction={onAction} extraActions={<button type="button">Ask Wisp</button>} />
+      <>
+        <DeviceActions device={device} onAction={onAction} extraActions={<button type="button">Ask Wisp</button>} />
+        {h.script && <button type="button" onClick={() => onAction('run-script', device)}>Open scripts</button>}
+      </>
     ),
   };
 });
@@ -64,18 +68,20 @@ vi.mock('./MoveDeviceOrgDialog', () => ({
     open ? <div role="dialog">Move {device.hostname} to another organization</div> : null,
 }));
 vi.mock('./ScriptPickerModal', () => ({
-  default: ({ isOpen, onSelect, deviceHostname }: {
-    isOpen: boolean; deviceHostname: string;
+  default: ({ isOpen, onClose, onSelect, deviceHostname }: {
+    isOpen: boolean; deviceHostname: string; onClose: () => void;
     onSelect: (script: { id: string; name: string }, runAs: 'system') => void;
   }) => isOpen ? (
     <div role="dialog">
       Pick a script for {deviceHostname}
       <button type="button" onClick={() => void onSelect({ id: 'script-1', name: 'Cleanup' }, 'system')}>Choose Cleanup</button>
+      <button type="button" onClick={onClose}>Close scripts</button>
     </div>
   ) : null,
 }));
 
 import DeviceDetailPage from './DeviceDetailPage';
+import DeviceActions from './DeviceActions';
 
 /** How the menu that holds the rest of the actions is opened: the one thing #14902 changed here. */
 const MORE_TRIGGER = { wide: 'device-actions-menu', phone: 'device-actions-menu' };
@@ -255,6 +261,7 @@ beforeEach(() => {
   sent = [];
   h.phone = false;
   h.operator = false;
+  h.script = false;
   h.denied.clear();
   h.toast.mockClear();
   h.navigate.mockClear();
@@ -590,12 +597,235 @@ describe.each(['wide', 'phone'] as const)('%s screen: one press, one device', (w
     expect(sent).toEqual([]);
   });
 
-  it('an action chosen after the page changed device reaches the device it shows', async () => {
+  const ON_OTHER: { label: string; answer: () => void; sends: Sent }[] = [
+    { label: 'Reboot', answer: press('Reboot'), sends: { method: 'POST', path: `/devices/${OTHER_ID}/commands`, body: { type: 'reboot' } } },
+    {
+      label: 'Remove', answer: () => { byTestId('remove-choice-leave'); byTestId('device-actions-remove-confirm'); },
+      sends: { method: 'DELETE', path: `/devices/${OTHER_ID}`, body: { uninstallAgent: false } },
+    },
+    {
+      label: 'Run script', answer: press('Choose Cleanup'),
+      sends: { method: 'POST', path: '/scripts/script-1/execute', body: { deviceIds: [OTHER_ID], runAs: 'system' } },
+    },
+  ];
+  it.each(ON_OTHER)('$label, asked on one device and chosen again after the change, reaches the device on the page', async ({ label, answer, sends }) => {
     const view = await openPage('online');
-    await choose('Reboot');
+    await choose(label);
+    await screen.findByRole('dialog');
     await showOther(view);
+    await choose(label);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('beta-02');
+    vi.useFakeTimers();
+    await act(async () => { answer(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(sent).toEqual([sends]);
+  });
+
+  it.each(['Remove', 'Delete permanently'])('Undo of %s stops the request', async (label) => {
+    const { state = 'online', answer } = RUNS.find((run) => run.label === label)!;
+    await openPage(state);
+    await choose(label);
+    await screen.findByRole('dialog');
+    vi.useFakeTimers();
+    await act(async () => { await answer!(); });
+    const undo = h.toast.mock.calls[0]![0] as { type: string; onUndo: () => void };
+    expect(undo.type).toBe('undo');
+    await act(async () => { await vi.advanceTimersByTimeAsync(4_900); });
+    act(() => undo.onUndo());
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(sent).toEqual([]);
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+});
+
+const BUSY = 'Another action is still being sent. Try again in a moment.';
+
+/** Holds back the answer to every write until it is let go. */
+function holdWrites() {
+  const answer = h.fetch.getMockImplementation()!;
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => { letGo = resolve; });
+  h.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+    const response = await answer(url, init);
+    if ((init?.method ?? 'GET') !== 'GET') await held;
+    return response;
+  });
+  return () => act(async () => { letGo(); await held; await new Promise((r) => setTimeout(r, 0)); });
+}
+
+describe('while a request is on its way', () => {
+  it('the row passes a second press on to nobody, before and after the first is drawn', async () => {
+    const device = { id: ID, hostname: 'alpha-01', status: 'offline', os: 'windows', orgId: 'org-1', wakeAvailability: { show: true, mode: 'always', state: 'ready' } } as Device;
+    serve('offline');
+    let done = () => {};
+    const onAction = vi.fn(() => new Promise<void>((resolve) => { done = resolve; }));
+    render(<DeviceActions device={device} onAction={onAction} />);
+    await settle();
+    const wake = screen.getByRole('button', { name: 'Wake' });
+    act(() => { wake.click(); wake.click(); });
+    wake.click();
+    expect(onAction).toHaveBeenCalledTimes(1);
+    await act(async () => { done(); });
+    fireEvent.click(wake);
+    expect(onAction).toHaveBeenCalledTimes(2);
+    await act(async () => { done(); });
+  });
+
+  it('a confirmed action is passed on once, also when the question is pressed twice at once', async () => {
+    const device = { id: ID, hostname: 'alpha-01', status: 'online', os: 'windows', orgId: 'org-1' } as Device;
+    serve('online');
+    const onAction = vi.fn(() => new Promise<void>(() => {}));
+    render(<DeviceActions device={device} onAction={onAction} />);
+    await settle();
     await choose('Reboot');
-    press('Reboot')();
-    await waitFor(() => expect(sent).toEqual([{ method: 'POST', path: `/devices/${OTHER_ID}/commands`, body: { type: 'reboot' } }]));
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Reboot' });
+    act(() => { confirm.click(); confirm.click(); });
+    confirm.click();
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it('nothing else of the row starts while a confirmed action is on its way', async () => {
+    const device = { id: ID, hostname: 'alpha-01', status: 'online', os: 'windows', orgId: 'org-1' } as Device;
+    serve('online');
+    const onAction = vi.fn(() => new Promise<void>(() => {}));
+    render(<DeviceActions device={device} onAction={onAction} />);
+    await settle();
+    await choose('Reboot');
+    const confirm = within(screen.getByRole('dialog')).getByRole('button', { name: 'Reboot' });
+    const runScript = screen.getByText('Run script');
+    act(() => { confirm.click(); runScript.click(); });
+    runScript.click();
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  // The page takes the row away while it loads the next device; the row must hold without that.
+  it.each([
+    { label: 'Reboot', action: 'reboot', answer: press('Reboot') },
+    { label: 'Remove', action: 'decommission', answer: () => { byTestId('remove-choice-leave'); byTestId('device-actions-remove-confirm'); } },
+    { label: 'Run script', action: 'run-script', answer: undefined },
+  ])('a row that is given another device names that one for $label', async ({ label, action, answer }) => {
+    const device = { id: ID, hostname: 'alpha-01', status: 'online', os: 'windows', orgId: 'org-1' } as Device;
+    serve('online');
+    const onAction = vi.fn();
+    const view = render(<DeviceActions device={device} onAction={onAction} />);
+    await settle();
+    await choose('Reboot');
+    view.rerender(<DeviceActions device={{ ...device, id: OTHER_ID, hostname: 'beta-02' }} onAction={onAction} />);
+    await settle();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await choose(label);
+    if (answer) await act(async () => { answer(); });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction.mock.calls[0]!.slice(0, 2)).toEqual([action, expect.objectContaining({ id: OTHER_ID })]);
+  });
+
+  it('the page sends a script once, before and after the first press is drawn', async () => {
+    await openPage('online');
+    const letGo = holdWrites();
+    await choose('Run script');
+    const pick = screen.getByRole('button', { name: 'Choose Cleanup' });
+    await act(async () => { pick.click(); pick.click(); });
+    await act(async () => { pick.click(); });
+    expect(sent).toHaveLength(1);
+    await letGo();
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    { label: 'Reboot', state: 'online' as const },
+    { label: 'Remove', state: 'online' as const },
+    { label: 'Delete permanently', state: 'decommissioned' as const },
+  ])('$label confirmed while a script is being sent: the question stays, says why, and can be confirmed afterwards', async ({ label, state }) => {
+    const run = RUNS.find((r) => r.label === label)!;
+    // Opened by the test: a removed device offers no script.
+    h.script = true;
+    await openPage(state);
+    const letGo = holdWrites();
+    fireEvent.click(screen.getByRole('button', { name: 'Open scripts' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose Cleanup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close scripts' }));
+    await settle();
+    expect(sent).toHaveLength(1);
+    await choose(label);
+    await act(async () => { await run.answer!(); });
+    await settle();
+    expect(sent, 'nothing but the script').toHaveLength(1);
+    expect(screen.getByRole('dialog')).toHaveTextContent('alpha-01');
+    if (label !== 'Delete permanently') expect(h.toast.mock.calls.at(-1)![0]).toEqual({ type: 'warning', message: BUSY });
+    await letGo();
+    h.toast.mockClear();
+    vi.useFakeTimers();
+    await act(async () => { await run.answer!(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(sent[1]).toEqual(run.sends);
+    expect(sent).toHaveLength(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('an answer that comes after the person has gone on', () => {
+  const REMOVALS = [
+    { label: 'Remove', says: 'alpha-01 has been removed' },
+    { label: 'Delete permanently', says: 'alpha-01 has been permanently deleted' },
+  ];
+  async function remove(label: string, then: (view: ReturnType<typeof render>) => Promise<void> | void) {
+    const { state = 'online', answer } = RUNS.find((run) => run.label === label)!;
+    const view = await openPage(state);
+    await choose(label);
+    await screen.findByRole('dialog');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => { await answer!(); });
+    await then(view);
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.path).toContain(ID);
+  }
+
+  it.each(REMOVALS)('$label: still on the device, the page goes to the list', async ({ label, says }) => {
+    await remove(label, () => {});
+    expect(h.toast).toHaveBeenCalledWith({ type: 'success', message: says });
+    expect(h.navigate).toHaveBeenCalledWith('/devices');
+  });
+
+  it.each(REMOVALS)('$label: on another device, that page stays and the message names the first', async ({ label, says }) => {
+    await remove(label, showOther);
+    expect(h.toast).toHaveBeenCalledWith({ type: 'success', message: says });
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(REMOVALS)('$label: on another page altogether, that page stays', async ({ label, says }) => {
+    await remove(label, (view) => view.unmount());
+    expect(h.toast).toHaveBeenCalledWith({ type: 'success', message: says });
+    expect(h.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { gone: 'another device', leave: showOther },
+    { gone: 'another page', leave: async (view: ReturnType<typeof render>) => view.unmount() },
+  ])('a script: the address of $gone is left alone', async ({ leave }) => {
+    const view = await openPage('online');
+    const letGo = holdWrites();
+    await choose('Run script');
+    press('Choose Cleanup')();
+    await settle();
+    await leave(view);
+    await letGo();
+    expect(h.toast).toHaveBeenCalledWith({ type: 'success', message: 'Script "Cleanup" queued for alpha-01' });
+    expect(window.location.hash).toBe('');
+  });
+
+  it('a refused permanent delete is not asked again over another device: it says that it failed', async () => {
+    const { answer } = RUNS.find((run) => run.label === 'Delete permanently')!;
+    const view = await openPage('decommissioned');
+    const respond = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation(async (url: string, init?: RequestInit) => init?.method === 'DELETE'
+      ? Response.json({ error: 'not confirmed', code: 'UNINSTALL_NOT_CONFIRMED', uninstall: { state: 'pending' } }, { status: 409 }) : respond(url, init));
+    await choose('Delete permanently');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => { await answer!(); });
+    await showOther(view);
+    await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(h.toast).toHaveBeenLastCalledWith({ type: 'error', message: 'Failed to delete alpha-01' });
   });
 });
