@@ -11,6 +11,7 @@
  */
 import { DEVICE_FUNCTION_LABELS, type FilterFieldDefinition } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
+import { fieldBaseKey } from './fieldBaseKey';
 
 /** Proper nouns, the same in every language: the Devices list's OS labels. */
 export const OS_TYPE_LABELS: Readonly<Record<string, string>> = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
@@ -43,7 +44,7 @@ const FIXED_VALUE_LABELS: Readonly<Record<string, (value: string) => string | un
 
 /** Whether the catalog field's fixed value has a label of its own (the sweep test asks this). */
 export function hasFixedValueLabel(field: FilterFieldDefinition, value: string): boolean {
-  return Boolean(field.enumValues?.includes(value) && FIXED_VALUE_LABELS[field.key]?.(value));
+  return Boolean(field.enumValues?.includes(value) && FIXED_VALUE_LABELS[fieldBaseKey(field)]?.(value));
 }
 
 /** The texts that mean yes or no on a yes/no field, besides true and false (QuickAddChips stores 'yes'). */
@@ -82,7 +83,7 @@ export function filterValueLabel(field: FilterFieldDefinition | undefined, value
 export function filterValueLabel(field: FilterFieldDefinition | undefined, value: unknown, fallback: 'raw' | 'none' = 'raw'): string | null {
   const text = typeof value === 'string' ? value : String(value ?? '');
   if (field?.enumLabels && Object.hasOwn(field.enumLabels, text)) return field.enumLabels[text];
-  if (field && hasFixedValueLabel(field, text)) return FIXED_VALUE_LABELS[field.key]!(text)!;
+  if (field && hasFixedValueLabel(field, text)) return FIXED_VALUE_LABELS[fieldBaseKey(field)]!(text)!;
   if (field?.type === 'boolean') {
     const yes = yesNoValue(value);
     if (yes !== null) return yesNoLabel(yes);

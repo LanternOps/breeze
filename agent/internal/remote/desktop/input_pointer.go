@@ -7,7 +7,11 @@ import "strings"
 //
 // Every function here reproduces the pre-W2c output exactly when the W2c
 // fields are absent (button left/right/middle/"", deltaX 0); see the Legacy
-// tests in input_pointer_test.go.
+// tests in input_pointer_test.go. The one exception is the X11 vertical
+// scroll, whose direction was wrong until #15002.
+//
+// Scroll convention, from the viewer (packages/remote-desktop-ui/src/wheel.ts)
+// and the AI computer_control tool: delta > 0 is down, deltaX > 0 is right.
 
 func normalizeButton(button string) string {
 	return strings.ToLower(strings.TrimSpace(button))
@@ -150,16 +154,16 @@ type x11ScrollClick struct {
 	Count  int
 }
 
-// x11ScrollClicksFor returns the button clicks for one mouse_scroll. The
-// vertical mapping is the pre-W2c one, unchanged (button 4 for delta > 0).
+// x11ScrollClicksFor returns the button clicks for one mouse_scroll.
+// delta > 0 scrolls down (button 5), < 0 up (button 4).
 // deltaX > 0 scrolls right (button 7), < 0 left (button 6).
 func x11ScrollClicksFor(delta, deltaX int) []x11ScrollClick {
 	var out []x11ScrollClick
 	switch {
 	case delta > 0:
-		out = append(out, x11ScrollClick{Button: x11ScrollUp, Count: delta})
+		out = append(out, x11ScrollClick{Button: x11ScrollDown, Count: delta})
 	case delta < 0:
-		out = append(out, x11ScrollClick{Button: x11ScrollDown, Count: -delta})
+		out = append(out, x11ScrollClick{Button: x11ScrollUp, Count: -delta})
 	}
 	switch {
 	case deltaX > 0:

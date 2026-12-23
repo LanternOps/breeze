@@ -57,31 +57,41 @@ export function detectReplacements(points: readonly DailyPercentPoint[]): string
 
 export type RunOutEstimate = { days: number; capped: boolean; fromPercent: number; toPercent: number; spanDays: number };
 
+/** What an estimate needs of a supply's numeric readings since its last replacement. */
+export type RunOutRun = { points: number; firstOn: string; firstPercent: number; lastOn: string; lastPercent: number };
+
+/** Linear run-out estimate over one run of readings without a replacement; null when it is too thin. */
+export function estimateRunOutOfRun(run: RunOutRun): RunOutEstimate | null {
+  if (run.points < PRINTER_THRESHOLDS.estimateMinPoints) return null;
+  const spanDays = daysBetween(run.firstOn, run.lastOn);
+  const fall = run.firstPercent - run.lastPercent;
+  if (spanDays < PRINTER_THRESHOLDS.estimateMinSpanDays) return null;
+  if (fall < PRINTER_THRESHOLDS.estimateMinFallPoints) return null;
+
+  // last / (fall / spanDays), multiplied out first to keep float error off the floor().
+  const days = Math.floor((run.lastPercent * spanDays) / fall);
+  const capped = days > PRINTER_THRESHOLDS.estimateCapDays;
+  return {
+    days: capped ? PRINTER_THRESHOLDS.estimateCapDays : days,
+    capped,
+    fromPercent: run.firstPercent,
+    toPercent: run.lastPercent,
+    spanDays,
+  };
+}
+
 /** Linear run-out estimate from the last replacement onward; null when the history is too thin. */
 export function estimateRunOut(points: readonly DailyPercentPoint[]): RunOutEstimate | null {
   const numeric = numericPoints(points);
   const replacements = detectReplacements(numeric);
   const since = replacements[replacements.length - 1];
   const kept = since === undefined ? numeric : numeric.filter((pt) => pt.date >= since);
-  if (kept.length < PRINTER_THRESHOLDS.estimateMinPoints) return null;
-
-  const first = kept[0]!;
-  const last = kept[kept.length - 1]!;
-  const spanDays = daysBetween(first.date, last.date);
-  const fall = first.percent - last.percent;
-  if (spanDays < PRINTER_THRESHOLDS.estimateMinSpanDays) return null;
-  if (fall < PRINTER_THRESHOLDS.estimateMinFallPoints) return null;
-
-  // last / (fall / spanDays), multiplied out first to keep float error off the floor().
-  const days = Math.floor((last.percent * spanDays) / fall);
-  const capped = days > PRINTER_THRESHOLDS.estimateCapDays;
-  return {
-    days: capped ? PRINTER_THRESHOLDS.estimateCapDays : days,
-    capped,
-    fromPercent: first.percent,
-    toPercent: last.percent,
-    spanDays,
-  };
+  const first = kept[0];
+  const last = kept[kept.length - 1];
+  if (!first || !last) return null;
+  return estimateRunOutOfRun({
+    points: kept.length, firstOn: first.date, firstPercent: first.percent, lastOn: last.date, lastPercent: last.percent,
+  });
 }
 
 export type DailyCountRow = { date: string; lifeCount: number | null; serialNumber: string | null };

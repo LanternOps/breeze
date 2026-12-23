@@ -3,10 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import MssqlDashboard from './MssqlDashboard';
 import { fetchWithAuth } from '../../stores/auth';
+import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
 }));
+
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -86,6 +89,56 @@ describe('MssqlDashboard', () => {
     expect(screen.getByText(/Run discovery on Server 01 to detect SQL Server instances/i)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Run discovery/i })).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  describe('discovery outcome (F8)', () => {
+    const serve = (discoverPayload: unknown, instances: unknown[] = []) =>
+      fetchMock.mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === '/backup/mssql/discover/device-1') return makeJsonResponse(discoverPayload);
+        if (url === '/backup/mssql/instances') return makeJsonResponse({ data: instances });
+        if (url === '/backup/mssql/discovery-targets') {
+          return makeJsonResponse({ data: [{ id: 'device-1', displayName: 'Server 01', eligible: true }] });
+        }
+        return makeJsonResponse({ data: [] });
+      });
+
+    it('says that the device did not answer in time', async () => {
+      serve({});
+      const served = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (String(input).includes('/backup/mssql/discover/')
+        ? makeJsonResponse({ error: 'timed out', code: 'command_timeout' }, false, 503)
+        : served(input, init)));
+      render(<MssqlDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: /Run discovery/i }));
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'The device did not answer in time. The list was not updated.' })));
+      expect(screen.queryByTestId('mssql-discovery-result')).toBeNull();
+    });
+
+    it.each([
+      [{ data: null, discovery: { outcome: 'unreadable' } }, 'could not read the result', 'error'],
+      [{ data: [], discovery: { outcome: 'not_stored' } }, 'could not save the result', 'error'],
+      [{ data: [], discovery: { outcome: 'stored', found: 0 } }, 'found no SQL Server instances', 'info'],
+      // An API that does not send the outcome yet: raw text is no result.
+      [{ data: 'raw text' }, 'could not read the result', 'error'],
+    ])('says what happened in the empty state: %j', async (payload, text, tone) => {
+      serve(payload);
+      render(<MssqlDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: /Run discovery/i }));
+      const notice = await screen.findByTestId('mssql-discovery-result');
+      expect(notice).toHaveTextContent(text);
+      expect(notice).toHaveAttribute('data-tone', tone);
+      expect(screen.queryByText(/discovery completed/i)).toBeNull();
+    });
+
+    it('says how many instances were found', async () => {
+      serve({ data: [{}], discovery: { outcome: 'stored', found: 1 } }, mockInstances);
+      render(<MssqlDashboard />);
+      fireEvent.click(await screen.findByRole('button', { name: /Discover/ }));
+      const notice = await screen.findByTestId('mssql-discovery-result');
+      expect(notice).toHaveTextContent('1 SQL Server instance found');
+      expect(notice).toHaveAttribute('data-tone', 'success');
+    });
   });
 
   it('explains when no protected SQL discovery targets exist', async () => {

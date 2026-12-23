@@ -136,4 +136,11 @@ describe('SNMPTemplateEditor OID browser and validation', () => {
     );
     expect(saveCalls).toHaveLength(0);
   });
+
+  it('offers no import: there is no file to import from', async () => {
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({ data: [] }));
+    render(<SNMPTemplateEditor />);
+    expect(await screen.findByRole('button', { name: 'Add OID' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /import/i })).toBeNull();
+  });
 });

@@ -91,5 +91,7 @@
   "FLEET_DEPLOYMENT_SCHEDULE_UNSUPPORTED": "Una implementación de flota se ejecuta de inmediato o a una hora fija. No admite una ventana de mantenimiento.",
   "DEPLOYMENT_REQUEST_ID_REUSED": "Esta solicitud ya se usó con otro paquete u otro remitente. Inicie una nueva implementación.",
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Esta solicitud sigue en curso. Espere un momento y vuelva a enviarla.",
-  "FLEET_DEPLOYMENT_NOT_CREATED": "Ninguna organización recibió una implementación. Envíe la solicitud de nuevo para reintentar."
+  "FLEET_DEPLOYMENT_NOT_CREATED": "Ninguna organización recibió una implementación. Envíe la solicitud de nuevo para reintentar.",
+  "PARTNER_MEMBER_USE_MOVE": "Esta persona ya está en tu equipo. Usa Mover a organización.",
+  "MEMBER_OF_ANOTHER_ORG": "Esta persona ya es miembro de otra de tus organizaciones."
 }

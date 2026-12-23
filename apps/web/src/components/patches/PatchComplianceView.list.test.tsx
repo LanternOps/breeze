@@ -329,6 +329,20 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
     expect(callsTo(server, '/patches/install')[0].body).toEqual({ deviceIds: [uuid(2)] });
   });
 
+  it('the question about ticked devices goes when the list’s filter changes', async () => {
+    serve();
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
+    await screen.findByTestId('confirm-fleet-action');
+    act(() => {
+      window.history.replaceState(null, '', '/patches#compliance&devices.q=other');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.queryByTestId('confirm-fleet-action')).toBeNull();
+  });
+
   it('scans the ticked devices after a confirmation, and reports how many were queued', async () => {
     const server = serve({ other: (url) => (url === '/patches/scan'
       ? json({ success: true, queuedCommandIds: ['c1', 'c2'], dispatchedCommandIds: [], failedDeviceIds: [], skipped: { missingDeviceIds: [], inaccessibleDeviceIds: [] } })

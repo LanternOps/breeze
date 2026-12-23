@@ -289,7 +289,7 @@ The storage path must use an approved URI scheme (`s3://`, `gs://`, `r2://`, `az
 Only incidents in `contained` or `recovering` status can be closed. Progress the incident through containment before closing.
 
 **AI containment not executing.**
-`execute_containment` is Tier 3 and requires human approval. Check **AI → AI governance → Approval History** for pending requests.
+`execute_containment` is Tier 3 and requires human approval. Check **Action approvals** for pending requests.
 
 **Promoting a finding fails with "already promoted".**
 This is expected, not a bug — the finding has already been promoted to a tracked incident (by you or a teammate). Look for the existing tracked incident in the feed instead of promoting again.

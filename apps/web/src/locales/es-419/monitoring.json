@@ -840,7 +840,8 @@
       "days_many": "~{{count}} de días",
       "capped": "Más de 180 días",
       "basis": "De {{from}} % a {{to}} % en {{days}} días",
-      "learning": "Necesita al menos 7 días de lecturas"
+      "learning": "Necesita al menos 7 días de lecturas",
+      "historyTooLong": "El historial de suministros es demasiado largo para leerlo"
     },
     "actions": {
       "setUp": "Configurar supervisión",
@@ -850,7 +851,8 @@
     "empty": {
       "noPrinters": "Aún no se encontraron impresoras",
       "noPrintersHint": "Ejecuta un descubrimiento de red para encontrar impresoras",
-      "noMatch": "Ninguna impresora coincide con estos filtros"
+      "noMatch": "Ninguna impresora coincide con estos filtros",
+      "runsOutUnknown": "No se sabe qué impresoras se agotan en 14 días"
     },
     "truncated": "Se muestran las primeras {{count}} impresoras. Elige una organización para ver el resto.",
     "error": "No se pudieron cargar las impresoras",
@@ -858,7 +860,8 @@
       "forbidden": "No tienes acceso a las impresoras en este alcance."
     },
     "export": {
-      "truncated": "Esta exportación solo contiene las primeras {{count}} impresoras. Acota la organización o el sitio para exportar el resto."
+      "truncated": "Esta exportación solo contiene las primeras {{count}} impresoras. Acota la organización o el sitio para exportar el resto.",
+      "noEstimates": "Esta exportación no incluye estimaciones de agotamiento: el historial de suministros es demasiado largo para leerlo."
     },
     "usage": {
       "period": {
@@ -924,6 +927,7 @@
       "partial": "Período parcial",
       "replaced": "Consumibles reemplazados",
       "notes": "Notas del contador"
-    }
+    },
+    "estimatesMissing": "El historial de suministros es demasiado largo para leerlo, por lo que no se muestra ninguna estimación de agotamiento. Los suministros bajos se cuentan solo por su nivel. Elija una organización o un sitio para ver las estimaciones."
   }
 }

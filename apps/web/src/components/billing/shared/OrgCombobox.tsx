@@ -16,10 +16,11 @@
 // on the committed value, no activedescendant) makes arrow navigation
 // completely silent to assistive tech, which on the quote header means
 // committing a customer reassignment the user was never told about.
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import '../../../lib/i18n';
+import { SEARCH_MAX_LENGTH } from './usePagedBillingList';
 
 export interface OrgComboboxOption {
   id: string;
@@ -47,6 +48,11 @@ interface Props {
   /** Text for the search box (placeholder and accessible name). Defaults to the
    *  organization search text; pass one when the list holds something else. */
   searchPlaceholder?: string;
+  /** Server-search mode: what the parent has to say about its results (searching,
+   *  no match, failed, only the first ones), shown and announced above the list. */
+  note?: ReactNode;
+  /** Adds Retry to the note, for a search that failed. */
+  onRetry?: () => void;
 }
 
 const MAX_RESULTS = 50;
@@ -74,7 +80,7 @@ export function orgComboboxOptions(
     : [{ id: selectedId, name: selectedFallbackName }, ...sorted];
 }
 
-export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder }: Props) {
+export function OrgCombobox({ options, value, onSelect, disabled, label, variant = 'field', testId, onQueryChange, searchPlaceholder, note, onRetry }: Props) {
   const { t } = useTranslation('billing');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -145,7 +151,8 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
   };
 
   const onSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Escape') { e.preventDefault(); setOpen(false); triggerRef.current?.focus(); return; }
+    // Closes only the list, not a dialog around it.
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); triggerRef.current?.focus(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(a + 1, results.length - 1)); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
     if (e.key === 'Enter' && results[active]) { e.preventDefault(); choose(results[active].id); }
@@ -191,6 +198,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
               onChange={(e) => changeQuery(e.target.value)}
               onKeyDown={onSearchKeyDown}
               placeholder={searchText}
+              maxLength={serverMode ? SEARCH_MAX_LENGTH : undefined}
               aria-label={searchText}
               role="combobox"
               aria-expanded
@@ -199,7 +207,7 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
               // expanded combobox is worse than none.
               aria-controls={results.length > 0 ? listId : undefined}
               aria-activedescendant={results[active] ? optionId(results[active].id) : undefined}
-              aria-describedby={truncated ? capNoteId : undefined}
+              aria-describedby={truncated || note ? capNoteId : undefined}
               aria-autocomplete="list"
               data-testid={`${testId}-search`}
               className="h-8 w-full rounded-sm border-0 bg-transparent px-2 text-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
@@ -208,6 +216,22 @@ export function OrgCombobox({ options, value, onSelect, disabled, label, variant
           {truncated && (
             <p id={capNoteId} className="border-b px-3 py-1.5 text-xs text-muted-foreground" data-testid={`${testId}-cap-note`}>
               {t('billingUi.orgCombobox.capNote', { count: MAX_RESULTS })}
+            </p>
+          )}
+          {note && (
+            <p id={capNoteId} role="status" className="border-b px-3 py-1.5 text-xs text-muted-foreground" data-testid={`${testId}-note`}>
+              {note}
+              {onRetry && (
+                <button
+                  type="button"
+                  // The button goes away with the failure; typing goes on in the search box.
+                  onClick={() => { searchRef.current?.focus(); onRetry(); }}
+                  className="ml-1 font-medium text-primary hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                  data-testid={`${testId}-retry`}
+                >
+                  {t('common:stateParts.error.retry')}
+                </button>
+              )}
             </p>
           )}
           {results.length > 0 ? (

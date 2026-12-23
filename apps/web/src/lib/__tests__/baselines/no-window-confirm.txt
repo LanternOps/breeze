@@ -1,5 +1,4 @@
 components/admin/LlmProviderCatalog.tsx
-components/admin/SendingDomainsAdmin.tsx
 components/admin/ThirdPartyCatalog.tsx
 components/admin/TrustQueue.tsx
 components/backup/ExternalBackupCard.tsx

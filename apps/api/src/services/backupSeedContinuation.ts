@@ -87,6 +87,14 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
     !(series.reconcileAttempts >= 3) && !series.pendingSnapshotDbId && (!monitor || status === 'online')};
 }
 
+/** The selections `readSeedGate` gives a gate for, without its locks and updates. */
+export async function readOpenSeedSelections(reader: Pick<typeof db, 'select'>, orgId: string) {
+  return reader.select({deviceId: seeds.deviceId, configId: seeds.configId, featureLinkId: seeds.featureLinkId, backupMode: seeds.backupMode})
+    .from(seeds).innerJoin(devices, and(eq(devices.id, seeds.deviceId), eq(devices.orgId, seeds.orgId)))
+    .where(and(eq(seeds.orgId, orgId), isNull(seeds.closedAt), notParkedDeviceCondition(),
+      eq(devices.backupSeedProtocolVersion, 1), sql`${seeds.hold} IS DISTINCT FROM 'unsupported_destination'`));
+}
+
 // The normal failure paths (including the stale-job reaper) all finish the job.
 // Consume that outcome under the lock before every start. The new deadline is
 // strictly after completion, so polling cannot count the same failure twice.

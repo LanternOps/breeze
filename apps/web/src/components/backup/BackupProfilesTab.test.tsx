@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupProfilesTab from './BackupProfilesTab';
@@ -72,4 +72,15 @@ describe('BackupProfilesTab validation scroll (#6494)', () => {
     );
     expect(scrollWithinNearest).toHaveBeenCalledTimes(1);
   });
+});
+
+it('says that the profiles could not be loaded, with Retry, not that there are none (F33)', async () => {
+  let broken = true;
+  fetchMock.mockImplementation(async () => (broken ? makeJsonResponse({}, false) : makeJsonResponse({ data: [] })));
+  render(<BackupProfilesTab />);
+  const failed = await screen.findByTestId('backup-profiles-error');
+  expect(screen.queryByText('No backup profiles yet')).toBeNull();
+  broken = false;
+  fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('No backup profiles yet')).toBeInTheDocument();
 });

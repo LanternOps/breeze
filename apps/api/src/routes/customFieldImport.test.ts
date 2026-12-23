@@ -231,6 +231,16 @@ describe('custom-field definition import routes', () => {
     expect(res.status).toBe(400);
   });
 
+  it.each([{ pattern: '(?=x)y' }, { min: 5, max: 1 }])('leaves options that cannot be saved (%j) to the row', async (options) => {
+    previewMock.mockResolvedValue([]);
+    commitMock.mockResolvedValue({ created: [], skipped: [], errors: [] });
+    for (const path of [PREVIEW, COMMIT]) {
+      expect((await post(path, { rows: [partnerRow({ type: 'text', options }), partnerRow({ fieldKey: 'ok' })] })).status).toBe(200);
+    }
+    expect(previewMock.mock.calls[0]![0]).toHaveLength(2);
+    expect(commitMock.mock.calls[0]![0]).toHaveLength(2);
+  });
+
   it('requires expectedDefinitionId when the commit acknowledges already-exists', async () => {
     const res = await post(COMMIT, {
       rows: [partnerRow({ expectedAnnotation: 'already-exists' })],

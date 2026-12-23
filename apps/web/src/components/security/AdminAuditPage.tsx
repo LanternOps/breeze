@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
+  CircleDashed,
   Loader2,
   Search,
   Shield,
@@ -23,6 +24,8 @@ import { DeviceCell } from "../shared/list/DeviceCell";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { NotReported } from "./securityDeviceList";
+import { MissingValue } from "../shared/states/MissingValue";
 type AdminAccount = {
   username: string;
   isBuiltIn: boolean;
@@ -36,6 +39,8 @@ type AdminDevice = {
   deviceName: string;
   deviceDisplayName?: string | null;
   os: string;
+  /** `false`: the device never sent its administrators. */
+  reported?: boolean;
   adminAccounts: AdminAccount[];
   totalAdmins: number;
   hasIssues: boolean;
@@ -44,6 +49,7 @@ type AdminDevice = {
 type Summary = {
   totalDevices: number;
   devicesWithIssues: number;
+  notReported?: number;
   totalAdmins: number;
   defaultAccounts: number;
   weakPasswords: number;
@@ -195,7 +201,7 @@ export default function AdminAuditPage() {
         onRefresh={() => fetchData(pagination.page)}
       />
 
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-7">
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.totalDevices")}
@@ -229,6 +235,12 @@ export default function AdminAuditPage() {
           label={t("securityAdminAuditPage.staleAccts")}
           value={stat(summary.staleAccounts)}
           variant={hasData && summary.staleAccounts > 0 ? "warning" : "default"}
+        />
+        <SecurityStatCard
+          icon={CircleDashed}
+          label={t("securityDeviceList.notReported")}
+          testId="admin-audit-stat-not-reported"
+          value={summary.notReported === undefined ? "—" : stat(summary.notReported)}
         />
       </div>
 
@@ -267,6 +279,9 @@ export default function AdminAuditPage() {
           </option>
           <option value="no_issues">
             {t("securityAdminAuditPage.noIssues")}
+          </option>
+          <option value="not_reported">
+            {t("securityDeviceList.notReported")}
           </option>
         </FilterSelect>
         <FilterSelect
@@ -335,11 +350,13 @@ export default function AdminAuditPage() {
                         <div className="px-4 py-3 text-sm capitalize text-muted-foreground">
                           {d.os}
                         </div>
-                        <div className="px-4 py-3 text-center text-sm">
-                          {d.totalAdmins}
+                        <div className="px-4 py-3 text-center text-sm" data-testid={`admin-audit-admins-${d.deviceId}`}>
+                          {d.reported === false ? <MissingValue reason="notReported" /> : d.totalAdmins}
                         </div>
-                        <div className="px-4 py-3">
-                          {d.hasIssues ? (
+                        <div className="px-4 py-3" data-testid={`admin-audit-issues-${d.deviceId}`}>
+                          {d.reported === false ? (
+                            <NotReported t={t} />
+                          ) : d.hasIssues ? (
                             <div className="flex flex-wrap gap-1">
                               {d.issueTypes.map((issue) => (
                                 <span
@@ -360,7 +377,12 @@ export default function AdminAuditPage() {
                           )}
                         </div>
                       </div>
-                      {isExpanded && (
+                      {isExpanded && d.reported === false && (
+                        <div className="border-t bg-muted/20 px-12 py-3">
+                          <NotReported testId={`admin-audit-details-not-reported-${d.deviceId}`} t={t} />
+                        </div>
+                      )}
+                      {isExpanded && d.reported !== false && (
                         <div className="border-t bg-muted/20 px-12 py-3">
                           <table className="w-full text-sm">
                             <thead>

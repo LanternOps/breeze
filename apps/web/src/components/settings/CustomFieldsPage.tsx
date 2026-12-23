@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
-import { Plus, Pencil, Trash2, Search, Settings, ChevronDown, AlertCircle } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, Settings, ChevronDown } from 'lucide-react';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { useFleetOrgOwner } from '../../hooks/useFleetOrgOwner';
+import { ErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { FilterSelect } from '../shared/FilterSelect';
 import { getJwtClaims } from '../../lib/authScope';
 import { useDefaultOwnerScope, type OwnerScope } from '../../hooks/useDefaultOwnerScope';
@@ -11,7 +13,6 @@ import type { CustomFieldDefinition, CustomFieldType, CustomFieldOptions } from 
 import { asList } from '@/lib/asList';
 import HelpTooltip from '../shared/HelpTooltip';
 import RmmCustomFieldImport from '../devices/RmmCustomFieldImport';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { runAction, ActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 
@@ -39,10 +40,10 @@ const DEVICE_TYPE_OPTIONS = [
 export default function CustomFieldsPage() {
   const { t } = useTranslation('settings');
   const uid = useId();
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [fields, setFields] = useState<CustomField[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState<LoadError | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<CustomFieldType | ''>('');
 
@@ -84,6 +85,10 @@ export default function CustomFieldsPage() {
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
   const [formOwnerScope, setFormOwnerScope] = useState<OwnerScope>(defaultOwnerScope);
+  // The organization an org-owned field is created for: the open one, or, with
+  // all organizations in view, the one picked in the form.
+  const fleet = useFleetOrgOwner();
+  const createsForOneOrg = isPartnerScope && !(showOwnerScope && formOwnerScope === 'partner');
   // Only a user who may manage partner-wide state can edit/delete a
   // partner-wide row — routes/customFields.ts canEditField refuses
   // otherwise, and an unconditional button just trades a create 403 for a
@@ -95,22 +100,21 @@ export default function CustomFieldsPage() {
     try {
       setLoading(true);
       setError(null);
-      const params = new URLSearchParams();
-      if (typeFilter) params.set('type', typeFilter);
-      if (searchQuery) params.set('search', searchQuery);
-
-      const response = await fetchWithAuth(`/custom-fields?${params.toString()}`);
+      // The server returns every field; search and type filter what is loaded.
+      const response = await fetchWithAuth('/custom-fields');
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new Error(stableT('customFieldsPage.errors.fetch'));
+        setError(loadErrorFromStatus(response.status, data));
+        return;
       }
-      const data = await response.json();
       setFields(asList(data));
+      setLoaded(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('customFieldsPage.errors.fetch'));
+      setError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
-  }, [typeFilter, searchQuery, stableT]);
+  }, []);
 
   useEffect(() => {
     fetchFields();
@@ -149,6 +153,7 @@ export default function CustomFieldsPage() {
     resetForm();
     setSelectedField(null);
     setFormOwnerScope(defaultOwnerScope);
+    fleet.setOrgId('');
     setModalMode('create');
   };
 
@@ -275,8 +280,28 @@ export default function CustomFieldsPage() {
       return;
     }
 
-    if (formType === 'dropdown' && dropdownChoices.length < 2) {
+    // A row without a label or a value is not saved, so it does not count either.
+    const completeChoices = dropdownChoices.filter((c) => c.label.trim() && c.value.trim());
+    if (formType === 'dropdown' && completeChoices.length < 2) {
       setFormError(t('customFieldsPage.errors.dropdownChoices'));
+      return;
+    }
+
+    const largerThan = (low?: number, high?: number) => low !== undefined && high !== undefined && low > high;
+    if (
+      (formType === 'number' && largerThan(formOptions.min, formOptions.max))
+      || (formType === 'text' && largerThan(formOptions.minLength, formOptions.maxLength))
+    ) {
+      setFormError(t('customFieldsPage.errors.limitsContradict'));
+      return;
+    }
+
+    if (modalMode === 'create' && createsForOneOrg && !fleet.bodyOrgId) {
+      // The picker is there only with all organizations in view. Without it the
+      // open organization is not known (yet), and there is nothing to choose.
+      setFormError(fleet.isFleetScope
+        ? t('customFieldsPage.errors.organizationRequired')
+        : t('customFieldsPage.errors.organizationUnknown'));
       return;
     }
 
@@ -286,9 +311,7 @@ export default function CustomFieldsPage() {
     try {
       const options: CustomFieldOptions = {};
       if (formType === 'dropdown') {
-        options.choices = dropdownChoices
-          .filter((c) => c.label && c.value)
-          .map(({ label, value }) => ({ label, value }));
+        options.choices = completeChoices.map(({ label, value }) => ({ label, value }));
       }
       if (formType === 'number') {
         if (formOptions.min !== undefined) options.min = formOptions.min;
@@ -307,18 +330,14 @@ export default function CustomFieldsPage() {
       // the 403 above — omitting the key here would fall through to the
       // route's partner-wide branch and reproduce it). An org-scope user
       // sends neither; the route derives orgId from their own auth context.
-      // currentOrgId can be null during the org-context unresolved/loading
-      // window (useDefaultOwnerScope defaults to org-owned there too) — send
-      // {} rather than a literal orgId:null, which createCustomFieldRequest
-      // Schema rejects (orgId is .optional(), not .nullable()) and would
-      // reproduce this very PR's 403 bug under that race.
+      // With no organization to name, the submit stopped above: a request
+      // without one would create the field for every organization. ownerScope
+      // says which was meant, so the route can refuse that too.
       const ownerKey =
         modalMode === 'create' && isPartnerScope
-          ? showOwnerScope && formOwnerScope === 'partner'
-            ? { partnerId: getJwtClaims().partnerId }
-            : currentOrgId
-              ? { orgId: currentOrgId }
-              : {}
+          ? createsForOneOrg
+            ? { ownerScope: 'organization', orgId: fleet.bodyOrgId }
+            : { ownerScope: 'partner', partnerId: getJwtClaims().partnerId }
           : {};
 
       const payload = {
@@ -385,14 +404,6 @@ export default function CustomFieldsPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -423,18 +434,13 @@ export default function CustomFieldsPage() {
         </div>
       </div>
 
-      {error && (
-        <div className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-destructive">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span className="text-sm">{error}</span>
-        </div>
-      )}
-
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
+            aria-label={t('customFieldsPage.searchPlaceholder')}
+            data-testid="custom-field-search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('customFieldsPage.searchPlaceholder')}
@@ -456,7 +462,20 @@ export default function CustomFieldsPage() {
         </FilterSelect>
       </div>
 
-      {filteredFields.length === 0 ? (
+      <StateRegion label={t('customFieldsPage.title')} className="space-y-4">
+      {error && (
+        <ErrorState
+          testId="custom-fields-error"
+          size={loaded ? 'sm' : undefined}
+          title={t('customFieldsPage.errors.fetch')}
+          message={error.message}
+          onRetry={error.retryable ? () => void fetchFields() : undefined}
+          busy={loading}
+        />
+      )}
+      {!loaded ? (
+        !error && <LoadingState layout="rows" columns={6} rows={5} testId="custom-fields-loading" />
+      ) : filteredFields.length === 0 ? (
         <div className="rounded-lg border bg-card p-8 text-center">
           <Settings className="mx-auto h-12 w-12 text-muted-foreground" />
           <p className="mt-4 text-sm text-muted-foreground">
@@ -584,6 +603,8 @@ export default function CustomFieldsPage() {
         </div>
       )}
 
+      </StateRegion>
+
       {/* Create/Edit Modal */}
       {(modalMode === 'create' || modalMode === 'edit') && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8 overflow-y-auto">
@@ -660,9 +681,29 @@ export default function CustomFieldsPage() {
                       checked={formOwnerScope === 'organization'}
                       onChange={() => setFormOwnerScope('organization')}
                     />
-                    {t('customFieldsPage.ownerScope.thisOrganizationOnly')}
+                    {fleet.isFleetScope
+                      ? t('customFieldsPage.ownerScope.oneOrganizationOnly')
+                      : t('customFieldsPage.ownerScope.thisOrganizationOnly')}
                   </label>
                 </fieldset>
+              )}
+
+              {modalMode === 'create' && createsForOneOrg && fleet.isFleetScope && (
+                <div>
+                  <label className="text-sm font-medium" htmlFor={`${uid}-ownerOrg`}>{t('common:labels.organization')}</label>
+                  <select
+                    id={`${uid}-ownerOrg`}
+                    data-testid="custom-field-owner-org-select"
+                    value={fleet.orgId}
+                    onChange={(e) => fleet.setOrgId(e.target.value)}
+                    className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="">{t('customFieldsPage.ownerScope.chooseOrganization')}</option>
+                    {fleet.organizations.map((org) => (
+                      <option key={org.id} value={org.id}>{org.name}</option>
+                    ))}
+                  </select>
+                </div>
               )}
 
               <div>
@@ -777,6 +818,21 @@ export default function CustomFieldsPage() {
 
               {formType === 'text' && (
                 <div className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="text-sm font-medium" htmlFor={`${uid}-minLength`}>{t('customFieldsPage.form.minLength')}</label>
+                    <input
+                      id={`${uid}-minLength`}
+                      type="number"
+                      value={formOptions.minLength ?? ''}
+                      onChange={(e) =>
+                        setFormOptions({
+                          ...formOptions,
+                          minLength: e.target.value ? Number(e.target.value) : undefined
+                        })
+                      }
+                      className="mt-1 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
                   <div>
                     <label className="text-sm font-medium" htmlFor={`${uid}-maxLength`}>{t('customFieldsPage.form.maxLength')}</label>
                     <input

@@ -7,6 +7,7 @@
 
 import { CheckCircle2, Cpu, FolderOutput, Monitor, Server, Wrench, Zap } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { SuggestedSpecsNote } from './VMRestoreSpecsStep';
 import '../../lib/i18n';
 
 type RestoreMode = 'full' | 'instant' | 'rebuild';
@@ -17,6 +18,8 @@ type VMRestoreConfirmStepProps = {
   cpuCount: number;
   memoryMB: number;
   diskGB: number;
+  /** The VM size is a suggestion, not read from the backup. */
+  specsSuggested: boolean;
   mode: RestoreMode;
   vmName: string;
   /** Rebuild engine only: absolute .vhdx path on the rebuild host. */
@@ -32,6 +35,7 @@ export default function VMRestoreConfirmStep({
   cpuCount,
   memoryMB,
   diskGB,
+  specsSuggested,
   mode,
   vmName,
   outputPath,
@@ -74,6 +78,7 @@ export default function VMRestoreConfirmStep({
               <Cpu className="h-4 w-4 text-primary" /> {t('vMRestoreConfirmStep.vmSpecs')} </div>
             <p className="mt-2 text-xs text-muted-foreground">
               {cpuCount} {t('vMRestoreConfirmStep.cpu')} {memoryMB} {t('vMRestoreConfirmStep.mbRam')} {diskGB} {t('vMRestoreConfirmStep.gbDisk')} </p>
+            {specsSuggested && <SuggestedSpecsNote />}
           </div>
         )}
         <div className="rounded-md border border-dashed bg-muted/30 p-4">
