@@ -1801,6 +1801,10 @@
         "selectOrganization": "Seleccione una organización...",
         "siteClearedOnClone": "El sitio se limpia al comenzar desde una cotización existente.",
         "siteOptional": "Sitio (opcional)",
+        "sourceSearch": "Buscar por número, título o cliente…",
+        "sourceSearching": "Buscando…",
+        "sourceNoMatch": "No hay cotizaciones que coincidan.",
+        "sourceFailed": "No se pudieron buscar las cotizaciones.",
         "startBlank": "Cotización en blanco",
         "startFrom": "Comenzar desde (opcional)",
         "submit": "Crear borrador",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Buscar organizaciones…",
       "noResults": "No hay organizaciones que coincidan.",
       "capNote": "Se muestran las primeras {{count}} coincidencias: sigue escribiendo para acotar."
+    },
+    "listFooter": {
+      "shown": "Se muestran {{shown}} de {{total}}",
+      "shownOnly": "Se muestran {{shown}}",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando…",
+      "moreFailed": "No se pudieron cargar más. Los registros de arriba siguen siendo correctos.",
+      "retry": "Reintentar"
+    },
+    "totals": {
+      "failed": "No se pudo cargar el total."
     }
   },
   "bulk": {

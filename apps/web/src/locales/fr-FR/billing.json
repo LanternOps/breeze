@@ -1801,6 +1801,10 @@
         "selectOrganization": "Sélectionner une organisation…",
         "siteClearedOnClone": "Le site est réinitialisé lorsqu'on part d'un devis existant.",
         "siteOptional": "Site (facultatif)",
+        "sourceSearch": "Rechercher un numéro, un titre ou un client…",
+        "sourceSearching": "Recherche…",
+        "sourceNoMatch": "Aucun devis correspondant.",
+        "sourceFailed": "Impossible de rechercher les devis.",
         "startBlank": "Devis vierge",
         "startFrom": "Partir de (facultatif)",
         "submit": "Créer le brouillon",
@@ -1931,6 +1935,17 @@
       "searchPlaceholder": "Rechercher des organisations…",
       "noResults": "Aucune organisation correspondante.",
       "capNote": "Affichage des {{count}} premières correspondances — continuez à taper pour affiner."
+    },
+    "listFooter": {
+      "shown": "{{shown}} sur {{total}} affichés",
+      "shownOnly": "{{shown}} affichés",
+      "loadMore": "Charger plus",
+      "loadingMore": "Chargement…",
+      "moreFailed": "Impossible d’en charger plus. Les éléments ci-dessus restent exacts.",
+      "retry": "Réessayer"
+    },
+    "totals": {
+      "failed": "Impossible de charger le total."
     }
   },
   "bulk": {

@@ -1785,16 +1785,17 @@ aiRoutes.put(
   requireAiWrite,
   requireMfa(),
   zValidator('json', z.object({
-    enabled: z.boolean().optional(),
+    // `null` puts a field back to its default (no limit for the two amounts).
+    enabled: z.boolean().nullable().optional(),
     monthlyBudgetCents: z.number().int().min(0).nullable().optional(),
     dailyBudgetCents: z.number().int().min(0).nullable().optional(),
-    maxTurnsPerSession: z.number().int().min(1).max(200).optional(),
-    messagesPerMinutePerUser: z.number().int().min(1).max(100).optional(),
-    messagesPerHourPerOrg: z.number().int().min(1).max(10000).optional(),
-    approvalMode: z.enum(['per_step', 'action_plan', 'auto_approve', 'hybrid_plan']).optional(),
+    maxTurnsPerSession: z.number().int().min(1).max(200).nullable().optional(),
+    messagesPerMinutePerUser: z.number().int().min(1).max(100).nullable().optional(),
+    messagesPerHourPerOrg: z.number().int().min(1).max(10000).nullable().optional(),
+    approvalMode: z.enum(['per_step', 'action_plan', 'auto_approve', 'hybrid_plan']).nullable().optional(),
     alertThresholdPercents: z.array(z.number().int().min(1).max(99)).max(5).nullable().optional(),
     // #6476 — raises every per-tool AI/MCP rate limit; 1–10, never lowers one.
-    toolRateLimitMultiplier: toolRateLimitMultiplierSchema.optional(),
+    toolRateLimitMultiplier: toolRateLimitMultiplierSchema.nullable().optional(),
   })),
   async (c) => {
     const auth = c.get('auth');
