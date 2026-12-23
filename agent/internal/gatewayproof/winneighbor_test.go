@@ -238,3 +238,11 @@ func TestEntryStatus(t *testing.T) {
 		t.Errorf("5: %v, %v; want the OS error", found, err)
 	}
 }
+
+// The call runs in a goroutine of its own, where a panic would end the agent.
+func TestAwait_PanicIsAnError(t *testing.T) {
+	_, err := await(context.Background(), func() (neighborResult, error) { panic("fixture") })
+	if err == nil || errors.Is(err, ErrNoAnswer) {
+		t.Fatalf("a panicked call returned %v", err)
+	}
+}

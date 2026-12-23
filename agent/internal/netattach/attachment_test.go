@@ -436,6 +436,17 @@ func TestCurrent_UpPredicate(t *testing.T) {
 	}
 }
 
+// A pulled cable on Linux: the interface is up and keeps its address and its
+// route.
+func TestCurrent_InterfaceWithoutLinkIsLeftOut(t *testing.T) {
+	d := twoRoutes(t).deps()
+	d.linkDown = func(index uint32) bool { return index == 1 }
+	got, complete, err := current(context.Background(), d, "")
+	if err != nil || !complete || len(got) != 1 || got[0].InterfaceIndex != 2 {
+		t.Fatal(got, complete, err)
+	}
+}
+
 func TestCurrent_MissingNeighbourGivesNilMAC(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
