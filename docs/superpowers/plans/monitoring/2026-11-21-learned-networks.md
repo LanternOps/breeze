@@ -369,6 +369,10 @@ export const verifiedNetworkSchema: z.ZodType<VerifiedNetwork>;
 - **C3. Guarded result:** the `network_discovery` result plus `verifiedNetwork: VerifiedNetwork`. A
   refusal is `status: "failed"`, `errorCode` `network_mismatch` or `network_changed`, and for a mismatch
   a result body `{"observedGateways":[{"interfaceName","address","mac"|null}]}` (at most 8).
+  `network_changed` also covers every failure to begin that is not a mismatch (the attachments could not
+  be read, a proof failed for a reason other than no answer, no change watcher), with the cause in
+  `error`: a sentence shown for it must not say that the device moved during the scan. A malformed
+  `expectedNetwork` is `invalid_argument`.
 - **C4. Adjacency body:** `POST /api/v1/agents/:id/topology/adjacency` accepts an optional
   `verifiedNetwork` beside `parentJobId` and `report`. The agent sends it on guarded scans only.
 - **C5. W06 command types:** `snmp_poll_guarded`, `network_ping_guarded`, `network_tcp_check_guarded`,
@@ -383,6 +387,7 @@ export const verifiedNetworkSchema: z.ZodType<VerifiedNetwork>;
   with an error (a refusal, or a failed probe that still carries `verifiedNetwork`) carries its body in
   `Result` and arrives as `result` on both legs. A discovery scan that fails after binding for a reason
   other than a network change carries no `verifiedNetwork`; the job fails with the agent's error.
+  The REST route copies a refusal's `result` into the stored `stdout`.
 - **C6. Error codes** (Go and API lists, same PR, W02c): `network_mismatch`, `network_changed`.
 
 ### D. Agent packages
@@ -412,6 +417,9 @@ func BuildReport(ctx context.Context, st *State, serverHost string, now time.Tim
 ```
 
 An empty `serverHost` marks nothing primary and adds no error (`netguard` calls it that way).
+`Current` joins partial read errors: `netguard` uses rows that come with an error, and treats only "no
+rows and an error" as a failure. `netattach` and `gatewayproof` must not import `discovery`, which
+imports `netguard`, which imports both.
 
 Heartbeat wiring: field `NetworkAttachmentsV1 *netattach.Report` with tag
 `json:"networkAttachmentsV1,omitempty"` on `HeartbeatPayload`
@@ -449,7 +457,12 @@ type Binding struct {
 	InterfaceName        string
 	InterfaceIndex       uint32
 	SourceAddress        netip.Addr
+	Nameservers          []netip.AddrPort // the interface's own, never a loopback stub (unreachable when bound)
+	Proven               func(ctx context.Context, maxAge time.Duration) error // set by the session; use AwaitProof
 }
+const CredentialProofAge, ProbeProofAge = 5 * time.Second, 15 * time.Second
+func (b Binding) AwaitProof(ctx context.Context, maxAge time.Duration) error // call before every send; an error means: do not send
+func (b Binding) Control() func(network, address string, c syscall.RawConn) error // an incomplete binding fails the open
 func (b Binding) Dialer(timeout time.Duration) *net.Dialer                  // TCP: LocalAddr + netbind.Control
 func (b Binding) UDPDialer(timeout time.Duration) *net.Dialer               // UDP needs its own local address type
 func (b Binding) ListenConfig() net.ListenConfig                            // netbind.Control
@@ -466,11 +479,26 @@ func (s *Session) Reprove(ctx context.Context) error
 func (s *Session) Close()
 
 type MismatchError struct{ Observed []ObservedGateway } // -> network_mismatch
+type ObservedGateway struct { InterfaceName string; Address netip.Addr; MAC net.HardwareAddr } // proven, else as cached; nil: neither
 var ErrNetworkChanged = errors.New("netguard: network changed") // -> network_changed
+var ErrWatchUnavailable error                                   // -> network_changed; Begin only
+var ErrNoNameserver error                                       // a lookup through Resolver without a server
 ```
 
-One process-wide change watcher fans out to sessions (`networkcontext.WatchChanges` is started once;
-on Windows each start allocates a callback slot that is never freed).
+Go refuses a TCP local address on a UDP dial, hence two dialers. Both set `Resolver`, so no name goes to
+the system resolver.
+
+One process-wide change watcher fans out to sessions (`networkcontext.WatchReports` is started once;
+on Windows each start allocates a callback slot that is never freed, so there are at most 3 per
+process). It keeps running after the last session. A report names no interface, so the watcher
+compares a fresh read with what `Begin` saw: **the watch compares state, not events**. An address or a
+route that is back by the time of the read counts as unchanged; a link that went down does not, on Linux
+also when it is up again. The re-proves before credentials and before posting
+are required regardless. A missing neighbour entry is not a change, a different gateway MAC is.
+When the guard itself fails (the watcher ended, a table was too large, a read did not end within 3 s) the
+cause wraps `ErrNetworkChanged` and its text says which. A report stops the sending until the gateway has
+answered again. Work that sends through a binding calls `AwaitProof` before each send and `MaySend`
+directly before the write; the resolver and `DialTCP` do so by themselves.
 
 **D5. `agent/internal/discovery`** (W02c): `ScanConfig` gains `Bind *netguard.Binding` (or an
 equivalent local type if the import would cycle), and `Scanner` gains
