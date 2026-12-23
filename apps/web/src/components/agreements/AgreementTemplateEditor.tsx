@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Upload } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { runAction } from '../../lib/runAction';
+import { ActionError, runAction } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { fetchWithAuth } from '../../stores/auth';
@@ -239,6 +239,9 @@ function TemplateEditorBody({ templateId }: Props) {
       suppressErrorToast: isUnknownOutcome,
       parseSuccess: requireApiAnswer,
       onUnauthorized: UNAUTHORIZED,
+    }).catch((err: unknown) => {
+      // Restored in the meantime: the refusal was said, and the page is read again.
+      if (!(err instanceof ActionError && err.status === 409)) throw err;
     });
     await load();
   });

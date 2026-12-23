@@ -62,11 +62,12 @@ const fieldsOf = (item: PackageFields): PackageFields => ({
   isManaged: item.isManaged,
 });
 
-/** Only what differs from the package: texts without outer blanks. */
+/** Only what the user changed: texts without outer blanks. */
 function changesOf(before: PackageFields, form: PackageFields): Partial<PackageFields> {
   const changes: Record<string, string | boolean> = {};
   for (const field of FIELDS) {
     const value = form[field];
+    if (value === before[field]) continue;
     const next = typeof value === "string" ? value.trim() : value;
     if (next !== before[field]) changes[field] = next;
   }

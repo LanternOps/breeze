@@ -432,6 +432,17 @@ describe('AgreementTemplateEditor', () => {
     expect(api.restoreContractTemplate.mock.calls).toEqual([['tpl-1']]);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Acme SOW') }));
   });
+
+  it('reads the template again when somebody else has restored it already', async () => {
+    api.getContractTemplate.mockResolvedValueOnce(resp({ data: activeTemplate({ status: 'archived' }) }));
+    api.restoreContractTemplate.mockResolvedValue(resp({ error: 'Template is not archived', code: 'TEMPLATE_NOT_ARCHIVED' }, 409));
+    render(<AgreementTemplateEditor templateId="tpl-1" />);
+    fireEvent.click(await screen.findByTestId('agreement-template-restore'));
+    expect(await screen.findByTestId('template-add-version-btn')).toBeInTheDocument();
+    expect(screen.queryByTestId('agreement-template-restore')).toBeNull();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'This template is not archived.' }));
+  });
+
   it('shows the usage line from the usage endpoint', async () => {
     api.getTemplateUsage.mockResolvedValue(resp({ data: { quoteCount: 3, signedCount: 7 } }));
     render(<AgreementTemplateEditor templateId="tpl-1" />);

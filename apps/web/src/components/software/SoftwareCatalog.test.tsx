@@ -569,6 +569,16 @@ describe('SoftwareCatalog edit', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Test App') }));
   });
 
+  it('leaves a stored text with outer blanks alone until it is changed', async () => {
+    rows = [{ ...FULL, description: 'Stored text\n' }];
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    expect(screen.getByTestId('edit-package-save')).toBeDisabled();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(patches()).toEqual([['/software/catalog/cat-1?orgId=org-1', { name: 'Test App' }]]));
+  });
+
   it('offers every field of the route, and can empty the texts', async () => {
     render(<SoftwareCatalog />);
     await openFromCard();

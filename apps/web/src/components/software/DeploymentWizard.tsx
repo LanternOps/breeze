@@ -384,7 +384,13 @@ export default function DeploymentWizard({
   // `deployments` array; length is 1 for the common, unsplit case).
   const [deploymentCount, setDeploymentCount] = useState(1);
   const [query, setQuery] = useState("");
-  const [softwareOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
+  const [readOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
+  // Laid over whatever was read: a list asked for before the change can answer after it.
+  const softwareOptions = useMemo(() => {
+    if (!changedPackage) return readOptions;
+    const { id, name, vendor } = changedPackage;
+    return readOptions.map((item) => (item.id === id ? { ...item, name, vendor } : item));
+  }, [readOptions, changedPackage]);
   const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
   const selectedSoftwareIdRef = useRef(selectedSoftwareId);
@@ -644,11 +650,6 @@ export default function DeploymentWizard({
   useEffect(() => {
     fetchData();
   }, [fetchData]);
-  useEffect(() => {
-    if (!changedPackage) return;
-    const { id, name, vendor } = changedPackage;
-    setSoftwareOptions((current) => current.map((item) => (item.id === id ? { ...item, name, vendor } : item)));
-  }, [changedPackage]);
   const activeStep = steps[activeStepIndex]?.id ?? "software";
   const filteredSoftware = useMemo(() => {
     const normalized = query.trim().toLowerCase();

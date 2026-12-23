@@ -1,6 +1,6 @@
 import '@/lib/i18n';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FleetTimeSyncReport from './FleetTimeSyncReport';
 import type { FleetTimeDomainSummary, FleetTimeResult, FleetTimeRow } from './fleetTypes';
 const m = vi.hoisted(() => ({
@@ -300,7 +300,7 @@ describe('By domain', () => {
     const rows = await screen.findAllByTestId('time-domain-row');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('example.com');
-    expect(rows[0]).toHaveTextContent('Customer');
+    expect(within(rows[0]!).getByRole('link', { name: 'Customer' })).toHaveAttribute('href', `/organizations/${org}`);
     expect(rows[1]).toHaveTextContent('No reported AD domain');
     expect(lastRequest()).toEqual({ path: '/time-status/domains', page: '2', limit: '50', role: 'member' });
     expect(screen.queryByTestId('time-domain-page-note')).toBeNull();

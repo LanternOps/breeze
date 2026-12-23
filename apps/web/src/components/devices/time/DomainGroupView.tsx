@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import type { TimeSyncHealth } from '@breeze/shared';
 import { formatNumber } from '../../../lib/i18n/format';
+import { EntityLink } from '../../shared/EntityLink';
 import { MissingValue } from '../../shared/states/MissingValue';
 import type { FleetTimeDomainSummary, FleetTimeRow } from './fleetTypes';
 const colors = {
@@ -152,7 +153,7 @@ export default function DomainGroupView({
               className="border-t border-border"
             >
               <td className="p-3 font-medium">{domain.domainDns ?? t('timeFleet.noDomain')}</td>
-              <td className="p-3">{domain.orgName}</td>
+              <td className="p-3"><EntityLink kind="org" id={domain.orgId} name={domain.orgName} tone="muted" /></td>
               <td className="p-3" data-testid="time-domain-source">
                 {domain.pdc ? (
                   <>
