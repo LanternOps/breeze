@@ -34,3 +34,24 @@ export function withCheckboxAnswers(parameters: readonly ScriptParameter[], valu
   ));
   return open.length === 0 ? values : { ...values, ...Object.fromEntries(open.map((parameter) => [parameter.name, false])) };
 }
+
+type ScriptWithParameters = { id: string; parameters?: ScriptParameter[] };
+const asked = (action: Values, scripts: readonly ScriptWithParameters[]) =>
+  (action.type === 'run_script' ? scripts.find((script) => script.id === action.scriptId)?.parameters : undefined) ?? [];
+
+/** Per row of an action list, what keeps its script from running. */
+export function actionParameterProblems(actions: readonly Values[], scripts: readonly ScriptWithParameters[], t: TFunction<'scripts'>): Map<number, string> {
+  return new Map(actions.flatMap((action, i) => {
+    const parameters = asked(action, scripts);
+    const problem = parameters.length > 0 ? parameterProblem(parameters, (action.parameters as Values | undefined) ?? {}, t) : null;
+    return problem ? [[i, problem] as const] : [];
+  }));
+}
+
+/** The actions as they are saved: with the answer of each required box that nobody ticked. */
+export function withActionAnswers<T extends object>(actions: readonly T[], scripts: readonly ScriptWithParameters[]): T[] {
+  return actions.map((action) => {
+    const parameters = asked(action as Values, scripts);
+    return parameters.length > 0 ? { ...action, parameters: withCheckboxAnswers(parameters, (action as Values).parameters as Values | undefined) } : action;
+  });
+}

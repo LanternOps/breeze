@@ -121,6 +121,17 @@ describe('MonitorEditor pickers (#14905)', () => {
     expect(screen.queryByTestId(`${testId}-failed`)).toBeNull();
   });
 
+  it('says which script parameter is missing, and saves an unticked required box as "no"', async () => {
+    const parameters = [{ name: 'days', type: 'number', required: true }, { name: 'force', type: 'boolean', required: true }];
+    answers = { scripts: () => json({ data: [{ id: SCRIPT, name: 'Clean up', parameters }], pagination: { page: 1, limit: 100, total: 1 } }) };
+    await open();
+    expect(await screen.findByTestId('action-0-parameters-problem')).toHaveTextContent('days');
+    fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
+    await waitFor(() => expect(screen.queryByTestId('action-0-parameters-problem')).toBeNull());
+    await save();
+    expect((patched!.responses as unknown[])[0]).toMatchObject({ scriptId: SCRIPT, parameters: { days: 7, force: false } });
+  });
+
   it('a second page that fails is a failed read, not a short list', async () => {
     answers = { software: (url) => (url.includes('page=2') ? json({}, 500) : pageOf(url, 'b', 'Title')) };
     await open();

@@ -862,12 +862,16 @@ describe('a run that the server refused', () => {
   it.each([
     ['a gateway answered', new ActionError('Bad gateway', 502, undefined, { error: 'x' })],
     ['a page in place of the API answered', new ActionError('Error', 500, undefined, null)],
+    ['the API failed without a reason', new ActionError('Internal Server Error', 500, undefined, { error: 'Internal Server Error' })],
+    ['the database gave up in the middle', new ActionError('Timed out', 503, 'DB_STATEMENT_TIMEOUT', { error: 'x' })],
     ['nothing says what happened', new Error('network unavailable')],
   ])('%s: the same run cannot be sent again from here', async (_name, error) => {
-    renderModal([], vi.fn().mockRejectedValue(error));
+    renderModal([{ name: 'days', type: 'string', required: false }], vi.fn().mockRejectedValue(error));
     await execute();
     await screen.findByTestId('script-execute-error');
+    fireEvent.change(screen.getByLabelText(/^days/), { target: { value: '7' } });
     expect(screen.getByRole('button', { name: 'Execute' })).toBeDisabled();
+    expect(screen.getByTestId('script-execute-error')).toBeInTheDocument();
   });
 });
 

@@ -287,6 +287,7 @@ export default function InlineEntityPicker({
                   key={option.id}
                   type="button"
                   data-picker-row=""
+                  aria-pressed={option.id === value}
                   disabled={base.gone.has(option.id) || found.gone.has(option.id)}
                   onClick={() => {
                     markDirty();

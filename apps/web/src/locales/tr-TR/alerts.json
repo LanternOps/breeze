@@ -76,7 +76,7 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
+      "dismissed": "Kapatıldı"
     },
     "createPsaTicket": "PSA bileti oluştur",
     "psaTicketRequested": "PSA bileti istendi",
@@ -143,7 +143,7 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
+      "dismissed": "Kapatıldı"
     },
     "notificationStatus": {
       "sent": "Gönderildi",
@@ -232,7 +232,7 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
+      "dismissed": "Kapatıldı"
     },
     "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
@@ -498,7 +498,7 @@
       "acknowledged": "onaylandı",
       "resolved": "çözüldü",
       "suppressed": "bastırıldı",
-      "dismissed": "görevden alındı"
+      "dismissed": "kapatıldı"
     },
     "bulkConfirmQuestion": "{{count}} uyarı: {{action}}?",
     "bulkLeftOut": "{{count}} uyarı dışarıda bırakıldı: soru sorulduktan sonra değişti veya listeden çıktı.",
@@ -748,7 +748,7 @@
       "acknowledged": "Onaylandı",
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
-      "dismissed": "Görevden alındı"
+      "dismissed": "Kapatıldı"
     },
     "actions": {
       "acknowledgeFailed": "Uyarı grubu onaylanamadı",

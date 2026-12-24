@@ -38,7 +38,7 @@ import { useChannelTypeLabel } from './channelTypeLabel';
 import { describeCron } from './describeCron';
 import { buildActionPayload } from './automationActionPayload';
 import { useFormChanged } from './useFormChanged';
-import { parameterProblem, withCheckboxAnswers } from './actionParameters';
+import { actionParameterProblems, withActionAnswers } from './actionParameters';
 
 const ALERT_WORKFLOW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 
@@ -421,12 +421,7 @@ export default function AutomationForm({
   // Set when Save found a script without a value it needs; the fields then say so until it is there.
   const [parametersChecked, setParametersChecked] = useState(false);
   const allScripts = [...scripts, ...(actionLists?.storedScripts ?? [])];
-  const problemsOf = (actions: ActionFormValues[]) => new Map(actions.flatMap((action, i) => {
-    if (action.type !== 'run_script') return [];
-    const asks = allScripts.find((script) => script.id === action.scriptId)?.parameters;
-    const problem = asks?.length ? parameterProblem(asks, action.parameters ?? {}, t) : null;
-    return problem ? [[i, problem] as const] : [];
-  }));
+  const problemsOf = (actions: ActionFormValues[]) => actionParameterProblems(actions, allScripts, t);
   const parameterProblems = parametersChecked ? problemsOf(watch('actions')) : undefined;
   /** What the server would refuse, or what would make each run fail: the field that says so, or null. */
   const heldBy = (values: AutomationFormValues): string | null => {
@@ -507,10 +502,7 @@ export default function AutomationForm({
         }
         await onSubmit?.({
           ...values,
-          actions: values.actions.map((action) => {
-            const asks = action.type === 'run_script' ? allScripts.find((script) => script.id === action.scriptId)?.parameters : null;
-            return asks?.length ? { ...action, parameters: withCheckboxAnswers(asks, action.parameters) } : action;
-          }),
+          actions: withActionAnswers(values.actions, allScripts),
           conditions: conditionMode === 'simple' ? (values.conditions ?? []) : values.conditions,
           targetConfig: conditionMode === 'advanced' ? automationTargetConfig : undefined
         });

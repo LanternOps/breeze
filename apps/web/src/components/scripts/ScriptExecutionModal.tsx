@@ -69,6 +69,18 @@ type ScriptExecutionModalProps = {
 
 type ExecutionState = 'idle' | 'submitting' | 'admitted' | 'partially_admitted' | 'rejected' | 'transport_error';
 
+/**
+ * True when the server said why it did not start the run. "Internal Server
+ * Error" is what the API answers for any failure, also one after the runs were
+ * stored, and a 503 can come from there too: neither says that nothing runs.
+ */
+function isClearRefusal({ status, code, body }: ActionError): boolean {
+  if (status === 408 || isUnknownOutcome(status, code, body)) return false;
+  if (status < 500) return true;
+  const reason = (body as { error?: unknown } | null)?.error;
+  return status === 500 && typeof reason === 'string' && reason !== 'Internal Server Error';
+}
+
 export default function ScriptExecutionModal({
   script,
   devices,
@@ -403,8 +415,9 @@ export default function ScriptExecutionModal({
 
   const handleParameterChange = (name: string, value: string | number | boolean) => {
     setParameters(prev => ({ ...prev, [name]: value }));
-    // What was said about the value before is not about this one.
-    setErrorMessage(undefined);
+    // What was said about the value before is not about this one. While Execute
+    // stays locked, the text is the reason for that and stays too.
+    if (executionState === 'idle') setErrorMessage(undefined);
   };
 
   const validateParameters = (): boolean => {
@@ -491,7 +504,7 @@ export default function ScriptExecutionModal({
       }
       // A clear refusal started nothing: the person can correct the form and try
       // again, through the confirmation. Anything less clear stays final here.
-      const refused = err instanceof ActionError && !isUnknownOutcome(err.status, err.code, err.body);
+      const refused = err instanceof ActionError && isClearRefusal(err);
       setExecutionState(refused ? 'idle' : 'transport_error');
       setErrorMessage(describeScriptExecuteError(err, t, groupNames, t('scriptExecutionModal.errors.executionFailed')));
       setShowConfirm(false);

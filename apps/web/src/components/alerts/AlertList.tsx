@@ -3,7 +3,6 @@ import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import {
   ChevronDown,
-  Bell,
   CheckCircle,
   Calendar,
   GitBranch,
@@ -206,7 +205,11 @@ export default function AlertList({
   const menuItems = (alert: Alert): ActionMenuItem[] => {
     if (!canWrite || alert.status === 'dismissed') return [];
     const open = alert.status === 'active' || alert.status === 'acknowledged';
+    const suppressed = alert.status === 'suppressed';
     return [
+      ...(suppressed
+        ? [{ id: 'unsuppress', label: t('alertActions.endSuppression'), hint: t('alertActions.endSuppressionHint'), onSelect: () => onUnsuppress?.(alert) }]
+        : []),
       ...(open && canAck && alert.status === 'active'
         ? [{ id: 'resolve', label: t('alertList.resolve'), hint: t('alertList.closeThisAlertMarksTheIssueAs'), onSelect: () => onResolve?.(alert) }]
         : []),
@@ -215,11 +218,13 @@ export default function AlertList({
         : []),
       {
         id: 'dismiss', label: t('alertList.dismiss'), hint: t('alertList.dismissHint'),
-        tone: 'destructive' as const, separatorBefore: open, onSelect: () => onDismiss?.(alert),
+        tone: 'destructive' as const, separatorBefore: open || suppressed, onSelect: () => onDismiss?.(alert),
       },
     ];
   };
 
+  // A column of dashes would only push the others out of the window.
+  const showVerdicts = alerts.some((a) => a.aiVerdict);
   const allSelected =
     alerts.length > 0 && alerts.every(a => selectedIds.has(a.id));
   const someSelected = alerts.some(a => selectedIds.has(a.id));
@@ -276,7 +281,7 @@ export default function AlertList({
           {/* On a phone the head is only the box for the whole page. */}
           <thead className="bg-muted/40 max-sm:block max-sm:[&_th:not(:first-child)]:hidden">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <th className="px-4 py-3 w-10 max-sm:flex max-sm:w-auto max-sm:items-center max-sm:gap-3">
+              <th className="px-3 py-3 w-10 max-sm:flex max-sm:w-auto max-sm:items-center max-sm:gap-3">
                 <input
                   type="checkbox"
                   disabled={actionsBlocked}
@@ -290,20 +295,20 @@ export default function AlertList({
                 />
                 <span aria-hidden="true" className="normal-case sm:hidden">{t('alertList.selectAllAlerts')}</span>
               </th>
-              <th className="px-4 py-3">{t('subject.label')}</th>
-              {showOrgColumn && <th className="px-4 py-3">{t('common:labels.organization')}</th>}
-              <th className="px-4 py-3">{t('alertList.title')}</th>
-              <th className="px-4 py-3">{t('alertList.severity')}</th>
-              <th className="px-4 py-3">{t('alertList.status')}</th>
-              <th className="px-4 py-3">{t('alertList.aiVerdict')}</th>
-              <th className="px-4 py-3">{t('alertList.triggered')}</th>
-              <th className={cn('px-4 py-3 text-right', STICKY_END, 'sm:bg-muted')}>{t('alertList.actions')}</th>
+              <th className="px-3 py-3">{t('subject.label')}</th>
+              {showOrgColumn && <th className="px-3 py-3">{t('common:labels.organization')}</th>}
+              <th className="px-3 py-3">{t('alertList.title')}</th>
+              <th className="px-3 py-3">{t('alertList.severity')}</th>
+              <th className="px-3 py-3">{t('alertList.status')}</th>
+              {showVerdicts && <th className="px-3 py-3">{t('alertList.aiVerdict')}</th>}
+              <th className="px-3 py-3">{t('alertList.triggered')}</th>
+              <th className={cn('px-3 py-3 text-right', STICKY_END, 'sm:bg-muted')}>{t('alertList.actions')}</th>
             </tr>
           </thead>
           <tbody className="divide-y max-sm:block">
             {alerts.length === 0 ? (
               <tr>
-                <td colSpan={showOrgColumn ? 9 : 8} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={7 + (showOrgColumn ? 1 : 0) + (showVerdicts ? 1 : 0)} className="px-4 py-8 text-center text-sm text-muted-foreground">
                   {rowsCurrent ? t('alertList.noAlertsMatchYourFilters') : t('alertsPage.loadingAlerts')}
                   {rowsCurrent && onClearFilters && (
                     <button
@@ -333,7 +338,7 @@ export default function AlertList({
                       isSubmitting && 'opacity-60 pointer-events-none'
                     )}
                   >
-                    <td className={cn('px-4 py-3', CARD_CELL)}>
+                    <td className={cn('px-3 py-3', CARD_CELL)}>
                       <input
                         type="checkbox"
                         disabled={actionsBlocked}
@@ -344,19 +349,19 @@ export default function AlertList({
                         className="h-4 w-4 rounded border-border"
                       />
                     </td>
-                    <td className={cn('max-w-[160px] px-4 py-3', CARD_CELL, 'max-sm:order-4')}>
+                    <td className={cn('max-w-[160px] px-3 py-3', CARD_CELL, 'max-sm:order-4')}>
                       {isDeviceAlert(alert) ? (
                         <DeviceCell device={{ id: alert.deviceId, name: alert.deviceName, hostname: alert.deviceHostname }} showOrg={false} />
                       ) : <AlertSubjectChip {...alert} />}
                     </td>
                     {showOrgColumn && (
-                      <td className={cn('max-w-[140px] px-4 py-3', CARD_CELL, 'max-sm:order-5')}>
+                      <td className={cn('max-w-[140px] px-3 py-3', CARD_CELL, 'max-sm:order-5', !alert.orgName && 'max-sm:hidden')}>
                         <span className="block truncate text-sm text-muted-foreground" title={alert.orgName ?? undefined}>
                           {alert.orgName ? <EntityLink kind="org" id={alert.orgId ?? ''} name={alert.orgName} tone="muted" /> : '—'}
                         </span>
                       </td>
                     )}
-                    <td className={cn('max-w-[280px] px-4 py-3', CARD_CELL, 'max-sm:order-1 max-sm:w-[calc(100%-1.75rem)]')}>
+                    <td className={cn('max-w-[280px] px-3 py-3', CARD_CELL, 'max-sm:order-1 max-sm:w-[calc(100%-1.75rem)]')}>
                       <div className="min-w-0">
                         <p className="flex min-w-0 text-sm font-medium" title={alert.title}>
                           <EntityLink kind="alert" id={alert.id} name={alert.title} />
@@ -409,7 +414,7 @@ export default function AlertList({
                         )}
                       </div>
                     </td>
-                    <td className={cn('px-4 py-3', CARD_CELL, 'max-sm:order-2')}>
+                    <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-2')}>
                       <span
                         className={cn(
                           'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
@@ -421,7 +426,7 @@ export default function AlertList({
                         {t(/* i18n-dynamic */ `alertList.severityLabel.${alert.severity}`)}
                       </span>
                     </td>
-                    <td className={cn('px-4 py-3', CARD_CELL, 'max-sm:order-3')}>
+                    <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-3')}>
                       <span
                         className={cn(
                           'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium',
@@ -432,7 +437,7 @@ export default function AlertList({
                       </span>
                       <AlertSuppressedUntil status={alert.status} suppressedUntil={alert.suppressedUntil} className="mt-1 max-w-[160px]" />
                     </td>
-                    <td className={cn('px-4 py-3', CARD_CELL, 'max-sm:order-7', !alert.aiVerdict && 'max-sm:hidden')} onClick={e => e.stopPropagation()}>
+                    {showVerdicts && <td className={cn('px-3 py-3', CARD_CELL, 'max-sm:order-7', !alert.aiVerdict && 'max-sm:hidden')} onClick={e => e.stopPropagation()}>
                       {alert.aiVerdict ? (
                         <AlertVerdictBadge
                           compact
@@ -442,15 +447,15 @@ export default function AlertList({
                       ) : (
                         <span title={t('alertVerdict.none')}>—</span>
                       )}
-                    </td>
-                    <td className={cn('whitespace-nowrap px-4 py-3 text-sm text-muted-foreground', CARD_CELL, 'max-sm:order-6')}>
+                    </td>}
+                    <td className={cn('whitespace-nowrap px-3 py-3 text-sm text-muted-foreground', CARD_CELL, 'max-sm:order-6')}>
                       <div className="flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
                         {formatRelativeTime(alert.triggeredAt)}
                       </div>
                     </td>
                     {/* A press on a button that is disabled just now does not open the row either. */}
-                    <td className={cn('px-4 py-3', STICKY_END, CARD_CELL, 'max-sm:order-8 max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11')} onClick={e => e.stopPropagation()}>
+                    <td className={cn('px-3 py-3', STICKY_END, CARD_CELL, 'max-sm:order-8 max-sm:w-full max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11')} onClick={e => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1.5">
                         {isSubmitting ? (
                           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
@@ -475,18 +480,6 @@ export default function AlertList({
                                 disabled={actionsBlocked}
                                 onResolve={() => onResolve?.(alert)}
                               />
-                            ) : canWrite && alert.status === 'suppressed' ? (
-                              <button
-                                type="button"
-                                disabled={actionsBlocked}
-                                onClick={() => onUnsuppress?.(alert)}
-                                title={t('alertActions.endSuppressionHint')}
-                                aria-label={t('alertActions.endSuppressionFor', { title: alert.title })}
-                                className={ROW_BUTTON}
-                              >
-                                <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-                                {t('alertActions.endSuppression')}
-                              </button>
                             ) : null}
                             <ActionMenu
                               label={t('common:list.row.menuLabel', { name: alert.title })}

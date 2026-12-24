@@ -79,7 +79,7 @@ describe('AlertsPage: one set of actions', () => {
     expect(within(await rowEl(1)).getByTestId('alert-suppressed-until')).toHaveTextContent('Suppressed with no end date');
     expect(within(await rowEl(2)).getByTestId('alert-suppressed-until')).toHaveTextContent(/2030/);
     rows = [make(1), rows[1]!];
-    fireEvent.click(await inRow(1, 'End suppression: Alert 1'));
+    fireEvent.click(await inMenu(1, 'End suppression'));
     await waitFor(async () => expect(await inRow(1, 'Acknowledge: Alert 1')).toBeInTheDocument());
     expect(posts().map(([u, i]) => [u, i?.body])).toEqual([[`/alerts/${make(1).id}/unsuppress`, '{}']]);
   });

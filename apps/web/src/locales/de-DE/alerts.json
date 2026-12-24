@@ -125,7 +125,7 @@
     "viewTicket": "Ticket {{ticket}} anzeigen",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Diese Warnung stummschalten – stoppt Benachrichtigungen ohne Lösung",
     "suppress": "Unterdrücken",
-    "dismiss": "Schließen",
+    "dismiss": "Verwerfen",
     "markAsSeenStopsEscalationButKeeps": "Als gesehen markieren – stoppt die Eskalation, hält die Warnung jedoch aktiv",
     "acknowledge": "Bestätigen",
     "resolve": "Lösen",

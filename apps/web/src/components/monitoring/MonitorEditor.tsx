@@ -44,6 +44,7 @@ import ActionsEditor, {
   type NotificationChannel,
   type SoftwareCatalogItem,
 } from '../automations/ActionsEditor';
+import { actionParameterProblems, withActionAnswers } from '../automations/actionParameters';
 import MonitorConditionFields from './MonitorConditionFields';
 import NetworkCheckAssetBinding, { bindNetworkAsset, type NetworkAsset } from './NetworkCheckAssetBinding';
 import { RestartResponseFields } from './MonitorAuthoringFields';
@@ -303,6 +304,7 @@ export async function attachAfterCreate(
 
 export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
   const { t } = useTranslation(['monitoring', 'common']);
+  const { t: tScripts } = useTranslation('scripts');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const isNew = !monitorId;
   const jwt = useJwtClaims();
@@ -694,14 +696,14 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
         autoResolve: values.autoResolve,
         rearmMode: values.rearmMode,
         rearmDelayMinutes: values.rearmMode === 'after_delay' ? values.rearmDelayMinutes : null,
-        responses: values.responses,
+        responses: withActionAnswers(values.responses, scripts.data),
         deliveryMode: values.deliveryMode,
         deliveryChannelIds: values.deliveryMode === 'channels' ? values.deliveryChannelIds : [],
         escalationPolicyId: values.escalationPolicyId || null,
         recurrenceThreshold: values.recurrenceThreshold || null,
         recurrenceWindowHours:
           values.recurrenceThreshold && values.recurrenceWindowDays ? values.recurrenceWindowDays * 24 : null,
-        recurrenceActions: values.recurrenceActions,
+        recurrenceActions: withActionAnswers(values.recurrenceActions, scripts.data),
         pauseResponsesOnEscalation: values.pauseResponsesOnEscalation,
         aiAgentId: values.aiAgentId || null,
       };
@@ -1200,6 +1202,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
             <p className="text-xs text-muted-foreground">{t('monitoring:editor.responsesHint')}</p>
             <ActionsEditor
               name="responses"
+              parameterProblems={actionParameterProblems(watch('responses') ?? [], scripts.data, tScripts)}
               compact
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
@@ -1417,6 +1420,7 @@ export default function MonitorEditor({ monitorId }: MonitorEditorProps) {
 
             <ActionsEditor
               name="recurrenceActions"
+              parameterProblems={actionParameterProblems(watch('recurrenceActions') ?? [], scripts.data, tScripts)}
               compact
               allowAiTriage={!!watchAiAgentId}
               scripts={scripts.data}
