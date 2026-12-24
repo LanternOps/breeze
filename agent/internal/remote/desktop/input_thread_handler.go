@@ -42,6 +42,7 @@ func (h *threadInputHandler) HandleEvent(ev InputEvent) error {
 // (keepReleases).
 func (h *threadInputHandler) injectEvent(ev InputEvent, fn func() error) error {
 	late, err := h.thread.injectLate(func(w *inputWorker) error {
+		h.thread.voidReleases(ev)
 		err := fn()
 		w.keepReleases(h.inner, ev)
 		return err

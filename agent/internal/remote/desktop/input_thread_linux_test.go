@@ -39,12 +39,14 @@ type fakeWindows struct {
 	hangFree  atomic.Pointer[chan struct{}] // BlockInput(FALSE) does, before it returns
 	hangLift  atomic.Pointer[chan struct{}] // the owner's BlockInput(FALSE) does, before it lifts the block
 	inHang    atomic.Int32
-	delay     time.Duration // per SendInput
+	hungAt    atomic.Pointer[atomic.Pointer[chan struct{}]] // the last of these where a thread hung
+	delay     time.Duration                                 // per SendInput
 }
 
 func (f *fakeWindows) waitFor(p *atomic.Pointer[chan struct{}]) {
 	if ch := p.Load(); ch != nil {
 		f.inHang.Add(1)
+		f.hungAt.Store(p)
 		<-*ch
 		f.inHang.Add(-1)
 	}

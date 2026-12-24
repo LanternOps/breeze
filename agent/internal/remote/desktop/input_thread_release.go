@@ -52,6 +52,9 @@ func (w *inputWorker) sendOwed() {
 			break
 		}
 		w.os.SyncDesktop(false)
+		if w.retired() {
+			break
+		}
 		if err := o.inner.HandleEvent(o.up); err != nil {
 			slog.Warn("Release injection failed", "type", o.up.Type, "key", o.up.Key, "button", o.up.Button, "error", err.Error())
 		}
@@ -88,30 +91,45 @@ func (t *inputThread) dropOwedLocked(up InputEvent) {
 	})
 }
 
-// keepReleases runs after ev was injected on w. Worker goroutine only.
+// voidReleases drops the kept release of the key or button that ev presses. It
+// runs before the press is sent, because a thread that is given up in that call
+// cannot stop the new one from sending the release after it. The press has a
+// release of its own.
+func (t *inputThread) voidReleases(ev InputEvent) {
+	switch ev.Type {
+	case "key_down", "mouse_down":
+	default:
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.owed = slices.DeleteFunc(t.owed, func(o owedRelease) bool { return sameKeyOrButton(o.up, ev) })
+}
+
+// keepReleases runs after ev was injected on w. A key_press needs nothing: it is
+// lost with the press in it. Worker goroutine only.
 func (w *inputWorker) keepReleases(inner InputHandler, ev InputEvent) {
+	switch ev.Type {
+	case "key_up", "mouse_up":
+	default:
+		return
+	}
 	t := w.t
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.cur != w || w.arrivesLocked() {
 		return // it arrived, or injectEvent sends the releases again
 	}
-	switch ev.Type {
-	case "key_down", "mouse_down":
-		// Held again, so an earlier release must not follow. Its own one will.
-		t.owed = slices.DeleteFunc(t.owed, func(o owedRelease) bool { return sameKeyOrButton(o.up, ev) })
-	default:
-		for _, up := range eventReleases(ev) {
-			t.dropOwedLocked(up)
-			if len(t.owed) < maxOwedReleases {
-				t.owed = append(t.owed, owedRelease{inner, up})
-			}
+	for _, up := range eventReleases(ev) {
+		t.dropOwedLocked(up)
+		if len(t.owed) < maxOwedReleases {
+			t.owed = append(t.owed, owedRelease{inner, up})
 		}
 	}
 }
 
-// sameKeyOrButton reports whether a and b may name the same key or button. A
-// key without a code can be any key with its name.
+// sameKeyOrButton reports whether Windows gets the same key or button for a and
+// b (winKeyInputFor), however each of them names it.
 func sameKeyOrButton(a, b InputEvent) bool {
 	button := strings.HasPrefix(a.Type, "mouse_")
 	switch {
@@ -119,8 +137,36 @@ func sameKeyOrButton(a, b InputEvent) bool {
 		return false
 	case button:
 		return heldButtonName(a.Button) == heldButtonName(b.Button)
-	case a.Code != "" && b.Code != "":
-		return a.Code == b.Code
 	}
-	return heldKeyName(a.Key) == heldKeyName(b.Key)
+	ka, okA := physicalKey(a)
+	kb, okB := physicalKey(b)
+	if okA && okB {
+		return ka == kb
+	}
+	// Which key has a name depends on the layout, so the same name is enough.
+	vk := charToVK(a.Key)
+	return vk != 0 && vk == charToVK(b.Key)
+}
+
+// physicalKey returns the key that is injected for ev, when that does not depend
+// on the layout. A modifier without a code is the left one.
+func physicalKey(ev InputEvent) (winCodeKey, bool) {
+	if k, ok := winCodeKeys[ev.Code]; ok {
+		return k, true
+	}
+	code := ""
+	switch charToVK(ev.Key) {
+	case 0x10: // VK_SHIFT
+		code = "ShiftLeft"
+	case 0x11: // VK_CONTROL
+		code = "ControlLeft"
+	case 0x12: // VK_MENU
+		code = "AltLeft"
+	case 0x5B: // VK_LWIN
+		code = "MetaLeft"
+	case 0x5C: // VK_RWIN
+		code = "MetaRight"
+	}
+	k, ok := winCodeKeys[code]
+	return k, ok
 }

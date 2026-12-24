@@ -81,9 +81,6 @@ func TestReleaseLostToTheBlockOfAGivenUpThreadIsSentAgain(t *testing.T) {
 		"button up": {InputEvent{Type: "mouse_down", Button: "left"}, func(s *labSession) {
 			_ = s.inputHandler.HandleEvent(InputEvent{Type: "mouse_up", Button: "left"})
 		}, "mouse_up left", "mouse_up left"},
-		"modifier of a key press": {down("a"), func(s *labSession) {
-			_ = s.inputHandler.HandleEvent(InputEvent{Type: "key_press", Key: "c", Modifiers: []string{"shift"}})
-		}, "key_press c", "key_up shift"},
 	} {
 		for _, wanted := range []bool{false, true} {
 			t.Run(name+map[bool]string{false: ", block switched off", true: ", block wanted"}[wanted], func(t *testing.T) {
@@ -185,6 +182,121 @@ func TestLostReleaseIsVoidAfterANewPress(t *testing.T) {
 	}
 }
 
+// The new press hangs as well. It arrives on a thread that was given up, before
+// the current one has found out that the block is gone.
+func TestLostReleaseIsVoidAfterAPressThatHangs(t *testing.T) {
+	l, _, s, _ := lostRelease(t, time.Hour)
+	before := l.thread.current()
+	letGo := l.hangInjection()
+	pressed := make(chan error, 1)
+	go func() { pressed <- s.inputHandler.HandleEvent(down("shift")) }()
+	l.eventually("the press hangs", func() bool { return l.win.inHang.Load() == 2 })
+	l.thread.mu.Lock()
+	kept := len(l.thread.owed)
+	l.thread.mu.Unlock()
+	l.want("release kept while the press hangs", kept > 0, false)
+	l.win.hang.Store(nil)
+	l.session("c").key("k") // waits, so the thread is given up
+	l.want("thread replaced", l.thread.current() != before, true)
+	l.win.set(func() { l.win.owner = 0 })
+	letGo()
+	if err := <-pressed; err != nil {
+		t.Errorf("press = %v", err)
+	}
+	if n := l.arrivals("key_down shift"); n != 2 {
+		t.Fatalf("%d presses arrived, want 2", n)
+	}
+	l.pass()
+	l.want("released while held", l.win.got("key_up shift"), false)
+}
+
+// The current thread hangs on its way to the kept release. The next one sends it,
+// so the given-up one must not send it again after a new press.
+func TestGivenUpThreadLeavesTheLostReleaseToTheNextOne(t *testing.T) {
+	l, hanging, s, comeBack := lostRelease(t, time.Hour)
+	hanging.block(false) // not confirmed
+	before := l.thread.current()
+	blocked := l.hangAt(&l.win.hangBlock) // finds out that nothing is blocked
+	comeBack()
+	l.eventually("the thread looks at the block", func() bool { return l.win.hungAt.Load() == &l.win.hangBlock })
+	letGo := l.hangAt(&l.win.hangSync)
+	blocked()
+	l.eventually("the switch of the desktop hangs", func() bool { return l.win.hungAt.Load() == &l.win.hangSync })
+	l.win.hangSync.Store(nil)
+	_ = s.inputHandler.HandleEvent(down("shift")) // waits, so the thread is given up
+	l.want("thread replaced", l.thread.current() != before, true)
+	letGo()
+	l.waitEnded(before)
+	l.win.set(func() {
+		if want := []string{"key_down shift", "key_down a", "key_up shift", "key_down shift"}; !slices.Equal(l.win.arrived, want) {
+			t.Errorf("arrived %v, want %v", l.win.arrived, want)
+		}
+	})
+}
+
+// The other Shift is another key, and its press leaves the first one down.
+func TestLostReleaseStaysAfterAPressOfTheOtherShift(t *testing.T) {
+	l, _, s, comeBack := lostRelease(t, time.Hour)
+	_ = s.inputHandler.HandleEvent(InputEvent{Type: "key_down", Key: "Shift", Code: "ShiftRight"})
+	comeBack()
+	l.eventually("the release arrives", func() bool { return l.win.got("key_up shift") })
+}
+
+// The keys that it presses were never down on the device.
+func TestLostKeyPressNeedsNoRelease(t *testing.T) {
+	l, _, s, comeBack := lostRelease(t, time.Hour)
+	_ = s.inputHandler.HandleEvent(InputEvent{Type: "key_press", Key: "c", Modifiers: []string{"ctrl"}})
+	l.want("key press discarded", l.win.discarded("key_press c"), true)
+	comeBack()
+	l.eventually("the release arrives", func() bool { return l.win.got("key_up shift") })
+	l.pass()
+	l.want("c released", l.win.got("key_up c"), false)
+	l.want("ctrl released", l.win.got("key_up ctrl"), false)
+}
+
+// A thread that is given up in BlockInput(FALSE) does not go on to test the
+// block by setting it: the new thread may have confirmed that it is off.
+func TestGivenUpThreadDoesNotBlockAgain(t *testing.T) {
+	timing := testInputTiming
+	timing.check = time.Hour
+	l := newInputLab(t, timing)
+	if err := l.thread.Block(); err != nil {
+		t.Fatal(err)
+	}
+	before := l.thread.current()
+	l.win.set(func() { l.win.owner = 0 }) // so that BlockInput(FALSE) fails
+	letGo := l.hangAt(&l.win.hangFree)
+	off := make(chan error, 1)
+	go func() { off <- l.thread.Unblock() }()
+	l.eventually("the release hangs", func() bool { return l.win.inHang.Load() == 1 })
+	l.win.hangFree.Store(nil)
+	if err := <-off; err != nil {
+		t.Errorf("release by the new thread = %v", err)
+	}
+	blocks := l.hangAt(&l.win.hangBlock)
+	letGo()
+	select {
+	case <-before.exited:
+	case <-time.After(time.Second):
+		t.Error("the given-up thread called BlockInput(TRUE)")
+	}
+	blocks()
+}
+
+// A release that waited while another one was confirmed leaves the block alone:
+// to ask again, the thread would block input for a moment.
+func TestConfirmedReleaseIsNotTestedAgain(t *testing.T) {
+	l := newInputLab(t, testInputTiming)
+	if err := l.thread.current().runUrgent(time.Second, (*inputWorker).release); err != nil {
+		t.Fatal(err)
+	}
+	l.win.set(func() {
+		if n := len(l.win.releases); n != 0 {
+			t.Errorf("BlockInput was called %d times, want none", n)
+		}
+	})
+}
+
 func TestLostReleasesAreBounded(t *testing.T) {
 	l, _, s, comeBack := lostRelease(t, time.Hour)
 	owed := func() int {
@@ -217,8 +329,15 @@ func TestSameKeyOrButton(t *testing.T) {
 	}{
 		"same code":             {left, InputEvent{Type: "key_up", Key: "!", Code: "ShiftLeft"}, true},
 		"left and right":        {left, right, false},
-		"code against name":     {right, down("SHIFT"), true},
+		"code against name":     {left, up("SHIFT"), true},
+		"no code is the left":   {right, down("shift"), false},
 		"two names for one key": {down("Control"), up("ctrl"), true},
+		"escape and esc":        {down("escape"), up("esc"), true},
+		"win and meta":          {down("win"), up("meta"), true},
+		"code against win":      {InputEvent{Type: "key_down", Key: "Meta", Code: "MetaLeft"}, up("win"), true},
+		"two codes for one key": {InputEvent{Type: "key_down", Code: "MetaLeft"}, InputEvent{Type: "key_up", Code: "OSLeft"}, true},
+		"letter with a code":    {InputEvent{Type: "key_down", Key: "A", Code: "KeyA"}, up("a"), true},
+		"unknown keys":          {down("ä"), up("ö"), false},
 		"other key":             {down("a"), up("b"), false},
 		"unnamed is left":       {InputEvent{Type: "mouse_down"}, InputEvent{Type: "mouse_up", Button: "Left"}, true},
 		"other button":          {InputEvent{Type: "mouse_down", Button: "right"}, InputEvent{Type: "mouse_up", Button: "left"}, false},
