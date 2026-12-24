@@ -22,20 +22,22 @@ At the top of the dashboard, summary cards show:
 
 | Metric | What it means |
 |--------|---------------|
-| **Total Jobs** | Number of backup jobs created |
+| **Total jobs** | Number of backup jobs created |
 | **Snapshots** | Total point-in-time snapshots stored |
-| **Success Rate (24h)** | Percentage of jobs in the last 24 hours that produced a restore point (**Completed** or **Completed with errors**). Color-coded: green (90%+), yellow (70–89%), red (below 70%). Shows `--` while no job has finished in that time |
-| **Devices Protected** | Devices assigned to at least one backup policy |
-| **Storage Used** | Bytes stored across all providers. For each device's backup chain, the oldest retained snapshot counts at its full size and each later incremental counts only the data it uploaded — unchanged files an incremental references from an earlier snapshot are not counted again. It is an estimate from backup results, not a figure reported by the storage provider. See [How Incremental Backups Work](/backup/incremental-backups/#why-storage-in-the-bucket-can-be-larger-than-you-expect) |
+| **Success rate (24h)** | Percentage of jobs in the last 24 hours that produced a restore point (**Completed** or **Completed with errors**). Color-coded: green (90%+), yellow (70–89%), red (below 70%). Shows `--` while no job has finished in that time |
+| **Devices with a restore point** | Devices with at least one snapshot that can be restored, or whose last successful backup with a connected third-party provider is recent. A device that only has a backup policy does not count until its first backup has finished |
+| **Storage used** | Bytes stored across all providers. For each device's backup chain, the oldest retained snapshot counts at its full size and each later incremental counts only the data it uploaded — unchanged files an incremental references from an earlier snapshot are not counted again. It is an estimate from backup results, not a figure reported by the storage provider. See [How Incremental Backups Work](/backup/incremental-backups/#why-storage-in-the-bucket-can-be-larger-than-you-expect) |
 
 ### Recent Jobs
 
 A live feed of the latest backup activity. Each job card shows:
 - Device name and configuration
-- Status: **Completed** (green), **Partial** (amber), **Running** (blue), **Failed** (red), **Queued** (gray), **Canceled**
+- Status: **Success** (green), **Partial** (amber), **Running** (blue), **Failed** (red), **Queued** (gray), **Canceled**
 - Start time, duration, and data size
 
-Click **View all** to see the full job history with filters for status, device, and date range.
+Click **View all** to see the full job history with filters for status, device, and date range. The list names the kind of each backup (files, system image, system state, SQL Server or Hyper-V) and refreshes by itself while a job is queued or running. Stopping jobs from the list asks for confirmation first.
+
+An organization that has no backup yet shows **Nothing is backed up yet** with a link to set one up, instead of the health summary.
 
 ### Storage by Provider
 
@@ -107,6 +109,8 @@ While a backup is running or waiting, the card states its phase in plain words:
 
 | Phase | Meaning |
 |-------|---------|
+| **Waiting for the device to connect** | The device is offline. The backup is sent when it connects. |
+| **Waiting for its turn** | The backup is queued in Breeze and has not been sent to the device yet. |
 | **Sent to the device, waiting for it to start** | Breeze has dispatched the backup, but the device has not picked it up yet. |
 | **Waiting for another backup on this device to finish** | The device has the backup queued behind another one. A device runs its backup modes (for example a file backup and a system image) one at a time, so the second one starts when the first finishes. |
 | **Resuming an interrupted backup** | The run picked up an earlier, interrupted snapshot. It can stay at zero bytes processed for a long time. No time estimate is shown during this phase. |
