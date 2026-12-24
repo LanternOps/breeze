@@ -91,8 +91,8 @@ async function rows<T = Record<string, unknown>>(query: SQL): Promise<T[]> {
   return await getTestDb().execute(query) as unknown as T[];
 }
 
-async function seed() {
-  const env = await setupTestEnvironment({ scope: 'organization', sessionWithSecondFactor: true });
+async function seed(scope: 'organization' | 'partner' = 'organization') {
+  const env = await setupTestEnvironment({ scope, sessionWithSecondFactor: true });
   const deviceId = randomUUID();
   const vmId = randomUUID();
   await rows(sql`
@@ -250,6 +250,23 @@ describe.each(DISCOVERIES)('a $name reads the device again after the wait', (rou
     expect(res.status, text).toBe(404);
     expect(text).not.toContain('Found VM');
     expect(text).not.toContain('SQLEXPRESS');
+    expect(await route.stored(s.deviceId)).toEqual([]);
+  }, 30_000);
+
+  runDb('and stores nothing when it moved to an organization that the caller may see too', async () => {
+    const s = await seed('partner');
+    const other = await createOrganization({ partnerId: s.env.partner.id });
+    const otherSite = await createSite({ orgId: other.id });
+    const path = `${route.path(s)}?orgId=${s.orgId}`;
+    answersLate(route.stdout);
+    expect((await request(s.token, 'POST', path)).status).toBe(200);
+    const before = await route.stored(s.deviceId);
+    expect(before).toHaveLength(1);
+    await rows(sql`DELETE FROM sql_instances WHERE device_id = ${s.deviceId}`);
+
+    answersLate(route.stdout, () => getTestDb().transaction((tx) => move(tx, s, { orgId: other.id, siteId: otherSite!.id })));
+    const res = await request(s.token, 'POST', path);
+    expect(res.status, await res.text()).toBe(404);
     expect(await route.stored(s.deviceId)).toEqual([]);
   }, 30_000);
 

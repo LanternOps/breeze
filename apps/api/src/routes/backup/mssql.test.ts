@@ -144,6 +144,7 @@ vi.mock('../../db/schema/applicationBackup', () => ({
 }));
 
 vi.mock('../../services/commandQueue', () => ({
+  DEVICE_UNREACHABLE_ERROR: 'Device is unreachable',
   executeCommand: (...args: unknown[]) => executeCommandMock(...(args as [])),
   executeCommandWithSystemPrecheck: (...args: unknown[]) => {
     executeCommandWithSystemPrecheckSpy(...args);
@@ -1382,6 +1383,8 @@ describe('mssql routes', () => {
     it.each(ACTIONS.flatMap(([name, act]) => ([
       ['times out', { status: 'timeout', error: 'timed out' }],
       ['ends without an outcome', { status: 'failed', error: 'Command did not complete', provenance: 'server_outcome' }],
+      ['was running when the agent stopped', { status: 'failed', error: 'agent restarted while command was running', provenance: 'agent_result' }],
+      ['was done but could not be recorded', { status: 'failed', agentStatus: 'completed', error: 'The agent reported a result, but the server could not record it', provenance: 'agent_result' }],
       ['loses the helper', { status: 'failed', error: 'x: session closed while waiting for response', provenance: 'agent_result' }],
       ['throws', new Error('connection lost')],
     ] as const).map(([how, answer]) => [name, how, act, answer] as const)))(
@@ -1394,6 +1397,13 @@ describe('mssql routes', () => {
         expect(res.status).toBe(503);
         expect(await res.json()).toMatchObject({ code: 'command_timeout' });
       });
+
+    it.each(ACTIONS)('says that a %s was never sent', async (_name, act) => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'timeout', neverSent: true, provenance: 'server_outcome' });
+      const res = await act();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'command_not_sent' });
+    });
 
     it.each(ACTIONS)('names a clear failure of a %s with a code', async (_name, act) => {
       executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'Device is offline, cannot execute command', provenance: 'no_row' });

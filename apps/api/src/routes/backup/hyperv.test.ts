@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { noteBeforeCommand } from '../../services/commandPhase';
 import { Hono } from 'hono';
 import { hypervRoutes } from './hyperv';
 
@@ -162,6 +163,7 @@ vi.mock('../../services/backupProgress', async (importOriginal) => {
 });
 
 vi.mock('../../services/commandQueue', () => ({
+  DEVICE_UNREACHABLE_ERROR: 'Device is unreachable',
   executeCommand: (...args: unknown[]) => executeCommandMock(...(args as [])),
   executeCommandWithSystemPrecheck: (...args: unknown[]) => {
     executeCommandWithSystemPrecheckSpy(...args);
@@ -1557,6 +1559,8 @@ describe('hyperv routes', () => {
 
     it.each(ACTIONS.flatMap(([name, act]) => ([
       ['ends without an outcome', { status: 'failed', error: 'Command did not complete', provenance: 'server_outcome' }],
+      ['was running when the agent stopped', { status: 'failed', error: 'agent restarted while command was running', provenance: 'agent_result' }],
+      ['was done but could not be recorded', { status: 'failed', agentStatus: 'completed', error: 'The agent reported a result, but the server could not record it', provenance: 'agent_result' }],
       ['throws', new Error('connection lost')],
     ] as const).map(([how, answer]) => [name, how, act, answer] as const)))(
       'answers "not known" when a %s %s', async (_name, _how, act, answer) => {
@@ -1568,6 +1572,24 @@ describe('hyperv routes', () => {
         expect(res.status).toBe(503);
         expect(await res.json()).toMatchObject({ code: 'command_timeout' });
       });
+
+    it.each(ACTIONS)('says that a %s was never sent, and records nothing', async (_name, act) => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'timeout', neverSent: true, provenance: 'server_outcome' });
+      const res = await act();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'command_not_sent' });
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it.each(ACTIONS)('says that nothing was sent when the checks before a %s failed', async (_name, act) => {
+      const err = new Error('canceling statement due to statement timeout');
+      noteBeforeCommand(err, 'precheck');
+      executeCommandMock.mockRejectedValueOnce(err);
+      const res = await act();
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: expect.stringContaining('Nothing was sent'), code: 'command_failed' });
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
 
     it.each(ACTIONS.slice(1))('records an unanswered %s as sent, not as done', async (_name, act) => {
       executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });

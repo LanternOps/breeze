@@ -6,6 +6,7 @@ import { withAuthDbAccessContext, type AuthContext } from '../../middleware/auth
 import type { CommandResult } from '../../services/commandQueue';
 import type { ResilienceOperation, ResilienceResourceRef } from '../../services/resilienceSiteAuthorization';
 import { deviceTenantAcceptsCommand, tenantInactiveRefusalResponse } from '../../services/tenantWorkEligibility';
+import { classifyCommandFailure } from '../systemTools/fileBrowserHelpers';
 import { authorizeRouteResilienceResources } from './resilienceAuthorization';
 
 /**
@@ -17,17 +18,20 @@ import { authorizeRouteResilienceResources } from './resilienceAuthorization';
 export const COMMAND_FAILED_CODE = 'command_failed';
 
 /**
- * True when nobody can say what the device did: no answer in time, the agent
- * lost the helper that ran the command (its texts are in
- * agent/internal/sessionbroker) and that can go on without it, or the outcome
- * comes from the server and not from the device (`CommandProvenance`).
+ * True when nobody can say what the device did, so that it is not told as a
+ * failure. Decided where the other device routes decide it
+ * (`classifyCommandFailure`), plus one text of these commands: the agent lost
+ * the helper that ran it (agent/internal/sessionbroker), which can go on alone.
  */
 export function isUnanswered(result: CommandResult): boolean {
-  if (result.status === 'timeout') return true;
-  return result.status === 'failed' && (
-    result.provenance === 'server_outcome'
-    || /session closed while waiting for response|sessionbroker: command timed out/.test(result.error ?? '')
-  );
+  if (result.status === 'completed' || result.neverSent) return false;
+  return classifyCommandFailure(result, { mutating: true }).unverified === true
+    || /session closed while waiting for response/.test(result.error ?? '');
+}
+
+/** The command never left the server and is closed, so it cannot run any more. */
+export function commandNotSent(c: Context): Response {
+  return c.json({ error: 'The command was never sent to the device, so it did not run', code: 'command_not_sent' }, 503);
 }
 
 /**

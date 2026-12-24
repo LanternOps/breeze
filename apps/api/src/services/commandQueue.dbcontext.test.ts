@@ -166,7 +166,7 @@ vi.mock('./backupMetrics', () => ({
 }));
 
 import { executeCommand, executeCommandWithCallerPrecheck, executeCommandWithSystemPrecheck } from './commandQueue';
-import { wasBeforeCommand } from './commandPhase';
+import { wasBeforeCommand, wasInPrecheck } from './commandPhase';
 import { TrustDeniedError } from './partnerTrust.commands';
 
 const ONLINE_DEVICE = {
@@ -437,6 +437,7 @@ it('executeCommandWithCallerPrecheck marks an error of its precheck as one from 
     'device-1', 'list_services', {}, { scope: 'organization' } as never, { timeoutMs: 5_000 },
   )).rejects.toBe(failure);
   expect(wasBeforeCommand(failure)).toBe(true);
+  expect(wasInPrecheck(failure)).toBe(true);
 });
 
 describe('executeCommand (unchanged by #4150)', () => {

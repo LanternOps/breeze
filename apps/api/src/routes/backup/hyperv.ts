@@ -63,7 +63,7 @@ import {
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
 import { executeWrite } from '../systemTools/deviceWrite';
-import { COMMAND_FAILED_CODE, isUnanswered, storeAfterDeviceWait } from './deviceWait';
+import { COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
 import { captureException } from '../../services/sentry';
 import { pgErrorCode } from '../../utils/pgErrors';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
@@ -297,6 +297,7 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    if (result.neverSent) return commandNotSent(c);
     if (isUnanswered(result)) return hostDidNotAnswer(c);
     if (result.status === 'failed') {
       return c.json(
@@ -917,6 +918,7 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    if (result.neverSent) return commandNotSent(c);
     const unanswered = isUnanswered(result);
     if (result.status === 'failed' && !unanswered) {
       return c.json(
@@ -1011,6 +1013,7 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    if (result.neverSent) return commandNotSent(c);
     const unanswered = isUnanswered(result);
     if (result.status === 'failed' && !unanswered) {
       return c.json(

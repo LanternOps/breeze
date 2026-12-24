@@ -52,7 +52,7 @@ import {
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
 import { executeWrite } from '../systemTools/deviceWrite';
-import { COMMAND_FAILED_CODE, isUnanswered, storeAfterDeviceWait } from './deviceWait';
+import { COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
 import { listMssqlBackupChains, MSSQL_SNAPSHOTS_PER_CHAIN } from './mssqlChains';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
@@ -260,6 +260,7 @@ mssqlRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    if (result.neverSent) return commandNotSent(c);
     if (isUnanswered(result)) return deviceDidNotAnswer(c);
     if (result.status === 'failed') {
       return c.json(
@@ -881,6 +882,7 @@ mssqlRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    if (result.neverSent) return commandNotSent(c);
     if (isUnanswered(result)) return deviceDidNotAnswer(c);
     if (result.status === 'failed') {
       return isBackupHelperUpdateRequiredError(result.error)

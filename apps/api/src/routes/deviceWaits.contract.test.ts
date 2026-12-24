@@ -16,6 +16,10 @@ import { isSelfManagedDbContextRoute } from '../middleware/selfManagedDbContextR
  * its wait and a reason. What cannot be read (a file without a mount path, a
  * call outside a route, a computed timeout) fails, and is never skipped.
  *
+ * A listed route must also really wait with nothing held: not inside the callback
+ * of a database context, and with a function that opens a context for its own
+ * checks.
+ *
  * Not seen: a wait behind a function of a service, which the route only calls.
  * The services that AI tools use have their own contract
  * (services/aiTools.deviceWaitContext.contract.test.ts). A call in a loop counts once.
@@ -77,6 +81,10 @@ const STILL_IN_TRANSACTION: Readonly<Record<string, { waitMs: number; why: strin
 
 const HTTP_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete']);
 
+/** They need a context of the caller around them, which a listed route does not have. */
+const NEEDS_CONTEXT = new Set(['executeCommand', 'executeWrite']);
+const CONTEXT_FUNCTION = /^with\w*(?:DbAccessContext|DbTransaction)$|^transaction$/;
+
 type Finding = { route: string; waitMs: number } | { problem: string };
 
 /** The longest value of an expression made of number literals, `a ? b : c` and constants; null when it is anything else. */
@@ -113,25 +121,52 @@ function waitOf(call: ts.CallExpression, name: string): number | null {
 }
 
 /** `METHOD /path` of the `router.method('/path', …)` call that a node stands in. */
-function routeOf(node: ts.Node): { method: string; path: string } | null {
+function routeOf(node: ts.Node): { method: string; path: string; call: ts.Node } | null {
   for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
     if (!ts.isCallExpression(at) || !ts.isPropertyAccessExpression(at.expression)) continue;
     const [path] = at.arguments;
     if (!HTTP_METHODS.has(at.expression.name.text) || !path || !ts.isStringLiteralLike(path) || !path.text.startsWith('/')) continue;
-    return { method: at.expression.name.text.toUpperCase(), path: path.text };
+    return { method: at.expression.name.text.toUpperCase(), path: path.text, call: at };
   }
   return null;
 }
 
+const nameOf = (call: ts.CallExpression): string =>
+  ts.isIdentifier(call.expression) ? call.expression.text
+    : ts.isPropertyAccessExpression(call.expression) ? call.expression.name.text : '';
+
+const isInsideContext = (node: ts.Node): boolean => {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if (ts.isCallExpression(at) && CONTEXT_FUNCTION.test(nameOf(at))) return true;
+  }
+  return false;
+};
+
+/** The longest way through a node: its waits added up, and of two branches the longer one. */
+function total(node: ts.Node, waits: ReadonlyMap<ts.Node, number>): number {
+  const branches = ts.isIfStatement(node) ? [node.expression, node.thenStatement, node.elseStatement]
+    : ts.isConditionalExpression(node) ? [node.condition, node.whenTrue, node.whenFalse] : null;
+  if (branches) {
+    const [first, yes, no] = branches.map((branch) => (branch ? total(branch, waits) : 0)) as [number, number, number];
+    return first + Math.max(yes, no);
+  }
+  let sum = waits.get(node) ?? 0;
+  ts.forEachChild(node, (child) => { sum += total(child, waits); });
+  return sum;
+}
+
 function scan(file: string, source: string): Finding[] {
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  const waits = new Map<string, number>();
+  const waits = new Map<ts.Node, number>();
+  const handlers = new Map<ts.Node, string>();
   const problems: Finding[] = [];
   const visit = (node: ts.Node): void => {
     ts.forEachChild(node, visit);
+    if (ts.isImportSpecifier(node) && node.propertyName && WAIT_FUNCTIONS.has(node.propertyName.text)) {
+      problems.push({ problem: `${file}: imports ${node.propertyName.text} under another name` });
+    }
     if (!ts.isCallExpression(node)) return;
-    const name = ts.isIdentifier(node.expression) ? node.expression.text
-      : ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : '';
+    const name = nameOf(node);
     if (!WAIT_FUNCTIONS.has(name)) return;
     const where = `${file}:${tree.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${name}`;
     const route = routeOf(node);
@@ -142,11 +177,15 @@ function scan(file: string, source: string): Finding[] {
     else if (waitMs === null) problems.push({ problem: `${where}: timeoutMs cannot be read` });
     else {
       const key = `${route.method} ${mount}${route.path}`;
-      waits.set(key, (waits.get(key) ?? 0) + waitMs);
+      waits.set(node, waitMs);
+      handlers.set(route.call, key);
+      if (isListed(key) && isInsideContext(node)) problems.push({ problem: `${where}: waits inside a database context` });
+      const opensItsOwn = !NEEDS_CONTEXT.has(name) || (name === 'executeWrite' && node.arguments.length >= 5);
+      if (isListed(key) && !opensItsOwn) problems.push({ problem: `${where}: checks the device without a database context` });
     }
   };
   visit(tree);
-  return [...[...waits].map(([route, waitMs]) => ({ route, waitMs })), ...problems];
+  return [...[...handlers].map(([call, route]) => ({ route, waitMs: total(call, waits) })), ...problems];
 }
 
 const isListed = (route: string): boolean => {
@@ -219,6 +258,21 @@ describe('contract: a route that waits for a device holds no request transaction
       expect(check(source)).toEqual([expect.stringMatching(message)]);
     });
 
+    it('a wait in a listed route that holds a context, or that has none for its checks', () => {
+      const listed = (body: string) => route(body, '/:id/filesystem/cleanup-execute');
+      const held = 'executeCommandWithCallerPrecheck(id, T, {}, ctx, { timeoutMs: 60000 })';
+      expect(check(listed(`await withAuthDbAccessContext(auth, async () => ${held});`)))
+        .toEqual([expect.stringMatching(/waits inside a database context/)]);
+      expect(check(listed('await executeCommand(id, T);'))).toEqual([expect.stringMatching(/without a database context/)]);
+      expect(check(listed('await executeWrite(id, T, {}, { timeoutMs: 60000 });'))).toEqual([expect.stringMatching(/without a database context/)]);
+      expect(check(listed(`await ${held}; await executeWrite(id, T, {}, { timeoutMs: 60000 }, ctx);`))).toEqual([]);
+    });
+
+    it('a wait function under another name', () => {
+      expect(check("import { executeCommand as run } from '../../services/commandQueue';"))
+        .toEqual([expect.stringMatching(/under another name/)]);
+    });
+
     it('a file that it does not know', () => {
       expect(check(route('await executeCommand(id, T);'), 'other.ts')).toEqual([expect.stringMatching(/add the mount path/)]);
     });
@@ -226,6 +280,7 @@ describe('contract: a route that waits for a device holds no request transaction
     it('nothing in a short wait, in a listed route, or in a comment', () => {
       expect(check(route('await executeCommand(id, T, {}, { timeoutMs: 15000 });'))).toEqual([]);
       expect(check(route('await executeCommandWithSystemPrecheck(id, T, {}, { timeoutMs: 60000 });', '/:id/filesystem/cleanup-execute'))).toEqual([]);
+      expect(check(route('if (x) await executeCommand(id, T, {}, { timeoutMs: 15000 }); else await executeCommand(id, U, {}, { timeoutMs: 15000 });'))).toEqual([]);
       expect(check(route('// await executeCommand(id, T);'))).toEqual([]);
     });
   });

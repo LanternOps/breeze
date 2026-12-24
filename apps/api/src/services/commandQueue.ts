@@ -2142,7 +2142,7 @@ async function dispatchPreparedCommand(
   const dispatchViaWs = dispatchesViaWs(options);
 
   return runOutsideDbContextSafe(async () => {
-    const inserted = await notingBeforeCommand(() => insertPreparedCommand(device, deviceId, type, payload, options));
+    const inserted = await notingBeforeCommand('insert', () => insertPreparedCommand(device, deviceId, type, payload, options));
     if (!inserted) {
       // No row: nothing can have been sent.
       return { status: 'failed' as const, error: 'Failed to create command', provenance: 'no_row' as const };
@@ -2249,18 +2249,18 @@ export async function executeCommand(
   options: ExecuteCommandOptions = {}
 ): Promise<CommandResult> {
   assertBackupWriteDispatchedAfterCommit(type);
-  const precheck = await notingBeforeCommand(() => precheckCommandExecution(deviceId, type, payload, options));
+  const precheck = await notingBeforeCommand('precheck', () => precheckCommandExecution(deviceId, type, payload, options));
   // Every precheck refusal predates the row.
   if (!precheck.ok) return { ...precheck.result, provenance: 'no_row' };
   return dispatchPreparedCommand(precheck.device, deviceId, type, payload, options);
 }
 
 /** Runs a step that comes before the command is sent, and marks what it throws (commandPhase.ts). */
-async function notingBeforeCommand<T>(step: () => Promise<T>): Promise<T> {
+async function notingBeforeCommand<T>(name: 'precheck' | 'insert', step: () => Promise<T>): Promise<T> {
   try {
     return await step();
   } catch (err) {
-    noteBeforeCommand(err);
+    noteBeforeCommand(err, name);
     throw err;
   }
 }
@@ -2413,7 +2413,7 @@ export async function executeCommandWithCallerPrecheck(
   options: ExecuteCommandOptions = {},
 ): Promise<CommandResult> {
   assertBackupWriteDispatchedAfterCommit(type);
-  const precheck = await notingBeforeCommand(() => (getCurrentDbAccessContext()
+  const precheck = await notingBeforeCommand('precheck', () => (getCurrentDbAccessContext()
     ? precheckCommandExecution(deviceId, type, payload, options)
     : withDbAccessContext(
       precheckContext,
