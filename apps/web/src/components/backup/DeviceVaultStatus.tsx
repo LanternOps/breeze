@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Clock, HardDrive, Loader2, RefreshCw, XCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { ActionError, runAction } from '@/lib/runAction';
 import { formatTime } from './backupDashboardHelpers';
 import MaturityBadge from '../shared/MaturityBadge';
@@ -75,6 +75,7 @@ function normalizeVaultStatus(raw?: string | null): VaultStatus {
 // ── Component ─────────────────────────────────────────────────────
 
 export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [vault, setVault] = useState<DeviceVault | null>(null);
   const [loading, setLoading] = useState(true);

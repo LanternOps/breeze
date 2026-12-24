@@ -102,7 +102,7 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     // (100) instead of a single fixed limit, so the request carries explicit
     // `page`/`limit` params.
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/orgs/sites?organizationId=o2&page=1&limit=100', undefined),
+      expect(fetchMock).toHaveBeenCalledWith('/orgs/sites?organizationId=o2&page=1&limit=100', { orgIdOverride: 'o2' }),
     );
     expect(screen.getByTestId('move-org-submit')).toBeDisabled();
     await userEvent.selectOptions(await screen.findByTestId('move-org-target-site'), 's2');
@@ -509,7 +509,7 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
       const onCompleted = vi.fn();
       renderDialog({ onCompleted });
 
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(ASSIGNMENTS_PATH));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(ASSIGNMENTS_PATH, { orgIdOverride: 'o1' }));
       await chooseTarget();
       expect(screen.queryByTestId('move-org-policy-assignments')).not.toBeInTheDocument();
       await userEvent.click(screen.getByTestId('move-org-submit'));

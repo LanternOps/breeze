@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { AiPageContext } from '@breeze/shared';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { deviceEventLogHash } from '@/lib/deviceEventLogLink';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
 import { createCancellableRequest, type CancellableRequest } from '../../lib/cancellableRequest';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
 import { useAiStore } from '../../stores/aiStore';
@@ -375,9 +375,10 @@ function OffenderGroup({
 }
 
 export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPanelProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const mlFlags = useMlFeatureFlags();
+  const mlFlags = useMlFeatureFlags(useRecordOrgId());
   const [snapshot, setSnapshot] = useState<ReliabilitySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();

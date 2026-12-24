@@ -21,7 +21,7 @@ import {
   type DevicePatchApprovalEvaluation,
   type DevicePatchEffectiveApproval,
 } from '@breeze/shared';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
 import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
@@ -895,6 +895,7 @@ const RECENT_LINUX_INSTALL_HISTORY_LIMIT = 100;
 const RECENT_LINUX_INSTALL_WINDOW_MS = RECENT_LINUX_INSTALL_DAYS * 24 * 60 * 60 * 1000;
 
 export default function DevicePatchStatusTab({ deviceId, timezone, osType }: DevicePatchStatusTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const [payload, setPayload] = useState<PatchPayload | null>(null);
   const [recentLinuxInstalls, setRecentLinuxInstalls] = useState<PatchItem[]>([]);

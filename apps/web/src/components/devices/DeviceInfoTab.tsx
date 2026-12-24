@@ -26,6 +26,9 @@ import {
 } from "@/lib/vpnProviders";
 import MacOSPermissionsCard from "./MacOSPermissionsCard";
 import { fetchWithAuth } from "../../stores/auth";
+import { fetchForOrg } from "@/lib/orgFetch";
+import { useRecordOrgId } from "@/hooks/useRecordOrg";
+import { LoadErrorState, readBody, useRead } from "../shared/states";
 import { formatUptime } from "../../lib/utils";
 import { runAction, ActionError } from "../../lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
@@ -79,9 +82,12 @@ type CustomFieldDef = {
   required: boolean;
   defaultValue: unknown;
   deviceTypes: string[] | null;
+  /** Null for a field of all organizations. */
+  orgId?: string | null;
 };
 
 type DeviceInfo = {
+  orgId?: string | null;
   hostname?: string | null;
   displayName?: string | null;
   osType?: string | null;
@@ -700,7 +706,6 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
   const desktopMaturity = maturityForOs(info?.osType);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [fieldDefs, setFieldDefs] = useState<CustomFieldDef[]>([]);
   const [editingField, setEditingField] = useState<string | null>(null);
   const [editValue, setEditValue] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -744,24 +749,18 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
     fetchInfo();
   }, [fetchInfo]);
 
-  useEffect(() => {
-    fetchWithAuth("/custom-fields")
-      .then((r) => {
-        if (!r.ok) {
-          console.error(
-            `Failed to fetch custom field definitions (HTTP ${r.status})`,
-          );
-          return null;
-        }
-        return r.json();
-      })
-      .then((data) => {
-        if (data) setFieldDefs(asList(data));
-      })
-      .catch((err) => {
-        console.error("Failed to load custom field definitions:", err);
-      });
-  }, []);
+  // A device takes the fields of all organizations and those of its own; the
+  // server refuses any other. Waits for the device where nothing around names its organization.
+  const recordOrgId = useRecordOrgId();
+  const fieldOrgId = recordOrgId ?? info?.orgId ?? undefined;
+  const fields = useRead(
+    recordOrgId || info ? `/custom-fields ${fieldOrgId ?? ""}` : null,
+    async () =>
+      asList<CustomFieldDef>(await readBody<unknown>(await fetchForOrg(fieldOrgId, "/custom-fields"))).filter(
+        (def) => !def.orgId || !fieldOrgId || def.orgId === fieldOrgId,
+      ),
+  );
+  const fieldDefs = fields.data ?? [];
 
   const handleSaveRole = async () => {
     setSavingRole(true);
@@ -1691,6 +1690,17 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         }}
       />
 
+      {fields.error && (
+        <section className="lg:col-span-2" aria-label={t("deviceInfoTab.customFields")}>
+          <LoadErrorState
+            error={fields.error}
+            onRetry={fields.reload}
+            title={t("deviceInfoTab.customFieldsLoadFailed")}
+            size="sm"
+            testId="device-custom-fields-error"
+          />
+        </section>
+      )}
       {applicableFields.length > 0 && (
         <div className="rounded-lg border bg-card p-6 shadow-xs lg:col-span-2">
           <div className="flex items-center gap-2 mb-4">

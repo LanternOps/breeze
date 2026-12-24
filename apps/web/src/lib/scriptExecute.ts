@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
-import { fetchWithAuth } from '../stores/auth';
+import { fetchForOrg } from './orgFetch';
 import { navigateTo } from './navigation';
 import { i18n } from './i18n';
 import { ActionError, runAction, type RunActionOptions } from './runAction';
@@ -47,7 +47,7 @@ export const isAuthFailure = (err: unknown): boolean => err instanceof Error && 
 export async function requestScriptRun(
   scriptId: string,
   body: Record<string, unknown>,
-  options: Pick<RunActionOptions<ScriptExecuteResult>, 'errorFallback' | 'suppressErrorToast'> & { deviceCount?: number },
+  options: Pick<RunActionOptions<ScriptExecuteResult>, 'errorFallback' | 'suppressErrorToast'> & { deviceCount?: number; orgId?: string },
 ): Promise<ScriptExecuteResult> {
   let notSent = false;
   let noTargets = false;
@@ -57,7 +57,7 @@ export async function requestScriptRun(
     return await runAction<ScriptExecuteResult>({
       request: async () => {
         try {
-          return await fetchWithAuth(`/scripts/${scriptId}/execute`, { method: 'POST', body: JSON.stringify(body) });
+          return await fetchForOrg(options.orgId, `/scripts/${scriptId}/execute`, { method: 'POST', body: JSON.stringify(body) });
         } catch (err) {
           notSent = isAuthFailure(err);
           throw err;
@@ -94,10 +94,12 @@ export async function postScriptExecute(
   parameters: Record<string, string | number | boolean>,
   runAs: 'system' | 'user',
   errorFallback: string,
+  orgId?: string,
 ): Promise<ScriptExecuteResult> {
   const groups = isGroupTarget(target);
   return requestScriptRun(scriptId, groups ? { target, parameters, runAs } : { deviceIds: target, parameters, runAs }, {
     errorFallback,
+    orgId,
     deviceCount: groups ? undefined : target.length,
     // Not 403: a trust-probation denial must still reach TrustProbationBanner.
     // A partner-group 403 is shown inline (describeScriptExecuteError) instead:

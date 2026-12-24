@@ -1,6 +1,7 @@
 import type { LockSkipReason } from '@breeze/shared';
 import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchForOrg } from '@/lib/orgFetch';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '../lib/apiError';
 import { isAuthFailure, scriptOutcomeNotKnown } from '../lib/scriptExecute';
@@ -419,7 +420,9 @@ export async function executeScript(
   deviceIds: string[],
   parameters?: Record<string, unknown>,
   runAs?: ScriptRunAsOverride,
-  targetSessionId?: number
+  targetSessionId?: number,
+  /** The devices' organization, for a caller whose header may stand on another one. */
+  orgId?: string,
 ): Promise<ScriptAdmissionResult> {
   const body: Record<string, unknown> = { deviceIds };
   if (parameters) body.parameters = parameters;
@@ -429,7 +432,7 @@ export async function executeScript(
   const notKnown = () => scriptOutcomeNotKnown(deviceIds.length);
   let response: Response;
   try {
-    response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
+    response = await fetchForOrg(orgId, `/scripts/${scriptId}/execute`, {
       method: 'POST',
       body: JSON.stringify(body)
     });
@@ -481,8 +484,8 @@ export async function decommissionDevice(
  * env-driven on the API (DEVICE_UNINSTALL_DRAIN_WINDOW_HOURS) — operators tune
  * it per deployment, so the web must fetch it and never hardcode it.
  */
-export async function fetchRemovalConfig(): Promise<{ uninstallDrainWindowHours: number }> {
-  const response = await fetchWithAuth('/devices/removal-config');
+export async function fetchRemovalConfig(orgId?: string): Promise<{ uninstallDrainWindowHours: number }> {
+  const response = await fetchForOrg(orgId, '/devices/removal-config');
   if (!response.ok) {
     throw new Error(await getErrorMessage(response, 'Failed to load removal settings'));
   }
@@ -579,8 +582,8 @@ export async function bulkDecommissionDevices(
   return { succeeded, failed };
 }
 
-export async function clearDeviceSessions(deviceId: string): Promise<{ cleaned: number }> {
-  const response = await fetchWithAuth(`/remote/sessions/stale?deviceId=${encodeURIComponent(deviceId)}`, {
+export async function clearDeviceSessions(deviceId: string, orgId?: string): Promise<{ cleaned: number }> {
+  const response = await fetchForOrg(orgId, `/remote/sessions/stale?deviceId=${encodeURIComponent(deviceId)}`, {
     method: 'DELETE'
   });
 

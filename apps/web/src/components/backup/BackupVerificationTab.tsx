@@ -13,7 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { friendlyFetchError } from '../../lib/utils';
 import { formatBytes } from './backupDashboardHelpers';
 import { useTranslation } from 'react-i18next';
@@ -90,6 +90,7 @@ export default function BackupVerificationTab({
   deviceId: string;
   deviceStatus?: DeviceStatus;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [verifications, setVerifications] = useState<Verification[]>([]);
   const [readiness, setReadiness] = useState<Readiness | null>(null);

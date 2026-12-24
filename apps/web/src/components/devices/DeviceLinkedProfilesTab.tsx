@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link2, Link2Off, Plus } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { runAction, handleActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import LinkGroupAddMemberDialog from "./LinkGroupAddMemberDialog";
@@ -33,6 +33,7 @@ export default function DeviceLinkedProfilesTab({
 }: {
   deviceId: string;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const preview = useDeviceListPreview();
   const [data, setData] = useState<LinkGroupResponse | null>(null);

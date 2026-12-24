@@ -20,6 +20,7 @@ import {
 } from '@breeze/shared';
 
 import { fetchWithAuth } from '../../stores/auth';
+import { fetchForOrg } from '../orgFetch';
 import { runAction, ActionError } from '../runAction';
 import { showToast } from '../../components/shared/Toast';
 
@@ -140,8 +141,10 @@ export async function fetchDeviceVulnerabilities(
 export async function fetchDeviceSoftwareGroups(
   deviceId: string,
   filters: { status?: string } = {},
+  orgId?: string,
 ): Promise<DeviceVulnSoftwareResponse> {
-  const res = await fetchWithAuth(
+  const res = await fetchForOrg(
+    orgId,
     `/vulnerabilities/devices/${deviceId}/software${buildVulnQuery({ status: filters.status })}`,
   );
   if (!res.ok) {
@@ -358,12 +361,12 @@ export const remediateSummary = (d: RemediateResult): string => {
   return `${head}; ${d.skipped.length} skipped — ${summarizeSkipReasons(d.skipped)}`;
 };
 
-export async function remediateVuln(deviceVulnerabilityIds: string[]): Promise<RemediateResult> {
+export async function remediateVuln(deviceVulnerabilityIds: string[], orgId?: string): Promise<RemediateResult> {
   return runChunked<RemediateResult>(deviceVulnerabilityIds, {
     send: (batch, toast) =>
       runAction<RemediateResult>({
         request: () =>
-          fetchWithAuth('/vulnerabilities/remediate', {
+          fetchForOrg(orgId, '/vulnerabilities/remediate', {
             method: 'POST',
             headers: JSON_HEADERS,
             body: JSON.stringify({ deviceVulnerabilityIds: batch }),
@@ -397,10 +400,11 @@ export async function remediateVuln(deviceVulnerabilityIds: string[]): Promise<R
 export async function acceptVulnRisk(
   id: string,
   body: { reason: string; acceptedUntil: string },
+  orgId?: string,
 ): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth(`/vulnerabilities/${id}/accept-risk`, {
+      fetchForOrg(orgId, `/vulnerabilities/${id}/accept-risk`, {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify(body),
@@ -410,10 +414,10 @@ export async function acceptVulnRisk(
   });
 }
 
-export async function mitigateVuln(id: string, body: { note: string }): Promise<void> {
+export async function mitigateVuln(id: string, body: { note: string }, orgId?: string): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth(`/vulnerabilities/${id}/mitigate`, {
+      fetchForOrg(orgId, `/vulnerabilities/${id}/mitigate`, {
         method: 'POST',
         headers: JSON_HEADERS,
         body: JSON.stringify(body),
@@ -423,10 +427,10 @@ export async function mitigateVuln(id: string, body: { note: string }): Promise<
   });
 }
 
-export async function reopenVuln(id: string): Promise<void> {
+export async function reopenVuln(id: string, orgId?: string): Promise<void> {
   await runAction({
     request: () =>
-      fetchWithAuth(`/vulnerabilities/${id}/reopen`, {
+      fetchForOrg(orgId, `/vulnerabilities/${id}/reopen`, {
         method: 'POST',
       }),
     errorFallback: 'Failed to reopen finding',

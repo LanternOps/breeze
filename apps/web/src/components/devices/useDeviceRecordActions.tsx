@@ -19,6 +19,7 @@ import type { Device } from "./deviceTypes";
 import type { DeviceActionOptions } from "./DeviceActions";
 import { restartBitLockerOptions } from "./restartBitLockerChoice";
 import { fetchWithAuth } from "../../stores/auth";
+import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import {
   sendDeviceCommand,
   executeScript,
@@ -31,6 +32,7 @@ import {
   wakeFriendlyErrorMessage,
 } from "../../services/deviceActions";
 import { navigateTo } from "@/lib/navigation";
+import { deployDevicesPath } from "@/lib/selectionHandoff";
 import { runAction, ActionError } from "@/lib/runAction";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { admissionReasonMessage } from "../scripts/admissionReason";
@@ -350,8 +352,9 @@ export function useDeviceRecordActions({
           return;
 
         case "deploy-software":
-          // Carry the device into the deploy wizard via the hash (#2866).
-          void navigateTo(`/software#deploy=${device.id}`);
+          // Carry the device into the deploy wizard via the hash (#2866), with
+          // its organization: the wizard works in the header's, which may be another.
+          void navigateTo(deployDevicesPath([device.id], device.orgId));
           return;
 
         case "run-script":
@@ -424,7 +427,7 @@ export function useDeviceRecordActions({
         }
 
         case "clear-sessions": {
-          const result = await clearDeviceSessions(device.id);
+          const result = await clearDeviceSessions(device.id, device.orgId);
           showToast({
             type: "success",
             message: `Cleared ${result.cleaned} session${result.cleaned !== 1 ? t("deviceDetailPage.s") : ""} for ${named(device)}`,
@@ -551,7 +554,7 @@ export function useDeviceRecordActions({
 
     try {
       markSending(true);
-      const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId);
+      const result = await executeScript(script.id, [device.id], parameters, runAs, targetSessionId, device.orgId);
       const target = result.targets.find(candidate => candidate.requestedDeviceId === device.id);
       if (target?.admission === "admitted") {
         showToast({
@@ -583,7 +586,7 @@ export function useDeviceRecordActions({
   };
 
   const dialogs = device && (
-    <>
+    <RecordOrgProvider value={device.orgId || undefined}>
       {pendingRemove && (
         <RemoveDeviceDialog
           open
@@ -688,7 +691,7 @@ export function useDeviceRecordActions({
         deviceId={device.id}
         helperLifecycleMode={device.helperLifecycleMode ?? null}
       />
-    </>
+    </RecordOrgProvider>
   );
 
   return { handleAction, dialogs };

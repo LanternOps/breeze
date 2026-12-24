@@ -426,7 +426,7 @@ const RUNS: Run[] = [
     sends: { method: 'POST', path: `/devices/${ID}/oem-updates/run`, body: { reboot: 'when_finished' } },
     says: { type: 'success', message: 'Vendor updates started on alpha-01.' },
   },
-  { label: 'Deploy software', goesTo: `/software#deploy=${ID}` },
+  { label: 'Deploy software', goesTo: `/software#deploy=${ID}&org=org-1` },
   {
     label: 'Install Homebrew', os: 'macos', asks: ['Install Homebrew', 'Installs Homebrew on alpha-01 as the currently signed-in user using a pinned, checksum-verified copy of the official installer.'],
     answer: press('Install Homebrew'), sends: { method: 'POST', path: `/devices/${ID}/homebrew-bootstrap`, body: undefined },

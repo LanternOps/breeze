@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ShieldCheck, RefreshCw } from "lucide-react";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { hasProbeLimitNotCollected } from "@/lib/complianceProbeLimit";
@@ -50,6 +50,7 @@ export default function DeviceComplianceTab({
   deviceId,
   timezone,
 }: DeviceComplianceTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const [rows, setRows] = useState<ComplianceRow[]>([]);
   const [loading, setLoading] = useState(true);

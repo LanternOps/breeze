@@ -52,6 +52,8 @@ import { deviceActionFor } from "../devices/list/deviceActions";
 import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
 import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
 import { showToast } from "../shared/Toast";
+import { applyOrgSwitch, consumeSwitchToast } from "../../lib/orgSwitch";
+import { useOrgStore } from "../../stores/orgStore";
 import type { MatchingResolution } from "../shared/list/types";
 type SoftwareItem = {
   id: string;
@@ -115,6 +117,8 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
  *                            wizard with those devices pre-selected, then the
  *                            hash is cleared the same way (links written
  *                            before the reference form; up to 200 ids).
+ *   #deploy=<id>&org=<org> → the same, from a device's record: switches the
+ *                            header to the device's organization first.
  *   #versions=<catalogId>  → consumed once the catalog has loaded (#6960):
  *                            opens that package on its Versions tab (the
  *                            Security Agents "upload the SentinelOne MSI" deep
@@ -329,6 +333,8 @@ export default function SoftwareCatalog() {
     setDeployDeviceIds(ids);
     setShowDeployWizard(true);
   };
+  // Devices of a link that names their organization, until the header stands on it.
+  const [orgDeploy, setOrgDeploy] = useState<{ ids: string[]; orgId: string } | null>(null);
   // An "all matching" selection handed over by the device list, to resolve.
   const [matchingHandoff, setMatchingHandoff] = useState<Extract<
     HandoffSelection<DeviceListQuery>,
@@ -342,6 +348,10 @@ export default function SoftwareCatalog() {
     const consumeDeployHash = () => {
       if (!window.location.hash.replace(/^#/, "").startsWith("deploy=")) return;
       const target = parseDeployHash(window.location.hash);
+      if (target?.kind === "ids" && target.orgId) {
+        setOrgDeploy({ ids: target.ids, orgId: target.orgId });
+        return;
+      }
       replaceUrl(window.location.pathname + window.location.search);
       if (!target) return;
       if (target.kind === "ids") {
@@ -438,6 +448,43 @@ export default function SoftwareCatalog() {
       .map((item) => (edits.over === library.data && edits.byId[item.id] ? { ...item, ...edits.byId[item.id] } : item)) ?? null,
     [library.data, deletedIds, edits],
   );
+  const headerOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  const orgListSettled = useOrgStore((s) => s.organizationsLoaded || s.error !== null);
+  // The wizard reads and deploys in the header's organization, so a link that
+  // names the devices' own moves the header there first and says so.
+  useEffect(() => {
+    if (!orgDeploy) return;
+    const { ids, orgId } = orgDeploy;
+    const clearHash = () => replaceUrl(window.location.pathname + window.location.search);
+    if (orgId === headerOrgId) {
+      setOrgDeploy(null);
+      clearHash();
+      openDeployForDevices(ids);
+      return;
+    }
+    if (!orgListSettled) return; // can't tell yet whether the user can open that organization
+    setOrgDeploy(null);
+    const target = organizations.find((org) => org.id === orgId);
+    if (!target) {
+      clearHash();
+      showToast({ type: "warning", message: i18n.t("common:layout.org.toast.linkedOrgUnavailable") });
+      return;
+    }
+    // "Switch and stay": this address with its hash, so the page is not left.
+    const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    applyOrgSwitch(target.id, i18n.t("common:layout.org.toast.switched", { name: target.name }), here)
+      .catch((err: unknown) => {
+        // The header moved before the failure, so the wizard still works for the right organization.
+        consumeSwitchToast();
+        console.error("[software] organization switch for a deploy link failed", err);
+      })
+      .finally(() => {
+        clearHash();
+        rereadLibrary();
+        openDeployForDevices(ids);
+      });
+  }, [orgDeploy, headerOrgId, organizations, orgListSettled, rereadLibrary]);
   const [editing, setEditing] = useState<SoftwareItem | null>(null);
   // For the deploy wizard, which holds a list of its own.
   const [changedPackage, setChangedPackage] = useState<{ id: string; name: string; vendor: string } | undefined>();

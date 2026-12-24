@@ -96,6 +96,7 @@ import OperatorTaskActivityFeed from "../aiOperator/OperatorTaskActivityFeed";
 import DeviceAnomaliesPanel from "./DeviceAnomaliesPanel";
 import DeviceStorageCard from "./storage/DeviceStorageCard";
 import { useMlFeatureFlags } from "@/hooks/useMlFeatureFlags";
+import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import type { DeviceTabCounts } from "./deviceTabCounts";
 import DeviceReliabilityPanel from "./DeviceReliabilityPanel";
 import DeviceMonitoringTab from "./DeviceMonitoringTab";
@@ -108,7 +109,7 @@ import ExtensionSlotHost, {
   useExtensionSlotDescriptors,
 } from "../extensions/ExtensionSlotHost";
 
-type CoreTab =
+export type CoreTab =
   | "overview"
   | "details"
   | "hardware"
@@ -446,7 +447,7 @@ export default function DeviceDetails({
   // badge here instead, using the SAME client-side signal
   // DeviceAnomaliesPanel already uses to render "Anomaly detection
   // disabled".
-  const mlFlags = useMlFeatureFlags();
+  const mlFlags = useMlFeatureFlags(device.orgId || undefined);
   const anomaliesDisabled = mlFlags.isDisabled("ml.anomalies.enabled");
   useEffect(() => {
     setTabCounts(null);
@@ -1156,14 +1157,19 @@ export default function DeviceDetails({
     onTabChange: switchTab,
   };
 
-  return renderRecord ? (
-    renderRecord(layout)
-  ) : (
-    <RecordPage<Device>
-      {...layout}
-      record={device}
-      status="ready"
-      home={{ href: "/devices", label: t("deviceDetailPage.backToDevices") }}
-    />
+  // Every tab and action below asks for the device's organization, whatever the header stands on.
+  return (
+    <RecordOrgProvider value={device.orgId || undefined}>
+      {renderRecord ? (
+        renderRecord(layout)
+      ) : (
+        <RecordPage<Device>
+          {...layout}
+          record={device}
+          status="ready"
+          home={{ href: "/devices", label: t("deviceDetailPage.backToDevices") }}
+        />
+      )}
+    </RecordOrgProvider>
   );
 }

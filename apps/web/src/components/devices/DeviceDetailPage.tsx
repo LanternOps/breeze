@@ -13,6 +13,7 @@ import { useRecentsStore } from "../../stores/recentsStore";
 import { useAiStore } from "@/stores/aiStore";
 import { navigateTo } from "@/lib/navigation";
 import { useOrgStore } from "@/stores/orgStore";
+import { RecordOrgProvider } from "@/hooks/useRecordOrg";
 import { deviceListCrumbHref } from "./deviceListCrumbHref";
 import { applyOrgSwitch } from "@/lib/orgSwitch";
 import { deviceScriptsHash } from "@/lib/deviceScriptsLink";
@@ -343,7 +344,9 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           },
         ]}
       />
-      <ActiveSessionsBanner key={device.id} deviceId={device.id} deviceStatus={device.status} />
+      <RecordOrgProvider value={device.orgId || undefined}>
+        <ActiveSessionsBanner key={device.id} deviceId={device.id} deviceStatus={device.status} />
+      </RecordOrgProvider>
       <DeviceDetails
         device={device}
         metricsSampledAt={metricsSampledAt}

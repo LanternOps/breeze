@@ -10,7 +10,7 @@ import {
   XCircle,
   Zap,
 } from "lucide-react";
-import { fetchWithAuth } from "@/stores/auth";
+import { useRecordFetch, type RecordFetch } from "@/hooks/useRecordOrg";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { friendlyFetchError } from "@/lib/utils";
 import { throwIfNotOk } from "@/lib/httpError";
@@ -57,16 +57,17 @@ type DeviceSecurityStatusProps = {
 async function readDeviceSecurity(
   deviceId: string | undefined,
   signal: AbortSignal,
+  request: RecordFetch,
 ): Promise<{ device: DeviceSecurity | null }> {
   let resolvedDeviceId = deviceId;
   if (!resolvedDeviceId) {
     const list = await readBody<{ data?: { deviceId: string }[] }>(
-      await fetchWithAuth("/security/status?limit=1", { signal }),
+      await request("/security/status?limit=1", { signal }),
     );
     resolvedDeviceId = list.data?.[0]?.deviceId;
   }
   if (!resolvedDeviceId) return { device: null };
-  const response = await fetchWithAuth(`/security/status/${resolvedDeviceId}`, {
+  const response = await request(`/security/status/${resolvedDeviceId}`, {
     signal,
   });
   // The route leaves out decommissioned devices: no data for this one, not a fault.
@@ -84,8 +85,9 @@ export default function DeviceSecurityStatus({
   showAvActions = false,
 }: DeviceSecurityStatusProps) {
   const { t } = useTranslation("security");
+  const fetchWithAuth = useRecordFetch();
   const read = useRead(deviceId ?? "first", (_key, signal) =>
-    readDeviceSecurity(deviceId, signal),
+    readDeviceSecurity(deviceId, signal, fetchWithAuth),
   );
   let content: JSX.Element;
   if (read.data?.device) {
@@ -146,6 +148,7 @@ function SecurityStatusDetails({
   showAvActions: boolean;
 }) {
   const { t } = useTranslation("security");
+  const fetchWithAuth = useRecordFetch();
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string>();
   const runQuickScan = async () => {

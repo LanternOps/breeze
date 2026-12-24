@@ -4,7 +4,7 @@ import { Terminal, RefreshCw, Eye, X, ChevronDown, ChevronRight, ChevronUp, Copy
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime as formatUserDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { navigateTo } from '@/lib/navigation';
 import { handleActionError } from '@/lib/runAction';
 import {
@@ -355,6 +355,7 @@ function QueuedExpiry({
 }
 
 export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlightExecutionId, deviceStatus }: DeviceScriptHistoryProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   const { t: tScripts } = useTranslation('scripts');
   const [executions, setExecutions] = useState<ScriptExecution[]>([]);
@@ -533,6 +534,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         errorFallback: tScripts('executionHistory.errors.cancelFailed'),
         noLongerCancellableMessage: tScripts('executionHistory.errors.noLongerCancellable'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
+        orgId: orgId || undefined,
       });
       await fetchHistory(true);
     } catch (err) {
@@ -585,6 +587,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
       parameters,
       runAs,
       tScripts('scriptExecutionsPage.errors.execute'),
+      orgId || undefined,
     ).catch((err: unknown) => {
       // It may be running, and the message points to the runs. The message does not wait for them.
       if (err instanceof UnknownOutcomeError) void fetchHistory(true);

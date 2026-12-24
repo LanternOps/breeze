@@ -1754,7 +1754,8 @@
       "too_long": "« {{name}} » est trop long : la longueur maximale est de {{max}}.",
       "pattern_mismatch": "« {{name}} » ne respecte pas le modèle défini pour ce champ : {{pattern}}",
       "out_of_range": "« {{name}} » est en dehors de la plage définie pour ce champ."
-    }
+    },
+    "customFieldsLoadFailed": "Impossible de charger les champs personnalisés"
   },
   "deviceIpHistoryTab": {
     "true": "Vrai",

@@ -177,7 +177,7 @@ describe('DeviceDetails tab layout', () => {
     useOrgStore.setState({ currentOrgId: 'org-1' });
     render(<DeviceDetails device={device} />);
 
-    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/config/ml-feature-flags')));
+    await waitFor(() => expect(fetchWithAuthMock).toHaveBeenCalledWith(expect.stringContaining('/config/ml-feature-flags'), { orgIdOverride: 'org-1' }));
     // Not promoted into the primary row (an enabled org would show it there,
     // badged "2" — see the sibling Tickets-promotion test above).
     expect(screen.queryByRole('tab', { name: /anomalies/i })).toBeNull();

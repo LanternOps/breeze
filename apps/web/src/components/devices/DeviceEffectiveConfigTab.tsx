@@ -30,7 +30,7 @@ import {
 import type { ConfigFeatureType } from "@breeze/shared";
 
 import { friendlyFetchError } from "../../lib/utils";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { configFeatureLabel, configTargetLevelLabel } from "../configurationPolicies/configPolicyLabels";
@@ -351,6 +351,7 @@ type DeviceEffectiveConfigTabProps = {
 export default function DeviceEffectiveConfigTab({
   deviceId,
 }: DeviceEffectiveConfigTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const jwtClaims = useJwtClaims();
   const [data, setData] = useState<EffectiveConfiguration | null>(null);

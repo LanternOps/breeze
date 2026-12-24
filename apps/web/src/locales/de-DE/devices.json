@@ -1754,7 +1754,8 @@
       "too_long": "„{{name}}“ ist zu lang: Die Höchstlänge beträgt {{max}}.",
       "pattern_mismatch": "„{{name}}“ entspricht nicht dem Muster dieses Feldes: {{pattern}}",
       "out_of_range": "„{{name}}“ liegt außerhalb des Bereichs dieses Feldes."
-    }
+    },
+    "customFieldsLoadFailed": "Die benutzerdefinierten Felder konnten nicht geladen werden"
   },
   "deviceIpHistoryTab": {
     "true": "wahr",

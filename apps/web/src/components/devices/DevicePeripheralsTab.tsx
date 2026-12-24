@@ -2,7 +2,8 @@ import type { ReactNode } from 'react';
 import { Usb, ShieldAlert, Activity, Shield } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordOrgId } from '@/hooks/useRecordOrg';
+import { fetchForOrg } from '@/lib/orgFetch';
 import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { MissingValue } from '../shared/states/MissingValue';
 import { StateRegion } from '../shared/states/StateRegion';
@@ -65,9 +66,9 @@ function formatDateTime(value?: string, timezone?: string) {
   return Number.isNaN(d.getTime()) ? value : formatUserDateTime(d, timezone ? { timeZone: timezone } : undefined);
 }
 
-async function readEvents(deviceId: string): Promise<PeripheralEvent[]> {
+async function readEvents(deviceId: string, orgId?: string): Promise<PeripheralEvent[]> {
   const body = await readBody<{ data?: PeripheralEvent[] } | PeripheralEvent[]>(
-    await fetchWithAuth(`/peripherals/activity?deviceId=${deviceId}&limit=50`),
+    await fetchForOrg(orgId, `/peripherals/activity?deviceId=${deviceId}&limit=50`),
   );
   const rows = Array.isArray(body) ? body : body.data;
   if (!Array.isArray(rows)) throw new Error('Unexpected peripheral events response');
@@ -76,9 +77,9 @@ async function readEvents(deviceId: string): Promise<PeripheralEvent[]> {
 
 // The device's EFFECTIVE set (site/group/device targeting + partner-wide
 // rows), resolved server-side — not every active policy of the org (#9621).
-async function readPolicies(deviceId: string): Promise<PeripheralPolicy[]> {
+async function readPolicies(deviceId: string, orgId?: string): Promise<PeripheralPolicy[]> {
   const body = await readBody<{ data?: EffectivePolicy[] }>(
-    await fetchWithAuth(`/peripherals/devices/${deviceId}/effective`),
+    await fetchForOrg(orgId, `/peripherals/devices/${deviceId}/effective`),
   );
   if (!Array.isArray(body.data)) throw new Error('Unexpected policies response');
   return body.data.map((p) => ({
@@ -129,8 +130,9 @@ function ReadList<T>({ read, label, errorTitle, emptyText, testId, children }: {
 
 export default function DevicePeripheralsTab({ deviceId, timezone }: DevicePeripheralsTabProps) {
   const { t } = useTranslation('devices');
-  const events = useRead(deviceId, readEvents);
-  const policies = useRead(deviceId, readPolicies);
+  const orgId = useRecordOrgId();
+  const events = useRead(deviceId, (id) => readEvents(id, orgId));
+  const policies = useRead(deviceId, (id) => readPolicies(id, orgId));
   const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
   const recent = (rows: PeripheralEvent[]) => rows.filter((e) => new Date(e.occurredAt).getTime() > oneDayAgo);
 

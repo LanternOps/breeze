@@ -15,7 +15,7 @@ import {
 import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch, type RecordFetch } from '@/hooks/useRecordOrg';
 import SnapshotIntegrityBadge from './SnapshotIntegrityBadge';
 import ReadFailed from '../shared/ReadFailed';
 import AccessDenied from '../shared/AccessDenied';
@@ -277,9 +277,9 @@ const readUrl = (name: BackupRead, deviceId: string): string => ({
 /** A read's body, or why there is none. `error: null` is an ended session, which the auth redirect handles. */
 type ReadOutcome = { body: unknown } | { error: LoadError | null };
 
-async function readOne(name: BackupRead, deviceId: string): Promise<ReadOutcome> {
+async function readOne(name: BackupRead, deviceId: string, request: RecordFetch): Promise<ReadOutcome> {
   try {
-    const res = await fetchWithAuth(readUrl(name, deviceId));
+    const res = await request(readUrl(name, deviceId));
     // Own-org readers may lack backup:read. Older servers have no series route.
     if (name === 'series' && (res.status === 403 || res.status === 404)) return { body: null };
     if (!res.ok) return { error: loadErrorFromStatus(res.status, await res.json().catch(() => null)) };
@@ -306,6 +306,7 @@ export default function DeviceBackupTab(props: DeviceBackupTabProps) {
 }
 
 function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const { can } = usePermissions();
   const [openSeries, setOpenSeries] = useState<SeedSeries[]>([]);
@@ -338,7 +339,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const fetchData = useCallback(async (names: readonly BackupRead[] = ALL_READS) => {
     const latest = latestFetchRef.current;
     const started = names.map((name) => ({ name, id: ++latest[name] }));
-    const outcomes = await Promise.all(names.map((name) => readOne(name, deviceId)));
+    const outcomes = await Promise.all(names.map((name) => readOne(name, deviceId, fetchWithAuth)));
     const settled = started
       .map(({ name, id }, i) => ({ name, id, outcome: outcomes[i]! }))
       .filter(({ name, id }) => id === latest[name]);

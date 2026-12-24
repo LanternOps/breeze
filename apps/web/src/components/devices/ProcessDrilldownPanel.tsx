@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { Dialog } from '../shared/Dialog';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -24,6 +24,7 @@ type Props = {
 type EmptyKind = null | 'none-recorded' | 'none-near-time';
 
 export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('devices');
   // Effects use the stable translator so a locale change does not re-run them
   // (#3632); JSX keeps the plain `t` so rendered text still re-translates.

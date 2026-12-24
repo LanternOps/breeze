@@ -46,7 +46,7 @@ describe('ChangeSiteModal — bulk variant', () => {
   it('lists only the selection org\'s sites (the API narrows to the viewer\'s allowlist)', async () => {
     rigFetch(json(200, { results: [], summary: { moved: 0, total: 0 } }));
     render(<ChangeSiteModal devices={[dev('d1', 'site-hq', 'HQ'), dev('d2', 'site-lab', 'Lab')]} isOpen onClose={vi.fn()} onSaved={vi.fn()} onBulkMoved={vi.fn()} />);
-    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/sites?organizationId=org-1&page=1&limit=100', undefined));
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/orgs/sites?organizationId=org-1&page=1&limit=100', { orgIdOverride: 'org-1' }));
     expect(await screen.findByRole('option', { name: 'Branch' })).toBeTruthy();
   });
 

@@ -1754,7 +1754,8 @@
       "too_long": "“{{name}}” é longo demais: o comprimento máximo é {{max}}.",
       "pattern_mismatch": "“{{name}}” não corresponde ao padrão definido para este campo: {{pattern}}",
       "out_of_range": "“{{name}}” está fora do intervalo definido para este campo."
-    }
+    },
+    "customFieldsLoadFailed": "Não foi possível carregar os campos personalizados"
   },
   "deviceIpHistoryTab": {
     "true": "true",

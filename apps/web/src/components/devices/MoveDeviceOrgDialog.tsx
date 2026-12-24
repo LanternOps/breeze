@@ -136,7 +136,7 @@ export default function MoveDeviceOrgDialog({
     if (!open) return;
     let cancelled = false;
     setPolicyAssignments([]);
-    fetchWithAuth(`/configuration-policies/assignments/target?level=device&targetId=${device.id}`)
+    fetchWithAuth(`/configuration-policies/assignments/target?level=device&targetId=${device.id}`, device.orgId ? { orgIdOverride: device.orgId } : {})
       .then(async (res) => {
         if (!res.ok) return;
         const body = await res.json();
@@ -144,7 +144,7 @@ export default function MoveDeviceOrgDialog({
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [open, device.id]);
+  }, [open, device.id, device.orgId]);
 
   const targets = useMemo(
     () => organizations.filter((o) => o.id !== device.orgId && MOVE_TARGET_STATUSES.has(o.status)),
@@ -169,7 +169,7 @@ export default function MoveDeviceOrgDialog({
     // The route defaults to 50 (utils/pagination.ts) and caps at 100, and a
     // site missing from this list is a target the tech simply cannot move to
     // — `fetchAllSites` pages to exhaustion instead of a single fixed limit.
-    fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${targetOrgId}`)
+    fetchAllSites<SiteOption>(`/orgs/sites?organizationId=${targetOrgId}`, { orgIdOverride: targetOrgId })
       .then((list) => {
         if (cancelled) return;
         setSites(list);

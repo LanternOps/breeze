@@ -12,7 +12,7 @@ import {
 
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { formatBytes } from './backupDashboardHelpers';
 import { HEALTH_DOT_CLASS, HISTORY_CELL_CLASS } from './backupHealthBuckets';
@@ -51,6 +51,7 @@ export default function ExternalBackupCard({
   onUnlinked?: () => void;
   onPresenceChange?: (present: boolean) => void;
 }) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const [row, setRow] = useState<ProviderDeviceRow | null>(null);
   const [error, setError] = useState<string | null>(null);

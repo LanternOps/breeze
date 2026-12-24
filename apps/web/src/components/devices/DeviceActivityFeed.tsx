@@ -22,7 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { formatDateTime } from "@/lib/dateTimeFormat";
-import { fetchWithAuth } from "../../stores/auth";
+import { useRecordFetch } from "@/hooks/useRecordOrg";
 import HashLink from "../shared/HashLink";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
@@ -159,6 +159,7 @@ export default function DeviceActivityFeed({
   onToggleCollapse,
   onHasContentChange,
 }: DeviceActivityFeedProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation("devices");
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [activeAlerts, setActiveAlerts] = useState(0);

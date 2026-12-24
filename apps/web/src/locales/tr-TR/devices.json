@@ -1754,7 +1754,8 @@
       "too_long": "“{{name}}” çok uzun: en fazla uzunluk {{max}}.",
       "pattern_mismatch": "“{{name}}” bu alan için tanımlanan desene uymuyor: {{pattern}}",
       "out_of_range": "“{{name}}” bu alan için tanımlanan aralığın dışında."
-    }
+    },
+    "customFieldsLoadFailed": "Özel alanlar yüklenemedi"
   },
   "deviceIpHistoryTab": {
     "true": "doğru",
