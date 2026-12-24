@@ -998,7 +998,9 @@
         "every6Hours": "Cada 6 horas",
         "dailyAtMidnight": "Diariamente a medianoche",
         "weekdaysAt9am": "Entre semana a las 9 a.m.",
-        "weeklySunday": "Semanal (domingo)"
+        "weeklySunday": "Semanal (domingo)",
+        "quietPeriodSkipsRuns": "Entre dos ejecuciones de la programación puede haber solo {{distance}}. Un dispositivo omite cada ejecución que llega antes de que termine el período de espera.",
+        "quietPeriodSetZero": "Poner el período de espera en 0"
       }
     },
     "disableWebhookNote": "Este flujo tiene un disparador de webhook. Si lo vuelves a habilitar después de editarlo, se borra el secreto del webhook y el remitente necesitará el nuevo secreto.",

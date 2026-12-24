@@ -1547,6 +1547,26 @@ describe('TicketWorkbench pending/on_hold prompt', () => {
     expect(screen.getByTestId('ticket-workbench-status')).toHaveValue('pending');
   });
 
+  it('says the status change was not saved when the ticket is closed with the form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
+    const { unmount } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'pending' } });
+    showToast.mockClear();
+    unmount();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }));
+  });
+
+  it('says nothing when the ticket is closed without a form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
+    const { unmount } = render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    showToast.mockClear();
+    unmount();
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('says the status change was not saved when the resolve form is left by switching tickets', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
     const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);

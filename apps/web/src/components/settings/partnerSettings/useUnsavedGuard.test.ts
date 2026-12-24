@@ -1,5 +1,5 @@
 import { renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useUnsavedGuard } from './useUnsavedGuard';
 
@@ -156,6 +156,73 @@ describe('useUnsavedGuard (#12622)', () => {
       clickLink('/devices', {}, {}, (e) => e.preventDefault());
       unmount();
       expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe('browser Back and Forward', () => {
+    // Stands in for Astro's router: it takes every popstate that reaches it.
+    const router = vi.fn();
+    const settled = () => new Promise((done) => setTimeout(done, 50));
+
+    beforeEach(() => {
+      router.mockReset();
+      window.addEventListener('popstate', router);
+      history.pushState({ index: 1 }, '', '/list');
+      history.pushState({ index: 2 }, '', '/new');
+    });
+    afterEach(() => window.removeEventListener('popstate', router));
+
+    it('Cancel asks once and leaves the page and its address as they were', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      history.back();
+      await settled();
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(router).not.toHaveBeenCalled();
+      expect(location.pathname).toBe('/new');
+      expect(history.state).toEqual({ index: 2 });
+      // A second Back asks again.
+      history.back();
+      await settled();
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(location.pathname).toBe('/new');
+    });
+
+    it('Leave goes back, asked once', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      history.back();
+      await settled();
+      expect(router).toHaveBeenCalledTimes(1);
+      expect(location.pathname).toBe('/list');
+      expect(isBlocked('astro:before-preparation')).toBe(false);
+      expect(isBlocked('beforeunload')).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('puts the address back when the entry has no number of its own', async () => {
+      history.replaceState(null, '', '/new#patch');
+      vi.spyOn(window, 'confirm').mockReturnValue(false);
+      renderHook(() => useUnsavedGuard(true, MESSAGE));
+      history.back();
+      await settled();
+      expect(location.pathname + location.hash).toBe('/new#patch');
+      expect(router).not.toHaveBeenCalled();
+    });
+
+    it('does not ask for a step inside the page or on a clean page', async () => {
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      const { rerender } = renderHook(({ dirty }) => useUnsavedGuard(dirty, MESSAGE), { initialProps: { dirty: true } });
+      location.hash = 'patch';
+      await settled();
+      history.back();
+      await settled();
+      expect(location.pathname + location.hash).toBe('/new');
+      rerender({ dirty: false });
+      history.back();
+      await settled();
+      expect(location.pathname).toBe('/list');
+      expect(confirm).not.toHaveBeenCalled();
     });
   });
 });

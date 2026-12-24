@@ -998,7 +998,9 @@
         "every6Hours": "Ogni 6 ore",
         "dailyAtMidnight": "Ogni giorno a mezzanotte",
         "weekdaysAt9am": "Giorni feriali alle 9:00",
-        "weeklySunday": "Ogni settimana (domenica)"
+        "weeklySunday": "Ogni settimana (domenica)",
+        "quietPeriodSkipsRuns": "Tra due esecuzioni della pianificazione possono esserci solo {{distance}}. Un dispositivo salta ogni esecuzione che arriva prima della fine del periodo di quiete.",
+        "quietPeriodSetZero": "Imposta il periodo di quiete a 0"
       }
     },
     "disableWebhookNote": "Questo flusso ha un trigger webhook. Riabilitarlo dopo la modifica cancella il segreto del webhook, e il mittente avrà bisogno del nuovo segreto.",

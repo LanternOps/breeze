@@ -32,7 +32,7 @@ export default function HardwareMonitoringTab({policyId,existingLink,parentLink,
   const result=await save(id,{featureType:'hardware_monitoring',featurePolicyId:null,inlineSettings:{...parsed.data}});
   if(result)onLinkChanged(result,'hardware_monitoring');
  };
- const discard=async()=>{if(existingLink&&await remove(existingLink.id))onLinkChanged(null,'hardware_monitoring');};
+ const discard=async()=>{if(existingLink&&await remove(existingLink.id, { toParent: !!parentLink }))onLinkChanged(null,'hardware_monitoring');};
  const meta=FEATURE_META.hardware_monitoring;
  return (
   <FeatureTabShell

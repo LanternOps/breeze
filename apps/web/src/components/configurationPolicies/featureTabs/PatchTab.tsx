@@ -897,7 +897,7 @@ export default function PatchTab({
               <label
                 key={option.value}
                 className={cn(
-                  "flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
+                  "relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
                   settings.offlineBehavior === option.value
                     ? "border-primary/40 bg-primary/10 text-primary"
                     : "border-muted text-muted-foreground hover:text-foreground",
@@ -910,7 +910,7 @@ export default function PatchTab({
                   data-testid={`patch-offline-behavior-${option.value}`}
                   checked={settings.offlineBehavior === option.value}
                   onChange={() => update("offlineBehavior", option.value)}
-                  className="hidden"
+                  className="sr-only"
                 />
                 <span className="font-medium text-foreground">
                   {option.label}
@@ -936,7 +936,7 @@ export default function PatchTab({
             <label
               key={option.value}
               className={cn(
-                "flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
+                "relative has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring flex cursor-pointer flex-col gap-1 rounded-md border p-3 text-sm transition",
                 settings.rebootPolicy === option.value
                   ? "border-primary/40 bg-primary/10 text-primary"
                   : "border-muted text-muted-foreground hover:text-foreground",
@@ -948,7 +948,7 @@ export default function PatchTab({
                 value={option.value}
                 checked={settings.rebootPolicy === option.value}
                 onChange={() => update("rebootPolicy", option.value)}
-                className="hidden"
+                className="sr-only"
               />
               <span className="font-medium text-foreground">
                 {option.label}

@@ -56,6 +56,39 @@ describe('PolicyLinkSelector when the policies cannot be read', () => {
   });
 });
 
+describe('PolicyLinkSelector for the policy of one organization', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const list = [
+    { id: 'own', name: 'Own', orgId: 'org-a' },
+    { id: 'all', name: 'For all', orgId: null },
+    { id: 'other', name: 'Other customer', orgId: 'org-b' },
+  ];
+  const offered = async () => {
+    const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
+    return [...select.options].map((o) => o.value).filter(Boolean);
+  };
+
+  it('reads and offers only its own items and those for all organizations', async () => {
+    m.fetchWithAuth.mockResolvedValue(json({ data: list }));
+    render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId={null} onSelect={vi.fn()} policyOrgId="org-a" />);
+    expect(await offered()).toEqual(['own', 'all']);
+    expect(m.fetchWithAuth.mock.calls[0]![0]).toBe('/software-policies?orgId=org-a');
+  });
+
+  it('a policy for all organizations is offered only items for all organizations', async () => {
+    m.fetchWithAuth.mockResolvedValue(json({ data: list }));
+    render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId={null} onSelect={vi.fn()} policyOrgId={null} />);
+    expect(await offered()).toEqual(['all']);
+  });
+
+  it('a stored link to another organization keeps its place and its name', async () => {
+    m.fetchWithAuth.mockResolvedValue(json({ data: list }));
+    render(<PolicyLinkSelector fetchUrl="/software-policies" selectedId="other" onSelect={vi.fn()} policyOrgId="org-a" />);
+    expect(await offered()).toEqual(['other', 'own', 'all']);
+    expect(screen.getByRole('option', { name: 'Other customer' })).toBeInTheDocument();
+  });
+});
+
 describe('PolicyLinkSelector when the list holds only a part', () => {
   beforeEach(() => vi.clearAllMocks());
   const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, name: `Policy ${i + 1}` }));

@@ -132,7 +132,7 @@ describe('SoftwarePolicyTab — a linked policy outside of the list', () => {
 });
 
 describe('SoftwarePolicyTab — policies of other organizations', () => {
-  it('says the organization beside the name, for the others only', async () => {
+  it('offers none of them, and says the organization beside a stored one', async () => {
     useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Alpha Ltd' }, { id: 'o2', name: 'Beta Ltd' }] as never });
     const data = [
       { id: 'a', name: 'Browsers', orgId: 'o1' },
@@ -147,7 +147,7 @@ describe('SoftwarePolicyTab — policies of other organizations', () => {
     render(<SoftwarePolicyTab {...baseProps} orgId="o1" parentLink={parentLink('far')} />);
     await screen.findByRole('option', { name: 'Games' });
     await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Select a policy...', 'Stored (Beta Ltd)', 'Browsers', 'Browsers (Beta Ltd)', 'Games', 'Tools (another organization)',
+      'Select a policy...', 'Stored (Beta Ltd)', 'Browsers', 'Games',
     ]));
     useOrgStore.setState({ organizations: [] });
   });

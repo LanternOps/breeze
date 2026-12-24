@@ -225,7 +225,9 @@
         "continueHelp": "If a step cannot be started on a device, the remaining steps still run on that device.",
         "stopAndNotify": "Stop and notify",
         "stopAndNotifyHelp": "If a step cannot be started on a device, the remaining steps do not run on that device, and the channels of this automation’s Send Notification steps are told. Without such a step, nobody is notified.",
-        "failedStepMeaning": "Only a step that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what a step does on the device afterwards stops nothing and notifies nobody."
+        "failedStepMeaning": "Only a step that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what a step does on the device afterwards stops nothing and notifies nobody.",
+        "quietPeriodSkipsRuns": "Two runs of the schedule can be only {{distance}} apart. A device skips every run that comes before the quiet period is over.",
+        "quietPeriodSetZero": "Set quiet period to 0"
       },
       "backupTab": {
         "daily": "Daily",
@@ -576,7 +578,6 @@
         "addComplianceRule": "Add Compliance Rule",
         "noComplianceRuleSetsConfiguredYet": "No compliance rule sets configured yet.",
         "addComplianceRule2": "Add Compliance Rule",
-        "rule": "rule",
         "ruleSetName": "Rule Set Name",
         "eGRequiredSecuritySoftware": "e.g. Required Security Software",
         "complianceRules": "Compliance Rules",
@@ -613,7 +614,6 @@
         "checkIntervalMinutes": "Check Interval (minutes)",
         "untitledRuleSet": "Untitled Rule Set",
         "duplicateRuleSetName": "More than one rule set is named \"{{name}}\". Give each rule set its own name.",
-        "s": "s",
         "script": "script",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -629,7 +629,9 @@
         "ruleVersionRequired": "Enter a version, or choose “Any version”.",
         "ruleNumberRequired": "Enter a number. Without it, this rule fails on every device.",
         "rulesIncomplete": "A rule in “{{name}}” lacks what it needs and could only fail. Complete the marked fields.",
-        "ruleSetIncomplete": "Incomplete"
+        "ruleSetIncomplete": "Incomplete",
+        "ruleCount_one": "{{count}} rule",
+        "ruleCount_other": "{{count}} rules"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Permanently delete removed devices",
@@ -998,10 +1000,11 @@
         "chooseAScriptToRunWhenThis": "Choose a script to run when this rule fails compliance",
         "searchScripts": "Search scripts...",
         "allCategories": "All Categories",
-        "scriptSAvailable": "script(s) available",
         "noScriptsAvailable": "No scripts available",
         "noScriptsMatchYourSearch": "No scripts match your search",
-        "partial": "Shows the first {{shown}} scripts. The others cannot be chosen here."
+        "partial": "Shows the first {{shown}} scripts. The others cannot be chosen here.",
+        "scriptsAvailable_one": "{{count}} script available",
+        "scriptsAvailable_other": "{{count}} scripts available"
       },
       "remoteAccessTab": {
         "desktopAccess": "Desktop Access",
@@ -1466,65 +1469,86 @@
         "notInList": "Stored choice, not in this list",
         "notInFirst": "Stored choice {{id}}, not in the first {{shown}}",
         "nameNotRead": "Stored choice, its name could not be read"
-      }
+      },
+      "removedDone": "Removed from this policy",
+      "resetToParentDone": "Reset: the parent policy's settings apply again"
     },
     "featureNames": {
       "patch": {
-        "label": "Patches"
+        "label": "Patches",
+        "description": "Patch management settings"
       },
       "monitors": {
-        "label": "Monitors"
+        "label": "Monitors",
+        "description": "Monitors attached to this policy: condition, response, delivery and escalation in one object"
       },
       "backup": {
-        "label": "Backup"
+        "label": "Backup",
+        "description": "Backup schedule and retention"
       },
       "security": {
-        "label": "Security"
+        "label": "Security",
+        "description": "Security policy settings"
       },
       "maintenance": {
-        "label": "Maintenance"
+        "label": "Maintenance",
+        "description": "Maintenance window settings"
       },
       "compliance": {
-        "label": "Compliance"
+        "label": "Compliance",
+        "description": "Compliance rules and enforcement"
       },
       "automation": {
-        "label": "Automations"
+        "label": "Automations",
+        "description": "Automated tasks and responses"
       },
       "event_log": {
-        "label": "Event Logs"
+        "label": "Event Logs",
+        "description": "Event log collection tuning & retention"
       },
       "software_policy": {
-        "label": "Software Policy"
+        "label": "Software Policy",
+        "description": "Allowlist/blocklist software rules"
       },
       "sensitive_data": {
-        "label": "Data Discovery"
+        "label": "Data Discovery",
+        "description": "Sensitive data scanning configuration"
       },
       "peripheral_control": {
-        "label": "Peripheral Control"
+        "label": "Peripheral Control",
+        "description": "USB, Bluetooth, and Thunderbolt device policies"
       },
       "warranty": {
-        "label": "Warranty"
+        "label": "Warranty",
+        "description": "Warranty expiry alert thresholds"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "End-user Breeze Assist tray application"
       },
       "remote_access": {
-        "label": "Remote Access"
+        "label": "Remote Access",
+        "description": "Remote desktop, proxy tunnels, and session limits"
       },
       "pam": {
-        "label": "Privileged Access"
+        "label": "Privileged Access",
+        "description": "Windows UAC elevation prompt capture (PAM)"
       },
       "vulnerability": {
-        "label": "Vulnerability Scanning"
+        "label": "Vulnerability Scanning",
+        "description": "Enable per-device CVE correlation (vulnerability detection)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "Silently sign in OneDrive, enforce Files On-Demand and Known Folder Move, and auto-mount SharePoint libraries per user."
       },
       "device_lifecycle": {
-        "label": "Device Lifecycle"
+        "label": "Device Lifecycle",
+        "description": "Permanently delete removed devices after a retention window"
       },
       "hardware_monitoring": {
-        "label": "Hardware Monitoring"
+        "label": "Hardware Monitoring",
+        "description": "RAID and disk health collection intervals"
       }
     },
     "levelNames": {

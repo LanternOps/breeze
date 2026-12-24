@@ -225,7 +225,9 @@
         "continueHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes se ejecutan igualmente en ese dispositivo.",
         "stopAndNotify": "Detener y notificar",
         "stopAndNotifyHelp": "Si un paso no se puede iniciar en un dispositivo, los pasos restantes no se ejecutan en ese dispositivo y se avisa a los canales de los pasos «Enviar notificación» de esta automatización. Sin un paso de ese tipo, no se notifica a nadie.",
-        "failedStepMeaning": "Solo cuenta como fallido un paso que no se puede iniciar o enviar; un paso que se omite por una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que un paso haga después en el dispositivo no detiene nada ni notifica a nadie."
+        "failedStepMeaning": "Solo cuenta como fallido un paso que no se puede iniciar o enviar; un paso que se omite por una ventana de mantenimiento, un sistema no compatible o una versión ya actualizada no cuenta, y lo que un paso haga después en el dispositivo no detiene nada ni notifica a nadie.",
+        "quietPeriodSkipsRuns": "Entre dos ejecuciones de la programación puede haber solo {{distance}}. Un dispositivo omite cada ejecución que llega antes de que termine el período de espera.",
+        "quietPeriodSetZero": "Poner el período de espera en 0"
       },
       "backupTab": {
         "daily": "A diario",
@@ -576,7 +578,6 @@
         "addComplianceRule": "Agregar regla de cumplimiento",
         "noComplianceRuleSetsConfiguredYet": "Aún no se han configurado conjuntos de reglas de cumplimiento.",
         "addComplianceRule2": "Agregar regla de cumplimiento",
-        "rule": "regla",
         "ruleSetName": "Nombre del conjunto de reglas",
         "eGRequiredSecuritySoftware": "p.ej. Software de seguridad requerido",
         "complianceRules": "Reglas de cumplimiento",
@@ -613,7 +614,6 @@
         "checkIntervalMinutes": "Intervalo de comprobación (minutos)",
         "untitledRuleSet": "Conjunto de reglas sin título",
         "duplicateRuleSetName": "Hay más de un conjunto de reglas llamado \"{{name}}\". Asigna a cada conjunto de reglas su propio nombre.",
-        "s": "s",
         "script": "script",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -629,7 +629,9 @@
         "ruleVersionRequired": "Ingrese una versión o elija «Cualquier versión».",
         "ruleNumberRequired": "Ingrese un número. Sin él, esta regla falla en todos los dispositivos.",
         "rulesIncomplete": "A una regla de «{{name}}» le falta un dato necesario y solo podría fallar. Complete los campos marcados.",
-        "ruleSetIncomplete": "Incompleto"
+        "ruleSetIncomplete": "Incompleto",
+        "ruleCount_one": "{{count}} regla",
+        "ruleCount_other": "{{count}} reglas"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Eliminar permanentemente los dispositivos retirados",
@@ -998,10 +1000,11 @@
         "chooseAScriptToRunWhenThis": "Elija un script para ejecutar cuando esta regla no se cumpla",
         "searchScripts": "Buscar scripts...",
         "allCategories": "Todas las categorías",
-        "scriptSAvailable": "scripts disponibles",
         "noScriptsAvailable": "No hay scripts disponibles",
         "noScriptsMatchYourSearch": "Ningún script coincide con su búsqueda",
-        "partial": "Muestra los primeros {{shown}} scripts. Los demás no se pueden elegir aquí."
+        "partial": "Muestra los primeros {{shown}} scripts. Los demás no se pueden elegir aquí.",
+        "scriptsAvailable_one": "{{count}} script disponible",
+        "scriptsAvailable_other": "{{count}} scripts disponibles"
       },
       "remoteAccessTab": {
         "desktopAccess": "Acceso al escritorio",
@@ -1466,65 +1469,86 @@
         "notInList": "Selección guardada, no está en esta lista",
         "notInFirst": "Selección guardada {{id}}, no está entre los primeros {{shown}}",
         "nameNotRead": "Selección guardada, no se pudo leer su nombre"
-      }
+      },
+      "removedDone": "Se quitó de esta política",
+      "resetToParentDone": "Se restableció: vuelve a aplicarse la configuración de la política principal"
     },
     "featureNames": {
       "patch": {
-        "label": "Parches"
+        "label": "Parches",
+        "description": "Ajustes de gestión de parches"
       },
       "monitors": {
-        "label": "Monitores"
+        "label": "Monitores",
+        "description": "Monitores de esta política: condición, respuesta, entrega y escalado en un solo objeto"
       },
       "backup": {
-        "label": "Respaldo"
+        "label": "Respaldo",
+        "description": "Programación y retención de copias de seguridad"
       },
       "security": {
-        "label": "Seguridad"
+        "label": "Seguridad",
+        "description": "Ajustes de seguridad"
       },
       "maintenance": {
-        "label": "Mantenimiento"
+        "label": "Mantenimiento",
+        "description": "Ajustes de la ventana de mantenimiento"
       },
       "compliance": {
-        "label": "Cumplimiento"
+        "label": "Cumplimiento",
+        "description": "Reglas de cumplimiento y su aplicación"
       },
       "automation": {
-        "label": "Automatizaciones"
+        "label": "Automatizaciones",
+        "description": "Tareas y respuestas automatizadas"
       },
       "event_log": {
-        "label": "Registros de eventos"
+        "label": "Registros de eventos",
+        "description": "Recopilación y retención de registros de eventos"
       },
       "software_policy": {
-        "label": "Política de software"
+        "label": "Política de software",
+        "description": "Reglas de software permitido y bloqueado"
       },
       "sensitive_data": {
-        "label": "Descubrimiento de datos"
+        "label": "Descubrimiento de datos",
+        "description": "Búsqueda de datos confidenciales"
       },
       "peripheral_control": {
-        "label": "Control de periféricos"
+        "label": "Control de periféricos",
+        "description": "Políticas de dispositivos USB, Bluetooth y Thunderbolt"
       },
       "warranty": {
-        "label": "Garantía"
+        "label": "Garantía",
+        "description": "Umbrales de alerta de vencimiento de la garantía"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "Aplicación Breeze Assist en la bandeja del usuario"
       },
       "remote_access": {
-        "label": "Acceso remoto"
+        "label": "Acceso remoto",
+        "description": "Escritorio remoto, túneles de proxy y límites de sesión"
       },
       "pam": {
-        "label": "Acceso privilegiado"
+        "label": "Acceso privilegiado",
+        "description": "Captura de solicitudes de elevación UAC de Windows (PAM)"
       },
       "vulnerability": {
-        "label": "Análisis de vulnerabilidades"
+        "label": "Análisis de vulnerabilidades",
+        "description": "Correlación de CVE por dispositivo (detección de vulnerabilidades)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "Iniciar sesión en OneDrive en silencio, exigir Archivos a petición y el traslado de carpetas conocidas, y montar bibliotecas de SharePoint por usuario."
       },
       "device_lifecycle": {
-        "label": "Ciclo de vida del dispositivo"
+        "label": "Ciclo de vida del dispositivo",
+        "description": "Eliminar definitivamente los dispositivos quitados tras un plazo de retención"
       },
       "hardware_monitoring": {
-        "label": "Monitoreo de hardware"
+        "label": "Monitoreo de hardware",
+        "description": "Intervalos de recopilación del estado de RAID y discos"
       }
     },
     "levelNames": {

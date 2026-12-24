@@ -41,6 +41,7 @@ export default function PeripheralControlTab({
   existingLink,
   onLinkChanged,
   parentLink,
+  orgId,
 }: FeatureTabProps) {
   useTranslation("policies");
   const { save, remove, saving, error, clearError } = useFeatureLink(policyId);
@@ -106,7 +107,7 @@ export default function PeripheralControlTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "peripheral_control");
       setSelectedPolicyId(null);
@@ -115,7 +116,7 @@ export default function PeripheralControlTab({
   };
   const handleRevert = async () => {
     if (!existingLink || !parentLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) {
       onLinkChanged(null, "peripheral_control");
       setSelectedPolicyId(parentLink.featurePolicyId ?? null);
@@ -157,6 +158,7 @@ export default function PeripheralControlTab({
                   : undefined
               }
               onSelect={setSelectedPolicyId}
+              policyOrgId={orgId}
             />
           )}
         </div>

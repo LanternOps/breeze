@@ -417,6 +417,7 @@ describe('GET /devices/:id/oem-updates/status', () => {
       status: null,
       gates: { bios: 'closed', firmware: 'closed', driver: 'closed', application: 'closed' },
       notRunReason: null,
+      policyName: null,
     });
   });
 
@@ -558,6 +559,16 @@ describe('GET /devices/:id/oem-updates/status', () => {
       h.resolveOemUpdatesLinkForDevice.mockResolvedValue(link);
       h.rows.status = row();
       expect(await (await get('status')).json()).toMatchObject({ displayState: 'not_managed', notRunReason: reason });
+    });
+
+    it('a policy for a manufacturer with every category closed says so, and is named', async () => {
+      const open = h.policyOpen.categories;
+      h.policyOpen.categories = [];
+      h.resolveOemUpdatesLinkForDevice.mockResolvedValue({ ...policy(), assignedPolicyName: 'Workstations' });
+      expect(await (await get('status')).json()).toMatchObject({
+        displayState: 'not_managed', notRunReason: 'vendor_not_available', policyName: 'Workstations',
+        h.policyOpen.categories = open;
+    });
     });
 
     it('no reason when the policy runs, or none reaches the device', async () => {

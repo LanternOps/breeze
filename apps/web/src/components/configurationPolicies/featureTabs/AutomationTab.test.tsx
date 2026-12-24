@@ -520,7 +520,7 @@ describe('AutomationTab — save refused for device-acting automations', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /reset to parent/i }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /reset/i }));
-    await waitFor(() => expect(removeMock).toHaveBeenCalledWith('link-1'));
+    await waitFor(() => expect(removeMock).toHaveBeenCalledWith('link-1', { toParent: true }));
     await waitFor(() =>
       expect(screen.getByTestId('automation-execute-required').textContent).toBe(
         i18n.t('policies:configurationPolicies.featureTabs.automationTab.revertExecuteRequired'),

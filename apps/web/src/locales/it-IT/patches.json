@@ -221,7 +221,7 @@
       "heading": "Le versioni bloccate non vengono installate:",
       "item_one": "{{title}} (su {{count}} dispositivo)",
       "item_other": "{{title}} (su {{count}} dispositivi)",
-      "more_one": "e un'altra",
+      "more_one": "e {{count}} altra",
       "more_other": "e altre {{count}}",
       "checking": "Verifica delle versioni bloccate...",
       "failed": "Impossibile verificare le versioni bloccate. Il job le esclude e indica quali sono.",

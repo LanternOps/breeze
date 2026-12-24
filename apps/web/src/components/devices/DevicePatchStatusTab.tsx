@@ -22,6 +22,7 @@ import {
   type DevicePatchEffectiveApproval,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
+import { usePermissions } from '@/lib/permissions';
 import type { OSType } from './deviceTypes';
 import PatchInstallHistory from '../patches/PatchInstallHistory';
 import DeviceVendorUpdatesSection from './DeviceVendorUpdatesSection';
@@ -902,6 +903,7 @@ const RECENT_LINUX_INSTALL_HISTORY_LIMIT = 100;
 const RECENT_LINUX_INSTALL_WINDOW_MS = RECENT_LINUX_INSTALL_DAYS * 24 * 60 * 60 * 1000;
 
 export default function DevicePatchStatusTab({ deviceId, timezone, osType }: DevicePatchStatusTabProps) {
+  const { can, permissions } = usePermissions();
   const { t } = useTranslation('devices');
   const [payload, setPayload] = useState<PatchPayload | null>(null);
   const [recentLinuxInstalls, setRecentLinuxInstalls] = useState<PatchItem[]>([]);
@@ -1158,6 +1160,8 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
   ) : null;
   // #7625: which update ring the per-patch approval states were evaluated against.
   const approvalEvaluation = payload?.approvalEvaluation ?? null;
+  // UX only; the scan and install routes re-check. An unknown list is left to them.
+  const canRunPatches = permissions === undefined || can('devices', 'execute');
   const approvalRingName = approvalEvaluation?.ring
     ? approvalEvaluation.ring.name || t('devicePatchStatusTab.approval.unnamedRing')
     : null;
@@ -1591,6 +1595,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
           </div>
         </div>
 
+        {canRunPatches && (
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           <button
             type="button"
@@ -1642,6 +1647,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
             )}
           </button>
         </div>
+        )}
 
         {controlNotice && (
           <div data-testid={controlNotice.testId} className={`mt-4 rounded-md border px-3 py-2 text-sm ${
@@ -1829,7 +1835,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
                           </td>
                           <td className="px-2 py-3">
-                            {patchId && (
+                            {patchId && canRunPatches && (
                               <span title={installTitle} className="inline-flex">
                                 <button
                                   type="button"
@@ -2002,7 +2008,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
                             <PatchApprovalCell patch={patch} timezone={effectiveTimezone} ringName={approvalRingName} />
                           </td>
                           <td className="px-2 py-3">
-                            {patchId && (
+                            {patchId && canRunPatches && (
                               <span title={installTitle} className="inline-flex">
                                 <button
                                   type="button"

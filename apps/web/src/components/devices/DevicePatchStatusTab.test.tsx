@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DevicePatchStatusTab from './DevicePatchStatusTab';
 import { fetchWithAuth } from '../../stores/auth';
 
+const auth = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: auth.permissions } }),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
@@ -25,6 +27,29 @@ const deviceId = '11111111-1111-1111-1111-111111111111';
 describe('DevicePatchStatusTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('without the permission to run commands there is no install and no scan', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({
+      data: {
+        compliancePercent: 0,
+        pending: [{ id: 'p-1', title: 'Update one', source: 'microsoft', category: 'security', status: 'pending', approvalStatus: 'approved' }],
+        installed: [],
+      },
+    }));
+    auth.permissions = [{ resource: 'devices', action: 'read' }];
+    const viewer = render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Update one');
+    expect(screen.queryByRole('button', { name: /install/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /scan/i })).toBeNull();
+    viewer.unmount();
+
+    auth.permissions = [{ resource: 'devices', action: 'execute' }];
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" />);
+    await screen.findByText('Update one');
+    expect(screen.getAllByRole('button', { name: /install/i }).length).toBeGreaterThan(1);
+    expect(screen.getAllByRole('button', { name: /scan/i })).toHaveLength(2);
+    auth.permissions = undefined;
   });
 
   it('renders Windows-specific patch sections for Windows devices', async () => {

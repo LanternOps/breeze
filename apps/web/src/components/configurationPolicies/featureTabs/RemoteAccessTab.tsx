@@ -206,7 +206,7 @@ export default function RemoteAccessTab({
   };
   const handleRemove = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "remote_access");
   };
   // Revert = delete the child's own override link, falling back to the
@@ -214,7 +214,7 @@ export default function RemoteAccessTab({
   // remove path, so the detail page's own featureLinks state doesn't go stale.
   const handleRevert = async () => {
     if (!existingLink) return;
-    const ok = await remove(existingLink.id);
+    const ok = await remove(existingLink.id, { toParent: !!parentLink });
     if (ok) onLinkChanged(null, "remote_access");
   };
   return (

@@ -998,7 +998,9 @@
         "every6Hours": "Her 6 saatte bir",
         "dailyAtMidnight": "Her gün gece yarısı",
         "weekdaysAt9am": "Hafta içi sabah 9'da",
-        "weeklySunday": "Haftalık (Pazar)"
+        "weeklySunday": "Haftalık (Pazar)",
+        "quietPeriodSkipsRuns": "Zamanlamanın iki çalıştırması arasında yalnızca {{distance}} olabilir. Cihaz, bekleme süresi bitmeden gelen her çalıştırmayı atlar.",
+        "quietPeriodSetZero": "Bekleme süresini 0 yap"
       }
     },
     "disableWebhookNote": "Bu akışın tetikleyicisi bir webhook. Düzenledikten sonra yeniden etkinleştirmek webhook gizli anahtarını temizler ve gönderici yeni anahtara ihtiyaç duyar.",

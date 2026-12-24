@@ -20,7 +20,9 @@ import { EventRateLimitNote } from "@/components/automations/runTriggers";
 import { getEventTypeOptions } from "@/components/automations/eventTypeOptions";
 import TimezoneSelect from "@/components/shared/TimezoneSelect";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { formatNumber } from "@/lib/i18n/format";
 import { FlowEventFields, FlowWebhookFields } from "./flowTriggerFields";
+import { shortestRunDistance } from "./quietPeriodSchedule";
 
 /**
  * The trigger list of one job (#13824). Controlled: every edit goes out through
@@ -197,6 +199,9 @@ export default function AutomationTriggerList({
     () => validateTriggers(host, triggers, quietPeriodMinutes),
     [host, triggers, quietPeriodMinutes],
   );
+
+  const runDistance = useMemo(() => shortestRunDistance(triggers), [triggers]);
+  const quietSkipsRuns = !quietInvalid && runDistance !== null && runDistance < quietPeriodMinutes;
 
   const scheduleCount = triggers.filter((tr) => tr.kind === "schedule").length;
   const usedEvents = new Set(
@@ -528,6 +533,25 @@ export default function AutomationTriggerList({
         <p id={`${idPrefix}-quiet-help`} className="mt-1 text-xs text-muted-foreground">
           {copy("quietPeriodHelp")}
         </p>
+        {quietSkipsRuns && (
+          <div data-testid={`${idPrefix}-quiet-skips`} className="mt-2 space-y-2 rounded-md border border-warning/30 bg-warning/15 p-2 text-xs text-warning-ink">
+            <p role="status">
+              {copy("quietPeriodSkipsRuns", {
+                distance: formatNumber(runDistance, { style: "unit", unit: "minute", unitDisplay: "long" }),
+              })}
+            </p>
+            {!disabled && (
+              <button
+                type="button"
+                data-testid={`${idPrefix}-quiet-skips-fix`}
+                onClick={() => emit(triggers, 0)}
+                className="rounded-md border border-warning/30 bg-background px-2 py-1 font-medium text-foreground hover:bg-muted"
+              >
+                {copy("quietPeriodSetZero")}
+              </button>
+            )}
+          </div>
+        )}
         {quietInvalid && (
           <p role="alert" data-testid={`${idPrefix}-quiet-error`} className="mt-1 text-xs text-destructive">
             {copy("errQuietPeriod", {

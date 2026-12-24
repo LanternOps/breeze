@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
 import MspTradeNote from "./MspTradeNote";
-import { usePickerRows } from "./usePickerRows";
+import { usePickerRows, withParams } from "./usePickerRows";
 import { ErrorState, StateRegion } from "../../shared/states";
 type PolicyOption = {
   id: string;
@@ -26,6 +26,12 @@ type PolicyLinkSelectorProps = {
   onPolicyNameResolved?: (name: string) => void;
   /** Filter out this ID from the options (e.g. to exclude the current policy) */
   excludeId?: string;
+  /**
+   * The organization of the policy that links the choice, null for one for all
+   * organizations. The server refuses a link to another organization's item, so
+   * none is offered. Absent: the list is offered as it was read.
+   */
+  policyOrgId?: string | null;
 };
 export default function PolicyLinkSelector({
   fetchUrl,
@@ -36,14 +42,20 @@ export default function PolicyLinkSelector({
   onSelect,
   onPolicyNameResolved,
   excludeId,
+  policyOrgId,
 }: PolicyLinkSelectorProps) {
   useTranslation("policies");
   const { markDirty } = useFeatureDirty();
   // These routes have no search, so every page is read: each policy can be chosen.
-  const { rows, gone, held, total, error, reading, partial, moved, readMore } = usePickerRows(fetchUrl, {
+  const { rows, gone, held, total, error, reading, partial, moved, readMore } = usePickerRows(
+    // The policy's own organization, which is not always the one in the header.
+    policyOrgId ? withParams(fetchUrl, { orgId: policyOrgId }) : fetchUrl,
+    {
     all: true,
     pageBy: "offset",
   });
+  const linkable = (option: PolicyOption) =>
+    policyOrgId === undefined || typeof option.orgId !== "string" || option.orgId === policyOrgId;
   const options = useMemo<PolicyOption[]>(
     () =>
       rows
@@ -87,7 +99,8 @@ export default function PolicyLinkSelector({
       )}
     </div>
   );
-  const none = options.length === 0 && !selectedId;
+  const offered = options.filter((o) => o.id !== selectedId && linkable(o));
+  const none = offered.length === 0 && !selectedId;
   return (
     <StateRegion
       className="space-y-2"
@@ -136,13 +149,11 @@ export default function PolicyLinkSelector({
               )}
             </option>
             {selectedId && <option value={selectedId}>{selectedLabel()}</option>}
-            {options
-              .filter((opt) => opt.id !== selectedId)
-              .map((opt) => (
-                <option key={opt.id} value={opt.id} disabled={gone.has(opt.id)}>
-                  {labelOf(opt.name, opt.orgId, opt.ownerScope)}
-                </option>
-              ))}
+            {offered.map((opt) => (
+              <option key={opt.id} value={opt.id} disabled={gone.has(opt.id)}>
+                {labelOf(opt.name, opt.orgId, opt.ownerScope)}
+              </option>
+            ))}
           </select>
           {selectedId && (
             <button

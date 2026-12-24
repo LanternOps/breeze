@@ -225,7 +225,9 @@
         "continueHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät trotzdem.",
         "stopAndNotify": "Stoppen und benachrichtigen",
         "stopAndNotifyHelp": "Wenn ein Schritt auf einem Gerät nicht gestartet werden kann, laufen die übrigen Schritte auf diesem Gerät nicht, und die Kanäle der Schritte „Benachrichtigung senden“ dieser Automatisierung werden informiert. Ohne einen solchen Schritt wird niemand benachrichtigt.",
-        "failedStepMeaning": "Nur ein Schritt, der nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird ein Schritt wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt er nicht als fehlgeschlagen, und was ein Schritt danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
+        "failedStepMeaning": "Nur ein Schritt, der nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird ein Schritt wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt er nicht als fehlgeschlagen, und was ein Schritt danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden.",
+        "quietPeriodSkipsRuns": "Zwischen zwei Läufen des Zeitplans können nur {{distance}} liegen. Ein Gerät überspringt jeden Lauf, der vor Ablauf der Ruhezeit kommt.",
+        "quietPeriodSetZero": "Ruhezeit auf 0 setzen"
       },
       "backupTab": {
         "daily": "Täglich",
@@ -576,7 +578,6 @@
         "addComplianceRule": "Compliance-Regel hinzufügen",
         "noComplianceRuleSetsConfiguredYet": "Es sind noch keine Compliance-Regelsätze konfiguriert.",
         "addComplianceRule2": "Compliance-Regel hinzufügen",
-        "rule": "Regel",
         "ruleSetName": "Name des Regelsatzes",
         "eGRequiredSecuritySoftware": "z.B. Erforderliche Sicherheitssoftware",
         "complianceRules": "Compliance-Regeln",
@@ -613,7 +614,6 @@
         "checkIntervalMinutes": "Prüfintervall (Minuten)",
         "untitledRuleSet": "Unbenannter Regelsatz",
         "duplicateRuleSetName": "Mehr als ein Regelsatz heißt „{{name}}“. Geben Sie jedem Regelsatz einen eigenen Namen.",
-        "s": "s",
         "script": "Skript",
         "scriptId": "scriptId",
         "requiredSoftware2": "required_software",
@@ -629,7 +629,9 @@
         "ruleVersionRequired": "Geben Sie eine Version ein oder wählen Sie „Beliebige Version“.",
         "ruleNumberRequired": "Geben Sie eine Zahl ein. Ohne sie schlägt diese Regel auf jedem Gerät fehl.",
         "rulesIncomplete": "Einer Regel in „{{name}}“ fehlt eine nötige Angabe, sie könnte nur fehlschlagen. Füllen Sie die markierten Felder aus.",
-        "ruleSetIncomplete": "Unvollständig"
+        "ruleSetIncomplete": "Unvollständig",
+        "ruleCount_one": "{{count}} Regel",
+        "ruleCount_other": "{{count}} Regeln"
       },
       "deviceLifecycleTab": {
         "permanentlyDeleteRemovedDevices": "Entfernte Geräte endgültig löschen",
@@ -998,10 +1000,11 @@
         "chooseAScriptToRunWhenThis": "Wählen Sie ein Skript aus, das ausgeführt werden soll, wenn diese Regel nicht eingehalten wird",
         "searchScripts": "Skripte suchen...",
         "allCategories": "Alle Kategorien",
-        "scriptSAvailable": "Skript(e) verfügbar",
         "noScriptsAvailable": "Keine Skripte verfügbar",
         "noScriptsMatchYourSearch": "Keine Skripte entsprechen Ihrer Suche",
-        "partial": "Zeigt die ersten {{shown}} Skripte. Die übrigen können hier nicht gewählt werden."
+        "partial": "Zeigt die ersten {{shown}} Skripte. Die übrigen können hier nicht gewählt werden.",
+        "scriptsAvailable_one": "{{count}} Skript verfügbar",
+        "scriptsAvailable_other": "{{count}} Skripte verfügbar"
       },
       "remoteAccessTab": {
         "desktopAccess": "Desktop-Zugriff",
@@ -1466,65 +1469,86 @@
         "notInList": "Gespeicherte Auswahl, nicht in dieser Liste",
         "notInFirst": "Gespeicherte Auswahl {{id}}, nicht unter den ersten {{shown}}",
         "nameNotRead": "Gespeicherte Auswahl, ihr Name konnte nicht gelesen werden"
-      }
+      },
+      "removedDone": "Aus dieser Richtlinie entfernt",
+      "resetToParentDone": "Zurückgesetzt: Es gelten wieder die Einstellungen der übergeordneten Richtlinie"
     },
     "featureNames": {
       "patch": {
-        "label": "Patches"
+        "label": "Patches",
+        "description": "Einstellungen für die Patchverwaltung"
       },
       "monitors": {
-        "label": "Monitore"
+        "label": "Monitore",
+        "description": "Monitore dieser Richtlinie: Bedingung, Reaktion, Zustellung und Eskalation in einem Objekt"
       },
       "backup": {
-        "label": "Sicherung"
+        "label": "Sicherung",
+        "description": "Zeitplan und Aufbewahrung von Sicherungen"
       },
       "security": {
-        "label": "Sicherheit"
+        "label": "Sicherheit",
+        "description": "Sicherheitseinstellungen"
       },
       "maintenance": {
-        "label": "Wartung"
+        "label": "Wartung",
+        "description": "Einstellungen für Wartungsfenster"
       },
       "compliance": {
-        "label": "Compliance"
+        "label": "Compliance",
+        "description": "Compliance-Regeln und ihre Durchsetzung"
       },
       "automation": {
-        "label": "Automatisierungen"
+        "label": "Automatisierungen",
+        "description": "Automatisierte Aufgaben und Reaktionen"
       },
       "event_log": {
-        "label": "Ereignisprotokolle"
+        "label": "Ereignisprotokolle",
+        "description": "Erfassung und Aufbewahrung von Ereignisprotokollen"
       },
       "software_policy": {
-        "label": "Software-Richtlinie"
+        "label": "Software-Richtlinie",
+        "description": "Regeln für erlaubte und blockierte Software"
       },
       "sensitive_data": {
-        "label": "Datenerkennung"
+        "label": "Datenerkennung",
+        "description": "Suche nach sensiblen Daten"
       },
       "peripheral_control": {
-        "label": "Peripheriesteuerung"
+        "label": "Peripheriesteuerung",
+        "description": "Richtlinien für USB-, Bluetooth- und Thunderbolt-Geräte"
       },
       "warranty": {
-        "label": "Garantie"
+        "label": "Garantie",
+        "description": "Schwellenwerte für Warnungen zum Garantieablauf"
       },
       "helper": {
-        "label": "Breeze Assist"
+        "label": "Breeze Assist",
+        "description": "Breeze Assist im Infobereich der Anwender"
       },
       "remote_access": {
-        "label": "Fernzugriff"
+        "label": "Fernzugriff",
+        "description": "Remotedesktop, Proxy-Tunnel und Sitzungsgrenzen"
       },
       "pam": {
-        "label": "Privilegierter Zugriff"
+        "label": "Privilegierter Zugriff",
+        "description": "Erfassung von Windows-UAC-Abfragen (PAM)"
       },
       "vulnerability": {
-        "label": "Schwachstellenscans"
+        "label": "Schwachstellenscans",
+        "description": "CVE-Abgleich je Gerät (Schwachstellenerkennung)"
       },
       "onedrive_helper": {
-        "label": "OneDrive Helper"
+        "label": "OneDrive Helper",
+        "description": "OneDrive automatisch anmelden, Dateien bei Bedarf und das Verschieben bekannter Ordner erzwingen und SharePoint-Bibliotheken je Benutzer einbinden."
       },
       "device_lifecycle": {
-        "label": "Gerätelebenszyklus"
+        "label": "Gerätelebenszyklus",
+        "description": "Entfernte Geräte nach einer Aufbewahrungsfrist endgültig löschen"
       },
       "hardware_monitoring": {
-        "label": "Hardware-Überwachung"
+        "label": "Hardware-Überwachung",
+        "description": "Erfassungsintervalle für RAID- und Festplattenzustand"
       }
     },
     "levelNames": {
