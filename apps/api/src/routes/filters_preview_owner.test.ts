@@ -35,6 +35,7 @@ vi.mock('../services/executionTargetGating', async () => ({
 import { filterRoutes } from './filters';
 import { evaluateFilter, evaluateFilterWithPreview } from '../services/filterEngine';
 import { resolveExecutionSafeGroupIds } from '../services/executionTargetGating';
+import { createRunRuleJudge } from '../services/targetCount';
 
 const caller = (over: Record<string, unknown>) => {
   const accessible = (over.accessibleOrgIds ?? [ORG_A]) as string[];
@@ -166,6 +167,64 @@ describe('a target that is run', () => {
     const { body } = await preview({ owner: 'partner', forRun: true }, '', { field: 'groupId', operator: 'equals', value: GROUP });
     expect(body.data).toMatchObject({ totalCount: 0, partial: true });
     expect(body.data.runRefused).toBeUndefined();
+  });
+
+  it.each([
+    ['one organization', { owner: 'organization' }, `?orgId=${ORG_A}`],
+    ['all organizations', { owner: 'partner' }, ''],
+    ['no owner', {}, ''],
+  ])('gives a group as the reason only to who sees the whole target; sites, %s', async (_name, body, query) => {
+    siteLimited();
+    vi.mocked(resolveExecutionSafeGroupIds).mockResolvedValue({ allowedGroupIds: [], refusedGroups: [{ id: GROUP } as never] });
+    const answer = await preview({ ...body, forRun: true }, query, { field: 'groupId', operator: 'equals', value: GROUP });
+    expect(answer.body.data.totalCount).toBe(0);
+    expect(answer.body.data.runRefused).toBeUndefined();
+    // A field is part of the rule as it was sent: everybody is told.
+    const field = await preview({ ...body, forRun: true }, query, { field: 'hostname', operator: 'contains', value: 'web' });
+    expect(field.body.data.runRefused).toEqual({ fields: ['hostname'] });
+  });
+
+  it.each([[false], [true]])('leaves out quarantined devices, which take no command, whatever the rule says (idsOnly %s)', async (idsOnly) => {
+    orgUser();
+    const engine = vi.mocked(idsOnly ? evaluateFilter : evaluateFilterWithPreview);
+    await preview({ forRun: true, idsOnly });
+    expect(engine.mock.calls[0]![0]).toEqual({
+      operator: 'AND',
+      conditions: [{ operator: 'AND', conditions: [OS] }, { field: 'status', operator: 'notEquals', value: 'quarantined' }],
+    });
+    await preview({ idsOnly });
+    expect(engine.mock.calls[1]![0]).toEqual({ operator: 'AND', conditions: [OS] });
+  });
+
+  it('tells the ids a run reaches in the same words as the number', async () => {
+    partnerUser();
+    vi.mocked(resolveExecutionSafeGroupIds).mockImplementation(async (ids, { orgId }) => ({
+      allowedGroupIds: [], refusedGroups: orgId === ORG_C ? [{ id: ids[0]!, reason: 'refused_fields' } as never] : [],
+    }));
+    vi.mocked(evaluateFilter).mockImplementation(async (_f, { orgId }) => ({
+      deviceIds: Array.from({ length: COUNTS[orgId]! }, (_, i) => `${orgId}-${i}`), totalCount: COUNTS[orgId]!, evaluatedAt: new Date(),
+    }));
+    const rule = { field: 'groupId', operator: 'equals', value: GROUP };
+    const { body } = await preview({ owner: 'partner', forRun: true, idsOnly: true }, '', rule);
+    expect(body.data).toMatchObject({ totalCount: 5, organizationCount: 1, partial: false });
+    expect(body.data.runRefused).toBeUndefined();
+    const refused = await preview({ owner: 'organization', forRun: true, idsOnly: true }, `?orgId=${ORG_C}`, rule);
+    expect(refused.body.data).toMatchObject({ totalCount: 0, organizationCount: 0, runRefused: { fields: [] } });
+  });
+
+  it('reads the groups of the rule once for all organizations', async () => {
+    partnerUser();
+    await preview({ owner: 'partner', forRun: true }, '', { field: 'groupId', operator: 'equals', value: GROUP });
+    const scans = vi.mocked(resolveExecutionSafeGroupIds).mock.calls.map(([, opts]) => (opts.members as { scan?: object }).scan);
+    expect(scans).toHaveLength(3);
+    expect(scans[0]).toBeDefined();
+    expect(scans.every((scan) => scan === scans[0])).toBe(true);
+  });
+
+  it('judges a rule that is both a condition and a group of conditions as a run does: refused', async () => {
+    const both = { operator: 'AND', conditions: [{ field: 'osType', operator: 'AND', value: 'windows', conditions: [OS] }] };
+    expect(await createRunRuleJudge(both as never).refusedIn(ORG_A)).toBe(true);
+    expect(await createRunRuleJudge({ operator: 'AND', conditions: [OS] } as never).refusedIn(ORG_A)).toBe(false);
   });
 
   it('a preview that is not of a run counts such a rule', async () => {

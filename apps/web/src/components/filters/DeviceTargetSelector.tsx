@@ -22,7 +22,7 @@ import { StateRegion } from '../shared/states/StateRegion';
 import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { readBody } from '../shared/states/useRead';
 import { TargetCountNoOrganization, TargetCountRegion, TargetCountText } from './TargetCount';
-import { countOfPreview, countOwner, useTargetCount } from './useTargetCount';
+import { countOfPreview, countOwner, RUN_EXCLUDED_STATUS, useTargetCount } from './useTargetCount';
 
 type TargetMode = 'all' | 'manual' | 'groups' | 'filter';
 
@@ -192,7 +192,7 @@ export function DeviceTargetSelector({
     ...countScope,
     siteId,
     status,
-    excludeStatus,
+    excludeStatus: excludeStatus ?? (executionTarget && !status ? RUN_EXCLUDED_STATUS : undefined),
     osType,
   });
 

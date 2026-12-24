@@ -112,6 +112,18 @@ describe('the number of all devices', () => {
     expect((await number()).textContent).toBe('40 devices');
   });
 
+  it.each<[string, Partial<DeviceTargetSelectorProps>, Record<string, string | null>]>([
+    ['of a run leaves out quarantined devices, which take no command', {}, { status: null, excludeStatus: 'quarantined' }],
+    ['of a run keeps a status the form asks for', { status: 'online' }, { status: 'online', excludeStatus: null }],
+    ['of a run keeps a status the form leaves out', { excludeStatus: 'offline' }, { status: null, excludeStatus: 'offline' }],
+    ['that is not run counts every status', { executionTarget: false }, { status: null, excludeStatus: null }],
+  ])('of a target %s', async (_name, props, sent) => {
+    render(<Harness {...props} />);
+    await number();
+    const { searchParams } = calls('/devices/options')[0]!.url;
+    expect({ status: searchParams.get('status'), excludeStatus: searchParams.get('excludeStatus') }).toEqual(sent);
+  });
+
   it('leaves the list of devices as it was for who comes back to it', async () => {
     options = () => json({ data: [{ id: 'd-1', hostname: 'PC-01', displayName: null, osType: 'windows', status: 'online', siteId: null, siteName: null }],
       page: { nextCursor: null, returned: 1, total: 1, hasMore: false, observedAt: '', organizationCount: 1, partial: false } });
@@ -194,6 +206,40 @@ describe('the number of a filter', () => {
     previews = () => preview(0, { organizationCount: 0, partial: false, runRefused: { fields } });
     render(<Harness {...filtered} />);
     expect((await screen.findByTestId('target-count-refused')).textContent).toMatch(text);
+    expect(screen.queryByText('No devices match the current filter criteria')).toBeNull(); // not the reason
+  });
+});
+
+describe('an answer that comes late', () => {
+  it.each<[string, DeploymentTargetConfig]>([
+    ['all devices', { type: 'all' }],
+    ['a filter', { type: 'filter', filter: FILTER }],
+  ])('for the owner before is not shown for the new one: %s', async (_name, initial) => {
+    const late: Array<(r: Response) => void> = [];
+    const answer = (url: URL, ok: () => Response) =>
+      url.searchParams.get('orgId') === ORG ? new Promise<Response>((resolve) => { late.push(resolve); }) : ok();
+    options = (url) => answer(url, () => page(412, { organizationCount: 9, partial: false }));
+    previews = (url) => answer(url, () => preview(412, { organizationCount: 9, partial: false }));
+    const { rerender } = render(<Harness initial={initial} />);
+    await waitFor(() => expect(late).toHaveLength(1));
+    rerender(<Harness initial={initial} {...partnerWide} />);
+    expect((await number()).textContent).toBe('412 devices in 9 organizations');
+    await act(async () => late[0]!(initial.type === 'all'
+      ? page(5, { organizationCount: 1, partial: false }) : preview(5, { organizationCount: 1, partial: false })));
+    expect((await number()).textContent).toBe('412 devices in 9 organizations');
+  });
+});
+
+describe('opening the picker', () => {
+  it.each<[string, DeploymentTargetConfig, number, number]>([
+    ['all devices', { type: 'all' }, 1, 0],
+    ['a filter', { type: 'filter', filter: FILTER }, 0, 1],
+    ['device groups', { type: 'groups', groupIds: [] }, 0, 0],
+  ])('reads each number once: %s', async (_name, initial, optionReads, previewReads) => {
+    render(<Harness initial={initial} />);
+    await waitFor(() => expect(calls('/device-groups')).toHaveLength(1));
+    if (initial.type !== 'groups') await number();
+    expect([calls('/devices/options').length, calls('/filters/preview').length]).toEqual([optionReads, previewReads]);
   });
 });
 

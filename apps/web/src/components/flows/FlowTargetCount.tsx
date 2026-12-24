@@ -2,7 +2,7 @@ import { useMemo, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isFlowFormDeviceAction, recognizeFlowForm, type DeploymentTargetConfig, type FlowDetailDto } from '@breeze/shared';
 import { TargetCountRegion } from '../filters/TargetCount';
-import { useTargetCount } from '../filters/useTargetCount';
+import { RUN_EXCLUDED_STATUS, useTargetCount } from '../filters/useTargetCount';
 
 /**
  * The devices the flow names, or null when no number can be told beforehand:
@@ -25,7 +25,7 @@ export function FlowTargetCount({ flow, orgId }: { flow: Pick<FlowDetailDto, 'de
   const counted = !known || !target ? null
     : target.type === 'all' ? { type: 'all' as const }
       : target.type === 'filter' && target.filter ? { type: 'filter' as const, filter: target.filter } : null;
-  const read = useTargetCount({ target: counted, orgId, allOrgs });
+  const read = useTargetCount({ target: counted, orgId, allOrgs, excludeStatus: RUN_EXCLUDED_STATUS });
   if (!target || !known) return null;
   return (
     <div className="rounded-md border bg-muted/40 p-3 text-sm" data-testid="flow-target-count">

@@ -30,9 +30,18 @@ export function targetCountFields(
   auth: CountAuth,
   allowedSiteIds: readonly string[] | null | undefined,
 ): DeviceTargetCount | Record<string, never> {
-  if (!owner) return {};
-  const wholePartner = auth.scope === 'partner' && auth.partnerOrgAccess === 'all';
-  return { organizationCount, partial: Boolean(allowedSiteIds) || (owner === 'partner' && !wholePartner) };
+  return owner ? { organizationCount, partial: !seesWholeTarget(owner, auth, allowedSiteIds) } : {};
+}
+
+/** Whether the caller sees every site and organization the target can cover. */
+export function seesWholeTarget(owner: TargetOwner | undefined, auth: CountAuth, allowedSiteIds: readonly string[] | null | undefined): boolean {
+  if (allowedSiteIds) return false;
+  return owner !== 'partner' || (auth.scope === 'partner' && auth.partnerOrgAccess === 'all');
+}
+
+/** The rule as far as a run reaches: a quarantined device takes no command (removed ones: `excludeDecommissioned`). */
+export function runReachRule(filter: FilterConditionGroup): FilterConditionGroup {
+  return { operator: 'AND', conditions: [filter, { field: 'status', operator: 'notEquals', value: 'quarantined' }] };
 }
 
 /** Judges a rule as a run does: in an organization that refuses it, the run reaches no device. */

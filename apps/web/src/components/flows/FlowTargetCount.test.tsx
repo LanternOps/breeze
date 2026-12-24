@@ -58,6 +58,12 @@ describe('before enabling a flow', () => {
     expect(asked()[0]!.url).toContain(`orgId=${A}`);
   });
 
+  it('leaves out quarantined devices, which take no command', async () => {
+    enable(flow(ALL));
+    await screen.findByTestId('target-count');
+    expect(asked()[0]!.url).toContain('excludeStatus=quarantined');
+  });
+
   it('says how many groups are chosen, without a read', () => {
     enable(flow({ kind: 'target', target: { type: 'groups', groupIds: [GROUP] } }));
     expect(screen.getByTestId('flow-target-count')).toHaveTextContent('1 group selected');
@@ -67,6 +73,7 @@ describe('before enabling a flow', () => {
   it.each<[string, FlowFormTarget]>([
     ['the device of an event', { kind: 'trigger_device' }],
     ['a filter target without its filter', { kind: 'target', target: { type: 'filter' } }],
+    ['a value the run fills in', { kind: 'target', target: { type: 'filter', filter: { operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: '{{trigger.payload.siteId}}' }] } } }],
   ])('says nothing about a number it cannot know: %s', (_name, target) => {
     enable(flow(target));
     expect(screen.queryByTestId('flow-target-count')).toBeNull();

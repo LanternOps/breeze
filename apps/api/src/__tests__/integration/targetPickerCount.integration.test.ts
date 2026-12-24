@@ -62,21 +62,27 @@ describe('the number of the target picker', () => {
       { orgId: p1.orgA, siteId: p1.siteA2, status: 'decommissioned' },
       { orgId: p1.orgB, siteId: p1.siteB1 },
       { orgId: p1.orgB, siteId: p1.siteB1, status: 'decommissioned' },
+      { orgId: p1.orgB, siteId: p1.siteB1, status: 'quarantined' },
       { orgId: p2.orgC, siteId: p2.siteC1 },
     ]);
     const linux = rule('osType', 'linux');
     const orgA = `orgId=${p1.orgA}`;
+    const reachable = 'excludeStatus=quarantined';
 
     const partner = await login({ partnerId: p1.id });
-    expect(await partner.all('owner=partner')).toEqual([4, 2, false]);
+    expect(await partner.all(`owner=partner&${reachable}`)).toEqual([4, 2, false]);
+    expect(await partner.all('owner=partner')).toEqual([5, 2, false]);
     expect(await partner.filter('partner', linux)).toEqual([3, 2, false, undefined]);
     expect(await partner.filter('partner', rule('osType', 'windows'))).toEqual([1, 1, false, undefined]);
+    const linuxOrQuarantined = { operator: 'OR', conditions: [...linux.conditions, ...rule('status', 'quarantined').conditions] };
+    expect(await partner.filter('partner', linuxOrQuarantined)).toEqual([3, 2, false, undefined]);
+    expect(await partner.filter('partner', rule('status', 'quarantined'))).toEqual([0, 0, false, undefined]);
     expect(await partner.filter('partner', rule('hostname', 'x'))).toEqual([0, 0, false, { fields: ['hostname'] }]);
     expect(await partner.all(`owner=organization&${orgA}`)).toEqual([3, 1, false]);
     expect(await partner.filter('organization', linux, `?${orgA}`)).toEqual([2, 1, false, undefined]);
 
     const oneOrg = await login({ partnerId: p1.id, onlyOrgs: [p1.orgB] });
-    expect(await oneOrg.all('owner=partner')).toEqual([1, 1, true]);
+    expect(await oneOrg.all(`owner=partner&${reachable}`)).toEqual([1, 1, true]);
     expect(await oneOrg.filter('partner', linux)).toEqual([1, 1, true, undefined]);
 
     const orgUser = await login({ partnerId: p1.id, orgId: p1.orgA });
@@ -86,5 +92,10 @@ describe('the number of the target picker', () => {
     const oneSite = await login({ partnerId: p1.id, orgId: p1.orgA, siteIds: [p1.siteA2] });
     expect(await oneSite.all(`owner=organization&${orgA}`)).toEqual([1, 1, true]);
     expect(await oneSite.filter('organization', linux, `?${orgA}`)).toEqual([1, 1, true, undefined]);
+
+    // A group no run accepts: the reason is for who sees the whole target.
+    const group = rule('groupId', randomUUID());
+    expect(await partner.filter('organization', group, `?${orgA}`)).toEqual([0, 0, false, { fields: [] }]);
+    expect(await oneSite.filter('organization', group, `?${orgA}`)).toEqual([0, 0, true, undefined]);
   });
 });

@@ -27,7 +27,7 @@ import { groupSiteAllowed } from './groups';
 import { evaluateFilter, evaluateFilterWithPreview, FilterQueryTimeoutError, FilterValueError, FilterConditionGroup } from '../services/filterEngine';
 import { checkRequestRule } from '../services/requestRule';
 import { FILTER_PREVIEW_TIMEOUT_BODY, FILTER_PREVIEW_TIMEOUT_STATUS, reportFilterPreviewTimeout } from '../services/filterPreviewTimeout';
-import { createRunRuleJudge, targetCountFields, targetOwnerProblem, targetOwnerSchema } from '../services/targetCount';
+import { createRunRuleJudge, runReachRule, seesWholeTarget, targetCountFields, targetOwnerProblem, targetOwnerSchema } from '../services/targetCount';
 import { writeRouteAudit } from '../services/auditEvents';
 import { MAX_STORED_RULE_DEPTH, storedRuleForResponse, storedRuleTooDeep } from '../services/deviceGroupFilterShape';
 import { PERMISSIONS } from '../services/permissions';
@@ -286,8 +286,8 @@ filterRoutes.post(
     excludeDecommissioned: z.boolean().optional(),
     // Whose target this is: adds `organizationCount` and `partial` to the answer.
     owner: targetOwnerSchema.optional(),
-    // The rule is a target that is run: removed devices are left out, and an
-    // organization in which the run would refuse the rule counts none.
+    // The rule is a target that is run: removed and quarantined devices are left
+    // out, and an organization in which the run would refuse the rule counts none.
     forRun: z.boolean().optional()
   })),
   async (c) => {
@@ -329,16 +329,19 @@ filterRoutes.post(
     }
 
     const judge = forRun ? createRunRuleJudge(conditions) : null;
+    const counted = forRun ? runReachRule(conditions) : conditions;
     let refusedOrgs = 0;
     let organizationCount = 0;
     const answerFields = () => {
-      const count = targetCountFields(owner, organizationCount, auth, auth.allowedSiteIds);
       // Only when no organization runs it: otherwise the number says it all.
-      // A group is judged per organization, so a caller who sees only some of
-      // the owner's organizations is not told that the run refuses the rule.
+      // A group is judged for the whole target, so it is given as the reason
+      // only to a caller who sees all of it; a field is in the rule itself.
       const refused = judge && refusedOrgs === orgIds.length
-        && (judge.fields.length > 0 || !(owner === 'partner' && count.partial));
-      return { ...count, ...(refused ? { runRefused: { fields: judge.fields } } : {}) };
+        && (judge.fields.length > 0 || seesWholeTarget(owner, auth, auth.allowedSiteIds));
+      return {
+        ...targetCountFields(owner, organizationCount, auth, auth.allowedSiteIds),
+        ...(refused ? { runRefused: { fields: judge.fields } } : {})
+      };
     };
 
     // idsOnly: skip the preview/enrichment path entirely and return the full
@@ -355,7 +358,7 @@ filterRoutes.post(
             continue;
           }
           const result = await evaluateFilter(
-            conditions,
+            counted,
             { orgId, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
           );
           deviceIds.push(...result.deviceIds);
@@ -403,7 +406,7 @@ filterRoutes.post(
           continue;
         }
         const preview = await evaluateFilterWithPreview(
-          conditions,
+          counted,
           { orgId, previewLimit: limit, allowedSiteIds: auth.allowedSiteIds, excludeDecommissioned }
         );
         totalCount += preview.totalCount;

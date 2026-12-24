@@ -119,7 +119,7 @@ With **All Devices** or an **Advanced Filter**, the form says how many devices a
 - **One organization.** The devices of the organization the automation belongs to, whatever organization the header shows.
 - **All organizations.** The devices of every organization, with the number of organizations that hold them: "412 devices in 9 organizations".
 - **You see only some organizations or sites.** The number is a lower bound: "At least 30 devices, in the organizations you can see". The run itself is not limited to what you can see.
-- **Removed devices** are not counted, because no script reaches them.
+- **Removed and quarantined devices** are not counted, because no script reaches them.
 - **A filter a run refuses** (it matches on a field the device reports about itself, or uses a device group that cannot be a target) reaches no device, and the form says why.
 
 If the number cannot be read, the form shows the reason and **Retry**. You can still save. When you change who a new automation belongs to, Breeze asks before it removes the device groups and sites you picked.

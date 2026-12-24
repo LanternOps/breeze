@@ -23,6 +23,9 @@ export interface TargetCountScope {
 export const countOwner = ({ orgId, allOrgs }: TargetCountScope): 'partner' | 'organization' | undefined =>
   allOrgs ? 'partner' : orgId ? 'organization' : undefined;
 
+/** A run does not reach a quarantined device: it takes no command. The preview of a filter leaves them out itself (`forRun`). */
+export const RUN_EXCLUDED_STATUS = 'quarantined';
+
 export const countOfPreview = (preview: FilterPreviewResult): TargetCount => ({
   devices: preview.totalCount,
   organizations: preview.organizationCount,
