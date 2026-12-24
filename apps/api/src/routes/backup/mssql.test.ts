@@ -20,6 +20,7 @@ const authDbContexts = { seq: 0, stack: [] as number[], committed: new Set<numbe
 function openAuthContext(): number | null {
   return authDbContexts.stack[authDbContexts.stack.length - 1] ?? null;
 }
+const callerPrecheckSpy = vi.fn();
 const queueCommandForExecutionMock = vi.fn();
 const dispatchTrackedDbRestoreMock = vi.fn();
 vi.mock('./dbRestoreJob', () => ({
@@ -49,7 +50,7 @@ vi.mock('../../services/auditEvents', async (importOriginal) => ({
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'leftJoin', 'innerJoin', 'where', 'orderBy', 'limit', 'as', 'returning', 'values', 'set']) {
+  for (const method of ['from', 'leftJoin', 'innerJoin', 'where', 'orderBy', 'limit', 'as', 'for', 'returning', 'values', 'set']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   chain.onConflictDoUpdate = vi.fn(() => Promise.resolve(resolvedValue));
@@ -148,6 +149,13 @@ vi.mock('../../services/commandQueue', () => ({
     executeCommandWithSystemPrecheckSpy(...args);
     return executeCommandMock(...(args as []));
   },
+  // The caller's own context gates the precheck; the answer comes from the same mock.
+  executeCommandWithCallerPrecheck: (
+    deviceId: unknown, type: unknown, payload: unknown, context: unknown, options: unknown,
+  ) => {
+    callerPrecheckSpy({ context, options, heldContext: openAuthContext() });
+    return executeCommandMock(...([deviceId, type, payload, options] as unknown as []));
+  },
   queueCommandForExecution: (...args: unknown[]) => queueCommandForExecutionMock(...(args as [])),
   CommandTypes: {
     MSSQL_DISCOVER: 'MSSQL_DISCOVER',
@@ -165,6 +173,7 @@ vi.mock('../../middleware/auth', () => ({
   requirePermission: vi.fn(() => (c: any, next: any) => next()),
   requireMfa: vi.fn(() => (c: any, next: any) => next()),
   requireScope: vi.fn(() => (c: any, next: any) => next()),
+  dbAccessContextFromAuth: vi.fn((auth: any) => ({ scope: auth.scope, orgId: auth.orgId })),
   withAuthDbAccessContext: vi.fn(async (_auth: any, fn: any) => {
     const id = ++authDbContexts.seq;
     authDbContexts.stack.push(id);
@@ -218,11 +227,12 @@ vi.mock('../../services/resilienceSiteAuthorization', async (importOriginal) => 
   };
 });
 
-import { authMiddleware } from '../../middleware/auth';
+import { authMiddleware, withAuthDbAccessContext } from '../../middleware/auth';
 import { ResilienceAuthorizationError } from '../../services/resilienceSiteAuthorization';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupReadHelperGate';
 import { BACKUP_WRITE_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupWriteHelperGate';
 import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
+import { tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
 describe('mssql routes', () => {
   let app: Hono;
@@ -1292,6 +1302,105 @@ describe('mssql routes', () => {
 
     expect(res.status).toBe(404);
     expect(executeCommandMock).not.toHaveBeenCalled();
+  });
+
+  describe('the wait for the device holds no transaction', () => {
+    const send = (path: string) => app.request(path, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+    const discover = () => send(`/backup/mssql/discover/${DEVICE_ID}`);
+    const verify = () => {
+      selectMock.mockReturnValueOnce(chainMock([{
+        id: SNAPSHOT_DB_ID, deviceId: DEVICE_ID, providerSnapshotId: 'provider-snapshot-1', configId: 'config-1',
+        metadata: { backupKind: 'mssql_database', instance: 'MSSQLSERVER', backupFileName: 'AppDb_full.bak' },
+      }]));
+      queueDestinationConfigSelect();
+      return send(`/backup/mssql/verify/${SNAPSHOT_DB_ID}`);
+    };
+    const ACTIONS: Array<[string, () => Response | Promise<Response>]> = [['discovery', discover], ['verification', verify]];
+    const LIST = { status: 'completed', stdout: JSON.stringify([{ name: 'SQLEXPRESS' }]) };
+
+    it.each(ACTIONS)('sends a %s after the checks, with the caller\'s own context and organization', async (_name, act) => {
+      const authorizedIn: Array<number | null> = [];
+      authorizeResilienceResourcesMock.mockImplementation(async () => {
+        authorizedIn.push(openAuthContext());
+        return { resources: [] };
+      });
+      executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout: '[]' });
+      expect((await act()).status).toBe(200);
+      expect(authorizedIn[0]).toBe(1);
+      expect(callerPrecheckSpy).toHaveBeenCalledExactlyOnceWith({
+        context: { scope: 'organization', orgId: ORG_ID },
+        options: expect.objectContaining({ userId: 'user-123', expectedOrgId: ORG_ID }),
+        heldContext: null,
+      });
+      expect(executeCommandWithSystemPrecheckSpy).not.toHaveBeenCalled();
+    });
+
+    it('stores a discovery in a second context, after it was authorized again there', async () => {
+      const seen: Array<[string, number | null]> = [];
+      authorizeResilienceResourcesMock.mockImplementation(async () => {
+        seen.push(['authorize', openAuthContext()]);
+        return { resources: [] };
+      });
+      insertMock.mockImplementation(() => { seen.push(['store', openAuthContext()]); return chainMock([]); });
+      executeCommandMock.mockResolvedValueOnce(LIST);
+      expect(await (await discover()).json()).toMatchObject({ discovery: { outcome: 'stored', found: 1 } });
+      expect(seen).toEqual([['authorize', 1], ['authorize', 2], ['store', 2]]);
+    });
+
+    it('stores nothing, and shows nothing, when the device left the organization during the wait', async () => {
+      authorizeResilienceResourcesMock
+        .mockResolvedValueOnce({ resources: [] })
+        .mockRejectedValueOnce(new ResilienceAuthorizationError(404, 'resource_not_found'));
+      executeCommandMock.mockResolvedValueOnce(LIST);
+      const res = await discover();
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'resource_not_found' });
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('stores nothing when the organization became inactive during the wait', async () => {
+      executeCommandMock.mockImplementationOnce(async () => {
+        tenantStateByDevice.set(DEVICE_ID, null);
+        return LIST;
+      });
+      const res = await discover();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it('says that a discovery was not stored when the second transaction does not open', async () => {
+      executeCommandMock.mockResolvedValueOnce(LIST);
+      vi.mocked(withAuthDbAccessContext)
+        .mockImplementationOnce(async (_auth, fn) => fn())
+        .mockRejectedValueOnce(new Error('no connection'));
+      const res = await discover();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ discovery: { outcome: 'not_stored' } });
+    });
+
+    it.each(ACTIONS.flatMap(([name, act]) => ([
+      ['times out', { status: 'timeout', error: 'timed out' }],
+      ['ends without an outcome', { status: 'failed', error: 'Command did not complete', provenance: 'server_outcome' }],
+      ['loses the helper', { status: 'failed', error: 'x: session closed while waiting for response', provenance: 'agent_result' }],
+      ['throws', new Error('connection lost')],
+    ] as const).map(([how, answer]) => [name, how, act, answer] as const)))(
+      'answers "not known" when a %s %s', async (_name, _how, act, answer) => {
+        executeCommandMock.mockImplementationOnce(async () => {
+          if (answer instanceof Error) throw answer;
+          return answer;
+        });
+        const res = await act();
+        expect(res.status).toBe(503);
+        expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+      });
+
+    it.each(ACTIONS)('names a clear failure of a %s with a code', async (_name, act) => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'Device is offline, cannot execute command', provenance: 'no_row' });
+      const res = await act();
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Device is offline, cannot execute command', code: 'command_failed' });
+    });
   });
 
   describe("when the device's organization or partner is not active", () => {

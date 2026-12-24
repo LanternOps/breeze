@@ -48,6 +48,8 @@ vi.mock('./unassignedPool/deliveryEligibility', async () => ({
   assertCommandDeliverable: vi.fn(async () => undefined),
 }));
 
+const auditInsert = vi.hoisted(() => ({ write: async (): Promise<void> => undefined }));
+
 vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => ({
@@ -73,7 +75,7 @@ vi.mock('../db', () => ({
           dbState.insertedCommand = { id: 'cmd-1', ...row };
           return [dbState.insertedCommand];
         }),
-        execute: vi.fn(async () => undefined),
+        execute: vi.fn(() => auditInsert.write()),
       })),
     })),
     update: vi.fn(() => ({
@@ -164,6 +166,7 @@ vi.mock('./backupMetrics', () => ({
 }));
 
 import { executeCommand, executeCommandWithCallerPrecheck, executeCommandWithSystemPrecheck } from './commandQueue';
+import { wasBeforeCommand } from './commandPhase';
 import { TrustDeniedError } from './partnerTrust.commands';
 
 const ONLINE_DEVICE = {
@@ -180,6 +183,7 @@ const ONLINE_DEVICE = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  auditInsert.write = async () => undefined;
   ctxState.depth = 0;
   ctxState.events = [];
   ctxState.ambient = undefined;
@@ -391,6 +395,48 @@ describe('executeCommandWithCallerPrecheck (#7918)', () => {
     expect(withDbAccessContext).not.toHaveBeenCalled();
     expect(ctxState.events.slice(0, 2)).toEqual(['select:devices@depth0', 'trustCheck@depth0']);
   });
+});
+
+describe('the dispatch-time audit entry of an audited command', () => {
+  const CALLER_CTX = { scope: 'organization', orgId: 'org-1', accessibleOrgIds: ['org-1'] } as never;
+
+  it('is written before the wait for the device starts, and does not hold up the send', async () => {
+    auditInsert.write = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      ctxState.events.push('audit:written');
+    };
+    await executeCommandWithCallerPrecheck('device-1', 'kill_process', { pid: 4 }, CALLER_CTX, { timeoutMs: 5_000 });
+    // By name: the audit entry's own context is open meanwhile, and the model counts it.
+    const at = (event: string) => ctxState.events.findIndex((entry) => entry.startsWith(event));
+    expect(at('wsSend')).toBeGreaterThan(-1);
+    expect(at('audit:written')).toBeGreaterThan(at('wsSend'));
+    expect(at('select:device_commands')).toBeGreaterThan(at('audit:written'));
+  });
+
+  it('does not change the answer of the device when it cannot be written', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    auditInsert.write = async () => { throw new Error('audit down'); };
+    const result = await executeCommandWithCallerPrecheck('device-1', 'kill_process', { pid: 4 }, CALLER_CTX, { timeoutMs: 5_000 });
+    expect(result.status).toBe('completed');
+    expect(error).toHaveBeenCalledWith('Failed to write audit log', expect.objectContaining({ commandId: 'cmd-1' }));
+    error.mockRestore();
+  });
+
+  it.each(['hyperv_discover', 'mssql_discover'])('is written for %s', async (type) => {
+    const write = vi.fn(async () => undefined);
+    auditInsert.write = write;
+    await executeCommandWithCallerPrecheck('device-1', type, {}, CALLER_CTX, { timeoutMs: 5_000 });
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('executeCommandWithCallerPrecheck marks an error of its precheck as one from before the command', async () => {
+  const failure = new Error('busy');
+  partnerTrustMocks.assertDeviceExecuteAllowed.mockRejectedValueOnce(failure);
+  await expect(executeCommandWithCallerPrecheck(
+    'device-1', 'list_services', {}, { scope: 'organization' } as never, { timeoutMs: 5_000 },
+  )).rejects.toBe(failure);
+  expect(wasBeforeCommand(failure)).toBe(true);
 });
 
 describe('executeCommand (unchanged by #4150)', () => {

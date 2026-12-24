@@ -333,8 +333,17 @@ describe('MssqlDashboard', () => {
       expect(screen.getByRole('button', { name: 'Discover' })).toBeDisabled();
     });
 
+    it('does not call a discovery failed when the API broke off', async () => {
+      discover = async () => makeJsonResponse({ error: 'Internal Server Error' }, false, 500);
+      render(<MssqlDashboard orgId="org-1" />);
+      await choose('device-2');
+      fireEvent.click(button());
+      expect(await screen.findByTestId('mssql-discovery-result')).toBeInTheDocument();
+      expect(showToast).not.toHaveBeenCalled();
+    });
+
     it('shows the server\'s message when the discovery failed', async () => {
-      discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off' }, false, 500);
+      discover = async () => makeJsonResponse({ error: 'The SQL Browser service is off', code: 'command_failed' }, false, 500);
       render(<MssqlDashboard orgId="org-1" />);
       await choose('device-2');
       fireEvent.click(button());

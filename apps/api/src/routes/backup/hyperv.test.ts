@@ -19,6 +19,7 @@ const authDbContexts = { seq: 0, stack: [] as number[], committed: new Set<numbe
 function openAuthContext(): number | null {
   return authDbContexts.stack[authDbContexts.stack.length - 1] ?? null;
 }
+const callerPrecheckSpy = vi.fn();
 const queueCommandForExecutionMock = vi.fn();
 const dispatchTrackedDbRestoreMock = vi.fn();
 vi.mock('./dbRestoreJob', () => ({
@@ -39,7 +40,7 @@ const resolveAllBackupAssignedDevicesMock = vi.fn();
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'limit', 'returning', 'values', 'set']) {
+  for (const method of ['from', 'where', 'limit', 'for', 'returning', 'values', 'set']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   chain.onConflictDoUpdate = vi.fn(() => Promise.resolve(resolvedValue));
@@ -166,6 +167,13 @@ vi.mock('../../services/commandQueue', () => ({
     executeCommandWithSystemPrecheckSpy(...args);
     return executeCommandMock(...(args as []));
   },
+  // The caller's own context gates the precheck; the answer comes from the same mock.
+  executeCommandWithCallerPrecheck: (
+    deviceId: unknown, type: unknown, payload: unknown, context: unknown, options: unknown,
+  ) => {
+    callerPrecheckSpy({ context, options, heldContext: openAuthContext() });
+    return executeCommandMock(...([deviceId, type, payload, options] as unknown as []));
+  },
   queueCommandForExecution: (...args: unknown[]) => queueCommandForExecutionMock(...(args as [])),
   CommandTypes: {
     HYPERV_DISCOVER: 'HYPERV_DISCOVER',
@@ -192,6 +200,7 @@ vi.mock('../../middleware/auth', () => ({
   requireScope: vi.fn(() => (c: any, next: any) => next()),
   requirePermission: vi.fn(() => (c: any, next: any) => next()),
   requireMfa: vi.fn(() => (c: any, next: any) => next()),
+  dbAccessContextFromAuth: vi.fn((auth: any) => ({ scope: auth.scope, orgId: auth.orgId })),
   withAuthDbAccessContext: vi.fn(async (_auth: any, fn: any) => {
     const id = ++authDbContexts.seq;
     authDbContexts.stack.push(id);
@@ -204,7 +213,7 @@ vi.mock('../../middleware/auth', () => ({
   }),
 }));
 
-import { authMiddleware } from '../../middleware/auth';
+import { authMiddleware, withAuthDbAccessContext } from '../../middleware/auth';
 import { ResilienceAuthorizationError } from '../../services/resilienceSiteAuthorization';
 import { BACKUP_HELPER_UPDATE_REQUIRED_MESSAGE } from '../../services/backupReadHelperGate';
 import {
@@ -213,6 +222,7 @@ import {
   HYPERV_STAGING_HELPER_UPDATE_REQUIRED_MESSAGE,
 } from '../../services/backupWriteHelperGate';
 import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWorkEligibility';
+import { tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
 
 describe('hyperv routes', () => {
   let app: Hono;
@@ -442,7 +452,7 @@ describe('hyperv routes', () => {
     }
     const failed = await send('hyperv: checkpoint operation failed');
     expect(failed.status).toBe(500);
-    expect(await failed.json()).toEqual({ error: 'hyperv: checkpoint operation failed' });
+    expect(await failed.json()).toEqual({ error: 'hyperv: checkpoint operation failed', code: 'command_failed' });
   });
 
   it.each([
@@ -1442,6 +1452,132 @@ describe('hyperv routes', () => {
     );
   });
 
+  describe('the wait for the host holds no transaction', () => {
+    beforeEach(() => {
+      insertMock.mockReset();
+      insertMock.mockImplementation(() => chainMock([]));
+      executeCommandMock.mockReset();
+    });
+
+    const send = (path: string, body?: object) => app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const onVm = (path: string, body: object) => () => {
+      selectMock.mockReturnValueOnce(chainMock([{ vmName: 'App VM' }]));
+      return send(path, body);
+    };
+    const discover = () => send(`/backup/hyperv/discover/${DEVICE_ID}`);
+    const ACTIONS: Array<[string, () => Response | Promise<Response>]> = [
+      ['discovery', discover],
+      ['checkpoint action', onVm(`/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'create', checkpointName: 'c' })],
+      ['power action', onVm(`/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' })],
+    ];
+    const LIST = { status: 'completed', stdout: JSON.stringify([{ id: 'vm-1', name: 'A' }]) };
+
+    it.each(ACTIONS)('sends a %s after the checks, with the caller\'s own context and organization', async (_name, act) => {
+      const authorizedIn: Array<number | null> = [];
+      authorizeResilienceResourcesMock.mockImplementation(async () => {
+        authorizedIn.push(openAuthContext());
+        return { resources: [] };
+      });
+      executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout: '[]' });
+      expect((await act()).status).toBe(200);
+      expect(authorizedIn[0]).toBe(1);
+      expect(callerPrecheckSpy).toHaveBeenCalledExactlyOnceWith({
+        context: { scope: 'organization', orgId: ORG_ID },
+        options: expect.objectContaining({ userId: 'user-123', expectedOrgId: ORG_ID }),
+        heldContext: null,
+      });
+      expect(executeCommandWithSystemPrecheckSpy).not.toHaveBeenCalled();
+    });
+
+    it('stores a discovery in a second context, after it was authorized again there', async () => {
+      const seen: Array<[string, number | null]> = [];
+      authorizeResilienceResourcesMock.mockImplementation(async () => {
+        seen.push(['authorize', openAuthContext()]);
+        return { resources: [] };
+      });
+      insertMock.mockImplementationOnce(() => { seen.push(['store', openAuthContext()]); return chainMock([]); });
+      executeCommandMock.mockResolvedValueOnce(LIST);
+      expect(await (await discover()).json()).toMatchObject({ discovery: { outcome: 'stored', found: 1 } });
+      expect(seen).toEqual([['authorize', 1], ['authorize', 2], ['store', 2]]);
+      expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('stores nothing, and shows nothing, when the host left the organization during the wait', async () => {
+      authorizeResilienceResourcesMock
+        .mockResolvedValueOnce({ resources: [] })
+        .mockRejectedValueOnce(new ResilienceAuthorizationError(404, 'resource_not_found'));
+      executeCommandMock.mockResolvedValueOnce(LIST);
+      const res = await discover();
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'resource_not_found' });
+      expect(insertMock).not.toHaveBeenCalled();
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it('shows an unreadable answer only to a caller who may still see the host', async () => {
+      authorizeResilienceResourcesMock
+        .mockResolvedValueOnce({ resources: [] })
+        .mockRejectedValueOnce(new ResilienceAuthorizationError(404, 'resource_not_found'));
+      executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout: 'not json' });
+      const res = await discover();
+      expect(res.status).toBe(404);
+      expect(await res.text()).not.toContain('not json');
+    });
+
+    it('stores nothing when the organization became inactive during the wait', async () => {
+      executeCommandMock.mockImplementationOnce(async () => {
+        tenantStateByDevice.set(DEVICE_ID, null);
+        return LIST;
+      });
+      const res = await discover();
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: 'TENANT_INACTIVE' });
+      expect(insertMock).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a row cannot be stored', () => { insertMock.mockImplementationOnce(() => { throw new Error('insert failed'); }); }],
+      ['the second transaction does not open', () => {
+        vi.mocked(withAuthDbAccessContext)
+          .mockImplementationOnce(async (_auth, fn) => fn())
+          .mockRejectedValueOnce(new Error('no connection'));
+      }],
+    ])('says that the host answered but nothing was saved when %s', async (_name, arrange) => {
+      arrange();
+      executeCommandMock.mockResolvedValueOnce(LIST);
+      const res = await discover();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: expect.stringContaining('could not be saved'), code: 'result_not_saved' });
+      expect(writeRouteAuditMock).not.toHaveBeenCalled();
+    });
+
+    it.each(ACTIONS.flatMap(([name, act]) => ([
+      ['ends without an outcome', { status: 'failed', error: 'Command did not complete', provenance: 'server_outcome' }],
+      ['throws', new Error('connection lost')],
+    ] as const).map(([how, answer]) => [name, how, act, answer] as const)))(
+      'answers "not known" when a %s %s', async (_name, _how, act, answer) => {
+        executeCommandMock.mockImplementationOnce(async () => {
+          if (answer instanceof Error) throw answer;
+          return answer;
+        });
+        const res = await act();
+        expect(res.status).toBe(503);
+        expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+      });
+
+    it.each(ACTIONS.slice(1))('records an unanswered %s as sent, not as done', async (_name, act) => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+      expect((await act()).status).toBe(503);
+      expect(writeRouteAuditMock).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({
+        orgId: ORG_ID, result: 'dispatched', details: expect.objectContaining({ code: 'command_timeout' }),
+      }));
+    });
+  });
+
   describe("when the device's organization or partner is not active", () => {
     const refusedExecution = {
       status: 'failed',
@@ -1574,7 +1710,7 @@ describe('hyperv routes', () => {
       });
 
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: 'Device is offline' });
+      expect(await res.json()).toEqual({ error: 'Device is offline', code: 'command_failed' });
     });
   });
 });

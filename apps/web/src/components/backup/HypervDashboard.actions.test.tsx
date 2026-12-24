@@ -90,8 +90,17 @@ describe('HypervDashboard: actions and discoveries', () => {
       expect(screen.getByRole('button', { name: /^Create$/ })).toBeEnabled();
     });
 
+    it('is not known when the API broke off (500 without a code)', async () => {
+      action = () => json({ error: 'Internal Server Error' }, 500);
+      render(<HypervDashboard orgId="org-1" />);
+      await toggle(0);
+      fireEvent.click(start());
+      expect(await screen.findByTestId('hyperv-outcome-unknown')).toHaveTextContent('it is not known whether it ran');
+      await waitFor(() => expect(calls('/discover/')).toHaveLength(1));
+    });
+
     it('stays a failure when the API says so', async () => {
-      action = () => json({ error: 'The VM has no such state' }, 500);
+      action = () => json({ error: 'The VM has no such state', code: 'command_failed' }, 500);
       render(<HypervDashboard orgId="org-1" />);
       await toggle(0);
       fireEvent.click(start());

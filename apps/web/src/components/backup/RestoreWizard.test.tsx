@@ -416,7 +416,7 @@ describe('RestoreWizard', () => {
             resource: { snapshotId: 'snap-1', targetDeviceId: 'device-1', commandType: 'backup_restore' },
           },
         }, false, 403);
-        return makeJsonResponse({ error: 'Restore service unavailable' }, false, 500);
+        return makeJsonResponse({ error: 'Restore service unavailable', code: 'restore_job_not_created' }, false, 500);
       }
       return makeJsonResponse({}, false, 404);
     });

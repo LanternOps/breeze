@@ -535,8 +535,18 @@ describe('SendAgreementDialog', () => {
     await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
   });
 
-  it('cancel when the draft DELETE fails (500) toasts the discard error and still closes', async () => {
-    api.deleteAgreementRequest.mockResolvedValue(resp({}, 500));
+  it('cancel when it is not known whether the draft was deleted (500 without a code) closes and shows the list', async () => {
+    api.deleteAgreementRequest.mockResolvedValue(resp({ error: 'Internal Server Error' }, 500));
+    const { onClose, onSent } = renderDialog();
+    await toPreview();
+    fireEvent.click(screen.getByTestId('agreements-send-cancel'));
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancel when the draft DELETE is refused toasts the discard error and still closes', async () => {
+    api.deleteAgreementRequest.mockResolvedValue(resp({ code: 'DELETE_REFUSED' }, 500));
     const { onClose } = renderDialog();
     await toPreview();
     fireEvent.click(screen.getByTestId('agreements-send-cancel'));

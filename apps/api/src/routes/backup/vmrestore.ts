@@ -327,7 +327,7 @@ vmRestoreRoutes.post(
     );
 
     if (!restoreJob) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     // Dispatch command to target agent.
@@ -504,7 +504,7 @@ vmRestoreRoutes.post(
     );
 
     if (!restoreJob) {
-      return c.json({ error: 'Failed to create restore job' }, 500);
+      return c.json({ error: 'Failed to create restore job', code: 'restore_job_not_created' }, 500);
     }
 
     // Dispatch instant boot command to target agent.

@@ -4,15 +4,21 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { eq, and, getTableColumns, inArray } from 'drizzle-orm';
-import { db, withDbTransaction } from '../../db';
+import { db } from '../../db';
 import { pgErrorCode } from '../../utils/pgErrors';
+import { captureException } from '../../services/sentry';
 import { backupJobs, backupSnapshots, devices } from '../../db/schema';
 import { ON_DEMAND_BACKUP_TARGETS } from '../../db/schema/backupConstants';
-import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
+import {
+  dbAccessContextFromAuth,
+  requireMfa,
+  requirePermission,
+  requireScope,
+  withAuthDbAccessContext,
+} from '../../middleware/auth';
 import { sqlInstances } from '../../db/schema/applicationBackup';
 import { writeRouteAudit } from '../../services/auditEvents';
 import {
-  executeCommand,
   executeCommandWithSystemPrecheck,
   CommandTypes,
 } from '../../services/commandQueue';
@@ -45,6 +51,8 @@ import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
+import { executeWrite } from '../systemTools/deviceWrite';
+import { COMMAND_FAILED_CODE, isUnanswered, storeAfterDeviceWait } from './deviceWait';
 import { listMssqlBackupChains, MSSQL_SNAPSHOTS_PER_CHAIN } from './mssqlChains';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
@@ -217,6 +225,11 @@ mssqlRoutes.get(
 
 // ── POST /mssql/discover/:deviceId — trigger discovery on device ──
 
+// This route and /mssql/verify are registered in
+// middleware/selfManagedDbContextRoutes.ts: they hold no request transaction
+// while the device works (1 to 2 min). They check in one short context of the
+// caller, wait with none held, and discovery stores in another.
+
 mssqlRoutes.post(
   '/mssql/discover/:deviceId',
   requireScope('organization', 'partner', 'system'),
@@ -231,29 +244,28 @@ mssqlRoutes.post(
     }
 
     const { deviceId } = c.req.valid('param');
-    const authorization = await authorizeRouteResilienceResources(c, orgId, [
-      { kind: 'device', id: deviceId, role: 'target' },
-    ], 'verify');
+    const refs = [{ kind: 'device', id: deviceId, role: 'target' }] as const;
+    const authorization = await withAuthDbAccessContext(auth, () =>
+      authorizeRouteResilienceResources(c, orgId, refs, 'verify'));
     if (!authorization.ok) return authorization.response;
 
-    const result = await executeCommand(
+    const result = await executeWrite(
       deviceId,
       CommandTypes.MSSQL_DISCOVER,
       {},
-      { userId: auth?.user?.id, timeoutMs: 60000 }
+      { userId: auth?.user?.id, timeoutMs: 60000, expectedOrgId: orgId },
+      dbAccessContextFromAuth(auth),
     );
 
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    if (isUnanswered(result)) return deviceDidNotAnswer(c);
     if (result.status === 'failed') {
       return c.json(
-        { error: result.error || 'MSSQL discovery failed' },
+        { error: result.error || 'MSSQL discovery failed', code: COMMAND_FAILED_CODE },
         500
       );
-    }
-    if (result.status === 'timeout') {
-      return deviceDidNotAnswer(c);
     }
 
     // Parse discovery result and upsert instances. D20-A/F: parseAgentJsonStdout
@@ -272,28 +284,45 @@ mssqlRoutes.post(
     // the real bare-array one, and a possible future/legacy wrapped one.
     // `discovery` tells the caller what became of the result. `data` alone
     // cannot: it is also sent when nothing could be read or stored.
-    let read = false;
+    let data: any = null;
+    let instances: any[] | null = null;
+    let isJson = true;
     try {
-      const data = result.stdout ? parseAgentJsonStdout(result.stdout) as any : null;
-      const instances = Array.isArray(data)
+      data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;
+      instances = Array.isArray(data)
         ? data
         : Array.isArray(data?.instances)
           ? data.instances
           : result.stdout && data === null
             ? [] // a nil list marshals to `null`
             : null;
-      read = instances !== null;
-      if (instances) {
-        // One savepoint around the upserts: a failed statement rolls back and the
-        // request transaction survives the fallback below (#11203).
-        await withDbTransaction(async () => {
-          for (const inst of instances) {
-            await db
-              .insert(sqlInstances)
-              .values({
-                orgId,
-                deviceId,
-                instanceName: inst.name,
+    } catch {
+      isJson = false;
+    }
+
+    try {
+      // Also when there is nothing to store: the checks in it decide who sees the answer.
+      const outcome = await storeAfterDeviceWait(c, auth, {
+        orgId, deviceId, commandType: CommandTypes.MSSQL_DISCOVER, refs, operation: 'verify',
+      }, async () => {
+        for (const inst of instances ?? []) {
+          await db
+            .insert(sqlInstances)
+            .values({
+              orgId,
+              deviceId,
+              instanceName: inst.name,
+              version: inst.version || null,
+              edition: inst.edition || null,
+              port: inst.port || null,
+              authType: inst.authType || 'windows',
+              databases: inst.databases || [],
+              status: inst.status || 'unknown',
+              lastDiscoveredAt: new Date(),
+            })
+            .onConflictDoUpdate({
+              target: [sqlInstances.deviceId, sqlInstances.instanceName],
+              set: {
                 version: inst.version || null,
                 edition: inst.edition || null,
                 port: inst.port || null,
@@ -301,31 +330,25 @@ mssqlRoutes.post(
                 databases: inst.databases || [],
                 status: inst.status || 'unknown',
                 lastDiscoveredAt: new Date(),
-              })
-              .onConflictDoUpdate({
-                target: [sqlInstances.deviceId, sqlInstances.instanceName],
-                set: {
-                  version: inst.version || null,
-                  edition: inst.edition || null,
-                  port: inst.port || null,
-                  authType: inst.authType || 'windows',
-                  databases: inst.databases || [],
-                  status: inst.status || 'unknown',
-                  lastDiscoveredAt: new Date(),
-                  updatedAt: new Date(),
-                },
-              });
-          }
-        });
-      }
-      return c.json({ data, discovery: instances ? { outcome: 'stored', found: instances.length } : { outcome: 'unreadable' } });
+                updatedAt: new Date(),
+              },
+            });
+        }
+      });
+      if ('response' in outcome) return outcome.response;
     } catch (err) {
-      // Now reachable for a failed upsert too, so say so: the raw output below
-      // reads as a success with nothing persisted (#11203).
-      // The code, not the error: its message carries query params or raw stdout.
-      console.error('[backup:mssql] discovery result not parsed or not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
-      return c.json({ data: result.stdout, discovery: { outcome: read ? 'not_stored' : 'unreadable' } });
+      // The device has answered, so this is no failed discovery, but nothing of
+      // its answer is stored: say so, or it reads as a success (#11203).
+      // The code, not the error: its message carries query params.
+      console.error('[backup:mssql] discovery result not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
+      captureException(err);
+      return c.json({ data: null, discovery: { outcome: 'not_stored' } });
     }
+    if (!isJson) {
+      console.error('[backup:mssql] discovery result not parsed', { deviceId });
+      return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });
+    }
+    return c.json({ data, discovery: instances ? { outcome: 'stored', found: instances.length } : { outcome: 'unreadable' } });
   }
 );
 
@@ -411,7 +434,7 @@ mssqlRoutes.post(
         .returning();
 
       if (!backupJob) {
-        return { response: c.json({ error: 'Failed to create backup job' }, 500) };
+        return { response: c.json({ error: 'Failed to create backup job', code: 'backup_job_not_created' }, 500) };
       }
       return { backupJob, configId: resolvedConfig.configId, destination };
     });
@@ -555,7 +578,10 @@ mssqlRoutes.post(
     }
 
     if (result.status === 'failed') {
-      return c.json({ error: result.error || 'MSSQL backup failed' }, 500);
+      return c.json({
+        error: result.error || 'MSSQL backup failed',
+        ...(isUnanswered(result) ? {} : { code: COMMAND_FAILED_CODE }),
+      }, 500);
     }
 
     return c.json({
@@ -768,88 +794,98 @@ mssqlRoutes.post(
 
     const { snapshotId } = c.req.valid('param');
 
-    const authorization = await authorizeRouteResilienceResources(c, orgId, [
-      { kind: 'snapshot', id: snapshotId, role: 'source' },
-    ], 'verify');
-    if (!authorization.ok) return authorization.response;
+    const checked = await withAuthDbAccessContext(auth, async (): Promise<
+      { response: Response } | { deviceId: string; payload: Record<string, unknown> }
+    > => {
+      const authorization = await authorizeRouteResilienceResources(c, orgId, [
+        { kind: 'snapshot', id: snapshotId, role: 'source' },
+      ], 'verify');
+      if (!authorization.ok) return { response: authorization.response };
 
-    const [snapshot] = await db
-      .select({
-        id: backupSnapshots.id,
-        deviceId: backupSnapshots.deviceId,
-        providerSnapshotId: backupSnapshots.snapshotId,
-        coverageKind: backupSnapshots.coverageKind,
-        metadata: backupSnapshots.metadata,
-        configId: backupSnapshots.configId,
-      })
-      .from(backupSnapshots)
-      .where(
-        and(
-          eq(backupSnapshots.id, snapshotId),
-          eq(backupSnapshots.orgId, orgId)
+      const [snapshot] = await db
+        .select({
+          id: backupSnapshots.id,
+          deviceId: backupSnapshots.deviceId,
+          providerSnapshotId: backupSnapshots.snapshotId,
+          coverageKind: backupSnapshots.coverageKind,
+          metadata: backupSnapshots.metadata,
+          configId: backupSnapshots.configId,
+        })
+        .from(backupSnapshots)
+        .where(
+          and(
+            eq(backupSnapshots.id, snapshotId),
+            eq(backupSnapshots.orgId, orgId)
+          )
         )
-      )
-      .limit(1);
+        .limit(1);
 
-    if (!snapshot) {
-      return c.json({ error: 'Snapshot not found' }, 404);
-    }
+      if (!snapshot) {
+        return { response: c.json({ error: 'Snapshot not found' }, 404) };
+      }
 
-    if (isPrivateCheckpoint(snapshot)) return c.json(PRIVATE_CHECKPOINT, 409);
-    const metadata = (snapshot.metadata ?? {}) as Record<string, unknown>;
-    if (metadata.backupKind !== 'mssql_database' && metadata.backupKind !== 'mssql_backup') {
-      return c.json({ error: 'Snapshot is not an MSSQL backup artifact' }, 400);
-    }
-    const instance =
-      (metadata.instance as string)
-      || (metadata.instanceName as string)
-      || 'MSSQLSERVER';
-    const backupFileName =
-      typeof metadata.backupFileName === 'string'
-        ? metadata.backupFileName
-        : typeof metadata.backupFile === 'string'
-          ? String(metadata.backupFile).split('/').pop() ?? null
+      if (isPrivateCheckpoint(snapshot)) return { response: c.json(PRIVATE_CHECKPOINT, 409) };
+      const metadata = (snapshot.metadata ?? {}) as Record<string, unknown>;
+      if (metadata.backupKind !== 'mssql_database' && metadata.backupKind !== 'mssql_backup') {
+        return { response: c.json({ error: 'Snapshot is not an MSSQL backup artifact' }, 400) };
+      }
+      const instance =
+        (metadata.instance as string)
+        || (metadata.instanceName as string)
+        || 'MSSQLSERVER';
+      const backupFileName =
+        typeof metadata.backupFileName === 'string'
+          ? metadata.backupFileName
+          : typeof metadata.backupFile === 'string'
+            ? String(metadata.backupFile).split('/').pop() ?? null
+          : null;
+
+      if (!backupFileName) {
+        return { response: c.json(
+          { error: 'Snapshot is missing MSSQL backup file metadata' },
+          400
+        ) };
+      }
+
+      // D20b item D (extended to verify, not just restore — same mgr==nil gap:
+      // the helper's execMSSQLVerify resolves its read provider from mgr, and
+      // stageMSSQLSnapshotArtifact fails "backup provider is required" without
+      // one — this route never sent provider/providerConfig either).
+      const backupProviderConfig = snapshot.configId
+        ? await resolveBackupProviderConfig(snapshot.configId, orgId)
         : null;
+      if (!backupProviderConfig) {
+        const { reason, message } = resolveBackupDestinationError(snapshot.configId);
+        return { response: c.json({ error: message, reason }, 422) };
+      }
+      return {
+        deviceId: snapshot.deviceId,
+        payload: {
+          instance,
+          snapshotId: snapshot.providerSnapshotId,
+          backupFileName,
+          ...backupReadCredentialPayload(snapshot.configId!, orgId, backupProviderConfig.provider),
+        },
+      };
+    });
+    if ('response' in checked) return checked.response;
 
-    if (!backupFileName) {
-      return c.json(
-        { error: 'Snapshot is missing MSSQL backup file metadata' },
-        400
-      );
-    }
-
-    // D20b item D (extended to verify, not just restore — same mgr==nil gap:
-    // the helper's execMSSQLVerify resolves its read provider from mgr, and
-    // stageMSSQLSnapshotArtifact fails "backup provider is required" without
-    // one — this route never sent provider/providerConfig either).
-    const backupProviderConfig = snapshot.configId
-      ? await resolveBackupProviderConfig(snapshot.configId, orgId)
-      : null;
-    if (!backupProviderConfig) {
-      const { reason, message } = resolveBackupDestinationError(snapshot.configId);
-      return c.json({ error: message, reason }, 422);
-    }
-
-    const result = await executeCommand(
-      snapshot.deviceId,
+    const result = await executeWrite(
+      checked.deviceId,
       CommandTypes.MSSQL_VERIFY,
-      {
-        instance,
-        snapshotId: snapshot.providerSnapshotId,
-        backupFileName,
-        ...backupReadCredentialPayload(snapshot.configId!, orgId, backupProviderConfig.provider),
-      },
-      { userId: auth?.user?.id, timeoutMs: 120000 }
+      checked.payload,
+      { userId: auth?.user?.id, timeoutMs: 120000, expectedOrgId: orgId },
+      dbAccessContextFromAuth(auth),
     );
 
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
+    if (isUnanswered(result)) return deviceDidNotAnswer(c);
     if (result.status === 'failed') {
-      return c.json(
-        { error: result.error || 'MSSQL verify failed' },
-        isBackupHelperUpdateRequiredError(result.error) ? 409 : 500
-      );
+      return isBackupHelperUpdateRequiredError(result.error)
+        ? c.json({ error: result.error }, 409)
+        : c.json({ error: result.error || 'MSSQL verify failed', code: COMMAND_FAILED_CODE }, 500);
     }
 
     try {
