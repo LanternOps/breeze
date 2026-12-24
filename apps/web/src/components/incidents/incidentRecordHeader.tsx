@@ -94,7 +94,7 @@ function incidentActions(t: T, status: IncidentStatus, options: IncidentHeaderOp
       primary: status === 'recovering',
       confirm: 'warning',
       confirmation: 'own',
-      run: options.onClose,
+      run: async () => options.onClose(),
     },
     {
       id: 'note',
@@ -102,7 +102,7 @@ function incidentActions(t: T, status: IncidentStatus, options: IncidentHeaderOp
       permission: 'alerts:write',
       appliesTo: () => true,
       surfaces,
-      run: options.onAddNote,
+      run: async () => options.onAddNote(),
     },
     {
       id: 'report',
@@ -111,7 +111,7 @@ function incidentActions(t: T, status: IncidentStatus, options: IncidentHeaderOp
       appliesTo: () => true,
       surfaces,
       primary: status === 'closed',
-      run: options.onReport,
+      run: async () => options.onReport(),
     },
   ];
 }
