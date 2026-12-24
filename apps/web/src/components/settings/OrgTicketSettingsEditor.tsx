@@ -205,12 +205,10 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
 
   const updateApproval = (field: ApprovalField, value: string) => {
     setApproval(prev => ({ ...prev, [field]: value }));
-    onDirty();
   };
 
   const updateSlaRow = (priority: TicketPriority, field: keyof DraftSlaRow, value: string) => {
     setSlaRows(prev => ({ ...prev, [priority]: { ...prev[priority], [field]: value } }));
-    onDirty();
   };
 
   const save = useCallback(async () => {
@@ -523,7 +521,7 @@ export default function OrgTicketSettingsEditor({ orgId, onDirty, onSaving, onSa
             className="mt-1 w-full rounded-md border bg-background px-3 py-1.5 text-sm disabled:opacity-50"
             value={calendarDraft}
             disabled={!calendarResolved}
-            onChange={(e) => { setCalendarDraft(e.target.value); onDirty(); }}
+            onChange={(e) => setCalendarDraft(e.target.value)}
           >
             <option value="">{t('orgTicketSettingsEditor.businessCalendar.inherit')}</option>
             {overrideMissing && (

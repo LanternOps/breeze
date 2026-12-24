@@ -114,7 +114,7 @@
     "batchMfaRequired": "L'approbation groupée de ces demandes nécessite une session ouverte avec l'authentification multifacteur. Approuvez chaque demande séparément avec un code de votre application d'authentification, ou déconnectez-vous puis reconnectez-vous avec votre second facteur.",
     "approverScopeRequired": "Cette approbation concerne toutes les organisations du partenaire : elle nécessite donc un approbateur au niveau du partenaire ayant accès à toutes les organisations.",
     "verificationFailed": "La vérification a été annulée ou a échoué. Réessayez.",
-    "alreadyDecided": "Cette demande a déjà été traitée.",
+    "alreadyDecided": "Cette demande a déjà été traitée ou a expiré.",
     "expired": "Cette demande a expiré avant qu’une décision ne soit prise.",
     "targetRemoved": "L’appareil, la session ou la demande concernés par cette approbation ont été supprimés.",
     "decisionFailed": "Impossible d’envoyer la décision. Réessayez.",

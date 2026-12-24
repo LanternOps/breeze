@@ -114,7 +114,7 @@
     "batchMfaRequired": "Bu istekleri birlikte onaylamak için çok faktörlü kimlik doğrulamayla açılmış bir oturum gerekir. Her isteği kimlik doğrulayıcı uygulamanızdaki bir kodla ayrı ayrı onaylayın ya da oturumu kapatıp ikinci faktörünüzle yeniden oturum açın.",
     "approverScopeRequired": "Bu onay, iş ortağının tüm organizasyonlarını etkiler; bu nedenle tüm organizasyonlara erişimi olan iş ortağı düzeyinde bir onaylayan gerekir.",
     "verificationFailed": "Doğrulama iptal edildi veya başarısız oldu. Yeniden deneyin.",
-    "alreadyDecided": "Bu isteğe zaten karar verildi.",
+    "alreadyDecided": "Bu isteğe zaten karar verildi veya isteğin süresi doldu.",
     "expired": "Bu istek, karar verilmeden önce sona erdi.",
     "targetRemoved": "Bu onayın ait olduğu cihaz, oturum veya istek kaldırıldı.",
     "decisionFailed": "Karar gönderilemedi. Yeniden deneyin.",

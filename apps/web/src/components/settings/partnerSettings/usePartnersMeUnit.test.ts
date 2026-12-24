@@ -59,6 +59,13 @@ describe('partners/me unit', () => {
     expect(buildPartnersMePayload(back, base)).toEqual({});
   });
 
+  it('a step-up checkbox ticked and unticked again is no change; turning a stored one off is', () => {
+    const base = fixtureState();
+    const withStepUp = (allowIdpStepUp?: boolean) => ({ ...base, security: { ...base.security, allowIdpStepUp } });
+    expect(buildPartnersMePayload(withStepUp(false), withStepUp(undefined))).toEqual({});
+    expect(buildPartnersMePayload(withStepUp(false), withStepUp(true))).toEqual({ settings: { security: { allowIdpStepUp: false } } });
+  });
+
   it('omits networkProxy when the partner never chose and sends a null signature when cleared', () => {
     const base = { ...fixtureState(), networkProxy: {} };
     expect(buildPartnersMePayload({ ...base, emailSignature: '   ' }, base)).toEqual({ emailSignature: null });

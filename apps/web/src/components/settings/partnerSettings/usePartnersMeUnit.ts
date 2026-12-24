@@ -169,7 +169,10 @@ function companyValues(state: PartnersMeState) {
 
 const same = (a: unknown, b: unknown) => stableStringify(a) === stableStringify(b);
 
-/** Security fields that differ, one by one. An empty allowlist is "not set". */
+/**
+ * Security fields that differ, one by one. An empty allowlist is "not set", and
+ * so is a step-up checkbox that was ticked and unticked again.
+ */
 function securityChanges(state: InheritableSecuritySettings, baseline: InheritableSecuritySettings) {
   const values = (security: InheritableSecuritySettings): Record<string, unknown> =>
     ({ ...security, ipAllowlist: security.ipAllowlist?.length ? security.ipAllowlist : undefined });
@@ -177,7 +180,7 @@ function securityChanges(state: InheritableSecuritySettings, baseline: Inheritab
   const was = values(baseline);
   return Object.fromEntries(
     [...new Set([...Object.keys(was), ...Object.keys(next)])]
-      .filter(key => !same(next[key], was[key]))
+      .filter(key => !same(next[key], was[key]) && !(key === 'allowIdpStepUp' && !next[key] && !was[key]))
       .map(key => [key, next[key] ?? null]),
   );
 }

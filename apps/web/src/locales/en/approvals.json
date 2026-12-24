@@ -115,7 +115,7 @@
     "batchMfaRequired": "Approving these requests together needs a session signed in with multi-factor authentication. Approve each request on its own with a code from your authenticator app, or sign out and sign in again with your second factor.",
     "approverScopeRequired": "This approval affects every organization under the partner, so it needs a partner-level approver with access to all organizations.",
     "verificationFailed": "Verification was canceled or failed. Try again.",
-    "alreadyDecided": "This request was already decided.",
+    "alreadyDecided": "This request was already decided, or it has expired.",
     "expired": "This request expired before it could be decided.",
     "targetRemoved": "The device, session or request this approval was for has been removed.",
     "decisionFailed": "The decision could not be submitted. Try again.",

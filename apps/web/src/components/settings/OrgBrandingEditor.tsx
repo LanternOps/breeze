@@ -181,10 +181,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
     return () => { loadSeq.current++; };
   }, [load]);
 
-  const markDirty = () => {
-    onDirty?.();
-  };
-
   // The logo is persisted inline (portal_branding.logo_url, 400 KB cap) — there
   // is no upload endpoint. Encode the file to a data URI; a blob: URL only
   // resolves in this tab and breaks on reload (#8017).
@@ -206,7 +202,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
       setLogoName(file.name);
       // Without this, picking the same file again after Remove fires no change.
       input.value = '';
-      markDirty();
     } catch (err) {
       console.error('[OrgBrandingEditor] Logo file processing failed:', err);
       showToast({ message: t('partnerBranding.readError'), type: 'error' });
@@ -217,7 +212,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
   const handleLogoRemove = () => {
     setLogoEdit('');
     setLogoName('');
-    markDirty();
   };
 
   const handleSave = async () => {
@@ -417,7 +411,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                   data-testid="branding-primary-color-picker"
                   onChange={event => {
                     setPrimaryColor(event.target.value);
-                    markDirty();
                   }}
                   className="mt-1 h-10 w-12 shrink-0 cursor-pointer rounded-md border bg-background disabled:opacity-60"
                 />
@@ -429,7 +422,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     value={primaryColor}
                     onChange={(value) => {
                       setPrimaryColor(value);
-                      markDirty();
                     }}
                     inheritedValue={partnerPrimaryColor}
                     inheritedSource={t('orgBrandingEditor.colors.primaryInheritedSource')}
@@ -461,7 +453,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                   data-testid="branding-secondary-color-picker"
                   onChange={event => {
                     setSecondaryColor(event.target.value);
-                    markDirty();
                   }}
                   className="mt-1 h-10 w-12 shrink-0 cursor-pointer rounded-md border bg-background disabled:opacity-60"
                 />
@@ -473,7 +464,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
                     value={secondaryColor}
                     onChange={(value) => {
                       setSecondaryColor(value);
-                      markDirty();
                     }}
                     inheritedValue={partnerSecondaryColor}
                     inheritedSource={t('orgBrandingEditor.colors.secondaryInheritedSource')}
@@ -503,7 +493,6 @@ export default function OrgBrandingEditor({ organizationName, orgId, legacyLogoU
               disabled={isLocked('customCss')}
               onChange={event => {
                 setCustomCss(event.target.value);
-                markDirty();
               }}
               rows={7}
               className={`w-full rounded-md border bg-background px-3 py-2 text-xs ${isLocked('customCss') ? 'opacity-60' : ''}`}

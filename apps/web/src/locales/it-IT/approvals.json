@@ -114,7 +114,7 @@
     "batchMfaRequired": "L'approvazione congiunta di queste richieste richiede una sessione avviata con l'autenticazione a più fattori. Approva ogni richiesta singolarmente con un codice della tua app di autenticazione, oppure esci e accedi di nuovo con il secondo fattore.",
     "approverScopeRequired": "Questa approvazione riguarda tutte le organizzazioni del partner, quindi richiede un approvatore a livello di partner con accesso a tutte le organizzazioni.",
     "verificationFailed": "La verifica è stata annullata o non è riuscita. Riprova.",
-    "alreadyDecided": "Questa richiesta è già stata decisa.",
+    "alreadyDecided": "Questa richiesta è già stata decisa oppure è scaduta.",
     "expired": "Questa richiesta è scaduta prima che si potesse decidere.",
     "targetRemoved": "Il dispositivo, la sessione o la richiesta a cui si riferiva questa approvazione è stato rimosso.",
     "decisionFailed": "Impossibile inviare la decisione. Riprova.",

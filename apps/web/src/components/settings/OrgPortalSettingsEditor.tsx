@@ -337,7 +337,6 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
   const update = (patch: Partial<PortalSettings>) => {
     setDraft((d) => (d ? { ...d, ...patch } : d));
     setEdits((n) => n + 1);
-    onDirty();
   };
 
   const enableAllVisibility = () => update({

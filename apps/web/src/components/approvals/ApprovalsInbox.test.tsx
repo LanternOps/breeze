@@ -601,7 +601,7 @@ describe('ApprovalsInbox', () => {
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
 
     await waitFor(() => expect(screen.queryByTestId('approval-row-approval-1')).not.toBeInTheDocument());
-    expect(showToastMock).toHaveBeenCalledWith({ type: 'error', message: 'This request was already decided.' });
+    expect(showToastMock).toHaveBeenCalledWith({ type: 'error', message: 'This request was already decided, or it has expired.' });
   });
 
   it('keeps "already decided" on the card, not "verification failed", when the list still names it', async () => {
@@ -611,7 +611,7 @@ describe('ApprovalsInbox', () => {
     render(<ApprovalsInbox />);
     await screen.findByTestId('approval-row-approval-1');
     fireEvent.click(screen.getByTestId('approval-approve-approval-1'));
-    expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent('This request was already decided.');
+    expect(await screen.findByTestId('approval-error-approval-1')).toHaveTextContent('This request was already decided, or it has expired.');
   });
 
   it('shows the parameters of a request, without internal identifiers', async () => {

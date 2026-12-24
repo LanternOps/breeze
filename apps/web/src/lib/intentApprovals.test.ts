@@ -425,7 +425,7 @@ describe('decideIntentApproval server rejections', () => {
   });
 
   it.each([
-    [409, { error: 'Already expired', finalStatus: 'expired' }, 'This request was already decided.'],
+    [409, { error: 'Already expired', finalStatus: 'expired' }, 'This request was already decided, or it has expired.'],
     [404, { error: 'Not found' }, 'This request is no longer waiting for your decision.'],
   ])('approve: a challenge answered %i for a closed request says so and never reports a failed verification', async (status, refusal, message) => {
     getApprovalAssertion.mockRejectedValue(
@@ -446,7 +446,7 @@ describe('decideIntentApproval server rejections', () => {
     );
     await decideIntentApproval('ap-1', 'deny').catch(() => undefined);
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast.mock.calls[0][0]).toMatchObject({ message: 'This request was already decided.' });
+    expect(showToast.mock.calls[0][0]).toMatchObject({ message: 'This request was already decided, or it has expired.' });
   });
 
   it('a digest_mismatch 409 is not reported as already decided', () => {

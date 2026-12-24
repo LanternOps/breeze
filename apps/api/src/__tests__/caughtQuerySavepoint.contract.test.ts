@@ -56,7 +56,7 @@ const ALLOWLIST: Record<string, string> = {
   'src/services/aiBudgetReservations.ts::lockOrganizationRow':
     'A 55P03 ends the whole reservation: nothing may continue on that transaction, and callers run it in one of their own.',
   'src/services/configurationPolicy.ts::deleteConfigPolicy':
-    'The read before the delete names the children. Only a child added between the two reaches this catch.',
+    'Not isolated: the read before the delete answers a policy with children, and only one added between the two reaches this catch. Remove this entry with the savepoint.',
   'src/services/edrProviders/actions.ts::dispatchEdrAction':
     'The routes hold no context, so the insert has a top-level transaction of its own and the catch is outside it.',
   'src/services/fleetDeploymentRequests.ts::createUnderLock':
@@ -70,7 +70,7 @@ const ALLOWLIST: Record<string, string> = {
   'src/services/ticketImport/sourceStore.ts::insertSource':
     'The route holds no context: the mapped error crosses the end of the transaction withAuthDbAccessContext opened.',
   'src/services/wisp/grants.ts::refreshGrant':
-    'Runs in a system context of its own, and the mapped error leaves it.',
+    'Its context is a top-level transaction of its own, and the mapped error leaves it.',
 };
 
 /** Reads cannot raise a constraint violation, so a read beside the catch is not the statement it is for. */

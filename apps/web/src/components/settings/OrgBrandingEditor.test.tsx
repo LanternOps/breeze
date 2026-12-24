@@ -114,6 +114,19 @@ describe('OrgBrandingEditor', () => {
     expect(screen.getByTestId('branding-save')).toBeEnabled();
   });
 
+  it('a space behind the stored colour is no unsaved change', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: { customCss: null } }));
+    const onDirty = vi.fn();
+    render(<OrgBrandingEditor organizationName="Acme" orgId={ORG_ID} onDirty={onDirty} />);
+    const save = await screen.findByTestId('branding-save');
+    const field = screen.getByTestId('branding-primary-color') as HTMLInputElement;
+    fireEvent.change(field, { target: { value: `${field.value} ` } });
+    expect(save).toBeDisabled();
+    expect(onDirty).not.toHaveBeenCalled();
+    saveOtherChange();
+    await waitFor(() => expect(onDirty).toHaveBeenCalledWith(true));
+  });
+
   it('logo hint matches the accepted formats (not SVG/512)', () => {
     render(<OrgBrandingEditor organizationName="Acme Systems" />);
     expect(screen.queryByText(/512x512/)).toBeNull();
