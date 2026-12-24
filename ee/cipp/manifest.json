@@ -1,0 +1,48 @@
+{
+  "apiVersion": "breeze.extensions/v1",
+  "name": "cipp",
+  "version": "0.1.0",
+  "routeNamespace": "cipp",
+  "requires": {
+    "breeze": ">=0.1.0 <0.2.0",
+    "serverSdk": "^1.0.0",
+    "webSdk": "^1.1.0",
+    "capabilities": [
+      "server.routes.v1",
+      "server.jobs.v1",
+      "server.db.rls.v1",
+      "server.secrets.v1",
+      "server.audit.v1",
+      "web.pages.v1",
+      "web.navigation.v1",
+      "web.slots.v1"
+    ]
+  },
+  "server": { "entry": "server/index.cjs" },
+  "web": {
+    "entry": "web/index.js",
+    "pages": [
+      { "id": "cipp-setup", "path": "/cipp", "element": "cipp-setup-page" },
+      { "id": "cipp-tenants", "path": "/cipp/tenants", "element": "cipp-tenants-page" },
+      { "id": "cipp-tech-controls", "path": "/cipp/controls", "element": "cipp-controls-page" }
+    ],
+    "navigation": [
+      { "id": "cipp-setup", "label": "CIPP", "path": "/cipp", "order": 90 }
+    ],
+    "slots": [
+      { "id": "org-cipp", "slot": "organization.settings.sections", "contractVersion": 1, "label": "CIPP", "element": "cipp-org-section", "order": 100 }
+    ]
+  },
+  "migrationsDir": "migrations",
+  "schemaCompatibilityFloor": "0.1.0",
+  "publicRoutes": [],
+  "agentRoutes": false,
+  "jobs": [
+    { "id": "cipp-sync", "kind": "cron", "interval": "1h", "description": "Sync CIPP tenants, users, devices into Breeze (licensed / privileged filter)" }
+  ],
+  "aiTools": [],
+  "tenancy": {
+    "orgCascadeDeleteTables": ["cipp_connections", "cipp_sync_runs", "cipp_tenant_links", "cipp_tech_commands"],
+    "orgMergePolicies": {}
+  }
+}

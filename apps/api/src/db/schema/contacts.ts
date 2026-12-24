@@ -63,6 +63,32 @@ export const contacts = pgTable('contacts', {
   // belongs in a `contact_roles` child table when a consumer needs it.
   isPrimary: boolean('is_primary').notNull().default(false),
   notes: text('notes'),
+  // Universal identity fields, populated by the CIPP / Hudu / M365 import
+  // sources (fork-native, rebase-friendly). M365 maps department/companyName/
+  // givenName/surname/address/employeeId/employeeType/employeeHireDate/
+  // officeLocation/about/preferredLanguage; Google Workspace maps
+  // organizations[].department / organizations[].organization /
+  // addresses[type=work]. Provider-specific leftovers live in
+  // contact_custom_field_values (custom_field_definitions scope='contact').
+  department: varchar('department', { length: 255 }),
+  company: varchar('company', { length: 255 }),
+  addressLine1: varchar('address_line1', { length: 255 }),
+  addressCity: varchar('address_city', { length: 128 }),
+  addressState: varchar('address_state', { length: 128 }),
+  addressCountry: varchar('address_country', { length: 128 }),
+  addressPostalCode: varchar('address_postal_code', { length: 32 }),
+  employeeId: varchar('employee_id', { length: 64 }),
+  employeeType: varchar('employee_type', { length: 64 }),
+  hireDate: timestamp('hire_date', { withTimezone: true }),
+  officeLocation: varchar('office_location', { length: 255 }),
+  about: text('about'),
+  preferredLanguage: varchar('preferred_language', { length: 32 }),
+  // Contact photo: object-storage URL (RustFS), never inline bytes.
+  photoUrl: varchar('photo_url', { length: 2048 }),
+  // Import filters: licensed (active or inactive) or privileged.
+  active: boolean('active').notNull().default(true),
+  privileged: boolean('privileged').notNull().default(false),
+  licensed: boolean('licensed').notNull().default(false),
   createdBy: uuid('created_by'),
   // AI-run helpdesk loop W03 (W00 C5): how this contact was created, and a
   // one-time staff confirmation as a ticket requester
