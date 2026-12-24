@@ -53,7 +53,7 @@ import AlphaBadge from '../shared/AlphaBadge';
 import { isIncomplete } from './snapshotCoverage';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
+import { retentionBlockedMessageKey, showsRetentionBlockedReason, type RetentionBlockedReason } from './retentionBlockedReason';
 import '../../lib/i18n';
 
 // `partial` is terminal but degraded: a restorable snapshot exists while a large
@@ -1264,8 +1264,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                   {t('deviceBackupTab.protectionControls')} </div>
                 <p className="text-xs text-muted-foreground">
                   {t('deviceBackupTab.theseActionsApplyOnlyToTheSelectedRestore')} </p>
-                {selectedSnapshot.retentionBlockedReason &&
-                  !(selectedSnapshot.seedProtectedSince && selectedSnapshot.retentionBlockedReason === 'last_restorable') && (
+                {selectedSnapshot.retentionBlockedReason && showsRetentionBlockedReason(selectedSnapshot) && (
                   <p className="text-xs text-muted-foreground">
                     {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
                 )}

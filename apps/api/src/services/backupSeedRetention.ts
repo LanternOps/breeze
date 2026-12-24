@@ -1,5 +1,5 @@
 import { QueryBuilder } from 'drizzle-orm/pg-core';
-import { and, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, not, or, sql } from 'drizzle-orm';
 import { db, withDbTransaction } from '../db';
 import { tightenStatementTimeout, lockTimeoutWasChanged } from '../db/lockTimeout';
 import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestations';
@@ -13,6 +13,7 @@ import { resolveBackupPublishMarginMs, resolveBackupRestorePinLingerMs } from '.
 import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { laterSeriesSql } from './backupSeedBlock';
 import { completeBackupSql } from './backupSeedProtection';
+import { keptAsNewestCompleteSql } from './backupSelection';
 import { chainHoldsSnapshot } from './mssqlBackupChain';
 
 type Checkpoint = Pick<typeof backupSnapshots.$inferSelect,
@@ -113,6 +114,8 @@ async function closedCheckpointDue(
       gt(backupSnapshots.timestamp, captureEnd),
       afterId ? gt(backupSnapshots.id, afterId) : undefined,
       completeBackupSql(),
+      // One that is there only as the newest complete backup releases nothing.
+      not(keptAsNewestCompleteSql()),
     )).orderBy(backupSnapshots.id).limit(1).for('share', { of: backupSnapshots, skipLocked: true });
   let [candidate] = await readLater();
   while (candidate) {

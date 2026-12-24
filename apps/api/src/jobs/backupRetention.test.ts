@@ -599,6 +599,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([]); // restore pin
     selectQueue.push([]); // recovery pin
     selectQueue.push([]); // active chain base pin (#5421)
+    selectQueue.push([]); // what it is a complete backup of
     // Row 2 (snap-ok): lock + newest restorable re-read + 4 pin checks, all
     // clear, delete succeeds.
     selectQueue.push([{ id: 'snap-ok', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]);
@@ -607,6 +608,7 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
     selectQueue.push([]); // restore pin
     selectQueue.push([]); // recovery pin
     selectQueue.push([]); // active chain base pin (#5421)
+    selectQueue.push([]); // what it is a complete backup of
     selectQueue.push([]); // versionBoundSnapshots query (maxVersions pass)
 
     const fkError = Object.assign(
@@ -1091,7 +1093,7 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
       { ...base, id: 'g4', snapshotId: 'snap-g4' }, // behind the window: retired
     ]); // version-pass retention groups
     for (const id of ['f3', 'g4']) {
-      selectQueue.push(unlocked(id), RESTORABLE_READ, [], [], [], []); // lock, newest restorable (g2), 4 pins
+      selectQueue.push(unlocked(id), RESTORABLE_READ, [], [], [], [], []); // lock, newest restorable (g2), 4 pins, what it is a complete backup of
     }
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -4947,7 +4949,7 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
 
     const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-live', new Date(now - DAY), new Date(now + DAY))]);
 
-    expect(kept.size).toBe(0);
+    expect(kept).toEqual({ restorePointIds: new Set(), completeIds: new Set() });
     expect(reads.some((r) => r.innerJoined)).toBe(false);
   });
 
@@ -4958,7 +4960,7 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
 
     const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-old', listedAt, new Date(now - DAY))]);
 
-    expect([...kept]).toEqual(['s-old']);
+    expect(kept).toEqual({ restorePointIds: new Set(['s-old']), completeIds: new Set() });
     const history = reads.find((r) => r.innerJoined)!;
     const query = dialect.sqlToQuery(history.where as never);
     expect(query.sql).toContain('"config_id"');
@@ -4977,7 +4979,7 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
 
     const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-old', listedAt, new Date(now - DAY))]);
 
-    expect(kept.size).toBe(0);
+    expect(kept).toEqual({ restorePointIds: new Set(), completeIds: new Set() });
   });
 
   it('keeps every statement within the parameter limit for an organization with very many expired groups, and reports keepers from all of them', async () => {
@@ -5015,6 +5017,6 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
     const statements = reads.filter((r) => r.innerJoined).map((r) => dialect.sqlToQuery(r.where as never));
     expect(statements.length).toBeGreaterThan(0);
     for (const statement of statements) expect(statement.params.length).toBeLessThanOrEqual(65_535);
-    expect(kept.size).toBe(GROUPS);
+    expect(kept.restorePointIds.size).toBe(GROUPS);
   });
 });

@@ -1,5 +1,6 @@
 import { sql, type SQL } from 'drizzle-orm';
 import { backupSnapshots, RESTORABLE_BACKUP_JOB_STATUSES } from '../db/schema/backup';
+import { keptAsNewestCompleteSql } from './backupSelection';
 
 export const PRIVATE_CHECKPOINT = {
   code: 'private_checkpoint',
@@ -196,7 +197,7 @@ export function protectedBaseQuery(scope: Scope) {
         select 1 from ${completeSnapshot}
         where successor.org_id = pin.org_id and successor.device_id = pin.device_id
           and replacement.backup_mode is not distinct from pin.backup_mode
-          and successor.timestamp > base.timestamp and ${verified()}
+          and successor.timestamp > base.timestamp and ${verified()} and not ${keptAsNewestCompleteSql('successor')}
           and (
             not exists (select 1 from backup_seed_series series where ${owns})
             or exists (
