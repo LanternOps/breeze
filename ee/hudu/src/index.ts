@@ -45,7 +45,7 @@ async function runHuduSync(
   const conn = connRows[0] as { base_url: string; api_key_encrypted: string | null } | undefined;
   if (!conn) throw new Error('no connection');
   const apiKey = conn.api_key_encrypted ? context.secrets.decryptForColumn('hudu_connections', 'api_key_encrypted', conn.api_key_encrypted) : '';
-  const companies = (await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey)) as Array<Record<string, unknown>>;
+  const companies = ((await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey)) as { companies?: Array<Record<string, unknown>> }).companies ?? [];
   for (const co of companies) {
     await context.db.execute(sql`INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES (${orgId}, ${String(co.id)}, ${String(co.name ?? '')}) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()`);
   }
@@ -77,7 +77,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.post('/connection/test', async (c) => {
     const body = z.object({ baseUrl: z.string().url(), apiKey: z.string().min(1) }).parse(await c.req.json());
-    const companies = (await fetchJson(huduUrl(body.baseUrl, '/companies'), body.apiKey)) as unknown[];
+    const companies = ((await fetchJson(huduUrl(body.baseUrl, '/companies'), body.apiKey)) as { companies?: unknown[] }).companies ?? [];
     return c.json({ ok: true, companies: companies.length });
   });
 
