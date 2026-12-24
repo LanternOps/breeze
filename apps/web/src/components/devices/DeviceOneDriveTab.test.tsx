@@ -109,6 +109,15 @@ describe('DeviceOneDriveTab', () => {
     vi.mocked(api.fetchDeviceOneDriveState).mockRejectedValue(new Error('boom'));
     render(<DeviceOneDriveTab deviceId="d1" />);
     const err = await screen.findByTestId('device-onedrive-error');
-    expect(err).toHaveTextContent('boom');
+    expect(err).toHaveTextContent('The OneDrive state could not be loaded');
+  });
+
+  it('says that access is missing after a refusal, without Retry', async () => {
+    vi.mocked(api.fetchDeviceOneDriveState).mockRejectedValue(
+      Object.assign(new Error('Forbidden'), { status: 403, body: { error: 'Forbidden' } }),
+    );
+    render(<DeviceOneDriveTab deviceId="d1" />);
+    expect(await screen.findByTestId('device-onedrive-denied')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-onedrive-error-retry')).toBeNull();
   });
 });

@@ -35,7 +35,7 @@ export function withCheckboxAnswers(parameters: readonly ScriptParameter[], valu
   return open.length === 0 ? values : { ...values, ...Object.fromEntries(open.map((parameter) => [parameter.name, false])) };
 }
 
-type ScriptWithParameters = { id: string; parameters?: ScriptParameter[] };
+type ScriptWithParameters = { id: string; parameters?: ScriptParameter[] | null };
 const asked = (action: Values, scripts: readonly ScriptWithParameters[]) =>
   (action.type === 'run_script' ? scripts.find((script) => script.id === action.scriptId)?.parameters : undefined) ?? [];
 

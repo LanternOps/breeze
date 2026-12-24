@@ -3446,7 +3446,8 @@
       "title": "Impossibile caricare questo contenuto",
       "timeoutTitle": "Il caricamento ha richiesto troppo tempo",
       "timeoutHint": "Riprova tra un momento.",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati."
     },
     "noMatch": {
       "title": "Nessun risultato corrisponde",

@@ -6,7 +6,7 @@ vi.mock('@/stores/auth', () => ({
 }));
 
 import { fetchWithAuth } from '@/stores/auth';
-import { fetchLiveSessions, moveDeviceOrg, MOVE_DEVICE_ORG_TIMEOUT_MS, sendDeviceCommand } from './deviceActions';
+import { executeScript, fetchLiveSessions, moveDeviceOrg, MOVE_DEVICE_ORG_TIMEOUT_MS, sendDeviceCommand } from './deviceActions';
 
 const fetchMock = vi.mocked(fetchWithAuth);
 
@@ -76,6 +76,20 @@ describe('sendDeviceCommand error extraction', () => {
     }
 
     expect(thrownMessage).toBe('Failed to send device command');
+  });
+});
+
+describe('executeScript without an answer', () => {
+  it('is an unknown outcome when the request may have arrived', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(executeScript('s-1', ['d-1'])).rejects.toMatchObject({ name: 'UnknownOutcomeError' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is the error itself when the session could not be renewed: nothing was sent', async () => {
+    const err = Object.assign(new Error('x'), { name: 'AuthRefreshUnavailableError' });
+    fetchMock.mockRejectedValue(err);
+    await expect(executeScript('s-1', ['d-1'])).rejects.toBe(err);
   });
 });
 

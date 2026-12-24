@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareCatalog from './SoftwareCatalog';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { putSelection, takeSelection } from '../../lib/selectionHandoff';
 
 const account = vi.hoisted(() => ({ user: undefined as { canManagePartnerWide?: boolean } | undefined }));
@@ -99,6 +100,8 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+// The deployments are read for one organization.
+beforeEach(() => useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never));
 
 const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({

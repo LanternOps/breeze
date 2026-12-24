@@ -53,7 +53,8 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
   const { rows: scriptRows, failed: scriptsFailed, loaded: scriptsLoaded } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
-  const { rows: channelRows, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError, orgId ?? null);
+  const channelsRead = useFlowLookup('channels', true, logPickerError, orgId ?? null);
+  const { rows: channelRows, failed: channelsFailed } = channelsRead;
   const scripts = nameWithOrg(scriptRows, orgId ? undefined : orgName);
   const channels = nameWithOrg(channelRows, orgId ? undefined : orgName);
   const listsFailed = scriptsFailed || channelsFailed;
@@ -83,7 +84,8 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
   const field = 'w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60';
 
   return (
-    <fieldset className="space-y-6 rounded-lg border bg-card p-4" disabled={readOnly} data-testid="flow-form-fieldset">
+    <div className="space-y-6 rounded-lg border bg-card p-4">
+    <fieldset className="space-y-6" disabled={readOnly} data-testid="flow-form-fieldset">
       <div className="grid gap-4 md:grid-cols-2" data-testid="flow-editor-form">
         <label className="space-y-1 text-sm">
           <span className="font-medium">{t('flowEditor.form.name')}</span>
@@ -144,9 +146,11 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
 
       <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} />
 
-      {values.actions.some((a) => a.type === 'run_script') && (
-        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} readOnly={readOnly} />
-      )}
     </fieldset>
+      {/* Outside the fieldset: a flow that is only read still offers Retry. The section disables its own controls. */}
+      {values.actions.some((a) => a.type === 'run_script') && (
+        <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} channelsRead={channelsRead} readOnly={readOnly} />
+      )}
+    </div>
   );
 }

@@ -127,6 +127,29 @@ describe('ExternalBackupCard', () => {
     expect(await screen.findByTestId('external-backup-error')).toBeInTheDocument();
   });
 
+  it('Retry after a failed read shows the backup, and tells the page that there is one', async () => {
+    fetchMock.mockResolvedValueOnce(res({ error: 'nope' }, false, 500));
+    const onPresenceChange = vi.fn();
+    render(<ExternalBackupCard deviceId="device-1" onPresenceChange={onPresenceChange} />);
+    fireEvent.click(await screen.findByTestId('external-backup-retry'));
+    expect(await screen.findByTestId('external-backup-card')).toBeInTheDocument();
+    expect(screen.queryByTestId('external-backup-error')).toBeNull();
+    expect(onPresenceChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    fetchMock.mockResolvedValue(res({ error: 'Forbidden' }, false, 403));
+    render(<ExternalBackupCard deviceId="device-1" />);
+    expect(await screen.findByTestId('external-backup-denied')).toHaveTextContent(/permission/);
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('an answer without its list is a failed read, not "no backup"', async () => {
+    fetchMock.mockResolvedValue(res({}));
+    render(<ExternalBackupCard deviceId="device-1" />);
+    expect(await screen.findByTestId('external-backup-error')).toBeInTheDocument();
+  });
+
   describe('last boot check', () => {
     const AT = '2026-11-05T03:12:00Z';
     const load = (o: Record<string, unknown>) => {

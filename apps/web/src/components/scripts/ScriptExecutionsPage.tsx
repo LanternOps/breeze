@@ -24,6 +24,7 @@ import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink
 import { handleActionError } from '@/lib/runAction';
 import { requestScriptExecutionCancel } from '@/lib/cancelScriptExecution';
 import { usePermissions } from '@/lib/permissions';
+import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -46,6 +47,10 @@ const POLL_INTERVAL_MS = 2000;
 // While every unfinished run waits for its device (offline, or not picked up
 // yet) nothing changes soon, so the list is only looked at now and then.
 const WAITING_POLL_INTERVAL_MS = 30_000;
+// After a start without an answer: the server can still be at work on it, and
+// the runs only show once it is done. So the list is followed for a while.
+const NOT_KNOWN_POLL_INTERVAL_MS = 10_000;
+const NOT_KNOWN_FOLLOW_MS = 2 * 60_000;
 
 /** The part of the runs on screen. It lives in the hash: `#page=2&status=failed`. */
 type RunsView = { page: number; pageSize: ListPageSize; status: ExecutionStatusFilter };
@@ -253,8 +258,16 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const byStatus = view.status !== 'all' && view.status !== 'cancelling';
   const [othersOpen, setOthersOpen] = useState(true);
   useEffect(() => { setOthersOpen(true); }, [path]);
+  // The number of the last start whose outcome is not known, while the list is followed for it.
+  const [startNotKnown, setStartNotKnown] = useState<number | null>(null);
+  useEffect(() => {
+    if (startNotKnown === null) return;
+    const timer = setTimeout(() => setStartNotKnown(null), NOT_KNOWN_FOLLOW_MS);
+    return () => clearTimeout(timer);
+  }, [startNotKnown]);
   const pollInterval = hasActiveExecutions || (listBehind && !hasWaitingExecutions)
     ? POLL_INTERVAL_MS
+    : startNotKnown !== null ? NOT_KNOWN_POLL_INTERVAL_MS
     : hasWaitingExecutions || (byStatus && othersOpen) ? WAITING_POLL_INTERVAL_MS : null;
   // Goes up when a run is started here: a count from before knows nothing of it.
   const startedHere = useRef(0);
@@ -389,13 +402,25 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   ): Promise<ScriptExecuteResult> => {
     // Failures throw an ActionError (toast suppressed) to ScriptExecutionModal,
     // which renders them, or the per-target admission result, inline.
-    const admission = await postScriptExecute(
-      scriptId,
-      target,
-      parameters,
-      runAs,
-      t('scriptExecutionsPage.errors.execute'),
-    );
+    let admission: ScriptExecuteResult;
+    try {
+      admission = await postScriptExecute(
+        scriptId,
+        target,
+        parameters,
+        runAs,
+        t('scriptExecutionsPage.errors.execute'),
+      );
+    } catch (err) {
+      // The script may have started: the list says whether it did.
+      if (err instanceof UnknownOutcomeError) {
+        startedHere.current += 1;
+        setStartNotKnown(startedHere.current);
+        setOthersOpen(true);
+        void fetchExecutions();
+      }
+      throw err;
+    }
     const admittedTargets = admission.targets.filter(target => target.admission === 'admitted');
     if (admittedTargets.length > 0) {
       startedHere.current += 1;

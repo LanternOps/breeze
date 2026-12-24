@@ -359,7 +359,15 @@
     "huntressOpenIncidents": "Offene Zwischenfälle bei Huntress",
     "loadingEDRPosture": "EDR-Sicherheitsstatus wird geladen...",
     "sentineloneActiveThreats": "Aktive SentinelOne-Bedrohungen",
-    "sentineloneAgents": "SentinelOne-Agenten"
+    "sentineloneAgents": "SentinelOne-Agenten",
+    "highOrCriticalCount_one": "{{count}} hoch/kritisch",
+    "highOrCriticalCount_other": "{{count}} hoch/kritisch",
+    "infectedCount_one": "{{count}} infiziert",
+    "infectedCount_other": "{{count}} infiziert",
+    "offlineCount_one": "{{count}} ist offline",
+    "offlineCount_other": "{{count}} sind offline",
+    "unmappedCount_one": "{{count}} nicht zugeordnet",
+    "unmappedCount_other": "{{count}} nicht zugeordnet"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
@@ -2349,15 +2357,10 @@
       "apply": "Anwenden"
     },
     "messages": {
-      "fetchFailed": "Die Baseline konnte nicht abgerufen werden",
-      "notFound": "Baseline nicht gefunden",
-      "genericError": "Es ist ein Fehler aufgetreten"
+      "fetchFailed": "Die Baseline konnte nicht abgerufen werden"
     },
     "loading": "Baseline wird geladen...",
     "backToAuditBaselines": "Zurück zu Audit-Baselines",
-    "actions": {
-      "tryAgain": "Versuchen Sie es erneut"
-    },
     "breadcrumbs": {
       "auditBaselines": "Audit-Baselines",
       "baseline": "Baseline"
@@ -2365,7 +2368,8 @@
     "status": {
       "active": "Aktiv",
       "inactive": "Inaktiv"
-    }
+    },
+    "object": "Baseline"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Baseline-Details",
