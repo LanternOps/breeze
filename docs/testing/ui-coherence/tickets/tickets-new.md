@@ -54,7 +54,7 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: categories, when the server answers with an error: `components/tickets/CreateTicketPage.tsx:124-136`; intake forms: `:217-228`; requesters: `lib/ticketRequesters.ts:28-31`. The last two only log to the console. The alert's form already says so and offers Retry for categories (`components/alerts/CreateTicketFromAlertDialog.tsx:201-207`). Verified in code.
 - Cost: B. Size: S.
-- Fix: a line at the field with Retry. Filed: . Fixed: .
+- Fix: a line at the field with Retry. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the category, the requester and the intake forms each say at the field what could not be loaded, with Retry, and the ticket can still be saved.
 
 ### F5. Create ticket is grey without saying what is missing
 - Rule: 9. Mark: Partial.

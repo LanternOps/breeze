@@ -18,7 +18,7 @@ describe('MigrationWindowList (#8313 W6)', () => {
   it('lists every window with its counts and closes an open one after confirmation', async () => {
     fetchMock.mockResolvedValue(json(200, { data: migrationWindow({ status: 'closed' }), alreadyClosed: false }));
     const onChanged = vi.fn();
-    render(<MigrationWindowList windows={[migrationWindow()]} loadFailed={false} nameOfOrg={nameOfOrg} onChanged={onChanged} />);
+    render(<MigrationWindowList windows={[migrationWindow()]} loadError={null} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={onChanged} />);
     expect(screen.getByTestId(`ticket-import-window-status-${WINDOW_ID}`)).toHaveTextContent('Open');
     expect(screen.getByTestId(`ticket-import-window-row-${WINDOW_ID}`)).toHaveTextContent('5 tickets, 9 comments, 1 files');
     fireEvent.click(screen.getByTestId(`ticket-import-window-close-${WINDOW_ID}`));
@@ -28,10 +28,17 @@ describe('MigrationWindowList (#8313 W6)', () => {
   });
 
   it('says when there is none, or when they could not be read', () => {
-    const { rerender } = render(<MigrationWindowList windows={[]} loadFailed={false} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    const { rerender } = render(<MigrationWindowList windows={[]} loadError={null} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
     expect(screen.getByTestId('ticket-import-windows-empty')).toBeInTheDocument();
-    rerender(<MigrationWindowList windows={[]} loadFailed nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    rerender(<MigrationWindowList windows={[]} loadError={{ kind: 'error', retryable: true }} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
     expect(screen.getByTestId('ticket-import-windows-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('ticket-import-windows-empty')).toBeNull();
+  });
+
+  it('a refusal names the missing access and offers no Retry', () => {
+    render(<MigrationWindowList windows={[]} loadError={{ kind: 'forbidden', retryable: false }} onRetry={vi.fn()} nameOfOrg={nameOfOrg} onChanged={vi.fn()} />);
+    expect(screen.getByTestId('ticket-import-windows-failed')).toHaveTextContent("Could not load the migration windows. You don't have permission to view this.");
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 });
 

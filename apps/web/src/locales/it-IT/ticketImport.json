@@ -8,8 +8,7 @@
     "allSources": "Tutte le sorgenti",
     "currentSource": "Sorgente: {{label}}",
     "sourceMissing": "Questa sorgente non esiste più. Potrebbe essere stata eliminata.",
-    "sourceLoadFailed": "Impossibile caricare questa sorgente.",
-    "retry": "Riprova"
+    "sourceLoadFailed": "Impossibile caricare questa sorgente."
   },
   "common": {
     "continue": "Continua",
@@ -40,6 +39,7 @@
     "newTitle": "Connetti una sorgente",
     "intro": "Inserisci l'indirizzo dell'help desk e un token API di un utente dedicato in sola lettura. Il token viene salvato cifrato e non viene più mostrato.",
     "module": "Help desk",
+    "modulesFailed": "Impossibile caricare gli help desk supportati.",
     "label": "Etichetta",
     "labelPlaceholder": "es. Zammad",
     "baseUrl": "URL di base",
@@ -158,6 +158,9 @@
     "groupsTitle": "Gruppi in categorie",
     "groupsHelp": "I ticket di un gruppo senza categoria vengono importati senza categoria.",
     "noCategory": "Nessuna categoria",
+    "categoriesFailed": "Impossibile caricare le categorie dei ticket. Le mappature potranno essere salvate una volta caricate le categorie.",
+    "categoriesDenied": "Qui non è possibile associare i gruppi alle categorie. Il salvataggio mantiene le categorie già associate; gli altri gruppi importano i loro ticket senza categoria.",
+    "saveNeedsCategories": "Prima devono essere caricate le categorie dei ticket.",
     "prioritiesTitle": "Priorità",
     "priority": {
       "low": "Bassa",
@@ -234,6 +237,7 @@
     "frozen": "L'help desk è congelato: i canali email sono fermi e gli agenti non ci lavorano più. La sua API resta raggiungibile per l'importazione.",
     "missing": "Questa esecuzione non esiste più.",
     "readFailed": "Impossibile aggiornare l'esecuzione; nuovo tentativo.",
+    "listFailed": "Impossibile caricare le esecuzioni di questa sorgente. Un'esecuzione precedente potrebbe mancare qui.",
     "progress": "{{seen}} ticket letti · {{phase}}",
     "state": {
       "queued": "In coda",
