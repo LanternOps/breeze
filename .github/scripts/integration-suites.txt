@@ -167,6 +167,7 @@ suite backup sources apps/api/src/services/agentCommandRelay.ts
 suite backup sources apps/api/src/services/agentWorkExpectation.ts
 suite backup sources apps/api/src/services/aiTools.ts
 suite backup sources apps/api/src/services/aiToolsBackup.ts
+suite backup sources apps/api/src/services/aiToolsBackupShared.ts
 suite backup sources apps/api/src/services/aiToolsHyperv.ts
 suite backup sources apps/api/src/services/aiToolsMssql.ts
 suite backup sources apps/api/src/services/alertConditions/handlers/backupContinuity.ts
