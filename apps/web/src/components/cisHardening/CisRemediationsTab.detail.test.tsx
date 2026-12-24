@@ -57,7 +57,7 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   fetchWithAuth.mockResolvedValue({
     ok: true, status: 200, statusText: 'OK',
-    json: async () => ({ data: [DONE, BARE] }),
+    json: async () => ({ data: [DONE, BARE], pagination: { total: 2 } }),
   });
 });
 

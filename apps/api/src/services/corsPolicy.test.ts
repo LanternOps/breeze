@@ -39,6 +39,11 @@ describe('corsPolicy', () => {
     }
   });
 
+  it('exposes Retry-After, by which the web app waits as long as a limit asks', () => {
+    expect(CORS_EXPOSE_HEADERS).toContain('Retry-After');
+    expect(CORS_MIDDLEWARE_OPTIONS?.exposeHeaders).toContain('Retry-After');
+  });
+
   it('exposes the note of a report download, which the web app reads', () => {
     expect(CORS_EXPOSE_HEADERS).toContain('X-Breeze-Report-Note');
   });

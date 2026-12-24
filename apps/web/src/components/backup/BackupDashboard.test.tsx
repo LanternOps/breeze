@@ -20,9 +20,12 @@ vi.mock('@/hooks/useOrgScope', () => ({
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health-overview" /> }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
-  // The full job list asks it for the permission to stop a job.
-  useAuthStore: (select: (state: { user: null }) => unknown) => select({ user: null }),
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  // The overdue run follows the person; the full job list asks for the permission to stop a job.
+  useAuthStore: Object.assign(
+    (select: (state: { user: { id: string } }) => unknown) => select({ user: { id: 'u1' } }),
+    { getState: () => ({ user: { id: 'u1' } }), subscribe: () => () => {} },
+  ),
 }));
 vi.mock('./HypervDashboard', () => ({
   default: () => <div>Hyper-V Dashboard Stub</div>,
@@ -54,6 +57,14 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
 
 // The hidden backup features in the feature maturity registry, all previewed.
 const ALL_BACKUP_PREVIEWS = ['backup_client_encryption', 'backup_vm_restore_new', 'backup_instant_boot'] as const;
+
+/** What GET /backup/overdue-devices answers for these devices. */
+const overduePage = (...devices: Array<{ id: string; name: string }>) =>
+  makeJsonResponse({
+    data: devices.map((device) => ({ ...device, online: true, running: false, canStart: true })),
+    pagination: { limit: 500, offset: 0, total: devices.length },
+    counts: { ready: devices.length, offline: 0, running: 0, blocked: 0 },
+  });
 
 describe('BackupDashboard usage history chart', () => {
   beforeEach(() => {
@@ -621,25 +632,6 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByRole('button', { name: /^Run backups$/i })).toBeNull();
   });
 
-  it('says how many overdue devices were not started, also those that are not listed', async () => {
-    fetchWithAuthMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/backup/dashboard') {
-        return makeJsonResponse({ data: { attentionItems: [], overdueDevices: [{ id: 'd1', name: 'Alpha' }, { id: 'd2', name: 'Beta' }], overdueTotal: 34 } });
-      }
-      if (url === '/backup/jobs/run/d1') return makeJsonResponse({ id: 'j', jobCount: 3 }, true, 201);
-      if (url === '/backup/jobs/run/d2') return makeJsonResponse({ code: 'offline' }, false, 409);
-      return makeJsonResponse({ data: { points: [] } });
-    });
-    render(<BackupDashboard />);
-    fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
-    fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
-    const result = await screen.findByTestId('backup-run-overdue-result');
-    expect(result).toHaveTextContent('33 overdue devices were not started.');
-    expect(result).toHaveTextContent('32 of them are not in the list on this page');
-    expect(result).toHaveAttribute('data-tone', 'warning');
-  });
-
   it('runs overdue backups from the overview card', async () => {
     fetchWithAuthMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -659,6 +651,10 @@ describe('BackupDashboard usage history chart', () => {
             ],
           },
         });
+      }
+
+      if (url.startsWith('/backup/overdue-devices?')) {
+        return overduePage({ id: 'device-1', name: 'Alpha' }, { id: 'device-2', name: 'Beta' }, { id: 'device-3', name: 'Gamma' });
       }
 
       if (url === '/backup/usage-history?days=14') {
@@ -685,8 +681,8 @@ describe('BackupDashboard usage history chart', () => {
     const runOverdueButton = await screen.findByRole('button', { name: /Run overdue backups/i });
     fireEvent.click(runOverdueButton);
     // F20: like "Run all", it asks first and says how many it starts.
-    expect(screen.getByTestId('backup-run-overdue-dialog')).toHaveTextContent('tries to start a backup now on 3 devices. Devices that are offline');
-    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
+    expect(await screen.findByTestId('backup-run-overdue-dialog')).toHaveTextContent('Start a backup on 3 overdue devices that are online?');
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/backup/jobs/run/device-1', expect.anything());
     fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
 
     const result = await screen.findByTestId('backup-run-overdue-result');
@@ -695,12 +691,12 @@ describe('BackupDashboard usage history chart', () => {
     expect(result).toHaveTextContent('A backup is already running (1) – Beta');
     expect(result).toHaveTextContent('Dispatch failed (1) – Gamma');
 
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-1', { method: 'POST' });
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-2', { method: 'POST' });
-    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-3', { method: 'POST' });
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-1', expect.objectContaining({ method: 'POST', orgIdOverride: 'org-1' }));
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-2', expect.objectContaining({ method: 'POST', orgIdOverride: 'org-1' }));
+    expect(fetchWithAuthMock).toHaveBeenCalledWith('/backup/jobs/run/device-3', expect.objectContaining({ method: 'POST', orgIdOverride: 'org-1' }));
   });
 
-  it('says that the overdue and attention lists are cut, and starts only the listed devices (F17)', async () => {
+  it('says that the overdue and attention lists are cut (F17)', async () => {
     fetchWithAuthMock.mockImplementation(async (input) => (String(input) === '/backup/dashboard'
       ? makeJsonResponse({ data: {
           overdueDevices: [{ id: 'd1', name: 'Alpha' }, { id: 'd2', name: 'Beta' }], overdueTotal: 34,
@@ -710,10 +706,6 @@ describe('BackupDashboard usage history chart', () => {
     render(<BackupDashboard />);
     expect(await screen.findByTestId('backup-overdue-shown')).toHaveTextContent('Showing 2 of 34 overdue devices');
     expect(screen.getByTestId('backup-attention-shown')).toHaveTextContent('Showing 1 of at least 27 alerts');
-    fireEvent.click(screen.getByRole('button', { name: /Run overdue backups/i }));
-    const dialog = screen.getByTestId('backup-run-overdue-dialog');
-    expect(dialog).toHaveTextContent('on 2 devices');
-    expect(dialog).toHaveTextContent('34 devices are overdue. Only the ones listed on this page are started.');
   });
 
   it('says nothing about a cut when the lists are complete', async () => {
@@ -732,16 +724,17 @@ describe('BackupDashboard usage history chart', () => {
       if (url === '/backup/dashboard') {
         return makeJsonResponse({ data: { overdueDevices: [{ id: 'device-1', name: 'Alpha' }, { id: 'device-2', name: 'Beta' }] } });
       }
+      if (url.startsWith('/backup/overdue-devices?')) return overduePage({ id: 'device-1', name: 'Alpha' }, { id: 'device-2', name: 'Beta' });
       if (url === '/backup/jobs/run/device-1') return makeJsonResponse({ id: 'job-1' }, true, 201);
       if (url === '/backup/jobs/run/device-2') throw new Error('Failed to fetch');
       return makeJsonResponse({ data: { points: [] } });
     });
     render(<BackupDashboard />);
     fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
-    fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
+    fireEvent.click(await screen.findByTestId('backup-run-overdue-confirm'));
     const result = await screen.findByTestId('backup-run-overdue-result');
     expect(result).toHaveTextContent('1 backup job started.');
-    expect(result).toHaveTextContent('The request failed (1) – Beta');
+    expect(result).toHaveTextContent('1 device gave no answer, so its backup may have started: Beta');
   });
 
   it('counts the jobs that did start on a device whose seed series is not due, and calls a running backup no failure', async () => {
@@ -750,13 +743,14 @@ describe('BackupDashboard usage history chart', () => {
       if (url === '/backup/dashboard') {
         return makeJsonResponse({ data: { overdueDevices: [{ id: 'device-1', name: 'Alpha' }, { id: 'device-2', name: 'Beta' }] } });
       }
+      if (url.startsWith('/backup/overdue-devices?')) return overduePage({ id: 'device-1', name: 'Alpha' }, { id: 'device-2', name: 'Beta' });
       if (url === '/backup/jobs/run/device-1') return makeJsonResponse({ code: 'seed_not_due', error: 'x', jobIds: ['j1', 'j2'] }, false, 409);
       if (url === '/backup/jobs/run/device-2') return makeJsonResponse({ code: 'already_running', error: 'x' }, false, 409);
       return makeJsonResponse({ data: { points: [] } });
     });
     render(<BackupDashboard />);
     fireEvent.click(await screen.findByRole('button', { name: /Run overdue backups/i }));
-    fireEvent.click(screen.getByTestId('backup-run-overdue-confirm'));
+    fireEvent.click(await screen.findByTestId('backup-run-overdue-confirm'));
     const result = await screen.findByTestId('backup-run-overdue-result');
     expect(result).toHaveTextContent('2 backup jobs started.');
     expect(result).not.toHaveTextContent('Alpha');

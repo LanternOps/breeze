@@ -4160,7 +4160,9 @@ jobs:
         working-directory: agent
         env:
           BASE_REF: ${{ github.base_ref || 'main' }}
-        run: golangci-lint run --new-from-rev="refs/remotes/origin/${BASE_REF}" ./...
+        # The merge base, not the tip: the tip can be newer than the merge commit
+        # under test, and lines that were fixed there would count as new here.
+        run: golangci-lint run --new-from-merge-base="refs/remotes/origin/${BASE_REF}" ./...
 
   # ─── Go agent race tests (broad) ──────────────────────────────────────
   # test-agent runs the suite CGO-off (no race detector). This job races the

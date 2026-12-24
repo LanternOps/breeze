@@ -162,6 +162,15 @@ describe('BackupJobList', () => {
     expect(await screen.findByText(reason, {selector: 'pre'})).toBeTruthy();
   });
 
+  it('reads the list again for another readAgain', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [partialJob()] }));
+    const { rerender } = render(<BackupJobList readAgain={1} />);
+    await screen.findByText('Gamma Laptop');
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [partialJob({ deviceName: 'Newly started' })] }));
+    rerender(<BackupJobList readAgain={2} />);
+    expect(await screen.findByText('Newly started')).toBeInTheDocument();
+  });
+
   it('shows a checkpoint as its own terminal outcome', async () => {
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'checkpointed', errorLog: 'deferred_for_update' })] }));
     render(<BackupJobList />);

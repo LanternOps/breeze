@@ -2566,6 +2566,27 @@
       ]
     },
     {
+      "pattern": "agent/internal/agentapp/user_helper_unit_linux.go",
+      "docs": [
+        "agents/commands.mdx",
+        "agents/helper.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/routes/groupsReportUsage.ts",
+      "docs": [
+        "features/device-groups.mdx",
+        "features/reports.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/devices/DeviceGroupReportUsage.tsx",
+      "docs": [
+        "features/device-groups.mdx",
+        "features/reports.mdx"
+      ]
+    },
+    {
       "pattern": "apps/api/src/worker.ts",
       "docs": [
         "deploy/worker-split.mdx"
