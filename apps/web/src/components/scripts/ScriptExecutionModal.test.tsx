@@ -843,9 +843,11 @@ describe('ScriptExecutionModal device limit (#14910)', () => {
 describe('a run that the server refused', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it.each([400, 403, 500])('%s with a clear answer: the reason is shown, and a corrected run can be sent, after its question', async (status) => {
+  it.each([
+    [400, undefined], [403, undefined], [500, 'script_not_sent'],
+  ])('%s with a clear answer: the reason is shown, and a corrected run can be sent, after its question', async (status, code) => {
     const onExecute = vi.fn()
-      .mockRejectedValueOnce(new ActionError('Parameter "days" is too large', status, undefined, { error: 'x' }))
+      .mockRejectedValueOnce(new ActionError('Parameter "days" is too large', status, code, { error: 'x', code }))
       .mockResolvedValue({ ...admittedResult, warnings: ['stay open'] });
     renderModal([], onExecute);
     await execute();
@@ -863,6 +865,7 @@ describe('a run that the server refused', () => {
     ['a gateway answered', new ActionError('Bad gateway', 502, undefined, { error: 'x' })],
     ['a page in place of the API answered', new ActionError('Error', 500, undefined, null)],
     ['the API failed without a reason', new ActionError('Internal Server Error', 500, undefined, { error: 'Internal Server Error' })],
+    ['the API failed with a text but no code', new ActionError('Could not save the run', 500, undefined, { error: 'x' })],
     ['the database gave up in the middle', new ActionError('Timed out', 503, 'DB_STATEMENT_TIMEOUT', { error: 'x' })],
     ['nothing says what happened', new Error('network unavailable')],
   ])('%s: the same run cannot be sent again from here', async (_name, error) => {
