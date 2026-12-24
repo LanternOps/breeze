@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
+import { TIME_ENTRY_MAX_MINUTES } from '@breeze/shared';
 import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { usePermissions } from '../../lib/permissions';
@@ -37,7 +38,6 @@ interface Props {
   onNotKnown?: (logged: LoggedTime) => void;
 }
 
-const MAX_MINUTES = 24 * 60;
 /** How often an open form looks whether midnight has passed. */
 const DAY_CHECK_MS = 30_000;
 
@@ -161,7 +161,7 @@ export default function TicketQuickTimeEntry({ ticketId: fixedTicketId, chooseTi
     const startTime = isEarlier ? chosenStart || null : null;
     // Said at once: it is wrong as typed, not merely missing.
     const lengthProblem = minutesMissing ? null
-      : mins > MAX_MINUTES ? t('ticketTimeBilling.minutesTooMany')
+      : mins > TIME_ENTRY_MAX_MINUTES ? t('ticketTimeBilling.minutesTooMany')
       : isEarlier && !startTime && mins > longestEntryOf(day) ? t('ticketTimeBilling.minutesTooLong', { max: formatMinutes(longestEntryOf(day)) })
       : null;
     const span = dayProblem || minutesMissing || lengthProblem ? null : entrySpan(day, mins, now, startTime);
