@@ -969,7 +969,7 @@ func TestRecoveryLinks_ContentWaitsForTheRecordedLink(t *testing.T) {
 							if created := strings.Contains(strings.Join(res.Warnings, "\n"), "1 folder(s) that links lead to did not exist"); created != (missing && run == 1) {
 								t.Fatalf("run %d, folder missing %v: %+v", run, missing, res)
 							}
-							wantLinkTo(t, at("srv/app/current"), "releases/42")
+							wantLinkTo(t, at("srv/app/current"), filepath.FromSlash("releases/42"))
 							wantFile(t, at("srv/app/current/conf"), "42")
 							wantFile(t, at("srv/app/releases/43/conf"), "43")
 						}
