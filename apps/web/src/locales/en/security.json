@@ -2062,7 +2062,9 @@
     "activeBaselines": "Active Baselines",
     "pendingRemediations": "Pending Remediations",
     "pendingRemediationsTooltip": "Automated fixes awaiting approval. Review before applying -- some changes may affect system behavior.",
-    "notScannedYet": "Nothing scanned yet"
+    "notScannedYet": "Nothing scanned yet",
+    "scanFailed_one": "Scan failed on {{count}} device",
+    "scanFailed_other": "Scan failed on {{count}} devices"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Search hostname or baseline...",
@@ -2091,7 +2093,10 @@
       "high": "high",
       "critical": "critical"
     },
-    "noFailedFindings": "No failed findings."
+    "noFailedFindings": "No failed findings.",
+    "scanFailed": "Scan failed",
+    "nothingEvaluated": "The scan evaluated no check.",
+    "noReason": "The device gave no reason."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baselines",

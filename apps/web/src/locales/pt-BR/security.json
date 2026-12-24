@@ -2062,7 +2062,9 @@
     "activeBaselines": "Linhas de base ativas",
     "pendingRemediations": "Remediações pendentes",
     "pendingRemediationsTooltip": "Correções automatizadas aguardando aprovação. Revise antes de aplicar -- algumas alterações podem afetar o comportamento do sistema.",
-    "notScannedYet": "Nada foi verificado ainda"
+    "notScannedYet": "Nada foi verificado ainda",
+    "scanFailed_one": "A verificação falhou em {{count}} dispositivo",
+    "scanFailed_other": "A verificação falhou em {{count}} dispositivos"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Pesquisar hostname ou linha de base...",
@@ -2091,7 +2093,10 @@
       "high": "alta",
       "critical": "crítica"
     },
-    "noFailedFindings": "Nenhuma constatação com falha."
+    "noFailedFindings": "Nenhuma constatação com falha.",
+    "scanFailed": "A verificação falhou",
+    "nothingEvaluated": "A verificação não avaliou nenhum controle.",
+    "noReason": "O dispositivo não informou o motivo."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Linhas de base",

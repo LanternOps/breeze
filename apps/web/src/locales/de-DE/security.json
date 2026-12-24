@@ -2062,7 +2062,9 @@
     "activeBaselines": "Aktive Baselines",
     "pendingRemediations": "Ausstehende Abhilfemaßnahmen",
     "pendingRemediationsTooltip": "Automatisierte Korrekturen warten auf Genehmigung. Überprüfen Sie diese vor der Anwendung. Einige Änderungen können sich auf das Systemverhalten auswirken.",
-    "notScannedYet": "Noch nichts gescannt"
+    "notScannedYet": "Noch nichts gescannt",
+    "scanFailed_one": "Scan auf {{count}} Gerät fehlgeschlagen",
+    "scanFailed_other": "Scan auf {{count}} Geräten fehlgeschlagen"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Hostnamen oder Baseline suchen...",
@@ -2091,7 +2093,10 @@
       "high": "hoch",
       "critical": "kritisch"
     },
-    "noFailedFindings": "Keine fehlgeschlagenen Feststellungen."
+    "noFailedFindings": "Keine fehlgeschlagenen Feststellungen.",
+    "scanFailed": "Scan fehlgeschlagen",
+    "nothingEvaluated": "Der Scan hat keine Prüfung ausgewertet.",
+    "noReason": "Das Gerät hat keinen Grund genannt."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baselines",

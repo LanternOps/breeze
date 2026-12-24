@@ -2062,7 +2062,9 @@
     "activeBaselines": "Líneas de base activas",
     "pendingRemediations": "Remediaciones pendientes",
     "pendingRemediationsTooltip": "Correcciones automatizadas en espera de aprobación. Revise antes de aplicar: algunos cambios pueden afectar el comportamiento del sistema.",
-    "notScannedYet": "Aún no se ha escaneado nada"
+    "notScannedYet": "Aún no se ha escaneado nada",
+    "scanFailed_one": "El análisis falló en {{count}} dispositivo",
+    "scanFailed_other": "El análisis falló en {{count}} dispositivos"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Buscar nombre de host o línea de base...",
@@ -2091,7 +2093,10 @@
       "high": "alto",
       "critical": "crítico"
     },
-    "noFailedFindings": "No hay resultados fallidos."
+    "noFailedFindings": "No hay resultados fallidos.",
+    "scanFailed": "El análisis falló",
+    "nothingEvaluated": "El análisis no evaluó ninguna comprobación.",
+    "noReason": "El dispositivo no indicó ningún motivo."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Líneas de base",

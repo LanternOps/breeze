@@ -2062,7 +2062,9 @@
     "activeBaselines": "Aktif Temel Hatlar",
     "pendingRemediations": "Bekleyen Düzeltmeler",
     "pendingRemediationsTooltip": "Onay bekleyen otomatik düzeltmeler. Uygulamadan önce gözden geçirin; bazı değişiklikler sistem davranışını etkileyebilir.",
-    "notScannedYet": "Henüz tarama yapılmadı"
+    "notScannedYet": "Henüz tarama yapılmadı",
+    "scanFailed_one": "Tarama {{count}} cihazda başarısız oldu",
+    "scanFailed_other": "Tarama {{count}} cihazda başarısız oldu"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Ana bilgisayar adını veya taban çizgisini arayın...",
@@ -2091,7 +2093,10 @@
       "high": "yüksek",
       "critical": "kritik"
     },
-    "noFailedFindings": "Başarısız bulgu yok."
+    "noFailedFindings": "Başarısız bulgu yok.",
+    "scanFailed": "Tarama başarısız oldu",
+    "nothingEvaluated": "Tarama hiçbir denetimi değerlendirmedi.",
+    "noReason": "Cihaz bir neden bildirmedi."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Temel Çizgiler",

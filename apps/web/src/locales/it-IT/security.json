@@ -2062,7 +2062,9 @@
     "activeBaselines": "Baseline attive",
     "pendingRemediations": "Remediation in sospeso",
     "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema.",
-    "notScannedYet": "Nessuna scansione eseguita"
+    "notScannedYet": "Nessuna scansione eseguita",
+    "scanFailed_one": "Scansione non riuscita su {{count}} dispositivo",
+    "scanFailed_other": "Scansione non riuscita su {{count}} dispositivi"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Cerca hostname o baseline...",
@@ -2091,7 +2093,10 @@
       "high": "alta",
       "critical": "critica"
     },
-    "noFailedFindings": "Nessun rilevamento fallito."
+    "noFailedFindings": "Nessun rilevamento fallito.",
+    "scanFailed": "Scansione non riuscita",
+    "nothingEvaluated": "La scansione non ha valutato alcun controllo.",
+    "noReason": "Il dispositivo non ha indicato alcun motivo."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baseline",
