@@ -2359,7 +2359,8 @@
         "unnamedGroups_one": "Não foi possível ler o nome de {{count}} grupo.",
         "unnamedGroups_other": "Não foi possível ler os nomes de {{count}} grupos."
       },
-      "startInThePast": "Este horário já passou. Escolha um posterior."
+      "startInThePast": "Este horário já passou. Escolha um posterior.",
+      "noFleetPackageOnPage": "Nenhum pacote desta página pode ser usado em uma implantação de frota."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regras de detecção",
@@ -2733,7 +2734,8 @@
       "keepRemovingNotEnforced": "Continuar removendo: ativado, mas a aplicação forçada está desativada, então nada é removido",
       "keepRemovingGaveUp_one": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivo",
       "keepRemovingGaveUp_other": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivos",
-      "notKept": "\"Continuar removendo\" não está ativado"
+      "notKept": "\"Continuar removendo\" não está ativado",
+      "keepRemovingInactive": "Continuar removendo: ativado, mas a lista de bloqueio padrão não está ativa, então nada é removido"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",

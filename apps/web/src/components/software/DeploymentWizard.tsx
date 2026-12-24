@@ -919,7 +919,10 @@ export default function DeploymentWizard({
   }, [fleetActive, activeStep, fleetOutcome, fleetBody, fleetPreviewAttempt]);
   const handleFleetDeploy = async () => {
     // A second submit while one is in flight (about 20 s for 500 devices) is never offered.
-    if (deploying || !fleetBody || returnToPastStart()) return;
+    if (deploying || !fleetBody) return;
+    // A retry from the outcome is sent as it was, so that no organization gets a
+    // second request; the server says when its time has passed.
+    if (!fleetOutcome && returnToPastStart()) return;
     if (!fleetRequestRef.current || fleetRequestRef.current.key !== fleetBodyKey) {
       fleetRequestRef.current = { id: randomUuid(), key: fleetBodyKey };
     }
@@ -1336,14 +1339,16 @@ export default function DeploymentWizard({
             <StateRegion label={i18n.t("policies:software.deploymentWizard.selectSoftware")} className="space-y-3">
               {serverPage?.error ? (
                 <LoadErrorState error={serverPage.error} onRetry={serverPage.reload} testId="deployment-package-page-error" />
-              ) : serverPage && !serverPage.data ? (
+              ) : (serverPage && !serverPage.data) || (packagePage.settling && filteredSoftware.length === 0) ? (
                 <LoadingState layout="rows" columns={2} rows={4} testId="deployment-package-page-loading" />
               ) : filteredSoftware.length === 0 && query.trim() ? (
                 <NoMatchState size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
               ) : filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
                   {i18n.t(
-                    "policies:software.deploymentWizard.noSoftwarePackagesAvailable",
+                    fleetActive && packagePage.total !== null && packagePage.total > PACKAGE_PAGE_SIZE
+                      ? "policies:software.deploymentWizard.noFleetPackageOnPage"
+                      : "policies:software.deploymentWizard.noSoftwarePackagesAvailable",
                   )}
                 </p>
               ) : (
@@ -1362,8 +1367,13 @@ export default function DeploymentWizard({
                         if (!isDeployable) return;
                         pickedByPersonRef.current = true;
                         setTakenOutPackage(null);
-                        // One of another page joins the packages known here, where the later steps look it up.
-                        setSoftwareOptions((known) => (known.some(({ id }) => id === item.id) ? known : [...known, item]));
+                        // One of another page joins the packages known here, where the later steps look it
+                        // up; one read again takes the place of its earlier, maybe failed, read.
+                        setSoftwareOptions((known) =>
+                          known.some(({ id }) => id === item.id)
+                            ? known.map((one) => (one.id === item.id ? item : one))
+                            : [...known, item],
+                        );
                         setSelectedSoftwareId(item.id);
                         setSelectedVersionId(defaultVersion?.id ?? "");
                       }}

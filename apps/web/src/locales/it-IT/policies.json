@@ -2359,7 +2359,8 @@
         "unnamedGroups_one": "Impossibile leggere il nome di {{count}} gruppo.",
         "unnamedGroups_other": "Impossibile leggere i nomi di {{count}} gruppi."
       },
-      "startInThePast": "Quest'ora è già passata. Scegline una successiva."
+      "startInThePast": "Quest'ora è già passata. Scegline una successiva.",
+      "noFleetPackageOnPage": "Nessun pacchetto in questa pagina può essere usato in una distribuzione di flotta."
     },
     "detectionRulesEditor": {
       "detectionRules": "Regole di rilevamento",
@@ -2733,7 +2734,8 @@
       "keepRemovingNotEnforced": "Continua a rimuovere: attivo, ma l'applicazione forzata è disattivata, quindi non viene rimosso nulla",
       "keepRemovingGaveUp_one": "Continua a rimuovere: attivo, tentativi interrotti su {{formatted}} dispositivo",
       "keepRemovingGaveUp_other": "Continua a rimuovere: attivo, tentativi interrotti su {{formatted}} dispositivi",
-      "notKept": "\"Continua a rimuovere\" non è attivo"
+      "notKept": "\"Continua a rimuovere\" non è attivo",
+      "keepRemovingInactive": "Continua a rimuovere: attivo, ma la blocklist predefinita non è attiva, quindi non viene rimosso nulla"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserisci una variabile di distribuzione",

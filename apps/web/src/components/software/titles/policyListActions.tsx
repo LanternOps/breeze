@@ -200,6 +200,12 @@ interface PendingClear {
   orgId: string | null;
 }
 
+/** A Clear ends keep removing for the title, as its status line read it. It leaves a deactivated list as it is. */
+function clearEnds(orgId: string | null, title: SoftwareTitleKey): boolean {
+  const summary = knownTitleRemovalSummary(orgId, title);
+  return summary?.keepRemoving === true && !summary.keepRemovingInactive;
+}
+
 interface PendingMatching {
   action: ListWrite;
   label: string;
@@ -286,7 +292,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
       // #14794: Clear ends keep removing and cancels the queued automatic
       // uninstalls, so on a title that keeps removing (as its status line read
       // it) it asks first, once for the batch. Any other Clear runs at once.
-      if (action === 'clear' && titles.some((title) => knownTitleRemovalSummary(orgId, title)?.keepRemoving === true)) {
+      if (action === 'clear' && titles.some((title) => clearEnds(orgId, title))) {
         setPendingClear({ titles, orgId });
         return;
       }
@@ -398,7 +404,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     const clearEndsKeepRemoving =
       typeof resolution.keepRemovingCount === 'number'
         ? resolution.keepRemovingCount > 0
-        : resolution.eligibleIds.some((title) => knownTitleRemovalSummary(pending.orgId, title)?.keepRemoving === true);
+        : resolution.eligibleIds.some((title) => clearEnds(pending.orgId, title));
     element = (
       <ConfirmDialog
         open

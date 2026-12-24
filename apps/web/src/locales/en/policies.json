@@ -2359,7 +2359,8 @@
         "unnamedGroups_one": "The name of {{count}} group could not be read.",
         "unnamedGroups_other": "The names of {{count}} groups could not be read."
       },
-      "startInThePast": "This time is in the past. Choose a later one."
+      "startInThePast": "This time is in the past. Choose a later one.",
+      "noFleetPackageOnPage": "No package on this page can be used in a fleet deployment."
     },
     "detectionRulesEditor": {
       "detectionRules": "Detection Rules",
@@ -2733,7 +2734,8 @@
       "keepRemovingNotEnforced": "Keep removing: on, but enforcement is off, so nothing is removed",
       "keepRemovingGaveUp_one": "Keep removing: on, gave up on {{formatted}} device",
       "keepRemovingGaveUp_other": "Keep removing: on, gave up on {{formatted}} devices",
-      "notKept": "Keep removing is not on"
+      "notKept": "Keep removing is not on",
+      "keepRemovingInactive": "Keep removing: on, but the Default Blocklist is not active, so nothing is removed"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",

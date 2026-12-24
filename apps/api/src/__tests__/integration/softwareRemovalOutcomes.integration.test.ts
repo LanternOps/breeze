@@ -486,7 +486,7 @@ describe('summary (Task 4)', () => {
     const otherKey = softwareRemovalTitleKey('Nothing Here');
     const data = await summary([{ name: f.title, vendor: f.vendor }, { name: 'Nothing Here' }]);
 
-    expect(data[key]).toEqual({ activeRunIds: [runId], counts: { failed: 1, queued: 2 }, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: true, keepRemovingEnforced: false, keepRemovingGaveUp: 0, recentFailures: 1, refusal: null });
+    expect(data[key]).toEqual({ activeRunIds: [runId], counts: { failed: 1, queued: 2 }, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: true, keepRemovingInactive: false, keepRemovingEnforced: false, keepRemovingGaveUp: 0, recentFailures: 1, refusal: null });
     expect(data[otherKey]).toEqual({ activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, keepRemoving: false, recentFailures: 0, refusal: null });
   });
 
@@ -520,7 +520,11 @@ describe('summary (Task 4)', () => {
 
     await setSiteCeiling(f.env, null);
     await getTestDb().update(softwarePolicies).set({ enforceMode: false }).where(eq(softwarePolicies.id, policy!.id));
-    expect((await read())[key]).toMatchObject({ keepRemoving: true, keepRemovingEnforced: false, keepRemovingGaveUp: 0 });
+    expect((await read())[key]).toMatchObject({ keepRemoving: true, keepRemovingInactive: false, keepRemovingEnforced: false, keepRemovingGaveUp: 0 });
+
+    // Deactivated, the list removes nothing, but the title is still kept on it: it works again with the list.
+    await getTestDb().update(softwarePolicies).set({ enforceMode: true, isActive: false }).where(eq(softwarePolicies.id, policy!.id));
+    expect((await read())[key]).toMatchObject({ keepRemoving: true, keepRemovingInactive: true, keepRemovingEnforced: false, keepRemovingGaveUp: 0 });
   });
 
   it('a site-restricted caller is judged on each device\'s current site', async () => {
@@ -919,7 +923,7 @@ describe('summary follow-ups', () => {
     expect(data[softwareRemovalTitleKey(f.title)]!.counts).toEqual({});
   });
 
-  it('keep removing needs an active, armed blocklist rule of the organization', async () => {
+  it('keep removing needs an armed blocklist rule of the organization, and says when the list is not active', async () => {
     const key = softwareRemovalTitleKey(f.title, f.vendor);
     const rule = (autoRemove: unknown) => ({ software: [{ name: f.title, vendor: f.vendor, autoRemove }] }) as never;
     await getTestDb().insert(softwarePolicies).values([
@@ -929,10 +933,11 @@ describe('summary follow-ups', () => {
 
     await getTestDb().update(softwarePolicies).set({ rules: rule(true), isActive: false })
       .where(eq(softwarePolicies.orgId, f.orgId));
-    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]!.keepRemoving).toBe(false);
+    // Still on the list, so it can be stopped, but nothing is removed.
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]).toMatchObject({ keepRemoving: true, keepRemovingInactive: true });
 
     await getTestDb().update(softwarePolicies).set({ isActive: true }).where(eq(softwarePolicies.orgId, f.orgId));
-    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]!.keepRemoving).toBe(true);
+    expect((await summary([{ name: f.title, vendor: f.vendor }]))[key]).toMatchObject({ keepRemoving: true, keepRemovingInactive: false });
   });
 });
 

@@ -2359,7 +2359,8 @@
         "unnamedGroups_one": "Impossible de lire le nom de {{count}} groupe.",
         "unnamedGroups_other": "Impossible de lire les noms de {{count}} groupes."
       },
-      "startInThePast": "Cette heure est déjà passée. Choisissez-en une plus tardive."
+      "startInThePast": "Cette heure est déjà passée. Choisissez-en une plus tardive.",
+      "noFleetPackageOnPage": "Aucun paquet de cette page ne peut être utilisé dans un déploiement de flotte."
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",
@@ -2733,7 +2734,8 @@
       "keepRemovingNotEnforced": "Continuer à supprimer : activé, mais l'application des règles est désactivée : rien n'est supprimé",
       "keepRemovingGaveUp_one": "Continuer à supprimer : activé, abandon sur {{formatted}} appareil",
       "keepRemovingGaveUp_other": "Continuer à supprimer : activé, abandon sur {{formatted}} appareils",
-      "notKept": "« Continuer à supprimer » n'est pas activé"
+      "notKept": "« Continuer à supprimer » n'est pas activé",
+      "keepRemovingInactive": "Continuer à supprimer : activé, mais la liste de blocage par défaut n’est pas active, donc rien n’est supprimé"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",

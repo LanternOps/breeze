@@ -7,7 +7,8 @@ import { noteDefaultListWrite } from '../titles/defaultListNotes';
 
 /** "Keep removing: on" for a title that keeps removing, and what keeps it from removing now. */
 export function keepRemovingState(summary: SoftwareRemovalTitleSummary): string {
-  // An older API sends neither field.
+  // An older API sends none of these fields.
+  if (summary.keepRemovingInactive) return i18n.t('policies:software.titleRemoval.keepRemovingInactive');
   if (summary.keepRemovingEnforced === false) return i18n.t('policies:software.titleRemoval.keepRemovingNotEnforced');
   const count = summary.keepRemovingGaveUp ?? 0;
   return count > 0

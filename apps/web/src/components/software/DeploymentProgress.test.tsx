@@ -163,6 +163,14 @@ describe("DeploymentProgress", () => {
     vi.useRealTimers();
   });
 
+  it("offers neither Cancel nor Retry to a user who may not deploy", async () => {
+    routeFetch({ detail: detailPayload("in_progress", { pending: 1, inProgress: 0, completed: 0, failed: 1, cancelled: 0, total: 2 }) });
+    render(<DeploymentProgress deploymentId={DEP_ID} canDeploy={false} />);
+    await screen.findByTestId("deployment-tile-cancelled");
+    expect(screen.queryByTestId("deployment-cancel")).toBeNull();
+    expect(screen.queryByTestId("deployment-retry-failed")).toBeNull();
+  });
+
   it("renders the deployment detail, per-device rows, and the queued-offline state", async () => {
     routeFetch({
       detail: detailPayload("in_progress", {

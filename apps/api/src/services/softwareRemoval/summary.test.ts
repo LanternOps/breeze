@@ -43,14 +43,14 @@ describe('summarizeRemovals', () => {
       .mockResolvedValueOnce([{ idx: 0, state: 'queued', n: 2 }, { idx: 0, state: 'failed', n: 1 }])
       // The queued commands, none of them held.
       .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([{ idx: 1, enforced: true, gave_up: 2 }]);
+      .mockResolvedValueOnce([{ idx: 1, active: true, enforced: true, gave_up: 2 }]);
     const summary = await summarizeRemovals({ auth, allowedSiteIds: ['site-1'], titles: titles.slice(0, 2) });
     expect(summary[softwareRemovalTitleKey('App 0')]).toEqual({
       activeRunIds: [RUN_A], counts: { queued: 3, failed: 1 }, stoppedCounts: {}, finishedCounts: {}, automatic: { queued: 2, failed: 1 },
       keepRemoving: false, recentFailures: 1, refusal: null,
     });
     expect(summary[softwareRemovalTitleKey('App 1', 'Example')]).toEqual({
-      activeRunIds: [], counts: {}, stoppedCounts: { uninstalled: 3 }, finishedCounts: { uninstalled: 2 }, automatic: {}, keepRemoving: true, keepRemovingEnforced: true, keepRemovingGaveUp: 2, recentFailures: 2, refusal: null,
+      activeRunIds: [], counts: {}, stoppedCounts: { uninstalled: 3 }, finishedCounts: { uninstalled: 2 }, automatic: {}, keepRemoving: true, keepRemovingInactive: false, keepRemovingEnforced: true, keepRemovingGaveUp: 2, recentFailures: 2, refusal: null,
     });
   });
 

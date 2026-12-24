@@ -130,9 +130,9 @@ describe('BuiltinPackagesPanel (#6958)', () => {
     expect(fetchMock.mock.calls.filter(([, init]) => !init || (init as RequestInit).method !== 'POST')).toHaveLength(2);
   });
 
-  it('shows what is on offer without a way to add it to a user who may not change software', async () => {
+  it('shows what is on offer without a way to add it to a user who may not add it', async () => {
     serve([CONTROLD]);
-    render(<BuiltinPackagesPanel canWrite={false} />);
+    render(<BuiltinPackagesPanel canAdd={false} />);
     const row = await screen.findByTestId('builtin-package-row-controld_windows');
     expect(row.querySelector('button')).toBeNull();
   });

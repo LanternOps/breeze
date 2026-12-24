@@ -2359,7 +2359,8 @@
         "unnamedGroups_one": "{{count}} grubun adı okunamadı.",
         "unnamedGroups_other": "{{count}} grubun adı okunamadı."
       },
-      "startInThePast": "Bu saat geçmişte kaldı. Daha ileri bir saat seçin."
+      "startInThePast": "Bu saat geçmişte kaldı. Daha ileri bir saat seçin.",
+      "noFleetPackageOnPage": "Bu sayfadaki hiçbir paket filo dağıtımında kullanılamaz."
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",
@@ -2733,7 +2734,8 @@
       "keepRemovingNotEnforced": "Kaldırmaya devam et: açık, ancak zorunlu uygulama kapalı olduğu için hiçbir şey kaldırılmıyor",
       "keepRemovingGaveUp_one": "Kaldırmaya devam et: açık, {{formatted}} cihazda vazgeçildi",
       "keepRemovingGaveUp_other": "Kaldırmaya devam et: açık, {{formatted}} cihazda vazgeçildi",
-      "notKept": "\"Kaldırmaya devam et\" açık değil"
+      "notKept": "\"Kaldırmaya devam et\" açık değil",
+      "keepRemovingInactive": "Kaldırmaya devam et: açık, ancak Varsayılan Engelleme Listesi etkin değil, bu nedenle hiçbir şey kaldırılmaz"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",

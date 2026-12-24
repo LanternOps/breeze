@@ -355,6 +355,45 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.queryByTestId('deployment-fleet-retry')).not.toBeInTheDocument();
   });
 
+  it('a retry after the start time has passed is still sent, and what the server says is shown', async () => {
+    h.create
+      .mockResolvedValueOnce(res({
+        success: false, code: 'FLEET_DEPLOYMENT_NOT_CREATED', error: 'No organization got a deployment.', requestId: REQUEST_ID, warnings: [],
+        organizations: [{ orgId: 'o1', orgName: 'Acme', outcome: 'not_created', deploymentIds: [], deviceCount: 2 }],
+      }))
+      .mockResolvedValueOnce(res({ error: 'scheduledAt must be in the future' }, 400));
+    render(<DeploymentWizard />);
+    await toTargets();
+    fireEvent.click(screen.getByTestId('pick-groups'));
+    next();
+    fireEvent.click(screen.getByRole('radio', { name: /Schedule/ }));
+    fireEvent.change(document.querySelector('input[type="datetime-local"]')!, { target: { value: '2099-05-04T03:00' } });
+    next();
+    await screen.findByTestId('deployment-fleet-preview-org-o1');
+    fireEvent.click(screen.getByTestId('deployment-create-button'));
+    const retry = await screen.findByTestId('deployment-fleet-retry');
+    const now = vi.spyOn(Date, 'now').mockReturnValue(new Date('2099-05-04T03:01').getTime());
+    try {
+      fireEvent.click(retry);
+      await waitFor(() => expect(h.create).toHaveBeenCalledTimes(2));
+      expect(h.create.mock.calls[1][0]).toBe(REQUEST_ID);
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: expect.stringMatching(/future/) })));
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('says that a page holds no package for a fleet deployment, not that the library is empty', async () => {
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      url === '/software/catalog'
+        ? Promise.resolve(res({ data: [{ id: 'own', name: 'Own App', vendor: 'V', orgId: 'o1' }], pagination: { total: 120 } }))
+        : served(url, init));
+    render(<DeploymentWizard />);
+    expect(await screen.findByText('No package on this page can be used in a fleet deployment.')).toBeInTheDocument();
+    expect(screen.queryByText('No software packages available.')).toBeNull();
+  });
+
   it('keeps the submit state until the answer and offers no second submit', async () => {
     let resolve!: (r: Response) => void;
     h.create.mockReturnValue(new Promise<Response>((r) => { resolve = r; }));

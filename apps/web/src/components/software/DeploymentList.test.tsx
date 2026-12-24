@@ -405,6 +405,13 @@ describe("DeploymentList", () => {
     });
   });
 
+  it("offers no Cancel to a user who may not deploy", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([DEP_PENDING])));
+    render(<DeploymentList canDeploy={false} />);
+    expect(await screen.findByText("Zoom Update")).toBeInTheDocument();
+    expect(screen.queryByTestId("deployment-cancel-dep-2")).toBeNull();
+  });
+
   it("does not take an answer without a list for an empty list", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
     render(<DeploymentList />);

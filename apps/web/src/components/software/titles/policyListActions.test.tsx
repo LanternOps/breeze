@@ -23,11 +23,11 @@ vi.mock('../../../lib/runAction', async (importOriginal) => {
 const navigateMock = vi.hoisted(() => vi.fn(async () => 'soft'));
 vi.mock('../../../lib/navigation', () => ({ navigateTo: navigateMock }));
 // #14794: whether a title keeps removing, as the row's status line read it.
-const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>() }));
+const keepRemovingOn = vi.hoisted(() => ({ names: new Set<string>(), inactive: false }));
 vi.mock('../removal/TitleRemovalStatus', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../removal/TitleRemovalStatus')>()),
   knownTitleRemovalSummary: (_orgId: string | null, title: { name: string }) =>
-    keepRemovingOn.names.has(title.name) ? { keepRemoving: true } : undefined,
+    keepRemovingOn.names.has(title.name) ? { keepRemoving: true, keepRemovingInactive: keepRemovingOn.inactive } : undefined,
 }));
 
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared';
@@ -650,6 +650,7 @@ describe('Clear on a title with keep removing on', () => {
     showToastMock.mockReset();
     runActionSpy.calls = [];
     keepRemovingOn.names = new Set(['Zoom']);
+    keepRemovingOn.inactive = false;
     useOrgStore.setState({ organizations: [{ id: ORG_A, name: 'First Org' }] as never });
   });
 
@@ -706,6 +707,15 @@ describe('Clear on a title with keep removing on', () => {
     await waitFor(() => expect(screen.queryByTestId('software-clear-keep-removing-confirm')).not.toBeInTheDocument());
     expect(fetchMock).not.toHaveBeenCalled();
     expect(c.refresh).not.toHaveBeenCalled();
+  });
+
+  it('a Clear does not say that keep removing ends on a deactivated list, which it leaves as it is', async () => {
+    keepRemovingOn.inactive = true;
+    const c = ctx({ orgId: ORG_A });
+    fetchMock.mockResolvedValueOnce(json({ success: true, cleared: true }));
+    await runOn(c, 'clear', row({ policyStatus: 'allowed' }));
+    await waitFor(() => expect(c.refresh).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId('software-clear-keep-removing-confirm')).not.toBeInTheDocument();
   });
 
   it('a title without keep removing clears at once, and the toast still counts what was cancelled', async () => {

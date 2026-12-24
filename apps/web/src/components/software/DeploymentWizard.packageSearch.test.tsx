@@ -98,4 +98,28 @@ describe('DeploymentWizard with a library of more than one page', () => {
     fireEvent.click(retry);
     await offered('Zeta Tool');
   });
+
+  it('takes a package from a search as it was read there, when its first read had failed', async () => {
+    let versionReads = 0;
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) => {
+      if (url === '/software/catalog/cat-a/versions' && versionReads++ === 0) return Promise.resolve(reply({ error: 'boom' }, 500));
+      return served(url, init);
+    });
+    search = () => page([pack('a', 'Alpha App')], 1);
+    render(<DeploymentWizard />);
+    expect(await offered('Alpha App')).toBeDisabled();
+    type('zeta');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Alpha App/ })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /Alpha App/ }));
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
+  });
+
+  it('does not say "no match" before the server was asked', async () => {
+    render(<DeploymentWizard />);
+    await offered('Alpha App');
+    type('zeta');
+    expect(screen.queryByTestId('deployment-package-no-match')).toBeNull();
+    await offered('Zeta Tool');
+  });
 });

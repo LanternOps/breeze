@@ -76,6 +76,8 @@ export interface DeploymentProgressProps {
   /** The deployment's organization, when the address names it: every read and action is asked in it. */
   orgId?: string;
   onBack?: () => void;
+  /** The signed-in user may deploy (`devices.execute`); without it nothing can be cancelled or retried here. */
+  canDeploy?: boolean;
 }
 
 const resultStatusStyles: Record<
@@ -218,6 +220,7 @@ function DeploymentProgressView({
   deploymentId,
   orgId,
   onBack,
+  canDeploy = true,
 }: DeploymentProgressProps) {
   const { t } = useTranslation(["policies", "common"]);
   const [deployment, setDeployment] = useState<DeploymentDetail | null>(null);
@@ -411,7 +414,7 @@ function DeploymentProgressView({
   const percent =
     counts.total > 0 ? Math.round((finished / counts.total) * 100) : 0;
   const cancellable =
-    deployment.status === "pending" || deployment.status === "in_progress";
+    canDeploy && (deployment.status === "pending" || deployment.status === "in_progress");
   const progressVariant =
     counts.failed > 0 && counts.completed === 0
       ? ("error" as const)
@@ -548,6 +551,7 @@ function DeploymentProgressView({
               {i18n.t("common:actions.cancel")}
             </button>
           )}
+          {canDeploy && (
           <button
             type="button"
             data-testid="deployment-retry-failed"
@@ -558,6 +562,7 @@ function DeploymentProgressView({
             <RefreshCcw className="h-4 w-4" />
             {i18n.t("policies:software.deploymentProgress.retryFailed")}
           </button>
+          )}
         </div>
       </div>
 

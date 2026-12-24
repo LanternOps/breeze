@@ -2359,7 +2359,8 @@
         "unnamedGroups_one": "Der Name von {{count}} Gruppe konnte nicht gelesen werden.",
         "unnamedGroups_other": "Die Namen von {{count}} Gruppen konnten nicht gelesen werden."
       },
-      "startInThePast": "Dieser Zeitpunkt liegt in der Vergangenheit. Wählen Sie einen späteren."
+      "startInThePast": "Dieser Zeitpunkt liegt in der Vergangenheit. Wählen Sie einen späteren.",
+      "noFleetPackageOnPage": "Kein Paket auf dieser Seite kann für eine Flottenbereitstellung verwendet werden."
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",
@@ -2733,7 +2734,8 @@
       "keepRemovingNotEnforced": "Weiter entfernen: an, aber die Durchsetzung ist aus, daher wird nichts entfernt",
       "keepRemovingGaveUp_one": "Weiter entfernen: an, auf {{formatted}} Gerät aufgegeben",
       "keepRemovingGaveUp_other": "Weiter entfernen: an, auf {{formatted}} Geräten aufgegeben",
-      "notKept": "„Weiter entfernen“ ist nicht aktiviert"
+      "notKept": "„Weiter entfernen“ ist nicht aktiviert",
+      "keepRemovingInactive": "Weiter entfernen: an, aber die Standard-Sperrliste ist nicht aktiv, daher wird nichts entfernt"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Fügen Sie eine Bereitstellungszeitvariable ein",

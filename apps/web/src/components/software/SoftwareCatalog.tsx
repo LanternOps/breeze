@@ -668,6 +668,7 @@ export default function SoftwareCatalog() {
           <DeploymentProgress
             deploymentId={view.deploymentId}
             orgId={view.orgId}
+            canDeploy={canDeploy}
             onBack={() => (view.fleetRequestId ? openFleetRequest(view.fleetRequestId) : backToDeployments())}
           />
         ) : view.fleetRequestId ? (
@@ -682,6 +683,7 @@ export default function SoftwareCatalog() {
             <DeploymentList
               onSelectDeployment={openDeploymentDetail}
               onSelectFleetRequest={openFleetRequest}
+              canDeploy={canDeploy}
             />
           </div>
         ))}
@@ -942,7 +944,8 @@ export default function SoftwareCatalog() {
           they never push the library down as it grows. */}
       {isPartnerScope && (
         <BuiltinPackagesPanel
-          canWrite={canWrite}
+          // Its route asks for both.
+          canAdd={canWrite && canDeploy}
           providersInCatalog={integrationsKnown ? builtinProviders : undefined}
           onPackagesLoaded={setBuiltinRows}
           onProvisioned={rereadLibrary}

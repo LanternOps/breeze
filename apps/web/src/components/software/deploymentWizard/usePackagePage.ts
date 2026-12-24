@@ -22,6 +22,8 @@ export interface PackagePageView {
   read: Read<PackagePage> | null;
   page: number;
   setPage(page: number): void;
+  /** The server was not asked for this search yet: what is not found so far may still be there. */
+  settling: boolean;
   /** Packages the search matches on the server; null while not known. */
   total: number | null;
 }
@@ -52,6 +54,7 @@ export function usePackagePage(query: string, libraryTotal: number | null): Pack
   return {
     read: asked ? read : null,
     page,
+    settling: paged && settled !== query.trim(),
     setPage: (next) => setChosen({ search, page: next }),
     total: searchTotal,
   };

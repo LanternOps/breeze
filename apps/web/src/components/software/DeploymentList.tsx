@@ -187,12 +187,15 @@ export interface DeploymentListProps {
   onSelectDeployment?: (id: string, orgId?: string) => void;
   /** Open one fleet request (#13183). Without it the chip and rows link to /software#fleet-request=<id>. */
   onSelectFleetRequest?: (requestId: string) => void;
+  /** The signed-in user may deploy (`devices.execute`); without it nothing can be cancelled here. */
+  canDeploy?: boolean;
   refreshToken?: number;
 }
 
 export default function DeploymentList({
   onSelectDeployment,
   onSelectFleetRequest,
+  canDeploy = true,
   refreshToken,
 }: DeploymentListProps) {
   const { t } = useTranslation(["policies", "common"]);
@@ -529,8 +532,7 @@ export default function DeploymentList({
                     const StatusIcon = status.icon;
                     const progress = deploymentProgressPercent(item.counts);
                     const cancellable =
-                      item.status === "pending" ||
-                      item.status === "in_progress";
+                      canDeploy && (item.status === "pending" || item.status === "in_progress");
                     return (
                       <tr
                         key={item.id}

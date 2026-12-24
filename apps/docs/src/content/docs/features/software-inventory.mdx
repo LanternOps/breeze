@@ -342,11 +342,11 @@ Returns the full deployment object including all fields.
 
 Cancelling ends the devices that are still pending, and only those:
 
-- Every device result with status `pending` is set to `cancelled`.
-- An install that waits for such a device and has not been sent to it is not sent.
-- A device that already runs the install is not cancelled and goes on. An install that was already sent to a device is not stopped.
+- Every device result with status `pending` is set to `cancelled`. A result with any other status stays as it is.
+- An install that has not been sent to such a device is not sent.
+- An install that was already sent to a device is not stopped. It can still finish there, although the result says `cancelled`.
 
-The confirmation in the console says how many devices are still pending and how many already run the install. When none is pending any more, there is nothing left to cancel.
+The confirmation in the console says how many devices are still pending. When none is, there is nothing left to cancel.
 
 The operation is audit-logged with the `software.deployment.cancel` action.
 
@@ -551,10 +551,11 @@ Approve, Deny, and Clear need the `devices.write` permission; without it they ar
 **Keep removing** blocks an application on the organization's **Default Blocklist** and has Breeze uninstall it again whenever a compliance check finds it. The line under the application says what is true now:
 
 - **On**: Breeze uninstalls the application where it finds it.
+- **On, but the Default Blocklist is not active**: nothing is removed until the list is active again.
 - **On, but enforcement is off** for the Default Blocklist: nothing is removed until enforcement is on.
 - **Gave up** on a number of devices: the automatic uninstall failed there too often and is not tried again by itself.
 
-Nothing is removed either while the Default Blocklist is deactivated, while its configuration policy is not assigned, or on devices that follow another software policy. The message after **Keep removing** warns about each of these.
+Nothing is removed either while the configuration policy of the Default Blocklist is not assigned, or on devices that follow another software policy. The message after **Keep removing** warns when the list is not active and when its configuration policy could not be assigned, and it names the policies that the Default Blocklist now overrides.
 
 Failed attempts are counted per device for the whole policy, not per application. When you use **Keep removing** on an application that was not kept removed before, the devices where the automatic uninstall had given up start again, with new attempts for the application that failed as well. The message says on how many devices. Using it again on an application that is already kept removed does not start them again.
 
@@ -686,7 +687,7 @@ The search matches against name, vendor, description, category, and tags. Verify
 All software endpoints require an organization context. If you are authenticating with a partner-scoped token that has access to multiple organizations, the API cannot automatically determine which organization to query. Either use an organization-scoped token or ensure your partner token has access to exactly one organization.
 
 **A cancelled deployment still installs on some devices.**
-Cancelling ends only the devices that are still pending. A device that already runs the install goes on, and an install that was already sent to a device is not stopped. Check the result of each device with `GET /software/deployments/:id/results`.
+Cancelling holds back the installs that have not been sent to a device. An install that was already sent is not stopped, so it can still finish on that device.
 
 **Device inventory shows software as installed but the uninstall deployment completed.**
 The inventory record remains until the agent performs its next scan and confirms the software is no longer present. The `pendingUninstall` flag will be set to `true` while the removal is in progress. If the flag persists after the deployment shows `completed`, the agent may not have performed a fresh scan yet.

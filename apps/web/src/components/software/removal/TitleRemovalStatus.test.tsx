@@ -352,6 +352,7 @@ describe('TitleRemovalStatus', () => {
   it.each([
     ['on', { keepRemovingEnforced: true, keepRemovingGaveUp: 0 }, 'Keep removing: on'],
     ['on, from an API that says no more', {}, 'Keep removing: on'],
+    ['on a list that is not active', { keepRemovingInactive: true, keepRemovingEnforced: false }, 'Keep removing: on, but the Default Blocklist is not active, so nothing is removed'],
     ['on while enforcement is off', { keepRemovingEnforced: false }, 'Keep removing: on, but enforcement is off, so nothing is removed'],
     ['given up on one device', { keepRemovingEnforced: true, keepRemovingGaveUp: 1 }, 'Keep removing: on, gave up on 1 device'],
     ['given up on many', { keepRemovingEnforced: true, keepRemovingGaveUp: 1200 }, 'Keep removing: on, gave up on 1,200 devices'],
