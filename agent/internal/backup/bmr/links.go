@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -68,13 +67,11 @@ type recoveryLinks struct {
 	// linkNames holds the last name of every symlink, as anySpelling gives
 	// it. kept maps the place of what this recovery restored under such a
 	// name, as a hash to save memory, to its real path: the backup can hold
-	// one place under two names, as a link and as content. keptToo has the
-	// further paths of one hash, which os.SameFile tells apart. shortNames is
-	// set if a link has a name that can be short for any other one.
+	// one place under two names, as a link and as content. shortNames is set
+	// if a link has a name that can be short for any other one.
 	linkNames  map[string]struct{}
 	shortNames bool
 	kept       map[uint64]string
-	keptToo    map[uint64][]string
 	seed       maphash.Seed
 	// lastParent is the folder realPath was asked for last, and where it is.
 	lastParent, lastFolder string
@@ -119,7 +116,7 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 		return nil, nil
 	}
 	r := &recoveryLinks{plan: plan, fold: recoveryNameFold, carry: map[string]struct{}{}, standing: map[string]string{}, carriers: map[string]*carrier{},
-		linkNames: map[string]struct{}{}, kept: map[uint64]string{}, keptToo: map[uint64][]string{}, seed: maphash.MakeSeed()}
+		linkNames: map[string]struct{}{}, kept: map[uint64]string{}, seed: maphash.MakeSeed()}
 	r.each = func(visit func(recordedLink) error) error {
 		for i := range manifest.Files {
 			f := &manifest.Files[i]
@@ -225,11 +222,7 @@ func (r *recoveryLinks) restored(f manifestFile, dest string) {
 	if real := r.realPath(dest); real != dest {
 		dest = real // A link on the way can still change.
 	}
-	if first, taken := r.kept[place]; !taken {
-		r.kept[place] = dest
-	} else if first != dest && !slices.Contains(r.keptToo[place], dest) {
-		r.keptToo[place] = append(r.keptToo[place], dest)
-	}
+	r.kept[place] = dest
 }
 
 // restoredAt reports whether something this recovery restored, perhaps under
@@ -246,16 +239,12 @@ func (r *recoveryLinks) restoredAt(dest string) (os.FileInfo, bool) {
 	if !ok {
 		return nil, false
 	}
-	first, ok := r.kept[place]
+	kept, ok := r.kept[place]
 	if !ok {
 		return nil, false
 	}
-	for _, name := range append([]string{first}, r.keptToo[place]...) {
-		if b, err := os.Lstat(name); err == nil && os.SameFile(a, b) {
-			return a, true
-		}
-	}
-	return nil, false
+	b, err := os.Lstat(kept) // Two places can share a hash.
+	return a, err == nil && os.SameFile(a, b)
 }
 
 // realPath is dest without the links above it, as far as they go.

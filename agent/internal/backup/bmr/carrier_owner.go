@@ -304,7 +304,13 @@ func (r *recoveryLinks) toCome(place string) bool {
 		return !slices.ContainsFunc(soon, func(l *recordedLink) bool { return l.standsAt(place) })
 	}
 	l := r.missingAt(place)
-	return l != nil && r.late[r.key(l.dest)] == nil
+	if l == nil {
+		return false
+	}
+	// Another link can stand where a late one belongs since a link came back.
+	// placeLateLinks sets it aside.
+	info, err := os.Lstat(place)
+	return r.late[r.key(l.dest)] == nil || err == nil && isLink(place, info)
 }
 
 // openWay creates the folder that a recorded link on the way to the entry f

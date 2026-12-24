@@ -91,6 +91,9 @@ func (s *sharedPlaces) notes(files []manifestFile, plan *targetPathPlan) []strin
 			names.Add(orig)
 		}
 	})
+	if names.Count == 0 { // No path leads there any more.
+		return nil
+	}
 	return []string{fmt.Sprintf("%d file(s) of the backup share their place with another one, because a link on this machine leads there. Only the last one is there: %s", names.Count, names)}
 }
 

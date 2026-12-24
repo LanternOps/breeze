@@ -48,6 +48,32 @@ func TestRecoveryLinks_TwoFilesAtOnePlace(t *testing.T) {
 	}
 }
 
+// No path of the two files leads to their place any more. There is nothing to
+// name then, and no warning.
+func TestSharedPlaces_NoWarningWithoutAName(t *testing.T) {
+	root := t.TempDir()
+	at := func(p string) string { return filepath.Join(root, p) }
+	check(t, os.Mkdir(at("data"), 0o755))
+	check(t, os.Mkdir(at("new"), 0o755))
+	files := []manifestFile{{SourcePath: at("one/f"), Checksum: "1"}, {SourcePath: at("two/f"), Checksum: "2"}}
+	s := newSharedPlaces(nil)
+	for i, name := range []string{"one", "two"} {
+		folderLinkOrSkip(t, at("data"), at(name))
+		s.restored(&files[i], files[i].SourcePath)
+	}
+	if notes := s.notes(files, nil); len(notes) != 1 || !strings.Contains(notes[0], at("one/f")) {
+		t.Fatalf("%q", notes)
+	}
+	for _, name := range []string{"one", "two"} {
+		check(t, os.Remove(at(name)))
+		folderLinkOrSkip(t, at("new"), at(name))
+	}
+	s.lastParent = "" // Look again.
+	if notes := s.notes(files, nil); len(notes) != 0 {
+		t.Fatalf("%q", notes)
+	}
+}
+
 // The backup records two links that belong at one place of this machine. The
 // one that files went through stays, and the other one is named.
 func TestRecoveryLinks_ALinkWithFilesBehindItIsNotReplaced(t *testing.T) {

@@ -96,6 +96,7 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 		offerWaiting := func() bool {
 			for n, passes := -1, 0; len(waiting) > 0 && n != len(waiting) && passes < maxLinkHops; passes++ {
 				again := waiting
+				r.placeLateLinks()                               // A link that came back can have moved their places.
 				n, waiting, r.seenFolder = len(waiting), nil, "" // Folders came back too.
 				for _, i := range again {
 					if !offer(i) {

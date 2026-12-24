@@ -101,13 +101,13 @@ func TestRecoveryLinks_ARestoredFileIsNotReplacedByALink(t *testing.T) {
 	}
 }
 
-// Two places can share a hash. Both files stay, and a place that only shares
-// the hash is not taken for one of them.
+// Two places can share a hash. One that only shares the hash of a restored
+// file is not taken for it.
 func TestRecoveryLinks_RestoredPlacesWithOneHash(t *testing.T) {
 	root := t.TempDir()
-	r := &recoveryLinks{kept: map[uint64]string{}, keptToo: map[uint64][]string{}, seed: maphash.MakeSeed()}
-	a, b, other := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "c")
-	for _, name := range []string{a, b, other} {
+	r := &recoveryLinks{kept: map[uint64]string{}, seed: maphash.MakeSeed()}
+	restored, other := filepath.Join(root, "a"), filepath.Join(root, "b")
+	for _, name := range []string{restored, other} {
 		if err := os.WriteFile(name, []byte(name), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -115,9 +115,9 @@ func TestRecoveryLinks_RestoredPlacesWithOneHash(t *testing.T) {
 		if !ok {
 			t.Fatalf("no place for %s", name)
 		}
-		r.kept[place], r.keptToo[place] = a, []string{b}
+		r.kept[place] = restored
 	}
-	for name, want := range map[string]bool{a: true, b: true, other: false} {
+	for name, want := range map[string]bool{restored: true, other: false} {
 		if _, got := r.restoredAt(name); got != want {
 			t.Errorf("%s restored = %v, want %v", name, got, want)
 		}
@@ -128,7 +128,7 @@ func TestRecoveryLinks_RestoredPlacesWithOneHash(t *testing.T) {
 // Each still has a place of its own, so none is compared with all others.
 func TestRecoveryLinks_LikeNamesHavePlacesOfTheirOwn(t *testing.T) {
 	root := t.TempDir()
-	r := &recoveryLinks{kept: map[uint64]string{}, keptToo: map[uint64][]string{}, seed: maphash.MakeSeed(), linkNames: map[string]struct{}{"a": {}}}
+	r := &recoveryLinks{kept: map[uint64]string{}, seed: maphash.MakeSeed(), linkNames: map[string]struct{}{"a": {}}}
 	const n = 40
 	for i := range n {
 		name := filepath.Join(root, "a"+string(rune(0x300+i)))
@@ -143,8 +143,8 @@ func TestRecoveryLinks_LikeNamesHavePlacesOfTheirOwn(t *testing.T) {
 			t.Fatalf("%q is not known", name)
 		}
 	}
-	if len(r.kept) != n || len(r.keptToo) != 0 {
-		t.Fatalf("%d places for %d files, %d shared", len(r.kept), n, len(r.keptToo))
+	if len(r.kept) != n {
+		t.Fatalf("%d places for %d files", len(r.kept), n)
 	}
 }
 

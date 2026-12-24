@@ -1008,6 +1008,35 @@ func TestRecoveryLinks_ContentWaitsForALinkFurtherOn(t *testing.T) {
 	})
 }
 
+// A link that comes back moves the place of a late link to one where another
+// link stands. Content for that place does not go through the other link.
+func TestRecoveryLinks_ALateLinkMovesToAnotherLink(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		root := t.TempDir()
+		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+		m := ownersOnMachine(t)
+		user := fmt.Sprint(testUser)
+		m.folder(t, at("data/u"), user)
+		m.folder(t, at("his"), user)
+		m.folder(t, at("system"), systemOwner)
+		m.link(t, at("mid"), at("name"), systemOwner)
+		m.link(t, at("his"), at("data/u/a"), user)
+		res := recoverOwned(t, attested, order([]ownedEntry{
+			{path: root, mode: 0o755},
+			{path: at("data/u"), uid: testUser, mode: 0o755},
+			{path: at("data/u/a/x"), content: "x", uid: -1},
+			{path: at("mid"), link: at("data")},
+			{path: at("name/u/a"), link: at("system"), uid: testUser},
+		})...)
+		if res.Status != "completed" || !strings.Contains(linkNotes(res), at("name/u/a")) {
+			t.Fatalf("%+v", res)
+		}
+		wantFile(t, at("data/u/a/x"), "x")
+		wantNothingIn(t, at("his"), at("system"))
+	})
+}
+
 // A late link stays one if the content it is taken for is recorded where
 // another late link leads, not at its own place.
 func TestRecoveryLinks_ALateLinkBehindALateLinkComesBack(t *testing.T) {
