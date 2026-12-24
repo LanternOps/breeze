@@ -123,3 +123,21 @@ describe('PartnerDefaultsTab — enrollment defaults (#2776)', () => {
     );
   });
 });
+
+describe('PartnerDefaultsTab: auto-enrollment', () => {
+  it('starts as "not set", stores a choice and can be put back', async () => {
+    const onChange = vi.fn();
+    render(<ControlledTab onChange={onChange} />);
+    const user = userEvent.setup();
+    const select = screen.getByLabelText('Enable auto-enrollment for new devices') as HTMLSelectElement;
+    expect(select.value).toBe('');
+    expect(screen.queryByLabelText('Require admin approval')).toBeNull();
+
+    await user.selectOptions(select, 'no');
+    expect(onChange).toHaveBeenLastCalledWith({ autoEnrollment: { enabled: false, requireApproval: true } });
+    expect(screen.getByLabelText('Require admin approval')).toBeChecked();
+
+    await user.selectOptions(select, '');
+    expect(onChange).toHaveBeenLastCalledWith({ autoEnrollment: undefined });
+  });
+});

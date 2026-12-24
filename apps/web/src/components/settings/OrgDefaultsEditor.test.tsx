@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -649,9 +649,8 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     expect(screen.getByTestId('defaults-source-agentUpdatePolicy')).toHaveTextContent('Inherited default');
     await user.selectOptions(select, 'manual');
     expect(screen.getByTestId('defaults-source-agentUpdatePolicy')).toHaveTextContent('Set for this organization');
-    await user.click(screen.getByTestId('save-defaults'));
-
-    expect(onSave.mock.calls[0][0]).toEqual({ agentUpdatePolicy: 'manual' });
+    // That is what is stored, so there is nothing to save.
+    expect(screen.getByTestId('save-defaults')).toBeDisabled();
   });
 
   it('drops a field that was edited and then reset on an org that never set it', async () => {
@@ -660,10 +659,9 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     render(<OrgDefaultsEditor organizationName={ORG} defaults={{}} onSave={onSave} />);
 
     await user.selectOptions(screen.getByRole('combobox', { name: 'Agent update policy' }), 'manual');
+    expect(screen.getByTestId('save-defaults')).toBeEnabled();
     await user.click(screen.getByTestId('defaults-reset-agentUpdatePolicy'));
-    await user.click(screen.getByTestId('save-defaults'));
-
-    expect(onSave.mock.calls[0][0]).toEqual({ agentUpdatePolicy: null });
+    expect(screen.getByTestId('save-defaults')).toBeDisabled();
   });
 
   it('removes the enrollment overrides when they are set back to inherit', async () => {
@@ -729,5 +727,35 @@ describe('OrgDefaultsEditor — only changed fields become overrides (#9945)', (
     );
     expect(screen.queryByTestId('defaults-source-agentUpdatePolicy')).toBeNull();
     expect(screen.queryByTestId('defaults-reset-agentUpdatePolicy')).toBeNull();
+  });
+});
+
+describe('OrgDefaultsEditor: tells the page what is unsaved', () => {
+  it('a value that is put back leaves nothing unsaved', async () => {
+    const user = userEvent.setup();
+    const onDirty = vi.fn();
+    render(<OrgDefaultsEditor organizationName={ORG} defaults={{ maintenanceWindow: '02:00-04:00' }} onDirty={onDirty} />);
+    expect(onDirty).not.toHaveBeenCalled();
+    const policy = screen.getByRole('combobox', { name: 'Agent update policy' });
+    await user.selectOptions(policy, 'manual');
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    await user.selectOptions(policy, 'auto');
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a window that cannot be saved is unsaved too', () => {
+    const onDirty = vi.fn();
+    render(<OrgDefaultsEditor organizationName={ORG} defaults={{ maintenanceWindow: '02:00-04:00' }} onDirty={onDirty} />);
+    const end = screen.getByTestId('maintenance-end');
+    fireEvent.change(end, { target: { value: '02:00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(end, { target: { value: '04:00' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a device group that it drops by itself is not the user\'s edit', () => {
+    const onDirty = vi.fn();
+    render(<OrgDefaultsEditor organizationName={ORG} defaults={{ deviceGroup: 'Contractors' }} onDirty={onDirty} />);
+    expect(onDirty).not.toHaveBeenCalled();
   });
 });

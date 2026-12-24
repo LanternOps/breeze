@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { handleActionError } from '@/lib/runAction';
 import { useAuthStore } from '@/stores/auth';
 import { useCallerVerificationEnabled } from '@/lib/useCallerVerificationEnabled';
+import { useReportDirty } from '../settings/useReportDirty';
 import { getPolicy, putPolicy, type Owner, type PolicyDraft, type PolicyResponse, type PolicyValues } from '@/lib/api/callerVerification';
 import {
   BOOLEANS, NUMERIC, POLICY_KEYS, SETS, TIER_KEYS, draftFrom, inheritedDraft, policyBody, tierCap,
@@ -14,7 +15,7 @@ import {
 const KEYS = POLICY_KEYS;
 export { inheritedDraft };
 
-type Props = { owner: Owner; readOnly?: boolean };
+type Props = { owner: Owner; readOnly?: boolean; onDirty?: (dirty?: boolean) => void };
 
 /**
  * Caller verification policy editor. Partner owner = baseline for every org;
@@ -69,7 +70,7 @@ function LoadFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function LoadedPolicy({ owner, readOnly = false }: Props) {
+function LoadedPolicy({ owner, readOnly = false, onDirty }: Props) {
   const { t } = useTranslation('callerVerificationTech');
   const [data, setData] = useState<PolicyResponse | null>(null);
   const [draft, setDraft] = useState<PolicyDraft>(inheritedDraft);
@@ -88,6 +89,8 @@ function LoadedPolicy({ owner, readOnly = false }: Props) {
       .catch(() => { if (!c.signal.aborted) setError(true); });
     return () => c.abort();
   }, [org, orgId, revision]);
+
+  useReportDirty(!!data && !readOnly && JSON.stringify(draft) !== JSON.stringify(draftFrom(data.row)), onDirty);
 
   if (error) return <LoadFailed onRetry={() => setRevision((n) => n + 1)} />;
   if (!data) return <p role="status" className="text-sm text-muted-foreground">{t('loading')}</p>;

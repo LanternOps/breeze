@@ -26,13 +26,15 @@ import { listChecklistTemplates, type ChecklistTemplate } from '../../lib/api/ti
 import type { DeliverableCadence, DeliverableCompletionMode } from '../../lib/api/serviceDeliverables';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { runClientAction } from '../../lib/runClientAction';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
 type SetModalMode = 'closed' | 'create' | 'edit' | 'delete';
 
 interface LoadFailure {
-  failed: true;
-  message: string;
+  failed: LoadError;
 }
 
 const CADENCES: readonly DeliverableCadence[] = ['monthly', 'quarterly', 'semiannual', 'annual', 'one_time'];
@@ -123,7 +125,6 @@ const labelClass = 'block text-xs font-medium text-muted-foreground';
 export default function DeliverableTemplatesPage() {
   const { t } = useTranslation('deliverables');
   const { t: tReports } = useTranslation('reports');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const uid = useId();
 
   const [sets, setSets] = useState<TemplateSet[] | LoadFailure | null>(null);
@@ -161,10 +162,15 @@ export default function DeliverableTemplatesPage() {
       setSets(rows);
     } catch (err) {
       console.error('[DeliverableTemplatesPage] failed to load template sets', err);
-      const message = err instanceof ActionError && err.message ? err.message : stableT('templates.errors.loadFailed');
-      setSets({ failed: true, message });
+      const failed = loadErrorFromThrown(err);
+      if (failed) setSets({ failed });
     }
-  }, [stableT]);
+  }, []);
+
+  const retryLoad = () => {
+    setSets(null);
+    void load();
+  };
 
   useEffect(() => {
     void load();
@@ -388,14 +394,6 @@ export default function DeliverableTemplatesPage() {
     }
   };
 
-  if (sets === null) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6" data-testid="deliverable-templates-page">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -403,21 +401,24 @@ export default function DeliverableTemplatesPage() {
           <h1 className="text-xl font-semibold tracking-tight">{t('templates.pageTitle')}</h1>
           <p className="text-muted-foreground">{t('templates.pageDescription')}</p>
         </div>
-        <button
-          type="button"
-          data-testid="deliverable-template-add"
-          onClick={openCreate}
-          className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          <Plus className="h-4 w-4" />
-          {t('templates.actions.newSet')}
-        </button>
+        {Array.isArray(sets) && (
+          <button
+            type="button"
+            data-testid="deliverable-template-add"
+            onClick={openCreate}
+            className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+          >
+            <Plus className="h-4 w-4" />
+            {t('templates.actions.newSet')}
+          </button>
+        )}
       </div>
 
-      {!Array.isArray(sets) ? (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive" data-testid="deliverable-templates-error">
-          {sets.message}
-        </div>
+      <StateRegion label={t('templates.pageTitle')}>
+      {sets === null ? (
+        <LoadingState layout="rows" testId="deliverable-templates-loading" />
+      ) : !Array.isArray(sets) ? (
+        <LoadErrorState error={sets.failed} onRetry={retryLoad} title={t('templates.errors.loadFailed')} testId="deliverable-templates-error" />
       ) : sets.length === 0 ? (
         <div className="rounded-lg border bg-card p-8 text-center">
           <LayoutTemplate className="mx-auto h-12 w-12 text-muted-foreground" />
@@ -709,6 +710,7 @@ export default function DeliverableTemplatesPage() {
           ))}
         </div>
       )}
+      </StateRegion>
 
       {/* Create/Edit set modal */}
       {(modalMode === 'create' || modalMode === 'edit') && (

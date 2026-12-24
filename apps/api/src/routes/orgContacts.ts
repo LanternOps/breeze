@@ -2,7 +2,7 @@ import type { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
 import { z } from 'zod';
 import { and, eq, isNull } from 'drizzle-orm';
-import { db } from '../db';
+import { db, withDbTransaction } from '../db';
 import { managedOrgRefusal } from '../services/unassignedPool/protectedOrg';
 import { organizations } from '../db/schema';
 import { requireInteractiveSession, requireMfa, requirePermission, requireScope, type AuthContext } from '../middleware/auth';
@@ -405,12 +405,15 @@ export function registerOrgContactsRoutes(orgRoutes: Hono) {
 
       let contact;
       try {
-        contact = await updateContact(db, resolved.contactId, resolved.orgId, body, {
+        // In a savepoint: the update demotes another primary contact and may
+        // re-stamp reports before the write a constraint can refuse, and a
+        // refusal answered as a 4xx must leave none of it behind.
+        contact = await withDbTransaction(() => updateContact(db, resolved.contactId, resolved.orgId, body, {
           ...actorFrom(c),
           // The editor's own authority: an address change on a contact who
           // receives a scheduled report needs the report recipient rule.
           reportRecipientAuthority: { auth, permissions: c.get('permissions') as UserPermissions | undefined },
-        });
+        }));
       } catch (err) {
         const refusal = validationResponse(c, err);
         if (refusal) return refusal;

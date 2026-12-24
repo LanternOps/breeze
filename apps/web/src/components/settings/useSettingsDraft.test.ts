@@ -75,4 +75,23 @@ describe('useSettingsDraft', () => {
     expect(again).toHaveBeenCalledWith({ a: 3 });
     expect(result.current.hasEdits).toBe(true);
   });
+
+  it('a value that is put back is no edit any more, stored or shown as the default', () => {
+    const { result } = setup({ a: 5, methods: { totp: true, sms: false } });
+    act(() => result.current.edit({ a: 6, b: 'typed', methods: { sms: true } }));
+    act(() => result.current.edit({ a: 5 }));
+    act(() => result.current.edit({ b: 'x' }));
+    expect(result.current.draft).toEqual({ methods: { sms: true } });
+    act(() => result.current.edit({ methods: { sms: false } }));
+    expect(result.current.hasEdits).toBe(false);
+  });
+
+  it('emptying a field is an edit only where something is stored', () => {
+    const { result, onDirty } = setup({ a: 5 });
+    act(() => result.current.edit({ b: null }));
+    expect(result.current.hasEdits).toBe(false);
+    expect(onDirty).not.toHaveBeenCalled();
+    act(() => result.current.edit({ a: null }));
+    expect(result.current.draft).toEqual({ a: null });
+  });
 });

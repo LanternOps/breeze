@@ -227,6 +227,17 @@ describe('DeliverableTemplatesPage', () => {
     expect(orgCard.querySelector('[data-testid="deliverable-template-edit"]')).not.toBeNull();
   });
 
+  it('offers Retry when the sets cannot be read, and shows them after it', async () => {
+    const answers = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
+    render(<DeliverableTemplatesPage />);
+    const retry = await screen.findByTestId('deliverable-templates-error-retry');
+    fetchMock.mockImplementation(answers);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('deliverable-template-set-set-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('deliverable-templates-error')).toBeNull();
+  });
+
   it('surfaces the 409 DUPLICATE_TEMPLATE_SET_NAME message from the response, not a generic error', async () => {
     render(<DeliverableTemplatesPage />);
     await screen.findByTestId('deliverable-template-set-set-1');

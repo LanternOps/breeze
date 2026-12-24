@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 let scope: "system" | "partner" | "organization" = "partner";
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: () => ({ scope, orgId: null, partnerId: "partner-1" }),
+  useJwtClaims: () => ({ status: "resolved", claims: { scope, orgId: null, partnerId: "partner-1" } }),
   loginPathWithNext: () => "/login",
 }));
 vi.mock("../../stores/auth", () => ({ fetchWithAuth: vi.fn() }));

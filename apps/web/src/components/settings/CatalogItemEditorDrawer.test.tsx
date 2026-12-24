@@ -58,7 +58,7 @@ vi.mock('@/stores/orgStore', () => ({
 // partner-scope user; individual tests override the scope as needed.
 vi.mock('../../lib/authScope', async (importActual) => {
   const actual = await importActual<typeof import('../../lib/authScope')>();
-  return { ...actual, getJwtClaims: vi.fn() };
+  return { ...actual, getJwtClaims: vi.fn(), useJwtClaims: () => ({ status: 'resolved', claims: authScope.getJwtClaims() }) };
 });
 
 const getMock = vi.mocked(catalogApi.getCatalogItem);

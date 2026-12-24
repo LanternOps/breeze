@@ -13,7 +13,8 @@
         "duration": "Duration"
       },
       "showCost": "Show cost",
-      "hideCost": "Hide cost"
+      "hideCost": "Hide cost",
+      "notStarted": "Not started"
     },
     "detail": {
       "notFoundDescription": "This run may have been deleted, or the link may be out of date.",
@@ -183,7 +184,6 @@
     "saveFailed": "Failed to save service principal",
     "loading": "Loading service principals…",
     "loadFailed": "Failed to load service principals.",
-    "retry": "Try again",
     "empty": "No service principals yet. Create one to get started.",
     "name": "Name",
     "principalDescription": "Description",
@@ -316,7 +316,8 @@
       "twelveHour": "12-hour",
       "twentyFourHour": "24-hour",
       "language": "Language",
-      "languageDescription": "Default language for partner settings."
+      "languageDescription": "Default language for partner settings.",
+      "notSet": "Not set"
     }
   },
   "partnerAiBudgets": {
@@ -1455,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Default remote-tool provider"
       }
+    },
+    "orgChoice": {
+      "notSet": "Not set, each organization decides",
+      "yes": "Yes, for every organization",
+      "no": "No, for every organization"
     }
   },
   "partnerSendingDomains": {
@@ -1946,7 +1952,8 @@
     "addressPlaceholder": "support@yourmsp.com",
     "displayName": "Display name (optional)",
     "namePlaceholder": "Support",
-    "connect": "Connect"
+    "connect": "Connect",
+    "loadFailed": "Could not load mailboxes."
   },
   "imapMailbox": {
     "title": "IMAP mailboxes",
@@ -2695,7 +2702,6 @@
     "dueToday": "Due today",
     "pleaseReviewAllItemsBeforeCompleting": "Please review all items before completing",
     "loadingAccessReviews": "Loading access reviews...",
-    "tryAgain": "Try again",
     "accessReviews": "Access Reviews",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Conduct periodic reviews of user access and permissions to ensure compliance.",
     "reviewHistory": "Review History",
@@ -5556,7 +5562,8 @@
     "selectOrganization": "Select an organization…",
     "organizationRequired": "Pick the organization this key belongs to",
     "readCustomFieldValues": "Read the custom field values of devices",
-    "writeCustomFieldValues": "Change the custom field values of devices"
+    "writeCustomFieldValues": "Change the custom field values of devices",
+    "closeWithoutCopying": "Close without copying the key?"
   },
   "apiKeyList": {
     "aPIKeys": "API Keys",
@@ -6948,7 +6955,8 @@
         "autoReissueDescription": "The agent automatically receives a new certificate when the current one expires. This ensures uninterrupted connectivity.",
         "quarantineDescription": "The device is quarantined when its certificate expires. An administrator must manually approve the device before it can reconnect."
       }
-    }
+    },
+    "notSet": "Not set"
   },
   "orgSettingsPage": {
     "loading": "Loading organization settings...",
@@ -8147,7 +8155,8 @@
     },
     "edit": {
       "title": "Edit User",
-      "description": "Update role and permissions for {{name}}."
+      "description": "Update role and permissions for {{name}}.",
+      "roleHint": "A new role signs this user out everywhere."
     },
     "fields": {
       "email": "Email",
@@ -8167,7 +8176,7 @@
       "copied": "Copied!",
       "copyLink": "Copy link",
       "mfaReset": "MFA reset for {{email}}",
-      "roleUpdated": "Role updated",
+      "roleUpdated": "Role updated. The user was signed out everywhere.",
       "orgAccessUpdated": "Organization access updated",
       "userRemoved": "{{name}} removed"
     },
@@ -8925,6 +8934,15 @@
       "description": "A platform administrator switched these features on for your account before they are finished.",
       "unsupported": "Unsupported preview: it may not work and may change.",
       "since": "Since {{date}}"
+    },
+    "limits": {
+      "maxWakesPerRun": "Checks per run",
+      "maxRepairsPerStep": "Repair attempts per step",
+      "perRunCostCents": "Highest cost per run",
+      "maxVerifiedPackages": "Verified packages",
+      "maxGrants": "Number of Wisps",
+      "budgetCentsPerDayCeiling": "Highest daily budget",
+      "minFloorTickMinutes": "Shortest check interval (minutes)"
     }
   },
   "ticketRouting": {
@@ -9596,5 +9614,21 @@
     "text": "These settings are saved but not used yet: Breeze sends nothing with the sender, mail server, Slack, webhook and alert type settings here. Alerts go out through the notification channels.",
     "link": "Open alert delivery",
     "partnerText": "The sender, mail server and Slack settings here are saved but not used yet: Breeze sends nothing with them. The Pushover settings are used. Alerts go out through the notification channels."
+  },
+  "discardChanges": {
+    "title": "Discard unsaved changes?",
+    "message": "What you entered has not been saved. Closing the window discards it.",
+    "confirm": "Discard"
+  },
+  "remoteToolSettings": {
+    "title": "Preferred remote tool",
+    "description": "Which remote-access tool Connect uses for you. Only affects your own sessions.",
+    "loadFailed": "Couldn't load the available remote tools. Reload the page to try again.",
+    "noneConfigured": "No remote tools are configured for your organization yet.",
+    "useDefault": "Use organization default",
+    "useDefaultNamed": "Use organization default ({{name}})",
+    "savedToolGone": "Your saved tool is no longer available, so sessions use the organization default.",
+    "saved": "Preferred remote tool saved.",
+    "saveFailed": "Failed to save your preferred remote tool"
   }
 }

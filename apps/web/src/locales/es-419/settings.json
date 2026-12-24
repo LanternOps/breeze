@@ -13,7 +13,8 @@
         "duration": "Duración"
       },
       "showCost": "Mostrar costo",
-      "hideCost": "Ocultar costo"
+      "hideCost": "Ocultar costo",
+      "notStarted": "Sin iniciar"
     },
     "detail": {
       "notFoundDescription": "Es posible que esta ejecución se haya eliminado, o que el enlace esté desactualizado.",
@@ -183,7 +184,6 @@
     "saveFailed": "No se pudo guardar el principal de servicio",
     "loading": "Cargando principales de servicio…",
     "loadFailed": "No se pudieron cargar los principales de servicio.",
-    "retry": "Reintentar",
     "empty": "Aún no hay principales de servicio. Cree uno para empezar.",
     "name": "Nombre",
     "principalDescription": "Descripción",
@@ -316,7 +316,8 @@
       "twelveHour": "12 horas",
       "twentyFourHour": "24 horas",
       "language": "Idioma",
-      "languageDescription": "Idioma predeterminado para la configuración de socios."
+      "languageDescription": "Idioma predeterminado para la configuración de socios.",
+      "notSet": "Sin definir"
     }
   },
   "partnerAiBudgets": {
@@ -1455,6 +1456,11 @@
       "fields": {
         "defaultProvider": "Proveedor de acceso remoto predeterminado"
       }
+    },
+    "orgChoice": {
+      "notSet": "Sin definir, cada organización decide",
+      "yes": "Sí, para todas las organizaciones",
+      "no": "No, para todas las organizaciones"
     }
   },
   "partnerSendingDomains": {
@@ -1946,7 +1952,8 @@
     "addressPlaceholder": "support@yourmsp.com",
     "displayName": "Nombre para mostrar (opcional)",
     "namePlaceholder": "Soporte",
-    "connect": "Conectar"
+    "connect": "Conectar",
+    "loadFailed": "No se pudieron cargar los buzones."
   },
   "imapMailbox": {
     "title": "Buzones IMAP",
@@ -2695,7 +2702,6 @@
     "dueToday": "Vencimiento hoy",
     "pleaseReviewAllItemsBeforeCompleting": "Revise todos los elementos antes de completar",
     "loadingAccessReviews": "Cargando revisiones de acceso...",
-    "tryAgain": "Intentar otra vez",
     "accessReviews": "Revisiones de acceso",
     "conductPeriodicReviewsOfUserAccessAndPermissionsToEnsure": "Realizar revisiones periódicas del acceso y permisos de los usuarios para garantizar el cumplimiento.",
     "reviewHistory": "Revisar el historial",
@@ -5556,7 +5562,8 @@
     "selectOrganization": "Selecciona una organización…",
     "organizationRequired": "Elige la organización a la que pertenece esta clave",
     "readCustomFieldValues": "Leer los valores de los campos personalizados de los dispositivos",
-    "writeCustomFieldValues": "Cambiar los valores de los campos personalizados de los dispositivos"
+    "writeCustomFieldValues": "Cambiar los valores de los campos personalizados de los dispositivos",
+    "closeWithoutCopying": "¿Cerrar sin copiar la clave?"
   },
   "apiKeyList": {
     "aPIKeys": "API Claves",
@@ -6885,7 +6892,8 @@
         "autoReissueDescription": "El agente recibe automáticamente un nuevo certificado cuando caduca el actual. Esto garantiza una conectividad ininterrumpida.",
         "quarantineDescription": "El dispositivo se pone en cuarentena cuando caduca su certificado. Un administrador debe aprobar manualmente el dispositivo antes de que pueda volver a conectarse."
       }
-    }
+    },
+    "notSet": "Sin definir"
   },
   "orgAiBudgetSettings": {
     "title": "Presupuesto y límites de IA",
@@ -8089,7 +8097,8 @@
     },
     "edit": {
       "title": "Editar usuario",
-      "description": "Actualice la función y los permisos para {{name}}."
+      "description": "Actualice la función y los permisos para {{name}}.",
+      "roleHint": "Al cambiar el rol, se cierran todas las sesiones del usuario."
     },
     "fields": {
       "email": "Correo electrónico",
@@ -8109,7 +8118,7 @@
       "copied": "¡Copiado!",
       "copyLink": "Copiar enlace",
       "mfaReset": "MFA restablecido para {{email}}",
-      "roleUpdated": "Rol actualizado",
+      "roleUpdated": "Rol actualizado. Se cerraron todas las sesiones del usuario.",
       "orgAccessUpdated": "Acceso a organizaciones actualizado",
       "userRemoved": "Se eliminó a {{name}}"
     },
@@ -8925,6 +8934,15 @@
       "description": "Un administrador de la plataforma activó estas funciones para su cuenta antes de que estén terminadas.",
       "unsupported": "Vista previa no compatible: puede que no funcione y puede cambiar.",
       "since": "Desde {{date}}"
+    },
+    "limits": {
+      "maxWakesPerRun": "Comprobaciones por ejecución",
+      "maxRepairsPerStep": "Intentos de reparación por paso",
+      "perRunCostCents": "Costo máximo por ejecución",
+      "maxVerifiedPackages": "Paquetes verificados",
+      "maxGrants": "Cantidad de Wisps",
+      "budgetCentsPerDayCeiling": "Presupuesto diario máximo",
+      "minFloorTickMinutes": "Intervalo mínimo entre comprobaciones (minutos)"
     }
   },
   "ticketRouting": {
@@ -9596,5 +9614,21 @@
     "text": "Estas opciones se guardan, pero todavía no se usan: Breeze no envía nada con el remitente, el servidor de correo, Slack, los webhooks ni los tipos de alerta de esta página. Las alertas salen por los canales de notificación.",
     "link": "Abrir la entrega de alertas",
     "partnerText": "Las opciones de remitente, servidor de correo y Slack de esta página se guardan, pero todavía no se usan: Breeze no envía nada con ellas. Las opciones de Pushover sí se usan. Las alertas salen por los canales de notificación."
+  },
+  "discardChanges": {
+    "title": "¿Descartar los cambios sin guardar?",
+    "message": "Lo que ingresó no se ha guardado. Al cerrar la ventana, se descarta.",
+    "confirm": "Descartar"
+  },
+  "remoteToolSettings": {
+    "title": "Herramienta remota preferida",
+    "description": "La herramienta de acceso remoto que «Conectar» usa para usted. Solo afecta a sus propias sesiones.",
+    "loadFailed": "No se pudieron cargar las herramientas remotas disponibles. Vuelva a cargar la página para intentarlo de nuevo.",
+    "noneConfigured": "Aún no hay herramientas remotas configuradas para su organización.",
+    "useDefault": "Usar la opción predeterminada de la organización",
+    "useDefaultNamed": "Usar la opción predeterminada de la organización ({{name}})",
+    "savedToolGone": "La herramienta que guardó ya no está disponible, por lo que las sesiones usan la opción predeterminada de la organización.",
+    "saved": "Se guardó la herramienta remota preferida.",
+    "saveFailed": "No se pudo guardar su herramienta remota preferida"
   }
 }

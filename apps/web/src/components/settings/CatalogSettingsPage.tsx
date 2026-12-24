@@ -1,17 +1,20 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import CatalogItemsTab from './CatalogItemsTab';
 import CatalogDefaultsCard from './CatalogDefaultsCard';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 export default function CatalogSettingsPage() {
   const { t } = useTranslation('settings');
   // Catalog routes enforce requireScope('partner','system') server-side. Gate
   // the page client-side so org-scope users get a clear "partner accounts only"
-  // message instead of a misleading load error. getJwtClaims returns null scope
-  // on a missing/undecodable token, so only a confirmed 'organization' scope is
+  // message instead of a misleading load error. The scope is
+  // unknown until the token arrives, so only a confirmed 'organization' scope is
   // blocked here; everything else falls through to the server's own check.
-  const isOrgScoped = getJwtClaims().scope === 'organization';
+  const jwt = useJwtClaims();
+  const { register } = useUnsavedForms();
+  const isOrgScoped = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
 
   if (isOrgScoped) {
     return (
@@ -41,7 +44,9 @@ export default function CatalogSettingsPage() {
           {t('catalogSettingsPage.distributorsLink')}
         </a>
       </div>
-      <CatalogDefaultsCard />
+      <UnsavedFormsContext.Provider value={register}>
+        <CatalogDefaultsCard />
+      </UnsavedFormsContext.Provider>
       <CatalogItemsTab />
     </div>
   );

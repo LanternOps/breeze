@@ -252,6 +252,9 @@ suite flow sources apps/api/src/services/orgMergeExecutors.ts
 suite flow sources apps/api/src/services/partnerGroupTargets.ts
 suite flow sources apps/api/src/services/partnerWideAccess.ts
 
+# ── caughtQuery (core: its names span many suites) ──
+suite core tests apps/api/src/__tests__/integration/caughtQueryNameTaken.integration.test.ts
+
 # ── incident (core: too few suites for one of their own) ──
 suite core tests apps/api/src/__tests__/integration/incidentWorkflow.integration.test.ts
 

@@ -20,7 +20,8 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('@/lib/authScope', () => ({
-  getJwtClaims: () => ({ scope: 'organization' })
+  getJwtClaims: () => ({ scope: 'organization' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization' } })
 }));
 
 const scriptFormPropsSpy = vi.fn();

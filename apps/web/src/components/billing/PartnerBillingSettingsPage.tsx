@@ -19,6 +19,7 @@ import BillingConnectionsTab from './BillingConnectionsTab';
 import PaymentsSettingsTab from './PaymentsSettingsTab';
 import BillingRatesTab from './BillingRatesTab';
 import BillingAgreementsTab from './BillingAgreementsTab';
+import { UnsavedFormsContext, useUnsavedForms } from '../settings/unsavedForms';
 import {
   agreementDefaultsDraft,
   agreementDefaultsPatch,
@@ -75,6 +76,8 @@ export default function PartnerBillingSettingsPage() {
   const hasAgreementsSendGrant = can('agreements', 'send');
   const canEditAgreements = canWrite && hasAgreementsSendGrant;
   const [activeTab, setActiveTab] = useHashTab<BillingTab>(BILLING_TABS, 'defaults');
+  // The page's form as it was read; null until it is.
+  const [loadedForm, setLoadedForm] = useState<string | null>(null);
 
   const [currencyCode, setCurrencyCode] = useState('USD');
   const [taxPercent, setTaxPercent] = useState('');
@@ -114,6 +117,7 @@ export default function PartnerBillingSettingsPage() {
     setLoading(true);
     setLoadError(false);
     setDenied(false);
+    setLoadedForm(null);
     try {
       const res = await fetchWithAuth('/orgs/partners/me');
       if (res.status === 401) return UNAUTHORIZED();
@@ -161,6 +165,19 @@ export default function PartnerBillingSettingsPage() {
   }, []);
 
   useEffect(() => { void load(); }, [load]);
+
+  const formState = JSON.stringify([
+    currencyCode, taxPercent, prefix, termsDays, autoEmailInvoice, notifyOnBehalfAcceptance, deviceAppendix,
+    lineGrouping, lineShowDate, lineShowNote, lineShowWorkedTime, footer, documentTheme, documentPageSize,
+    companyName, phone, website, addr1, addr2, city, region, postal, country, terms, agreementDefaults,
+  ]);
+  if (!loading && loadedForm === null) setLoadedForm(formState);
+  // These drafts live here and survive a tab change; the Rates and Payments tabs register their own.
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    dirty: loadedForm !== null && formState !== loadedForm,
+    view: activeTab,
+    viewOf: (hash) => ((BILLING_TABS as readonly string[]).includes(hash) ? hash : 'defaults'),
+  });
 
   const [serverErrors, setServerErrors] = useState<BillingDefaultsErrors>({});
   // A server flag describes the value that was submitted; editing it supersedes the flag.
@@ -281,7 +298,14 @@ export default function PartnerBillingSettingsPage() {
         <OverflowTabs
           tabs={overflowTabs}
           activeTab={activeTab}
-          onTabChange={(id) => { window.location.hash = id; setActiveTab(id as BillingTab); }}
+          onTabChange={(id) => {
+            const show = () => {
+              window.location.hash = id;
+              setActiveTab(id as BillingTab);
+            };
+            if (id === activeTab) show();
+            else leaveView(show);
+          }}
           testIdPrefix="billing-settings-tab-"
         />
       </div>
@@ -342,9 +366,11 @@ export default function PartnerBillingSettingsPage() {
           canEdit={canEditAgreements} missingSendGrant={canWrite && !hasAgreementsSendGrant}
         />
       )}
+      <UnsavedFormsContext.Provider value={register}>
       {activeTab === 'rates' && <BillingRatesTab currencyCode={currencyCode} />}
       {activeTab === 'connections' && <BillingConnectionsTab />}
       {activeTab === 'payments' && <div data-testid="autopay-fee-settings-page"><PaymentsSettingsTab /></div>}
+      </UnsavedFormsContext.Provider>
       </div>
 
       {canWrite && activeTab !== 'rates' && activeTab !== 'connections' && activeTab !== 'payments' && <div className="flex justify-end">
@@ -356,6 +382,7 @@ export default function PartnerBillingSettingsPage() {
           {saving ? t('common:states.saving') : t('partnerBillingSettings.saveButton')}
         </button>
       </div>}
+      {leaveViewDialog}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import { navigateTo } from '@/lib/navigation';
 import { runAction, ActionError } from '@/lib/runAction';
 import InheritedField from '../shared/InheritedField';
 import OrgPortalPreviewPanel from './OrgPortalPreviewPanel';
+import { useReportDirty } from './useReportDirty';
 
 type PortalSettings = {
   enableTickets: boolean;
@@ -235,7 +236,7 @@ const VISIBILITY_TOGGLES: Array<{
 
 type OrgPortalSettingsEditorProps = {
   orgId: string;
-  onDirty: () => void;
+  onDirty: (dirty?: boolean) => void;
   /** Fired as a save starts: an edit made after it is not part of that save. */
   onSaving?: () => void;
   onSave: () => void;
@@ -297,6 +298,11 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
   const [edits, setEdits] = useState(0);
   const [savedEdits, setSavedEdits] = useState(0);
 
+  useReportDirty(
+    !!draft && !!stored && JSON.stringify(toPayload(draft)) !== JSON.stringify(toPayload(stored)),
+    onDirty,
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(false);
@@ -331,7 +337,6 @@ export default function OrgPortalSettingsEditor({ orgId, onDirty, onSaving, onSa
   const update = (patch: Partial<PortalSettings>) => {
     setDraft((d) => (d ? { ...d, ...patch } : d));
     setEdits((n) => n + 1);
-    onDirty();
   };
 
   const enableAllVisibility = () => update({

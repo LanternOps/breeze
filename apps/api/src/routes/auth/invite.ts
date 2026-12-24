@@ -261,6 +261,8 @@ inviteRoutes.post('/accept-invite', zValidator('json', acceptInviteSchema), asyn
           passwordHash,
           status: 'active',
           passwordChangedAt: new Date(),
+          // Accepting signs the person in (`issueUserSession` below), as a login does.
+          lastLoginAt: new Date(),
           updatedAt: new Date(),
         })
         .where(and(

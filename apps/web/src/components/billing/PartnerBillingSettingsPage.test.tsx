@@ -7,6 +7,7 @@ import { i18n } from '../../lib/i18n';
 import PartnerBillingSettingsPage from './PartnerBillingSettingsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { partnerCurrencyCache } from '@/lib/partnerCurrencyCache';
+import { asksBeforeLeaving } from '../settings/unsavedFormsFixture';
 
 // canManagePartnerWide mirrors /users/me (API's canManagePartnerWidePolicies); undefined = not yet known.
 let canManagePartnerWide: boolean | undefined = true;
@@ -673,5 +674,61 @@ describe('PartnerBillingSettingsPage billing defaults validation', () => {
     await userEvent.click(screen.getByTestId('partner-billing-save'));
     expect(await screen.findByTestId('partner-billing-tax-error')).toBeInTheDocument();
     expect(JSON.stringify(showToast.mock.calls)).not.toContain('Too big');
+  });
+});
+
+describe('PartnerBillingSettingsPage: unsaved edits', () => {
+  const partner = { currencyCode: 'USD', invoiceNumberPrefix: 'INV', invoiceTermsDays: 30 };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    canWrite = true;
+    canManagePartnerWide = true;
+    window.location.hash = '';
+    fetchMock.mockImplementation(async (path) => json(String(path).endsWith('/payment-settings') ? feeView() : partner));
+  });
+
+  it('asks before leaving while a default is changed, not once it is put back', async () => {
+    renderPage();
+    const prefix = await screen.findByDisplayValue('INV');
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(prefix, { target: { value: 'BILL' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(prefix, { target: { value: 'INV' } });
+    expect(asksBeforeLeaving()).toBe(false);
+  });
+
+  it('a failed save still asks, a stored one does not', async () => {
+    renderPage();
+    fireEvent.change(await screen.findByDisplayValue('INV'), { target: { value: 'BILL' } });
+    fetchMock.mockImplementation(async (_path, init) =>
+      init?.method === 'PATCH' ? json({ error: 'x' }, false, 500) : json(partner));
+    fireEvent.click(screen.getByTestId('partner-billing-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    await waitFor(() => expect(screen.getByTestId('partner-billing-save')).toBeEnabled());
+    expect(asksBeforeLeaving()).toBe(true);
+
+    fetchMock.mockImplementation(async (_path, init) =>
+      json(init?.method === 'PATCH' ? {} : { ...partner, invoiceNumberPrefix: 'BILL' }));
+    fireEvent.click(screen.getByTestId('partner-billing-save'));
+    await waitFor(() => expect(asksBeforeLeaving()).toBe(false));
+    expect(await screen.findByDisplayValue('BILL')).toBeInTheDocument();
+  });
+
+  it('asks before the Payments tab is left with edits, not before a tab whose edits the page keeps', async () => {
+    renderPage();
+    fireEvent.change(await screen.findByDisplayValue('INV'), { target: { value: 'BILL' } });
+    await selectTab('payments');
+    expect(screen.queryByTestId('settings-discard-dialog')).toBeNull();
+    fireEvent.change(await screen.findByTestId('autopay-offset-days'), { target: { value: '9' } });
+    await selectTab('defaults');
+    await screen.findByTestId('settings-discard-dialog');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('settings-discard-dialog')).toBeNull());
+    expect(screen.getByTestId('autopay-offset-days')).toHaveValue(9);
+    expect(window.location.hash).toBe('#payments');
+
+    await selectTab('defaults');
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    expect(await screen.findByDisplayValue('BILL')).toBeInTheDocument();
   });
 });

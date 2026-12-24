@@ -27,7 +27,7 @@ import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useAiStore } from '../../stores/aiStore';
-import { getJwtClaims } from '../../lib/authScope';
+import { useJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { useFullPartnerAccess } from '../../lib/fullPartnerAccess';
 import { hasPermission } from '../../lib/permissions';
@@ -315,13 +315,14 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
   const [flags, setFlags] = useState<PartnerAiFlags>(PARTNER_AI_FLAGS_OFF);
   const askedRef = useRef(false);
   const mountedRef = useRef(true);
+  const jwt = useJwtClaims();
+  const isPartnerToken = jwt.status === 'resolved' && jwt.claims.scope === 'partner';
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
   useEffect(() => {
-    if (!active || askedRef.current) return;
-    if (getJwtClaims().scope !== 'partner') return;
+    if (!active || askedRef.current || !isPartnerToken) return;
     askedRef.current = true;
     getPartnersMe()
       .then((read) => {
@@ -347,7 +348,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
         askedRef.current = false;
         console.warn('[CommandPalette] reading partner AI flags failed', err);
       });
-  }, [active]);
+  }, [active, isPartnerToken]);
   return flags;
 }
 
@@ -633,10 +634,12 @@ export default function CommandPalette() {
 
   // What the nav's gates see for this user, shared by the page and settings
   // results and by the record kinds hidden with their nav entry.
+  const jwt = useJwtClaims();
+  const scope = jwt.status === 'resolved' ? jwt.claims.scope : null;
   const gateCtx = useMemo<NavGateContext>(() => ({
     isPlatformAdmin,
     permissions,
-    getScope: () => getJwtClaims().scope,
+    getScope: () => scope,
     toolSourcesEnabled,
     flowsEnabled,
     // Read on first open, never at mount (usePartnerAiFlags).
@@ -644,7 +647,7 @@ export default function CommandPalette() {
     wispEnabled,
     serviceManagementMode,
     previewFeatures,
-  }), [isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+  }), [isPlatformAdmin, permissions, scope, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
 
   // Pages and settings results are built client-side from the sidebar nav, the
   // settings catalogue (#8365) and the Partner Settings sections (#12210,

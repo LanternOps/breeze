@@ -361,12 +361,12 @@ async function expectHiddenEverywhere(session: Session, approvalId: string): Pro
   expect(await listedIds(session, '/approvals/pending')).not.toContain(approvalId);
   expect(await listedIds(session, '/approvals/pending?view=recent')).not.toContain(approvalId);
   expect((await get(session, `/approvals/${approvalId}`)).status).toBe(404);
-  // The challenge route only looks up the caller's own PENDING row, so a
-  // decided one is a 404 there; a pending one answers like decide (#13572).
+  // The challenge route answers the owner of the row like decide does: the
+  // expiry 410 for a pending row (#13572), the 409 for a closed one.
   const state = await rowState(approvalId);
   const challenge = await post(session, `/approvals/${approvalId}/assertion-challenge`);
   if (state?.status === 'pending') await expectTargetRemovedRefusal(challenge);
-  else expect(challenge.status).toBe(404);
+  else expect(challenge.status).toBe(state ? 409 : 404);
 }
 
 /** The decide refusal for a row whose target was removed: the expiry 410, naming the reason. */

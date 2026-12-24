@@ -32,6 +32,28 @@ export type ToolCategory =
   | 'AI Governance'
   | 'Other';
 
+/** `security` locale key of each category, resolved with t() at render. */
+export const TOOL_CATEGORY_LABEL_KEYS: Record<ToolCategory, string> = {
+  'Devices & Hardware': 'aiRisk.categories.devices',
+  'Network & DNS': 'aiRisk.categories.network',
+  'Security & Compliance': 'aiRisk.categories.security',
+  'Alerts & Notifications': 'aiRisk.categories.alerts',
+  'Files, Disk & Registry': 'aiRisk.categories.files',
+  'Logs & Audit': 'aiRisk.categories.logs',
+  'Services & Processes': 'aiRisk.categories.services',
+  'Scripts & Automation': 'aiRisk.categories.scripts',
+  'Configuration Policies': 'aiRisk.categories.policies',
+  'Fleet Operations': 'aiRisk.categories.fleet',
+  'Backup & Recovery': 'aiRisk.categories.backup',
+  'Monitoring & Analytics': 'aiRisk.categories.monitoring',
+  'Remote Access & Control': 'aiRisk.categories.remote',
+  'Integrations': 'aiRisk.categories.integrations',
+  'Ticketing': 'aiRisk.categories.ticketing',
+  'Billing': 'aiRisk.categories.billing',
+  'AI Governance': 'aiRisk.categories.aiGovernance',
+  'Other': 'aiRisk.categories.other',
+};
+
 export interface ToolEntry {
   name: string;
   description: string;
@@ -44,6 +66,7 @@ export interface TierDefinition {
   tier: 1 | 2 | 3 | 4;
   /** `security` locale key (aiRisk.tiers.<id>.label), resolved with t() at render. */
   label: string;
+  /** `security` locale key (aiRisk.tiers.<id>.description), like `label`. */
   description: string;
   iconName: TierIconName;
   borderColor: string;
@@ -56,7 +79,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 1,
     label: 'aiRisk.tiers.tier1.label',
-    description: 'Read-only operations that execute automatically without any approval or logging overhead.',
+    description: 'aiRisk.tiers.tier1.description',
     iconName: 'eye',
     borderColor: 'border-l-green-500',
     badgeBg: 'bg-green-500/15',
@@ -329,8 +352,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 2,
     label: 'aiRisk.tiers.tier2.label',
-    description:
-      'Low-risk mutations and audited reads, always logged to the audit trail. Read-only entries auto-execute in every approval mode; mutations auto-execute except under per-step approval, which asks a quick confirmation.',
+    description: 'aiRisk.tiers.tier2.description',
     iconName: 'shield-check',
     borderColor: 'border-l-blue-500',
     badgeBg: 'bg-blue-500/15',
@@ -475,7 +497,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 3,
     label: 'aiRisk.tiers.tier3.label',
-    description: 'Destructive or mutating operations that require explicit user approval before execution.',
+    description: 'aiRisk.tiers.tier3.description',
     iconName: 'shield-alert',
     borderColor: 'border-l-amber-500',
     badgeBg: 'bg-amber-500/15',
@@ -663,7 +685,7 @@ export const TIER_DEFINITIONS: TierDefinition[] = [
   {
     tier: 4,
     label: 'aiRisk.tiers.tier4.label',
-    description: 'Operations that are never allowed, such as cross-organization data access or unknown tools.',
+    description: 'aiRisk.tiers.tier4.description',
     iconName: 'shield-off',
     borderColor: 'border-l-red-500',
     badgeBg: 'bg-red-500/15',
