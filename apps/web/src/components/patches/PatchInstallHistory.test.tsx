@@ -62,6 +62,38 @@ describe('PatchInstallHistory restore-point badge (#4759)', () => {
   });
 });
 
+describe('PatchInstallHistory cancelled operations', () => {
+  const showCancelled = async (result?: Record<string, unknown>) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ history: [{ ...entry({}), status: 'cancelled', result }], total: 1 }),
+    } as unknown as Response);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    const rows = await screen.findAllByRole('row');
+    fireEvent.click(rows[1]!);
+    return rows[1]!;
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reads Cancelled, not Pending, and says why when every patch was left out', async () => {
+    const row = await showCancelled({ status: 'cancelled', reason: 'all_patches_left_out_by_decision' });
+    expect(row.textContent).toContain('Cancelled');
+    expect(row.textContent).not.toContain('Pending');
+    expect(await screen.findByText(/every update for this device was declined or deferred/)).toBeTruthy();
+    expect(screen.queryByText('No detailed patch results available.')).toBeNull();
+  });
+
+  it.each([[undefined], [{ reason: 'a_reason_of_a_newer_server' }]])('has no sentence for the result %o', async (result) => {
+    const row = await showCancelled(result);
+    expect(row.textContent).toContain('Cancelled');
+    expect(await screen.findByText('No detailed patch results available.')).toBeTruthy();
+    expect(screen.queryByText(/a_reason_of_a_newer_server|skipReasons/)).toBeNull();
+  });
+});
+
 describe('PatchInstallHistory pagination (#14189)', () => {
   beforeEach(() => {
     vi.clearAllMocks();

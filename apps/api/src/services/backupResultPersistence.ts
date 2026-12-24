@@ -1526,6 +1526,21 @@ async function applyBackupCommandResult(params: {
       }
     }
 
+    // The same result again: a backup started by hand gets it from the agent's
+    // post and from the request that waited for it. The restore point is there.
+    if (source === 'agent' && isSuccessResult && providerSnapshotId) {
+      const [recorded] = await db
+        .select({ id: backupSnapshots.id })
+        .from(backupSnapshots)
+        .where(and(
+          eq(backupSnapshots.jobId, jobId),
+          eq(backupSnapshots.deviceId, deviceId),
+          eq(backupSnapshots.snapshotId, providerSnapshotId),
+        ))
+        .limit(1);
+      if (recorded) return { applied: false, snapshotDbId: recorded.id, providerSnapshotId };
+    }
+
     // Narrowing the predicate above means a 0-row result now has one more
     // possible cause, so disambiguate it rather than letting a device mismatch
     // hide inside the pre-existing "not in an adoptable status" path. Diagnostic

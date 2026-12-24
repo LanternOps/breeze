@@ -26,6 +26,7 @@ import { EmptyState, NoMatchState, ReadRegion, readBody, useRead } from '../shar
 import RestorePointInline from '../restorePoints/RestorePointInline';
 import type { RestorePointBadgeOutcome } from '../restorePoints/RestorePointBadge';
 import { PATCH_CHIP } from './patchChips';
+import { PATCH_SKIP_REASONS } from './patchSkipReasons';
 
 type PatchResult = {
   id?: string;
@@ -48,6 +49,8 @@ type HistoryResult = {
   restorePoint?: RestorePointBadgeOutcome;
   results?: PatchResult[];
   errorMessage?: string;
+  /** Why the server cancelled the operation before it was sent. */
+  reason?: string;
 };
 
 type PatchHistoryEntry = {
@@ -105,6 +108,11 @@ const statusConfig: Record<string, { labelKey: string; color: string; icon: type
     labelKey: 'patchInstallHistory.status.timeout',
     color: PATCH_CHIP.warn,
     icon: AlertTriangle,
+  },
+  cancelled: {
+    labelKey: 'patchInstallHistory.status.cancelled',
+    color: PATCH_CHIP.neutral,
+    icon: X,
   },
 };
 
@@ -498,6 +506,9 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
   const result = entry.result;
   const type = entry.type.toLowerCase();
   const isScan = type.includes('scan');
+  const cancelReason = entry.status === 'cancelled' && result?.reason && PATCH_SKIP_REASONS.has(result.reason)
+    ? t(/* i18n-dynamic */ `patchJobDetail.skipReasons.${result.reason}`)
+    : null;
 
   return (
     <div className="border-t bg-muted/10 px-6 py-4 space-y-4">
@@ -631,7 +642,9 @@ function HistoryDetail({ entry, t }: { entry: PatchHistoryEntry; t: TFunction<'p
 
       {/* No detailed results */}
       {(!result?.results || result.results.length === 0) && !result?.errorMessage && (
-        <p className="text-sm text-muted-foreground italic">{t('patchInstallHistory.detail.empty')}</p>
+        <p className={cn('text-sm text-muted-foreground', !cancelReason && 'italic')}>
+          {cancelReason ?? t('patchInstallHistory.detail.empty')}
+        </p>
       )}
     </div>
   );
