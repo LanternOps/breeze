@@ -109,7 +109,7 @@ vi.mock('../db', () => ({
 }));
 
 vi.mock('../db/schema', () => ({
-  maintenanceWindows: { id: 'mw.id', orgId: 'mw.org_id' },
+  maintenanceWindows: { id: 'mw.id', orgId: 'mw.org_id', status: 'mw.status', endTime: 'mw.end_time' },
   softwareCatalog: { id: 'id', orgId: 'org_id', partnerId: 'partner_id', integrationProvider: 'integration_provider', name: 'name', vendor: 'vendor', description: 'description', category: 'category' },
   softwareVersions: { id: 'id', catalogId: 'catalog_id', isLatest: 'is_latest' },
   softwareDeployments: { id: 'id', orgId: 'org_id', softwareVersionId: 'software_version_id', dependencyFingerprint: 'dependency_fingerprint', createdAt: 'created_at', dispatchedAt: 'dispatched_at' },
@@ -2016,7 +2016,7 @@ describe('software routes', () => {
 
     it('passes maintenanceWindowId through to the service when supplied', async () => {
       vi.mocked(db.select)
-        .mockReturnValueOnce(selectResult([{ id: MW_ID }]))  // the window is the org's own
+        .mockReturnValueOnce(selectResult([{ id: MW_ID, status: 'scheduled', endTime: new Date(Date.now() + 3_600_000) }]))  // the org's own, still to end
         .mockReturnValueOnce(selectResult([versionRow]))
         .mockReturnValueOnce(selectResult([catalogRow]));
 
@@ -2088,6 +2088,40 @@ describe('software routes', () => {
 
       expect(res.status).toBe(400);
       expect(createDeploymentMock).not.toHaveBeenCalled();
+    });
+
+    // The scheduler dispatches only while the window is 'scheduled' and not over.
+    describe.each([
+      ['version', { softwareVersionId: VERSION_ID }],
+      ['package-manager', { catalogId: '33333333-3333-4333-8333-333333333333' }],
+    ])('a window that will not open, %s path', (_path, target) => {
+      it.each([
+        ['cancelled', { status: 'cancelled', endTime: new Date(Date.now() + 3_600_000) }, /window is cancelled/i],
+        ['completed', { status: 'completed', endTime: new Date(Date.now() + 3_600_000) }, /window is completed/i],
+        ['active', { status: 'active', endTime: new Date(Date.now() + 3_600_000) }, /window is active/i],
+        ['over', { status: 'scheduled', endTime: new Date(Date.now() - 60_000) }, /window has already ended/i],
+      ])('refuses one that is %s with 400 and creates nothing', async (_label, window, message) => {
+        vi.mocked(db.select).mockReturnValueOnce(selectResult([{ id: MW_ID, ...window }]));
+
+        const res = await app.request('/software/deployments', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+          body: JSON.stringify({
+            name: 'MW Deploy',
+            ...target,
+            deploymentType: 'install',
+            targetType: 'devices',
+            targetIds: [DEVICE_ID],
+            scheduleType: 'maintenance',
+            maintenanceWindowId: MW_ID,
+          }),
+        });
+
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: expect.stringMatching(message) });
+        expect(resolveDeploymentTargets).not.toHaveBeenCalled();
+        expect(createDeploymentMock).not.toHaveBeenCalled();
+      });
     });
 
     it('stores non-devices targetType as given (not coerced to "devices")', async () => {
@@ -3350,7 +3384,7 @@ describe('software routes', () => {
 
   describe('POST /software/deployments/:id/cancel', () => {
     const DEP_ID = '99999999-9999-4999-8999-999999999999';
-    const deploymentRow = { id: DEP_ID, orgId: 'org-123', name: 'Cancel Deploy' };
+    const deploymentRow = { id: DEP_ID, orgId: 'org-123', name: 'Cancel Deploy', scheduleType: 'immediate', dispatchedAt: new Date('2026-07-27T00:00:00Z') };
 
     const cancel = () =>
       app.request(`/software/deployments/${DEP_ID}/cancel`, {
@@ -3448,6 +3482,50 @@ describe('software routes', () => {
         deploymentResultId: 'result-1',
         terminalStatus: 'cancelled',
       }));
+    });
+
+    it.each([
+      ['scheduled', { scheduleType: 'scheduled', dispatchedAt: null }],
+      ['for a maintenance window', { scheduleType: 'maintenance', dispatchedAt: null }],
+    ])('locks the row of a deployment that is %s and not dispatched, before any result row is written', async (_label, state) => {
+      const row = { ...deploymentRow, ...state };
+      const locked = selectCapture([row]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([row]))
+        .mockReturnValueOnce(locked.chain)
+        .mockReturnValueOnce(selectResult([{ deploymentId: DEP_ID, status: 'cancelled', count: 1 }]));
+      vi.mocked(db.update).mockImplementationOnce(() => {
+        expect(locked.calls.for).toEqual([['no key update']]);
+        return { set: updateChain([{ id: 'result-1', deviceCommandId: null }]).set } as any;
+      });
+
+      expect((await cancel()).status).toBe(200);
+      expect(db.update).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['starts at once', { scheduleType: 'immediate', dispatchedAt: null }],
+      ['was dispatched', { scheduleType: 'scheduled', dispatchedAt: new Date() }],
+    ])('takes no lock for a deployment that %s', async (_label, state) => {
+      const lookup = selectCapture([{ ...deploymentRow, ...state }]);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(lookup.chain)
+        .mockReturnValueOnce(selectResult([{ deploymentId: DEP_ID, status: 'cancelled', count: 1 }]));
+      vi.mocked(db.update).mockReturnValueOnce({ set: updateChain([{ id: 'result-1', deviceCommandId: null }]).set } as any);
+
+      expect((await cancel()).status).toBe(200);
+      expect(lookup.calls.for).toBeUndefined();
+      expect(db.select).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers 404 and writes nothing when the deployment is gone after the wait for its row', async () => {
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectResult([{ ...deploymentRow, scheduleType: 'scheduled', dispatchedAt: null }]))
+        .mockReturnValueOnce(selectCapture([]).chain);
+
+      expect((await cancel()).status).toBe(404);
+      expect(db.update).not.toHaveBeenCalled();
+      expect(writeRouteAudit).not.toHaveBeenCalled();
     });
 
     it('skips the command purge entirely when no flipped row was queued', async () => {

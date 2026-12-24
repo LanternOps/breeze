@@ -80,10 +80,10 @@ const vmIdParamSchema = z.object({
 export const hypervRoutes = new Hono();
 
 /** No answer in time says nothing about the outcome: the host may still finish the command. */
-function hostDidNotAnswer(c: Context) {
+function hostDidNotAnswer(c: Context, details: { backupJobId?: string } = {}) {
   // Never 502 or 504: the proxy in front replaces such answers with its own page,
   // and the code is lost (routes/systemTools/fileBrowserHelpers.ts).
-  return c.json({ error: 'The host did not answer in time', code: 'command_timeout' }, 503);
+  return c.json({ error: 'The host did not answer in time', code: 'command_timeout', ...details }, 503);
 }
 
 /**
@@ -538,6 +538,40 @@ hypervRoutes.post(
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return tenantInactiveRefusalResponse(c);
     }
+    const auditDetails = {
+      vmName: payload.vmName,
+      consistencyType: payload.consistencyType,
+      ...('backupMethod' in methodPayload ? { backupMethod: methodPayload.backupMethod } : {}),
+    };
+    // Never sent, and the command is closed: no result can come, so the job
+    // fails now instead of holding up the next backup of the host.
+    if (result.neverSent) {
+      const error = 'The backup was never sent to the host, so it did not run';
+      await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, error));
+      writeRouteAudit(c, {
+        orgId,
+        action: 'hyperv.backup',
+        resourceType: 'device',
+        resourceId: payload.deviceId,
+        result: 'failure',
+        details: { ...auditDetails, backupJobId: backupJob.id, code: 'command_not_sent' },
+      });
+      return c.json({ error, code: 'command_not_sent', backupJobId: backupJob.id }, 503);
+    }
+    // No answer in time says nothing about the backup, so nothing is recorded
+    // on the job: it stays open, and a late result of the host completes it
+    // (services/commandResultHandlers.ts, handleProviderBackedBackupResult).
+    if (result.status === 'timeout') {
+      writeRouteAudit(c, {
+        orgId,
+        action: 'hyperv.backup',
+        resourceType: 'device',
+        resourceId: payload.deviceId,
+        result: 'dispatched',
+        details: { ...auditDetails, backupJobId: backupJob.id, code: 'command_timeout' },
+      });
+      return hostDidNotAnswer(c, { backupJobId: backupJob.id });
+    }
 
     // Phase 3 — record the reply, each write in a short context of its own.
     let snapshotDbId: string | null = null;
@@ -609,11 +643,7 @@ hypervRoutes.post(
       action: 'hyperv.backup',
       resourceType: 'device',
       resourceId: payload.deviceId,
-      details: {
-        vmName: payload.vmName,
-        consistencyType: payload.consistencyType,
-        ...('backupMethod' in methodPayload ? { backupMethod: methodPayload.backupMethod } : {}),
-      },
+      details: auditDetails,
     });
 
     return c.json({

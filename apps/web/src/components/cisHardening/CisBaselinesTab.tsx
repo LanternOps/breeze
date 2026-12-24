@@ -111,7 +111,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
       // spinner stopping is therefore indistinguishable from a no-op, so the
       // toast is the only confirmation the tech ever gets. The server answers 202
       // also when no device was eligible; a job exists only when `jobId` is set.
-      const answer = await runAction<{ jobId?: string | null; reason?: unknown } | null>({
+      const answer = await runAction<{ jobId?: string | null; deviceCount?: unknown } | null>({
         request: () => fetchWithAuth('/cis/scan', {
           method: 'POST',
           // With an org selected the server narrows even a partner-wide
@@ -121,15 +121,18 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
         errorFallback: t('cisHardeningCisBaselinesTab.messages.triggerScanFailed'),
       });
       if (answer?.jobId) {
-        showToast({ type: 'success', message: t('cisHardeningCisBaselinesTab.messages.triggerScanQueued', { name: baseline.name }) });
+        showToast({
+          type: 'success',
+          // An older API does not send the number of devices.
+          message: typeof answer.deviceCount === 'number'
+            ? t('cisHardeningCisBaselinesTab.messages.triggerScanQueuedDevices', { name: baseline.name, count: answer.deviceCount })
+            : t('cisHardeningCisBaselinesTab.messages.triggerScanQueued', { name: baseline.name }),
+        });
       } else if (answer?.jobId !== null) {
         showToast({ type: 'warning', message: t('cisHardeningCisBaselinesTab.messages.scanUnknown', { name: baseline.name }) });
       } else {
-        showToast({
-          type: 'warning',
-          message: t('cisHardeningCisBaselinesTab.messages.scanNoneEligible', { name: baseline.name }),
-          ...(typeof answer.reason === 'string' && answer.reason ? { detail: answer.reason } : {}),
-        });
+        // The API has one reason for this (`no_eligible_devices`); the page words it.
+        showToast({ type: 'warning', message: t('cisHardeningCisBaselinesTab.messages.scanNoneEligible', { name: baseline.name }) });
       }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
