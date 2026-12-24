@@ -21,11 +21,10 @@ export function TargetCountText({ count, allOrgs = false }: { count: TargetCount
     );
   }
   const devices = t('filters.targets.count.devices', { count: count.devices });
-  const text = count.partial
-    ? t(allOrgs ? 'filters.targets.count.atLeastOrganizations' : 'filters.targets.count.atLeastSites', { devices })
-    : allOrgs && count.organizations
-      ? t('filters.targets.count.inOrganizations', { devices, count: count.organizations })
-      : devices;
+  let text = devices;
+  if (count.partial && allOrgs) text = t('filters.targets.count.atLeastOrganizations', { devices });
+  else if (count.partial) text = t('filters.targets.count.atLeastSites', { devices });
+  else if (allOrgs && count.organizations) text = t('filters.targets.count.inOrganizations', { devices, count: count.organizations });
   return <span data-testid="target-count">{text}</span>;
 }
 

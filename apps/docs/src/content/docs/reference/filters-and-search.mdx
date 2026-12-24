@@ -555,8 +555,14 @@ For a converted filter, both `PATCH` and `DELETE` return `410` with `code` set t
 |---|---|---|---|
 | `conditions` | `ConditionGroup` | Yes | Must contain at least one condition |
 | `limit` | `number` | No | 1-100 (default 10) |
+| `idsOnly` | `boolean` | No | Returns every matching device ID in `deviceIds` instead of `devices` |
+| `excludeDecommissioned` | `boolean` | No | Leaves out removed devices |
+| `owner` | `string` | No | `organization` or `partner`: whose target the filter is. Use `organization` with the `orgId` query parameter. `partner` covers all organizations and is refused with `400` together with `orgId` |
+| `forRun` | `boolean` | No | Counts as a run of the filter would: removed devices are left out, and an organization in which a run refuses the rule counts none |
 
 **Response:** `200 OK` with preview result (see [Previewing Filter Results](#previewing-filter-results)).
+
+With `owner`, the result also has `organizationCount` (organizations with at least one matching device) and `partial` (`true` when the caller sees only part of what the target covers, so that `totalCount` is a lower bound). With `forRun`, a rule that a run refuses everywhere returns `runRefused`, whose `fields` names the refused fields, or is empty when a device group is the reason.
 
 #### `POST /filters/:id/preview`
 

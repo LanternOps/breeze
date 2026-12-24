@@ -31,7 +31,7 @@ beforeEach(() => {
   options = () => page(4, { organizationCount: 1, partial: false });
   previews = () => preview(4, { organizationCount: 1, partial: false });
   groups = () => json({ data: [] });
-  fetchMock.mockReset().mockImplementation(async (raw: string, init?: Init) => {
+  fetchMock.mockReset().mockImplementation(async (raw, init) => {
     const url = new URL(raw, 'http://x');
     if (url.pathname === '/devices/options') return options(url);
     if (url.pathname === '/filters/preview') return previews(url, JSON.parse(String(init?.body)));

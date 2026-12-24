@@ -30,6 +30,7 @@ import { showToast } from '../../shared/Toast';
 import { useUnsavedGuard } from '../../settings/partnerSettings/useUnsavedGuard';
 import { createFlowDraft, disableFlow, getFlow, isDraftInlineFailure, updateFlowDraft, type EnableFlowResult } from '../api';
 import { targetIsOrgBound } from '../../filters/orgBoundFilter';
+import { targetHasOrgPicks, useOwnerChangeQuestion } from '../../filters/useOwnerChangeQuestion';
 import { NewRecordListsFailed } from '../../shared/NewRecordOrgField';
 import { targetFilterError } from '../../filters/targetFilterCompleteness';
 import { hasBlockingTriggerIssue } from '../../configurationPolicies/featureTabs/AutomationTriggerList';
@@ -239,6 +240,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const [shadowAcknowledged, setShadowAcknowledged] = useState(false);
   const [disableOpen, setDisableOpen] = useState(false);
   const [disabling, setDisabling] = useState(false);
+  const ownerChange = useOwnerChangeQuestion();
 
   const openTab = (id: EditorTab) => {
     window.location.hash = id;
@@ -511,6 +513,13 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     }
   };
 
+  /** Whether the target names devices, groups or sites that another owner cannot keep. */
+  const hasOrgPicks = () => {
+    const target = withTabSwitch(editor).formValues?.target;
+    return target?.kind === 'target' && targetHasOrgPicks(target.target);
+  };
+  const askThenChange = (change: () => void) => ownerChange.guard(hasOrgPicks(), change);
+
   /**
    * The owner decides what the form may hold: a partner-wide flow cannot target
    * an organization's devices or groups, and only a partner-wide webhook names
@@ -523,9 +532,8 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       const now = e && withTabSwitch(e);
       const v = now?.formValues;
       if (!now || !v) return e;
-      let values = v;
       // Unset, never "all devices": the person chooses again (Save is held until they do).
-      if (next === 'partner') values = withoutOrgBoundTarget(v);
+      let values = withoutOrgBoundTarget(v);
       if (next === 'organization' && values.triggers.some((tr) => tr.kind === 'webhook' && tr.orgResolver)) {
         values = {
           ...values,
@@ -585,15 +593,17 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
       {isNew && (canManagePartnerWide || newOrg.asks) && (
         <FlowOwnerSection
           owner={owner}
-          onOwnerChange={changeOwner}
+          onOwnerChange={(next) => askThenChange(() => changeOwner(next))}
           canOwnPartnerWide={canManagePartnerWide}
-          org={newOrg}
+          org={{ ...newOrg, choose: (id) => askThenChange(() => newOrg.choose(id)) }}
           unsetHeld={ownerUnsetHeld}
           ownerRef={ownerRef}
           orgRef={orgRef}
           disabled={readOnly}
         />
       )}
+
+      {ownerChange.question}
 
       {isEnabledFlow && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200" data-testid="flow-editor-enabled-readonly">
