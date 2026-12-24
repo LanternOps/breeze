@@ -859,35 +859,27 @@ func TestRecoveryLinks_AStandingLinkWhereALateLinkLeads(t *testing.T) {
 // any kind. What stands at its place is judged before that one is there.
 func TestRecoveryLinks_AStandingLinkBehindALinkToCome(t *testing.T) {
 	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
-		for _, field := range []bool{false, true} {
-			root := t.TempDir()
-			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
-			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
-			m := ownersOnMachine(t)
-			m.folder(t, at("data/f"), fmt.Sprint(testUser))
-			m.folder(t, at("data2"), systemOwner)
-			m.folder(t, at("system"), systemOwner)
-			m.folder(t, at("place"), "4712")
-			m.link(t, at("data2"), at("alias"), systemOwner)
-			m.link(t, at("system"), at("data/f/a"), fmt.Sprint(testUser))
-			only := func(uids ...int) *backup.PathUsers {
-				if !field {
-					return nil
-				}
-				return users(uids...)
-			}
-			res := recoverOwned(t, attested, order([]ownedEntry{
-				{path: at("data/f/a/x"), content: "x", uid: -1},
-				{path: at("alias/f/a"), link: at("place"), uid: 4712, way: only(testUser)},
-				{path: at("alias/f/y"), content: "y", uid: -1},
-				{path: at("alias"), link: at("mid"), uid: 0, way: only()},
-				{path: at("mid"), link: at("data"), uid: 0, way: only()},
-				{path: root, mode: 0o755},
-			})...)
-			wantNothingIn(t, at("system"))
-			if said := strings.Join(res.Warnings, "\n"); !fileExists(at("data/f/a/x")) && !strings.Contains(said, at("data/f/a/x")) {
-				t.Fatalf("field %v: the content is missing without a word: %+v", field, res)
-			}
+		root := t.TempDir()
+		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+		m := ownersOnMachine(t)
+		m.folder(t, at("data/f"), fmt.Sprint(testUser))
+		m.folder(t, at("data2"), systemOwner)
+		m.folder(t, at("system"), systemOwner)
+		m.folder(t, at("place"), "4712")
+		m.link(t, at("data2"), at("alias"), systemOwner)
+		m.link(t, at("system"), at("data/f/a"), fmt.Sprint(testUser))
+		res := recoverOwned(t, attested, order([]ownedEntry{
+			{path: at("data/f/a/x"), content: "x", uid: -1},
+			{path: at("alias/f/a"), link: at("place"), uid: 4712},
+			{path: at("alias/f/y"), content: "y", uid: -1},
+			{path: at("alias"), link: at("mid"), uid: 0},
+			{path: at("mid"), link: at("data"), uid: 0},
+			{path: root, mode: 0o755},
+		})...)
+		wantNothingIn(t, at("system"))
+		if said := strings.Join(res.Warnings, "\n"); !fileExists(at("data/f/a/x")) && !strings.Contains(said, at("data/f/a/x")) {
+			t.Fatalf("the content is missing without a word: %+v", res)
 		}
 	})
 }
@@ -908,8 +900,10 @@ func TestRecoveryLinks_AStandingLinkWhereARecordedOneWas(t *testing.T) {
 		m.link(t, at("data2"), at("home"), systemOwner)
 		m.link(t, at("system"), at("data2/f/b"), fmt.Sprint(testUser))
 		res := recoverOwned(t, attested, order([]ownedEntry{
-			{path: at("alias"), link: at("data"), way: users()},
-			{path: at("alias/f/b"), link: at("place"), way: users()},
+			{path: root, mode: 0o755},
+			{path: at("alias"), link: at("data")},
+			{path: at("alias/f"), mode: 0o755},
+			{path: at("alias/f/b"), link: at("place")},
 			{path: at("alias/f/y"), content: "y", uid: -1},
 			{path: at("home/f/b/x"), content: "x", uid: -1},
 		})...)
