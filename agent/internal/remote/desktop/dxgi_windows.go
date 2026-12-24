@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"log/slog"
@@ -234,7 +235,7 @@ type dxgiCapturer struct {
 	// Desktop switch notification for the session layer.
 	desktopSwitchFlag atomic.Bool // set on switch, cleared by ConsumeDesktopSwitch
 	secureDesktopFlag atomic.Bool // true when on Winlogon/Screen-saver
-	// startedOnFallback: the constructor could not start DXGI and no desktop
+	// startedOnFallback: the constructor did not start DXGI and no desktop
 	// check has run since (desktopCheckSignals).
 	startedOnFallback bool
 
@@ -248,6 +249,7 @@ type dxgiCapturer struct {
 }
 
 // newPlatformCapturer tries DXGI Desktop Duplication first, falls back to GDI.
+// While a secure desktop is shown it starts on GDI.
 func newPlatformCapturer(config CaptureConfig) (ScreenCapturer, error) {
 	return newDXGICapturer(config, win32DesktopCalls{where: "newPlatformCapturer"}, (*dxgiCapturer).initDXGI), nil
 }
@@ -270,9 +272,9 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 	var initErr error
 	res := runInitOnInputDesktop(calls, func() {
 		if onSecureDesktop() {
-			// DXGI would start here and then show little or nothing. Clicks would
-			// go to the selected display until the first desktop check, and the
-			// picture and the prompt are at the origin.
+			// DXGI may start here, but the capture leaves it at the first desktop
+			// check. Until then clicks would go to the selected display, and a
+			// secure desktop is shown and captured from the origin.
 			initErr = errSecureDesktopShown
 			return
 		}
@@ -290,7 +292,11 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 	}
 
 	if initErr != nil {
-		slog.Warn("DXGI Desktop Duplication unavailable, using internal GDI fallback", "error", initErr.Error())
+		if errors.Is(initErr, errSecureDesktopShown) {
+			slog.Info("Secure desktop shown at the start of capture, using GDI capture")
+		} else {
+			slog.Warn("DXGI Desktop Duplication unavailable, using internal GDI fallback", "error", initErr.Error())
+		}
 		// Return the dxgiCapturer with GDI fallback instead of a standalone
 		// gdiCapturer. The dxgiCapturer's checkDesktopSwitch() will detect
 		// desktop transitions (e.g. login after lock screen) and reinit DXGI

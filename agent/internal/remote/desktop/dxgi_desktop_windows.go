@@ -372,9 +372,8 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 // nobody tried DXGI.
 var errSecureDesktopShown = errors.New("a secure desktop is shown")
 
-// onSecureDesktop reports whether a secure desktop is on the screen right now.
-// False when that cannot be read. A variable for tests.
-var onSecureDesktop = func() bool { return isSecureDesktop(getCurrentInputDesktopName()) }
+// onSecureDesktop is a variable for tests.
+var onSecureDesktop = OnSecureInputDesktop
 
 // noteDesktopCheckLocked tells the session what a desktop check found, if it
 // has to know. The start on the fallback counts for one check only: each signal

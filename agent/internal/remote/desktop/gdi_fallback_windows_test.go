@@ -146,14 +146,21 @@ func TestWindowsGDIFallbackIsRebuiltOnASecureDesktop(t *testing.T) {
 	}
 }
 
+// setSecureDesktop says for the test whether a secure desktop is shown, so that
+// it does not depend on the machine it runs on.
+func setSecureDesktop(t *testing.T, shown bool) {
+	t.Helper()
+	prev := onSecureDesktop
+	onSecureDesktop = func() bool { return shown }
+	t.Cleanup(func() { onSecureDesktop = prev })
+}
+
 // With an elevation prompt or the lock screen up, a new capturer shows that from
 // the start, from the origin, also when DXGI would start.
 func TestWindowsGDIFallbackStartsOnASecureDesktop(t *testing.T) {
 	for _, secure := range []bool{true, false} {
 		t.Run(fmt.Sprintf("secure=%v", secure), func(t *testing.T) {
-			prev := onSecureDesktop
-			onSecureDesktop = func() bool { return secure }
-			t.Cleanup(func() { onSecureDesktop = prev })
+			setSecureDesktop(t, secure)
 			var ordinary atomic.Bool
 			ordinary.Store(!secure)
 			setOrdinaryDesktop(t, &ordinary)
@@ -202,6 +209,7 @@ func TestWindowsGDIFallbackStartsOnItsDisplay(t *testing.T) {
 			var ordinary atomic.Bool
 			ordinary.Store(tc.ordinary)
 			setOrdinaryDesktop(t, &ordinary)
+			setSecureDesktop(t, false)
 			fake := fallbackTestCapturer(t, &fakeDisplay{rect: rectB})
 			c := newDXGICapturer(fake.config, newFakeDesktops(), func(c *dxgiCapturer) error {
 				c.listMonitors = fake.listMonitors
