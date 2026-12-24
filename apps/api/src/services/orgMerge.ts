@@ -42,6 +42,7 @@ import { createAuditLog } from './auditService';
 import { findUnresolvedIsolations } from './networkIsolation/lifecycle';
 import { revalidateTicketAssignee } from './ticketService';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup, type Tx } from './authLifecycle';
+import { followFoldedAlertRules, type FoldedAlertRule } from './foldedAlertRules';
 import { automationNamesFoldedRule, carryFoldedRuleCooldowns, switchedOffAlertRuleCount } from './orgMergeAlertRules';
 import {
   buildKeepSurvivor,
@@ -150,6 +151,8 @@ export interface OrgMergeEventSummary {
   warnings: string[];
   /** Present on merges performed after topology foundation rollout. */
   topology?: { rekeyed: number; fenced: number };
+  /** Built-in alert rules folded into the survivor's (foldedAlertRules.ts reads them back). */
+  foldedAlertRules?: FoldedAlertRule[];
 }
 
 export interface OrgMergeResult extends OrgMergeEventSummary {
@@ -1436,7 +1439,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
 
   await self.fenceLoser(loser);
 
-  let foldedAlertRules: NonNullable<MergeTableOutcome['foldedAlertRules']> = [];
+  let foldedAlertRules: FoldedAlertRule[] = [];
   let result: OrgMergeResult;
   try {
     result = await dbModule.runOutsideDbContext(() =>
@@ -1653,7 +1656,9 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
           notes,
         });
 
-        const eventSummary: OrgMergeEventSummary = { tables: summary, warnings, topology };
+        const eventSummary: OrgMergeEventSummary = {
+          tables: summary, warnings, topology, ...(foldedAlertRules.length > 0 ? { foldedAlertRules } : {}),
+        };
         const [event] = await dbModule.db
           .insert(orgMergeEvents)
           .values({
@@ -1735,6 +1740,12 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
   ]);
   await self.stampTerminalShell(input, loser);
   await carryFoldedRuleCooldowns(foldedAlertRules);
+  const left = await followFoldedAlertRules({ partnerId: input.partnerId, survivorOrgId: survivor.id, rules: foldedAlertRules });
+  if (left.length > 0) {
+    result.warnings.push(
+      `settings: these still name an alert rule that was combined: ${left.join(', ')} — Breeze keeps trying for a day`,
+    );
+  }
 
   return result;
 }

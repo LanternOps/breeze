@@ -48,7 +48,8 @@ const LISTS: Array<[string, ReactElement, string, string]> = [
   ['Peripheral activity', <PeripheralActivityLog />, '/peripherals/activity', 'peripheral-activity-error'],
   ['Peripheral policies', <PeripheralPoliciesList />, '/peripherals/policies', 'peripheral-policies-error'],
   ['Threats', <ThreatList />, '/security/threats', 'security-threat-list-error'],
-  ['Scan history', <SecurityScanManager />, '/security/status', 'security-scan-history-error'],
+  ['Scan history', <SecurityScanManager />, '/security/scans?state=ended', 'security-scan-history-error'],
+  ['Active scans', <SecurityScanManager />, '/security/scans?state=active', 'security-scan-active-error'],
 ];
 
 describe('An answer without a list is a failed read, not "there is none"', () => {

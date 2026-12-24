@@ -1352,3 +1352,64 @@ describe('W13: a direct WebSocket discovery result is enqueued after its transac
   });
 });
 
+
+// The agent parses its output into `result` only for the websocket; over HTTP the same output comes alone.
+describe('a scan is recorded the same from the output alone (REST) as from the parsed result (WebSocket)', () => {
+  beforeEach(() => { enqueueResults.mockReset(); enqueueResults.mockImplementation(async () => 'queued'); });
+
+  async function sendOutput(transport: 'WebSocket' | 'REST', fx: AgentFixture, commandId: string, output: unknown) {
+    const body = { status: 'completed', exitCode: 0, stdout: JSON.stringify(output) };
+    if (transport === 'WebSocket') await sendWsResult(fx, commandId, { ...body, result: output });
+    else expect((await sendHttpResult(fx, commandId, body)).status).toBe(200);
+    await settle();
+    // The stored scan: run what was queued through the real result job.
+    for (const [jobId, orgId, siteId, hosts, hostsScanned, hostsDiscovered, , , , verifiedNetwork] of enqueueResults.mock.calls.splice(0)) {
+      const [row] = await admin<{ profile_id: string }>(sql`SELECT profile_id FROM discovery_jobs WHERE id = ${jobId as string}::uuid`);
+      await sys(() => processResults({
+        type: 'process-results', jobId, orgId, siteId, hosts, hostsScanned, hostsDiscovered, profileId: row!.profile_id,
+        ...(verifiedNetwork ? { verifiedNetwork } : {}),
+      } as never));
+    }
+  }
+
+  it.each(['WebSocket', 'REST'] as const)('%s: the hosts of an unrestricted scan are stored', async (transport) => {
+    const { fx, jobId } = await resultScene();
+    const commandId = await seedDiscoveryCommand(fx, jobId);
+    await sendOutput(transport, fx, commandId, discoveryResultBody(jobId).result);
+    expect(await assets(fx.orgId)).toEqual([{ ip: '192.168.1.20', last_network_id: null }]);
+    expect(await job(jobId)).toMatchObject({ status: 'completed', networkId: null });
+  });
+
+  async function guardedCommand() {
+    const t = await seedSite();
+    const { networkIds, gatewayIds } = await gateSite(t.orgId, t.siteId, [[G1]]);
+    const n1 = networkIds[0]!; const g1 = gatewayIds[0]![0]!;
+    const agent = await seedAgent({ ...t, hostname: 'LAPTOP-JS', behind: [g1] });
+    const jobId = await runningJob(t, await seedProfile(t), guardedRecord(agent.agentId, agent.deviceId, [n1], [g1]));
+    const fx: AgentFixture = { ...t, ...agent };
+    const [row] = await getTestDb().insert(deviceCommands).values({
+      deviceId: fx.deviceId, type: 'network_discovery_guarded', targetRole: 'agent', payload: { jobId }, status: 'sent',
+    }).returning({ id: deviceCommands.id });
+    return { fx, n1, g1, jobId, commandId: row!.id };
+  }
+
+  it.each(['WebSocket', 'REST'] as const)('%s: a guarded scan is stored under the network it proves', async (transport) => {
+    const { fx, n1, g1, jobId, commandId } = await guardedCommand();
+    await sendOutput(transport, fx, commandId, { ...discoveryResultBody(jobId).result, verifiedNetwork: verifiedFor(n1, g1, G1) });
+    expect(await assets(fx.orgId)).toEqual([{ ip: '192.168.1.20', last_network_id: n1 }]);
+    expect(await job(jobId)).toMatchObject({ status: 'completed', networkId: n1 });
+  });
+
+  it.each([
+    ['WebSocket', 'no proof'], ['REST', 'no proof'], ['WebSocket', 'another network'], ['REST', 'another network'],
+  ] as const)('%s: a guarded scan with %s fails and stores nothing', async (transport, proof) => {
+    const { fx, jobId, commandId } = await guardedCommand();
+    const other = await insertNetwork(fx.orgId, fx.siteId, [G3]);
+    await sendOutput(transport, fx, commandId, {
+      ...discoveryResultBody(jobId).result,
+      ...(proof === 'no proof' ? {} : { verifiedNetwork: verifiedFor(other.networkId, other.gatewayIds[0]!, G3) }),
+    });
+    expect(await assets(fx.orgId)).toEqual([]);
+    expect(await job(jobId)).toMatchObject({ status: 'failed', errors: { code: 'network_unverified' } });
+  });
+});

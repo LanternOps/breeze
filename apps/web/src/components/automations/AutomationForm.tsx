@@ -25,6 +25,7 @@ import { type DeploymentTargetConfig, isValidIanaTimezone, MONITOR_KINDS } from 
 import TimezoneSelect from '../shared/TimezoneSelect';
 import { DeviceTargetSelector } from '../filters/DeviceTargetSelector';
 import { targetIsOrgBound } from '../filters/orgBoundFilter';
+import { targetHasOrgPicks, useOwnerChangeQuestion } from '../filters/useOwnerChangeQuestion';
 import { targetFilterError } from '../filters/targetFilterCompleteness';
 import { scrollWithinNearest } from '@/lib/scrollWithin';
 import ActionsEditor, {
@@ -172,8 +173,12 @@ type AutomationFormProps = {
    * only target groups of its own org. Ignored for partner-wide automations.
    */
   ownerOrgId?: string;
-  /** The choice of the organization, shown while the job belongs to one (create only). */
-  organizationField?: ReactNode;
+  /**
+   * The choice of the organization, shown while the job belongs to one (create
+   * only). It makes its change through `askThenChange`, which asks first when
+   * picked groups or sites would be dropped.
+   */
+  organizationField?: (askThenChange: (change: () => void) => void) => ReactNode;
   /** Told whether the job is for all organizations. */
   onPartnerOwnedChange?: (partnerOwned: boolean) => void;
   /** Told whether the device groups the target offers could not be read. */
@@ -232,6 +237,10 @@ const getOnFailureOptions = (t: ScriptsT) => [
   { value: 'continue', label: t('automationForm.failure.continue.label'), description: t('automationForm.failure.continue.description') },
   { value: 'notify', label: t('automationForm.failure.notify.label'), description: t('automationForm.failure.notify.description') }
 ];
+
+/** A simple condition that names a site or a group: it means nothing for another owner. */
+const isOrgBoundCondition = (condition: { type: string; value: string }): boolean =>
+  (condition.type === 'site' || condition.type === 'group') && Boolean(condition.value);
 
 export default function AutomationForm({
   onSubmit,
@@ -346,6 +355,9 @@ export default function AutomationForm({
   // waits until the person chooses again.
   const clearOrgBoundTarget = () => {
     setUnavailableGroupIds([]);
+    methods.getValues('conditions')?.forEach((condition, i) => {
+      if (isOrgBoundCondition(condition)) setValue(`conditions.${i}.value`, '');
+    });
     if (!targetIsOrgBound(automationTargetConfig)) return;
     const cleared: DeploymentTargetConfig = automationTargetConfig.type === 'filter'
       ? { type: 'filter', filter: { operator: 'AND', conditions: [] } }
@@ -353,6 +365,18 @@ export default function AutomationForm({
     setAutomationTargetConfig(cleared);
     setTargetFilterMessage(cleared.type === 'filter' ? targetFilterError(cleared, null) : null);
   };
+  const ownerChange = useOwnerChangeQuestion();
+  const askThenChange = (change: () => void) => ownerChange.guard(
+    targetHasOrgPicks(automationTargetConfig) || Boolean(methods.getValues('conditions')?.some(isOrgBoundCondition)),
+    change,
+  );
+  const ownerRadio = (scope: 'organization' | 'partner') => ({
+    type: 'radio' as const,
+    name: 'ownerScope',
+    value: scope,
+    checked: watchOwnerScope === scope,
+    onChange: () => askThenChange(() => setValue('ownerScope', scope, { shouldDirty: true })),
+  });
   const previousOwnerScope = useRef(watchOwnerScope);
   useEffect(() => {
     if (previousOwnerScope.current === watchOwnerScope) return;
@@ -374,9 +398,6 @@ export default function AutomationForm({
     clearOrgBoundTarget();
     const foreign = (id: string | undefined) => Boolean(id) && (rowOwner.current.get(id!) ?? ownerOrgId) !== ownerOrgId;
     const values = methods.getValues();
-    values.conditions?.forEach((condition, i) => {
-      if ((condition.type === 'site' || condition.type === 'group') && condition.value) setValue(`conditions.${i}.value`, '');
-    });
     values.actions.forEach((action, i) => {
       if (foreign(action.scriptId)) {
         setValue(`actions.${i}.scriptId`, '');
@@ -522,9 +543,7 @@ export default function AutomationForm({
           </legend>
           <label className="flex items-center gap-2 text-sm">
             <input
-              type="radio"
-              value="partner"
-              {...register('ownerScope')}
+              {...ownerRadio('partner')}
               data-testid="automation-owner-partner"
             />
             {t('automationForm.scope.allOrganizations')}{' '}
@@ -532,17 +551,15 @@ export default function AutomationForm({
           </label>
           <label className="flex items-center gap-2 text-sm">
             <input
-              type="radio"
-              value="organization"
-              {...register('ownerScope')}
+              {...ownerRadio('organization')}
               data-testid="automation-owner-org"
             />
             {organizationField ? t('flows:flowEditor.owner.oneOrganization') : t('automationForm.scope.organizationOnly')}
           </label>
-          {!partnerWide && organizationField}
+          {!partnerWide && organizationField?.(askThenChange)}
         </fieldset>
       )}
-      {!showOwnerScope && organizationField}
+      {!showOwnerScope && organizationField?.(askThenChange)}
 
       {/* Basic Information */}
       <div className="grid gap-6 md:grid-cols-2">
@@ -1088,6 +1105,7 @@ export default function AutomationForm({
       </div>
       </fieldset>
     </form>
+    {ownerChange.question}
     </FormProvider>
   );
 }

@@ -399,6 +399,7 @@ const EXEMPT: Record<string, string> = {
   'services/roleDirectory.ts': 'role administration: isHiddenOrgType() keeps the holding org out of a focused-org role read; reads no devices',
   'services/orgArchive.ts': 'org administration (holding org already guarded)',
   'services/orgMerge.ts': 'org administration (holding org already guarded)',
+  'services/foldedAlertRules.ts': 'reads the organization of the one device an alert is being written for; picks no targets',
   'services/quickSupportOrg.ts': 'defines the Quick Support helpers',
   'services/securityPosture.ts': 'per-org computation; the org list comes from securityPostureWorker',
   'services/filterEngine.ts': 'evaluates within one caller-supplied org; the holding org is never a caller org, and the holding-area listing will use it',

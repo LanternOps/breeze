@@ -121,6 +121,9 @@ suite alert sources apps/api/src/services/flows/flowExecutionContext.ts
 suite alert sources apps/api/src/services/metricAnomalyPromotion.ts
 suite alert sources apps/api/src/services/orgMerge.ts
 suite alert sources apps/api/src/services/patchAlerts.ts
+# alertOrgMergeOnly.integration holds every writer of device alerts at its insert.
+suite alert sources apps/api/src/services/aiAgents/actVerify.ts
+suite alert sources apps/api/src/services/networkBaseline.ts
 
 # ── automation ──
 suite automation tests apps/api/src/__tests__/integration/automation[!a-z0-9]*
@@ -384,6 +387,10 @@ suite patch sources apps/api/src/routes/agentWs.ts
 suite patch sources apps/api/src/services/agentCommandRelay.ts
 # import evidence: owned by another suite and imported by a test here
 suite patch sources apps/api/src/routes/agents/patches.ts
+# patchEmptyScanReport: a deferred row, the device list route, a new install on the device row.
+suite patch sources apps/api/src/routes/agents/patchCatalogAllowance.ts
+suite patch sources apps/api/src/routes/devices.ts
+suite patch sources apps/api/src/services/deviceInstallBoundary/index.ts
 # #14129: patchOutcomeResultHandlers posts results through the agent router; the sweep re-checks broken installs.
 suite patch sources apps/api/src/routes/agents.ts
 suite patch sources apps/api/src/jobs/brokenInstallSweep.ts
@@ -469,6 +476,8 @@ suite script sources apps/api/src/services/script*
 suite script sources apps/api/src/routes/script*
 suite script sources apps/api/src/jobs/script*
 # import evidence: owned by another suite and imported by a test here
+suite script sources apps/api/src/routes/agentWs.ts
+suite script sources apps/api/src/routes/agents/commands.ts
 suite script sources apps/api/src/routes/ai/scriptProposals.ts
 suite script sources apps/api/src/routes/devices/events.ts
 suite script sources apps/api/src/services/aiModels/connectionFactory.ts

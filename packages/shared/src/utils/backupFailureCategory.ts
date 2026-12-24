@@ -100,7 +100,7 @@ const RULES: ReadonlyArray<{ category: BackupFailureCategory; pattern: RegExp }>
   {
     category: 'agent',
     pattern:
-      /\bbackup helper exited\b|\bagent closed the backup helper session\b|\bbackup run never started\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b/i,
+      /\bbackup helper exited\b|\bagent closed the backup helper session\b|\bbackup run never started\b|\bipc recv error\b|\bipc: |\bdifferent snapshot than it was allowed\b|\bbackup component on this device\b|\breport its backup features\b|\bmalformed backup result payload\b|\breported success but sent no backup details\b/i,
   },
   {
     // #13128: the Hyper-V helper's refusal of a policy staging location it

@@ -9,12 +9,13 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, withDbAccessContext, type DbAccessContext } from '../../db';
-import { deviceBrokenInstalls, deviceCommands, devicePatches, patches, thirdPartyPackageCatalog } from '../../db/schema';
+import { deviceBrokenInstalls, deviceCommands, devicePatches, devices, patches, thirdPartyPackageCatalog } from '../../db/schema';
 import { replayMigration } from './replayMigration';
 import { ingestPatchOutcomes } from '../../services/patchOutcomes/ingest';
 import {
   applyOutcomesToBrokenInstalls,
   dismissBrokenInstall,
+  findUnfinishedAppCommand,
   listBrokenInstallsForDevice,
   loadBrokenInstallForDevice,
 } from '../../services/patchOutcomes/brokenInstalls';
@@ -165,6 +166,39 @@ describe('broken installs (#14129 W2a Task 5)', () => {
     expect(await records(ctx.deviceId)).toMatchObject([{ status: 'open' }]);
 
     expect(await asOrg(() => loadBrokenInstallForDevice(record!.id, ctx.deviceId))).toMatchObject({ id: record!.id });
+  });
+
+  runDb('finds the unfinished repair or check of the app on the device, and nothing else', async () => {
+    const ctx = await seed();
+    const [site] = await getTestDb().select({ id: devices.siteId }).from(devices).where(eq(devices.id, ctx.deviceId));
+    const other = await createDevice({ orgId: ctx.orgId, siteId: site!.id! });
+    const queue = async (deviceId: string, type: string, payload: Record<string, unknown> | null, status = 'pending') =>
+      (await getTestDb().insert(deviceCommands).values({ deviceId, type, payload, status }).returning({ id: deviceCommands.id }))[0]!.id;
+    const find = (action: 'repair' | 'recheck') => withDbAccessContext(orgContext(ctx.orgId), () =>
+      findUnfinishedAppCommand(ctx.deviceId, { provider: 'winget', packageId: 'Zoom.Zoom' }, action));
+
+    // Another device, another app, a finished one, another kind of command, a payload that names no app.
+    await queue(other.id, 'repair_package', PAYLOADS.repair_package);
+    await queue(ctx.deviceId, 'repair_package', { provider: 'winget', packageId: 'Git.Git' });
+    for (const status of ['completed', 'failed', 'timeout', 'cancelled']) await queue(ctx.deviceId, 'repair_package', PAYLOADS.repair_package, status);
+    await queue(ctx.deviceId, 'install_patches', PAYLOADS.install_patches);
+    await queue(ctx.deviceId, 'verify_packages', { packages: 'none' });
+    await queue(ctx.deviceId, 'verify_packages', null);
+    expect(await find('repair')).toBeNull();
+    expect(await find('recheck')).toBeNull();
+
+    // A check does not hold back a repair; it does hold back a second check.
+    const verify = await queue(ctx.deviceId, 'verify_packages', {
+      packages: [{ provider: 'winget', packageId: 'Git.Git' }, { provider: 'winget', packageId: 'zoom.zoom' }],
+    }, 'sent');
+    expect(await find('repair')).toBeNull();
+    expect(await find('recheck')).toBe(verify);
+    await getTestDb().update(deviceCommands).set({ status: 'completed' }).where(eq(deviceCommands.id, verify));
+
+    // A repair reads the app again at its end, so it holds back both.
+    const repair = await queue(ctx.deviceId, 'repair_package', PAYLOADS.repair_package);
+    expect(await find('repair')).toBe(repair);
+    expect(await find('recheck')).toBe(repair);
   });
 
   runDb('the list shows open records and ones closed in the last 7 days', async () => {

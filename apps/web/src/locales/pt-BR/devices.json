@@ -5821,7 +5821,8 @@
       "groupHidden": "Selecionados por um grupo de dispositivos cuja regra pode usar valores que os dispositivos informam sobre si mesmos.",
       "projectionFields": {
         "softwareInstalled": "Aplicativo instalado",
-        "softwareVersion": "Versão do aplicativo"
+        "softwareVersion": "Versão do aplicativo",
+        "patchMissing": "Patch ausente"
       },
       "requestFailed": "Não foi possível carregar os dispositivos correspondentes. Tente novamente."
     },

@@ -29,6 +29,8 @@ export interface ComplianceDeviceDetail {
   status: string | null;
   orgId: string | null;
   pendingReboot: boolean | null;
+  /** `devices.last_patch_scan_at`: the last full scan the device reported. */
+  lastPatchScanAt?: Date | null;
 }
 
 /** The legacy `devicesNeedingPatches` entry (kept byte-compatible). */
@@ -107,6 +109,16 @@ function toIso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null;
 }
 
+/**
+ * The newest time the device was scanned: the last check of one of its patch
+ * rows, or its last full scan, which may have found nothing.
+ */
+export function newestScanTime(lastChecked: string | null | undefined, lastFullScan: Date | null | undefined): string | undefined {
+  if (!lastFullScan) return lastChecked ?? undefined;
+  if (lastChecked && Date.parse(lastChecked) >= lastFullScan.getTime()) return lastChecked;
+  return lastFullScan.toISOString();
+}
+
 /** Devices that need an update first, then the ones not measured, then the compliant ones. */
 function complianceRank({ compliant }: ComplianceDeviceRow): number {
   if (compliant === null) return 1;
@@ -157,7 +169,7 @@ export function buildComplianceDeviceRows(
       // a compliant device that installed patches and awaits a restart shows.
       pendingReboot: Boolean(d.pendingReboot ?? n?.pendingReboot),
       lastInstalledAt: n?.lastInstalledAt ?? null,
-      lastScannedAt: n?.lastScannedAt ?? null,
+      lastScannedAt: newestScanTime(n?.lastScannedAt, d.lastPatchScanAt) ?? null,
       compliant: n ? false : scannedDevices.has(d.id) ? true : null,
     };
   });

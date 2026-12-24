@@ -319,6 +319,10 @@ Scheduled patch jobs are reliable across restarts. If a job's scheduled run is e
 
 From v0.133.0, **Patches → Compliance** lists devices with the same list controls as the Devices page. Tick devices, or use **select all matching** to take every device the current filter matches, then choose **Scan for patches** or **Install patches**. A confirmation shows how many devices the action covers before anything is sent. The same two actions are on each row.
 
+To act on the devices behind one patch, click its number of devices on the **Patches** tab and choose **Open as a list**: the Compliance tab then lists only the devices that are missing that patch, and the address can be shared. **Install patches** there still installs every approved patch a device is due, not only that one, and it leaves that patch out if it is not approved.
+
+On **Patches → Missing apps**, **Reinstall**, **Re-check** and **Dismiss** work on one row or on up to 100 ticked rows. They are the same actions as on the device's own **Patches** tab. A second **Reinstall** or **Re-check** of the same app is refused until the device has finished the first.
+
 | Action | Devices at a time | What it does |
 |---|---|---|
 | **Scan for patches** | Up to 500 | Queues a patch scan on each device, as `POST /patches/scan` does. |
@@ -481,7 +485,7 @@ GET /patches/compliance
 
 This returns `compliancePercent` (a value from 0 to 100, or `null` when no device was scanned) and aggregated counts broken down by device patch status. Results are computed in real time from the current state of the fleet and are not cached.
 
-The response also includes `devicePercent` (the share of scanned devices with nothing outstanding; `null` when no device was scanned), which is the figure the dashboard and the Patches page show, `notScannedDevices` (devices that never sent a patch scan: they count neither as compliant nor as needing patches, and the pages name them beside the percentage), and `failedDevices` (devices with an outstanding patch whose latest install failed), plus a paginated `devices` list selected by `status` (`all`, `compliant`, `needs-patches`, `not-scanned`, `failed`, `critical`, `reboot` or `third-party`), `search`, `limit` (up to 200, default 50) and `offset`. `compliancePercent` counts individual patches and is unchanged.
+The response also includes `devicePercent` (the share of scanned devices with nothing outstanding; `null` when no device was scanned), which is the figure the dashboard and the Patches page show, `notScannedDevices` (devices that never sent a patch scan: they count neither as compliant nor as needing patches, and the pages name them beside the percentage; a device whose scan finds nothing to update counts as scanned as soon as an up-to-date agent reports that scan, but not when the scan could not read the update source of the operating system), and `failedDevices` (devices with an outstanding patch whose latest install failed), plus a paginated `devices` list selected by `status` (`all`, `compliant`, `needs-patches`, `not-scanned`, `failed`, `critical`, `reboot` or `third-party`), `search`, `limit` (up to 200, default 50) and `offset`. `compliancePercent` counts individual patches and is unchanged.
 
 The response also carries an `unratedSummary` breakdown (`total`, `patched`, `pending`) so you can see how much of the backlog carries no severity rating. The dashboard's patch compliance card surfaces the same number as **"N unrated patches pending (won't auto-approve)"** — a prompt to review them by hand, because nothing will approve them for you unless a ring opts in.
 

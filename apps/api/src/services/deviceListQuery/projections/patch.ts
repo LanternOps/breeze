@@ -21,7 +21,9 @@
  * the ring or not: `patchScanEvidenceSql`); `installable` (a patch
  * install would take the device: `bulkInstallableDeviceSql`, the rule of
  * `POST /patches/install`, which ignores the ring); `lastInstalledAt`,
- * `lastScannedAt` and the later of the two, `lastActivity`.
+ * `lastScannedAt` (the last check of a row, or the device's last full scan,
+ * which may have left no row; a ring does not narrow the latter) and the later
+ * of the two, `lastActivity`.
  *
  * Every value comes from rows correlated to the listed device: its
  * `device_patches` and `device_workloads` rows, pinned to the device and to its
@@ -54,6 +56,7 @@ import {
   approved,
   attemptFailed,
   failedPatches,
+  fullScanAt,
   listedDevice,
   osSource,
   outstanding,
@@ -123,7 +126,7 @@ function lateral(args: DeviceListPatchProjectionArgs): SQL {
                ${count(sql`r.os`)} AS os,
                ${count(sql`r.third_party`)} AS third_party,
                max(r.installed_at) FILTER (WHERE r.status = 'installed') AS last_installed_at,
-               max(r.last_checked_at) AS last_scanned_at,
+               greatest(max(r.last_checked_at), ${fullScanAt()}) AS last_scanned_at,
                ${staleImages} AS stale_images,
                ${patchScanEvidenceSql()} AS scanned
           FROM (${rows}) r
@@ -262,6 +265,24 @@ const compliantField: DeviceListProjectionFilterField = {
   },
 };
 
+const PATCH_ID = z.string().uuid();
+
+/**
+ * The device still needs one patch: `equals` its id. The rule is that of the
+ * number of devices the patch list shows (`loadOutstandingDeviceCounts`): an
+ * outstanding row. That number does not depend on the update ring, so neither
+ * does this field, unlike the counts above.
+ */
+const missingField: DeviceListProjectionFilterField = {
+  deviceReported: true,
+  compile: (operator, value) => {
+    if (operator !== 'equals') throw new FilterValueError(`patch.missing does not take the ${operator} operator`);
+    const patchId = PATCH_ID.safeParse(value);
+    if (!patchId.success) throw new FilterValueError('patch.missing takes the id of one patch');
+    return sql`EXISTS (SELECT 1 ${patchRows({}, listedDevice(), false)} AND ${outstanding()} AND dp.patch_id = ${patchId.data}::uuid)`;
+  },
+};
+
 /** Each unit's interval and its largest amount (about 100 years, so the cutoff stays a valid timestamp). */
 const INTERVAL_UNITS: Record<string, { interval: string; max: number }> = {
   minutes: { interval: '1 minute', max: 100_000 },
@@ -306,15 +327,19 @@ function instantTest(name: TimeFieldName, test: (column: SQL) => SQL): SQL {
  * A condition on the latest of the device's instants, as a test that stops at
  * the first row that decides it: the latest is at or after a bound when any
  * instant is, and before it when there is an instant and none is at or after.
- * A device with no instant matches only `isNull`.
+ * A device with no instant matches only `isNull`. The device's own full scan
+ * time is one more instant of the two scan fields, tested before its rows.
  */
 function timeField(name: TimeFieldName, deviceReported: boolean): DeviceListProjectionFilterField {
   const field = `patch.${name}`;
   return {
     deviceReported,
     compile: (operator, value, args) => {
-      const any = (test: (column: SQL) => SQL): SQL =>
-        sql`EXISTS (SELECT 1 ${patchRows(parsed(args), listedDevice(), false)} AND ${instantTest(name, test)})`;
+      const any = (test: (column: SQL) => SQL): SQL => {
+        const row = sql`EXISTS (SELECT 1 ${patchRows(parsed(args), listedDevice(), false)} AND ${instantTest(name, test)})`;
+        // Never NULL: a caller negates it.
+        return name === 'lastInstalledAt' ? row : sql`(coalesce(${test(fullScanAt())}, false) OR ${row})`;
+      };
       const present = (): SQL => any((column) => sql`${column} IS NOT NULL`);
       const atOrAfter = (bound: SQL): SQL => any((column) => sql`${column} >= ${bound}`);
       switch (operator) {
@@ -429,6 +454,7 @@ export const patchProjection: DeviceListProjection & {
     'patch.thirdParty': bucketField('thirdParty'),
     'patch.staleImages': staleImagesField,
     'patch.compliant': compliantField,
+    'patch.missing': missingField,
     'patch.lastInstalledAt': timeField('lastInstalledAt', true),
     'patch.lastActivity': timeField('lastActivity', true),
     // `last_checked_at` is stamped by the server when a scan arrives.

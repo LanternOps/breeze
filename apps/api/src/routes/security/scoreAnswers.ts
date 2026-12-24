@@ -54,10 +54,6 @@ export function overallSecurityScore(
   return reported.length > 0 ? computeSecurityScore(reported, threats) : null;
 }
 
-export function passwordPolicyAverage(posture: SecurityPostureItem[]): number | null {
-  return summarizeFactor(posture, 'password_policy', AFFECTED_BELOW).score;
-}
-
 export function scoreBreakdown(posture: SecurityPostureItem[]) {
   const overallScore = averagePostureScore(posture);
   return {

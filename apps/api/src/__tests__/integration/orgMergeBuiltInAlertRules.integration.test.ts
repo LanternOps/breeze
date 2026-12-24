@@ -17,7 +17,7 @@ import { eq, sql, type SQL } from 'drizzle-orm';
 import { withSystemDbAccessContext } from '../../db';
 import { aiAgents, alertRules, alerts, automations, devices } from '../../db/schema';
 import * as alertCooldown from '../../services/alertCooldown';
-import { createAlert } from '../../services/alertService';
+import { createAlert, createSourcedAlert } from '../../services/alertService';
 import { BUILT_IN_ALERT_RULE_SOURCES } from '../../services/builtInAlertRules';
 import { ensureRule as ensureComplianceRule } from '../../services/configComplianceAlertBridge';
 import { addFeatureLink, createConfigPolicy } from '../../services/configurationPolicy';
@@ -27,6 +27,7 @@ import { ALERT_RULE_REFERENCES, ALERT_RULE_REFERENCES_KEPT } from '../../service
 import { emitPatchJobFailureAlert, ensurePatchAlertRule, ensurePatchJobFailureRule, ensureRebootPendingRule } from '../../services/patchAlerts';
 import { APP_MISSING_ALERT_SOURCE, APP_MISSING_TEMPLATE_NAME } from '../../services/patchOutcomes/alerts';
 import { ensureRule as ensurePolicyRule } from '../../services/policyAlertBridge';
+import { sweepOffboardingTenants } from '../../services/tenantOffboarding';
 import { ensureRemoteToolRule } from '../../services/remoteToolAlerts/alerts';
 import { createOrganization, createPartner, createSite, createUser } from './db-utils';
 import { getTestDb } from './setup';
@@ -262,7 +263,7 @@ describe('merging organizations with built-in alert rules', () => {
       VALUES (${t.survivor}, 'rule_flow', 'F', ${JSON.stringify({ triggers: [{ kind: 'event', filter: { ruleId: gone } }] })}::jsonb, 1)`);
 
     const { warnings } = await t.merge();
-    expect(JSON.stringify(warnings)).toContain('flows: 1 flow(s) filter on a combined alert rule');
+    expect(JSON.stringify(warnings)).toContain('flows: these filter on an alert rule that was combined');
     expect(await rows(sql`SELECT feature_policy_id, config_policy_id FROM config_policy_feature_links WHERE id = ${linkId}`))
       .toEqual([{ feature_policy_id: kept, config_policy_id: policyId }]);
     expect(await rows(sql`SELECT rule_id FROM ai_agent_fix_watches WHERE id = ${watchId}`)).toEqual([{ rule_id: kept }]);
@@ -274,7 +275,7 @@ describe('merging organizations with built-in alert rules', () => {
     expect(await rows(sql`SELECT trigger->'filter' AS filter FROM automations WHERE id = ${automation!.id}`)).toEqual([{ filter: { ruleId: kept } }]);
   }, 60_000);
 
-  it('partner-wide settings, with a third organization: agents, watches and ticketing follow, automations are named', async () => {
+  it('partner-wide settings, with a third organization: all of them follow', async () => {
     const t = await seedPair();
     await createOrganization({ partnerId: t.partnerId });
     const [gone, kept] = await both(t, ensurePatchJobFailureRule);
@@ -298,8 +299,8 @@ describe('merging organizations with built-in alert rules', () => {
     expect(await rows(sql`SELECT triggers FROM ai_agents WHERE id = ${agent!.id}`)).toEqual([{ triggers: { alertRuleIds: [kept] } }]);
     expect(await rows(sql`SELECT alert_ticketing FROM psa_connections WHERE id = ${connection!.id}`)).toEqual([{ alert_ticketing: { ruleIds: [kept] } }]);
     expect(await rows(sql`SELECT params FROM wisp_watches WHERE id = ${watchId}`)).toEqual([{ params: { ruleId: kept } }]);
-    expect(await rows(sql`SELECT trigger FROM automations WHERE id = ${automation!.id}`)).toEqual([{ trigger }]);
-    expect(warnings.filter((w) => w.startsWith('automations: '))).toEqual([expect.stringContaining('1 partner-wide automation(s)')]);
+    expect(await rows(sql`SELECT trigger FROM automations WHERE id = ${automation!.id}`)).toEqual([{ trigger: { ...trigger, filter: { ruleId: kept } } }]);
+    expect(warnings.filter((w) => w.startsWith('settings: '))).toEqual([]);
   }, 60_000);
 
   it.each([
@@ -308,7 +309,7 @@ describe('merging organizations with built-in alert rules', () => {
     ['an earlier version that no longer runs', 'org', 'earlier'],
   ] as const)('a flow names the rule: %s', async (_name, owner, where) => {
     const t = await seedPair();
-    const [gone] = await both(t, ensurePatchJobFailureRule);
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
     const names = (ruleId: string) => sql`${JSON.stringify({ triggers: [{ kind: 'event', filter: { ruleId } }] })}::jsonb`;
     const [orgId, partnerId] = owner === 'org' ? [t.survivor, null] : [null, t.partnerId];
     const [flow] = await rows<{ id: string }>(sql`
@@ -321,7 +322,15 @@ describe('merging organizations with built-in alert rules', () => {
     }
 
     const { warnings } = await t.merge();
-    expect(warnings.filter((w) => w.startsWith('flows: '))).toHaveLength(where === 'earlier' ? 0 : 1);
+    expect(warnings.filter((w) => w.startsWith('flows: ')))
+      .toEqual(where === 'earlier' ? [] : [expect.stringContaining(`F (set the alert rule to ${PATCH}, ${kept})`)]);
+  }, 60_000);
+
+  it('the preview does not count a rule that is off already', async () => {
+    const t = await seedPair();
+    for (const id of await both(t, ensurePatchJobFailureRule)) await setRule(id, { isActive: false });
+    const { warnings } = await previewOrgMerge(t.loser, t.survivor, t.partnerId);
+    expect(warnings.filter((w) => w.includes('SWITCH OFF'))).toEqual([]);
   }, 60_000);
 
   it('the preview counts the rules that will be combined', async () => {
@@ -348,11 +357,19 @@ describe('merging organizations with built-in alert rules', () => {
     const [gone, kept] = await both(t, ensurePatchJobFailureRule);
     const device = await t.device(t.loser);
     await alertCooldown.setCooldown(gone, device, 60);
+    // One app on a device has a cooldown of its own, and a longer one of the kept rule stays.
+    const [app, longer] = [await t.device(t.loser), await t.device(t.survivor)];
+    await alertCooldown.setCooldown(gone, app, 60, 'winget:Some.App');
+    await alertCooldown.setCooldown(gone, longer, 5);
+    await alertCooldown.setCooldown(kept, longer, 60);
     if (fails) vi.spyOn(alertCooldown, 'rekeyRuleCooldowns').mockRejectedValue(new Error('no redis'));
 
     await t.merge();
     expect(await rows(sql`SELECT deleted_at IS NOT NULL AS stamped FROM organizations WHERE id = ${t.loser}`)).toEqual([{ stamped: true }]);
     expect(await alertCooldown.isCooldownActive(kept, device)).toBe(!fails);
+    expect(await alertCooldown.isCooldownActive(kept, app, 'winget:Some.App')).toBe(!fails);
+    expect(await alertCooldown.isCooldownActive(kept, app)).toBe(false);
+    expect(await alertCooldown.getCooldownRemaining(kept, longer)).toBeGreaterThan(50 * 60);
   }, 60_000);
 });
 
@@ -398,7 +415,7 @@ describe('while the merge runs', () => {
         VALUES (${watchId}, ${t.survivor}, ${t.partnerId}, ${randomUUID()}, ${randomUUID()}, ${shared2}, ${gone})`);
     });
     await raising;
-    await merging;
+    expect(JSON.stringify((await merging as { warnings: string[] }).warnings)).toContain('closed 1 open alert(s) that opened during the merge');
     expect(await alertOf(late)).toEqual({ rule_id: kept, org_id: t.survivor, status: 'active', resolution_reason: null });
     expect(await alertOf(duplicate)).toEqual({ rule_id: kept, org_id: t.survivor, status: 'resolved', resolution_reason: 'source_retired' });
     expect(await alertOf(already)).toMatchObject({ rule_id: kept, status: 'active' });
@@ -426,5 +443,166 @@ describe('while the merge runs', () => {
     await merging;
     await saving;
     expect(await rows(sql`SELECT name, trigger->'filter' AS filter FROM automations WHERE id = ${automation!.id}`)).toEqual([{ name: 'B', filter: { ruleId: kept } }]);
+  }, 60_000);
+
+  it("the survivor's rule cannot be retired under the fold", async () => {
+    const t = await seedPair();
+    const [, kept] = await both(t, ensurePatchJobFailureRule);
+    const policy = await system(() => createConfigPolicy({ orgId: t.loser }, { name: 'Holds the merge' }, t.userId));
+    let merging!: Promise<unknown>; let retiring!: Promise<unknown>;
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM configuration_policies WHERE id = ${policy.id} FOR UPDATE`);
+      merging = t.merge();
+      merging.catch(() => undefined);
+      await blocked('moved_configuration_policies');
+      retiring = getTestDb().transaction((own) => own.execute(sql`UPDATE alert_rules SET retired_at = now() WHERE id = ${kept}`));
+      retiring.catch(() => undefined);
+      await blocked('UPDATE alert_rules SET retired_at = now\\(\\) WHERE id');
+    });
+    await merging;
+    await retiring;
+    expect((await rulesOf(t.survivor)).map((rule) => rule.id)).toEqual([kept]);
+  }, 60_000);
+
+  /** Holds the merge after the devices moved, before (`analytics_dashboards`) or after (`access_reviews`) the rules did. */
+  async function held(t: Pair, where: 'analytics_dashboards' | 'access_reviews', during: () => Promise<void>) {
+    const [row] = await rows<{ id: string }>(sql`INSERT INTO ${sql.identifier(where)} (org_id, name) VALUES (${t.loser}, 'Holds the merge') RETURNING id`);
+    let merging!: ReturnType<Pair['merge']>;
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT 1 FROM ${sql.identifier(where)} WHERE id = ${row!.id} FOR UPDATE`);
+      merging = t.merge();
+      merging.catch(() => undefined);
+      await blocked(`UPDATE "${where}"`);
+      await during();
+    });
+    return merging;
+  }
+  const alertsOf = (deviceId: string) => rows(sql`SELECT rule_id, org_id, status FROM alerts WHERE device_id = ${deviceId}`);
+
+  it.each([
+    ['analytics_dashboards', true], ['access_reviews', true], ['analytics_dashboards', false], ['access_reviews', false],
+  ] as const)('an alert raised while its device moves is not lost (held at %s, both have the rule: %s)', async (where, bothHaveIt) => {
+    const t = await seedPair();
+    const gone = await system(() => ensurePatchJobFailureRule(t.loser));
+    const kept = bothHaveIt ? await system(() => ensurePatchJobFailureRule(t.survivor)) : gone;
+    const [device, app, other] = [await t.device(t.loser), await t.device(t.loser), await t.device(t.loser)];
+    let raised!: Promise<(string | null)[]>;
+    await held(t, where, async () => {
+      raised = Promise.all([
+        emitPatchJobFailureAlert({ orgId: t.loser, deviceId: device, patchJobId: randomUUID(), failedCount: 1, errorMessage: null }),
+        system(() => createAlert({ ruleId: gone, orgId: t.loser, deviceId: app, severity: 'high', title: 'T', message: 'M', subjectKey: 'winget:Some.App' })),
+        // A producer without a rule.
+        system(() => createSourcedAlert({ deviceId: other, orgId: t.loser, severity: 'high', title: 'T', message: 'M', context: { source: 'warranty' }, publisher: 'test' })),
+      ]);
+      raised.catch(() => undefined);
+      await blocked('INSERT INTO "?alerts');
+    });
+    expect((await raised).every(Boolean)).toBe(true);
+    const own = { org_id: t.survivor, status: 'active' };
+    expect(await alertsOf(device)).toEqual([{ rule_id: kept, ...own }]);
+    expect(await alertsOf(app)).toEqual([{ rule_id: kept, ...own }]);
+    expect(await alertsOf(other)).toEqual([{ rule_id: null, ...own }]);
+
+    // The survivor's next one meets it, and so does an old event that still names the merged-away organization.
+    for (const orgId of [t.survivor, t.loser]) {
+      await emitPatchJobFailureAlert({ orgId, deviceId: device, patchJobId: randomUUID(), failedCount: 1, errorMessage: null });
+    }
+    expect(await alertsOf(device)).toEqual([{ rule_id: kept, ...own }]);
+  }, 60_000);
+
+  it('a rule that was combined just before the alert is written is found', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    const device = await t.device(t.loser);
+    await t.merge();
+    expect(await system(() => createAlert({ ruleId: gone, orgId: t.loser, deviceId: device, severity: 'high', title: 'T', message: 'M' }))).toBeTruthy();
+    expect(await alertsOf(device)).toEqual([{ rule_id: kept, org_id: t.survivor, status: 'active' }]);
+    // A rule that never was combined is still simply gone.
+    expect(await system(() => createAlert({ ruleId: randomUUID(), orgId: t.survivor, deviceId: device, severity: 'high', title: 'T', message: 'M' }))).toBeNull();
+  }, 60_000);
+
+  it('an automation saved and a watch written with the old rule at the last moment are found by the sweep', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    await t.merge();
+    const trigger = { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } };
+    const saved = await getTestDb().insert(automations).values([
+      { orgId: t.survivor, name: 'A', trigger, actions: [], createdBy: t.userId },
+      { orgId: null, partnerId: t.partnerId, name: 'B', trigger, actions: [], createdBy: t.userId },
+    ]).returning({ id: automations.id });
+    const watchId = randomUUID();
+    const device = await t.device(t.survivor);
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx.execute(sql`INSERT INTO ai_agent_fix_watches (id, org_id, partner_id, agent_id, run_id, device_id, rule_id)
+        VALUES (${watchId}, ${t.survivor}, ${t.partnerId}, ${randomUUID()}, ${randomUUID()}, ${device}, ${gone})`);
+    });
+
+    expect((await sweepOffboardingTenants(new Date())).failures).toBe(0);
+    for (const { id } of saved) {
+      expect(await rows(sql`SELECT trigger->'filter' AS filter FROM automations WHERE id = ${id}`)).toEqual([{ filter: { ruleId: kept } }]);
+    }
+    expect(await rows(sql`SELECT rule_id FROM ai_agent_fix_watches WHERE id = ${watchId}`)).toEqual([{ rule_id: kept }]);
+  }, 60_000);
+
+  it('the step after the commit restarts the counters of a flow conversion, and leaves other partners alone', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    const stranger = await seedPair();
+    const values = { name: 'A', trigger: { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } }, actions: [], createdBy: t.userId };
+    const [own] = await getTestDb().insert(automations).values({ ...values, partnerId: t.partnerId, orgId: null }).returning({ id: automations.id });
+    const [foreign] = await getTestDb().insert(automations).values({ ...values, partnerId: stranger.partnerId, orgId: null }).returning({ id: automations.id });
+    const [flow] = await rows<{ id: string }>(sql`INSERT INTO flows (partner_id, slug, name, definition, effective_tier) VALUES (${t.partnerId}, 'converted', 'F', '{}', 1) RETURNING id`);
+    const [conversion] = await rows<{ id: string }>(sql`
+      INSERT INTO flow_automation_conversions (partner_id, automation_id, flow_id, fidelity, source_digest, source_snapshot, document_digest, shadow_runs, shadow_divergences)
+      VALUES (${t.partnerId}, ${own!.id}, ${flow!.id}, 'exact', ${'a'.repeat(64)}, '{}', ${'b'.repeat(64)}, 5, 2) RETURNING id`);
+
+    await t.merge();
+    const ruleOf = (id: string) => rows(sql`SELECT trigger->'filter'->>'ruleId' AS rule FROM automations WHERE id = ${id}`);
+    expect(await ruleOf(own!.id)).toEqual([{ rule: kept }]);
+    expect(await ruleOf(foreign!.id)).toEqual([{ rule: gone }]);
+    expect(await rows(sql`SELECT shadow_runs, shadow_divergences FROM flow_automation_conversions WHERE id = ${conversion!.id}`)).toEqual([{ shadow_runs: 0, shadow_divergences: 0 }]);
+  }, 60_000);
+
+  it('the sweep looks a day back, not further', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    await t.merge();
+    const [late] = await getTestDb().insert(automations).values({
+      orgId: t.survivor, name: 'A', trigger: { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } }, actions: [], createdBy: t.userId,
+    }).returning({ id: automations.id });
+    const rule = () => rows(sql`SELECT trigger->'filter'->>'ruleId' AS rule FROM automations WHERE id = ${late!.id}`);
+    const mergedHoursAgo = (hours: number) => getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`); // The record is append-only.
+      await tx.execute(sql`UPDATE org_merge_events SET created_at = now() - make_interval(hours => ${hours}::int)`);
+    });
+    await mergedHoursAgo(25);
+    await sweepOffboardingTenants(new Date());
+    expect(await rule()).toEqual([{ rule: gone }]);
+    await mergedHoursAgo(23);
+    await sweepOffboardingTenants(new Date());
+    expect(await rule()).toEqual([{ rule: kept }]);
+  }, 60_000);
+
+  it('a step after the commit that fails does not fail the merge, names what is left, and the sweep finishes it', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    const [automation] = await getTestDb().insert(automations).values({
+      partnerId: t.partnerId, orgId: null, name: 'Ticket on failure', trigger: { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } }, actions: [], createdBy: t.userId,
+    }).returning({ id: automations.id });
+    const filter = () => rows(sql`SELECT trigger->'filter' AS filter FROM automations WHERE id = ${automation!.id}`);
+    await getTestDb().execute(sql.raw(`
+      CREATE FUNCTION test_refuse_automation() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
+      CREATE TRIGGER test_refuse_automation BEFORE UPDATE ON automations FOR EACH ROW EXECUTE FUNCTION test_refuse_automation()`));
+    let warnings: string[];
+    try {
+      ({ warnings } = await t.merge());
+    } finally {
+      await getTestDb().execute(sql.raw('DROP TRIGGER test_refuse_automation ON automations; DROP FUNCTION test_refuse_automation()'));
+    }
+    expect(warnings.filter((w) => w.startsWith('settings: '))).toEqual([expect.stringContaining('automation "Ticket on failure"')]);
+    expect(await filter()).toEqual([{ filter: { ruleId: gone } }]);
+    await sweepOffboardingTenants(new Date());
+    expect(await filter()).toEqual([{ filter: { ruleId: kept } }]);
   }, 60_000);
 });

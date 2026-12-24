@@ -145,7 +145,11 @@ export function DeviceFilterToolbar({
   const openGroupDialog = () =>
     setGroupDialog({
       initialFilter: rule,
-      notSaved: activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash }).map((key) => notSavedLabel(t, key)),
+      notSaved: [
+        // The page's own filter is not part of the rule: the group is wider than the list.
+        ...(presetChip ? [presetChip.label] : []),
+        ...activeListStateNotSaved({ listFilters, deviceClass, hash: window.location.hash }).map((key) => notSavedLabel(t, key)),
+      ],
     });
   // The list switches to the new group by reference, the same set every
   // feature that targets the group sees.

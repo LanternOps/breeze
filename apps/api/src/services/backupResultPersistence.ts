@@ -27,6 +27,7 @@ import { enqueueSnapshotFileIndexHydration } from '../jobs/backupSnapshotFileInd
 import { checkSeedResult, seedPublishSchema, publishSeedSnapshot, holdUnsupportedDestination, type SeedJob } from './backupSeedPromotion';
 import { autoDispatch, autoPublicationRefusal, canReconcileSnapshotSql, nextSkippedRetry, refuseAutoResult } from './backupAutoSlice';
 import { pickSeedResult } from './backupSeedResultSchema';
+import { completedWithoutRestorePoint, NO_RESTORE_POINT_ERROR } from './backupResultPayload';
 import type { ParsedBackupCommandResult } from '../routes/backup/resultSchemas';
 import {
   applyBackupSnapshotImmutability,
@@ -929,6 +930,8 @@ async function applyBackupCommandResult(params: {
     }
   }
 
+  const noRestorePoint = completedWithoutRestorePoint(resultStatus, agentStatus, result);
+
   const snapshotOwnershipConflict = providerSnapshotId
     ? await findForeignSnapshotClaim({ snapshotId: providerSnapshotId, callerDeviceId: deviceId, callerOrgId: orgId })
     : null;
@@ -1299,7 +1302,7 @@ async function applyBackupCommandResult(params: {
       if (isReapedTerminal) {
         // Without a snapshot there is nothing to publish. Preserve the stall
         // diagnosis and completion time even if the publish lease has expired.
-        if (isSeedJob && providerSnapshotId === null) {
+        if (noRestorePoint || (isSeedJob && providerSnapshotId === null)) {
           return {duplicate: true as const, snapshotDbId: null};
         }
         const fence = await checkLateResultBaseFence(currentJob);
@@ -1398,6 +1401,22 @@ async function applyBackupCommandResult(params: {
           }
           if (seedResult.seedDeclinedReason) declined = currentJob;
         }
+      }
+
+      // The device called it completed and named nothing it stored. Seed
+      // slices settled above under their own rules.
+      if (noRestorePoint) {
+        const [refused] = await tx.update(backupJobs).set({
+          status: 'failed',
+          errorLog: [NO_RESTORE_POINT_ERROR, ...(warning ? [warning] : [])].join('; '),
+          seedResult: clearBackupWriterPhase(), completedAt: now, updatedAt: now,
+          ...(vssMetadata !== undefined ? { vssMetadata } : {}),
+          ...(result.uploadedBytes !== undefined ? { transferredSize: result.uploadedBytes } : {}),
+          // The publish lease stays: something may have been uploaded.
+        }).where(and(
+          eq(backupJobs.id, jobId), eq(backupJobs.deviceId, deviceId), inArray(backupJobs.status, IN_FLIGHT_BACKUP_JOB_STATUSES),
+        )).returning({ id: backupJobs.id });
+        return refused ? { rejected: true as const } : { rejected: false as const, row: undefined };
       }
 
       // Not reaped-terminal, or the fence passed: proceed with the SAME
