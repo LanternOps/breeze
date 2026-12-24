@@ -1,6 +1,7 @@
 package bmr
 
 import (
+	"hash/maphash"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -79,9 +80,30 @@ func TestRecoveryLinks_ARestoredFileStaysInEverySpelling(t *testing.T) {
 	}
 }
 
-// The path of a restored file leads elsewhere when a link on it comes back
-// after the file. The file still stays where it is.
+// The path of a restored file can lead elsewhere afterwards. What this recovery
+// restored still stays where it is.
 func TestRecoveryLinks_ARestoredFileStaysWhenItsPathMoves(t *testing.T) {
+	root := t.TempDir()
+	at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+	symlinkOrSkip(t, "x", at("probe"))
+	for _, dir := range []string{"d1", "d2"} {
+		check(t, os.Mkdir(at(dir), 0o755))
+	}
+	folderLinkOrSkip(t, at("d1"), at("alias"))
+	r := &recoveryLinks{kept: map[uint64]string{}, keptToo: map[uint64][]string{}, seed: maphash.MakeSeed(), linkNames: map[string]struct{}{"a": {}}}
+	check(t, os.WriteFile(at("alias/a"), nil, 0o600))
+	r.restored(manifestFile{}, at("alias/a"))
+	check(t, r.create(&recordedLink{dest: at("alias"), target: at("d2")}))
+	if _, known := r.restoredAt(at("d1/a")); !known {
+		t.Fatal("the restored file is not known at its place")
+	}
+	if err := r.create(&recordedLink{dest: at("d1/a"), target: at("elsewhere")}); err == nil {
+		t.Fatal("a link took the place of the restored file")
+	}
+}
+
+// The same with a recorded link that changes the path: the content waits for it.
+func TestRecoveryLinks_ContentFollowsTheRecordedLink(t *testing.T) {
 	root := t.TempDir()
 	at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
 	symlinkOrSkip(t, "x", at("probe"))
@@ -94,10 +116,11 @@ func TestRecoveryLinks_ARestoredFileStaysWhenItsPathMoves(t *testing.T) {
 		linkFile{path: at("alias/a"), content: "restored"},
 		linkFile{path: at("mid"), link: at("d2")},
 		linkFile{path: at("d1/a"), link: at("elsewhere")})
-	if res.Status != "completed" || !strings.Contains(linkNotes(res), at("d1/a")) {
+	if res.Status != "completed" || res.FilesRestored != 3 {
 		t.Fatalf("%+v", res)
 	}
-	wantFile(t, at("d1/a"), "restored")
+	wantFile(t, at("d2/a"), "restored")
+	wantLinkTo(t, at("d1/a"), at("elsewhere"))
 	wantLinkTo(t, at("mid"), at("d2"))
 }
 

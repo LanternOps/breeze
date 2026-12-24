@@ -124,8 +124,10 @@ func (r *recoveryLinks) uses(f manifestFile) {
 		return known
 	}
 	dest := filepath.Clean(rt.path)
-	if parent := filepath.Dir(dest); parent != r.seenParent || r.seenFolder == "" {
-		r.look(parent)
+	parent := filepath.Dir(dest)
+	r.look(parent)
+	if parent != r.usedParent {
+		r.usedParent = parent
 		givesWay := false
 		for folder := r.seenFolder; folder != filepath.Dir(folder); folder = filepath.Dir(folder) {
 			givesWay = mark(folder) || givesWay

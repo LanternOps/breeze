@@ -456,8 +456,9 @@ func TestRecoveryLinks_WhichChainsCarry(t *testing.T) {
 	}
 }
 
-// Content that a link of the machine would carry to a foreign place is
-// refused, and every link stays.
+// Content that a link of the machine would carry to a foreign place does not
+// pass it. It is refused, or lies under its own name when the recorded link is
+// back or gave way.
 func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 	user := fmt.Sprint(testUser)
 	for _, c := range []struct {
@@ -465,12 +466,13 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 		make  func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry
 		links map[string]string // they stand before and after
 		said  string
+		lies  string // the content that is not refused
 	}{
 		{"the system's link through a user's link that nobody recorded", func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry {
 			m.link(t, at("home/b"), at("srv/w"), systemOwner)
 			m.link(t, at("system"), at("home/b"), user)
 			return []ownedEntry{{path: at("srv/w"), link: at("home/b"), uid: 0}, {path: at("srv/w/x"), content: "x", uid: -1}}
-		}, map[string]string{"srv/w": "home/b", "home/b": "system"}, "the link @srv/w leads to @home/b"},
+		}, map[string]string{"srv/w": "home/b", "home/b": "system"}, "the link @srv/w leads to @home/b", ""},
 		{"a user's link, with content under another name", func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry {
 			m.folder(t, at("data/u"), user)
 			m.link(t, at("system"), at("data/u/a"), user)
@@ -481,7 +483,7 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				{path: at("data/u/a"), link: at("system"), uid: testUser},
 				{path: at("home/u/a/x"), content: "x", uid: -1},
 			}
-		}, map[string]string{"home": "data", "data/u/a": "system"}, "the link @data/u/a leads to @system"},
+		}, map[string]string{"home": "data", "data/u/a": "system"}, "the link @data/u/a leads to @system", ""},
 		{"the system's link through a user's link that is missing", func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry {
 			m.folder(t, at("home"), user)
 			m.link(t, at("home/b"), at("srv/w"), systemOwner)
@@ -491,7 +493,7 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				{path: at("home/b"), link: at("system"), uid: testUser},
 				{path: at("srv/w/x"), content: "x", uid: -1},
 			}
-		}, map[string]string{"srv/w": "home/b"}, "@srv/w"},
+		}, map[string]string{"srv/w": "home/b"}, "", "srv/w/x"},
 		{"another link of a user, with content under its own and another name", func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry {
 			m.folder(t, at("data/u"), user)
 			m.link(t, at("system"), at("data/u/a"), user)
@@ -502,7 +504,7 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				{path: at("data/u/a/y"), content: "y", uid: -1},
 				{path: at("home/u/a/x"), content: "x", uid: -1},
 			}
-		}, map[string]string{"home": "data"}, "the link @data/u/a leads to @system"},
+		}, map[string]string{"home": "data"}, "", "home/u/a/x"},
 		{"another link of a user, and the folder of the recorded one is missing", func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry {
 			m.folder(t, at("data"), systemOwner)
 			m.link(t, at("system"), at("data/a"), user)
@@ -513,7 +515,7 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				{path: at("data/a/y"), content: "y", uid: -1},
 				{path: at("alias/a/x"), content: "x", uid: -1},
 			}
-		}, map[string]string{"alias": "data", "data/a": "disk"}, "the link @data/a leads to @system"},
+		}, map[string]string{"alias": "data", "data/a": "disk"}, "", "alias/a/x"},
 		{"a user's link that is recorded behind a carrier", func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry {
 			m.folder(t, at("data/u"), user)
 			m.link(t, at("system"), at("data/u/a"), user)
@@ -523,7 +525,7 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				{path: at("home/u/a"), link: at("system"), uid: testUser},
 				{path: at("data/u/a/x"), content: "x", uid: -1},
 			}
-		}, map[string]string{"data/u/a": "system"}, "the link @home/u/a leads to @system"},
+		}, map[string]string{"data/u/a": "system"}, "the link @home/u/a leads to @system", ""},
 		{"another link where one belongs that is recorded behind a carrier", func(t *testing.T, m machineOwners, at func(string) string) []ownedEntry {
 			m.folder(t, at("data/u"), systemOwner)
 			m.link(t, at("system"), at("data/u/a"), systemOwner)
@@ -533,7 +535,7 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				{path: at("home/u/a"), link: at("moved"), uid: 0},
 				{path: at("data/u/a/x"), content: "x", uid: -1},
 			}
-		}, nil, "@home/u/a is a link that leads to another place"},
+		}, map[string]string{"home/u/a": "moved"}, "mkdir failed for @data/u/a", ""}, // Nothing is where the recorded link leads.
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
@@ -544,7 +546,12 @@ func TestRecoveryLinks_WhatStandingLinksRefuse(t *testing.T) {
 				entries := order(append(c.make(t, m, at), ownedEntry{path: root, mode: 0o755}))
 				res := recoverOwned(t, attested, entries...)
 				said := strings.ReplaceAll(filepath.ToSlash(strings.Join(res.Warnings, "\n")), filepath.ToSlash(root)+"/", "@")
-				if res.Status != "partial" || res.FailedFiles != 1 || !strings.Contains(said, c.said) {
+				if c.lies != "" {
+					if res.Status != "completed" {
+						t.Fatalf("%+v", res)
+					}
+					wantFile(t, at(c.lies), "x")
+				} else if res.Status != "partial" || res.FailedFiles != 1 || !strings.Contains(said, c.said) {
 					t.Fatalf("%+v, want %q", res, c.said)
 				}
 				wantNothingIn(t, at("system"))
@@ -914,6 +921,56 @@ func TestRecoveryLinks_AStandingLinkWhereARecordedOneWas(t *testing.T) {
 			t.Fatalf("%+v", res)
 		}
 	})
+}
+
+// Content under another name waits for the recorded link it has to pass. The
+// machine has no link there, or another one: that one is replaced, and nothing
+// goes through it.
+func TestRecoveryLinks_ContentWaitsForTheRecordedLink(t *testing.T) {
+	for _, stands := range []string{"nothing", "another link"} {
+		for _, below := range []string{"no content below it", "content below it"} {
+			for _, further := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s, %s, one more link %v", stands, below, further), func(t *testing.T) {
+					inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+						root := t.TempDir()
+						at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+						symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+						m := ownersOnMachine(t)
+						m.folder(t, at("srv/app/releases/42"), systemOwner)
+						m.folder(t, at("srv/app/releases/43"), systemOwner)
+						check(t, os.WriteFile(at("srv/app/releases/43/conf"), []byte("43"), 0o600))
+						m.link(t, at("srv/app/current"), at("www"), systemOwner)
+						if stands == "another link" {
+							m.link(t, "releases/43", at("srv/app/current"), systemOwner)
+						}
+						entries := []ownedEntry{
+							{path: root, mode: 0o755},
+							{path: at("srv"), mode: 0o755},
+							{path: at("srv/app"), mode: 0o755},
+							{path: at("www/conf"), content: "42", uid: -1},
+							{path: at("srv/app/current"), link: "releases/42"},
+						}
+						if below == "content below it" {
+							entries = append(entries, ownedEntry{path: at("srv/app/current/other"), content: "other", uid: -1})
+						}
+						if further {
+							m.link(t, at("www"), at("web"), systemOwner)
+							entries[3].path = at("web/conf")
+						}
+						for run := 1; run <= 2; run++ {
+							res := recoverOwned(t, attested, order(slices.Clone(entries))...)
+							if res.Status != "completed" || res.FilesRestored != len(entries) {
+								t.Fatalf("run %d: %+v", run, res)
+							}
+							wantLinkTo(t, at("srv/app/current"), "releases/42")
+							wantFile(t, at("srv/app/current/conf"), "42")
+							wantFile(t, at("srv/app/releases/43/conf"), "43")
+						}
+					})
+				})
+			}
+		}
+	}
 }
 
 // A late link stays one if the content it is taken for is recorded where

@@ -27,6 +27,8 @@ const (
 	unknownOwner = "?"
 )
 
+var errLinkToCome = errors.New("a recorded link is still to come")
+
 var errUsersLink = errors.New("a link that carries no content is on the way")
 
 // recordedOwner is the owner in the form of ownerOf.
@@ -236,11 +238,15 @@ func (r *recoveryLinks) replaceAt(place string) bool {
 // look goes through the folder parent of an entry, link by link, and notes
 // where it really is, and why nothing may be written there.
 func (r *recoveryLinks) look(parent string) {
-	if parent == r.seenParent && r.seenFolder != "" {
+	if parent == r.seenParent && r.seenFolder != "" && (!r.linkToCome || r.mayWait) {
 		return
 	}
-	r.seenParent, r.barrier = parent, ""
+	r.seenParent, r.barrier, r.linkToCome = parent, "", false
 	r.seenFolder, _ = follow(parent, func(place string) error {
+		if r.mayWait && r.toCome(place) {
+			r.linkToCome = true
+			return errLinkToCome
+		}
 		info, err := os.Lstat(place)
 		if err != nil || !isLink(place, info) {
 			return nil
@@ -258,6 +264,33 @@ func (r *recoveryLinks) look(parent string) {
 		}
 		return nil
 	})
+}
+
+// toCome reports whether a recorded link is still to come to place. One that
+// comes late gives way to content, so nothing waits for it.
+func (r *recoveryLinks) toCome(place string) bool {
+	name := filepath.Base(place)
+	if _, ok := r.linkNames[anySpelling(name)]; !ok && !r.shortNames && !canBeShort(name) {
+		return false // Asked about every folder on every way.
+	}
+	if soon := r.soonAt(place); len(soon) > 0 {
+		return !slices.ContainsFunc(soon, func(l *recordedLink) bool { return l.standsAt(place) })
+	}
+	l := r.missingAt(place)
+	return l != nil && r.late[r.key(l.dest)] == nil
+}
+
+// mustWait reports whether the way to the entry f passes a link that is still
+// to come. Without it the entry would end in another place, or nowhere.
+func (r *recoveryLinks) mustWait(f manifestFile) bool {
+	_, rt, ok := r.place(f)
+	if !ok || rt.mapped {
+		return false
+	}
+	r.mayWait = true
+	r.look(filepath.Dir(filepath.Clean(rt.path)))
+	r.mayWait = false
+	return r.linkToCome
 }
 
 // blocked returns why the entry at dest must not be written.

@@ -50,7 +50,8 @@ const (
 // that only the target volume can decide about comes last, when its content
 // is in place, and so does one that may not carry content (lateLink): content
 // can be recorded under another name of its path. The others keep their turn:
-// such content can lead through them.
+// such content can lead through them. An entry whose way passes a link that is
+// still to come waits for it (mustWait).
 func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 	return func(yield func(manifestFile) bool) {
 		if r == nil {
@@ -61,9 +62,14 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 			}
 			return
 		}
-		var undecided, later []int
+		var undecided, later, waiting []int
+		mayWait := true
 		offer := func(i int) bool {
 			f := files[i]
+			if mayWait && r.mustWait(f) {
+				waiting = append(waiting, i)
+				return true
+			}
 			r.uses(f)
 			if f.Kind == "symlink" {
 				certain, possible := r.lookup(f)
@@ -80,6 +86,20 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 				}
 			}
 			return yield(f)
+		}
+		// offerWaiting offers what waits for a link again, as long as links that
+		// others wait for come back that way.
+		offerWaiting := func() bool {
+			for n, passes := -1, 0; len(waiting) > 0 && n != len(waiting) && passes < maxLinkHops; passes++ {
+				again := waiting
+				n, waiting = len(waiting), nil
+				for _, i := range again {
+					if !offer(i) {
+						return false
+					}
+				}
+			}
+			return true
 		}
 		// byLayer holds the entries below carriers, and links the carriers,
 		// by how many carriers stand above them.
@@ -128,10 +148,20 @@ func (r *recoveryLinks) entries(files []manifestFile) iter.Seq[manifestFile] {
 						}
 					}
 				}
+				if !offerWaiting() {
+					return
+				}
 				if last {
 					break
 				}
 			}
+		}
+		if !offerWaiting() {
+			return
+		}
+		mayWait = false // The links that the others wait for did not come back.
+		if !offerWaiting() {
+			return
 		}
 		for _, i := range slices.Concat(undecided, later) {
 			r.uses(files[i])
