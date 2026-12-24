@@ -122,7 +122,8 @@
     "batchNotHomogeneous": "Bu isteklere artık birlikte karar verilemez.",
     "batchTooLarge": "Bu toplu işlemde birlikte karar verilemeyecek kadar çok istek var. Bunları daha küçük gruplar halinde onaylayın.",
     "batchScopeNotPermitted": "Birden fazla kuruluşun isteklerine yalnızca iş ortağı düzeyinde bir onaylayan birlikte karar verebilir. Her kuruluşun isteklerine ayrı ayrı karar verin.",
-    "driftedFromBatch": "Bu istek değişti ve tek başına karara bağlanmalıdır."
+    "driftedFromBatch": "Bu istek değişti ve tek başına karara bağlanmalıdır.",
+    "notWaiting": "Bu istek artık kararınızı beklemiyor."
   },
   "mfaCode": {
     "label": "Kimlik doğrulayıcı uygulamanızdaki kod",

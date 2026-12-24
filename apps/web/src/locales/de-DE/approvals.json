@@ -122,7 +122,8 @@
     "batchNotHomogeneous": "Über diese Anfragen kann nicht mehr gemeinsam entschieden werden.",
     "batchTooLarge": "Dieser Stapel enthält zu viele Anfragen, um sie gemeinsam zu entscheiden. Genehmigen Sie sie in kleineren Gruppen.",
     "batchScopeNotPermitted": "Nur eine genehmigende Person auf Partnerebene kann Anfragen aus mehreren Organisationen gemeinsam entscheiden. Entscheiden Sie die Anfragen jeder Organisation einzeln.",
-    "driftedFromBatch": "Diese Anfrage hat sich geändert und muss einzeln entschieden werden."
+    "driftedFromBatch": "Diese Anfrage hat sich geändert und muss einzeln entschieden werden.",
+    "notWaiting": "Diese Anfrage wartet nicht mehr auf Ihre Entscheidung."
   },
   "mfaCode": {
     "label": "Code aus Ihrer Authenticator-App",

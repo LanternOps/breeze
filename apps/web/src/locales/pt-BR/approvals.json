@@ -122,7 +122,8 @@
     "batchNotHomogeneous": "Estas solicitações não podem mais ser decididas em conjunto.",
     "batchTooLarge": "Este lote tem solicitações demais para decidir em conjunto. Aprove-as em grupos menores.",
     "batchScopeNotPermitted": "Somente um aprovador no nível do parceiro pode decidir em conjunto solicitações de várias organizações. Decida as solicitações de cada organização separadamente.",
-    "driftedFromBatch": "Esta solicitação mudou e precisa ser decidida individualmente."
+    "driftedFromBatch": "Esta solicitação mudou e precisa ser decidida individualmente.",
+    "notWaiting": "Esta solicitação não está mais aguardando sua decisão."
   },
   "mfaCode": {
     "label": "Código do seu app autenticador",

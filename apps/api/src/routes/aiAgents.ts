@@ -1304,6 +1304,7 @@ function mapRunListItem(row: {
   findingsToReview: number | null;
   summary: string | null;
   queuedAt: Date;
+  startedAt: Date | null;
   finishedAt: Date | null;
   costCents: number;
 }): AiAgentRunListItemDto {
@@ -1333,6 +1334,7 @@ function mapRunListItem(row: {
     // never selected.
     summaryExcerpt: summaryExcerpt(row.summary),
     queuedAt: row.queuedAt.toISOString(),
+    startedAt: row.startedAt ? row.startedAt.toISOString() : null,
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
     costCents: row.costCents,
   };
@@ -1432,6 +1434,7 @@ aiAgentsRoutes.get(
         // AiAgentRunsCursor.q docstring for why `queuedAt.toISOString()`
         // (millisecond-truncating) must never be what seeds the cursor.
         queuedAtRaw: sql<string>`to_char(${aiAgentRuns.queuedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        startedAt: aiAgentRuns.startedAt,
         finishedAt: aiAgentRuns.finishedAt,
         costCents: aiAgentRuns.costCents,
       })
@@ -2615,7 +2618,7 @@ aiAgentsRoutes.post('/:id/enable', scopes, requireAiWrite, requireMfa(), async (
           updatedAt: new Date(),
         })
         .where(and(eq(aiAgents.id, id), isNotNull(aiAgents.disabledAt)))
-        .returning();
+        .returning());
       if (!updated) throw new AgentAccessDeniedError('Agent not found');
       return updated;
     });

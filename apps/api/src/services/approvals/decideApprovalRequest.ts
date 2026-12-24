@@ -22,6 +22,7 @@ import {
   type AssuranceDecision,
 } from '../authenticatorAssurance';
 import { stepUpRequiredBody } from '../stepUpRequiredBody';
+import { redactPersistedToolInput } from '../aiToolOutput';
 import {
   isApprovalDecideGrantEligible,
   mintApprovalDecideGrant,
@@ -308,7 +309,8 @@ export function serialize(
     requestingMachineLabel: r.requestingMachineLabel ?? null,
     actionLabel: r.actionLabel,
     actionToolName: r.actionToolName,
-    actionArguments: r.actionArguments,
+    // The approver reads these on screen: a secret value never leaves the API.
+    actionArguments: redactPersistedToolInput(r.actionArguments),
     // Additive projection of the multiplexed tools' `action` discriminator
     // (manage_services:restart, manage_patches:install, …) — mobile shows it
     // without having to parse actionArguments itself. Null whenever the tool

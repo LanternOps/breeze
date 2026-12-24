@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Livello 1 — Letture"
+        "label": "Livello 1 — Letture",
+        "description": "Operazioni di sola lettura eseguite automaticamente, senza approvazione né registrazione."
       },
       "tier2": {
-        "label": "Livello 2 — Agisce e registra"
+        "label": "Livello 2 — Agisce e registra",
+        "description": "Modifiche a basso rischio e letture controllate, sempre registrate nel registro di controllo. Le letture vengono eseguite automaticamente in ogni modalità di approvazione; anche le modifiche, tranne con l’approvazione per passaggio, che chiede una rapida conferma."
       },
       "tier3": {
-        "label": "Livello 3 — Chiede prima"
+        "label": "Livello 3 — Chiede prima",
+        "description": "Operazioni distruttive o che apportano modifiche e richiedono l’approvazione esplicita di un utente prima dell’esecuzione."
       },
       "tier4": {
-        "label": "Livello 4 — Bloccato"
+        "label": "Livello 4 — Bloccato",
+        "description": "Operazioni mai consentite, come l’accesso ai dati di altre organizzazioni o gli strumenti sconosciuti."
       }
+    },
+    "categories": {
+      "devices": "Dispositivi e hardware",
+      "network": "Rete e DNS",
+      "security": "Sicurezza e conformità",
+      "alerts": "Avvisi e notifiche",
+      "files": "File, disco e registro di sistema",
+      "logs": "Log e controllo",
+      "services": "Servizi e processi",
+      "scripts": "Script e automazione",
+      "policies": "Criteri di configurazione",
+      "fleet": "Operazioni sulla flotta",
+      "backup": "Backup e ripristino",
+      "monitoring": "Monitoraggio e analisi",
+      "remote": "Accesso e controllo remoto",
+      "integrations": "Integrazioni",
+      "ticketing": "Gestione dei ticket",
+      "billing": "Fatturazione",
+      "aiGovernance": "Governance dell’IA",
+      "other": "Altro"
+    },
+    "errors": {
+      "device_offline": "Il dispositivo è offline.",
+      "agent_update_required": "L’agente sul dispositivo deve prima essere aggiornato.",
+      "approval_required": "Questa azione richiede un’approvazione.",
+      "rate_limited": "È stato raggiunto il limite di frequenza.",
+      "invalid_input": "I dati inseriti non erano validi.",
+      "not_found": "Non trovato.",
+      "tool_returned_error": "Lo strumento ha segnalato un errore.",
+      "rbac_denied": "Manca un’autorizzazione.",
+      "agent_policy_denied": "I criteri dell’agente IA non lo consentono.",
+      "kill_switch_engaged": "Le azioni dell’IA sono disattivate.",
+      "external_tool_disabled": "Lo strumento esterno è disattivato."
     }
   },
   "aiRiskAiRiskDashboard": {

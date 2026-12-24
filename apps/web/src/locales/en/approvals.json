@@ -123,7 +123,8 @@
     "batchNotHomogeneous": "These requests can no longer be decided together.",
     "batchTooLarge": "This batch has too many requests to decide together. Approve them in smaller groups.",
     "batchScopeNotPermitted": "Only a partner-level approver can decide requests from several organizations together. Decide each organization's requests separately.",
-    "driftedFromBatch": "This request changed and must be decided on its own."
+    "driftedFromBatch": "This request changed and must be decided on its own.",
+    "notWaiting": "This request is no longer waiting for your decision."
   },
   "mfaCode": {
     "label": "Code from your authenticator app",

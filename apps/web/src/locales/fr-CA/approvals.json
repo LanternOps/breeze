@@ -122,7 +122,8 @@
     "batchNotHomogeneous": "Ces demandes ne peuvent plus être traitées ensemble.",
     "batchTooLarge": "Ce lot contient trop de demandes pour être traité ensemble. Approuvez-les par groupes plus petits.",
     "batchScopeNotPermitted": "Seul un approbateur au niveau du partenaire peut traiter ensemble des demandes de plusieurs organisations. Traitez les demandes de chaque organisation séparément.",
-    "driftedFromBatch": "Cette demande a changé et doit être décidée séparément."
+    "driftedFromBatch": "Cette demande a changé et doit être décidée séparément.",
+    "notWaiting": "Cette demande n’attend plus votre décision."
   },
   "mfaCode": {
     "label": "Code de votre application d'authentification",

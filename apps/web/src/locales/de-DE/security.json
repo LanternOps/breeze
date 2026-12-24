@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Stufe 1 — Lesen"
+        "label": "Stufe 1 — Lesen",
+        "description": "Reine Lesevorgänge, die automatisch und ohne Freigabe oder Protokollierung ausgeführt werden."
       },
       "tier2": {
-        "label": "Stufe 2 — Handelt und protokolliert"
+        "label": "Stufe 2 — Handelt und protokolliert",
+        "description": "Änderungen mit geringem Risiko und überwachte Lesevorgänge, die immer im Audit-Protokoll erfasst werden. Reine Lesevorgänge laufen in jedem Freigabemodus automatisch; Änderungen laufen automatisch, außer bei Freigabe pro Schritt, die eine kurze Bestätigung verlangt."
       },
       "tier3": {
-        "label": "Stufe 3 — Fragt zuerst"
+        "label": "Stufe 3 — Fragt zuerst",
+        "description": "Zerstörerische oder verändernde Vorgänge, die vor der Ausführung eine ausdrückliche Freigabe durch einen Benutzer erfordern."
       },
       "tier4": {
-        "label": "Stufe 4 — Blockiert"
+        "label": "Stufe 4 — Blockiert",
+        "description": "Vorgänge, die nie erlaubt sind, etwa organisationsübergreifender Datenzugriff oder unbekannte Tools."
       }
+    },
+    "categories": {
+      "devices": "Geräte und Hardware",
+      "network": "Netzwerk und DNS",
+      "security": "Sicherheit und Compliance",
+      "alerts": "Warnungen und Benachrichtigungen",
+      "files": "Dateien, Datenträger und Registrierung",
+      "logs": "Protokolle und Audit",
+      "services": "Dienste und Prozesse",
+      "scripts": "Skripte und Automatisierung",
+      "policies": "Konfigurationsrichtlinien",
+      "fleet": "Flottenbetrieb",
+      "backup": "Sicherung und Wiederherstellung",
+      "monitoring": "Überwachung und Analyse",
+      "remote": "Fernzugriff und Fernsteuerung",
+      "integrations": "Integrationen",
+      "ticketing": "Ticketverwaltung",
+      "billing": "Abrechnung",
+      "aiGovernance": "KI-Governance",
+      "other": "Sonstiges"
+    },
+    "errors": {
+      "device_offline": "Das Gerät ist offline.",
+      "agent_update_required": "Der Agent auf dem Gerät muss zuerst aktualisiert werden.",
+      "approval_required": "Diese Aktion erfordert eine Freigabe.",
+      "rate_limited": "Das Ratenlimit wurde erreicht.",
+      "invalid_input": "Die Eingabe war ungültig.",
+      "not_found": "Nicht gefunden.",
+      "tool_returned_error": "Das Tool hat einen Fehler gemeldet.",
+      "rbac_denied": "Eine Berechtigung fehlt.",
+      "agent_policy_denied": "Die Richtlinie des KI-Agenten lässt dies nicht zu.",
+      "kill_switch_engaged": "KI-Aktionen sind ausgeschaltet.",
+      "external_tool_disabled": "Das externe Tool ist ausgeschaltet."
     }
   },
   "aiRiskAiRiskDashboard": {

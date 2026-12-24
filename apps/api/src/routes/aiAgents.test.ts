@@ -1564,6 +1564,7 @@ const runListResponseSchema = z.object({
     findingsToReview: z.number(),
     summaryExcerpt: z.string().nullable(),
     queuedAt: z.string(),
+    startedAt: z.string().nullable(),
     finishedAt: z.string().nullable(),
     costCents: z.number(),
   }).strict()),
@@ -2955,6 +2956,24 @@ describe('GET /ai-agents/runs (org-wide keyset list, #3828)', () => {
     expect(parsed.data[0]).toMatchObject({
       id: RUN_ID, agentName: 'Triage', orgId: ORG_ID, orgName: 'Acme Corp', runVerdict: 'remediated',
     });
+  });
+
+  it('returns when a run started, and null for one still in the queue', async () => {
+    const row = {
+      agentId: AGENT_ID, agentName: 'Triage', orgId: ORG_ID, orgName: 'Acme Corp', deviceId: null,
+      triggerKind: 'manual', profile: 'full', runVerdict: null, finishedAt: null, costCents: 0,
+      queuedAt: new Date('2026-08-28T10:00:00.000Z'),
+      queuedAtRaw: '2026-08-28T10:00:00.000000Z',
+    };
+    selectMock.mockReturnValueOnce(selectChain([
+      { ...row, id: RUN_ID, status: 'running', startedAt: new Date('2026-08-28T10:04:00.000Z') },
+      { ...row, id: 'cccccccc-cccc-4ccc-8ccc-000000000002', status: 'queued', startedAt: null },
+    ]));
+
+    const res = await buildApp().request('/ai-agents/runs');
+    const parsed = runListResponseSchema.parse(await res.json());
+    expect(parsed.data.map((run) => run.startedAt)).toEqual(['2026-08-28T10:04:00.000Z', null]);
+    expect(Object.keys(selectMock.mock.calls[0]![0])).toContain('startedAt');
   });
 
   it('returns a nextCursor and trims the peeked row when a full extra page comes back', async () => {

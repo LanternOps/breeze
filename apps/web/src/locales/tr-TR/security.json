@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Seviye 1 — Okuma"
+        "label": "Seviye 1 — Okuma",
+        "description": "Onay veya günlük kaydı gerektirmeden otomatik çalışan salt okunur işlemler."
       },
       "tier2": {
-        "label": "Seviye 2 — Eylem ve kayıt"
+        "label": "Seviye 2 — Eylem ve kayıt",
+        "description": "Her zaman denetim kaydına yazılan düşük riskli değişiklikler ve denetlenen okumalar. Salt okunur işlemler her onay modunda otomatik çalışır; değişiklikler de otomatik çalışır, ancak adım adım onay modunda kısa bir onay istenir."
       },
       "tier3": {
-        "label": "Seviye 3 — Önce sorar"
+        "label": "Seviye 3 — Önce sorar",
+        "description": "Çalıştırılmadan önce bir kullanıcının açık onayını gerektiren yıkıcı veya değişiklik yapan işlemler."
       },
       "tier4": {
-        "label": "Seviye 4 — Engelli"
+        "label": "Seviye 4 — Engelli",
+        "description": "Kuruluşlar arası veri erişimi veya bilinmeyen araçlar gibi hiçbir zaman izin verilmeyen işlemler."
       }
+    },
+    "categories": {
+      "devices": "Cihazlar ve donanım",
+      "network": "Ağ ve DNS",
+      "security": "Güvenlik ve uyumluluk",
+      "alerts": "Uyarılar ve bildirimler",
+      "files": "Dosyalar, disk ve kayıt defteri",
+      "logs": "Günlükler ve denetim",
+      "services": "Hizmetler ve işlemler",
+      "scripts": "Komut dosyaları ve otomasyon",
+      "policies": "Yapılandırma politikaları",
+      "fleet": "Filo işlemleri",
+      "backup": "Yedekleme ve kurtarma",
+      "monitoring": "İzleme ve analiz",
+      "remote": "Uzaktan erişim ve denetim",
+      "integrations": "Entegrasyonlar",
+      "ticketing": "Talep yönetimi",
+      "billing": "Faturalandırma",
+      "aiGovernance": "Yapay Zeka Yönetişimi",
+      "other": "Diğer"
+    },
+    "errors": {
+      "device_offline": "Cihaz çevrimdışı.",
+      "agent_update_required": "Önce cihazdaki aracının güncellenmesi gerekiyor.",
+      "approval_required": "Bu eylem onay gerektiriyor.",
+      "rate_limited": "Hız sınırına ulaşıldı.",
+      "invalid_input": "Girdi geçerli değildi.",
+      "not_found": "Bulunamadı.",
+      "tool_returned_error": "Araç bir hata bildirdi.",
+      "rbac_denied": "Bir izin eksik.",
+      "agent_policy_denied": "Yapay zeka aracısının politikası buna izin vermiyor.",
+      "kill_switch_engaged": "Yapay zeka eylemleri kapalı.",
+      "external_tool_disabled": "Harici araç kapalı."
     }
   },
   "aiRiskAiRiskDashboard": {
