@@ -50,6 +50,7 @@ import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupF
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
 import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from 'react-i18next';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import '../../lib/i18n';
 
 function UsageHistoryChart({ points }: { points: UsageHistoryPoint[] }) {
@@ -153,7 +154,11 @@ function NothingBackedUp() {
     <div data-testid="backup-nothing-yet" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
       <p>{t('backupOverviewContent.nothingBackedUpYet')}</p>
       {maySetUp && (
-        <a href="/backup#profiles" className="mt-1 inline-block font-medium text-primary hover:underline">
+        <a
+          href="/backup#profiles"
+          onClick={(event) => claimSamePageHashClick(event, '/backup#profiles')}
+          className="mt-1 inline-block font-medium text-primary hover:underline"
+        >
           {t('backupOverviewContent.setUpBackup')}
         </a>
       )}

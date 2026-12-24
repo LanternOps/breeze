@@ -142,6 +142,13 @@ vi.mock('../../services/backupHealthReadModel', () => ({
   getProviderAttentionItems: (...a: unknown[]) => getProviderAttentionItemsMock(...(a as [])),
 }));
 
+// Its own queries are covered by backupRestorePoints.integration.test.ts.
+const readProviderBackupsMock = vi.fn(async (..._args: unknown[]) => ({ hasBackup: false, deviceIds: [] as string[] }));
+vi.mock('../../services/backupRestorePoints', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/backupRestorePoints')>()),
+  readProviderBackups: (...a: unknown[]) => readProviderBackupsMock(...a),
+}));
+
 const getStorageByProviderMock = vi.fn(async (..._args: unknown[]) => [] as unknown[]);
 
 vi.mock('../../services/backupStorageByProvider', () => ({
@@ -1945,15 +1952,16 @@ describe('backup dashboard routes', () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValue([]);
     });
 
-    it('counts a provider-covered device as protected', async () => {
-      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
-      getProviderCoverageMock.mockResolvedValueOnce(
-        new Map([[DEVICE_ID, { covered: true, health: 'healthy' }]]),
-      );
+    it.each([
+      ['a covered device', { hasBackup: true, deviceIds: [DEVICE_ID] }, { protectedDevices: 1, nothingBackedUp: false }],
+      ['a backup of something that is no device here', { hasBackup: true, deviceIds: [] }, { protectedDevices: 0, nothingBackedUp: false }],
+      ['nothing', { hasBackup: false, deviceIds: [] }, { protectedDevices: 0, nothingBackedUp: true }],
+    ])('says what is backed up when the provider has %s', async (_label, provider, coverage) => {
+      readProviderBackupsMock.mockResolvedValueOnce(provider);
 
       const body = await (await app.request('/backup/dashboard')).json();
 
-      expect(body.data.coverage.protectedDevices).toBe(1);
+      expect(body.data.coverage).toEqual(coverage);
     });
 
     it('appends critical provider rows to attentionItems with a provider: id', async () => {
@@ -2003,8 +2011,7 @@ describe('backup dashboard routes', () => {
 
     it('survives a read-model failure without 500ing the dashboard', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
-      getProviderCoverageMock.mockRejectedValueOnce(new Error('boom'));
-      getProviderAttentionItemsMock.mockRejectedValueOnce(new Error('boom'));
+      readProviderBackupsMock.mockRejectedValueOnce(new Error('boom'));
 
       const res = await app.request('/backup/dashboard');
 
@@ -2013,6 +2020,7 @@ describe('backup dashboard routes', () => {
       // Degraded, but never an implied all-clear.
       expect(body.data.attentionError).toBe(true);
       expect(body.data.overdueError).toBe(true);
+      expect(body.data.coverage.nothingBackedUp).toBe(false);
     });
 
     it('says the overdue list is unknown when the assigned devices could not be read', async () => {

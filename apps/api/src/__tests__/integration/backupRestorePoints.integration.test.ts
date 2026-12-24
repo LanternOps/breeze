@@ -1,16 +1,20 @@
 /**
- * Integration test: two reads that a mocked query cannot prove.
+ * Integration test: reads that a mocked query cannot prove.
  *
- * `readRestorePoints` aggregates over a correlated subquery, and
- * `systemStateOnlyJobIds` reads the selection a job stored as JSON. Both run
+ * `readRestorePoints` and `readProviderBackups` aggregate over a join, and
+ * `systemStateOnlyJobIds` reads the selection a job stored as JSON. All run
  * against real Postgres as the unprivileged `breeze_app` role.
  */
 import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { withDbAccessContext } from '../../db';
-import { backupConfigs, backupJobs, backupSnapshots, devices } from '../../db/schema';
-import { readRestorePoints } from '../../services/backupRestorePoints';
+import {
+  backupConfigs, backupJobs, backupProviderConnections, backupProviderCustomers, backupProviderDevices, backupSnapshots, devices,
+} from '../../db/schema';
+import type { AuthContext } from '../../middleware/auth';
+import { loadSnapshotWithSiteAccess } from '../../services/aiToolsBackupShared';
+import { readProviderBackups, readRestorePoints } from '../../services/backupRestorePoints';
 import { snapshotVmRestoreRefusal, systemStateOnlyJobIds } from '../../services/vmRestoreEligibility';
 import { createOrganization, createPartner, createSite } from './db-utils';
 import { getTestDb } from './setup';
@@ -54,7 +58,23 @@ async function seedOrg() {
       .returning();
     return row!;
   };
-  return { orgId: org.id, device, job, snapshot };
+  const unique = randomUUID().slice(0, 8);
+  /** A machine or mailbox that a connected provider backs up; without `breezeDeviceId` it is no device here. */
+  const atProvider = async (over: Partial<typeof backupProviderDevices.$inferInsert> = {}) => {
+    const db = getTestDb();
+    const keys = { partnerId: partner.id, provider: 'cove' as const };
+    const [connection] = await db.insert(backupProviderConnections)
+      .values({ ...keys, name: `Cove ${randomUUID()}`, credentialsEncrypted: 'enc:test', vendorRootId: randomUUID().slice(0, 8), vendorRootName: 'Root' })
+      .returning();
+    const [customer] = await db.insert(backupProviderCustomers)
+      .values({ connectionId: connection!.id, partnerId: partner.id, vendorCustomerId: randomUUID(), vendorCustomerName: unique, orgId: org.id, mappingSource: 'manual' })
+      .returning();
+    await db.insert(backupProviderDevices).values({
+      ...keys, connectionId: connection!.id, customerId: customer!.id, orgId: org.id, vendorDeviceId: randomUUID(), vendorDeviceName: 'SRV',
+      status: 'completed', lastSuccessAt: new Date(), lastSessionAt: new Date(), ...over,
+    });
+  };
+  return { orgId: org.id, device, job, snapshot, atProvider };
 }
 
 describe('readRestorePoints', () => {
@@ -73,9 +93,46 @@ describe('readRestorePoints', () => {
     expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 3, deviceIds: [twice.id] });
   });
 
+  it('does not name a device whose only restore point failed its integrity check', async () => {
+    const seed = await seedOrg();
+    const broken = await seed.device();
+    await seed.snapshot(broken.id, { integrityStatus: 'attestation_failed' });
+    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 1, deviceIds: [] });
+    await seed.snapshot(broken.id);
+    expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 2, deviceIds: [broken.id] });
+  });
+
   it('answers with nothing for an organization without a backup', async () => {
     const seed = await seedOrg();
     expect(await asOrg(seed.orgId, () => readRestorePoints(seed.orgId))).toEqual({ count: 0, deviceIds: [] });
+  });
+});
+
+describe('readProviderBackups', () => {
+  it('names a device that the provider covers, without any backup policy here', async () => {
+    const seed = await seedOrg();
+    const covered = await seed.device();
+    const failing = await seed.device();
+    const gone = await seed.device('decommissioned');
+    await seed.atProvider({ breezeDeviceId: covered.id });
+    await seed.atProvider({ breezeDeviceId: failing.id, status: 'failed', lastSuccessAt: null });
+    await seed.atProvider({ breezeDeviceId: gone.id });
+    await (await seedOrg()).atProvider();
+
+    const read = (allowed: string[] | null) => asOrg(seed.orgId, () => readProviderBackups(seed.orgId, allowed));
+    expect(await read(null)).toEqual({ hasBackup: true, deviceIds: [covered.id] });
+    // A caller limited to sites learns only of the devices there.
+    expect(await read([failing.id])).toEqual({ hasBackup: false, deviceIds: [] });
+    expect(await read([])).toEqual({ hasBackup: false, deviceIds: [] });
+  });
+
+  it('says that there is a backup of something that is no device here', async () => {
+    const seed = await seedOrg();
+    const read = (allowed: string[] | null) => asOrg(seed.orgId, () => readProviderBackups(seed.orgId, allowed));
+    expect(await read(null)).toEqual({ hasBackup: false, deviceIds: [] });
+    await seed.atProvider({ accountType: 'm365' });
+    expect(await read(null)).toEqual({ hasBackup: true, deviceIds: [] });
+    expect(await read([(await seed.device()).id])).toEqual({ hasBackup: false, deviceIds: [] });
   });
 });
 
@@ -95,5 +152,14 @@ describe('systemStateOnlyJobIds', () => {
     const machine = await seed.snapshot(deviceId, { jobId: wholeMachine.id, backupType: 'system_image' });
     expect(await asOrg(seed.orgId, () => snapshotVmRestoreRefusal(restorePoint, 'hyperv'))).toMatchObject({ reason: 'system_state' });
     expect(await asOrg(seed.orgId, () => snapshotVmRestoreRefusal(machine, 'hyperv'))).toBeNull();
+
+    // The AI tools load the restore point themselves, and refuse the same ones.
+    const auth = { orgCondition: () => undefined } as unknown as AuthContext;
+    const asTool = (snapshotId: string) => asOrg(seed.orgId, async () => {
+      const loaded = await loadSnapshotWithSiteAccess(auth, snapshotId);
+      return 'error' in loaded ? loaded : snapshotVmRestoreRefusal(loaded.snapshot, 'hyperv');
+    });
+    expect(await asTool(restorePoint.id)).toMatchObject({ reason: 'system_state' });
+    expect(await asTool(machine.id)).toBeNull();
   });
 });

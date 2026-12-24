@@ -637,7 +637,7 @@ describe('BackupDashboard usage history chart', () => {
     try {
       serveOverview({
         overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
-        coverage: { protectedDevices: 0 }, totals: { jobs: 0, snapshots: 0 },
+        coverage: { protectedDevices: 0, nothingBackedUp: true }, totals: { jobs: 0, snapshots: 0 },
       });
       render(<BackupDashboard />);
       for (const note of await screen.findAllByTestId('backup-nothing-yet')) expect(within(note).queryByRole('link')).toBeNull();
@@ -649,7 +649,7 @@ describe('BackupDashboard usage history chart', () => {
   it('says nothing is backed up yet, and where to set it up, in place of an all-clear', async () => {
     serveOverview({
       overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
-      coverage: { protectedDevices: 0 }, totals: { jobs: 0, snapshots: 0 },
+      coverage: { protectedDevices: 0, nothingBackedUp: true }, totals: { jobs: 0, snapshots: 0 },
     });
     render(<BackupDashboard />);
     const notes = await screen.findAllByTestId('backup-nothing-yet');
@@ -661,6 +661,36 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText(/Nothing overdue/)).toBeNull();
     expect(screen.queryByText(/Backup health looks good/)).toBeNull();
     expect(screen.getByTestId('backup-stat-devices_covered')).toHaveTextContent('Devices with a restore point');
+  });
+
+  it('opens the profiles when the link to set up a backup is clicked', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: true }, totals: { jobs: 0, snapshots: 0 },
+    });
+    window.history.replaceState({}, '', '/backup');
+    const router = installAstroClientRouterStandIn();
+    try {
+      render(<BackupDashboard />);
+      const [note] = await screen.findAllByTestId('backup-nothing-yet');
+      fireEvent.click(within(note!).getByRole('link'));
+      expect(router.intercepted).toHaveLength(0);
+      await waitFor(() => expect(screen.queryByTestId('backup-nothing-yet')).toBeNull());
+      expect(window.location.hash).toBe('#profiles');
+    } finally {
+      router.uninstall();
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('does not say that nothing is backed up when the server knows of a backup elsewhere', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: false }, totals: { jobs: 0, snapshots: 0 },
+    });
+    render(<BackupDashboard />);
+    expect(await screen.findByText(/Nothing overdue/)).toBeTruthy();
+    expect(screen.queryByTestId('backup-nothing-yet')).toBeNull();
   });
 
   it('shows the reason of a recent job without internal tags, and the site of an overdue device', async () => {

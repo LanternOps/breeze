@@ -4,7 +4,8 @@ import { db } from '../db';
 import { backupJobs } from '../db/schema';
 import { resolveSnapshotPlatform } from './bareMetalRebuildSchemas';
 
-type SnapshotSource = { backupType?: string | null; metadata?: unknown; layoutManifest?: unknown; jobId?: string | null };
+/** `jobId` is required: a caller that leaves it out would let a backup of the system state pass. */
+type SnapshotSource = { backupType?: string | null; metadata?: unknown; layoutManifest?: unknown; jobId: string | null };
 
 /**
  * Which of these jobs ran a system image selection without the whole machine.

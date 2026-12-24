@@ -1,4 +1,4 @@
-import { readRestorePoints } from '../../services/backupRestorePoints';
+import { readProviderBackups, readRestorePoints } from '../../services/backupRestorePoints';
 import { laterCheckpointSql, unpromotedPartSql } from '../../services/backupSeedProtection';
 import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
@@ -762,24 +762,22 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
     ? recentJobsRaw.filter((r) => allowedDeviceIds.includes(r.job.deviceId))
     : recentJobsRaw;
 
-  const assignedDeviceIds = assignedDevices.map((a) => a.deviceId);
-
   // One try/catch and one savepoint for the whole provider block, all or
   // nothing: a transient failure here must degrade the panel, not 500 the
   // dashboard — and must SAY it degraded, so the UI never renders "no devices
   // need backup" it cannot vouch for. There is one flag for the four reads, so
   // partial results have nothing to report them with.
   let overdue: { devices: OverdueDevice[]; total: number } = { devices: [], total: 0 };
-  let providerCoverage = new Map<string, { covered: boolean; health: string }>();
+  let providerBackups: Awaited<ReturnType<typeof readProviderBackups>> = { hasBackup: false, deviceIds: [] };
   let providerAttention: AttentionItem[] = [];
   let largeBackups: Awaited<ReturnType<typeof getLargeBackupAttention>> = [];
   let providerError = false;
   try {
     // In sequence, not Promise.all: a read still running when a sibling fails
     // would carry on after the savepoint has rolled back.
-    [overdue, providerCoverage, providerAttention, largeBackups] = await withDbTransaction(async () => [
+    [overdue, providerBackups, providerAttention, largeBackups] = await withDbTransaction(async () => [
       await resolveOverdueDevices(orgId, assignedDevices),
-      await getProviderCoverageForDevices(orgId, assignedDeviceIds),
+      await readProviderBackups(orgId, allowedDeviceIds),
       noSiteAllowedDevices
         ? ([] as AttentionItem[])
         : ((await getProviderAttentionItems(orgId, {
@@ -796,10 +794,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
   // Protected means there is something to restore: a restore point here, or one
   // at the vendor, which counts even when no first-party policy is assigned to
   // the device (spec D4). A policy alone has stored nothing yet.
-  const protectedDevices = new Set(devicesWithRestorePoint);
-  for (const [deviceId, coverage] of providerCoverage) {
-    if (coverage.covered) protectedDevices.add(deviceId);
-  }
+  const protectedDevices = new Set([...devicesWithRestorePoint, ...providerBackups.deviceIds]);
 
   const attentionItems = [...withLargeBackupAttention(attention.items, largeBackups), ...providerAttention];
 
@@ -853,6 +848,9 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
       },
       coverage: {
         protectedDevices: protectedDevices.size,
+        // No device with a restore point, and nothing at a vendor either, which
+        // may keep backups of machines and mailboxes that are no device here.
+        nothingBackedUp: !providerError && protectedDevices.size === 0 && !providerBackups.hasBackup,
       },
       latestJobs,
       // #2562: the Overview "Storage by Provider" panel read this key from the

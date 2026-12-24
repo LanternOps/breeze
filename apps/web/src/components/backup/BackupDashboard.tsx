@@ -174,7 +174,7 @@ function BackupDashboardInner() {
       const overdueFailed = typeof overview.overdueError === 'boolean' ? overview.overdueError : attentionFailed;
       setAttentionUnknown(attentionFailed);
       setOverdueUnknown(overdueFailed);
-      setNothingBackedUp(overview.coverage?.protectedDevices === 0 && !overdueFailed);
+      setNothingBackedUp(overview.coverage?.nothingBackedUp === true && !overdueFailed);
 
       // Build stats from structured API response or accept pre-built stats array
       if (Array.isArray(overview.stats)) {
