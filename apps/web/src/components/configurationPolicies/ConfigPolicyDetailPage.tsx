@@ -3,7 +3,10 @@ import Breadcrumbs from "../layout/Breadcrumbs";
 import { useJwtClaims } from "@/lib/authScope";
 import { usePermissions } from "@/lib/permissions";
 import { extractApiError } from "@/lib/apiError";
-import { useHashTab } from "@/lib/useHashState";
+import { parseHashGrammar } from "@/lib/hashParams";
+import { keepHashAcrossOrgSwitch } from "@/lib/orgSwitch";
+import { useHashState } from "@/lib/useHashState";
+import { orgAgnosticListHash } from "@/lib/useListUrlState";
 import { fetchWithAuth, useAuthStore } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useTranslation } from "react-i18next";
@@ -44,7 +47,7 @@ import UnavailableFeaturePanel from './page/UnavailableFeaturePanel';
 import CopyPolicyDialog from './page/CopyPolicyDialog';
 import { creatorKind } from './page/policyOwner';
 import PolicyFeatureEditor from './page/PolicyFeatureEditor';
-import ComplianceStatusTab from './ComplianceStatusTab';
+import ComplianceStatusTab, { COMPLIANCE_STATUS_FILTERS } from './ComplianceStatusTab';
 import PolicyCreateHeader from './page/PolicyCreateHeader';
 import { usePolicyDraft, type CreatedPolicy } from './page/usePolicyDraft';
 import { useDraftParent } from './page/useDraftParent';
@@ -112,7 +115,9 @@ const HASH_REQUESTS: HashRequest[] = [
   OVERVIEW_HASH_ALIAS,
 ];
 
-// Adopt the hash before paint on the client, as useHashTab does; useEffect on
+const KEPT_HASH = { tabs: HASH_REQUESTS, filters: COMPLIANCE_STATUS_FILTERS };
+
+// Adopt the hash before paint on the client, as useHashState does; useEffect on
 // the server, where layout effects warn.
 const useIsomorphicLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
@@ -147,7 +152,13 @@ export default function ConfigPolicyDetailPage({
   // resolved without mounting the wrong feature first. The hash is not
   // available during SSR, so both start at the server-rendered default
   // (#2421).
-  const [requested, setRequested] = useHashTab<HashRequest>(HASH_REQUESTS, FIRST_RAIL_FEATURE);
+  // Compliance Status keeps its filter and page after the feature
+  // (`#compliance_status&status=error`), so only the head of the hash is read.
+  const [requested, setRequested] = useHashState<HashRequest>(FIRST_RAIL_FEATURE, (hash) =>
+    HASH_REQUESTS.find((request) => request === parseHashGrammar(hash, HASH_REQUESTS).tab),
+  );
+  // The feature and the filter of its list stay when the header switches the organization.
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, KEPT_HASH)), []);
   const [shown, setShown] = useState<RailKey>(FIRST_RAIL_FEATURE);
   const shownRef = useRef<RailKey>(shown);
   shownRef.current = shown;
@@ -867,7 +878,7 @@ export default function ConfigPolicyDetailPage({
           </PolicyCreateContext.Provider>
           {/* Compliance Status: read-only results; the `compliance` feature is the rule editor. */}
           {shown === "compliance_status" && id && policy && (
-            <ComplianceStatusTab policyId={id} mspManaged={policy.orgId === null} />
+            <ComplianceStatusTab policyId={id} />
           )}
         </section>
       </div>

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { orgSwitchKeptHash } from '@/lib/orgSwitch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The viewer's permissions come from the auth store (UX only). Default: a
@@ -541,15 +542,24 @@ describe('ConfigPolicyDetailPage — URL hash deep-linking', () => {
     expect(screen.getByTestId('backup-tab-editor')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('config-policy-rail-tab-compliance_status'));
     expect(window.location.hash).toBe('#compliance_status');
-    expect(screen.queryByTestId('compliance-status-unavailable')).toBeNull();
+    expect(screen.getByTestId('compliance-status-tab')).toBeInTheDocument();
   });
 
-  it('Compliance Status of an MSP-managed policy says it is not available', async () => {
-    window.location.hash = '#compliance_status';
+  it('opens Compliance Status of an MSP-managed policy with the filter of the link', async () => {
+    window.location.hash = '#compliance_status&status=error';
     mockPolicy({ orgId: null, partnerId: 'partner-1' });
     render(<ConfigPolicyDetailPage policyId="pol-1" />);
 
-    expect(await screen.findByTestId('compliance-status-unavailable')).toBeInTheDocument();
+    expect(await screen.findByTestId('compliance-status-tab')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/policies/pol-1/compliance?page=1&limit=50&status=error', expect.anything(),
+    ));
+    expect(window.location.hash).toBe('#compliance_status&status=error');
+    // The header's organization switch keeps the place, but not the page of the list.
+    window.history.replaceState(null, '', '#compliance_status&status=error&page=3');
+    expect(orgSwitchKeptHash()).toBe('compliance_status&status=error');
+    openFeature('backup');
+    expect(orgSwitchKeptHash()).toBe('backup');
   });
 
   it('the rail states each feature from this policy and its parent', async () => {

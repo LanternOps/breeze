@@ -67,6 +67,11 @@ export type OverdueDevice = {
   lastBackup?: string;
   schedule?: string;
   owner?: string;
+  online?: boolean;
+  /** A backup of it is pending or running. */
+  running?: boolean;
+  /** A run would start a backup on it now. */
+  canStart?: boolean;
 };
 
 export type StorageProvider = {

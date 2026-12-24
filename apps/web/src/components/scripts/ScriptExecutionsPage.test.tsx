@@ -65,7 +65,7 @@ const DETAIL_URL = `/scripts/executions/${EXECUTION_ID}`;
 function mockApi(detail: () => Response) {
   fetchWithAuthMock.mockImplementation(async (url: string) => {
     if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-    if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+    if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
     if (url === '/devices') return jsonResponse({ devices: [] });
     if (url === '/orgs/sites') return jsonResponse({ sites: [] });
     if (url === DETAIL_URL) return detail();
@@ -131,7 +131,7 @@ describe('ScriptExecutionsPage', () => {
   it('keeps the modal usable when the detail fetch rejects outright', async () => {
     fetchWithAuthMock.mockImplementation(async (url: string) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/devices') return jsonResponse({ devices: [] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === DETAIL_URL) throw new Error('network down');
@@ -159,7 +159,7 @@ describe('ScriptExecutionsPage', () => {
     let executionListCalls = 0;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) {
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
         executionListCalls += 1;
         return jsonResponse({ executions: [listRow] });
       }
@@ -213,7 +213,7 @@ describe('ScriptExecutionsPage', () => {
     let executionListCalls = 0;
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) {
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
         executionListCalls += 1;
         return jsonResponse({ executions: [listRow] });
       }
@@ -246,7 +246,7 @@ describe('ScriptExecutionsPage post-run navigation (#4886 mirror)', () => {
     const { navigateTo } = await import('@/lib/navigation');
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
@@ -270,7 +270,7 @@ describe('ScriptExecutionsPage post-run navigation (#4886 mirror)', () => {
     vi.mocked(navigateTo).mockClear();
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
@@ -296,7 +296,7 @@ describe('ScriptExecutionsPage post-run navigation (#4886 mirror)', () => {
     const { navigateTo } = await import('@/lib/navigation');
     fetchWithAuthMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === `/scripts/${SCRIPT_ID}/execute` && init?.method === 'POST') {
         return jsonResponse({
@@ -343,7 +343,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
     let answer!: (response: Response) => void;
     fetchWithAuthMock.mockImplementation(async (url: string) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url === DETAIL_URL) return new Promise<Response>((resolve) => { answer = resolve; });
       return jsonResponse({}, 404);
@@ -376,7 +376,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
     const answers: Record<string, (response: Response) => void> = {};
     fetchWithAuthMock.mockImplementation(async (url: string) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow, other] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow, other] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url.startsWith('/scripts/executions/')) return new Promise<Response>((resolve) => { answers[url] = resolve; });
       return jsonResponse({}, 404);
@@ -398,7 +398,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
     const answers: Record<string, (response: Response) => void> = {};
     fetchWithAuthMock.mockImplementation(async (url: string) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [listRow, other] });
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [listRow, other] });
       if (url === '/orgs/sites') return jsonResponse({ sites: [] });
       if (url.startsWith('/scripts/executions/')) return new Promise<Response>((resolve) => { answers[url] = resolve; });
       return jsonResponse({}, 404);
@@ -427,7 +427,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
       const row = () => (ended ? listRow : { ...listRow, status, duration: undefined, exitCode: undefined });
       fetchWithAuthMock.mockImplementation(async (url: string) => {
         if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-        if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [row()] });
+        if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [row()] });
         if (url === '/orgs/sites') return jsonResponse({ sites: [] });
         if (url === DETAIL_URL) return jsonResponse({ ...row(), stdout: ended ? 'WRITTEN AT THE END' : null });
         return jsonResponse({}, 404);
@@ -454,7 +454,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
       const answers: Array<(response: Response) => void> = [];
       fetchWithAuthMock.mockImplementation(async (url: string) => {
         if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-        if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: [ended ? listRow : running] });
+        if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: [ended ? listRow : running] });
         if (url === '/orgs/sites') return jsonResponse({ sites: [] });
         if (url === DETAIL_URL) return new Promise<Response>((resolve) => { answers.push(resolve); });
         return jsonResponse({}, 404);
@@ -475,7 +475,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
       let listed = true;
       fetchWithAuthMock.mockImplementation(async (url: string) => {
         if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-        if (url === `/scripts/${SCRIPT_ID}/executions`) return jsonResponse({ executions: listed ? [running] : [] });
+        if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return jsonResponse({ executions: listed ? [running] : [] });
         if (url === '/orgs/sites') return jsonResponse({ sites: [] });
         if (url === DETAIL_URL) return jsonResponse(ended ? { ...listRow, stdout: 'WRITTEN AT THE END' } : { ...running, stdout: null });
         return jsonResponse({}, 404);
@@ -495,7 +495,7 @@ describe('ScriptExecutionsPage — the output in the details window', () => {
 describe('ScriptExecutionsPage: the list updates by itself', () => {
   let hidden = false;
   let status = 'queued';
-  const listCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => url === `/scripts/${SCRIPT_ID}/executions`).length;
+  const listCalls = () => fetchWithAuthMock.mock.calls.filter(([url]) => String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)).length;
   const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
   const setHidden = (value: boolean) => act(async () => {
     hidden = value;
@@ -510,7 +510,7 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible'));
     fetchWithAuthMock.mockImplementation(async (url: string) => {
       if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script });
-      if (url === `/scripts/${SCRIPT_ID}/executions`) {
+      if (String(url).startsWith(`/scripts/${SCRIPT_ID}/executions?`)) {
         return jsonResponse({ executions: [{ id: 'e1', scriptId: SCRIPT_ID, scriptName: script.name, deviceId: 'd1', deviceHostname: 'alpha-01', status, startedAt: '2026-09-01T00:00:00.000Z' }] });
       }
       return jsonResponse({ sites: [] });
@@ -566,7 +566,7 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
     const holdLists = () => {
       const usual = fetchWithAuthMock.getMockImplementation()!;
       fetchWithAuthMock.mockImplementation((url: string, init?: never) => {
-        if (url !== `/scripts/${SCRIPT_ID}/executions`) return usual(url, init);
+        if (!url.startsWith(`/scripts/${SCRIPT_ID}/executions?`)) return usual(url, init);
         return new Promise<Response>((resolve) => {
           answers.push((answer) => act(async () => {
             if (answer === 'fails') return resolve(jsonResponse({ error: 'x' }, 500));

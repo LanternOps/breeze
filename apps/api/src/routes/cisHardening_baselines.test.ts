@@ -178,6 +178,16 @@ describe('CIS hardening routes', () => {
       expect(body.pagination.total).toBe(1);
     });
 
+    it.each([['empty', ''], ['over 100 characters', 'x'.repeat(101)], ['a null character', '%00']])(
+      'answers 400 for a search that is %s',
+      async (_name, search) => {
+        const res = await app.request(`/cis/baselines?search=${search}`, {
+          headers: { Authorization: 'Bearer token' }
+        });
+        expect(res.status).toBe(400);
+      }
+    );
+
     it('filters by osType', async () => {
       vi.mocked(db.select)
         .mockReturnValueOnce({

@@ -269,7 +269,8 @@ function mapJob(raw: BackupJobRaw, t: TFunction<'backup'>): BackupJob {
   };
 }
 
-export default function BackupJobList() {
+/** Another `readAgain` reads the list again. */
+export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   const { t } = useTranslation('backup');
   // Labels live here rather than on the module-scope `statusConfig` so they
   // resolve against the active locale on every render instead of freezing
@@ -361,7 +362,7 @@ export default function BackupJobList() {
 
   useEffect(() => {
     fetchJobs();
-  }, [fetchJobs]);
+  }, [fetchJobs, readAgain]);
 
   // Poll while any job is running so live progress and speed keep updating.
   const hasRunning = useMemo(() => jobs.some((job) => job.status === 'running'), [jobs]);
