@@ -359,7 +359,15 @@
     "huntressOpenIncidents": "Huntress Incidentes abiertos",
     "loadingEDRPosture": "Cargando postura EDR...",
     "sentineloneActiveThreats": "SentinelOne Amenazas activas",
-    "sentineloneAgents": "Agentes SentinelOne"
+    "sentineloneAgents": "Agentes SentinelOne",
+    "highOrCriticalCount_one": "{{count}} alta/crítica",
+    "highOrCriticalCount_other": "{{count}} altas/críticas",
+    "infectedCount_one": "{{count}} infectado",
+    "infectedCount_other": "{{count}} infectados",
+    "offlineCount_one": "{{count}} sin conexión",
+    "offlineCount_other": "{{count}} sin conexión",
+    "unmappedCount_one": "{{count}} sin asignar",
+    "unmappedCount_other": "{{count}} sin asignar"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",

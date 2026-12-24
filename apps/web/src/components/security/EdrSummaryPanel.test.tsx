@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 
 const { fetchWithAuth } = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth
 }));
 
+import { i18n, loadLocale } from '@/lib/i18n';
 import EdrSummaryPanel from './EdrSummaryPanel';
 
 function ok(b: unknown) {
@@ -281,4 +282,32 @@ describe('EdrSummaryPanel security agent coverage', () => {
     expect(errSpy.mock.calls.some((c) => String(c[1]).includes('malformed coverage response'))).toBe(true);
     errSpy.mockRestore();
   });
+});
+
+describe('the counts under the cards', () => {
+  const s1 = (count: number) => ({ integration: { id: 's1' }, summary: { ...s1Unconfigured.summary, infectedAgents: count, highOrCriticalThreats: count } });
+  const huntress = (count: number) => ({ integration: { id: 'h1' }, coverage: { totalAgents: 9, mappedAgents: 5, unmappedAgents: count, offlineAgents: count }, incidents: { open: 0 } });
+  const show = async (count: number) => {
+    routeStatus(s1(count), huntress(count), coveragePayload);
+    render(<EdrSummaryPanel />);
+    await screen.findByTestId('edr-card-s1-coverage');
+    return ['edr-card-s1-active-threats', 'edr-card-s1-coverage', 'edr-card-huntress-coverage'].map((id) => screen.getByTestId(id).textContent);
+  };
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  it('read as before in English', async () => {
+    const [threats, infected, agents] = await show(3);
+    expect(threats).toContain('3 high/critical');
+    expect(infected).toContain('3 infected');
+    expect(agents).toContain('3 offline, 3 unmapped');
+  });
+
+  it.each([[1, '1 infecté', '1 hors ligne, 1 non associé'], [3, '3 infectés', '3 hors ligne, 3 non associés']])(
+    'follow the language and the number %i', async (count, infectedText, agentsText) => {
+      await loadLocale('fr-FR');
+      await i18n.changeLanguage('fr-FR');
+      const [, infected, agents] = await show(count);
+      expect(infected?.endsWith(infectedText)).toBe(true);
+      expect(agents?.endsWith(agentsText)).toBe(true);
+    });
 });

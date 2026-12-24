@@ -101,6 +101,8 @@ interface OrgState {
   enrollmentDefaults: ResolvedEnrollmentDefaults | null;
   isLoading: boolean;
   error: string | null;
+  /** The last read of the organizations was refused (403): reading again cannot help. */
+  organizationsDenied: boolean;
   /**
    * Flips true the first time `fetchOrganizations` completes successfully this
    * session (never persisted — resets each load). Lets consumers tell "the org
@@ -165,6 +167,7 @@ export const useOrgStore = create<OrgState>()(
       enrollmentDefaults: null,
       isLoading: false,
       error: null,
+      organizationsDenied: false,
       organizationsLoaded: false,
       serviceManagementMode: 'native',
       recentOrgIds: [],
@@ -275,7 +278,7 @@ export const useOrgStore = create<OrgState>()(
       fetchOrganizations: async () => {
         const { currentPartnerId } = get();
 
-        set({ isLoading: true, error: null });
+        set({ isLoading: true, error: null, organizationsDenied: false });
         try {
           // Walk every page (#3446): the server clamps limit to 100, so a
           // single request truncates past-100 tenants. This store feeds the
@@ -287,6 +290,7 @@ export const useOrgStore = create<OrgState>()(
               `/orgs/organizations?page=${page}&limit=${limit}${partnerParam}`
             );
             if (!response.ok) {
+              if (response.status === 403) set({ organizationsDenied: true });
               throw new Error('Failed to fetch organizations');
             }
             return response.json();

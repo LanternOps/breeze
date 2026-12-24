@@ -43,6 +43,15 @@ describe('org store', () => {
     });
   });
 
+  it('fetchOrganizations tells a refusal from a fault, and forgets it on the next read', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ error: 'Forbidden' }, false, 403));
+    await useOrgStore.getState().fetchOrganizations();
+    expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsDenied: true });
+    fetchWithAuthMock.mockResolvedValueOnce(makeResponse({}, false, 500));
+    await useOrgStore.getState().fetchOrganizations();
+    expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsDenied: false });
+  });
+
   it('fetchOrganizations auto-selects first org and loads its sites', async () => {
     useOrgStore.setState({ currentPartnerId: 'partner-1' });
 

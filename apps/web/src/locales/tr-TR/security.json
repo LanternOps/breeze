@@ -359,7 +359,15 @@
     "huntressOpenIncidents": "Huntress Açık Olaylar",
     "loadingEDRPosture": "EDR duruşu yükleniyor...",
     "sentineloneActiveThreats": "SentinelOne Aktif Tehditler",
-    "sentineloneAgents": "SentinelOne Temsilcileri"
+    "sentineloneAgents": "SentinelOne Temsilcileri",
+    "highOrCriticalCount_one": "{{count}} yüksek/kritik",
+    "highOrCriticalCount_other": "{{count}} yüksek/kritik",
+    "infectedCount_one": "{{count}} virüslü",
+    "infectedCount_other": "{{count}} virüslü",
+    "offlineCount_one": "{{count}} çevrimdışı",
+    "offlineCount_other": "{{count}} çevrimdışı",
+    "unmappedCount_one": "{{count}} eşlenmemiş",
+    "unmappedCount_other": "{{count}} eşlenmemiş"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
