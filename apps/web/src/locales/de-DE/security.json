@@ -1346,7 +1346,8 @@
       "none": "– keine –",
       "daysNoneEveryDay": "Tage (keine = jeden Tag)",
       "timezoneOptional": "Zeitzone (optional)",
-      "enabled": "Aktiviert"
+      "enabled": "Aktiviert",
+      "chooseOrganization": "Organisation auswählen"
     },
     "fields": {
       "signer": "Unterzeichner",

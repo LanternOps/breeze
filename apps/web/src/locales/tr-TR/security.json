@@ -1346,7 +1346,8 @@
       "none": "— yok —",
       "daysNoneEveryDay": "Günler (yok = her gün)",
       "timezoneOptional": "Saat Dilimi (isteğe bağlı)",
-      "enabled": "Etkin"
+      "enabled": "Etkin",
+      "chooseOrganization": "Bir kuruluş seçin"
     },
     "fields": {
       "signer": "İmzalayan",

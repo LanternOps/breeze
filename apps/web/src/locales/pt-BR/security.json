@@ -1346,7 +1346,8 @@
       "none": "— nenhum —",
       "daysNoneEveryDay": "Dias (nenhum = todos os dias)",
       "timezoneOptional": "Fuso horário (opcional)",
-      "enabled": "Ativada"
+      "enabled": "Ativada",
+      "chooseOrganization": "Escolha uma organização"
     },
     "fields": {
       "signer": "Signatário",

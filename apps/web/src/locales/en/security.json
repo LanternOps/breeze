@@ -1346,7 +1346,8 @@
       "none": "— none —",
       "daysNoneEveryDay": "Days (none = every day)",
       "timezoneOptional": "Timezone (optional)",
-      "enabled": "Enabled"
+      "enabled": "Enabled",
+      "chooseOrganization": "Choose an organization"
     },
     "fields": {
       "signer": "Signer",
