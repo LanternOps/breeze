@@ -53,7 +53,7 @@ export default function VMRestoreConfirmStep({
         <div className="rounded-md border border-dashed bg-muted/30 p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
             <CheckCircle2 className="h-4 w-4 text-success" /> {t('vMRestoreConfirmStep.snapshot')} </div>
-          <p className="mt-2 text-xs text-muted-foreground">
+          <p data-testid="vm-restore-review-snapshot" className="mt-2 text-xs text-muted-foreground">
             {snapshotLabel ?? 'None selected'}
           </p>
         </div>

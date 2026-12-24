@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import VMRestoreWizard from './VMRestoreWizard';
 import { fetchWithAuth } from '../../stores/auth';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
@@ -215,6 +216,48 @@ describe('VMRestoreWizard', () => {
     expect(partial).toBeDisabled();
     expect(partial).toHaveTextContent('Incomplete backup');
     expect(partial).toHaveTextContent('virtual machine restores require a complete backup');
+  });
+
+  describe('with more backups than one screen holds', () => {
+    const many = [
+      ...Array.from({ length: 151 }, (_, i) => ({ id: `s-${i}`, label: null, deviceId: 'dev-a', deviceName: 'SRV-A', createdAt: new Date(Date.UTC(2026, 2, 28, 10) - i * 3_600_000).toISOString() })),
+      { id: 'b-0', label: 'Only one', deviceId: 'dev-b', deviceName: 'SRV-B', createdAt: '2025-01-01T10:00:00Z' },
+    ];
+    beforeEach(() => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (
+        String(input) === '/backup/snapshots' ? makeJsonResponse({ data: many }) : base(input, init)
+      ));
+    });
+
+    it('draws the newest first and more on request, and narrows to one device', async () => {
+      render(<VMRestoreWizard orgId="org-1" />);
+      expect(await screen.findAllByTestId('vm-restore-snapshot')).toHaveLength(12);
+      fireEvent.click(screen.getByTestId('snapshots-show-more'));
+      expect(screen.getAllByTestId('vm-restore-snapshot')).toHaveLength(24);
+
+      fireEvent.change(screen.getByTestId('vm-restore-device'), { target: { value: 'dev-b' } });
+      expect(screen.getAllByTestId('vm-restore-snapshot')).toHaveLength(1);
+      expect(screen.getByText('Only one')).toBeTruthy();
+      expect(screen.queryByTestId('snapshots-show-more')).toBeNull();
+    });
+
+    it('names a chosen snapshot without a label on Review by its time and device', async () => {
+      render(<VMRestoreWizard orgId="org-1" />);
+      fireEvent.click((await screen.findAllByTestId('vm-restore-snapshot'))[1]!);
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      const review = screen.getByTestId('vm-restore-review-snapshot');
+      expect(review).toHaveTextContent(formatDateTime(many[1]!.createdAt));
+      expect(review).toHaveTextContent('SRV-A');
+      expect(review).not.toHaveTextContent('None selected');
+    });
+
+    it('drops a chosen snapshot of a device that is no longer listed', async () => {
+      render(<VMRestoreWizard orgId="org-1" />);
+      fireEvent.click((await screen.findAllByTestId('vm-restore-snapshot'))[0]!);
+      fireEvent.change(screen.getByTestId('vm-restore-device'), { target: { value: 'dev-b' } });
+      expect(screen.getByTestId('vm-restore-missing')).toHaveTextContent('Choose a snapshot');
+    });
   });
 
   it('shows CPU, memory and disk chips from the hardware profile the snapshot list sends', async () => {

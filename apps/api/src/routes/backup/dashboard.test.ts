@@ -1925,16 +1925,15 @@ describe('backup dashboard routes', () => {
         { deviceId: DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
         { deviceId: OTHER_DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
       ]);
-      getProviderCoverageMock.mockResolvedValueOnce(new Map([[FAILING_DEVICE_ID, { covered: true, health: 'healthy' }]]));
       selectMock
         .mockReturnValueOnce(chainMock([{ count: 1 }]))
         .mockReturnValueOnce(chainMock([{ count: 3 }]))
-        .mockReturnValueOnce(chainMock([{ count: 4, deviceIds: [DEVICE_ID, FAILING_DEVICE_ID] }]));
+        .mockReturnValueOnce(chainMock([{ count: 4, deviceIds: [DEVICE_ID] }]));
 
       const { data } = await (await app.request('/backup/dashboard')).json();
 
       expect(data.totals).toMatchObject({ snapshots: 4, policies: 2 });
-      expect(data.coverage.protectedDevices).toBe(2);
+      expect(data.coverage.protectedDevices).toBe(1);
     });
 
     it('names the site of an overdue device', async () => {

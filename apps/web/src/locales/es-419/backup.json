@@ -926,7 +926,8 @@
     "cancelRestoreMessage": "La restauración se detiene. Los archivos que ya se escribieron permanecen en el dispositivo, por lo que lo restaurado puede estar incompleto.",
     "keepRestoreRunning": "Dejar que continúe",
     "historyLoadFailed": "No se pudo leer el historial de restauraciones, así que Breeze no puede decir cuáles se ejecutaron.",
-    "filesLoadFailed": "No se pudieron leer los archivos de esta carpeta."
+    "filesLoadFailed": "No se pudieron leer los archivos de esta carpeta.",
+    "noSnapshotSelected": "Ninguna instantánea seleccionada"
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de gracia de la copia de seguridad inicial (días)",
@@ -1151,7 +1152,8 @@
     "chooseASnapshotToContinue": "Elige una instantánea para continuar.",
     "chooseATargetHostToContinue": "Elige un host de destino para continuar.",
     "chooseARebuildHostToContinue": "Elige un host de reconstrucción para continuar.",
-    "enterAnOutputPathToContinue": "Introduce la ruta de salida para continuar."
+    "enterAnOutputPathToContinue": "Introduce la ruta de salida para continuar.",
+    "allDevices": "Todos los dispositivos"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1789,5 +1791,9 @@
     "success_rate": "Tasa de éxito (24 h)",
     "devices_covered": "Dispositivos con punto de restauración",
     "storage_used": "Almacenamiento usado"
+  },
+  "snapshotCards": {
+    "shown": "Mostrando {{shown}} de {{total}}",
+    "showMore": "Mostrar más"
   }
 }

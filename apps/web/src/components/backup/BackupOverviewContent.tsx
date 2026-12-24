@@ -313,7 +313,11 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-lg border bg-card p-5 shadow-xs lg:col-span-2">
+        {/* The full list has eight columns and takes the whole row. */}
+        <div
+          data-testid="backup-jobs-card"
+          className={cn('min-w-0 rounded-lg border bg-card p-5 shadow-xs', showAllJobs ? 'lg:col-span-3' : 'lg:col-span-2')}
+        >
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.recentJobs')}</h3>
@@ -411,7 +415,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
           )}
         </div>
 
-        <div className="rounded-lg border bg-card p-5 shadow-xs">
+        <div className={cn('rounded-lg border bg-card p-5 shadow-xs', showAllJobs && 'lg:col-span-3')}>
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-base font-semibold text-foreground">{t('backupOverviewContent.storageByProvider')}</h3>

@@ -926,7 +926,8 @@
     "cancelRestoreMessage": "Geri yükleme durur. Yazılmış dosyalar cihazda kalır, bu nedenle geri yüklenenler eksik olabilir.",
     "keepRestoreRunning": "Devam etsin",
     "historyLoadFailed": "Geri yükleme geçmişi okunamadı; bu nedenle Breeze hangi geri yüklemelerin çalıştığını söyleyemiyor.",
-    "filesLoadFailed": "Bu klasördeki dosyalar okunamadı."
+    "filesLoadFailed": "Bu klasördeki dosyalar okunamadı.",
+    "noSnapshotSelected": "Anlık görüntü seçilmedi"
   },
   "sLAConfigDialog": {
     "seedGrace": "İlk yedekleme için ek süre (gün)",
@@ -1151,7 +1152,8 @@
     "chooseASnapshotToContinue": "Devam etmek için bir anlık görüntü seçin.",
     "chooseATargetHostToContinue": "Devam etmek için bir hedef ana bilgisayar seçin.",
     "chooseARebuildHostToContinue": "Devam etmek için bir yeniden oluşturma ana bilgisayarı seçin.",
-    "enterAnOutputPathToContinue": "Devam etmek için çıktı yolunu girin."
+    "enterAnOutputPathToContinue": "Devam etmek için çıktı yolunu girin.",
+    "allDevices": "Tüm cihazlar"
   },
   "vaultConfigDialog": {
     "device": "Cihaz",
@@ -1789,5 +1791,9 @@
     "success_rate": "Başarı oranı (24 sa)",
     "devices_covered": "Geri yükleme noktası olan cihazlar",
     "storage_used": "Kullanılan depolama"
+  },
+  "snapshotCards": {
+    "shown": "{{total}} kayıttan {{shown}} tanesi gösteriliyor",
+    "showMore": "Daha fazla göster"
   }
 }

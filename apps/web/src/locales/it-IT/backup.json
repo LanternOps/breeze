@@ -926,7 +926,8 @@
     "cancelRestoreMessage": "Il ripristino si interrompe. I file già scritti restano sul dispositivo, quindi quanto ripristinato può essere incompleto.",
     "keepRestoreRunning": "Lascia continuare",
     "historyLoadFailed": "Impossibile leggere la cronologia dei ripristini, quindi Breeze non può dire quali sono stati eseguiti.",
-    "filesLoadFailed": "Impossibile leggere i file di questa cartella."
+    "filesLoadFailed": "Impossibile leggere i file di questa cartella.",
+    "noSnapshotSelected": "Nessuno snapshot selezionato"
   },
   "sLAConfigDialog": {
     "seedGrace": "Periodo di tolleranza per il backup iniziale (giorni)",
@@ -1151,7 +1152,8 @@
     "chooseASnapshotToContinue": "Scegli uno snapshot per continuare.",
     "chooseATargetHostToContinue": "Scegli un host di destinazione per continuare.",
     "chooseARebuildHostToContinue": "Scegli un host di ricostruzione per continuare.",
-    "enterAnOutputPathToContinue": "Inserisci il percorso di output per continuare."
+    "enterAnOutputPathToContinue": "Inserisci il percorso di output per continuare.",
+    "allDevices": "Tutti i dispositivi"
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -1789,5 +1791,9 @@
     "success_rate": "Tasso di successo (24 ore)",
     "devices_covered": "Dispositivi con un punto di ripristino",
     "storage_used": "Spazio utilizzato"
+  },
+  "snapshotCards": {
+    "shown": "{{shown}} di {{total}} mostrati",
+    "showMore": "Mostra altri"
   }
 }

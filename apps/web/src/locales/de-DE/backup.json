@@ -926,7 +926,8 @@
     "cancelRestoreMessage": "Die Wiederherstellung wird angehalten. Bereits geschriebene Dateien bleiben auf dem Gerät, das Ergebnis kann also unvollständig sein.",
     "keepRestoreRunning": "Weiterlaufen lassen",
     "historyLoadFailed": "Der Wiederherstellungsverlauf konnte nicht gelesen werden. Breeze kann daher nicht sagen, welche Wiederherstellungen gelaufen sind.",
-    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden.",
+    "noSnapshotSelected": "Kein Snapshot ausgewählt"
   },
   "sLAConfigDialog": {
     "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
@@ -1151,7 +1152,8 @@
     "chooseASnapshotToContinue": "Wählen Sie einen Snapshot, um fortzufahren.",
     "chooseATargetHostToContinue": "Wählen Sie einen Zielhost, um fortzufahren.",
     "chooseARebuildHostToContinue": "Wählen Sie einen Rebuild-Host, um fortzufahren.",
-    "enterAnOutputPathToContinue": "Geben Sie den Ausgabepfad ein, um fortzufahren."
+    "enterAnOutputPathToContinue": "Geben Sie den Ausgabepfad ein, um fortzufahren.",
+    "allDevices": "Alle Geräte"
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -1789,5 +1791,9 @@
     "success_rate": "Erfolgsquote (24 Std.)",
     "devices_covered": "Geräte mit Wiederherstellungspunkt",
     "storage_used": "Belegter Speicher"
+  },
+  "snapshotCards": {
+    "shown": "{{shown}} von {{total}} angezeigt",
+    "showMore": "Mehr anzeigen"
   }
 }

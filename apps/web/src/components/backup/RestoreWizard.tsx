@@ -47,6 +47,7 @@ import {
   folderCheckState,
   selectedFolderFileTotal,
 } from './folderSelection';
+import { snapshotTitle } from './snapshotCards';
 import RestoreSnapshotStep, {
   SeedRestoreNotice,
   groupSnapshotsByDevice,
@@ -1018,7 +1019,8 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                     </p>
                   ) : null}
                   <p data-testid="restore-review-snapshot" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    {selectedSnapshot?.label ?? 'No snapshot selected'}
+                    {selectedSnapshot ? snapshotTitle(selectedSnapshot) : t('restoreWizard.noSnapshotSelected')}
+                    {selectedSnapshot?.label && selectedSnapshot.createdAt ? <span>{formatDateTime(selectedSnapshot.createdAt)}</span> : null}
                     <SnapshotIntegrityBadge status={selectedSnapshot?.integrityStatus} />
                   </p>
                   {selectedNeedsConfirmation ? (

@@ -926,7 +926,8 @@
     "cancelRestoreMessage": "The restore stops. Files that were already written stay on the device, so what was restored can be incomplete.",
     "keepRestoreRunning": "Keep it running",
     "historyLoadFailed": "The restore history could not be read, so Breeze cannot say which restores ran.",
-    "filesLoadFailed": "The files in this folder could not be read."
+    "filesLoadFailed": "The files in this folder could not be read.",
+    "noSnapshotSelected": "No snapshot selected"
   },
   "sLAConfigDialog": {
     "seedGrace": "Seeding grace period (days)",
@@ -1151,7 +1152,8 @@
     "chooseASnapshotToContinue": "Choose a snapshot to continue.",
     "chooseATargetHostToContinue": "Choose a target host to continue.",
     "chooseARebuildHostToContinue": "Choose a rebuild host to continue.",
-    "enterAnOutputPathToContinue": "Enter the output path to continue."
+    "enterAnOutputPathToContinue": "Enter the output path to continue.",
+    "allDevices": "All devices"
   },
   "vaultConfigDialog": {
     "device": "Device",
@@ -1789,5 +1791,9 @@
     "success_rate": "Success rate (24h)",
     "devices_covered": "Devices with a restore point",
     "storage_used": "Storage used"
+  },
+  "snapshotCards": {
+    "shown": "Showing {{shown}} of {{total}}",
+    "showMore": "Show more"
   }
 }

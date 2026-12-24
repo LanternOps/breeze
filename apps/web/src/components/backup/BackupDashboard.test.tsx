@@ -608,6 +608,15 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText(/Backup health looks good/)).toBeTruthy();
   });
 
+  it('gives the full job list the whole row', async () => {
+    serveOverview({ totals: { jobs: 1, snapshots: 1 } });
+    render(<BackupDashboard />);
+    const card = await screen.findByTestId('backup-jobs-card');
+    expect(card).toHaveClass('lg:col-span-2');
+    fireEvent.click(within(card).getByRole('button', { name: 'View all' }));
+    expect(card).toHaveClass('lg:col-span-3');
+  });
+
   it('says nothing is backed up yet, and where to set it up, in place of an all-clear', async () => {
     serveOverview({
       overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,

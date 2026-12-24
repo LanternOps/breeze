@@ -32,6 +32,8 @@ import VMRestoreConfirmStep from './VMRestoreConfirmStep';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
+import { groupSnapshotsByDevice, snapshotDeviceKey } from './RestoreSnapshotStep';
+import { ShowMoreSnapshots, snapshotTitle, useShownSnapshots } from './snapshotCards';
 import { isIncomplete } from './snapshotCoverage';
 import { useTranslation } from 'react-i18next';
 import { showToast } from '../shared/Toast';
@@ -51,11 +53,11 @@ import '../../lib/i18n';
 type Snapshot = {
   coverageKind?: string | null;
   id: string;
-  label: string;
+  label: string | null;
+  deviceId?: string | null;
   /** Backed-up device's display name / hostname, from GET /backup/snapshots. */
   deviceName?: string | null;
   createdAt?: string;
-  timestamp?: string;
   /** Integrity status from GET /backup/snapshots (absent on an older API). */
   integrityStatus?: string | null;
   sizeBytes?: number | null;
@@ -280,7 +282,15 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
   const snapshots = useMemo(() => allSnapshots.filter(canBecomeMachine), [allSnapshots]);
   const unsuitableCount = allSnapshots.length - snapshots.length;
   const [deviceSearch, setDeviceSearch] = useState('');
+  const deviceGroups = useMemo(() => groupSnapshotsByDevice(snapshots), [snapshots]);
+  // Which device's backups the first step lists; empty lists them all.
+  const [deviceKey, setDeviceKey] = useState('');
+  const listed = useMemo(
+    () => (deviceKey ? snapshots.filter((s) => snapshotDeviceKey(s) === deviceKey) : snapshots),
+    [deviceKey, snapshots],
+  );
   const [snapshotId, setSnapshotId] = useState('');
+  const { shown, total, showMore } = useShownSnapshots(listed, snapshotId, deviceKey);
   const [targetDeviceId, setTargetDeviceId] = useState('');
   const [memoryMB, setMemoryMB] = useState(SUGGESTED_SPECS.memoryMB);
   const [cpuCount, setCpuCount] = useState(SUGGESTED_SPECS.cpuCount);
@@ -352,16 +362,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
       const snapRes = await fetchWithAuth('/backup/snapshots');
       if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
       const data = asList(await snapRes.json());
-      const snapshotRows = Array.isArray(data) ? data : [];
-      setSnapshots(
-        snapshotRows.map((snapshot) => {
-          const row = (snapshot ?? {}) as Snapshot & { createdAt?: string };
-          return {
-            ...row,
-            timestamp: row.timestamp ?? row.createdAt,
-          };
-        })
-      );
+      setSnapshots(Array.isArray(data) ? data as Snapshot[] : []);
     } catch (err) {
       console.error('Failed to load snapshots', err);
       setSnapshotsFailed(true);
@@ -666,9 +667,37 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                 <div className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
                   {unsuitableCount > 0 ? t('vMRestoreWizard.noSuitableBackup') : t('vMRestoreWizard.noSnapshotsAvailable')} </div>
               ) : (
+                <>
+                {deviceGroups.length > 1 && (
+                  <div className="space-y-2">
+                    <label htmlFor="vm-restore-device" className="text-xs font-medium text-muted-foreground">
+                      {t('restoreWizard.device')}
+                    </label>
+                    <select
+                      id="vm-restore-device"
+                      data-testid="vm-restore-device"
+                      value={deviceKey}
+                      onChange={(event) => {
+                        const key = event.target.value;
+                        setDeviceKey(key);
+                        // Nothing stays chosen that the list no longer shows.
+                        if (key && selectedSnapshot && snapshotDeviceKey(selectedSnapshot) !== key) setSnapshotId('');
+                      }}
+                      className="w-full rounded-md border bg-background px-3 py-2 text-sm md:max-w-md"
+                    >
+                      <option value="">{t('vMRestoreWizard.allDevices')}</option>
+                      {deviceGroups.map((group) => (
+                        <option key={group.key} value={group.key}>
+                          {t('restoreWizard.deviceOption', { device: group.deviceName || t('restoreWizard.unknownDevice'), count: group.snapshots.length })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <div className="grid gap-3 md:grid-cols-2">
-                  {snapshots.map((snap) => (
+                  {shown.map((snap) => (
                     <button
+                      data-testid="vm-restore-snapshot"
                       key={snap.id}
                       type="button"
                       disabled={isIncomplete(snap)}
@@ -681,7 +710,7 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                       )}
                     >
                       <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-foreground">
-                        {snap.label}
+                        {snapshotTitle(snap)}
                         <SnapshotIntegrityBadge status={snap.integrityStatus} />
                       </div>
                       {isIncomplete(snap) && (
@@ -694,13 +723,15 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
                         <div className="mt-1 text-xs text-muted-foreground">{snap.deviceName}</div>
                       ) : null}
                       <div className="mt-1 flex flex-wrap gap-3 text-xs text-muted-foreground">
-                        {(snap.createdAt ?? snap.timestamp) && <span>{formatTime(snap.createdAt ?? snap.timestamp)}</span>}
+                        {snap.label && snap.createdAt && <span>{formatTime(snap.createdAt)}</span>}
                         {snap.sizeBytes != null && <span>{formatBytes(snap.sizeBytes)}</span>}
                       </div>
                       <SnapshotHardwareChips snapshot={snap} />
                     </button>
                   ))}
                 </div>
+                <ShowMoreSnapshots shown={shown.length} total={total} onMore={showMore} />
+                </>
               )}
               {unsuitableCount > 0 && (
                 <p data-testid="vm-restore-unsuitable" className="text-xs text-muted-foreground">
@@ -886,7 +917,11 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
           {/* Review */}
           {step === 'review' && mode !== null && (
             <VMRestoreConfirmStep
-              snapshotLabel={selectedSnapshot?.label}
+              snapshotLabel={selectedSnapshot && [
+                snapshotTitle(selectedSnapshot),
+                selectedSnapshot.label && selectedSnapshot.createdAt ? formatTime(selectedSnapshot.createdAt) : null,
+                selectedSnapshot.deviceName,
+              ].filter(Boolean).join(' · ')}
               hostname={mode === 'rebuild' ? selectedRebuildHost?.hostname : selectedDevice?.hostname}
               cpuCount={cpuCount}
               memoryMB={memoryMB}
