@@ -2727,7 +2727,11 @@
       "waitingForWindowUntil": "{{formatted}} waiting for a maintenance window (ends {{time}})",
       "listInactive": "The Default Blocklist is not active: nothing is removed until it is active again.",
       "givenUpRestarted_one": "Automatic uninstall had given up on {{count}} device and starts again there.",
-      "givenUpRestarted_other": "Automatic uninstall had given up on {{count}} devices and starts again there."
+      "givenUpRestarted_other": "Automatic uninstall had given up on {{count}} devices and starts again there.",
+      "keepRemovingNotEnforced": "Keep removing: on, but enforcement is off, so nothing is removed",
+      "keepRemovingGaveUp_one": "Keep removing: on, gave up on {{formatted}} device",
+      "keepRemovingGaveUp_other": "Keep removing: on, gave up on {{formatted}} devices",
+      "notKept": "Keep removing is not on"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insert a deploy-time variable",
@@ -2929,7 +2933,8 @@
       "stopFailed": "Could not stop the removal",
       "summaryFailed": "Could not read the removal progress.",
       "replacesWaiting_one": "On {{count}} device an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
-      "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait."
+      "replacesWaiting_other": "On {{count}} devices an automatic uninstall is waiting for a maintenance window to end. This removal replaces it and does not wait.",
+      "allSkipped": "Every device with this application was skipped. The reasons are below."
     },
     "cancelDeployment": {
       "title": "Cancel {{name}}?",

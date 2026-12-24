@@ -2727,7 +2727,11 @@
       "waitingForWindowUntil": "{{formatted}} esperando una ventana de mantenimiento (termina: {{time}})",
       "listInactive": "La lista de bloqueados predeterminada no está activa: no se elimina nada hasta que vuelva a estar activa.",
       "givenUpRestarted_one": "La desinstalación automática se había dado por vencida en {{count}} dispositivo y vuelve a empezar allí.",
-      "givenUpRestarted_other": "La desinstalación automática se había dado por vencida en {{count}} dispositivos y vuelve a empezar allí."
+      "givenUpRestarted_other": "La desinstalación automática se había dado por vencida en {{count}} dispositivos y vuelve a empezar allí.",
+      "keepRemovingNotEnforced": "Seguir eliminando: activado, pero la aplicación forzada está desactivada, así que no se elimina nada",
+      "keepRemovingGaveUp_one": "Seguir eliminando: activado, se dio por vencida en {{formatted}} dispositivo",
+      "keepRemovingGaveUp_other": "Seguir eliminando: activado, se dio por vencida en {{formatted}} dispositivos",
+      "notKept": "\"Seguir eliminando\" no está activado"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insertar una variable de tiempo de implementación",
@@ -2929,7 +2933,8 @@
       "stopFailed": "No se pudo detener la eliminación",
       "summaryFailed": "No se pudo leer el progreso de la eliminación.",
       "replacesWaiting_one": "En {{count}} dispositivo, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera.",
-      "replacesWaiting_other": "En {{count}} dispositivos, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera."
+      "replacesWaiting_other": "En {{count}} dispositivos, una desinstalación automática espera a que termine una ventana de mantenimiento. Esta eliminación la reemplaza y no espera.",
+      "allSkipped": "Se omitieron todos los dispositivos con esta aplicación. Los motivos están abajo."
     },
     "cancelDeployment": {
       "title": "¿Cancelar {{name}}?",

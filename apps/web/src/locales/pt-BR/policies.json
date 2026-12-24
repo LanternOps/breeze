@@ -2727,7 +2727,11 @@
       "waitingForWindowUntil": "{{formatted}} aguardando uma janela de manutenção (termina em {{time}})",
       "listInactive": "A lista de bloqueio padrão não está ativa: nada é removido até que ela volte a ficar ativa.",
       "givenUpRestarted_one": "A desinstalação automática havia desistido em {{count}} dispositivo e recomeça nele.",
-      "givenUpRestarted_other": "A desinstalação automática havia desistido em {{count}} dispositivos e recomeça neles."
+      "givenUpRestarted_other": "A desinstalação automática havia desistido em {{count}} dispositivos e recomeça neles.",
+      "keepRemovingNotEnforced": "Continuar removendo: ativado, mas a aplicação forçada está desativada, então nada é removido",
+      "keepRemovingGaveUp_one": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivo",
+      "keepRemovingGaveUp_other": "Continuar removendo: ativado, desistiu em {{formatted}} dispositivos",
+      "notKept": "\"Continuar removendo\" não está ativado"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Inserir uma variável de tempo de implantação",
@@ -2929,7 +2933,8 @@
       "stopFailed": "Não foi possível interromper a remoção",
       "summaryFailed": "Não foi possível ler o progresso da remoção.",
       "replacesWaiting_one": "Em {{count}} dispositivo, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
-      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda."
+      "replacesWaiting_other": "Em {{count}} dispositivos, uma desinstalação automática aguarda o fim de uma janela de manutenção. Esta remoção a substitui e não aguarda.",
+      "allSkipped": "Todos os dispositivos com este aplicativo foram ignorados. Os motivos estão abaixo."
     },
     "cancelDeployment": {
       "title": "Cancelar {{name}}?",

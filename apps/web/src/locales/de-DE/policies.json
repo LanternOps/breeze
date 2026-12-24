@@ -2727,7 +2727,11 @@
       "waitingForWindowUntil": "{{formatted}} warten auf ein Wartungsfenster (endet {{time}})",
       "listInactive": "Die Standard-Sperrliste ist nicht aktiv: Es wird nichts entfernt, bis sie wieder aktiv ist.",
       "givenUpRestarted_one": "Die automatische Deinstallation hatte auf {{count}} Gerät aufgegeben und beginnt dort erneut.",
-      "givenUpRestarted_other": "Die automatische Deinstallation hatte auf {{count}} Geräten aufgegeben und beginnt dort erneut."
+      "givenUpRestarted_other": "Die automatische Deinstallation hatte auf {{count}} Geräten aufgegeben und beginnt dort erneut.",
+      "keepRemovingNotEnforced": "Weiter entfernen: an, aber die Durchsetzung ist aus, daher wird nichts entfernt",
+      "keepRemovingGaveUp_one": "Weiter entfernen: an, auf {{formatted}} Gerät aufgegeben",
+      "keepRemovingGaveUp_other": "Weiter entfernen: an, auf {{formatted}} Geräten aufgegeben",
+      "notKept": "„Weiter entfernen“ ist nicht aktiviert"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Fügen Sie eine Bereitstellungszeitvariable ein",
@@ -2929,7 +2933,8 @@
       "stopFailed": "Die Entfernung konnte nicht gestoppt werden",
       "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden.",
       "replacesWaiting_one": "Auf {{count}} Gerät wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
-      "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht."
+      "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
+      "allSkipped": "Alle Geräte mit dieser Anwendung wurden übersprungen. Die Gründe stehen unten."
     },
     "cancelDeployment": {
       "title": "{{name}} abbrechen?",

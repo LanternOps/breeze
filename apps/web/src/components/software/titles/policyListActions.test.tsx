@@ -745,6 +745,19 @@ describe('Clear on a title with keep removing on', () => {
     expect(await screen.findByTestId('software-titles-bulk-confirm')).toHaveTextContent('Keep removing ends');
   });
 
+  it.each([
+    ['titles of other pages that keep removing', 3, true],
+    ['none that does', 0, false],
+  ])('the "all matching" Clear confirm goes by the server\'s count: %s', async (_name, keepRemovingCount, warns) => {
+    keepRemovingOn.names = new Set();
+    const h = mountHarness(ctx({ orgId: ORG_A }));
+    fetchMock.mockResolvedValueOnce(json({ ...resolution(), keepRemovingCount }));
+    await act(() => h.action('clear').run({ mode: 'matching', query: matchingQuery(), excluded: [] }));
+    const dialog = await screen.findByTestId('software-titles-bulk-confirm');
+    if (warns) expect(dialog).toHaveTextContent('Keep removing ends');
+    else expect(dialog).not.toHaveTextContent('Keep removing ends');
+  });
+
   it('Approve and Deny never ask, keep removing or not', async () => {
     const c = ctx({ orgId: ORG_A });
     fetchMock.mockResolvedValue(json({ success: true }));

@@ -121,6 +121,11 @@ export interface ObjectListProps<Row, Q = unknown> {
    */
   sourceKey?: string;
   /**
+   * A change reads the rows on screen again in place, without a loading state:
+   * page, ticks and scroll stay, and a failed read leaves the rows as they are.
+   */
+  refreshToken?: number;
+  /**
    * The page's own narrowing of the list, kept outside its filter (a review
    * state). A change goes back to page one and clears the selection.
    */
@@ -231,6 +236,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     requiresOrg = false,
     legacyFilterKeys,
     narrowKey = '',
+    refreshToken = 0,
     selectionKey = '',
     onMatchingPreflight,
     renderBody,
@@ -343,7 +349,7 @@ export function ObjectList<Row, Q = unknown>(props: ObjectListProps<Row, Q>) {
     groupIds: hash.groupIds.length > 0 ? hash.groupIds : undefined,
     columns: shown.map((c) => c.id),
   };
-  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired && !held });
+  const loadedData = useListData({ source, state: queryState, columns, dataKey, enabled: hashReady && !orgRequired && !held, refreshToken });
   // Rows loaded before the hold (and a static source's) are of another filter.
   const data: ListData<Row, Q> = held ? { ...loadedData, ...NOTHING_LOADED } : loadedData;
   const pageRows = useMemo(() => (liveRow ? data.rows.map(liveRow) : data.rows), [data.rows, liveRow]);

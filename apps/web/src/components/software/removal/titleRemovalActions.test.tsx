@@ -30,12 +30,13 @@ vi.mock('./SoftwareRemovalDialog', () => ({
 
 import { KEEP_REMOVING_MAX_TITLES } from '@breeze/shared';
 import { useAuthStore } from '../../../stores/auth';
+import { useOrgStore } from '../../../stores/orgStore';
 import { gateBulkAction } from '../../shared/list/BulkBar';
 import type { TickedRow } from '../../shared/list/useListSelection';
 import type { SoftwareTitleActionContext } from '../titles/registry';
 import { titleRowId, type SoftwareTitleRow } from '../titles/types';
 import { useTitleRemovalActions } from './titleRemovalActions';
-import { resetTitleRemovalSummaryForTests, TitleRemovalStatus, titleRemovalStatusLine } from './TitleRemovalStatus';
+import { knownTitleRemovalSummary, resetTitleRemovalSummaryForTests, TitleRemovalStatus, titleRemovalStatusLine } from './TitleRemovalStatus';
 import { SOFTWARE_TITLE_STATUS_LINES } from '../titles/registry';
 import { softwareRemovalTitleKey } from '@breeze/shared';
 
@@ -90,8 +91,29 @@ function mount(c: SoftwareTitleActionContext) {
   return { hook, rerender, byId };
 }
 
+/** Has the status lines read `rows` in org-1, where `kept` keep removing. */
+async function readSummaries(rows: SoftwareTitleRow[], kept: SoftwareTitleRow[]) {
+  const on = new Set(kept.map(titleRowId));
+  useOrgStore.setState({ currentOrgId: 'org-1' } as never);
+  fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
+    const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
+    return json({ data: Object.fromEntries(titles.map((t) => [softwareRemovalTitleKey(t.name, t.vendor), {
+      activeRunIds: [], counts: {}, stoppedCounts: {}, finishedCounts: {}, automatic: {}, recentFailures: 0, refusal: null,
+      keepRemoving: on.has(titleRowId({ name: t.name, vendor: t.vendor ?? null })),
+    }])) });
+  });
+  const view = render(<>{rows.map((r) => <TitleRemovalStatus key={titleRowId(r)} row={r} />)}</>);
+  await waitFor(() => expect(knownTitleRemovalSummary('org-1', rows.at(-1)!)).toBeDefined());
+  view.unmount();
+  useOrgStore.setState({ currentOrgId: null } as never);
+  fetchMock.mockReset();
+}
+
+const NOT_KEPT = 'Keep removing is not on';
+
 describe('Software Inventory title removal actions', () => {
   beforeEach(() => {
+    resetTitleRemovalSummaryForTests();
     fetchMock.mockReset();
     showToastMock.mockReset();
     runActionSpy.calls = [];
@@ -148,7 +170,9 @@ describe('Software Inventory title removal actions', () => {
     expect(gateBulkAction(remove, { mode: 'ids', rows: ticked(2) }).reason).toBe('Remove one application at a time');
   });
 
-  it(`Keep removing and Stop removing act on up to ${KEEP_REMOVING_MAX_TITLES} ticked titles`, () => {
+  it(`Keep removing and Stop removing act on up to ${KEEP_REMOVING_MAX_TITLES} ticked titles`, async () => {
+    const rows = [...ticked(KEEP_REMOVING_MAX_TITLES + 1).values()].map((r) => r.row);
+    await readSummaries(rows, rows);
     const { byId } = mount(ctx());
     for (const id of ['keep-removing', 'stop-removing']) {
       expect(byId(id).maxTargets).toBe(KEEP_REMOVING_MAX_TITLES);
@@ -237,6 +261,7 @@ describe('Software Inventory title removal actions', () => {
 
   it('Stop removing posts at once and says how many automatic uninstalls it cancelled', async () => {
     const c = ctx();
+    await readSummaries([row()], [row()]);
     const { byId } = mount(c);
     fetchMock.mockResolvedValueOnce(
       json({ policyId: 'p1', created: false, titles: [], autoUninstallAlreadyOn: false, cancelled: 3 }),
@@ -257,6 +282,7 @@ describe('Software Inventory title removal actions', () => {
 
   it("a refusal shows the server's message and leaves the list as it is", async () => {
     const c = ctx();
+    await readSummaries([row()], [row()]);
     const { byId } = mount(c);
     fetchMock.mockResolvedValueOnce(json({ error: 'The server says no', code: 'KEEP_REMOVING_APPROVED' }, 409));
     await act(() => byId('stop-removing').run({ mode: 'ids', ids: [titleRowId(row())], facts: [] }));
@@ -265,16 +291,15 @@ describe('Software Inventory title removal actions', () => {
     expect(c.refresh).not.toHaveBeenCalled();
   });
 
-  it('the row menu shows Keep removing or Stop removing by what the status line read, both while unknown', async () => {
+  it('the row menu shows Keep removing or Stop removing by what the status line read, Stop only once it is known to be on', async () => {
     resetTitleRemovalSummaryForTests();
     const { byId } = mount(ctx({ orgId: 'org-1' }));
     const on = row({ name: 'On' });
     const off = row({ name: 'Off' });
     const unknown = row({ name: 'Unknown' });
     expect(byId('keep-removing').visibleFor?.(unknown)).toBe(true);
-    expect(byId('stop-removing').visibleFor?.(unknown)).toBe(true);
+    expect(byId('stop-removing').visibleFor?.(unknown)).toBe(false);
 
-    const { useOrgStore } = await import('../../../stores/orgStore');
     useOrgStore.setState({ currentOrgId: 'org-1' } as never);
     fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
       const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
@@ -301,9 +326,26 @@ describe('Software Inventory title removal actions', () => {
     useOrgStore.setState({ currentOrgId: null } as never);
   });
 
+  it('Stop removing takes only the ticked titles that keep removing, and counts only those', async () => {
+    const kept = row();
+    const denied = row({ name: 'Denied' });
+    const none = row({ name: 'No policy' });
+    await readSummaries([kept, denied, none], [kept]);
+    const { byId } = mount(ctx());
+    const gate = (...rows: SoftwareTitleRow[]) => gateBulkAction(byId('stop-removing'), {
+      mode: 'ids', rows: new Map(rows.map((r) => [titleRowId(r), { row: r, facts: undefined } as unknown as TickedRow<SoftwareTitleRow>])),
+    });
+    expect(gate(denied, none)).toEqual({ eligible: 0, selected: 2, reason: NOT_KEPT });
+    expect(gate(kept, denied, none)).toEqual({ eligible: 1, selected: 3, reason: null });
+
+    fetchMock.mockResolvedValueOnce(json({ policyId: 'p1', created: false, titles: [], autoUninstallAlreadyOn: false, cancelled: 0 }));
+    await act(() => byId('stop-removing').run({ mode: 'ids', ids: [kept, denied, none].map(titleRowId), facts: [] }));
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).titles).toEqual([{ name: 'Zoom', vendor: 'Zoom Video' }]);
+    expect(showToastMock).toHaveBeenCalledWith({ type: 'success', message: 'Keep removing is off for "Zoom". It stays denied.' });
+  });
+
   it('hides Keep removing and Stop removing once the summary says the caller may not change them; shows both before it answers', async () => {
     resetTitleRemovalSummaryForTests();
-    const { useOrgStore } = await import('../../../stores/orgStore');
     useOrgStore.setState({ currentOrgId: 'org-1' } as never);
     fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
       const { titles } = JSON.parse(init.body) as { titles: Array<{ name: string; vendor?: string }> };
@@ -324,7 +366,6 @@ describe('Software Inventory title removal actions', () => {
 
   it('keeps Keep removing and Stop removing when the summary allows them', async () => {
     resetTitleRemovalSummaryForTests();
-    const { useOrgStore } = await import('../../../stores/orgStore');
     useOrgStore.setState({ currentOrgId: 'org-1' } as never);
     fetchMock.mockImplementation(async () => json({ data: {}, keepRemovingAllowed: true }));
     const stable = ctx({ orgId: 'org-1' });
@@ -339,7 +380,6 @@ describe('Software Inventory title removal actions', () => {
   it('a title removal refuses by name has the action disabled with the reason, on the row and the bulk bar (#14796)', async () => {
     const PROTECTED = 'The Breeze agent and Breeze Assist cannot be removed from devices';
     resetTitleRemovalSummaryForTests();
-    const { useOrgStore } = await import('../../../stores/orgStore');
     useOrgStore.setState({ currentOrgId: 'org-1' } as never);
     const refusals: Record<string, string> = { Guarded: 'protected', 'Guarded on': 'protected', 'Star *': 'wildcard' };
     fetchMock.mockImplementation(async (_url: string, init: { body: string }) => {
@@ -359,7 +399,7 @@ describe('Software Inventory title removal actions', () => {
       mode: 'ids', rows: new Map(rows.map((r) => [titleRowId(r), { row: r, facts: undefined } as unknown as TickedRow<SoftwareTitleRow>])),
     });
 
-    for (const id of ['software-remove', 'keep-removing', 'stop-removing']) {
+    for (const id of ['software-remove', 'keep-removing']) {
       expect(byId(id).appliesTo(guarded), id).toEqual({ reason: PROTECTED });
       expect(gate(id, guarded), id).toEqual({ eligible: 0, selected: 1, reason: PROTECTED });
       expect(byId(id).appliesTo(zoom), id).toBe(true);
@@ -368,7 +408,8 @@ describe('Software Inventory title removal actions', () => {
     expect(byId('stop-removing').appliesTo(guardedOn)).toBe(true);
     expect(byId('software-remove').appliesTo(star)).toBe(true);
     expect(byId('keep-removing').appliesTo(star)).toEqual({ reason: expect.stringContaining('contains *') });
-    expect(byId('stop-removing').appliesTo(star)).toBe(true);
+    expect(byId('stop-removing').appliesTo(star)).toEqual({ reason: NOT_KEPT });
+    expect(byId('stop-removing').appliesTo(zoom)).toBe(true);
     expect(gate('keep-removing', guarded, star, zoom)).toEqual({ eligible: 1, selected: 3, reason: null });
 
     // What runs is what the bar counted: the refused titles are left out of the confirm.

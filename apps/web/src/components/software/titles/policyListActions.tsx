@@ -389,10 +389,12 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
     const alreadyApplied = resolution.skipped.alreadyApplied ?? 0;
     const excluded = resolution.skipped.excluded ?? 0;
     const blocked = resolution.overCap || resolution.eligibleIds.length === 0;
-    // #14794: as for ticked titles, judged on the summaries the status lines read.
-    const clearEndsKeepRemoving = resolution.eligibleIds.some(
-      (title) => knownTitleRemovalSummary(pending.orgId, title)?.keepRemoving === true,
-    );
+    // The server counts them over every page. An API without the count: the
+    // titles whose status lines were read.
+    const clearEndsKeepRemoving =
+      typeof resolution.keepRemovingCount === 'number'
+        ? resolution.keepRemovingCount > 0
+        : resolution.eligibleIds.some((title) => knownTitleRemovalSummary(pending.orgId, title)?.keepRemoving === true);
     element = (
       <ConfirmDialog
         open

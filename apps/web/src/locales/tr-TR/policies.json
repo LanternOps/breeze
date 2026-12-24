@@ -2727,7 +2727,11 @@
       "waitingForWindowUntil": "{{formatted}} bakım penceresini bekliyor (bitiş: {{time}})",
       "listInactive": "Varsayılan Engelleme Listesi etkin değil: yeniden etkin olana kadar hiçbir şey kaldırılmaz.",
       "givenUpRestarted_one": "Otomatik kaldırma {{count}} cihazda vazgeçmişti ve orada yeniden başlıyor.",
-      "givenUpRestarted_other": "Otomatik kaldırma {{count}} cihazda vazgeçmişti ve orada yeniden başlıyor."
+      "givenUpRestarted_other": "Otomatik kaldırma {{count}} cihazda vazgeçmişti ve orada yeniden başlıyor.",
+      "keepRemovingNotEnforced": "Kaldırmaya devam et: açık, ancak zorunlu uygulama kapalı olduğu için hiçbir şey kaldırılmıyor",
+      "keepRemovingGaveUp_one": "Kaldırmaya devam et: açık, {{formatted}} cihazda vazgeçildi",
+      "keepRemovingGaveUp_other": "Kaldırmaya devam et: açık, {{formatted}} cihazda vazgeçildi",
+      "notKept": "\"Kaldırmaya devam et\" açık değil"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",
@@ -2929,7 +2933,8 @@
       "stopFailed": "Kaldırma işlemi durdurulamadı",
       "summaryFailed": "Kaldırma ilerlemesi okunamadı.",
       "replacesWaiting_one": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
-      "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez."
+      "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
+      "allSkipped": "Bu uygulamanın bulunduğu tüm cihazlar atlandı. Nedenleri aşağıdadır."
     },
     "cancelDeployment": {
       "title": "{{name}} iptal edilsin mi?",

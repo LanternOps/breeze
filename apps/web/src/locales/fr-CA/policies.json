@@ -2727,7 +2727,11 @@
       "waitingForWindowUntil": "{{formatted}} en attente d'une fenêtre de maintenance (fin : {{time}})",
       "listInactive": "La liste de blocage par défaut n'est pas active : rien n'est retiré tant qu'elle n'est pas de nouveau active.",
       "givenUpRestarted_one": "La désinstallation automatique avait abandonné sur {{count}} appareil et y recommence.",
-      "givenUpRestarted_other": "La désinstallation automatique avait abandonné sur {{count}} appareils et y recommence."
+      "givenUpRestarted_other": "La désinstallation automatique avait abandonné sur {{count}} appareils et y recommence.",
+      "keepRemovingNotEnforced": "Continuer à retirer : activé, mais l'application des règles est désactivée : rien n'est retiré",
+      "keepRemovingGaveUp_one": "Continuer à retirer : activé, abandon sur {{formatted}} appareil",
+      "keepRemovingGaveUp_other": "Continuer à retirer : activé, abandon sur {{formatted}} appareils",
+      "notKept": "« Continuer à retirer » n'est pas activé"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Insérer une variable de temps de déploiement",
@@ -2929,7 +2933,8 @@
       "stopFailed": "Impossible d'arrêter la suppression",
       "summaryFailed": "Impossible de lire la progression de la suppression.",
       "replacesWaiting_one": "Sur {{count}} appareil, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
-      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas."
+      "replacesWaiting_other": "Sur {{count}} appareils, une désinstallation automatique attend la fin d'une fenêtre de maintenance. Cette suppression la remplace et n'attend pas.",
+      "allSkipped": "Tous les appareils ayant cette application ont été ignorés. Les raisons figurent ci-dessous."
     },
     "cancelDeployment": {
       "title": "Annuler {{name}}?",

@@ -135,6 +135,10 @@ export interface SoftwareRemovalTitleSummary {
   refusal: SoftwareRemovalTitleRefusal | null;
   /** The organization's Default Blocklist keeps removing the title (its rule has `autoRemove`). */
   keepRemoving: boolean;
+  /** With `keepRemoving`: that list enforces. False: nothing is removed until its enforcement is on. */
+  keepRemovingEnforced?: boolean;
+  /** With `keepRemoving`: devices that report the title on which the enforcing list stopped trying. */
+  keepRemovingGaveUp?: number;
   /** Devices of any run of the title that failed, expired or still had it, in the last 24 hours. */
   recentFailures: number;
 }

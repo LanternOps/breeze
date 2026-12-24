@@ -41,7 +41,7 @@ import {
   type SoftwareRemovalSummary,
 } from '@breeze/shared';
 import { db, withDbTransaction } from '../../db';
-import { devices, softwareInventory, softwarePolicies, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
+import { devices, softwareComplianceStatus, softwareInventory, softwarePolicies, softwareRemovalRuns, softwareRemovalRunTargets } from '../../db/schema';
 import type { AuthContext } from '../../middleware/auth';
 import { DEFAULT_BLOCKLIST_NAME } from '../softwareInventoryDefaultLists';
 import {
@@ -117,11 +117,15 @@ export async function summarizeRemovals(params: {
   const runOrg = params.orgId ? eq(softwareRemovalRuns.orgId, params.orgId) : auth.orgCondition(softwareRemovalRuns.orgId);
   const policyOrg = params.orgId ? eq(softwarePolicies.orgId, params.orgId) : auth.orgCondition(softwarePolicies.orgId);
   const noDevices = allowedSiteIds !== null && allowedSiteIds.length === 0;
+  const siteIn = (siteId: SQL): SQL => {
+    if (!allowedSiteIds) return sql`true`;
+    if (allowedSiteIds.length === 0) return sql`false`;
+    return sql`(${siteId} IS NOT NULL AND ${siteId} IN (${sql.join(allowedSiteIds.map((id) => sql`${id}::uuid`), sql`, `)}))`;
+  };
+  const deviceOrg = params.orgId ? eq(devices.orgId, params.orgId) : auth.orgCondition(devices.orgId);
+  const inScope = sql`${devices.status} <> 'decommissioned' AND ${siteIn(sql`${devices.siteId}`)}${deviceOrg ? sql` AND ${deviceOrg}` : sql``}`;
 
   if (!noDevices) {
-    const siteIn = (siteId: SQL): SQL => allowedSiteIds
-      ? sql`(${siteId} IS NOT NULL AND ${siteId} IN (${sql.join(allowedSiteIds.map((id) => sql`${id}::uuid`), sql`, `)}))`
-      : sql`true`;
     const inSites = siteIn(sql`targets.site_id`);
     const grouped = rows<{
       idx: number;
@@ -196,8 +200,6 @@ export async function summarizeRemovals(params: {
     for (const entry of Object.values(summary)) entry.activeRunIds.sort();
 
     // One state per device and title: running over waiting over queued over failed.
-    const deviceOrg = params.orgId ? eq(devices.orgId, params.orgId) : auth.orgCondition(devices.orgId);
-    const inScope = sql`${devices.status} <> 'decommissioned' AND ${siteIn(sql`${devices.siteId}`)}${deviceOrg ? sql` AND ${deviceOrg}` : sql``}`;
     const readAutomatic = async (held: HeldDevices) => rows<{ idx: number; state: SoftwareRemovalAutomaticState; n: number; until?: string | null }>(await db.execute(sql`
       WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
       uninstalls AS (
@@ -247,9 +249,13 @@ export async function summarizeRemovals(params: {
   // Keep removing: the organization's Default Blocklist (the one the inventory
   // writes; never one generated from a config policy) has the title's literal
   // rule with `autoRemove: true`. With every organization in view, any of them.
-  const keep = rows<{ idx: number }>(await db.execute(sql`
-    WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)})
-    SELECT DISTINCT titles.idx
+  // A list that enforces also says on how many devices it gave up; the counter
+  // is one per device and list, so only devices that report the title count.
+  const keep = rows<{ idx: number; enforced: boolean; gave_up: number }>(await db.execute(sql`
+    WITH titles(idx, lname, lvendor) AS (VALUES ${titleValues(titles)}),
+    kept AS (
+    SELECT DISTINCT titles.idx, titles.lname, titles.lvendor,
+           ${softwarePolicies.id} AS policy_id, ${softwarePolicies.enforceMode} AS enforced
     FROM titles
     JOIN ${softwarePolicies} ON ${and(
       eq(softwarePolicies.name, DEFAULT_BLOCKLIST_NAME),
@@ -266,8 +272,25 @@ export async function summarizeRemovals(params: {
       AND rule -> 'autoRemove' = 'true'::jsonb
       AND lower(rule ->> 'name') = titles.lname
       AND lower(coalesce(rule ->> 'vendor', '')) = coalesce(titles.lvendor, '')
-      AND (strpos(rule ->> 'name', '*') = 0 OR rule -> 'literalName' = 'true'::jsonb)`));
-  for (const row of keep) summary[keyOf(row.idx)]!.keepRemoving = true;
+      AND (strpos(rule ->> 'name', '*') = 0 OR rule -> 'literalName' = 'true'::jsonb)
+    )
+    SELECT kept.idx, bool_or(kept.enforced) AS enforced, coalesce(sum(given_up.n), 0)::int AS gave_up
+    FROM kept
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS n
+      FROM ${softwareComplianceStatus} JOIN ${devices} ON ${devices.id} = ${softwareComplianceStatus.deviceId}
+      WHERE ${softwareComplianceStatus.policyId} = kept.policy_id
+        AND ${softwareComplianceStatus.remediationStatus} = 'gave_up'
+        AND ${inScope}
+        AND ${reportsTitle(sql`${devices.id}`, sql`kept.lname`, sql`kept.lvendor`)}
+    ) AS given_up ON kept.enforced
+    GROUP BY kept.idx`));
+  for (const row of keep) {
+    const entry = summary[keyOf(row.idx)]!;
+    entry.keepRemoving = true;
+    entry.keepRemovingEnforced = row.enforced;
+    entry.keepRemovingGaveUp = row.gave_up;
+  }
 
   return summary;
 }

@@ -1,9 +1,19 @@
 /** What Keep removing answered, for the inventory's action and for the removal dialog's checkbox. */
-import type { KeepRemovingResult } from '@breeze/shared';
+import type { KeepRemovingResult, SoftwareRemovalTitleSummary } from '@breeze/shared';
 import { i18n } from '../../../lib/i18n';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
 import { noteDefaultListWrite } from '../titles/defaultListNotes';
+
+/** "Keep removing: on" for a title that keeps removing, and what keeps it from removing now. */
+export function keepRemovingState(summary: SoftwareRemovalTitleSummary): string {
+  // An older API sends neither field.
+  if (summary.keepRemovingEnforced === false) return i18n.t('policies:software.titleRemoval.keepRemovingNotEnforced');
+  const count = summary.keepRemovingGaveUp ?? 0;
+  return count > 0
+    ? i18n.t('policies:software.titleRemoval.keepRemovingGaveUp', { count, formatted: formatNumber(count) })
+    : i18n.t('policies:software.titleRemoval.keepRemovingOn');
+}
 
 /** Toasts that Keep removing is on for `names`, and everything that keeps it from removing anything yet. */
 export function showKeepRemovingOn(names: readonly string[], result: KeepRemovingResult | null | undefined): void {

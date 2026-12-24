@@ -278,7 +278,9 @@ describe('SoftwareRemovalDialog', () => {
   it('nothing to remove still says why devices were skipped', async () => {
     fetchMock.mockResolvedValueOnce(json(preview([org(ORG_A, 'Acme', [], { skipped: { approved: 4 } })])));
     renderDialog();
-    expect(await screen.findByTestId('software-removal-empty')).toBeInTheDocument();
+    // The devices have the application, so the dialog never says that none has it.
+    expect(await screen.findByTestId('software-removal-empty')).toHaveTextContent('Every device with this application was skipped.');
+    expect(dialogText()).not.toContain('No device in your scope');
     expect(screen.getByTestId('software-removal-skip-approved').textContent).toMatch(/4/);
     expect(screen.queryByTestId('software-removal-count')).toBeNull();
     expect(isBlocked()).toBe(true);

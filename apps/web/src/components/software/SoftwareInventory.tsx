@@ -31,7 +31,7 @@ import { createSoftwareTitleSource, DEFAULT_SOFTWARE_TITLE_SORT } from "./titles
 import { titleRowId, type SoftwareTitleQuery, type SoftwareTitleRow } from "./titles/types";
 import { StatusFilter } from "./titles/StatusFilter";
 import { preflightSoftwareTitleTargets } from "./titles/targets";
-import { TitleRemovalNotice, TitleRemovalSiteContext } from "./removal/TitleRemovalStatus";
+import { TitleRemovalNotice, TitleRemovalSiteContext, useTitleRemovalPolling } from "./removal/TitleRemovalStatus";
 import type { ActionTargets, ObjectAction } from "../shared/list/types";
 
 // The site key in `#inventory&site=<id>` (#14521), resolved before any read.
@@ -109,6 +109,10 @@ export default function SoftwareInventory({
   // are in the hash, so it comes back on the same view with fresh rows.
   const [reloadKey, setReloadKey] = useState(0);
   const refresh = useCallback(() => setReloadKey((n) => n + 1), []);
+
+  // A removal under way changes the rows too (fewer devices): read in place, so ticks and scroll stay.
+  const [refreshToken, setRefreshToken] = useState(0);
+  useTitleRemovalPolling(() => setRefreshToken((n) => n + 1));
 
   const openPolicies = useCallback(
     (prefill: { name: string; vendor?: string; mode?: string }) => {
@@ -193,6 +197,7 @@ export default function SoftwareInventory({
       <TitleRemovalNotice />
       <ObjectList<SoftwareTitleRow, SoftwareTitleQuery>
         key={reloadKey}
+        refreshToken={refreshToken}
         listId="software-titles"
         label={t("software.softwareInventory.tableLabel")}
         columns={columns}
