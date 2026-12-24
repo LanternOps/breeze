@@ -565,7 +565,8 @@
       "connecting": "Connessione in corso...",
       "disconnected": "Disconnesso",
       "failed": "Non riuscito",
-      "reconnecting": "Riconnessione in corso"
+      "reconnecting": "Riconnessione in corso",
+      "waiting": "In attesa del dispositivo..."
     },
     "welcome": "Benvenuto",
     "copy": {

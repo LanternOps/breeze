@@ -1039,7 +1039,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     })
                   : t('deviceBackupTab.lastBackupFailed')
                 : lastJobCancelled
-                  ? t(lastJobSkipped ? 'deviceBackupTab.lastBackupSkipped' : 'deviceBackupTab.lastBackupCancelled')
+                  ? (lastJobSkipped ? t('deviceBackupTab.lastBackupSkipped') : t('deviceBackupTab.lastBackupCancelled'))
                   : lastJobStatus === 'checkpointed'
                   ? statusLabel(lastJobStatus, lastJob)
                   : lastJobCompletedWithErrors

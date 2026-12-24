@@ -15,6 +15,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { cn, widthPercentClass } from '@/lib/utils';
+import { Dialog } from '../shared/Dialog';
 import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { UnverifiedOperationError } from './fileOperations';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -101,6 +102,8 @@ export default function ProcessManager({
   // Use external data if provided, otherwise use internal state
   const processes = externalProcesses ?? internalProcesses;
   const loading = externalLoading ?? internalLoading;
+  // No counts while there is nothing to count: not read yet, or not readable.
+  const unknown = Boolean(loadError) || (loading && processes.length === 0);
 
   // Filter and sort processes
   const filteredProcesses = useMemo(() => {
@@ -299,7 +302,7 @@ export default function ProcessManager({
           <div>
             <p className="text-sm text-muted-foreground">{t('processManager.processes')}</p>
             <p className="text-lg font-semibold">
-              {loadError ? '-' : cut
+              {unknown ? '-' : cut
                 ? t('processManager.listedOf', { listed: resourceSummary.totalProcesses, total: totalOnDevice })
                 : resourceSummary.totalProcesses}
             </p>
@@ -312,7 +315,7 @@ export default function ProcessManager({
           <div>
             <p className="text-sm text-muted-foreground">{cut ? t('processManager.listedCpu') : t('processManager.totalCpu')}</p>
             <p className="text-lg font-semibold">
-              {loadError ? '-' : `${resourceSummary.totalCpu}%`}
+              {unknown ? '-' : `${resourceSummary.totalCpu}%`}
             </p>
           </div>
         </div>
@@ -323,7 +326,7 @@ export default function ProcessManager({
           <div>
             <p className="text-sm text-muted-foreground">{cut ? t('processManager.listedMemory') : t('processManager.processMemory')}</p>
             <p className="text-lg font-semibold">
-              {loadError ? '-' : resourceSummary.totalMemory}
+              {unknown ? '-' : resourceSummary.totalMemory}
             </p>
           </div>
         </div>
@@ -540,7 +543,7 @@ export default function ProcessManager({
 
       {/* Results count — suppressed on a failed fetch, where "Showing 0 of 0"
           would restate the zero the error pane above is contradicting. */}
-      {!loadError && (
+      {!unknown && (
         <div className="border-t px-4 py-3">
           <p className="text-sm text-muted-foreground">
             {cut ? (
@@ -554,8 +557,17 @@ export default function ProcessManager({
 
       {/* Kill Confirmation Modal */}
       {showKillModal && processToKill && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xl">
+        <Dialog
+          open
+          onClose={() => {
+            if (killingPid !== null) return;
+            setShowKillModal(false);
+            setKillError(null);
+          }}
+          title={t('processManager.killProcess')}
+          maxWidth="md"
+          className="p-6"
+        >
             <div className="flex items-center gap-3 text-red-500">
               <AlertTriangle className="h-6 w-6" />
               <h3 className="text-lg font-semibold">{t('processManager.killProcess')}</h3>
@@ -619,8 +631,7 @@ export default function ProcessManager({
                 )}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

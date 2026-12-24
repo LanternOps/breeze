@@ -565,7 +565,8 @@
       "connecting": "Verbinden...",
       "disconnected": "Nicht verbunden",
       "failed": "Fehlgeschlagen",
-      "reconnecting": "Wieder verbinden"
+      "reconnecting": "Wieder verbinden",
+      "waiting": "Warten auf das Gerät..."
     },
     "welcome": "Willkommen",
     "copy": {

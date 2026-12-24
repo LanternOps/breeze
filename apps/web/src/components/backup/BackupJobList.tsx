@@ -123,7 +123,7 @@ type BackupJob = JobPhaseFields & LaterPartFields & {
   writerPhase?: 'waiting_for_previous_writer';
 };
 
-type JobKind = 'file' | 'system_image' | 'mssql' | 'hyperv';
+type JobKind = 'file' | 'system_image' | 'system_state' | 'mssql' | 'hyperv';
 const KINDS: readonly string[] = ['file', 'system_image', 'system_state', 'mssql', 'hyperv'] satisfies JobKind[];
 const TRIGGERS: readonly string[] = ['scheduled', 'manual', 'incremental'];
 

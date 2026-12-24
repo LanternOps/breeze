@@ -40,10 +40,52 @@ const answer = (rows: unknown[], total = rows.length, stats: Record<string, unkn
 const lastQuery = () => new URL(String(fetchMock.mock.calls.at(-1)![0]), 'http://x').searchParams;
 
 beforeEach(() => {
+  window.history.replaceState(null, '', window.location.pathname);
   fetchMock.mockReset();
   claims.scope = 'organization';
 });
 afterEach(() => vi.useRealTimers());
+
+describe('SessionHistory in the address', () => {
+  afterEach(() => { window.location.hash = ''; });
+
+  it('opens a link with its filters and page, in one request', async () => {
+    window.location.hash = '#q=desk&page=2&type=desktop&date=week';
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(Object.fromEntries(lastQuery())).toMatchObject({ search: 'desk', page: '2', type: 'desktop', startDate: expect.any(String) });
+    expect(screen.getByRole('searchbox')).toHaveValue('desk');
+  });
+
+  it('writes filters and page, and starts at page 1 after another filter', async () => {
+    fetchMock.mockImplementation(async () => answer([row('a')], 60));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    fireEvent.click(screen.getByTestId('session-history-pager-next'));
+    await waitFor(() => expect(window.location.hash).toBe('#page=2'));
+    fireEvent.change(screen.getByLabelText('Session type'), { target: { value: 'terminal' } });
+    await waitFor(() => expect(window.location.hash).toBe('#type=terminal'));
+    await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
+  });
+
+  it('ignores what no filter has', async () => {
+    window.location.hash = '#type=nonsense&date=soon&page=x';
+    fetchMock.mockImplementation(async () => answer([row('a')]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(Object.fromEntries(lastQuery())).toEqual({ limit: '25', page: '1' });
+  });
+
+  it('gives no duration without a session', async () => {
+    fetchMock.mockImplementation(async () => answer([], 0, { totalDurationSeconds: 0, avgDurationSeconds: 0 }));
+    render(<SessionHistory />);
+    const stats = await screen.findByTestId('session-stats');
+    expect(stats).not.toHaveTextContent('<1s');
+    expect(stats).toHaveTextContent('Total Duration-');
+  });
+});
 
 describe('SessionHistory when the sessions cannot be read', () => {
   it.each([

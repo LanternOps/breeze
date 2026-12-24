@@ -565,7 +565,8 @@
       "connecting": "Bağlanılıyor...",
       "disconnected": "Bağlantı Kesildi",
       "failed": "Başarısız",
-      "reconnecting": "Yeniden bağlanılıyor"
+      "reconnecting": "Yeniden bağlanılıyor",
+      "waiting": "Cihaz bekleniyor..."
     },
     "welcome": "Hoş geldiniz",
     "copy": {

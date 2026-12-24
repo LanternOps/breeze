@@ -109,6 +109,11 @@ const advance = async (ms: number) => {
 const tick = () => advance(0);
 
 const frame = (ws: MockWebSocket, data: unknown) => act(() => ws.frame(data));
+/** The server is ready, and the device's shell answers. */
+const connected = async (ws: MockWebSocket) => {
+  await frame(ws, { type: 'connected' });
+  await frame(ws, { type: 'output', data: '$' });
+};
 const close = (ws: MockWebSocket, code: number, reason = '') => act(() => ws.fireClose(code, reason));
 
 const wsFor = (sessionId: string) => MockWebSocket.instances.filter((w) => w.url.includes(`/sessions/${sessionId}/ws`));
@@ -122,7 +127,7 @@ const mountConnected = async () => {
   await advance(600);
   await tick();
   const first = MockWebSocket.instances[0]!;
-  await frame(first, { type: 'connected' });
+  await connected(first);
   return { view, first };
 };
 
@@ -202,7 +207,7 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
     expect(next.url).toContain('/i/api-2/api/v1/remote/sessions/session-2/ws?ticket=');
     expect(next.url).not.toContain('session-1');
 
-    await frame(next, { type: 'connected' });
+    await connected(next);
     expect(screen.getByText('Connected')).toBeInTheDocument();
     expect(onDisconnect).not.toHaveBeenCalled();
     // The old session is not ended from here, and no further restart follows.
@@ -246,7 +251,7 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
     await advance(2000);
     await tick();
     expect(sessionPosts()).toBe(3);
-    await frame(MockWebSocket.instances[1]!, { type: 'connected' });
+    await connected(MockWebSocket.instances[1]!);
     expect(screen.getByText('Connected')).toBeInTheDocument();
   });
 
@@ -288,7 +293,7 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
     await advance(2000);
     await tick();
     expect(sessionPosts()).toBe(3);
-    await frame(MockWebSocket.instances.at(-1)!, { type: 'connected' });
+    await connected(MockWebSocket.instances.at(-1)!);
     expect(screen.getByText('Connected')).toBeInTheDocument();
   });
 
@@ -367,7 +372,7 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
     await advance(1000);
     await tick();
     const second = MockWebSocket.instances[1]!;
-    await frame(second, { type: 'connected' });
+    await connected(second);
     await advance(40_000);
     await frame(second, AGENT_MOVED_FRAME);
     await close(second, 4043, 'agent_moved');
@@ -385,7 +390,7 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
     await advance(1000);
     await tick();
     const second = MockWebSocket.instances[1]!;
-    await frame(second, { type: 'connected' });
+    await connected(second);
     await advance(5000);
     await frame(second, AGENT_MOVED_FRAME);
     await close(second, 4043, 'agent_moved');
@@ -398,7 +403,7 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
     await tick();
     expect(sessionPosts()).toBe(3);
     const third = MockWebSocket.instances[2]!;
-    await frame(third, { type: 'connected' });
+    await connected(third);
 
     // Connected for longer than 30 s: back to the first wait.
     await advance(31_000);
@@ -420,7 +425,7 @@ describe('RemoteTerminal: the agent moved (close 4043)', () => {
       await tick();
       expect(sessionPosts()).toBe(++posts);
       current = MockWebSocket.instances.at(-1)!;
-      await frame(current, { type: 'connected' });
+      await connected(current);
       await advance(2000);
     }
     await frame(current, AGENT_MOVED_FRAME);
@@ -702,7 +707,7 @@ describe('RemoteTerminal: a new session that never says it is connected', () => 
   it('one that connects in time is not touched by that limit', async () => {
     const slow = await moveAndWait();
     await advance(19_000);
-    await frame(slow, { type: 'connected' });
+    await connected(slow);
     await advance(5_000);
     expect(slow.closeCalls).toBe(0);
     expect(screen.getByText('Connected')).toBeInTheDocument();

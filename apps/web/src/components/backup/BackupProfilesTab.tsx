@@ -38,7 +38,6 @@ export type BackupProfile = {
   id: string;
   orgId: string | null;
   partnerId: string | null;
-  orgId?: string | null;
   orgName?: string | null;
   name: string;
   description: string | null;

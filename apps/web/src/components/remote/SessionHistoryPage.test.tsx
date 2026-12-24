@@ -88,6 +88,14 @@ function makeJsonResponse(payload: unknown, ok = true): Response {
   } as unknown as Response;
 }
 
+it('shows the details in a dialog that Escape closes', async () => {
+  render(<SessionHistoryPage />);
+  fireEvent.click(screen.getByText('Open details'));
+  const dialog = await screen.findByRole('dialog', { name: 'Session details' });
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
 describe('SessionHistoryPage', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/remote/sessions');

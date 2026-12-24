@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import * as Sentry from '@sentry/astro';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
+import { fetchSystemTools } from '@/lib/systemToolsFetch';
 import { extractApiError } from '@/lib/apiError';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -399,9 +400,11 @@ export default function RemoteToolsPage({
     noDefaultTool: false,
   });
 
+  // Each list counts as loading from the start: until its first read nothing is
+  // known, and a "0" would be a claim.
   // Process state
   const [processes, setProcesses] = useState<Process[]>([]);
-  const [processLoading, setProcessLoading] = useState(false);
+  const [processLoading, setProcessLoading] = useState(true);
   // Reason the last process-list fetch failed, or null. Kept separate from
   // `processes` because an empty list and a failed fetch must not render the
   // same thing (#4935).
@@ -409,7 +412,7 @@ export default function RemoteToolsPage({
 
   // Services state
   const [services, setServices] = useState<WindowsService[]>([]);
-  const [serviceLoading, setServiceLoading] = useState(false);
+  const [serviceLoading, setServiceLoading] = useState(true);
   // Reason the last service-list fetch failed, or null — same "don't render
   // an offline device as an empty list" contract as `processError` (#4935).
   const [serviceError, setServiceError] = useState<string | null>(null);
@@ -426,12 +429,12 @@ export default function RemoteToolsPage({
 
   // Event logs state
   const [eventLogs, setEventLogs] = useState<EventLog[]>([]);
-  const [eventLoading, setEventLoading] = useState(false);
+  const [eventLoading, setEventLoading] = useState(true);
   const [eventLogError, setEventLogError] = useState<string | null>(null);
 
   // Scheduled tasks state
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
-  const [taskLoading, setTaskLoading] = useState(false);
+  const [taskLoading, setTaskLoading] = useState(true);
   const [taskError, setTaskError] = useState<string | null>(null);
   // The device has tasks it did not list.
   const [tasksCut, setTasksCut] = useState(false);
@@ -598,7 +601,7 @@ export default function RemoteToolsPage({
   const fetchProcesses = useCallback(async () => {
     setProcessLoading(true);
     try {
-      const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/processes?limit=500`);
+      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=500`);
       if (!res.ok) {
         // An offline device answers 503 with
         // `{ error: 'The device is offline.', code: 'DEVICE_OFFLINE' }`
@@ -634,7 +637,7 @@ export default function RemoteToolsPage({
     // still propagates so the calling panel keeps its dialog open (#3531).
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/processes/${pid}/kill`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/processes/${pid}/kill`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.killProcess'),
@@ -649,7 +652,7 @@ export default function RemoteToolsPage({
   }, [deviceId, fetchProcesses, t]);
 
   const handleGetProcess = useCallback(async (pid: number): Promise<Process> => {
-    const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/processes/${pid}`);
+    const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes/${pid}`);
     if (!res.ok) {
       const json = await res.json();
       throw new Error(json.error || t('remoteToolsPage.errors.processDetails'));
@@ -665,7 +668,7 @@ export default function RemoteToolsPage({
       // Fetch with a high limit; ServicesManager paginates/filters client-side.
       // 500 is the agent's max accepted page size (same as the Processes tab) and
       // covers realistic Windows service counts (the agent caps the list at 512).
-      const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/services?limit=500`);
+      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/services?limit=500`);
       if (!res.ok) {
         // Same reasoning as fetchProcesses above (#4935): an offline device's
         // 503 body carries `{ error, code: 'DEVICE_OFFLINE' }` — discarding it
@@ -710,7 +713,7 @@ export default function RemoteToolsPage({
   const handleStartService = useCallback(async (name: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/start`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/start`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.startService'),
@@ -729,7 +732,7 @@ export default function RemoteToolsPage({
   const handleStopService = useCallback(async (name: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/stop`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/stop`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.stopService'),
@@ -747,7 +750,7 @@ export default function RemoteToolsPage({
 
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
-        request: () => fetchWithAuth(
+        request: () => fetchSystemTools(
           `/system-tools/devices/${deviceId}/services/${encodeURIComponent(name)}/restart`,
           { method: 'POST' }
         ),
@@ -802,7 +805,7 @@ export default function RemoteToolsPage({
   const fetchEventLogs = useCallback(async () => {
     setEventLoading(true);
     try {
-      const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/eventlogs`);
+      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/eventlogs`);
       if (!res.ok) {
         // Same offline-vs-empty distinction as fetchProcesses (#4935).
         const body = await res.json().catch(() => null);
@@ -833,7 +836,7 @@ export default function RemoteToolsPage({
     if (filter.eventId !== undefined) params.set('eventId', String(filter.eventId));
     if (filter.beforeRecordId !== undefined) params.set('beforeRecordId', filter.beforeRecordId);
 
-    const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/eventlogs/${encodeURIComponent(logName)}/events?${params}`);
+    const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/eventlogs/${encodeURIComponent(logName)}/events?${params}`);
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       throw new Error(extractApiError(body, t('remoteToolsPage.errors.queryEvents')));
@@ -848,7 +851,7 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleGetEvent = useCallback(async (logName: string, recordId: string) => {
-    const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/eventlogs/${encodeURIComponent(logName)}/events/${encodeURIComponent(recordId)}`);
+    const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/eventlogs/${encodeURIComponent(logName)}/events/${encodeURIComponent(recordId)}`);
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       throw new Error(extractApiError(body, t('remoteToolsPage.errors.eventDetails')));
@@ -861,7 +864,7 @@ export default function RemoteToolsPage({
   const fetchTasks = useCallback(async () => {
     setTaskLoading(true);
     try {
-      const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks?limit=${TASK_LIST_LIMIT}`);
+      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/tasks?limit=${TASK_LIST_LIMIT}`);
       if (!res.ok) {
         // Same offline-vs-empty distinction as fetchProcesses (#4935).
         const body = await res.json().catch(() => null);
@@ -889,7 +892,7 @@ export default function RemoteToolsPage({
   const handleRunTask = useCallback(async (path: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/run`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/run`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.runTask'),
@@ -904,7 +907,7 @@ export default function RemoteToolsPage({
   }, [deviceId, fetchTasks, t]);
 
   const handleSelectTask = useCallback(async (path: string): Promise<TaskDetails> => {
-    const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}`);
+    const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}`);
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       throw new Error(extractApiError(body, t('remoteToolsPage.errors.taskDetails')));
@@ -919,7 +922,7 @@ export default function RemoteToolsPage({
   }, [deviceId]);
 
   const handleGetTaskHistory = useCallback(async (path: string): Promise<TaskHistory[]> => {
-    const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/history?limit=100`);
+    const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/history?limit=100`);
     if (!res.ok) {
       const body = await res.json().catch(() => null);
       throw new Error(extractApiError(body, t('remoteToolsPage.errors.taskHistory')));
@@ -932,7 +935,7 @@ export default function RemoteToolsPage({
   const handleEnableTask = useCallback(async (path: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/enable`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/enable`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.enableTask'),
@@ -949,7 +952,7 @@ export default function RemoteToolsPage({
   const handleDisableTask = useCallback(async (path: string) => {
     try {
       await deviceWrite(t('remoteToolsPage.errors.actionUnverified'), () => runAction({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/disable`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/tasks/${encodeURIComponent(path)}/disable`, {
           method: 'POST'
         }),
         errorFallback: t('remoteToolsPage.errors.disableTask'),
@@ -965,7 +968,7 @@ export default function RemoteToolsPage({
 
   const handleGetRegistryKeys = useCallback(async (hive: string, path: string) => {
     const params = new URLSearchParams({ hive, path });
-    const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/registry/keys?${params}`);
+    const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/registry/keys?${params}`);
     if (!res.ok) {
       const json = await res.json();
       throw new Error(json.error || t('remoteToolsPage.errors.registryKeys'));
@@ -987,7 +990,7 @@ export default function RemoteToolsPage({
 
   const handleGetRegistryValues = useCallback(async (hive: string, path: string) => {
     const params = new URLSearchParams({ hive, path });
-    const res = await fetchWithAuth(`/system-tools/devices/${deviceId}/registry/values?${params}`);
+    const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/registry/values?${params}`);
     if (!res.ok) {
       const json = await res.json();
       throw new Error(json.error || t('remoteToolsPage.errors.registryValues'));
@@ -999,7 +1002,7 @@ export default function RemoteToolsPage({
 
   const handleSetRegistryValue = useCallback(async (hive: string, path: string, name: string, type: string, data: unknown, expected: RegistryExpectedValue | null) => {
     await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/value`, {
+      request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/registry/value`, {
         method: 'PUT',
         signal: registryWriteSignal(),
         body: JSON.stringify({ hive, path, name, type, data, expected })
@@ -1019,7 +1022,7 @@ export default function RemoteToolsPage({
   const handleDeleteRegistryValue = useCallback(async (hive: string, path: string, name: string, expected: RegistryShownValue) => {
     const params = new URLSearchParams({ hive, path, name });
     await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/value?${params}`, {
+      request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/registry/value?${params}`, {
         method: 'DELETE',
         signal: registryWriteSignal(),
         body: JSON.stringify({ expected }),
@@ -1035,7 +1038,7 @@ export default function RemoteToolsPage({
     let existed = false;
     await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), async () => {
       const answer = await runAction<{ existed?: boolean } | undefined>({
-        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key`, {
+        request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/registry/key`, {
           method: 'POST',
           signal: registryWriteSignal(),
           body: JSON.stringify({ hive, path })
@@ -1056,7 +1059,7 @@ export default function RemoteToolsPage({
   const handleDeleteRegistryKey = useCallback(async (hive: string, path: string) => {
     const params = new URLSearchParams({ hive, path });
     await deviceWrite(t('remoteToolsPage.errors.registryUnverified'), () => runAction({
-      request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/registry/key?${params}`, {
+      request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/registry/key?${params}`, {
         method: 'DELETE',
         signal: registryWriteSignal(),
       }),
@@ -1270,7 +1273,8 @@ export default function RemoteToolsPage({
         {activeTab === 'terminal' && (
           <RemoteTerminal
             deviceId={deviceId}
-            deviceHostname={resolvedDeviceName}
+            // Until the device is read the name can be a placeholder.
+            deviceHostname={deviceRecord ? resolvedDeviceName : undefined}
             // Without this the terminal's only failure report went nowhere: it
             // calls onError and, before #4152, did nothing else — so a dead
             // terminal was indistinguishable from an idle one. The in-pane

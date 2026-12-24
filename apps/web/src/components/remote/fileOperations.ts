@@ -1,4 +1,4 @@
-import { fetchWithAuth } from '@/stores/auth';
+import { fetchSystemTools } from '@/lib/systemToolsFetch';
 
 export type FileOpResult = {
   path?: string;
@@ -29,7 +29,7 @@ export type TrashList = {
 };
 
 export async function listTrash(deviceId: string, failed = 'Failed to list trash'): Promise<TrashList> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/trash`);
+  const response = await fetchSystemTools(`/system-tools/devices/${deviceId}/files/trash`);
   if (!response.ok) {
     const json = await response.json().catch(() => ({ error: failed }));
     throw new Error(json.error || failed);
@@ -61,7 +61,7 @@ async function writeError(response: Response, fallback: string, unknown: string)
 /** Sends a write. A request that ends without an answer is an unverified one, but for a cancel. */
 async function sendWrite(url: string, init: RequestInit, unknown: string): Promise<Response> {
   try {
-    return await fetchWithAuth(url, init);
+    return await fetchSystemTools(url, init);
   } catch (error) {
     if ((error as { name?: unknown } | null)?.name === 'AbortError') throw error;
     throw new UnverifiedOperationError(unknown);
@@ -182,9 +182,15 @@ export function summarizeBulkResults(results: FileOpResult[]): BulkOutcome {
   return { result: failed > 0 ? 'failure' : unverified > 0 ? 'unverified' : 'success', failed, unverified };
 }
 
-/** "name: reason" for each item that failed or whose outcome is not known. */
-export function bulkReasons(results: FileOpResult[], nameOf: (result: FileOpResult) => string, fallback: string): string[] {
-  return results
-    .filter((r) => r.status === 'failure' || r.unverified)
-    .map((r) => `${nameOf(r)}: ${r.error ?? fallback}`);
+/** "name: reason" for each item that failed or whose outcome is not known; the reason alone when nothing names the item. */
+export function bulkReasons(
+  results: FileOpResult[],
+  nameOf: (result: FileOpResult, index: number) => string,
+  fallback: string,
+): string[] {
+  return results.flatMap((r, index) => {
+    if (r.status !== 'failure' && !r.unverified) return [];
+    const name = nameOf(r, index);
+    return [`${name ? `${name}: ` : ''}${r.error ?? fallback}`];
+  });
 }
