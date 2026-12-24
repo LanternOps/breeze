@@ -475,9 +475,9 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
           onPartnerOwnedChange={setPartnerOwned}
           onTargetReadFailedChange={setTargetReadFailed}
           targetReadKey={targetReadKey}
-          organizationField={isNew && mounted && newOrg.asks ? (
+          organizationField={isNew && mounted && newOrg.asks ? (askThenChange) => (
             <NewRecordOrgField
-              org={newOrg}
+              org={{ ...newOrg, choose: (id) => askThenChange(() => newOrg.choose(id)) }}
               id="automation-org"
               unsetMessage={orgUnsetHeld ? t('automationForm.scope.orgUnset') : null}
               selectRef={orgRef}
