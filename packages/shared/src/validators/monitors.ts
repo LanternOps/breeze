@@ -197,6 +197,10 @@ const leafConditionSchemas = {
       intervalMinutes: z.number().int().min(5).max(1440).default(60),
       timeoutSeconds: z.number().int().min(10).max(3600).default(300),
       parameters: z.record(z.string(), z.unknown()).optional(),
+      // How long the script must keep failing before the monitor breaches,
+      // measured between its oldest and newest failing run. Absent: the newest
+      // run alone decides.
+      durationMinutes: durationMinutesSchema,
       // Exit-code verdict is the default. A `::breeze:monitor::` marker line in
       // stdout overrides it with a richer detail string; a script that emits
       // neither and exits 0 passes.

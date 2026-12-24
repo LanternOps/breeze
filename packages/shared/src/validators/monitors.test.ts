@@ -224,6 +224,13 @@ describe('W04 coverage condition schemas (#5291)', () => {
     expect(monitorConditionSchemas.script.safeParse({ scriptId: '11111111-2222-4333-8444-555555555555', intervalMinutes: 1 }).success).toBe(false);
   });
 
+  it('script: durationMinutes is optional, whole minutes from 1 to 1440 (#13083)', () => {
+    const parse = (durationMinutes: unknown) =>
+      monitorConditionSchemas.script.safeParse({ scriptId: '11111111-2222-4333-8444-555555555555', durationMinutes }).success;
+    expect([undefined, 1, 1440].map(parse)).toEqual([true, true, true]);
+    expect([0, 1441, 1.5, null].map(parse)).toEqual([false, false, false, false]);
+  });
+
   it('network_check: tcp_port requires a port', () => {
     expect(monitorConditionSchemas.network_check.safeParse({ checkType: 'icmp_ping', target: '10.0.0.1' }).success).toBe(true);
     expect(monitorConditionSchemas.network_check.safeParse({ checkType: 'tcp_port', target: '10.0.0.1', port: 443 }).success).toBe(true);
