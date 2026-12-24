@@ -13,6 +13,8 @@ export type OrgMemberRefusal =
   | 'inviteChanged'
   | 'roleUnavailable'
   | 'roleAboveYours'
+  | 'siteUnavailable'
+  | 'permissionDenied'
   | 'memberGone'
   | 'orgUnavailable'
   | 'mfaNotEnrolled'
@@ -40,8 +42,11 @@ export const REFUSAL_TEXTS: ReadonlyArray<readonly [text: string, refusal: OrgMe
   ['User membership changed; retry', 'memberChanged'],
   ['Invalid role for this scope', 'roleUnavailable'],
   ["Cannot resolve the invited user's role for this scope", 'roleUnavailable'],
+  ['Custom roles with wildcard permissions cannot be assigned', 'roleUnavailable'],
   ['Cannot assign a role broader than caller permissions', 'roleAboveYours'],
   ['Cannot assign a role with permission not held by caller', 'roleAboveYours'],
+  ['Every delegated site must belong to the organization', 'siteUnavailable'],
+  ['Permission denied', 'permissionDenied'],
   ['User not found', 'memberGone'],
   ['Organization not found', 'orgUnavailable'],
   ['MFA is not enabled for this user', 'mfaNotEnrolled'],

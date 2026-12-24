@@ -289,7 +289,9 @@ while IFS= read -r path; do
     apps/api/src/routes/userMembers/manage.ts|\
     apps/api/src/routes/userMembers/shared.ts|\
     apps/api/src/services/membershipOutsideScope.ts|\
+    apps/api/src/services/organizationMembershipDelegation.ts|\
     apps/api/src/services/roleAssignment.ts|\
+    apps/api/src/services/userDirectory.ts|\
     apps/api/src/middleware/fullPartnerMembership.ts|\
     apps/api/src/middleware/auth.ts) web=true ;;
   esac

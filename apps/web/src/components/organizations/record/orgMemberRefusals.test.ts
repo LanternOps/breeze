@@ -13,7 +13,9 @@ const SOURCE = [
   '../../../../../api/src/routes/userMembers/manage.ts',
   '../../../../../api/src/routes/userMembers/shared.ts',
   '../../../../../api/src/services/membershipOutsideScope.ts',
+  '../../../../../api/src/services/organizationMembershipDelegation.ts',
   '../../../../../api/src/services/roleAssignment.ts',
+  '../../../../../api/src/services/userDirectory.ts',
   '../../../../../api/src/middleware/fullPartnerMembership.ts',
   '../../../../../api/src/middleware/auth.ts',
 ]

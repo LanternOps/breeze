@@ -67,7 +67,7 @@
         "message": "Questo rimuove tutti i secondi fattori di {{person}}. Tutte le sessioni vengono chiuse, l'accesso richiederà solo la password e l'MFA dovrà essere configurata di nuovo."
       },
       "refusals": {
-        "partnerMember": "Questa persona fa parte del tuo team, e un membro del team non può essere anche membro di un'organizzazione. Per invitarla qui, rimuovila prima dal team in Impostazioni > Utenti.",
+        "partnerMember": "Questa persona fa parte del tuo team, e un membro del team non può essere anche membro di un'organizzazione. Per invitarla qui, rimuovila prima dal team in Impostazioni > Utenti. Se non ha altri accessi, la rimozione cancella anche la sua password e la sua MFA.",
         "otherOrgMember": "Questa persona è già membro di un'altra delle tue organizzazioni. Un account può appartenere a una sola organizzazione: rimuovila prima da lì oppure invita un altro indirizzo email.",
         "alreadyMember": "Questa persona è già membro di questa organizzazione.",
         "outsideAccess": "Questa persona ha accesso anche al di fuori di questa organizzazione, ad esempio nel tuo team o in un'altra organizzazione. La modifica riguarda l'intero account, quindi non può essere fatta qui. Contatta l'assistenza.",
@@ -78,6 +78,8 @@
         "inviteChanged": "Questo account è cambiato durante l'elaborazione dell'invito. Riprova.",
         "roleUnavailable": "Questo ruolo non può essere usato in questa organizzazione. Scegline un altro.",
         "roleAboveYours": "Questo ruolo ha autorizzazioni che il tuo non ha, quindi non puoi assegnarlo né gestire chi lo possiede.",
+        "siteUnavailable": "Uno dei siti scelti non fa più parte di questa organizzazione. Scegli di nuovo i siti.",
+        "permissionDenied": "Il tuo ruolo non consente questa azione. Rivolgiti a un amministratore del tuo team.",
         "memberGone": "Questo utente non è più membro di questa organizzazione.",
         "orgUnavailable": "Questa organizzazione non può essere gestita al momento. Potrebbe essere stata sospesa o archiviata.",
         "mfaNotEnrolled": "Questo utente non ha alcuna MFA da reimpostare.",

@@ -67,7 +67,7 @@
         "message": "Isso remove todos os segundos fatores de {{person}}. Todas as sessões são encerradas, o login passa a exigir apenas a senha e a configuração da MFA será solicitada novamente."
       },
       "refusals": {
-        "partnerMember": "Esta pessoa faz parte da sua equipe, e um membro da equipe não pode ser também membro de uma organização. Para convidá-la aqui, remova-a antes da equipe em Configurações > Usuários.",
+        "partnerMember": "Esta pessoa faz parte da sua equipe, e um membro da equipe não pode ser também membro de uma organização. Para convidá-la aqui, remova-a antes da equipe em Configurações > Usuários. Se ela não tiver outro acesso, a remoção também apaga a senha e o MFA dela.",
         "otherOrgMember": "Esta pessoa já é membro de outra das suas organizações. Uma conta só pode pertencer a uma organização: remova-a de lá primeiro ou convide outro endereço de e-mail.",
         "alreadyMember": "Esta pessoa já é membro desta organização.",
         "outsideAccess": "Esta pessoa também tem acesso fora desta organização, por exemplo na sua equipe ou em outra organização. A alteração afeta a conta inteira, por isso não pode ser feita aqui. Entre em contato com o suporte.",
@@ -78,6 +78,8 @@
         "inviteChanged": "Esta conta mudou enquanto o convite era processado. Tente novamente.",
         "roleUnavailable": "Esta função não pode ser usada nesta organização. Escolha outra.",
         "roleAboveYours": "Esta função tem permissões que a sua não tem, por isso você não pode atribuí-la nem gerenciar quem a possui.",
+        "siteUnavailable": "Um dos sites escolhidos não faz mais parte desta organização. Escolha os sites novamente.",
+        "permissionDenied": "Sua função não permite esta ação. Fale com um administrador da sua equipe.",
         "memberGone": "Este usuário não é mais membro desta organização.",
         "orgUnavailable": "Esta organização não pode ser gerenciada no momento. Ela pode ter sido suspensa ou arquivada.",
         "mfaNotEnrolled": "Este usuário não tem MFA para redefinir.",

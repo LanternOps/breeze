@@ -67,7 +67,7 @@
         "message": "Esto elimina todos los segundos factores de {{person}}. Se cierran todas sus sesiones, iniciará sesión solo con su contraseña y se le pedirá configurar MFA de nuevo."
       },
       "refusals": {
-        "partnerMember": "Esta persona forma parte de su equipo, y un miembro del equipo no puede ser también miembro de una organización. Para invitarla aquí, primero quítela de su equipo en Configuración > Usuarios.",
+        "partnerMember": "Esta persona forma parte de su equipo, y un miembro del equipo no puede ser también miembro de una organización. Para invitarla aquí, primero quítela de su equipo en Configuración > Usuarios. Si no tiene otro acceso, al quitarla también se borran su contraseña y su MFA.",
         "otherOrgMember": "Esta persona ya es miembro de otra de sus organizaciones. Una cuenta solo puede pertenecer a una organización: quítela primero de allí o invite otra dirección de correo electrónico.",
         "alreadyMember": "Esta persona ya es miembro de esta organización.",
         "outsideAccess": "Esta persona también tiene acceso fuera de esta organización, por ejemplo en su equipo o en otra organización. El cambio afecta a toda la cuenta, por lo que no se puede hacer aquí. Comuníquese con soporte.",
@@ -78,6 +78,8 @@
         "inviteChanged": "Esta cuenta cambió mientras se procesaba la invitación. Intente de nuevo.",
         "roleUnavailable": "Este rol no se puede usar en esta organización. Elija otro.",
         "roleAboveYours": "Este rol tiene permisos que el suyo no tiene, por lo que no puede asignarlo ni administrar a quien lo tenga.",
+        "siteUnavailable": "Uno de los sitios elegidos ya no pertenece a esta organización. Elija los sitios de nuevo.",
+        "permissionDenied": "Su rol no permite esta acción. Consulte a un administrador de su equipo.",
         "memberGone": "Este usuario ya no es miembro de esta organización.",
         "orgUnavailable": "Esta organización no se puede administrar en este momento. Es posible que se haya suspendido o archivado.",
         "mfaNotEnrolled": "Este usuario no tiene MFA que restablecer.",

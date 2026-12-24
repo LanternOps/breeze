@@ -67,7 +67,7 @@
         "message": "Dies entfernt alle zweiten Faktoren von {{person}}. Die Person wird überall abgemeldet, meldet sich nur mit dem Passwort an und muss MFA erneut einrichten."
       },
       "refusals": {
-        "partnerMember": "Diese Person gehört zu Ihrem eigenen Team, und ein Teammitglied kann nicht zugleich Mitglied einer Organisation sein. Entfernen Sie die Person zuerst unter Einstellungen > Benutzer aus Ihrem Team, um sie hier einzuladen.",
+        "partnerMember": "Diese Person gehört zu Ihrem eigenen Team, und ein Teammitglied kann nicht zugleich Mitglied einer Organisation sein. Entfernen Sie die Person zuerst unter Einstellungen > Benutzer aus Ihrem Team, um sie hier einzuladen. Hat die Person keinen anderen Zugriff, werden dabei auch ihr Passwort und ihre MFA gelöscht.",
         "otherOrgMember": "Diese Person ist bereits Mitglied einer anderen Ihrer Organisationen. Ein Konto kann nur zu einer Organisation gehören: Entfernen Sie die Person zuerst dort oder laden Sie eine andere E-Mail-Adresse ein.",
         "alreadyMember": "Diese Person ist bereits Mitglied dieser Organisation.",
         "outsideAccess": "Diese Person hat auch außerhalb dieser Organisation Zugriff, zum Beispiel in Ihrem Team oder in einer anderen Organisation. Die Änderung betrifft das gesamte Konto und ist deshalb hier nicht möglich. Wenden Sie sich an den Support.",
@@ -78,6 +78,8 @@
         "inviteChanged": "Dieses Konto hat sich geändert, während die Einladung verarbeitet wurde. Versuchen Sie es erneut.",
         "roleUnavailable": "Diese Rolle kann in dieser Organisation nicht verwendet werden. Wählen Sie eine andere.",
         "roleAboveYours": "Diese Rolle hat Berechtigungen, die Ihre eigene Rolle nicht hat. Sie können sie daher weder vergeben noch Personen mit dieser Rolle verwalten.",
+        "siteUnavailable": "Einer der gewählten Standorte gehört nicht mehr zu dieser Organisation. Wählen Sie die Standorte erneut aus.",
+        "permissionDenied": "Ihre Rolle erlaubt diese Aktion nicht. Wenden Sie sich an einen Administrator Ihres Teams.",
         "memberGone": "Dieser Benutzer ist kein Mitglied dieser Organisation mehr.",
         "orgUnavailable": "Diese Organisation kann derzeit nicht verwaltet werden. Möglicherweise wurde sie gesperrt oder archiviert.",
         "mfaNotEnrolled": "Dieser Benutzer hat keine MFA, die zurückgesetzt werden könnte.",

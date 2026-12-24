@@ -67,7 +67,7 @@
         "message": "This removes every second factor of {{person}}. They are signed out everywhere, sign in with just their password, and are asked to set up MFA again."
       },
       "refusals": {
-        "partnerMember": "This person is on your own team, and a team member can't also be a member of an organization. To invite them here, first remove them from your team in Settings > Users.",
+        "partnerMember": "This person is on your own team, and a team member can't also be a member of an organization. To invite them here, first remove them from your team in Settings > Users. If they have no other access, removing them also clears their password and MFA.",
         "otherOrgMember": "This person is already a member of another of your organizations. An account can belong to one organization only: remove them there first, or invite a different email address.",
         "alreadyMember": "This person is already a member of this organization.",
         "outsideAccess": "This person also has access outside this organization, for example on your team or in another organization. This change affects their whole account, so it can't be made here. Contact support.",
@@ -78,6 +78,8 @@
         "inviteChanged": "This account changed while the invitation was being processed. Try again.",
         "roleUnavailable": "This role can't be used in this organization. Choose another one.",
         "roleAboveYours": "This role has permissions that your own role does not have, so you can't give it or manage someone who has it.",
+        "siteUnavailable": "One of the sites you chose isn't in this organization anymore. Choose the sites again.",
+        "permissionDenied": "Your role doesn't allow this action. Ask an administrator of your team.",
         "memberGone": "This user is no longer a member of this organization.",
         "orgUnavailable": "This organization can't be managed right now. It may have been suspended or archived.",
         "mfaNotEnrolled": "This user has no MFA to reset.",
