@@ -83,6 +83,8 @@ export function toRecordDevice(data: Record<string, any>): Device {
     // device look "not in maintenance" to isInMaintenance.
     maintenanceUntil:
       typeof data.maintenanceUntil === "string" ? data.maintenanceUntil : null,
+    maintenanceReason:
+      typeof data.maintenanceReason === "string" ? data.maintenanceReason : null,
     // Collision enrollment (#2764) — the ONLY input to the review banner.
     // The detail endpoint spreads the whole row (the column is not in
     // SENSITIVE_DEVICE_FIELDS), but this transform is an explicit

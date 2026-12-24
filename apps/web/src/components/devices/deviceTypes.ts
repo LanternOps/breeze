@@ -162,6 +162,8 @@ export type Device = {
    * with a live lease can read back as `online`. Use `isInMaintenance`.
    */
   maintenanceUntil?: string | null;
+  /** Why the device was put into maintenance (`GET /devices/:id` only). */
+  maintenanceReason?: string | null;
   tags: string[];
   /**
    * Custom field values (#6594), agent rows only — keyed by fieldKey, same

@@ -1,5 +1,5 @@
 import { i18n } from '@/lib/i18n';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
@@ -13,8 +13,12 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/stores/auth')>(),
   fetchWithAuth: vi.fn(),
 }));
+const previewed = vi.hoisted(() => ({ filter: null as unknown }));
 vi.mock('@/hooks/useFilterPreview', () => ({
-  useFilterPreview: () => ({ preview: null, loading: false, error: null, refresh: vi.fn() }),
+  useFilterPreview: (filter: unknown, options?: { enabled?: boolean }) => {
+    if (options?.enabled) previewed.filter = filter;
+    return { preview: null, loading: false, error: null, incomplete: false, refresh: vi.fn() };
+  },
 }));
 vi.mock('@/lib/runAction', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/runAction')>();
@@ -274,6 +278,85 @@ describe('DeviceGroupFormDialog', () => {
     rerender(<DeviceGroupFormDialog open={false} mode="create" onClose={vi.fn()} onSaved={vi.fn()} />);
     rerender(<DeviceGroupFormDialog open mode="create" initialFilter={rule(30)} onClose={vi.fn()} onSaved={vi.fn()} />);
     expect(screen.queryByTestId('group-rule-lag-hint')).not.toBeInTheDocument();
+  });
+});
+
+describe('DeviceGroupFormDialog for a user limited to sites', () => {
+  const sites = [{ id: 'site-1', name: 'Berlin' }, { id: 'site-2', name: 'Hamburg' }];
+  function serveSites(limited: boolean, list = sites) {
+    mockFetch.mockImplementation(async (url, options) => {
+      if (options?.method === 'POST') return response({ data: { id: 'saved-group', name: 'Saved' } }, 201);
+      if (String(url).startsWith('/orgs/sites')) return response({ data: list, ...(limited ? { limitedToSites: true } : {}) });
+      return response({ data: [], total: 0 });
+    });
+  }
+  const open = (props = {}) => {
+    auth('organization', false);
+    render(<DeviceGroupFormDialog open mode="create" onClose={vi.fn()} onSaved={vi.fn()} {...props} />);
+  };
+
+  it('asks for one of their sites, does not save without it, and sends it', async () => {
+    serveSites(true);
+    open();
+    const site = await screen.findByLabelText('Site');
+    expect([...site.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Select a site', 'Berlin', 'Hamburg']);
+    await settle();
+    await userEvent.type(screen.getByTestId('group-name-input'), 'Front desk');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    expect(await screen.findByText('Choose the site of the group.')).toBeInTheDocument();
+    expect(savedCall('POST')).toBeUndefined();
+
+    await userEvent.selectOptions(site, 'site-2');
+    await userEvent.click(screen.getByTestId('group-form-submit'));
+    await waitFor(() => expect(savedCall('POST')).toBeDefined());
+    expect(JSON.parse(String(savedCall('POST')![1]?.body))).toMatchObject({ name: 'Front desk', siteId: 'site-2' });
+  });
+
+  it('chooses the only site by itself and offers only its devices', async () => {
+    serveSites(true, [sites[0]!]);
+    open();
+    expect(await screen.findByLabelText('Site')).toHaveValue('site-1');
+    await waitFor(() => expect(mockFetch.mock.calls.some(([url]) => String(url).startsWith('/devices/options') && String(url).includes('siteId=site-1'))).toBe(true));
+  });
+
+  it('counts in the preview only the devices of the chosen site', async () => {
+    serveSites(true);
+    open({ initialFilter: webFilter });
+    await userEvent.selectOptions(await screen.findByLabelText('Site'), 'site-2');
+    expect(previewed.filter).toEqual({
+      operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: 'site-2' }, webFilter],
+    });
+  });
+
+  it('says that the sites could not be read, and Retry reads them', async () => {
+    let fail = true;
+    mockFetch.mockImplementation(async (url) => {
+      if (String(url).startsWith('/orgs/sites')) return fail ? response({ error: 'busy' }, 500) : response({ data: sites, limitedToSites: true });
+      return response({ data: [], total: 0 });
+    });
+    open();
+    const failed = await screen.findByTestId('group-form-sites-error');
+    fail = false;
+    await userEvent.click(within(failed).getByRole('button', { name: /retry|try again/i }));
+    expect(await screen.findByLabelText('Site')).toBeInTheDocument();
+    expect(screen.queryByTestId('group-form-sites-error')).toBeNull();
+  });
+
+  it('says that access is missing, without Retry, when the server refuses the sites', async () => {
+    mockFetch.mockImplementation(async (url) => String(url).startsWith('/orgs/sites')
+      ? response({ error: 'Insufficient permissions' }, 403) : response({ data: [], total: 0 }));
+    open();
+    const refused = await screen.findByTestId('group-form-sites-error');
+    expect(refused).toHaveTextContent('Access denied');
+    expect(within(refused).queryByRole('button')).toBeNull();
+  });
+
+  it('does not ask a user who may use every site', async () => {
+    serveSites(false);
+    open();
+    await waitFor(() => expect(mockFetch.mock.calls.some(([url]) => String(url).startsWith('/orgs/sites'))).toBe(true));
+    await settle();
+    expect(screen.queryByLabelText('Site')).toBeNull();
   });
 });
 

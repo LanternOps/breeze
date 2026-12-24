@@ -1,19 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { FilterCondition, FilterConditionGroup, FilterPreviewResult } from '@breeze/shared';
+import type { FilterConditionGroup, FilterPreviewResult } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
+import { apiErrorMessage } from '../lib/apiErrorMessage';
+import { firstIncompleteRuleEntry } from '../lib/filterConditionCompleteness';
+import { i18n } from '../lib/i18n';
 
-function isConditionGroup(item: FilterCondition | FilterConditionGroup): item is FilterConditionGroup {
-  return 'conditions' in item;
+/** Whether every condition says something: the server refuses a rule with one that does not, or matches too much. */
+function canPreview(filter: FilterConditionGroup): boolean {
+  return filter.conditions.length > 0 && firstIncompleteRuleEntry(filter, []) === null;
 }
 
-function hasValidConditions(filter: FilterConditionGroup): boolean {
-  return filter.conditions.some(c => {
-    if (isConditionGroup(c)) {
-      return c.conditions.length > 0 && hasValidConditions(c);
-    }
-    return c.value !== '' && c.value !== null && c.value !== undefined;
-  });
-}
+const loadFailed = () => i18n.t('common:filters.preview.loadFailed');
 
 interface UseFilterPreviewOptions {
   debounceMs?: number;
@@ -31,6 +28,8 @@ interface UseFilterPreviewReturn {
   preview: FilterPreviewResult | null;
   loading: boolean;
   error: string | null;
+  /** There are conditions, and one of them is not finished: nothing is asked. */
+  incomplete: boolean;
   refresh: () => void;
 }
 
@@ -61,22 +60,32 @@ export function useFilterPreview(
       });
 
       if (!response.ok) {
-        throw new Error('Failed to fetch preview');
+        const reason = apiErrorMessage(await response.json().catch(() => null), loadFailed());
+        if (abortRef.current !== controller) return;
+        setPreview(null);
+        setError(reason);
+        return;
       }
 
       const data = await response.json();
+      if (abortRef.current !== controller) return;
       setPreview(data.data ?? data);
     } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : 'Failed to fetch preview');
+      if (abortRef.current !== controller) return;
+      console.warn('[useFilterPreview] no answer to a filter preview', err);
+      setError(loadFailed());
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) setLoading(false);
     }
   }, [limit, orgId, excludeDecommissioned, allOrgs]);
 
   useEffect(() => {
-    if (!enabled || !filter || !hasValidConditions(filter)) {
+    if (!enabled || !filter || !canPreview(filter)) {
+      abortRef.current?.abort();
+      abortRef.current = null;
       setPreview(null);
+      setError(null);
+      setLoading(false);
       return;
     }
 
@@ -92,10 +101,12 @@ export function useFilterPreview(
   }, []);
 
   const refresh = useCallback(() => {
-    if (filter && hasValidConditions(filter)) {
+    if (filter && canPreview(filter)) {
       fetchPreview(filter);
     }
   }, [filter, fetchPreview]);
 
-  return { preview, loading, error, refresh };
+  const incomplete = Boolean(enabled && filter && filter.conditions.length > 0 && !canPreview(filter));
+
+  return { preview, loading, error, incomplete, refresh };
 }

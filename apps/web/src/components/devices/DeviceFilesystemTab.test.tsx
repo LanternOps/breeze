@@ -100,15 +100,14 @@ describe('DeviceFilesystemTab', () => {
     expect(screen.getByTestId('system-cleanup-check')).toBeInTheDocument();
   });
 
-  it('renders the error banner with role="alert" so a screen reader announces it', async () => {
+  it('renders the failed read with role="alert" so a screen reader announces it', async () => {
     routeFetch((url) => {
       if (url.includes('/filesystem')) return jsonResponse({ success: false, error: 'boom' }, false, 500);
       return jsonResponse({ data: [] });
     });
 
     render(<DeviceFilesystemTab deviceId={DEVICE_ID} osType="linux" />);
-    const banner = await screen.findByTestId('filesystem-error-banner');
-    expect(banner).toHaveAttribute('role', 'alert');
+    expect(await screen.findByTestId('filesystem-snapshot-error')).toHaveAttribute('role', 'alert');
   });
 
   it('disables Analyze Now and Cleanup Preview with an offline hint when the device is offline', async () => {
@@ -375,7 +374,7 @@ describe('DeviceFilesystemTab (composition)', () => {
       if (url.includes('/filesystem/cleanup-runs')) {
         return Promise.resolve(json({ success: true, data: { runs: [], nextCursor: null } }));
       }
-      if (url.includes('/filesystem?path=')) return Promise.resolve(json({ error: 'none' }, 404));
+      if (url.includes('/filesystem?path=')) return Promise.resolve(json({ success: true, data: null }));
       if (url.includes('/commands?limit=')) return Promise.resolve(json({ data: [] }));
       return Promise.resolve(json({}, 404));
     });

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch } from '@/hooks/useRecordOrg';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
@@ -50,6 +50,7 @@ const NO_IDS: ReadonlySet<string> = new Set();
  * - One request per alert at a time: a second press while one runs is dropped.
  */
 export function useAlertActions<A extends ActionableAlert>(options: UseAlertActionsOptions<A>) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('alerts');
   // The host's CURRENT callbacks: a request outlives the render that sent it.
   const host = useRef(options);

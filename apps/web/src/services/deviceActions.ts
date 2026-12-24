@@ -1,10 +1,11 @@
 import type { LockSkipReason } from '@breeze/shared';
 import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
+import { fetchForOrg } from '@/lib/orgFetch';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
-import { extractApiError } from '../lib/apiError';
-import { wasNeverSent } from '../lib/neverSent';
+import { apiErrorMessage } from '../lib/apiErrorMessage';
 import { scriptOutcomeNotKnown } from '../lib/scriptExecute';
+import { wasNeverSent } from '../lib/neverSent';
 import { isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
@@ -109,7 +110,7 @@ function bulkCommandFailureLabel(code: BulkCommandFailureCode): string {
 async function getErrorMessage(response: Response, fallback: string): Promise<string> {
   try {
     const data = await response.json();
-    return extractApiError(data, fallback);
+    return apiErrorMessage(data, fallback);
   } catch {
     return fallback;
   }
@@ -190,29 +191,13 @@ export class WakeCommandError extends Error {
   }
 }
 
+const WAKE_ERRORS = new Set([
+  'NO_MACS', 'NO_SUBNET', 'IPV6_ONLY', 'NO_RELAY', 'RELAY_OVERRIDE_INVALID', 'WS_SEND_FAILED',
+  'TARGET_NOT_FOUND', 'WAKE_NOT_READY', 'WAKE_LOOKUP_FAILED',
+]);
+
 export function wakeFriendlyErrorMessage(code: string | undefined): string | null {
-  switch (code) {
-    case 'NO_MACS':
-      return 'No MAC address on file. The agent must check in at least once before Wake-on-LAN is available.';
-    case 'NO_SUBNET':
-      return 'No IPv4 record with a subnet mask in history.';
-    case 'IPV6_ONLY':
-      return 'Device only has IPv6 history. Wake-on-LAN requires IPv4.';
-    case 'NO_RELAY':
-      return 'No online peer agent at the same site and subnet to relay the packet.';
-    case 'RELAY_OVERRIDE_INVALID':
-      return 'Selected relay is not eligible (must be online and at the target’s site and subnet).';
-    case 'WS_SEND_FAILED':
-      return 'Relay agent dropped connection during dispatch. Try again.';
-    case 'TARGET_NOT_FOUND':
-      return 'Device not found.';
-    case 'WAKE_NOT_READY':
-      return 'This device’s Wake-on-LAN policy only shows wake for devices that are ready. Check the policy’s Wake-on-LAN status.';
-    case 'WAKE_LOOKUP_FAILED':
-      return 'Could not check this device’s Wake-on-LAN policy. Try again.';
-    default:
-      return null;
-  }
+  return code && WAKE_ERRORS.has(code) ? i18n.t(/* i18n-dynamic */ `devices:deviceRecord.wakeError.${code}`) : null;
 }
 
 export type WakeOutcome = 'online' | 'timeout' | 'aborted' | 'still-offline';
@@ -420,7 +405,9 @@ export async function executeScript(
   deviceIds: string[],
   parameters?: Record<string, unknown>,
   runAs?: ScriptRunAsOverride,
-  targetSessionId?: number
+  targetSessionId?: number,
+  /** The devices' organization, for a caller whose header may stand on another one. */
+  orgId?: string,
 ): Promise<ScriptAdmissionResult> {
   const body: Record<string, unknown> = { deviceIds };
   if (parameters) body.parameters = parameters;
@@ -430,7 +417,7 @@ export async function executeScript(
   const notKnown = () => scriptOutcomeNotKnown(deviceIds.length);
   let response: Response;
   try {
-    response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
+    response = await fetchForOrg(orgId, `/scripts/${scriptId}/execute`, {
       method: 'POST',
       body: JSON.stringify(body)
     });
@@ -444,7 +431,7 @@ export async function executeScript(
   const answer = await response.json().catch(() => null) as
     (Partial<ScriptAdmissionResult> & { code?: string }) | null;
   if (isUnknownOutcome(response.status, answer?.code, answer)) throw notKnown();
-  if (!response.ok) throw new Error(extractApiError(answer, 'Failed to execute script'));
+  if (!response.ok) throw new Error(apiErrorMessage(answer, 'Failed to execute script'));
   if (!Array.isArray(answer?.targets)) throw notKnown();
   return answer as ScriptAdmissionResult;
 }
@@ -457,6 +444,8 @@ export interface RemoveDeviceOptions {
    * zombie agents nobody notices (owner decision 2026-08-24).
    */
   uninstallAgent: boolean;
+  /** The page is going away: the request must outlive it. */
+  keepalive?: boolean;
 }
 
 export async function decommissionDevice(
@@ -467,6 +456,7 @@ export async function decommissionDevice(
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ uninstallAgent: opts.uninstallAgent }),
+    ...(opts.keepalive ? { keepalive: true } : {}),
   });
 
   if (!response.ok) {
@@ -482,8 +472,8 @@ export async function decommissionDevice(
  * env-driven on the API (DEVICE_UNINSTALL_DRAIN_WINDOW_HOURS) — operators tune
  * it per deployment, so the web must fetch it and never hardcode it.
  */
-export async function fetchRemovalConfig(): Promise<{ uninstallDrainWindowHours: number }> {
-  const response = await fetchWithAuth('/devices/removal-config');
+export async function fetchRemovalConfig(orgId?: string): Promise<{ uninstallDrainWindowHours: number }> {
+  const response = await fetchForOrg(orgId, '/devices/removal-config');
   if (!response.ok) {
     throw new Error(await getErrorMessage(response, 'Failed to load removal settings'));
   }
@@ -580,8 +570,8 @@ export async function bulkDecommissionDevices(
   return { succeeded, failed };
 }
 
-export async function clearDeviceSessions(deviceId: string): Promise<{ cleaned: number }> {
-  const response = await fetchWithAuth(`/remote/sessions/stale?deviceId=${encodeURIComponent(deviceId)}`, {
+export async function clearDeviceSessions(deviceId: string, orgId?: string): Promise<{ cleaned: number }> {
+  const response = await fetchForOrg(orgId, `/remote/sessions/stale?deviceId=${encodeURIComponent(deviceId)}`, {
     method: 'DELETE'
   });
 
@@ -786,7 +776,7 @@ export async function startBulkPurge(deviceIds: string[]): Promise<BulkPurgeStar
       | { error?: unknown; rejected?: BulkLifecycleFailure[] }
       | null;
     const message = body
-      ? extractApiError(body, 'Failed to start the permanent delete')
+      ? apiErrorMessage(body, 'Failed to start the permanent delete')
       : 'Failed to start the permanent delete';
     if (response.status === 409) {
       throw new BulkPurgeRejectedError(message, body?.rejected ?? []);
@@ -917,6 +907,13 @@ export interface MoveDeviceOrgBody {
 export interface MoveDeviceOrgResult {
   success: true;
   device: Record<string, unknown> | null;
+  /** What the move dropped; absent in the answer of an older server. */
+  lost?: MoveDeviceOrgLosses;
+}
+
+export interface MoveDeviceOrgLosses {
+  customFieldValues: number;
+  staticGroupMemberships: number;
 }
 
 /**

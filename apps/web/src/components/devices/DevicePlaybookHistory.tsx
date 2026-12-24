@@ -15,7 +15,8 @@ import {
 import { useTranslation } from 'react-i18next';
 import MaturityBadge from '../shared/MaturityBadge';
 import { formatDateTime as formatUserDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordOrgId } from '@/hooks/useRecordOrg';
+import { fetchForOrg } from '@/lib/orgFetch';
 import { ReadRegion } from '../shared/states/ReadRegion';
 import { readBody, useRead } from '../shared/states/useRead';
 
@@ -208,15 +209,17 @@ function ExecutionRow({
   );
 }
 
-async function readExecutions(deviceId: string): Promise<PlaybookExecution[]> {
+async function readExecutionsOf(deviceId: string, orgId?: string): Promise<PlaybookExecution[]> {
   const body = await readBody<{ executions?: PlaybookExecution[] }>(
-    await fetchWithAuth(`/api/playbooks/executions?deviceId=${deviceId}&limit=50`),
+    await fetchForOrg(orgId, `/api/playbooks/executions?deviceId=${deviceId}&limit=50`),
   );
   if (!Array.isArray(body.executions)) throw new Error('The answer has no list of playbook runs');
   return body.executions;
 }
 
 export default function DevicePlaybookHistory({ deviceId, timezone }: DevicePlaybookHistoryProps) {
+  const orgId = useRecordOrgId();
+  const readExecutions = (id: string) => readExecutionsOf(id, orgId);
   const { t } = useTranslation('devices');
   const read = useRead(deviceId, readExecutions, { keepOnFailure: (rows) => rows.length > 0 });
 

@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { RefreshCw, Sparkles } from 'lucide-react';
 
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
-import { fetchWithAuth, useAuthStore } from '../../stores/auth';
+import { useAuthStore } from '../../stores/auth';
+import { useRecordFetch, useRecordOrgId } from '@/hooks/useRecordOrg';
 import { showToast } from '../shared/Toast';
 import { draftPrompt, stashScriptDraft } from '../../lib/scriptDraftHandoff';
 import { useMlFeatureFlags } from '../../hooks/useMlFeatureFlags';
@@ -36,8 +37,9 @@ type RemediationSuggestionsPanelProps = {
 };
 
 export default function RemediationSuggestionsPanel({ sourceType, sourceId, orgId, deviceId }: RemediationSuggestionsPanelProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('common');
-  const mlFlags = useMlFeatureFlags();
+  const mlFlags = useMlFeatureFlags(useRecordOrgId());
   const [suggestions, setSuggestions] = useState<RemediationSuggestion[]>([]);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);

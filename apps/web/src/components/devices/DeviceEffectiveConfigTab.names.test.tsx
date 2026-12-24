@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import * as shared from '@breeze/shared';
 import { i18n, loadLocale } from '../../lib/i18n';
+import { RecordOrgProvider } from '@/hooks/useRecordOrg';
 
 const auth = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
 vi.mock('../../lib/authScope', () => ({ useJwtClaims: () => ({ status: 'unresolved' as const }) }));
@@ -67,6 +68,13 @@ describe('DeviceEffectiveConfigTab names what applies', () => {
       url === `/backup/configs/${ID}` ? json({ id: ID, name: 'Office NAS' }) : json({}, 404));
     render(<DeviceEffectiveConfigTab deviceId="dev-1" />);
     expect(await screen.findByTestId('effective-config-linked-backup')).toHaveTextContent('Linked: Office NAS');
+  });
+
+  it('a linked item is read for the organization of the device, not the one in the header', async () => {
+    serve([feature('software_policy', { featurePolicyId: ID })], () => json({ data: { id: ID, name: 'Approved browsers' } }));
+    render(<RecordOrgProvider value="org-of-device"><DeviceEffectiveConfigTab deviceId="dev-1" /></RecordOrgProvider>);
+    expect(await screen.findByTestId('effective-config-linked-software_policy')).toHaveTextContent('Linked: Approved browsers');
+    expect(auth.fetchWithAuth).toHaveBeenCalledWith(`/software-policies/${ID}`, expect.objectContaining({ orgIdOverride: 'org-of-device' }));
   });
 
   it('a name that cannot be read says so', async () => {

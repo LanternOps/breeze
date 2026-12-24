@@ -24,7 +24,7 @@ it('renders the translated trigger chip with the key as a tooltip beside the ini
 });
 it('omits the chip for historical activity without a trigger', async () => {
   feed();
-  await screen.findByText('Restarted service');
+  await screen.findByText('Ran script');
   expect(screen.queryByText('Sweep finding')).not.toBeInTheDocument();
   expect(screen.queryByText('Unknown trigger')).not.toBeInTheDocument();
 });

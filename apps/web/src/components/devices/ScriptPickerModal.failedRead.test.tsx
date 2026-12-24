@@ -22,13 +22,13 @@ describe('ScriptPickerModal when the scripts cannot be read', () => {
   it.each([
     ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
     ['a 500', () => Promise.resolve(json({}, 500))],
-  ])('%s is said with Retry, without "0 script(s)", and Retry shows the scripts', async (_name, fail) => {
+  ])('%s is said with Retry, without "0 scripts", and Retry shows the scripts', async (_name, fail) => {
     request.mockImplementationOnce(fail);
     open();
     const retry = await screen.findByRole('button', { name: 'Retry' });
     expect(screen.getByRole('alert')).toHaveTextContent('Failed to load scripts');
     expect(screen.queryByText('No scripts available')).toBeNull();
-    expect(screen.queryByText('0 script(s) available')).toBeNull();
+    expect(screen.queryByText(/\d+ scripts? available/)).toBeNull();
 
     request.mockResolvedValueOnce(json({ data: [SCRIPT], pagination: { page: 1, limit: 100, total: 1 } }));
     fireEvent.click(retry);

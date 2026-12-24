@@ -15,7 +15,7 @@ import {
 import { useOnWindowReturn } from '@/hooks/useOnWindowReturn';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
-import { fetchWithAuth } from '../../stores/auth';
+import { useRecordFetch, type RecordFetch } from '@/hooks/useRecordOrg';
 import SnapshotIntegrityBadge from './SnapshotIntegrityBadge';
 import ReadFailed from '../shared/ReadFailed';
 import AccessDenied from '../shared/AccessDenied';
@@ -51,6 +51,7 @@ import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupF
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
 import AlphaBadge from '../shared/AlphaBadge';
 import { isIncomplete } from './snapshotCoverage';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { retentionBlockedMessageKey, showsRetentionBlockedReason, type RetentionBlockedReason } from './retentionBlockedReason';
 import '../../lib/i18n';
@@ -166,22 +167,22 @@ const ACTIVE_POLL_MS = 5000;
 const IDLE_SERIES_POLL_MS = 60_000;
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
-const jobStatusConfig: Record<BackupJobStatus, { icon: typeof CheckCircle2; className: string; label: string }> = {
-  checkpointed: { icon: Database, className: 'text-primary bg-primary/10', label: 'seedJobs.checkpointed' },
-  completed: { icon: CheckCircle2, className: 'text-success bg-success/10', label: 'Completed' },
-  running: { icon: Clock, className: 'text-primary bg-primary/10', label: 'Running' },
-  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10', label: 'Failed' },
-  partial: { icon: AlertTriangle, className: 'text-warning bg-warning/10', label: 'Partial' },
-  completed_with_errors: { icon: AlertTriangle, className: 'text-warning bg-warning/10', label: 'Completed with errors' },
-  pending: { icon: Clock, className: 'text-muted-foreground bg-muted', label: 'Pending' },
-  cancelled: { icon: XCircle, className: 'text-muted-foreground bg-muted', label: 'Cancelled' },
+const jobStatusConfig: Record<BackupJobStatus, { icon: typeof CheckCircle2; className: string }> = {
+  checkpointed: { icon: Database, className: 'text-primary bg-primary/10' },
+  completed: { icon: CheckCircle2, className: 'text-success bg-success/10' },
+  running: { icon: Clock, className: 'text-primary bg-primary/10' },
+  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10' },
+  partial: { icon: AlertTriangle, className: 'text-warning bg-warning/10' },
+  completed_with_errors: { icon: AlertTriangle, className: 'text-warning bg-warning/10' },
+  pending: { icon: Clock, className: 'text-muted-foreground bg-muted' },
+  cancelled: { icon: XCircle, className: 'text-muted-foreground bg-muted' },
 };
 
-const vssStateConfig: Record<string, { className: string; label: string }> = {
-  stable: { className: 'text-success bg-success/10', label: 'Stable' },
-  failed: { className: 'text-destructive bg-destructive/10', label: 'Failed' },
-  waiting: { className: 'text-warning bg-warning/10', label: 'Waiting' },
-  unknown: { className: 'text-muted-foreground bg-muted', label: 'Unknown' },
+const vssStateConfig: Record<string, { className: string }> = {
+  stable: { className: 'text-success bg-success/10' },
+  failed: { className: 'text-destructive bg-destructive/10' },
+  waiting: { className: 'text-warning bg-warning/10' },
+  unknown: { className: 'text-muted-foreground bg-muted' },
 };
 
 
@@ -227,19 +228,19 @@ function ElapsedDuration({ startedAt }: { startedAt: string | null | undefined }
   return <>{formatDuration(startedAt, Number.isFinite(startMs) ? Math.max(now, startMs) : now)}</>;
 }
 
-function protectionSummary(snapshot: Snapshot): string {
+function protectionSummary(snapshot: Snapshot, t: TFunction): string {
   if (snapshot.legalHold && snapshot.isImmutable) {
     return snapshot.immutabilityEnforcement === 'provider'
-      ? 'Legal hold + provider immutability'
-      : 'Legal hold + app immutability';
+      ? t('deviceBackupTab.protectionWords.legalHoldProvider')
+      : t('deviceBackupTab.protectionWords.legalHoldApp');
   }
-  if (snapshot.legalHold) return 'Legal hold';
+  if (snapshot.legalHold) return t('deviceBackupTab.legalHold');
   if (snapshot.isImmutable) {
     return snapshot.immutabilityEnforcement === 'provider'
-      ? 'Provider immutability'
-      : 'App immutability';
+      ? t('deviceBackupTab.protectionWords.provider')
+      : t('deviceBackupTab.protectionWords.app');
   }
-  return 'Standard retention';
+  return t('deviceBackupTab.protectionWords.standard');
 }
 
 function getVssWriters(vssMetadata: VssMetadata | null | undefined): VssWriter[] {
@@ -277,9 +278,9 @@ const readUrl = (name: BackupRead, deviceId: string): string => ({
 /** A read's body, or why there is none. `error: null` is an ended session, which the auth redirect handles. */
 type ReadOutcome = { body: unknown } | { error: LoadError | null };
 
-async function readOne(name: BackupRead, deviceId: string): Promise<ReadOutcome> {
+async function readOne(name: BackupRead, deviceId: string, request: RecordFetch): Promise<ReadOutcome> {
   try {
-    const res = await fetchWithAuth(readUrl(name, deviceId));
+    const res = await request(readUrl(name, deviceId));
     // Own-org readers may lack backup:read. Older servers have no series route.
     if (name === 'series' && (res.status === 403 || res.status === 404)) return { body: null };
     if (!res.ok) return { error: loadErrorFromStatus(res.status, await res.json().catch(() => null)) };
@@ -306,6 +307,7 @@ export default function DeviceBackupTab(props: DeviceBackupTabProps) {
 }
 
 function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps) {
+  const fetchWithAuth = useRecordFetch();
   const { t } = useTranslation('backup');
   const { can } = usePermissions();
   const [openSeries, setOpenSeries] = useState<SeedSeries[]>([]);
@@ -338,7 +340,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const fetchData = useCallback(async (names: readonly BackupRead[] = ALL_READS) => {
     const latest = latestFetchRef.current;
     const started = names.map((name) => ({ name, id: ++latest[name] }));
-    const outcomes = await Promise.all(names.map((name) => readOne(name, deviceId)));
+    const outcomes = await Promise.all(names.map((name) => readOne(name, deviceId, fetchWithAuth)));
     const settled = started
       .map(({ name, id }, i) => ({ name, id, outcome: outcomes[i]! }))
       .filter(({ name, id }) => id === latest[name]);
@@ -496,7 +498,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       // partial success runAction treats as success, so surface it here.
       const result = await runAction<{ warning?: string } | null>({
         request: () => fetchWithAuth(`/backup/jobs/${jobId}/cancel`, { method: 'POST' }),
-        errorFallback: 'Failed to cancel job',
+        errorFallback: t('deviceBackupTab.cancelJobFailed'),
         onUnauthorized: UNAUTHORIZED,
       });
       const warning = result && typeof result === 'object' ? result.warning : undefined;
@@ -505,7 +507,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       }
       await fetchData();
     } catch (err) {
-      handleActionError(err, 'Failed to cancel job');
+      handleActionError(err, t('deviceBackupTab.cancelJobFailed'));
     } finally {
       stoppingRef.current = false;
       setStoppingId(null);
@@ -579,7 +581,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload?.error ?? 'Failed to update snapshot protection');
+        throw new Error(payload?.error ?? t('deviceBackupTab.protectionWords.updateFailed'));
       }
 
       const updated = payload?.data ?? payload;
@@ -590,16 +592,18 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
       )));
       setActionMessage(
         action === 'apply-hold'
-          ? 'Legal hold applied to the selected restore point.'
+          ? t('deviceBackupTab.protectionWords.holdApplied')
           : action === 'release-hold'
-            ? 'Legal hold released from the selected restore point.'
+            ? t('deviceBackupTab.protectionWords.holdReleased')
             : action === 'apply-immutability'
-              ? `${immutabilityMode === 'provider' ? 'Provider' : 'Application'} immutability ${selectedSnapshot?.isImmutable ? 'extended' : 'applied'} to the selected restore point.`
-              : 'Application immutability released from the selected restore point.'
+              ? t(/* i18n-dynamic */ selectedSnapshot?.isImmutable ? 'deviceBackupTab.protectionWords.immutabilityExtended' : 'deviceBackupTab.protectionWords.immutabilityApplied', {
+                  kind: immutabilityMode === 'provider' ? t('deviceBackupTab.protectionWords.provider') : t('deviceBackupTab.protectionWords.application'),
+                })
+              : t('deviceBackupTab.protectionWords.immutabilityReleased')
       );
       setReason('');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Failed to update snapshot protection');
+      setActionError(err instanceof Error ? err.message : t('deviceBackupTab.protectionWords.updateFailed'));
     } finally {
       setActionLoading(false);
     }
@@ -718,7 +722,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const hasLaterBackup = series.some(row => row.laterSeries);
   const statusLabel = (status: BackupJobStatus, job?: LaterPartFields | null) => status === 'checkpointed'
     ? laterPartLabel(job, t) ?? t('seedJobs.checkpointed')
-    : (jobStatusConfig[status] ?? jobStatusConfig.pending).label;
+    : t(/* i18n-dynamic */ `recordStatus.${jobStatusConfig[status] ? status : 'pending'}`);
   const lastFinishedCfg = lastFinishedJob
     ? (jobStatusConfig[lastFinishedJob.status] ?? jobStatusConfig.pending)
     : null;
@@ -864,8 +868,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
         ) : recentJobs.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {status?.protected && !hasLaterBackup
-              ? 'No jobs yet. The first backup will run at the next scheduled time.'
-              : 'No jobs recorded.'}
+              ? t('deviceBackupTab.noJobsYet')
+              : t('deviceBackupTab.noJobs')}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -1124,7 +1128,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                               writerState.className
                             )}
                           >
-                            {writerState.label}
+                            {t(/* i18n-dynamic */ `recordStatus.${vssStateConfig[normalizedState] ? normalizedState : 'unknown'}`)}
                           </span>
                         </td>
                       </tr>
@@ -1178,8 +1182,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                   {selectedSnapshot.isImmutable && (
                     <span className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700">
                       {selectedSnapshot.immutabilityEnforcement === 'provider'
-                        ? 'Provider immutability'
-                        : 'Application immutability'}
+                        ? t('deviceBackupTab.protectionWords.provider')
+                        : t('deviceBackupTab.protectionWords.application')}
                     </span>
                   )}
                 </div>
@@ -1202,7 +1206,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     <div className="mt-2 space-y-1 text-foreground">
                       <div>{t('deviceBackupTab.size2')} {formatBytes(selectedSnapshot.sizeBytes, '-')}</div>
                       <div>{t('deviceBackupTab.files')} {selectedSnapshot.fileCount ?? '-'}</div>
-                      <div>{t('deviceBackupTab.protection')} {protectionSummary(selectedSnapshot)}</div>
+                      <div>{t('deviceBackupTab.protection')} {protectionSummary(selectedSnapshot, t)}</div>
                     </div>
                   </div>
                 </div>
@@ -1219,7 +1223,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                       <div>
                         <span className="font-medium text-foreground">{t('deviceBackupTab.holdSource')}</span>{' '}
                         <span className="text-muted-foreground">
-                          {selectedSnapshot.legalHoldSource === 'policy' ? 'Inherited from backup policy' : 'Applied manually'}
+                          {selectedSnapshot.legalHoldSource === 'policy' ? t('deviceBackupTab.protectionWords.fromPolicy') : t('deviceBackupTab.protectionWords.manually')}
                         </span>
                       </div>
                     )}
@@ -1228,8 +1232,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                         <span className="font-medium text-foreground">{t('deviceBackupTab.enforcement')}</span>{' '}
                         <span className="text-muted-foreground">
                           {selectedSnapshot.immutabilityEnforcement === 'provider'
-                            ? 'Provider-enforced WORM'
-                            : 'Application-level cleanup protection'}
+                            ? t('deviceBackupTab.protectionWords.worm')
+                            : t('deviceBackupTab.protectionWords.appCleanup')}
                         </span>
                       </div>
                     )}
@@ -1302,7 +1306,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     onClick={() => void handleProtectionAction('apply-hold')}
                     className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm font-medium text-amber-800 disabled:opacity-50"
                   >
-                    {actionLoading ? 'Working...' : 'Apply legal hold'}
+                    {actionLoading ? t('deviceBackupTab.protectionWords.working') : t('deviceBackupTab.protectionWords.applyHold')}
                   </button>
                   <button
                     type="button"
@@ -1317,7 +1321,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                     onClick={() => void handleProtectionAction('apply-immutability')}
                     className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm font-medium text-sky-800 disabled:opacity-50"
                   >
-                    {selectedSnapshot.isImmutable ? 'Extend immutability' : 'Apply immutability'}
+                    {selectedSnapshot.isImmutable ? t('deviceBackupTab.protectionWords.extend') : t('deviceBackupTab.protectionWords.apply')}
                   </button>
                   <button
                     type="button"
@@ -1391,7 +1395,7 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                         )}
                         {snap.isImmutable && (
                           <span className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-700">
-                            {snap.immutabilityEnforcement === 'provider' ? 'Provider lock' : 'App lock'}
+                            {snap.immutabilityEnforcement === 'provider' ? t('deviceBackupTab.protectionWords.providerLock') : t('deviceBackupTab.protectionWords.appLock')}
                           </span>
                         )}
                         {!snap.legalHold && !snap.isImmutable && (

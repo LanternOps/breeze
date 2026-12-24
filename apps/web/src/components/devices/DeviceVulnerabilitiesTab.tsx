@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
+import { useRecordOrgId } from '@/hooks/useRecordOrg';
 import {
   fetchDeviceSoftwareGroups,
   remediateVuln,
@@ -113,6 +114,7 @@ function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
 }
 
 export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabProps) {
+  const orgId = useRecordOrgId();
   const { t } = useTranslation('devices');
   const [groups, setGroups] = useState<SoftwareGroup[]>([]);
   const [findings, setFindings] = useState<DeviceVulnFinding[]>([]);
@@ -137,7 +139,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchDeviceSoftwareGroups(deviceId, { status: statusFilter });
+      const res = await fetchDeviceSoftwareGroups(deviceId, { status: statusFilter }, orgId);
       if (id !== latestLoad.current) return;
       setGroups(res.groups);
       setFindings(res.findings);
@@ -153,7 +155,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
       setError(failure);
       setLoading(false);
     }
-  }, [deviceId, statusFilter, question]);
+  }, [deviceId, orgId, statusFilter, question]);
   // An action can end after the filter changed: what it reads again is the question on screen by then.
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -182,14 +184,14 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     if (busyId) return;
     setBusyId(id);
     try {
-      await remediateVuln([id]);
+      await remediateVuln([id], orgId);
       await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
     } finally {
       setBusyId(null);
     }
-  }, [busyId, t]);
+  }, [busyId, orgId, t]);
 
   const groupPatchReadyIds = useCallback(
     (groupKey: string) =>
@@ -204,36 +206,36 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     if (ids.length === 0 || bulkBusy) return;
     setBulkBusy(true);
     try {
-      await remediateVuln(ids);
+      await remediateVuln(ids, orgId);
       await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.scheduleRemediation'));
     } finally {
       setBulkBusy(false);
     }
-  }, [groupPatchReadyIds, bulkBusy, t]);
+  }, [groupPatchReadyIds, bulkBusy, orgId, t]);
 
   const onReopen = useCallback(async (id: string) => {
     if (busyId) return;
     setBusyId(id);
     try {
-      await reopenVuln(id);
+      await reopenVuln(id, orgId);
       await loadRef.current();
     } catch (err) {
       handleActionError(err, t('deviceVulnerabilitiesTab.errors.reopen'));
     } finally {
       setBusyId(null);
     }
-  }, [busyId, t]);
+  }, [busyId, orgId, t]);
 
   const onSubmitModal = useCallback(async (payload: { reason?: string; acceptedUntil?: string; note?: string }) => {
     if (!modal) return;
     setBusyId(modal.id);
     try {
       if (modal.kind === 'accept') {
-        await acceptVulnRisk(modal.id, { reason: payload.reason ?? '', acceptedUntil: payload.acceptedUntil ?? '' });
+        await acceptVulnRisk(modal.id, { reason: payload.reason ?? '', acceptedUntil: payload.acceptedUntil ?? '' }, orgId);
       } else {
-        await mitigateVuln(modal.id, { note: payload.note ?? '' });
+        await mitigateVuln(modal.id, { note: payload.note ?? '' }, orgId);
       }
       setModal(null);
       await loadRef.current();
@@ -244,7 +246,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
     } finally {
       setBusyId(null);
     }
-  }, [modal, t]);
+  }, [modal, orgId, t]);
 
   const rowActions = useCallback(
     (v: DeviceVulnFinding) => {
@@ -477,8 +479,8 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
                       <div className="truncate text-sm font-medium">{g.name}</div>
                       <div className="text-xs text-muted-foreground">
                         {t('deviceVulnerabilitiesTab.groupSummary', {
-                          cves: g.cveCount,
-                          findings: groupFindings.length,
+                          cves: t('deviceVulnerabilitiesTab.cveCount', { count: g.cveCount }),
+                          findings: t('deviceVulnerabilitiesTab.findingCount', { count: groupFindings.length }),
                           patchReady: g.patchReadyFindingCount,
                         })}
                       </div>

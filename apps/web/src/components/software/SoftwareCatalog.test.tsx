@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareCatalog from './SoftwareCatalog';
 import { fetchWithAuth } from '../../stores/auth';
@@ -10,6 +10,7 @@ const account = vi.hoisted(() => ({ user: undefined as { canManagePartnerWide?: 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
+  waitForPendingRefresh: async () => {},
   useAuthStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector({ tokens: null, user: account.user }),
     { getState: () => ({ tokens: null }) },
@@ -1048,6 +1049,53 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     expect(wizard).toHaveTextContent('devices:dev-a|dev-b');
     // Hash consumed so a refresh doesn't re-open the wizard.
     expect(window.location.hash).toBe('');
+  });
+
+  describe('a link that names the devices\' organization', () => {
+    const org = (id: string, name: string) => ({ id, name, status: 'active' }) as never;
+    const headerOrg = (currentOrgId: string | null) =>
+      useOrgStore.setState({
+        currentOrgId, allOrgs: currentOrgId === null, organizationsLoaded: true, error: null,
+        organizations: [org('org-header', 'Header Org'), org('org-device', 'Device Org')],
+      });
+    afterEach(() => useOrgStore.setState({ currentOrgId: null, allOrgs: false, organizations: [], organizationsLoaded: false }));
+
+    it.each([['another organization', 'org-header'], ['All organizations', null]])(
+      'moves the header there from %s before it opens the wizard with the device',
+      async (_name, header) => {
+        routeDeployments();
+        headerOrg(header);
+        setHash('deploy=dev-a&org=org-device');
+        render(<SoftwareCatalog />);
+        expect(await screen.findByTestId('wizard')).toHaveTextContent('devices:dev-a');
+        expect(useOrgStore.getState().currentOrgId).toBe('org-device');
+        expect(window.location.hash).toBe('');
+        expect(showToast).toHaveBeenCalledWith({ type: 'success', message: 'Switched to Device Org' });
+      },
+    );
+
+    it('waits for the list of organizations', async () => {
+      routeDeployments();
+      headerOrg('org-header');
+      useOrgStore.setState({ organizationsLoaded: false, organizations: [] });
+      setHash('deploy=dev-a&org=org-device');
+      render(<SoftwareCatalog />);
+      await screen.findByText('TestApp');
+      expect(screen.queryByTestId('wizard')).toBeNull();
+      act(() => headerOrg('org-header'));
+      expect(await screen.findByTestId('wizard')).toHaveTextContent('devices:dev-a');
+    });
+
+    it('opens no wizard for an organization the user cannot open, and says so', async () => {
+      routeDeployments();
+      headerOrg('org-header');
+      setHash('deploy=dev-a&org=org-hidden');
+      render(<SoftwareCatalog />);
+      await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' })));
+      expect(screen.queryByTestId('wizard')).toBeNull();
+      expect(useOrgStore.getState().currentOrgId).toBe('org-header');
+      expect(window.location.hash).toBe('');
+    });
   });
 
   it('consumes #versions=<catalogId> (#6960 W04 deep link): opens that package on its Versions tab and clears the hash', async () => {
