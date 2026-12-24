@@ -91,7 +91,7 @@ vi.mock('../db/schema', async () => ({
   normalizeSignerGroupEntries: (
     await vi.importActual<typeof import('../db/schema')>('../db/schema')
   ).normalizeSignerGroupEntries,
-  devices: { id: 'id', hostname: 'hostname' },
+  devices: { id: 'id', hostname: 'hostname', displayName: 'displayName' },
   deviceOwnershipEpochClosures: {
     deviceId: 'deviceId',
     epoch: 'epoch',
@@ -430,6 +430,29 @@ describe('GET /pam/elevation-requests and /pam/active — decider display names'
     expect(projection).toHaveProperty('revokedByName');
     expect(projection).toHaveProperty('enforcementStatus');
     expect(projection).toHaveProperty('cleanupReceivedAt');
+  });
+
+  it('list and active rows carry the device display name next to the hostname (#14589)', async () => {
+    mockListSelect([{ ...listRow, deviceDisplayName: 'Front Desk PC' }], 1);
+    let res = await app().request('/pam/elevation-requests');
+    let body = await res.json();
+    expect(body.requests[0]).toMatchObject({ deviceHostname: 'WS-ALPHA', deviceDisplayName: 'Front Desk PC' });
+    expect(vi.mocked(db.select).mock.calls[0]![0]).toHaveProperty('deviceDisplayName');
+
+    vi.mocked(db.select).mockReset();
+    mockListSelect([{ ...listRow, deviceDisplayName: 'Front Desk PC' }]);
+    res = await app().request('/pam/active');
+    body = await res.json();
+    expect(body.active[0]).toMatchObject({ deviceHostname: 'WS-ALPHA', deviceDisplayName: 'Front Desk PC' });
+    expect(vi.mocked(db.select).mock.calls[0]![0]).toHaveProperty('deviceDisplayName');
+  });
+
+  it('a row whose device is gone keeps the snapshot hostname and has no display name (#14589)', async () => {
+    mockListSelect([{ ...listRow, deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null }], 1);
+    const res = await app().request('/pam/elevation-requests');
+    const body = await res.json();
+    expect(body.requests[0].deviceHostname).toBe('SNAPSHOT-HOST');
+    expect(body.requests[0].deviceDisplayName).toBeNull();
   });
 
   it('active rows carry the decider name fields', async () => {

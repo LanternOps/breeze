@@ -8,7 +8,7 @@ import {
   createCatalogItemSchema, updateCatalogItemSchema, listCatalogQuerySchema
 } from '@breeze/shared';
 import {
-  createCatalogItem, updateCatalogItem, archiveCatalogItem, listCatalogItems, getCatalogItem,
+  createCatalogItem, updateCatalogItem, archiveCatalogItem, listCatalogItems, listCatalogItemsPage, getCatalogItem,
   CatalogServiceError, type CatalogActor
 } from '../../services/catalogService';
 import {
@@ -42,13 +42,19 @@ function handleServiceError(c: { json: (b: unknown, s: number) => Response }, er
 catalogItemRoutes.get('/', scopes, readPerm, zValidator('query', listCatalogQuerySchema), async (c) => {
   try {
     const query = c.req.valid('query');
+    if (query.page !== undefined) {
+      const { rows, total } = await listCatalogItemsPage({ ...query, page: query.page }, catalogActorFrom(c));
+      return c.json({ data: rows, nextCursor: null, pagination: { page: query.page, limit: query.limit, total } });
+    }
     // Pass the entire validated query through, including currencyCode; the service applies
     // the currency filter and returns the matching prices with each catalog item.
     const rows = await listCatalogItems(query, catalogActorFrom(c));
     // A full page implies there may be more rows; expose the last id as the cursor so
     // the documented `cursor` query param is usable. `data` shape is unchanged (web reads body.data).
-    const nextCursor = rows.length === query.limit ? rows[rows.length - 1]!.id : null;
-    return c.json({ data: rows, nextCursor });
+    // The cursor walks the id order, so a page in relevance order has none.
+    const hasMore = rows.length === query.limit;
+    const nextCursor = hasMore && query.order !== 'relevance' ? rows[rows.length - 1]!.id : null;
+    return c.json({ data: rows, nextCursor, hasMore });
   } catch (err) { return handleServiceError(c, err); }
 });
 

@@ -1,6 +1,8 @@
 {
   "patchApprovalModal": {
     "title": "Revisar patch",
+    "unapproveTitle": "Cancelar aprovação do patch",
+    "unapproveSummary": "Isso remove a aprovação deste patch. Ele não será implantado até ser aprovado novamente.",
     "close": "Fechar",
     "cancel": "Cancelar",
     "deferUntil": "Adiar até",
@@ -162,7 +164,8 @@
       "installAction": "Instalar patches",
       "messageOne": "{{action}} em {{count}} dispositivo em {{org}}?",
       "messageMany": "{{action}} em {{count}} dispositivos em {{org}}?",
-      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?"
+      "messageMultiOrg": "{{action}} em {{count}} dispositivos em {{orgCount}} organizações ({{orgNames}})?",
+      "chosen": "Escolhidos na aba Patches: {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} de {{total}}",
@@ -387,6 +390,19 @@
       "version": "Versão do pacote {{version}}",
       "id": "ID do catálogo {{id}}",
       "title": "Outra entrada do catálogo tem o mesmo título. Cada uma é aprovada separadamente."
+    },
+    "bulkDecline": {
+      "titleOne": "Recusar {{count}} patch?",
+      "titleMany": "Recusar {{count}} patches?",
+      "allRingsMessage": "As aprovações deles para todo o parceiro e em cada anel de atualização são removidas. Eles só serão instalados depois de uma nova aprovação.",
+      "ringMessage": "Recusa no anel {{ring}}. As aprovações em outros anéis não são removidas, mas a instalação manual fica bloqueada em todos os anéis até uma nova aprovação.",
+      "partnerMessage": "Recusa para o parceiro como um todo. As aprovações anteriores em anéis individuais não são removidas, mas esta decisão mais recente prevalece até que um anel aprove novamente."
+    },
+    "bulkApprove": {
+      "title_one": "Aprovar {{count}} patch?",
+      "title_other": "Aprovar {{count}} patches?",
+      "ringMessage": "A aprovação vale para os dispositivos no anel {{ring}}, em todas as organizações. Ela também permite a instalação manual em todos os dispositivos do seu parceiro, mesmo que outro anel tenha recusado o patch.",
+      "partnerMessage": "A aprovação vale para todas as organizações do seu parceiro. Ela também substitui uma recusa anterior em um anel individual."
     }
   },
   "patchesPage": {
@@ -404,7 +420,9 @@
       "patches": "Patches",
       "vendorUpdates": "Atualizações do fabricante",
       "jobs": "Trabalhos",
-      "updateRings": "Anéis de atualização"
+      "updateRings": "Anéis de atualização",
+      "missingApps": "Apps ausentes",
+      "heldVersions": "Versões retidas"
     },
     "actions": {
       "runScan": "Executar verificação",
@@ -426,7 +444,6 @@
       "approvePatches": "Falha ao aprovar patches",
       "approveCountOne": "Falha ao aprovar {{count}} patch",
       "approveCountMany": "Falha ao aprovar {{count}} patches",
-      "declineCount": "Falha ao recusar {{count}} patches",
       "loadDevicesForScan": "Falha ao carregar dispositivos para verificação",
       "noDevicesForScan": "Nenhum dispositivo disponível para verificação",
       "updateRing": "Falha ao atualizar anel",
@@ -434,13 +451,20 @@
       "deleteRing": "Falha ao excluir anel",
       "approveUnknown": "Status de aprovação desconhecido — não foi possível ler a resposta do servidor. Atualize para confirmar quais patches foram aprovados.",
       "approveAbortedWithFailures": "{{message}} (O servidor também rejeitou {{count}} patches antes disso.)",
-      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído"
+      "checkRingLinks": "Falha ao verificar quais políticas usam este anel — nada foi excluído",
+      "declineResult": "Recusados: {{declined}}. Com falha: {{failed}}.",
+      "declineStopped": "Não enviados: {{notSent}}. Interrompido porque o servidor não respondeu várias vezes seguidas.",
+      "declineNotKnown": "Sem resposta, portanto resultado desconhecido: {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anel de atualização salvo",
       "ringCreated": "Anel de atualização criado",
       "ringDeleted": "Anel de atualização excluído",
-      "chooseDevicesForInstall": "Escolha os dispositivos para instalar este patch na aba Conformidade."
+      "chooseDevicesForInstall": "Escolha os dispositivos para esta instalação.",
+      "bulkApproved_one": "{{count}} patch aprovado",
+      "bulkApproved_other": "{{count}} patches aprovados",
+      "bulkDeclined_one": "{{count}} patch recusado",
+      "bulkDeclined_other": "{{count}} patches recusados"
     },
     "scan": {
       "confirmTitle": "Confirmar verificação de patches",
@@ -472,6 +496,15 @@
       "messageOne": "1 política deixará de aplicar patches agendados até que você escolha outro anel.",
       "messageMany": "{{count}} políticas deixarão de aplicar patches agendados até que você escolha outro anel.",
       "confirm": "Excluir anel"
+    },
+    "installChoice": {
+      "headingOne": "Instalar {{patch}} em…",
+      "headingMany": "Instalar {{count}} patches em…",
+      "neededBy": "Ainda necessário em",
+      "howTo": "Selecione os dispositivos na lista abaixo e depois escolha “{{action}}”.",
+      "installsAllApproved": "Cada dispositivo recebe todos os patches aprovados previstos para ele, não apenas esta seleção.",
+      "listNotNarrowed": "A lista não pode ser filtrada por patch, por isso também mostra dispositivos que não precisam desta seleção.",
+      "dismiss": "Descartar os patches escolhidos"
     }
   },
   "patchJobsList": {
@@ -540,7 +573,16 @@
       "all_managed_by_vendor_updates": "Ignorado: todas as atualizações pendentes neste dispositivo são gerenciadas pelas atualizações do fabricante, então nenhuma aprovação é necessária.",
       "requested_patches_not_eligible": "Ignorado: nenhuma das atualizações selecionadas para este trabalho pode ser instalada neste dispositivo de acordo com a política de atualização atual.",
       "invalid_patch_ids": "Ignorado: a lista de atualizações selecionadas para este trabalho não era válida, então nada foi instalado.",
-      "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão."
+      "requested_patches_no_longer_eligible": "Cancelado antes da entrega: pelo menos uma das atualizações selecionadas para este trabalho não está mais qualificada neste dispositivo. Execute a instalação novamente para instalar as que ainda estão.",
+      "held_version": "Ignorado: a versão oferecida a este dispositivo está retida, então não foi instalada.",
+      "agent_too_old_for_held_package": "Ignorado: este pacote tem uma versão retida e o agente do dispositivo é antigo demais para verificar qual versão ele instalaria. Atualize o agente para instalá-lo.",
+      "all_patches_held": "Ignorado: todas as atualizações aprovadas para este dispositivo estão retidas ou precisam de um agente mais novo para verificar as versões retidas.",
+      "held_versions_changed": "Cancelado antes da entrega: uma versão de um pacote desta instalação foi retida depois de entrar na fila. Execute a instalação novamente para enviar as versões retidas atuais."
+    },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Reinicialização retida: o agente é antigo demais para suspender o BitLocker. Atualize o agente ou reinicie o dispositivo sem suspender o BitLocker.",
+      "bitlocker_suspend_failed": "Reinicialização retida: não foi possível suspender o BitLocker, então o dispositivo não foi reiniciado.",
+      "unknown": "Reinicialização retida."
     },
     "errors": {
       "load": "Falha ao carregar o trabalho de patch"
@@ -658,6 +700,16 @@
       "cancel": "Cancelar",
       "saving": "Salvando...",
       "saveRing": "Salvar anel"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Reter versões que estão falhando",
+        "description": "Quando uma versão remove um aplicativo ou falha ao instalar em vários dispositivos, o Breeze deixa de instalá-la em todos."
+      },
+      "restorePrevious": {
+        "label": "Restaurar a versão anterior quando uma atualização remove o aplicativo",
+        "description": "Se uma atualização deixa o aplicativo ausente, o agente reinstala a versão que o dispositivo tinha antes."
+      }
     }
   },
   "updateRingList": {
@@ -763,5 +815,103 @@
     },
     "pickOrganizationToRefresh": "Selecione uma organização para determinar a política de atualizações do fabricante dos dispositivos mostrados Em avaliação.",
     "refreshError": "Não foi possível atualizar os estados das atualizações do fabricante. As contagens não estão disponíveis."
+  },
+  "missingApps": {
+    "presetLabel": "App ausente após uma atualização",
+    "empty": "Nenhum dispositivo tem um app ausente após uma atualização.",
+    "columns": {
+      "missingApp": "App ausente"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} app",
+    "appCount_other": "{{count}} apps"
+  },
+  "brokenInstall": {
+    "title": "{{name}} está ausente após uma atualização para {{failedVersion}} (era {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} está ausente após uma atualização para {{failedVersion}}.",
+    "restoreFailed": "O Breeze tentou restaurar {{fromVersion}} e não conseguiu.",
+    "loadFailed": "Não foi possível verificar apps ausentes neste dispositivo.",
+    "actions": {
+      "reinstall": "Reinstalar {{fromVersion}}",
+      "latest": "Instalar a mais recente",
+      "recheck": "Verificar novamente",
+      "dismiss": "Dispensar"
+    },
+    "dismissConfirm": {
+      "title": "Dispensar este alerta?",
+      "message": "O app deveria ser removido."
+    },
+    "toasts": {
+      "repairQueued": "Reinstalação na fila. O dispositivo informará o resultado.",
+      "latestQueued": "Versão mais recente na fila. O dispositivo informará o resultado.",
+      "recheckQueued": "Nova verificação na fila. O dispositivo informará o resultado.",
+      "dismissed": "Dispensado."
+    },
+    "errors": {
+      "agentTooOld": "Atualize o agente do Breeze neste dispositivo para reparar daqui.",
+      "mfaRequired": "Reinstalar ou verificar novamente exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
+      "notOpen": "Este alerta já está fechado.",
+      "previousVersionUnknown": "A versão que o dispositivo tinha antes da atualização não é conhecida. Instale a mais recente.",
+      "failed": "A ação falhou. Tente novamente."
+    },
+    "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado."
+  },
+  "heldVersions": {
+    "loading": "Carregando versões retidas",
+    "loadFailed": "Não foi possível carregar as versões retidas.",
+    "refreshFailed": "Não foi possível atualizar a lista. Exibindo o último resultado.",
+    "description": "Versões que o Breeze não instalará em nenhum dispositivo da sua conta de parceiro.",
+    "holdButton": "Reter uma versão",
+    "empty": "Nenhuma versão retida.",
+    "release": "Liberar",
+    "untilReleased": "Até ser liberada",
+    "fixesCves": "Corrige {{cves}}",
+    "columns": {
+      "package": "Pacote",
+      "version": "Versão",
+      "why": "Motivo",
+      "until": "Até",
+      "actions": "Ações"
+    },
+    "why": {
+      "removesApp_one": "Removeu o aplicativo em {{count}} dos seus dispositivos",
+      "removesApp_other": "Removeu o aplicativo em {{count}} dos seus dispositivos",
+      "failsToInstall_one": "Falhou ao instalar em {{count}} dos seus dispositivos",
+      "failsToInstall_other": "Falhou ao instalar em {{count}} dos seus dispositivos",
+      "removesAppNoCount": "Removeu o aplicativo após uma atualização",
+      "failsToInstallNoCount": "Falhou ao instalar",
+      "heldBy": "Retida por {{name}}",
+      "heldManually": "Retida manualmente",
+      "advisoryRemovesApp": "Aviso da Breeze: remove o aplicativo",
+      "advisoryFailsToInstall": "Aviso da Breeze: falha ao instalar"
+    },
+    "releaseConfirm": {
+      "title": "Liberar esta versão?",
+      "message": "{{packageId}} {{version}} poderá ser instalada novamente em todos os dispositivos da sua conta de parceiro."
+    },
+    "toasts": {
+      "released": "{{packageId}} {{version}} liberada",
+      "held": "Retendo {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Reter ou liberar uma versão exige uma sessão iniciada com autenticação de dois fatores. Entre novamente com seu segundo fator.",
+      "releaseFailed": "Não foi possível liberar a versão",
+      "holdFailed": "Não foi possível reter a versão"
+    },
+    "dialog": {
+      "title": "Reter uma versão",
+      "explain": "Esta retenção vale para todas as organizações da sua conta de parceiro. O Breeze não instalará a versão até que você a libere.",
+      "packageLabel": "ID do pacote",
+      "packagePlaceholder": "ex.: Zoom.Zoom",
+      "packageInvalid": "Informe um ID de pacote do winget, como Zoom.Zoom.",
+      "versionLabel": "Versão",
+      "versionPlaceholder": "ex.: 6.4.1.1234",
+      "versionInvalid": "Informe uma única versão, sem espaços.",
+      "noteLabel": "Observação (opcional)",
+      "notePlaceholder": "Por que esta versão está retida",
+      "submit": "Reter versão"
+    },
+    "releaseRow": "Liberar {{packageId}} {{version}}"
   }
 }

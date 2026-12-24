@@ -182,7 +182,7 @@ func TestSeedCoverageProjection(t *testing.T) {
 			}
 			return regular + tc.extra, 0, nil
 		}}}
-		err := run.prepare(t.Context(), NewBackupManager(cfg))
+		err := run.prepare(t.Context(), NewBackupManager(cfg), nil)
 		if errors.Is(err, extsort.ErrDiskFull) != tc.full || err != nil && !tc.full {
 			t.Errorf("%+v: %v", tc, err)
 		}

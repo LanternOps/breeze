@@ -676,3 +676,194 @@ describe('patch ingest — user-scope rows are only swept when the user pass ran
     expect((await getDevicePatchRow(dev.id, externalId))?.scope).toBe('user');
   });
 });
+
+describe('patch ingest — a complete installed report sweeps what it no longer lists (real Postgres, #14480)', () => {
+  function uniq(label: string) {
+    return `itest.14480.${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function kb(externalId: string) {
+    return { name: `Update ${externalId}`, source: 'microsoft', externalId, kbNumber: externalId };
+  }
+
+  function app3p(externalId: string) {
+    return { name: `App ${externalId}`, source: 'third_party', externalId, packageId: externalId, version: '1.0' };
+  }
+
+  async function seedInstalled(app: Hono, agentId: string, installed: unknown[]) {
+    // An agent without the marker: plain upsert, no sweep.
+    const res = await putJson(app, `/agents/${agentId}/patches/installed`, { installed });
+    expect(res.status).toBe(200);
+  }
+
+  runDb('marks an installed row of a covered source missing when a complete report omits it', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const dev = await insertDevice(env.organization.id, env.site.id);
+    const app = mountRoutes(env.organization.id, dev.agentId);
+    const kept = uniq('kept');
+    const gone = uniq('gone');
+    const otherSource = uniq('3p');
+    await seedInstalled(app, dev.agentId, [kb(kept), kb(gone), app3p(otherSource)]);
+    expect((await getDevicePatchRow(dev.id, gone))?.status).toBe('installed');
+
+    const res = await putJson(app, `/agents/${dev.agentId}/patches/installed`, {
+      full: true,
+      coveredSources: ['microsoft'],
+      installed: [kb(kept)],
+    });
+    expect(res.status).toBe(200);
+
+    expect((await getDevicePatchRow(dev.id, kept))?.status).toBe('installed');
+    expect((await getDevicePatchRow(dev.id, gone))?.status).toBe('missing');
+    // Not covered by the report: left alone.
+    expect((await getDevicePatchRow(dev.id, otherSource))?.status).toBe('installed');
+
+    // Reported again later: back to installed.
+    const back = await putJson(app, `/agents/${dev.agentId}/patches/installed`, {
+      full: true,
+      coveredSources: ['microsoft'],
+      installed: [kb(kept), kb(gone)],
+    });
+    expect(back.status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, gone))?.status).toBe('installed');
+  });
+
+  runDb('an empty complete report sweeps every installed row of that source', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const dev = await insertDevice(env.organization.id, env.site.id);
+    const app = mountRoutes(env.organization.id, dev.agentId);
+    const gone = uniq('empty-gone');
+    const otherSource = uniq('empty-3p');
+    await seedInstalled(app, dev.agentId, [app3p(gone), kb(otherSource)]);
+
+    const res = await putJson(app, `/agents/${dev.agentId}/patches/installed`, {
+      full: true,
+      coveredSources: ['third_party'],
+      installed: [],
+    });
+    expect(res.status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, gone))?.status).toBe('missing');
+    expect((await getDevicePatchRow(dev.id, otherSource))?.status).toBe('installed');
+  });
+
+  runDb('does not sweep on an old-agent or incomplete report', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const dev = await insertDevice(env.organization.id, env.site.id);
+    const app = mountRoutes(env.organization.id, dev.agentId);
+    const kept = uniq('inc-kept');
+    const absent = uniq('inc-absent');
+    await seedInstalled(app, dev.agentId, [kb(kept), kb(absent)]);
+    const path = `/agents/${dev.agentId}/patches/installed`;
+
+    // Old agent: no marker at all.
+    expect((await putJson(app, path, { installed: [kb(kept)] })).status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, absent))?.status).toBe('installed');
+
+    // Coverage without full, full without coverage, full=false: none is a
+    // complete report.
+    expect((await putJson(app, path, { coveredSources: ['microsoft'], installed: [kb(kept)] })).status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, absent))?.status).toBe('installed');
+    expect((await putJson(app, path, { full: true, installed: [kb(kept)] })).status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, absent))?.status).toBe('installed');
+    expect((await putJson(app, path, { full: false, coveredSources: ['microsoft'], installed: [kb(kept)] })).status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, absent))?.status).toBe('installed');
+
+    // Complete, but covering zero sources.
+    expect((await putJson(app, path, { full: true, coveredSources: [], installed: [] })).status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, absent))?.status).toBe('installed');
+    expect((await getDevicePatchRow(dev.id, kept))?.status).toBe('installed');
+  });
+
+  runDb('does not sweep when the report had refused rows', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const dev = await insertDevice(env.organization.id, env.site.id);
+    const app = mountRoutes(env.organization.id, dev.agentId);
+    const absent = uniq('refused-absent');
+    await seedInstalled(app, dev.agentId, [kb(absent)]);
+
+    // An option-like external id is refused at admission; the refused row may
+    // be the very one that is still installed, so the report is not complete.
+    const res = await putJson(app, `/agents/${dev.agentId}/patches/installed`, {
+      full: true,
+      coveredSources: ['microsoft'],
+      installed: [kb(`-${uniq('refused')}`)],
+    });
+    expect(res.status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, absent))?.status).toBe('installed');
+  });
+
+  runDb('leaves pending rows, user-scope rows and linux rows alone', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const dev = await insertDevice(env.organization.id, env.site.id);
+    const app = mountRoutes(env.organization.id, dev.agentId);
+    const pendingKb = uniq('pending');
+    const userApp = uniq('user');
+    const linuxPkg = uniq('linux');
+
+    expect((await putJson(app, `/agents/${dev.agentId}/patches/pending`, {
+      source: 'microsoft',
+      patches: [kb(pendingKb)],
+    })).status).toBe(200);
+    // A user-scope pending row whose upgrade then landed: installed, scope user.
+    expect((await putJson(app, `/agents/${dev.agentId}/patches/pending`, {
+      source: 'third_party',
+      userScopeScanned: true,
+      patches: [{ ...app3p(userApp), version: '2.0', scope: 'user' }],
+    })).status).toBe(200);
+    await seedInstalled(app, dev.agentId, [{ ...app3p(userApp), version: '2.0' }]);
+    const userRow = await getDevicePatchRow(dev.id, userApp);
+    expect(userRow?.status).toBe('installed');
+    expect(userRow?.scope).toBe('user');
+
+    // Installed reports never carry linux rows; one written by another path
+    // (a patch job) must not be swept by a report that cannot list it.
+    await withSystemDbAccessContext(async () => {
+      const [patch] = await db
+        .insert(patches)
+        .values({ source: 'linux', externalId: linuxPkg, title: linuxPkg, severity: 'unknown' })
+        .returning({ id: patches.id });
+      await db.insert(devicePatches).values({
+        deviceId: dev.id,
+        orgId: env.organization.id,
+        patchId: patch!.id,
+        status: 'installed',
+      });
+    });
+
+    const res = await putJson(app, `/agents/${dev.agentId}/patches/installed`, {
+      full: true,
+      coveredSources: ['microsoft', 'third_party', 'linux'],
+      installed: [],
+    });
+    expect(res.status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, pendingKb))?.status).toBe('pending');
+    expect((await getDevicePatchRow(dev.id, userApp))?.status).toBe('installed');
+    expect((await getDevicePatchRow(dev.id, linuxPkg))?.status).toBe('installed');
+  });
+
+  runDb('leaves another device in the same org and a device in another org alone', async () => {
+    const env = await setupTestEnvironment({ scope: 'organization' });
+    const other = await setupTestEnvironment({ scope: 'organization' });
+    const dev = await insertDevice(env.organization.id, env.site.id);
+    const sibling = await insertDevice(env.organization.id, env.site.id);
+    const foreign = await insertDevice(other.organization.id, other.site.id);
+    const app = mountRoutes(env.organization.id, dev.agentId);
+    const siblingApp = mountRoutes(env.organization.id, sibling.agentId);
+    const foreignApp = mountRoutes(other.organization.id, foreign.agentId);
+    // The same catalog row on all three devices.
+    const shared = uniq('shared');
+    await seedInstalled(app, dev.agentId, [kb(shared)]);
+    await seedInstalled(siblingApp, sibling.agentId, [kb(shared)]);
+    await seedInstalled(foreignApp, foreign.agentId, [kb(shared)]);
+
+    const res = await putJson(app, `/agents/${dev.agentId}/patches/installed`, {
+      full: true,
+      coveredSources: ['microsoft'],
+      installed: [],
+    });
+    expect(res.status).toBe(200);
+    expect((await getDevicePatchRow(dev.id, shared))?.status).toBe('missing');
+    expect((await getDevicePatchRow(sibling.id, shared))?.status).toBe('installed');
+    expect((await getDevicePatchRow(foreign.id, shared))?.status).toBe('installed');
+  });
+});

@@ -61,12 +61,38 @@ const ECONOMICS = {
   missingCostComponentIds: [] as string[],
 };
 
+/** A small stand-in for the server: filter, order and page as asked. */
+function catalogPage(url: string, all: CatalogItem[]): Response {
+  const q = new URLSearchParams(url.split('?')[1]);
+  const term = (q.get('search') ?? '').toLowerCase();
+  const eur = (i: CatalogItem) => i.prices.find((p) => p.currencyCode === PARTNER_CURRENCY)?.unitPrice;
+  const dir = q.get('dir') === 'desc' ? -1 : 1;
+  const rows = all
+    .filter((i) => !term || i.name.toLowerCase().includes(term) || (i.sku ?? '').toLowerCase().includes(term))
+    .filter((i) => !q.get('itemType') || i.itemType === q.get('itemType'))
+    .filter((i) => q.get('isBundle') !== 'false' || !i.isBundle)
+    .sort((a, b) => {
+      if (q.get('sort') !== 'unitPrice') return a.name.localeCompare(b.name) * dir;
+      const [x, y] = [eur(a), eur(b)];
+      return x == null ? 1 : y == null ? -1 : (Number(x) - Number(y)) * dir;
+    });
+  if (!q.get('page')) return jsonResponse({ data: rows, nextCursor: null });
+  const [page, limit] = [Number(q.get('page')), Number(q.get('limit'))];
+  return jsonResponse({
+    data: rows.slice((page - 1) * limit, page * limit),
+    nextCursor: null,
+    pagination: { page, limit, total: rows.length },
+  });
+}
+
+const catalogCalls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/catalog?'));
+
 function seed(active: CatalogItem[] = [WIDGET, LAPTOP, BUNDLE], economics: Record<string, unknown> = ECONOMICS) {
   fetchMock.mockImplementation(async (url, opts) => {
     const u = String(url);
     const method = (opts as RequestInit | undefined)?.method ?? 'GET';
     if (u === '/orgs/partners/me') return jsonResponse({ id: 'p1', currencyCode: PARTNER_CURRENCY });
-    if (u.startsWith('/catalog?')) return jsonResponse({ data: active });
+    if (u.startsWith('/catalog?')) return catalogPage(u, active);
     if (u === '/catalog' && method === 'POST') return jsonResponse({ data: { ...baseItem, id: 'new-1', itemType: 'service', name: 'New', sku: null, unitPrice: '500.00', costBasis: null, isBundle: true, prices: [{ currencyCode: 'EUR', unitPrice: '500.00' }] } });
     if (/\/economics(\?|$)/.test(u)) return jsonResponse({ data: economics });
     if (u.endsWith('/components') && method === 'PUT') return jsonResponse({ data: {} });
@@ -89,6 +115,13 @@ describe('CatalogItemsTab', () => {
     expect(screen.getByTestId('catalog-filter-type-service')).toHaveTextContent(/^Service$/);
   });
 
+  it('marks an item that is not taxable', async () => {
+    seed([WIDGET, { ...LAPTOP, taxable: false }]);
+    render(<CatalogItemsTab />);
+    expect(await screen.findByTestId('catalog-not-taxable-l1')).toHaveTextContent('Not taxable');
+    expect(screen.queryByTestId('catalog-not-taxable-w1')).not.toBeInTheDocument();
+  });
+
   it('renders items with type chips and computed margin', async () => {
     render(<CatalogItemsTab />);
     await screen.findByText('Widget Service');
@@ -108,8 +141,67 @@ describe('CatalogItemsTab', () => {
     render(<CatalogItemsTab />);
     await screen.findByText('Widget Service');
     fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'LAP-9' } });
+    await waitFor(() => expect(screen.queryByText('Widget Service')).not.toBeInTheDocument());
     expect(screen.getByText('Laptop')).toBeInTheDocument();
-    expect(screen.queryByText('Widget Service')).not.toBeInTheDocument();
+    expect(catalogCalls().at(-1)).toContain('search=LAP-9');
+  });
+
+  it('finds an item that is not on the page shown, and pages through the rest', async () => {
+    const many = Array.from({ length: 230 }, (_, i) => ({ ...WIDGET, id: `m${i}`, name: `Item ${String(i).padStart(3, '0')}`, sku: `S-${i}` }));
+    seed(many);
+    render(<CatalogItemsTab />);
+    await screen.findByText('Item 000');
+    expect(screen.queryByText('Item 229')).not.toBeInTheDocument();
+    expect(screen.getByTestId('catalog-pager-range')).toHaveTextContent('230');
+
+    fireEvent.click(screen.getByTestId('catalog-pager-next'));
+    expect(await screen.findByText('Item 050')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'item 229' } });
+    expect(await screen.findByText('Item 229')).toBeInTheDocument();
+    // A new question starts on its first page.
+    expect(catalogCalls().at(-1)).toContain('page=1');
+  });
+
+  it('shows the error with Retry in place of the rows', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Laptop');
+    const ok = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, opts) =>
+      String(url).startsWith('/catalog?') ? jsonResponse({ error: 'down' }, 500) : ok(url, opts));
+    fireEvent.click(screen.getByTestId('catalog-filter-type-hardware'));
+    expect(await screen.findByTestId('catalog-items-error')).toBeInTheDocument();
+    expect(screen.queryByText('Laptop')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('catalog-items-empty')).not.toBeInTheDocument();
+    fetchMock.mockImplementation(ok);
+    fireEvent.click(screen.getByTestId('catalog-items-error-retry'));
+    expect(await screen.findByText('Laptop')).toBeInTheDocument();
+  });
+
+  it('a slow earlier answer does not replace the newer one', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Laptop');
+    const ok = fetchMock.getMockImplementation()!;
+    let releaseSlow: () => void = () => {};
+    fetchMock.mockImplementation(async (url, opts) => {
+      if (String(url).includes('itemType=hardware')) await new Promise<void>((r) => { releaseSlow = r; });
+      return ok(url, opts);
+    });
+    fireEvent.click(screen.getByTestId('catalog-filter-type-hardware'));
+    fireEvent.click(screen.getByTestId('catalog-filter-type-service'));
+    await waitFor(() => expect(screen.queryByText('Laptop')).not.toBeInTheDocument());
+    await act(async () => { releaseSlow(); });
+    expect(screen.queryByText('Laptop')).not.toBeInTheDocument();
+    expect(screen.getByText('Widget Service')).toBeInTheDocument();
+  });
+
+  it('no match offers to clear the search and the filter', async () => {
+    render(<CatalogItemsTab />);
+    await screen.findByText('Laptop');
+    fireEvent.change(screen.getByTestId('catalog-search'), { target: { value: 'zzz' } });
+    fireEvent.click(await screen.findByTestId('catalog-items-no-match-clear-filters'));
+    expect(await screen.findByText('Laptop')).toBeInTheDocument();
+    expect(screen.getByTestId('catalog-search')).toHaveValue('');
   });
 
   it('expands a bundle to show its components and rolled-up economics', async () => {
@@ -139,11 +231,14 @@ describe('CatalogItemsTab', () => {
 
     // Sort by price ascending: Widget (100) < Laptop (1200) < No Euro Price (null, last).
     fireEvent.click(screen.getByTestId('catalog-sort-unitPrice'));
+    await waitFor(() => expect(screen.getAllByTestId(/^catalog-item-row-/)[0]).toHaveTextContent('Widget Service'));
+    expect(catalogCalls().at(-1)).toMatch(/sort=unitPrice&dir=asc/);
     const names = screen.getAllByTestId(/^catalog-item-row-/).map((r) => r.textContent ?? '');
     expect(names.findIndex((n) => n.includes('Widget Service'))).toBeLessThan(names.findIndex((n) => n.includes('Laptop')));
     expect(names.findIndex((n) => n.includes('Laptop'))).toBeLessThan(names.findIndex((n) => n.includes('No Euro Price')));
     // Descending still keeps the null last.
     fireEvent.click(screen.getByTestId('catalog-sort-unitPrice'));
+    await waitFor(() => expect(screen.getAllByTestId(/^catalog-item-row-/)[0]).toHaveTextContent('Laptop'));
     const desc = screen.getAllByTestId(/^catalog-item-row-/).map((r) => r.textContent ?? '');
     expect(desc.findIndex((n) => n.includes('Laptop'))).toBeLessThan(desc.findIndex((n) => n.includes('Widget Service')));
     expect(desc[desc.length - 1]).toContain('No Euro Price');
@@ -275,6 +370,7 @@ describe('CatalogItemsTab', () => {
 
     // Add one component → Widget, qty 2, show on invoice
     fireEvent.click(within(drawer).getByTestId('catalog-bundle-add'));
+    await within(drawer).findByText('Widget Service');
     fireEvent.change(within(drawer).getByTestId('catalog-bundle-item-0'), { target: { value: 'w1' } });
     fireEvent.change(within(drawer).getByTestId('catalog-bundle-qty-0'), { target: { value: '2' } });
     fireEvent.click(within(drawer).getByTestId('catalog-bundle-showoninvoice-0'));

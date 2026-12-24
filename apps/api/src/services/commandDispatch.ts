@@ -1,6 +1,5 @@
 import { neverAutoPrepare } from '../db/autoPrepare';
-import { and, eq, gt, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import { db, withSystemDbAccessContext } from '../db';
 import { deviceCommands, devices, organizations, peripheralPolicyDeviceStates } from '../db/schema';
 import {
@@ -12,7 +11,11 @@ import {
   type CommandRevalidationPreparation,
 } from './commandClaimEligibility';
 import { isTransientLockError, pgErrorCode } from '../utils/pgErrors';
+import { commandDeliveryRecordTtlMs, recordCommandDeliveries } from './commandDeliveryRecord';
+import { claimOrder, holdBehindOlder } from './commandOlderInFlight';
+import { commandReconcileEnabledForOrg } from './commandReconcileRollout';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
+import { syncOpenRemovalTargets } from './softwareRemoval/outcomes';
 import { isUnassignedPoolOrgType } from './unassignedPool/orgType';
 import {
   commandIncarnationAcceptedForCallerCondition,
@@ -53,18 +56,26 @@ const PARKED_REFUSED_CANCEL_BATCH = 100;
  *   releasing the claim). `agentId` is the device's `agent_id` as read IN the
  *   claim (#8318 §6.4): the push goes to that identity, never to one read
  *   before the claim, so a reattach that committed in between is honoured.
+ *   `recordUnder` is set when command reconcile is on for the device's
+ *   organization (#14621). Whoever pushes the command passes it on, and every
+ *   hand-off under this claim is then recorded, whichever process makes it and
+ *   however its own switch is set: with some of them on record and some not,
+ *   the record would speak for deliveries it does not know of. The one-shot
+ *   delivery (services/wisp/unattendedDelivery.ts) leaves it out: its command
+ *   must never be sent again, and without a record it never is.
  * - `cancelled`: claim-time eligibility TERMINALISED the row (and its owning
  *   record) exactly as the heartbeat claim would. Terminal: never deliver it,
  *   never wait for a result, and surface `reason` to the requester.
  * - `held`: left `pending` for the next heartbeat claim (an eligibility lookup
- *   failed, a per-type hold or the power-state barrier applies, or the claim
- *   lost a lock race to a concurrent writer — `claim_lock_conflict`).
+ *   failed, a per-type hold or the power-state barrier applies, an older
+ *   command of its group may still be on its way, or the claim lost a lock
+ *   race to a concurrent writer — `claim_lock_conflict`).
  * - `not_claimable`: nothing done here — the row is gone, no longer `pending`,
  *   past its deadline, invisible to this context, or locked by a concurrent
  *   claim (which then owns its delivery).
  */
 export type PushClaimOutcome =
-  | { status: 'claimed'; id: string; executedAt: Date; agentId: string }
+  | { status: 'claimed'; id: string; executedAt: Date; agentId: string; recordUnder?: Date }
   | { status: 'cancelled'; id: string; reason: ClaimCancelReason }
   | { status: 'held'; id: string; reason: ClaimHoldReason | 'claim_lock_conflict' }
   | { status: 'not_claimable'; id: string };
@@ -116,9 +127,10 @@ async function claimInSavepoint(
     // The WebSocket push applies EXACTLY the claim-time eligibility the
     // heartbeat claim applies (`partitionClaimable`): parked-org, org drift
     // (`submitted_org_id` vs the device's CURRENT org), erased submitter org,
-    // device lifecycle, partner trust, requester still active, the per-type
-    // delivery revalidation, per-type holds and the power-state barrier. A row
-    // it cancels is terminalised (and its owning record propagated) on this
+    // device lifecycle, partner trust, requester still active and still holding
+    // the permission the command was queued on (#5137), the per-type delivery
+    // revalidation, per-type holds and the power-state barrier. A row it
+    // cancels is terminalised (and its owning record propagated) on this
     // transaction with the same `result` the heartbeat writes; a held row stays
     // `pending` for the next heartbeat.
     //
@@ -151,6 +163,8 @@ async function claimInSavepoint(
         deviceOsType: devices.osType,
         deviceAgentVersion: devices.agentVersion,
         bitlockerSuspend: deviceCommands.bitlockerSuspend,
+        // #5137: the requester, re-checked like on the heartbeat claim.
+        authorizationSubject: deviceCommands.authorizationSubject,
         orgType: organizations.type,
       })
       .from(deviceCommands)
@@ -185,6 +199,7 @@ async function claimInSavepoint(
       inFlight = inFlightRow?.inFlight ?? 0;
     }
 
+    const behindOlder = holdBehindOlder(tx, [candidate], now);
     const { claimable, cancelled, held } = await partitionClaimable(
       tx,
       {
@@ -206,9 +221,10 @@ async function claimInSavepoint(
           deliverBy: candidate.deliverBy,
           payload: candidate.payload,
           bitlockerSuspend: candidate.bitlockerSuspend,
+          authorizationSubject: candidate.authorizationSubject,
         },
       ],
-      { inFlight, prepared },
+      { inFlight, prepared, ...(behindOlder ? { holdBehindOlder: behindOlder } : {}) },
     );
     const cancel = cancelled.find((c) => c.id === candidate.id);
     if (cancel) return { status: 'cancelled', id: commandId, reason: cancel.reason };
@@ -244,9 +260,13 @@ async function claimInSavepoint(
         ),
       )
       .returning({ id: deviceCommands.id });
-    return flipped.length > 0
-      ? { status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId }
-      : { status: 'not_claimable', id: commandId };
+    if (flipped.length === 0) return { status: 'not_claimable', id: commandId };
+    // #8959 W3b: a claimed removal-run uninstall marks its run target running.
+    await syncOpenRemovalTargets(tx, [{ type: candidate.type, deviceId: candidate.deviceId, payload: candidate.payload }]);
+    return {
+      status: 'claimed', id: commandId, executedAt, agentId: candidate.deviceAgentId,
+      ...(commandReconcileEnabledForOrg(candidate.deviceOrgId) ? { recordUnder: executedAt } : {}),
+    };
   });
 }
 
@@ -277,36 +297,12 @@ export async function countInFlightCommandsForDevice(
 }
 
 /**
- * Whether the device still has an older command of the same type to be claimed: the rows, and the order,
- * of the heartbeat claim (`created_at`, inside the delivery deadline).
- */
-export async function hasOlderPendingCommandOfType(commandId: string): Promise<boolean> {
-  const own = alias(deviceCommands, 'own');
-  const rows = await withSystemDbAccessContext(() =>
-    db
-      .select({ id: deviceCommands.id })
-      .from(own)
-      .innerJoin(deviceCommands, and(
-        eq(deviceCommands.deviceId, own.deviceId),
-        eq(deviceCommands.type, own.type),
-        eq(deviceCommands.targetRole, own.targetRole),
-        lt(deviceCommands.createdAt, own.createdAt),
-      ))
-      .where(and(
-        eq(own.id, commandId),
-        eq(deviceCommands.status, 'pending'),
-        or(isNull(deviceCommands.deliverBy), gt(deviceCommands.deliverBy, new Date())),
-      ))
-      .limit(1),
-  );
-  return rows.length > 0;
-}
-
-/**
  * Put a claimed-but-undelivered command back to `pending`. Keyed on
  * `(id, status='sent', executedAt=<claim ts>)` so a stale release can never
  * clobber a newer claim or resurrect a terminal command (0-row no-op is the
- * correct outcome in both cases).
+ * correct outcome in both cases). Nor one that has been re-sent (#14621): the
+ * re-send keeps the claim's `executedAt`, and a sender that only now learns that
+ * the first delivery failed must not have the command delivered a third time.
  *
  * Context note: `withSystemDbAccessContext` does NOT escalate when a request
  * context is already active — on the heartbeat paths (#2414) this UPDATE runs
@@ -321,8 +317,8 @@ export async function releaseClaimedCommandDelivery(
   /** Why delivery was deferred, kept on the row for the stale reaper to report. */
   deferral?: string,
 ): Promise<void> {
-  await withSystemDbAccessContext(() =>
-    db
+  await withSystemDbAccessContext(async () => {
+    const released = await db
       .update(deviceCommands)
       .set(
         deferral === undefined
@@ -334,9 +330,13 @@ export async function releaseClaimedCommandDelivery(
           eq(deviceCommands.id, commandId),
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
+          isNull(deviceCommands.redeliveredAt),
         ),
-      ),
-  );
+      )
+      .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
+    // #8959 W3b: a released removal-run uninstall puts its target back to queued.
+    await syncOpenRemovalTargets(db, released);
+  });
 }
 
 /**
@@ -360,8 +360,8 @@ export async function expireRefusedClaimedCommandDelivery(
   executedAt: Date,
   reason: string,
 ): Promise<void> {
-  await withSystemDbAccessContext(() =>
-    db
+  await withSystemDbAccessContext(async () => {
+    const released = await db
       .update(deviceCommands)
       .set({
         status: 'pending',
@@ -374,9 +374,13 @@ export async function expireRefusedClaimedCommandDelivery(
           eq(deviceCommands.id, commandId),
           eq(deviceCommands.status, 'sent'),
           eq(deviceCommands.executedAt, executedAt),
+          isNull(deviceCommands.redeliveredAt),
         ),
-      ),
-  );
+      )
+      .returning({ type: deviceCommands.type, deviceId: deviceCommands.deviceId, payload: deviceCommands.payload });
+    // #8959 W3b: the reaper expires it on its next pass; until then the target is queued.
+    await syncOpenRemovalTargets(db, released);
+  });
 }
 
 /**
@@ -391,6 +395,8 @@ export async function expireRefusedClaimedCommandDelivery(
 export interface CommandClaimCaller extends CommandCallerIncarnation {
   deviceId: string;
   agentId: string;
+  /** The session the request's header named (#14621, `parseAgentSessionHeader`). Without one the delivery is recorded as to an unknown session. */
+  agentSessionId?: string | null;
 }
 
 /**
@@ -447,7 +453,8 @@ export async function claimPendingCommandsForDevice(
   // first `device_commands` row lock (the peripheral cancel or the parked-org
   // refused-row cancel when they apply, otherwise the scan).
   const prepared = await prepareCommandRevalidations(db, { deviceId, targetRole, typeAllowlist });
-  return db.transaction(async (tx) => {
+  let deviceOrgId: string | undefined;
+  const claimed = await db.transaction(async (tx) => {
     const peripheralV2IsClaimable =
       typeAllowlist === undefined || typeAllowlist.includes('peripheral_policy_sync_v2');
     if (
@@ -570,7 +577,7 @@ export async function claimPendingCommandsForDevice(
             : []),
         ),
       )
-      .orderBy(deviceCommands.createdAt)
+      .orderBy(...claimOrder())
       .limit(limit)
       .for('update', { skipLocked: true }));
 
@@ -599,6 +606,7 @@ export async function claimPendingCommandsForDevice(
         .where(eq(devices.id, deviceId))
         .limit(1);
       if (!dev) return [];
+      deviceOrgId = dev.orgId;
 
       const [inFlightRow] = await tx
         .select({ inFlight: sql<number>`count(*)::int` })
@@ -615,9 +623,11 @@ export async function claimPendingCommandsForDevice(
       // Every pending row goes through eligibility, so a row stamped for an
       // EARLIER incarnation is terminalised (superseded_by_reattach) by
       // whichever install's beat finds it — a device fact, not a caller fact.
+      const behindOlder = holdBehindOlder(tx, pendingCommands, now);
       const { claimable } = await partitionClaimable(tx, dev, pendingCommands, {
         inFlight: inFlightRow?.inFlight ?? 0,
         prepared,
+        ...(behindOlder ? { holdBehindOlder: behindOlder } : {}),
       });
       const claimableIds = new Set(claimable.map((c) => c.id));
       // #8318 §6.4: delivery is a CALLER fact. A row stamped for an
@@ -665,6 +675,41 @@ export async function claimPendingCommandsForDevice(
       }
     }
 
+    // #8959 W3b: claimed removal-run uninstalls mark their run targets running.
+    if (claimed.length > 0) await syncOpenRemovalTargets(tx, claimed);
+
     return stripPamApplyDecidedByForClaim(claimed, capabilities);
   });
+  return recordClaimedDeliveries(caller, claimed, targetRole, deviceOrgId);
+}
+
+/**
+ * Record which agent session a claimed batch is about to be returned to
+ * (#14621). Without the record nothing may be returned: every claim goes back
+ * to `pending` for a later request, and the caller gets no commands. It runs
+ * here, before any caller marks a script execution running, in the caller's
+ * context; the wait is bounded and only a request that claimed something makes
+ * it. The watchdog has no command store to be asked about, so its recovery
+ * commands never depend on Redis.
+ */
+async function recordClaimedDeliveries(
+  caller: CommandClaimCaller,
+  claimed: DeviceCommandRow[],
+  targetRole: 'agent' | 'watchdog',
+  deviceOrgId: string | undefined,
+): Promise<DeviceCommandRow[]> {
+  if (claimed.length === 0 || targetRole !== 'agent' || !commandReconcileEnabledForOrg(deviceOrgId)) return claimed;
+  const deliveries = claimed.map(({ id, type, payload, executedAt }) =>
+    ({ id, ttlMs: commandDeliveryRecordTtlMs(type, payload), claimedAt: executedAt! }));
+  try {
+    await recordCommandDeliveries(
+      caller.agentId,
+      deliveries,
+      { sessionId: caller.agentSessionId ?? null, epoch: null, transport: 'heartbeat' },
+    );
+    return claimed;
+  } catch { // counted and logged there
+    for (const { id, executedAt } of claimed) await releaseClaimedCommandDelivery(id, executedAt!);
+    return [];
+  }
 }

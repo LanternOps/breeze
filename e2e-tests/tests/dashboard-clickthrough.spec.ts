@@ -27,19 +27,18 @@ const hash = (page: Page) => new URL(page.url()).hash;
 
 type Row = { testId: string; href: RegExp; required: boolean };
 
-const ALERT_CRIT = /\/alerts#status=active&severity=critical,high$/;
-const ALERT_WARN = /\/alerts#status=active&severity=medium$/;
+const ALERT_LIST = /\/alerts#filters=[\w-]+$/;
 const DEV_ONLINE = /\/devices#filters=.+&class=agent$/;
 const DEV_OFFLINE = DEV_ONLINE;
 
-/** Status values inside a `filters=<base64url JSON>` devices href (the new list's key, #13852 W3a4). */
-function statusValues(href: string): string[] {
+/** Values of one field inside a `filters=<base64url JSON>` href (the lists' shared key, #13852 W3a4, #14888). */
+function filterValues(href: string, field: string): string[] {
   const raw = /filters=([^&]+)/.exec(href)?.[1];
   if (!raw) return [];
   const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as {
     conditions?: Array<{ field: string; value: unknown }>;
   };
-  return (parsed.conditions ?? []).filter((c) => c.field === 'status').map((c) => String(c.value));
+  return (parsed.conditions ?? []).filter((c) => c.field === field).flatMap((c) => c.value).map(String);
 }
 
 const EXPECTED_STATUS: Record<string, string> = {
@@ -47,6 +46,15 @@ const EXPECTED_STATUS: Record<string, string> = {
   'dashboard-fleet-legend-online-link': 'online',
   'dashboard-fleet-legend-offline-link': 'offline',
   'dashboard-fleet-view-offline-link': 'offline',
+};
+/** The severity of each alerts link; every one of them opens the open alerts. */
+const EXPECTED_SEVERITY: Record<string, string> = {
+  'dashboard-critical-card': 'critical',
+  'dashboard-high-card': 'high',
+  'dashboard-medium-card': 'medium',
+  'dashboard-alerts-critical-count-link': 'critical',
+  'dashboard-alerts-high-count-link': 'high',
+  'dashboard-alerts-medium-count-link': 'medium',
 };
 const DEV_ALL = /\/devices#class=agent$/;
 
@@ -56,11 +64,13 @@ const DEV_ALL = /\/devices#class=agent$/;
 const INVENTORY: Row[] = [
   { testId: 'dashboard-total-devices-card', href: DEV_ALL, required: true },
   { testId: 'dashboard-online-card', href: DEV_ONLINE, required: true },
-  { testId: 'dashboard-critical-card', href: ALERT_CRIT, required: true },
-  { testId: 'dashboard-warnings-card', href: ALERT_WARN, required: true },
+  { testId: 'dashboard-critical-card', href: ALERT_LIST, required: true },
+  { testId: 'dashboard-high-card', href: ALERT_LIST, required: true },
+  { testId: 'dashboard-medium-card', href: ALERT_LIST, required: true },
   { testId: 'dashboard-patch-card', href: /\/patches#compliance$/, required: true },
-  { testId: 'dashboard-alerts-critical-count-link', href: ALERT_CRIT, required: true },
-  { testId: 'dashboard-alerts-warning-count-link', href: ALERT_WARN, required: true },
+  { testId: 'dashboard-alerts-critical-count-link', href: ALERT_LIST, required: true },
+  { testId: 'dashboard-alerts-high-count-link', href: ALERT_LIST, required: false },
+  { testId: 'dashboard-alerts-medium-count-link', href: ALERT_LIST, required: true },
   { testId: 'dashboard-fleet-legend-online-link', href: DEV_ONLINE, required: true },
   { testId: 'dashboard-fleet-legend-offline-link', href: DEV_OFFLINE, required: false },
   { testId: 'dashboard-fleet-legend-other-link', href: DEV_ONLINE, required: false },
@@ -105,14 +115,19 @@ test.describe('Dashboard click-through', () => {
       }
       expect(href, `${row.testId} href`).toMatch(row.href);
       const want = EXPECTED_STATUS[row.testId];
-      if (want) expect(statusValues(href), `${row.testId} status filter`).toEqual([want]);
+      if (want) expect(filterValues(href, 'status'), `${row.testId} status filter`).toEqual([want]);
+      const severity = EXPECTED_SEVERITY[row.testId];
+      if (severity) {
+        expect(filterValues(href, 'severity'), `${row.testId} severity filter`).toEqual([severity]);
+        expect(filterValues(href, 'status'), `${row.testId} status filter`).toEqual(['active', 'acknowledged']);
+      }
     }
 
-    // The alerts feed and the KPI tiles read one bySeverity source.
+    // The alerts feed and the KPI tiles read one openBySeverity source.
     const crit = await dashboard.link('dashboard-critical-card').getAttribute('href');
-    const warn = await dashboard.link('dashboard-warnings-card').getAttribute('href');
+    const warn = await dashboard.link('dashboard-medium-card').getAttribute('href');
     const feedCrit = dashboard.link('dashboard-alerts-critical-count-link');
-    const feedWarn = dashboard.link('dashboard-alerts-warning-count-link');
+    const feedWarn = dashboard.link('dashboard-alerts-medium-count-link');
     if ((await feedCrit.count()) > 0) await expect(feedCrit).toHaveAttribute('href', crit!);
     if ((await feedWarn.count()) > 0) await expect(feedWarn).toHaveAttribute('href', warn!);
   });
@@ -134,7 +149,7 @@ test.describe('Dashboard click-through', () => {
     // The new list is the default: it mirrors the link's keys into the old ones too, so assert the new keys.
     expect(hash(authedPage)).toContain('class=agent');
     expect(hash(authedPage)).toContain('filters=');
-    expect(statusValues(hash(authedPage)), 'status filter in the landed hash').toEqual(['online']);
+    expect(filterValues(hash(authedPage), 'status'), 'status filter in the landed hash').toEqual(['online']);
     await expect(devices.listTable()).toBeVisible({ timeout: 15_000 });
     // The class segment only renders when the org also has non-agent devices
     // (all-agent fleets hide it), so assert its state only when it is shown.
@@ -151,12 +166,12 @@ test.describe('Dashboard click-through', () => {
 
   });
 
-  test('Critical tile → alerts list: active critical + high', async ({ authedPage }) => {
+  test('Critical tile → alerts list: open critical alerts only', async ({ authedPage }) => {
     const dashboard = new DashboardPage(authedPage);
     const alerts = new AlertsPage(authedPage);
     await dashboard.goto();
     const tile = dashboard.criticalCard();
-    await expect(tile, 'Critical tile not linked (rendered without href)').toHaveAttribute('href', ALERT_CRIT, {
+    await expect(tile, 'Critical tile not linked (rendered without href)').toHaveAttribute('href', ALERT_LIST, {
       timeout: 15_000,
     });
     // Parity not asserted: the alerts list has no testid'd total (gap).
@@ -165,11 +180,10 @@ test.describe('Dashboard click-through', () => {
     await tile.click();
     await expect(alerts.subtitle()).toBeVisible({ timeout: 15_000 });
 
-    expect(hash(authedPage)).toBe('#status=active&severity=critical,high');
-    await expect(alerts.severityChips()).toBeVisible();
-    await expect(alerts.severityChip('critical')).toBeVisible();
-    await expect(alerts.severityChip('high')).toBeVisible();
-    await expect(alerts.severityChip('medium')).toHaveCount(0);
+    expect(filterValues(hash(authedPage), 'severity')).toEqual(['critical']);
+    expect(filterValues(hash(authedPage), 'status')).toEqual(['active', 'acknowledged']);
+    await expect(alerts.filterChip('severity')).toBeVisible();
+    await expect(alerts.filterChip('status')).toBeVisible();
   });
 
   test('Patch non-compliant link → compliance list filtered to needs-patches', async ({ authedPage }) => {

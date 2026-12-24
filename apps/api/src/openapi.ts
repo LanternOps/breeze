@@ -2572,6 +2572,62 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
       }
     },
 
+    '/orgs/sites/{id}/applied-policies': {
+      get: {
+        operationId: 'listSiteAppliedPolicies',
+        tags: ['Organizations'],
+        summary: 'List the configuration policies that reach a site from above',
+        description: 'Active configuration policies assigned to the partner, the site\'s organization or a device group, each with the number of the site\'s devices it covers. A device group\'s policy is listed only when it covers at least one device at the site. Requires sites:read and devices:read.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The policies, partner first, then organization, then device group',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  required: ['siteId', 'deviceCount', 'rows'],
+                  properties: {
+                    siteId: { type: 'string', format: 'uuid' },
+                    deviceCount: { type: 'integer', description: 'Devices at the site' },
+                    rows: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        required: ['assignmentId', 'policy', 'level', 'group', 'roleFilter', 'osFilter', 'matchingDevices', 'features'],
+                        properties: {
+                          assignmentId: { type: 'string', format: 'uuid' },
+                          policy: {
+                            type: 'object',
+                            required: ['id', 'name'],
+                            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } }
+                          },
+                          level: { type: 'string', enum: ['partner', 'organization', 'device_group'] },
+                          group: {
+                            type: 'object',
+                            nullable: true,
+                            required: ['id', 'name'],
+                            properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' } }
+                          },
+                          roleFilter: { type: 'array', nullable: true, items: { type: 'string' } },
+                          osFilter: { type: 'array', nullable: true, items: { type: 'string' } },
+                          matchingDevices: { type: 'integer' },
+                          features: { type: 'array', items: { type: 'string' } }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          '403': { $ref: '#/components/responses/Forbidden' },
+          '404': { $ref: '#/components/responses/NotFound' },
+          '503': { description: 'Counting the devices took too long; try again' }
+        }
+      }
+    },
+
     // ============================================
     // DEVICE ENDPOINTS
     // ============================================
@@ -2628,7 +2684,20 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                       properties: {
                         networkInterfaces: { type: 'array', items: { type: 'object' } },
                         recentMetrics: { type: 'array', items: { $ref: '#/components/schemas/DeviceMetrics' } },
-                        groups: { type: 'array', items: { $ref: '#/components/schemas/DeviceGroup' } }
+                        groups: {
+                          type: 'array',
+                          description: 'The device\'s stored group memberships only. For each group\'s effect on the device (whether its jobs run on it, and its admission state) use GET /devices/{id}/groups.',
+                          items: {
+                            type: 'object',
+                            properties: {
+                              groupId: { type: 'string', format: 'uuid' },
+                              groupName: { type: 'string' },
+                              groupType: { type: 'string', enum: ['static', 'dynamic'] },
+                              addedAt: { type: 'string', format: 'date-time' },
+                              addedBy: { type: 'string', enum: ['manual', 'dynamic_rule', 'policy'], description: 'How the membership was added' }
+                            }
+                          }
+                        }
                       }
                     }
                   ]
@@ -2686,6 +2755,46 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+    '/devices/{id}/groups': {
+      get: {
+        operationId: 'getDeviceGroupStandings',
+        tags: ['Devices'],
+        summary: 'List the device groups a device is in',
+        description: 'Each device group the caller may see that applies to the device, whether jobs aimed at the group run on the device and, for a reviewed group, the device\'s admission state in the group\'s review list. A device a person admitted is listed also when the group\'s rule no longer matches it; a dismissed device is listed while the group still holds it. A removed device has no groups. An organization user gets a partner-wide group by name, type and owner, with `jobs` and `admissionState` null. A caller limited to sites gets the groups of those sites. Requires devices:read.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The groups, by name',
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    data: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          id: { type: 'string', format: 'uuid' },
+                          name: { type: 'string' },
+                          type: { type: 'string', enum: ['static', 'dynamic'] },
+                          ownerScope: { type: 'string', enum: ['organization', 'partner'] },
+                          jobs: { type: 'string', enum: ['run', 'not_admitted', 'refused'], nullable: true, description: 'Whether jobs aimed at the group run on this device. refused: the group cannot be a job target. Null: not told to this caller' },
+                          admissionState: { type: 'string', enum: ['admitted', 'proposed', 'removal_proposed', 'dismissed', 'pinned_unmatched'], nullable: true, description: 'Null: the group is not reviewed, its rule ran into the time limit, or not told to this caller' }
+                        }
+                      }
+                    },
+                    siteLimited: { type: 'boolean', description: 'The caller is limited to some sites, so only groups of those sites are listed' }
+                  }
+                }
+              }
+            }
+          },
+          '403': { description: 'Permission denied, or the device is outside the caller\'s sites' },
+          '404': { $ref: '#/components/responses/NotFound' }
         }
       }
     },
@@ -2755,7 +2864,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                 schema: {
                   type: 'object',
                   properties: {
-                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
+                    source: { type: 'object', description: 'deviceId, parked, rebindSupported, keyParked (a deploy key parked the source, now or before it was assigned out: a technician\'s hint-only reattach of it needs a full partner admin), and the comparison fields (hostname, osType, osVersion, serialNumber, manufacturer, model, systemUuid, lastSeenAt, …)' },
                     candidates: {
                       type: 'array',
                       items: {
@@ -2929,7 +3038,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'runDeviceVendorUpdates',
         tags: ['Devices'],
         summary: 'Run vendor updates on a device now',
-        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. Closed by default: the deployment flag and the per-vendor gates must be open.",
+        description: "Runs the device maker's own update tool (Dell Command Update today), which can install drivers and applications and flash BIOS and firmware. Requires devices:execute, an interactive user session (API keys, MCP grants and AI agents are refused) and an MFA-assured session. Every category whose gate is open is requested. `reboot` has no default: `when_finished` queues a `schedule_reboot` with the device's patch policy delay and prompt text if the run reports it needs one; `leave_to_me` queues no reboot and skips BIOS and firmware, which need a reboot Breeze controls. On a Dell every category needs one (the Dell tool restarts the device by itself when nobody is signed in), so `leave_to_me` on a Dell is refused with 409 `no_open_categories`. Closed by default: the deployment flag and the per-vendor gates must be open.",
         parameters: [{ $ref: '#/components/parameters/idParam' }],
         requestBody: {
           required: true,
@@ -2988,6 +3097,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                     lane: { type: 'string', enum: ['dell', 'surface', 'hp', 'lenovo'], nullable: true },
                     status: { type: 'object', nullable: true, additionalProperties: true, description: 'The last run; null when none has been recorded' },
                     gates: { type: 'object', additionalProperties: { type: 'string', enum: ['open', 'closed'] } },
+                    notRunReason: { type: 'string', enum: ['restart_never', 'window_too_short'], nullable: true, description: 'Why a policy that reaches the device and turns this vendor on still sends it no scheduled run, whether or not its categories are open. `restart_never`: the policy never restarts, and every category it asks for needs a restart. `window_too_short`: no run of this vendor fits the window (Dell needs at least 3 hours). Null otherwise' },
                   },
                 },
               },
@@ -3137,12 +3247,12 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'listParkedDevices',
         tags: ['Devices'],
         summary: 'List devices waiting for assignment',
-        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        description: 'Devices enrolled with a partner deploy key and parked in the partner\'s hidden holding area until assigned to a customer organization. Identity fields are reported by the device and are not verified. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. The response carries `access` ({ fullAdmin, technicianAccess }). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         responses: {
           '200': { description: 'Parked devices, the list of device-reported fields, and a verification notice' },
           '400': { description: 'System scope without partnerId' },
-          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or not a full partner admin' },
+          '403': { description: 'Missing permission, non-interactive principal, non-assured session, or neither a full partner admin nor a technician with technician triage on' },
         },
       },
     },
@@ -3151,7 +3261,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevice',
         tags: ['Devices'],
         summary: 'Assign a parked device to an organization and site',
-        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
+        description: 'Moves one parked device into a customer organization and site in one transaction; the device starts counting toward licensed capacity here. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician may assign only into an organization they reach (403 `TARGET_ORG_ACCESS_DENIED`). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, needs a single-use step-up grant for operation `parked_device_assign` bound to { deviceId, orgId, siteId }.',
         parameters: [
           { $ref: '#/components/parameters/idParam' },
           { name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' },
@@ -3188,7 +3298,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
         operationId: 'assignParkedDevicesBulk',
         tags: ['Devices'],
         summary: 'Assign up to 50 parked devices',
-        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
+        description: 'Each device is assigned in its own transaction; results are per item, in request order. Requires partner or system scope, devices:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and either full partner org access (a partner user with access to all organizations, who also needs organizations:write, or system scope) or, while the partner\'s technician-triage switch is on (POST /pre-assignment/technician-access), a partner user limited to selected organizations. A technician\'s item into an organization they do not reach is refused with `TARGET_ORG_ACCESS_DENIED`. System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only. While two-factor authentication is enabled, one step-up grant for operation `parked_device_assign_bulk` covers exactly this batch.',
         parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
         requestBody: {
           required: true,
@@ -3241,6 +3351,37 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
           '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
           '404': { description: 'Partner not found' },
           '409': { description: '`PRE_ASSIGNMENT_PLATFORM_DISABLED`: turning it on while the platform flag is off' },
+        },
+      },
+    },
+    '/pre-assignment/technician-access': {
+      post: {
+        operationId: 'setHoldingAreaTechnicianAccess',
+        tags: ['Devices'],
+        summary: 'Turn holding-area triage by technicians on or off for a partner',
+        description: 'Sets the partner\'s technician-triage switch (default off, #8318 §9). With it on, partner users limited to selected organizations may list the partner\'s parked devices and assign or reattach them into organizations they reach, except a hint-only reattach of a device a deploy key parked; expiry, deploy keys and both switches stay with full partner admins. Turning it ON needs, while two-factor authentication is enabled, a single-use step-up grant for operation `holding_area_technician_access_enable` bound to { partnerId, enabled: true }; turning it OFF needs none. Audited. Requires partner or system scope, devices:write + organizations:write, an interactive user session (API keys and MCP tokens are refused), an MFA-assured session, and full partner org access (a partner user with access to all organizations, or system scope). System scope must name the partner with ?partnerId=; a partner caller acts on its own partner only.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'Required for system scope' }],
+        requestBody: {
+          required: true,
+          content: { 'application/json': { schema: { type: 'object', required: ['enabled'], properties: { enabled: { type: 'boolean' }, stepUpGrant: { type: 'string', format: 'uuid', description: 'Required to turn it on while two-factor authentication is enabled' } } } } },
+        },
+        responses: {
+          '200': { description: '{ enabled, previous }' },
+          '403': { description: 'Gate refusal, or `STEP_UP_REQUIRED` when turning it on' },
+          '404': { description: 'Partner not found' },
+        },
+      },
+    },
+    '/pre-assignment/access': {
+      get: {
+        operationId: 'getHoldingAreaAccess',
+        tags: ['Devices'],
+        summary: 'What the caller may do in the holding area',
+        description: 'Returns { fullAdmin, technicianAccess, canTriage } for the caller: whether they are a full partner admin, whether the partner\'s technician-triage switch is on, and whether they may list and assign parked devices. Never returns a device or a count. Requires partner or system scope, devices:write and an interactive user session; no MFA, so a client can explain an MFA refusal of the holding-area routes. System scope may name the partner with ?partnerId=.',
+        parameters: [{ name: 'partnerId', in: 'query', required: false, schema: { type: 'string', format: 'uuid' }, description: 'For system scope' }],
+        responses: {
+          '200': { description: '{ fullAdmin, technicianAccess, canTriage }' },
+          '403': { description: 'Gate refusal, or another partner' },
         },
       },
     },
@@ -3618,13 +3759,14 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                               index: { type: 'integer' },
                               annotation: {
                                 type: 'string',
-                                enum: ['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied'],
+                                enum: ['create', 'already-exists', 'type-conflict', 'key-shadowed', 'org-not-found', 'partner-wide-denied', 'invalid-options'],
                                 description:
                                   'create = no field owns this key on the row\'s axis; already-exists = same axis, same type (skipped at commit); '
                                   + 'type-conflict = same axis different type, or the key appears twice in the file; '
                                   + 'key-shadowed = the key is taken on the OTHER ownership axis (W03 anti-shadowing trigger); '
                                   + 'org-not-found = the organization is absent or out of reach; '
-                                  + 'partner-wide-denied = the caller may not create all-organizations fields.',
+                                  + 'partner-wide-denied = the caller may not create all-organizations fields; '
+                                  + 'invalid-options = the options cannot be saved, for example a pattern that cannot be checked (see conflictReason).',
                               },
                               existingId: { type: 'string', format: 'uuid', nullable: true },
                               existingType: { type: 'string', nullable: true },
@@ -3703,7 +3845,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                             type: 'string',
                             enum: [
                               'org-not-found', 'type-conflict', 'key-shadowed', 'annotation-changed',
-                              'match-changed', 'partner-wide-denied', 'write-failed',
+                              'match-changed', 'partner-wide-denied', 'invalid-options', 'write-failed',
                             ],
                           },
                         },
@@ -3781,7 +3923,7 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
                                     + 'not-applicable-to-device = the definition is scoped to other deviceTypes; '
                                     + 'device-unresolved = the row itself did not resolve, so no value on it can be judged.',
                                 },
-                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'invalid_date'] },
+                                reason: { type: 'string', enum: ['invalid_type', 'out_of_range', 'not_a_choice', 'too_long', 'too_short', 'pattern_mismatch', 'required', 'invalid_date'] },
                                 warning: { type: 'string', description: 'Advisory and orthogonal to outcome — e.g. a key that feeds the device\'s partner-integration stableIdentifiers.' },
                               },
                             },
@@ -4544,6 +4686,22 @@ API requests are rate-limited to ensure fair usage. Rate limit headers are inclu
               }
             }
           }
+        }
+      }
+    },
+    '/alerts/channels/{id}': {
+      get: {
+        operationId: 'getNotificationChannel',
+        tags: ['Alerts'],
+        summary: 'Get one notification channel',
+        description: 'Returns a channel that the channel list shows to the caller, in the same form: secret values are redacted.',
+        parameters: [{ $ref: '#/components/parameters/idParam' }],
+        responses: {
+          '200': {
+            description: 'The channel',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/NotificationChannel' } } }
+          },
+          '404': { description: 'Notification channel not found' }
         }
       }
     },

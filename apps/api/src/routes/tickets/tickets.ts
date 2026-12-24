@@ -6,7 +6,7 @@ import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, sql, t
 import { db, withDbTransaction } from '../../db';
 import { tickets, ticketComments, ticketAlertLinks, devices, organizations, users, alerts, ticketStatuses, contacts, actionIntents } from '../../db/schema';
 import { requireScope, requirePermission } from '../../middleware/auth';
-import { alertInSiteScope, deviceInSiteScope, ticketSiteScopeCondition } from './siteScope';
+import { alertInSiteScope, buildScopeConditions, deviceInSiteScope, resolveTicketSiteFilter, SCOPE_MISSING, ticketSiteScopeCondition } from './siteScope';
 import { unreadRepliesCondition, unreadReplyCounts, waitingForTechnicianCondition } from './replyFilters';
 import { PERMISSIONS, hasPermission, type UserPermissions } from '../../services/permissions';
 import { ticketSearchCondition } from '../../services/ticketSearch';
@@ -187,29 +187,6 @@ export async function getScopedTicketOr404(
 // existing consumers (tests pin the tri-state contract via this path).
 export { deviceInSiteScope, ticketSiteScopeCondition };
 
-/** Sentinel returned by buildScopeConditions when the caller context is broken. */
-const SCOPE_MISSING = Symbol('SCOPE_MISSING');
-
-/**
- * Build the scope conditions for bulk queries (stats, list).
- * Returns an array of SQL conditions to splice into a caller's conditions array,
- * or the SCOPE_MISSING sentinel when partner scope lacks a partnerId (broken context).
- * Caller is responsible for checking auth.orgId and returning 403 before calling
- * this when scope === 'organization' and orgId is missing.
- */
-function buildScopeConditions(auth: AuthContext): SQL[] | typeof SCOPE_MISSING {
-  const conditions: SQL[] = [];
-  if (auth.scope === 'organization' && auth.orgId) {
-    conditions.push(eq(tickets.orgId, auth.orgId));
-  } else if (auth.scope === 'partner') {
-    if (!auth.partnerId) return SCOPE_MISSING;
-    conditions.push(eq(tickets.partnerId, auth.partnerId));
-    const orgIds = auth.accessibleOrgIds ?? [];
-    conditions.push(orgIds.length > 0 ? inArray(tickets.orgId, orgIds) : sql`false`);
-  }
-  return conditions;
-}
-
 // GET /tickets/stats — queue counts for tabs + dashboard widget
 // MUST be registered BEFORE GET /:id or 'stats' is captured by the param route.
 ticketsRoutes.get(
@@ -342,6 +319,16 @@ ticketsRoutes.get(
         return c.json({ error: 'Device not found or access denied', code: ERROR_CODES.ACCESS_DENIED }, 403);
       }
       conditions.push(eq(tickets.deviceId, q.deviceId));
+    }
+    if (q.siteId) {
+      // #14528: tickets on this site's devices. 403 outside the caller's site
+      // allowlist, 404 for a site the caller cannot see (see the helper).
+      const siteFilter = await resolveTicketSiteFilter(auth, q.siteId);
+      if (!siteFilter.ok) {
+        const code = siteFilter.status === 403 ? ERROR_CODES.ACCESS_DENIED : ERROR_CODES.NOT_FOUND;
+        return c.json({ error: siteFilter.error, code }, siteFilter.status);
+      }
+      conditions.push(siteFilter.condition);
     }
     const siteCondition = ticketSiteScopeCondition(auth);
     if (siteCondition) conditions.push(siteCondition);

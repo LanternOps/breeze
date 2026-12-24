@@ -40,7 +40,8 @@ function update() {
 }
 
 vi.mock('../db', () => ({
-  db: { update, select, selectDistinct: select, delete: () => ({ where: () => ({ returning: async () => [] }) }) },
+  // execute: the record and shared storage checks; no other organization is here.
+  db: { update, select, selectDistinct: select, execute: async () => [], delete: () => ({ where: () => ({ returning: async () => [] }) }) },
   withSystemDbAccessContext: (fn: () => unknown) => fn(),
   assertOutsideHeldDbContext: () => {},
 }));

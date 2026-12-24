@@ -1,6 +1,6 @@
 import '@/lib/i18n';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -306,5 +306,315 @@ describe('AutomationEditPage — Jobs moving to Flows (#5221 W06)', () => {
     await waitFor(() => expect(container.querySelector('form')).not.toBeNull());
     expect(screen.queryByTestId('automation-new-opens-flows')).toBeNull();
     expect(container.querySelector('a[href="/flows"]')).toBeNull();
+  });
+});
+
+/** The body of the one write to `url`. */
+function sentBody(method: 'PUT' | 'POST'): Record<string, unknown> {
+  const call = fetchMock.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === method);
+  if (!call) throw new Error(`no ${method} was sent`);
+  return JSON.parse(String((call[1] as RequestInit).body)) as Record<string, unknown>;
+}
+
+async function renameAndSave(name: string) {
+  fireEvent.change(await screen.findByLabelText('Automation name'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+  await waitFor(() => expect(sentBody('PUT')).toBeTruthy());
+}
+
+describe('AutomationEditPage — the time zone of a schedule', () => {
+  const zoneSpy = () =>
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      timeZone: 'America/Denver', locale: 'en-US', calendar: 'gregory', numberingSystem: 'latn',
+    } as Intl.ResolvedDateTimeFormatOptions);
+  let spy: ReturnType<typeof zoneSpy>;
+  beforeEach(() => { spy = zoneSpy(); });
+  afterEach(() => { spy.mockRestore(); });
+
+  const scheduled = (trigger: Record<string, unknown>) => ({
+    ...baseAutomation,
+    trigger: { type: 'schedule', cronExpression: '0 2 * * *', ...trigger },
+    actions: [{ type: 'run_script', scriptId: 's1' }],
+  });
+
+  it('shows the stored zone beside the schedule', async () => {
+    mockEndpoints(scheduled({ timezone: 'Europe/Berlin' }));
+    render(<AutomationEditPage automationId="automation-1" />);
+    expect(await screen.findByTestId('automation-schedule-timezone')).toHaveTextContent('Europe/Berlin');
+  });
+
+  it('keeps the stored zone when something else is changed', async () => {
+    mockEndpoints(scheduled({ timezone: 'Europe/Berlin' }));
+    render(<AutomationEditPage automationId="automation-1" />);
+    await renameAndSave('Renamed');
+    expect(sentBody('PUT').trigger).toEqual({ type: 'schedule', cronExpression: '0 2 * * *', timezone: 'Europe/Berlin' });
+  });
+
+  it('a stored schedule without a zone runs in UTC, so UTC is shown and saved', async () => {
+    mockEndpoints(scheduled({}));
+    render(<AutomationEditPage automationId="automation-1" />);
+    expect(await screen.findByTestId('automation-schedule-timezone')).toHaveTextContent('UTC');
+
+    await renameAndSave('Renamed');
+    expect(sentBody('PUT').trigger).toMatchObject({ timezone: 'UTC' });
+  });
+
+  describe('a stored zone the browser does not know', () => {
+    const unknown = scheduled({ timezone: 'Mars/Olympus' });
+    const puts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+
+    it('is named, and the job is not saved until a zone is chosen', async () => {
+      mockEndpoints(unknown);
+      render(<AutomationEditPage automationId="automation-1" />);
+      expect(await screen.findByTestId('automation-timezone-select-invalid')).toHaveTextContent('Mars/Olympus');
+
+      fireEvent.change(screen.getByLabelText('Automation name'), { target: { value: 'Renamed' } });
+      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      await waitFor(() => expect(screen.getByTestId('automation-timezone-select-trigger')).toHaveFocus());
+      expect(screen.getByTestId('automation-timezone-select-trigger')).toHaveAccessibleName('Time zone: Mars/Olympus');
+      expect(puts()).toHaveLength(0);
+
+      fireEvent.click(screen.getByTestId('automation-timezone-select-trigger'));
+      fireEvent.click(screen.getByTestId('automation-timezone-select-option-Europe/Berlin'));
+      expect(screen.queryByTestId('automation-timezone-select-invalid')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      await waitFor(() => expect(sentBody('PUT').trigger).toEqual({
+        type: 'schedule', cronExpression: '0 2 * * *', timezone: 'Europe/Berlin',
+      }));
+    });
+
+    it('does not hold back a job that no longer runs on a schedule', async () => {
+      mockEndpoints(unknown);
+      render(<AutomationEditPage automationId="automation-1" />);
+      fireEvent.click(await screen.findByRole('button', { name: /^Manual/ }));
+      await renameAndSave('By hand');
+      expect(sentBody('PUT').trigger).toEqual({ type: 'manual' });
+    });
+  });
+
+  it('a new job takes the zone of the browser and shows it', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(json({ data: [] })));
+    render(<AutomationEditPage isNew />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Schedule/ }));
+    expect(screen.getByTestId('automation-schedule-timezone')).toHaveTextContent('America/Denver');
+
+    fireEvent.change(screen.getByLabelText('Automation name'), { target: { value: 'Nightly' } });
+    fireEvent.click(screen.getByRole('button', { name: /Create/i }));
+    await waitFor(() => expect(sentBody('POST').trigger).toMatchObject({ type: 'schedule', timezone: 'America/Denver' }));
+  });
+
+  it('a job that had no schedule takes the zone of the browser when it gets one', async () => {
+    mockEndpoints({ ...baseAutomation, trigger: { type: 'manual' }, actions: [{ type: 'run_script', scriptId: 's1' }] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Schedule/ }));
+    fireEvent.change(screen.getByLabelText('Cron Expression'), { target: { value: '0 9 * * *' } });
+
+    await renameAndSave('Now scheduled');
+    expect(sentBody('PUT').trigger).toEqual({ type: 'schedule', cronExpression: '0 9 * * *', timezone: 'America/Denver' });
+  });
+});
+
+describe('AutomationEditPage — what the form does not show survives a save', () => {
+  const runScript = {
+    type: 'run_script', scriptId: 's1', parameters: { path: 'C:\\Temp', retries: 3, force: true }, runAs: 'elevated', whenOffline: 'skip',
+  };
+  const notification = {
+    type: 'send_notification', notificationChannelId: 'c1', title: 'Cleanup done', message: 'All went well', severity: 'low',
+  };
+  const alert = { type: 'create_alert', alertSeverity: 'high', alertMessage: 'Disk is full', alertTitle: 'Disk' };
+  const command = { type: 'execute_command', command: 'Restart-Service Spooler', shell: 'powershell', whenOffline: 'queue' };
+  const deploy = { type: 'deploy_software', catalogId: 'k1' };
+
+  const fullJob = {
+    ...baseAutomation,
+    trigger: { type: 'schedule', cronExpression: '0 2 * * *', timezone: 'Europe/Berlin' },
+    conditions: { type: 'all' },
+    actions: [runScript, notification, alert, command, deploy],
+    onFailure: 'notify',
+    notificationTargets: { channelIds: ['c1', 'c2', 'c3'], emails: ['oncall@example.com'] },
+  };
+  const actionsSent = () => sentBody('PUT').actions as Array<Record<string, unknown>>;
+
+  it('a job with every field, renamed, is sent as it was stored apart from the name', async () => {
+    mockEndpoints(fullJob);
+    render(<AutomationEditPage automationId="automation-1" />);
+    await renameAndSave('Renamed');
+    const { name, description, trigger, conditions, actions, onFailure, notificationTargets } = { ...fullJob, name: 'Renamed' };
+    expect(sentBody('PUT')).toEqual({ name, description, trigger, conditions, actions, onFailure, notificationTargets });
+  });
+
+  it('a webhook job keeps its address and sends no secret it was not given', async () => {
+    mockEndpoints({
+      ...fullJob,
+      trigger: {
+        type: 'webhook', webhookUrl: 'https://hooks.example.com/job',
+        secret: { redacted: true, hasSecret: true, masked: '********' },
+      },
+    });
+    render(<AutomationEditPage automationId="automation-1" />);
+    await renameAndSave('Renamed');
+    expect(sentBody('PUT').trigger).toEqual({ type: 'webhook', webhookUrl: 'https://hooks.example.com/job' });
+  });
+
+  it('removing an action leaves each other action with its own fields', async () => {
+    mockEndpoints({ ...fullJob, actions: [runScript, notification, { ...notification, title: 'Second', message: 'Other text' }, command] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Remove action' }))[1]!);
+    await renameAndSave('Renamed');
+    expect(actionsSent()).toEqual([runScript, { ...notification, title: 'Second', message: 'Other text' }, command]);
+  });
+
+  it('an action added after a removal takes nothing from the removed one', async () => {
+    mockEndpoints({ ...fullJob, actions: [deploy, runScript] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Remove action' }))[1]!);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Action' }));
+    await renameAndSave('Renamed');
+    expect(actionsSent()[0]).toEqual(deploy);
+    expect(actionsSent()[1]).not.toHaveProperty('parameters');
+    expect(actionsSent()[1]).not.toHaveProperty('runAs');
+  });
+
+  it('a changed action type drops what belongs to the old type and leaves the other actions alone', async () => {
+    mockEndpoints({ ...fullJob, actions: [runScript, notification] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.change((await screen.findAllByLabelText('Action type'))[0]!, { target: { value: 'execute_command' } });
+    fireEvent.change(screen.getByPlaceholderText('systemctl restart nginx'), { target: { value: 'whoami' } });
+    await renameAndSave('Renamed');
+    expect(actionsSent()).toEqual([{ type: 'execute_command', command: 'whoami', whenOffline: 'skip' }, notification]);
+  });
+
+  it('an action type changed there and back is as it was stored', async () => {
+    mockEndpoints({ ...fullJob, actions: [notification] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    const type = (await screen.findAllByLabelText('Action type'))[0]!;
+    fireEvent.change(type, { target: { value: 'create_alert' } });
+    fireEvent.change(type, { target: { value: 'send_notification' } });
+    await renameAndSave('Renamed');
+    expect(actionsSent()).toEqual([notification]);
+  });
+
+  it('clearing a field the form does show is not undone by the stored value', async () => {
+    mockEndpoints({ ...fullJob, actions: [{ ...runScript, runAs: 'user' }] });
+    render(<AutomationEditPage automationId="automation-1" />);
+    fireEvent.change(await screen.findByTestId('action-0-run-as-select'), { target: { value: '' } });
+    await renameAndSave('Renamed');
+    expect(actionsSent()[0]).not.toHaveProperty('runAs');
+    expect(actionsSent()[0]).toMatchObject({ parameters: runScript.parameters });
+  });
+
+  describe('failure channels after the first', () => {
+    function mockJobAndChannels(channelIds: string[]) {
+      fetchMock.mockImplementation((url: string) => {
+        if (url === '/automations/automation-1') return Promise.resolve(json({ automation: fullJob }));
+        if (url.startsWith('/alerts/channels')) {
+          return Promise.resolve(json({ data: channelIds.map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
+        }
+        return Promise.resolve(json({ data: [] }));
+      });
+    }
+    const listed = () => screen.getByTestId('automation-other-failure-channels');
+
+    it('are listed, and another first channel replaces only the first', async () => {
+      mockJobAndChannels(['c1', 'c2', 'c3', 'c9']);
+      render(<AutomationEditPage automationId="automation-1" />);
+      expect(await screen.findByText('Channel c2')).toBeInTheDocument();
+      expect(listed()).toHaveTextContent('Channel c3');
+      fireEvent.change(screen.getByTestId('automation-failure-channel'), { target: { value: 'c9' } });
+      await renameAndSave('Renamed');
+      expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c9', 'c2', 'c3'], emails: ['oncall@example.com'] });
+    });
+
+    it('one of them chosen as the first is no longer listed below it', async () => {
+      mockJobAndChannels(['c1', 'c2', 'c3']);
+      render(<AutomationEditPage automationId="automation-1" />);
+      await screen.findByText('Channel c2');
+      fireEvent.change(screen.getByTestId('automation-failure-channel'), { target: { value: 'c2' } });
+      expect(listed()).not.toHaveTextContent('Channel c2');
+      expect(listed()).toHaveTextContent('Channel c3');
+    });
+
+    // The server refuses a job that names a deleted channel, so it must be possible to take one off.
+    it('a channel that no longer exists is listed and can be taken off', async () => {
+      mockJobAndChannels(['c1', 'c3']);
+      render(<AutomationEditPage automationId="automation-1" />);
+      expect(await screen.findByText('Channel c3')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Stop notifying Unknown channel (c2)' }));
+      await renameAndSave('Renamed');
+      expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c1', 'c3'], emails: ['oncall@example.com'] });
+    });
+  });
+
+  describe('clearing who is told about a failure', () => {
+    const NEEDS_CHANNEL = /needs a channel/;
+    const save = () => fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+    const puts = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+
+    async function open(job: Partial<typeof fullJob>, channelIds: string[]) {
+      fetchMock.mockImplementation((url: string) => {
+        if (url === '/automations/automation-1') return Promise.resolve(json({ automation: { ...fullJob, ...job } }));
+        if (url.startsWith('/alerts/channels')) {
+          return Promise.resolve(json({ data: channelIds.map((id) => ({ id, name: `Channel ${id}`, type: 'email' })) }));
+        }
+        return Promise.resolve(json({ data: [] }));
+      });
+      render(<AutomationEditPage automationId="automation-1" />);
+      await screen.findByLabelText('Automation name');
+    }
+
+    it('with every channel taken off, "notify" is refused before saving and "stop" clears them', async () => {
+      await open({ notificationTargets: { channelIds: ['c1', 'c2'], emails: [] } }, ['c1', 'c2']);
+      await screen.findByText('Channel c2');
+      fireEvent.change(screen.getByTestId('automation-failure-channel'), { target: { value: '' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Stop notifying Channel c2' }));
+      save();
+      expect(await screen.findByText(NEEDS_CHANNEL)).toBeInTheDocument();
+      expect(puts()).toHaveLength(0);
+
+      fireEvent.click(screen.getByRole('button', { name: /^Stop Execution/ }));
+      save();
+      await waitFor(() => expect(sentBody('PUT')).toMatchObject({ onFailure: 'stop', notificationTargets: null }));
+    });
+
+    it('a first channel that no longer exists is named, and "stop" clears it', async () => {
+      await open({ notificationTargets: { channelIds: ['gone'], emails: [] } }, ['c1']);
+      const select = screen.getByTestId<HTMLSelectElement>('automation-failure-channel');
+      await waitFor(() => expect(select).toHaveTextContent('Channel c1'));
+      expect(select.selectedOptions[0]).toHaveTextContent('Unknown channel (gone)');
+
+      fireEvent.click(screen.getByRole('button', { name: /^Stop Execution/ }));
+      save();
+      await waitFor(() => expect(sentBody('PUT')).toMatchObject({ onFailure: 'stop', notificationTargets: null }));
+    });
+
+    it('a chosen channel answers the refusal', async () => {
+      await open({ notificationTargets: { channelIds: ['gone'], emails: [] } }, ['c1']);
+      const select = screen.getByTestId('automation-failure-channel');
+      await waitFor(() => expect(select).toHaveTextContent('Channel c1'));
+      fireEvent.change(select, { target: { value: '' } });
+      save();
+      expect(await screen.findByText(NEEDS_CHANNEL)).toBeInTheDocument();
+      fireEvent.change(select, { target: { value: 'c1' } });
+      await waitFor(() => expect(screen.queryByText(NEEDS_CHANNEL)).not.toBeInTheDocument());
+      save();
+      await waitFor(() => expect(sentBody('PUT').notificationTargets).toEqual({ channelIds: ['c1'], emails: [] }));
+    });
+
+    // Not in use and not on screen: an unrelated edit leaves them alone.
+    it('a job that already stops keeps its stored channels when it is renamed', async () => {
+      await open({ onFailure: 'stop', notificationTargets: { channelIds: ['c1'], emails: [] } }, ['c1']);
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/^\/alerts\/channels/)));
+      await renameAndSave('Renamed');
+      expect(sentBody('PUT')).not.toHaveProperty('notificationTargets');
+    });
+
+    it('a job that already stops is saved without a stored channel that no longer exists', async () => {
+      await open({ onFailure: 'stop', notificationTargets: { channelIds: ['gone'], emails: [] } }, ['c1']);
+      // The list must be read before it can say that a channel is gone.
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/^\/alerts\/channels/)));
+      await act(async () => {});
+      await renameAndSave('Renamed');
+      expect(sentBody('PUT').notificationTargets).toBeNull();
+    });
   });
 });

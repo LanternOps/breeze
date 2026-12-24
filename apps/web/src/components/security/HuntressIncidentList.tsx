@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { fetchHuntressIncidents, type HuntressIncident } from "../../lib/edr";
@@ -48,12 +49,8 @@ function formatReported(value: string | null): string {
 export default function HuntressIncidentList() {
   const { t } = useTranslation("security");
   const [query, setQuery] = useState("");
-  const [severityFilter, setSeverityFilter] = useState(
-    t("securityHuntressIncidentList.all"),
-  );
-  const [statusFilter, setStatusFilter] = useState(
-    t("securityHuntressIncidentList.all"),
-  );
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [incidents, setIncidents] = useState<HuntressIncident[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -138,11 +135,11 @@ export default function HuntressIncidentList() {
     </span>
   );
   const deviceLabel = (incident: HuntressIncident) =>
-    incident.deviceHostname ?? incident.deviceId ?? "-";
+    deviceDisplayLabel(incident.deviceDisplayName, incident.deviceHostname, incident.deviceId ?? "-");
   const renderDevice = (incident: HuntressIncident, className?: string) =>
     incident.deviceId ? (
       <DeviceCell
-        device={{ id: incident.deviceId, name: deviceLabel(incident) }}
+        device={{ id: incident.deviceId, name: deviceLabel(incident), hostname: incident.deviceHostname }}
         showOrg={false}
         className={className}
       />

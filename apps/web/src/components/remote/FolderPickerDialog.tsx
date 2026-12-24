@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Folder, ChevronRight, ArrowUp, X, Loader2, AlertCircle } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '@/stores/auth';
@@ -21,6 +21,10 @@ export type FolderPickerDialogProps = {
   title: string;
   deviceId: string;
   initialPath: string;
+  /** Why this folder cannot be chosen, or null when it can. */
+  refuse?: (path: string) => string | null;
+  /** Names of the chosen items: exactly what is sent when a folder is selected. */
+  itemNames: string[];
   onSelect: (path: string) => void;
   onClose: () => void;
 };
@@ -30,6 +34,8 @@ export default function FolderPickerDialog({
   title,
   deviceId,
   initialPath,
+  refuse,
+  itemNames,
   onSelect,
   onClose
 }: FolderPickerDialogProps) {
@@ -37,10 +43,17 @@ export default function FolderPickerDialog({
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [currentPath, setCurrentPath] = useState(initialPath);
   const [directories, setDirectories] = useState<FileEntry[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Only the answer to the last request counts: `currentPath` is both what is
+  // shown and what is sent, so an earlier folder must not come back into it.
+  const requestId = useRef(0);
+
   const fetchDirectory = useCallback(async (path: string) => {
+    const id = ++requestId.current;
+    setCurrentPath(path);
     setLoading(true);
     setError(null);
 
@@ -52,6 +65,7 @@ export default function FolderPickerDialog({
         throw new Error(json.error || stableT('folderPickerDialog.errors.loadDirectory'));
       }
       const json = await response.json();
+      if (id !== requestId.current) return;
       const entries: FileEntry[] = Array.isArray(json.data) ? json.data : [];
       // Only keep directories
       setDirectories(
@@ -59,24 +73,26 @@ export default function FolderPickerDialog({
           .filter((e) => e.type === 'directory')
           .sort((a, b) => a.name.localeCompare(b.name))
       );
+      setTruncated(json.truncated === true);
       // The agent resolves a macOS Finder alias before listing, so the chosen
       // destination must be the path it actually listed, not the alias file.
       setCurrentPath(typeof json.path === 'string' && json.path ? json.path : path);
     } catch (err) {
+      if (id !== requestId.current) return;
       const message = err instanceof Error ? err.message : stableT('folderPickerDialog.errors.loadDirectory');
       setError(message);
       setDirectories([]);
+      setTruncated(false);
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [deviceId, stableT]);
 
   // Fetch directory when dialog opens or initialPath changes
   useEffect(() => {
-    if (open) {
-      setCurrentPath(initialPath);
-      fetchDirectory(initialPath);
-    }
+    if (open) fetchDirectory(initialPath);
+    // Closed, or opened for another folder: what is still on its way is void.
+    return () => { requestId.current += 1; };
   }, [open, initialPath, fetchDirectory]);
 
   const navigateTo = useCallback((path: string) => {
@@ -101,6 +117,7 @@ export default function FolderPickerDialog({
   if (!open) return null;
 
   const breadcrumbs = buildBreadcrumbs(currentPath);
+  const refusal = refuse?.(currentPath) ?? null;
 
   return (
     <Dialog open={true} onClose={onClose} title={title} maxWidth="xl" className="flex max-h-[80vh] flex-col">
@@ -116,6 +133,12 @@ export default function FolderPickerDialog({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        <ul className="max-h-24 shrink-0 overflow-auto border-b px-4 py-2 text-sm" data-testid="folder-picker-items">
+          {itemNames.map((name) => (
+            <li key={name} className="truncate" title={name}>{name}</li>
+          ))}
+        </ul>
 
         {/* Breadcrumb navigation */}
         <div className="flex items-center gap-2 border-b px-4 py-2">
@@ -155,8 +178,14 @@ export default function FolderPickerDialog({
         {/* Current path display */}
         <div className="border-b bg-muted/30 px-4 py-2">
           <p className="text-xs text-muted-foreground">{t('folderPickerDialog.selectedFolder')}</p>
-          <p className="truncate text-sm font-medium">{currentPath}</p>
+          <p className="truncate text-sm font-medium" data-testid="folder-picker-path">{currentPath}</p>
         </div>
+
+        {truncated && !loading && !error && (
+          <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-picker-truncated">
+            {t('folderPickerDialog.truncated')}
+          </p>
+        )}
 
         {/* Directory listing */}
         <div className="u-min-h-px-200 flex-1 overflow-auto">
@@ -200,6 +229,11 @@ export default function FolderPickerDialog({
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-3 border-t px-4 py-3">
+          {refusal && (
+            <p id="folder-picker-refusal" data-testid="folder-picker-refusal" className="mr-auto text-sm text-muted-foreground">
+              {refusal}
+            </p>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -210,7 +244,10 @@ export default function FolderPickerDialog({
           <button
             type="button"
             onClick={handleSelect}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+            // Until the device has answered, the folder shown is not the one it would be.
+            disabled={loading || error !== null || refusal !== null}
+            aria-describedby={refusal ? 'folder-picker-refusal' : undefined}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('folderPickerDialog.selectFolder')}
           </button>

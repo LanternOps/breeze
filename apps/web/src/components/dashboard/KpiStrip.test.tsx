@@ -47,7 +47,8 @@ const deviceStats: DeviceStats = {
   logShippingFailingCount: 0,
 };
 const alertsSummary: AlertsSummary = {
-  bySeverity: { critical: 1, high: 2, medium: 4, low: 0, info: 0 },
+  bySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+  openBySeverity: { critical: 1, high: 2, medium: 4, low: 0, info: 0 },
   byStatus: { active: 7, acknowledged: 0, resolved: 0, suppressed: 0, dismissed: 0 },
   total: 7,
 };
@@ -67,14 +68,14 @@ const patchData: PatchCompliance = {
 describe('KpiStrip', () => {
   it('omits alert links and load-failure copy when alert summary is denied', () => {
     render(<KpiStrip devices={loaded(deviceStats)} alerts={unavailable<AlertsSummary>()} tickets={unavailable<TicketStats>()} patch={unavailable<PatchCompliance>()} onRetry={() => {}} />);
-    for (const id of ['dashboard-critical-card', 'dashboard-warnings-card']) {
+    for (const id of ['dashboard-critical-card', 'dashboard-high-card', 'dashboard-medium-card']) {
       const tile = screen.getByTestId(id);
       expect(tile).toHaveTextContent('—');
       expect(tile).not.toHaveAttribute('href');
       expect(tile).not.toHaveTextContent('dashboard.stats.loadFailed');
     }
   });
-  it('renders all six tiles with accurate values when every source is available', () => {
+  it('renders every tile with accurate values when every source is available', () => {
     render(
       <KpiStrip
         devices={loaded(deviceStats)}
@@ -89,9 +90,10 @@ describe('KpiStrip', () => {
     // online tile: count and percentage
     expect(screen.getByTestId('dashboard-online-card')).toHaveTextContent('40');
     expect(screen.getByTestId('dashboard-online-card')).toHaveTextContent('95%');
-    // critical = critical + high, warnings = medium
-    expect(screen.getByTestId('dashboard-critical-card')).toHaveTextContent('3');
-    expect(screen.getByTestId('dashboard-warnings-card')).toHaveTextContent('4');
+    // One tile and one word per severity; critical never includes high.
+    expect(screen.getByTestId('dashboard-critical-card')).toHaveTextContent(/^dashboard\.stats\.critical1$/);
+    expect(screen.getByTestId('dashboard-high-card')).toHaveTextContent(/^dashboard\.stats\.high2$/);
+    expect(screen.getByTestId('dashboard-medium-card')).toHaveTextContent(/^dashboard\.stats\.medium4$/);
     expect(screen.getByTestId('dashboard-tickets-card')).toHaveTextContent('12');
     // The device % (38 of 42), not the 91.8 item %.
     expect(screen.getByTestId('dashboard-patch-card')).toHaveTextContent('90%');
@@ -126,7 +128,7 @@ describe('KpiStrip', () => {
 
     expect(screen.getByTestId('dashboard-critical-card')).toHaveTextContent('—');
     expect(screen.getByTestId('dashboard-critical-card')).not.toHaveTextContent('0');
-    expect(screen.getByTestId('dashboard-warnings-card')).toHaveTextContent('—');
+    expect(screen.getByTestId('dashboard-medium-card')).toHaveTextContent('—');
   });
 
   it('degrades the tickets tile on a load failure instead of dropping it', () => {
@@ -202,7 +204,7 @@ describe('KpiStrip devices links (#6721)', () => {
 
   it('every tile link has a focus-visible ring', () => {
     renderStrip();
-    for (const id of ['total-devices', 'online', 'critical', 'warnings', 'tickets', 'patch']) {
+    for (const id of ['total-devices', 'online', 'critical', 'high', 'medium', 'tickets', 'patch']) {
       expect(screen.getByTestId(`dashboard-${id}-card`).className).toMatch(/focus-visible:ring/);
     }
   });

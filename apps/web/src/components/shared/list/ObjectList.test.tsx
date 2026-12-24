@@ -1,11 +1,15 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FilterConditionGroup } from '@breeze/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { AuthSessionExpiredError, useAuthStore } from '../../../stores/auth';
+import { HttpError } from '../../../lib/httpError';
+import { loadErrorFromStatus, loadErrorFromThrown } from '../states/loadError';
 import { showToast } from '../Toast';
 import { ObjectList, type ListToolbarApi, type ObjectListProps } from './ObjectList';
+import { encodeListFilter, parseListHash } from './useListHashState';
+import type { FilterSupport } from '../filter/types';
 import type { ListColumn, ListLoadError, ListQueryState, ObjectAction, Page, RowFacts } from './types';
 
 vi.mock('../Toast', () => ({ showToast: vi.fn() }));
@@ -49,6 +53,7 @@ function serverSource() {
   const calls: Deferred[] = [];
   const source = {
     kind: 'server' as const,
+    supports: (): FilterSupport => ({ ok: true }),
     toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: 'ripe' }),
     load: vi.fn(
       (query: Query, signal: AbortSignal) =>
@@ -111,8 +116,10 @@ describe('ObjectList: loading, states and paging', () => {
   it('loads the first page, then draws the table with its columns and the pager', async () => {
     const { source, last } = serverSource();
     renderList({ source });
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(last().query).toMatchObject({ page: 1, pageSize: 50, includeTotal: true, preset: 'ripe', columns: ['name', 'kind'] });
+    // A page that answers within 300 ms never shows the skeleton.
+    expect(screen.queryByTestId('fruit-list-state-loading')).toBeNull();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(last(), { rows: fruits(50), total: 3214 });
     expect(table()).toHaveAttribute('aria-rowcount', '3215');
     expect(within(table()).getAllByRole('columnheader').map((th) => th.textContent?.trim())).toEqual(['', 'Name', 'Kind']);
@@ -180,6 +187,46 @@ describe('ObjectList: loading, states and paging', () => {
     expect(calls[1]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
     fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
     expect(calls[2]!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+  });
+
+  it('a sort changed from a later page goes back to page 1, in one request (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.click(screen.getByTestId('fruit-list-table-sort-kind'));
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'asc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a sort chosen in the cards from a later page goes back to page 1 (#14316)', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+    fireEvent.change(screen.getByTestId('fruit-list-cards-sort'), { target: { value: 'kind:desc' } });
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.query).toMatchObject({ page: 1, sort: { key: 'kind', dir: 'desc' } });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('a deep link to page 2 with a saved sort still opens page 2 (#14316)', async () => {
+    window.localStorage.setItem(
+      'breeze.list.u1.fruit',
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#page=2');
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    // The saved sort is written into the link, and the page it named is kept.
+    expect(window.location.hash).toContain('sort=kind.desc');
+    expect(window.location.hash).toContain('page=2');
+    expect(calls.every((c) => c.query.page === 2)).toBe(true);
+    expect(calls.at(-1)!.query).toMatchObject({ page: 2, sort: { key: 'kind', dir: 'desc' } });
   });
 
   it('writes the effective page size into the hash so a copied link carries it', async () => {
@@ -275,6 +322,16 @@ describe('ObjectList: loading, states and paging', () => {
     expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('fruit-list-state-retry'));
     expect(calls).toHaveLength(2);
+  });
+
+  it('a 400 shows the server message without Retry: the same request fails again', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await act(async () => {
+      calls[0]!.reject({ kind: 'invalid', message: 'Unknown filter field' } satisfies ListLoadError);
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
   });
 
   it('a timeout asks to narrow the filter and makes bulk actions unavailable', async () => {
@@ -427,10 +484,10 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     switchTo('ring-b');
     expect(calls).toHaveLength(2);
     expect(calls[1]!.query.preset).toBe('ring-b');
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(screen.queryByText('Fruit 0')).toBeNull();
     expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
     expect(screen.queryByTestId('fruit-list-pager-range')).toBeNull();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
 
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
@@ -455,6 +512,37 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     expect(calls[3]!.query).toMatchObject({ preset: 'ring-c', page: 1, includeTotal: true });
   });
 
+  it('one change of a narrowing key from a later page sends one request, for page 1 (#14506)', async () => {
+    const calls: Deferred[] = [];
+    // A narrowing, as the review of a group's members: the query carries it, the source key does not change.
+    const narrowed = (narrow: string) => ({
+      ...ringSource('ring-a', calls),
+      toServerQuery: (state: ListQueryState): Query => ({ ...state, preset: `ring-a:${narrow}` }),
+    });
+    const props = (narrow: string): ObjectListProps<Fruit, Query> => ({
+      listId: 'fruit',
+      label: 'Fruit',
+      columns: COLUMNS,
+      defaultColumns: ['name', 'kind'],
+      source: narrowed(narrow),
+      sourceKey: 'ring-a',
+      narrowKey: narrow,
+      getRowId: (row) => row.id,
+      testId: 'fruit-list',
+    });
+    const view = render(<ObjectList {...props('')} />);
+    await settle(calls[0]!, { rows: fruits(50), total: 120 });
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    expect(calls).toHaveLength(2);
+    await settle(calls[1]!, { rows: fruits(50, 50), total: null });
+
+    view.rerender(<ObjectList {...props('pending')} />);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls.slice(2).map((c) => c.query.page)).toEqual([1]);
+    expect(calls[2]!.query).toMatchObject({ preset: 'ring-a:pending', page: 1, includeTotal: true });
+    expect(window.location.hash).not.toContain('page=');
+  });
+
   it('a late answer for the previous source is dropped, never shown under the next one', async () => {
     const calls: Deferred[] = [];
     const { switchTo } = renderRing(calls);
@@ -466,7 +554,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     expect(slow.signal.aborted).toBe(true);
     await settle(slow, { rows: fruits(2, 40), total: 2 });
     expect(screen.queryByText('Fruit 40')).toBeNull();
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(calls[calls.length - 1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
     expect(screen.queryByText('Fruit 40')).toBeNull();
@@ -504,7 +592,7 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     const view = render(<ObjectList key="ring-a" {...props('ring-a')} />);
     await settle(calls[0]!, { rows: fruits(2), total: 2 });
     view.rerender(<ObjectList key="ring-b" {...props('ring-b')} />);
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 350));
     expect(calls).toHaveLength(2);
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
@@ -522,8 +610,8 @@ describe('ObjectList: a change of the source (sourceKey, #13852)', () => {
     });
     expect(onForbiddenChange).toHaveBeenLastCalledWith(true);
     switchTo('ring-b');
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(onForbiddenChange).toHaveBeenLastCalledWith(false);
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     await settle(calls[1]!, { rows: fruits(1, 7), total: 1 });
     expect(within(table()).getByText('Fruit 7')).toBeInTheDocument();
   });
@@ -581,6 +669,23 @@ describe('ObjectList: selection and the bulk bar', () => {
     fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
     expect(screen.getByRole('toolbar', { name: 'Bulk actions' })).toHaveTextContent('2 selected');
     expect(screen.getByTestId('fruit-list-live')).toHaveTextContent('2 selected');
+  });
+
+  it('shows three bulk actions inline by default, and as many as the host asks with bulkInlineCount (#14316)', async () => {
+    const five = ['Peel', 'Wash', 'Slice', 'Dry', 'Pack'].map((id) => action({ id }));
+    const inlineIds = () =>
+      Array.from(screen.getByTestId('fruit-list-bulk').querySelectorAll<HTMLElement>(':scope > [data-testid^="fruit-list-bulk-action-"]')).map(
+        (el) => el.dataset.testid,
+      );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: five });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f0'));
+    expect(inlineIds()).toEqual(['Peel', 'Wash', 'Slice'].map((id) => `fruit-list-bulk-action-${id}`));
+    expect(screen.getByTestId('fruit-list-bulk-more')).toBeInTheDocument();
+    rerender(<ObjectList {...props} bulkInlineCount={5} />);
+    expect(inlineIds()).toEqual(['Peel', 'Wash', 'Slice', 'Dry', 'Pack'].map((id) => `fruit-list-bulk-action-${id}`));
+    expect(screen.queryByTestId('fruit-list-bulk-more')).toBeNull();
   });
 
   it('offers all matching after a full page, captures the effective query, and counts exclusions', async () => {
@@ -969,13 +1074,76 @@ describe('ObjectList: a sort the server refuses (#14049)', () => {
   });
 });
 
+describe('ObjectList: a sort the host says is not usable now (sortAllowed, #14316)', () => {
+  const PREFS_KEY = 'breeze.list.u1.fruit';
+  const savedSort = () => (JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}') as { sort?: unknown }).sort;
+  const noKind = (key: string) => key !== 'kind';
+
+  it('a sort in the URL the host cannot use is not sent and leaves the URL, in one request', async () => {
+    vi.mocked(showToast).mockClear();
+    window.history.replaceState(null, '', '/fruit#sort=kind.desc');
+    const { source, calls } = serverSource();
+    renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toBeNull();
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(1);
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
+  it('a sort that stops being usable leaves the URL and the next request', async () => {
+    window.history.replaceState(null, '', '/fruit#sort=kind.asc');
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, sortAllowed: () => true });
+    expect(calls[0]!.query.sort).toEqual({ key: 'kind', dir: 'asc' });
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    rerender(<ObjectList {...props} sortAllowed={noKind} />);
+    await waitFor(() => expect(window.location.hash).not.toContain('sort='));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.query.sort).toBeNull();
+    await settle(calls[1]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a sort in the URL the host cannot use gives way to the saved sort, which the URL then carries', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'name', dir: 'asc' } }),
+    );
+    window.history.replaceState(null, '', '/fruit#sort=kind.desc');
+    const { source, calls } = serverSource();
+    renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toEqual({ key: 'name', dir: 'asc' });
+    await waitFor(() => expect(window.location.hash).toContain('sort=name.asc'));
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(calls).toHaveLength(1);
+    expect(savedSort()).toEqual({ key: 'name', dir: 'asc' });
+  });
+
+  it('a saved sort the host cannot use stays saved, is not written into the URL, and applies again once usable', async () => {
+    window.localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ v: 1, columns: [{ id: 'name', visible: true }, { id: 'kind', visible: true }], pageSize: 50, sort: { key: 'kind', dir: 'desc' } }),
+    );
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, sortAllowed: noKind });
+    expect(calls[0]!.query.sort).toBeNull();
+    await settle(calls[0]!, { rows: fruits(3), total: 3 });
+    expect(window.location.hash).not.toContain('sort=');
+    expect(savedSort()).toEqual({ key: 'kind', dir: 'desc' });
+    rerender(<ObjectList {...props} sortAllowed={() => true} />);
+    await waitFor(() => expect(window.location.hash).toContain('sort=kind.desc'));
+    expect(calls.at(-1)!.query.sort).toEqual({ key: 'kind', dir: 'desc' });
+  });
+});
+
 describe('ObjectList: a static source the page loads', () => {
   const row = (id: string) => screen.queryByTestId(`fruit-list-table-row-${id}`);
   const bulkAssign = () => action({ id: 'peel', surfaces: ['bulk'] });
 
-  it('shows the loading state until the first rows arrive, then the empty state when there are none', () => {
+  it('shows the loading state until the first rows arrive, then the empty state when there are none', async () => {
     const { rerender, props } = renderList({ source: { kind: 'static', rows: [], loading: true } });
-    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    expect(await screen.findByTestId('fruit-list-state-loading')).toBeInTheDocument();
     expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
     rerender(<ObjectList {...props} source={{ kind: 'static', rows: [], loading: false }} />);
     expect(screen.getByTestId('fruit-list-state-empty')).toBeInTheDocument();
@@ -1038,5 +1206,478 @@ describe('ObjectList: a static source the page loads', () => {
     expect(row('f12')).not.toBeNull();
     expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
     vi.mocked(console.warn).mockRestore();
+  });
+});
+
+describe('ObjectList: arranged rows (#14460)', () => {
+  const drawnIds = () =>
+    Array.from(table().querySelectorAll('tbody tr[data-row-index]')).map((tr) =>
+      tr.getAttribute('data-testid')!.replace('fruit-list-table-row-', ''),
+    );
+  /** f2 drawn right after f0; `hide` left out. */
+  const nest = (hide: string[] = []) => (rows: Fruit[]) => {
+    const f2 = rows.find((r) => r.id === 'f2')!;
+    const ordered = rows.flatMap((r) => (r.id === 'f2' ? [] : r.id === 'f0' ? [r, f2] : [r]));
+    return ordered.filter((r) => !hide.includes(r.id)).map((row) => ({ row }));
+  };
+
+  it('draws the rows in the arranged order, and only those', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, arrangeRows: nest(['f1']) });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    expect(drawnIds()).toEqual(['f0', 'f2', 'f3']);
+    // The pager still counts the page the server sent.
+    expect(screen.getByTestId('fruit-list-pager-range')).toHaveTextContent('1–4 of 4');
+  });
+
+  it('"select page" ticks only the drawn rows, and arrow keys skip a row left out', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']) });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('3 selected');
+    expect(screen.getByTestId('fruit-list-table-select-page')).toBeChecked();
+    const rowLink = (id: string) => within(screen.getByTestId(`fruit-list-table-row-${id}`)).getByRole('link');
+    act(() => rowLink('f0').focus());
+    fireEvent.keyDown(rowLink('f0'), { key: 'ArrowDown' });
+    expect(rowLink('f2')).toHaveFocus();
+    fireEvent.keyDown(rowLink('f2'), { key: 'ArrowDown' });
+    expect(rowLink('f3')).toHaveFocus();
+  });
+
+  it('a ticked row the page stops drawing is unticked; drawing it again does not tick it', async () => {
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest() });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f1'));
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-f3'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('2 selected');
+    rerender(<ObjectList {...props} arrangeRows={nest(['f1'])} />);
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+    rerender(<ObjectList {...props} arrangeRows={nest()} />);
+    expect(screen.getByTestId('fruit-list-table-select-f1')).not.toBeChecked();
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('1 selected');
+  });
+
+  it('with hiddenMatchingNote, the "all matching" offer and the bar name the rows left out; "select page" still takes only the drawn (#14316)', async () => {
+    const { source, calls } = serverSource();
+    const note = (count: number) => `${count} out of view`;
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']), hiddenMatchingNote: note });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('49 selected');
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+    expect(screen.getByTestId('fruit-list-page-selected')).toHaveTextContent('All 49 on this page are selected.');
+    expect(screen.getByTestId('fruit-list-matching-note')).toHaveTextContent('1 out of view');
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,214 matching selected');
+    expect(screen.getByTestId('fruit-list-bulk-note')).toHaveTextContent('1 out of view');
+    // Drawn again, the row is in the set and in view: nothing to name.
+    rerender(<ObjectList {...props} arrangeRows={nest()} />);
+    expect(screen.getByTestId('fruit-list-table-select-f1')).toBeChecked();
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+  });
+
+  it('without hiddenMatchingNote, the offer and the bar say nothing of the rows left out', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest(['f1']) });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    expect(screen.queryByTestId('fruit-list-matching-note')).toBeNull();
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    expect(screen.queryByTestId('fruit-list-bulk-note')).toBeNull();
+  });
+
+  it('an "all matching" selection keeps the rows the page stops drawing', async () => {
+    const { source, calls } = serverSource();
+    const { rerender, props } = renderList({ source, actions: [action({ id: 'Peel' })], arrangeRows: nest() });
+    await settle(calls[0]!, { rows: fruits(50), total: 3214 });
+    fireEvent.click(screen.getByTestId('fruit-list-table-select-page'));
+    fireEvent.click(screen.getByTestId('fruit-list-select-all-matching'));
+    rerender(<ObjectList {...props} arrangeRows={nest(['f1'])} />);
+    expect(screen.getByTestId('fruit-list-bulk-count')).toHaveTextContent('All 3,214 matching selected');
+  });
+
+  it('the grid body gets the arranged rows', async () => {
+    const { source, calls } = serverSource();
+    renderList({
+      source,
+      arrangeRows: nest(['f1']),
+      renderBody: (rows) => <ol data-testid="grid">{rows.map((r) => <li key={r.id}>{r.id}</li>)}</ol>,
+    });
+    await settle(calls[0]!, { rows: fruits(4), total: 4 });
+    expect(within(screen.getByTestId('grid')).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['f0', 'f2', 'f3']);
+  });
+
+  it('passes each arranged row\'s lead and line to the table', async () => {
+    const { source, calls } = serverSource();
+    renderList({
+      source,
+      arrangeRows: (rows) =>
+        rows.map((row) =>
+          row.id === 'f0' ? { row, grouped: true, lead: <span>LEAD</span>, after: <span>LINE</span> } : { row },
+        ),
+    });
+    await settle(calls[0]!, { rows: fruits(2), total: 2 });
+    expect(screen.getByTestId('fruit-list-table-row-f0')).toHaveTextContent('LEAD');
+    expect(screen.getByTestId('fruit-list-table-after-f0')).toHaveTextContent('LINE');
+  });
+});
+
+describe('ObjectList and the shared load error', () => {
+  const reject = async (error: unknown) => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject(error);
+      await Promise.resolve();
+    });
+  };
+
+  it("shows the server's message and no Retry for a refused request", async () => {
+    await reject(loadErrorFromStatus(400, { error: 'Unknown filter field' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+
+  it("offers no Retry for a 404, and Retry with the message for a 500", async () => {
+    await reject(loadErrorFromStatus(404, { error: 'No such group' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('No such group');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+    cleanup();
+    await reject(loadErrorFromStatus(500, { error: 'The queue is busy' }));
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('The queue is busy');
+    expect(screen.getByTestId('fruit-list-state-retry')).toBeInTheDocument();
+  });
+
+  it('draws a 403 and a timeout as their own states', async () => {
+    await reject(loadErrorFromStatus(403));
+    expect(screen.getByTestId('fruit-list-state-forbidden')).toBeInTheDocument();
+    cleanup();
+    await reject(loadErrorFromStatus(503, { error: 'Took too long', code: 'DB_STATEMENT_TIMEOUT' }));
+    expect(screen.getByTestId('fruit-list-state-timeout')).toHaveTextContent('Took too long');
+  });
+
+  it('classifies a thrown response error a source did not map', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await reject(new HttpError(403, 'Forbidden'));
+    const denied = screen.getByTestId('fruit-list-state-forbidden');
+    expect(denied).toBeInTheDocument();
+    expect(denied).not.toHaveTextContent('403');
+  });
+
+  it('shows no error when the session has ended', async () => {
+    await reject(new AuthSessionExpiredError());
+    expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+    await reject(loadErrorFromThrown(new AuthSessionExpiredError()));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('takes the same error from a static source', () => {
+    const onRetry = vi.fn();
+    renderList({
+      source: { kind: 'static', rows: [], error: loadErrorFromStatus(400, { error: 'Unknown filter field' }), onRetry },
+    });
+    expect(screen.getByTestId('fruit-list-state-error')).toHaveTextContent('Unknown filter field');
+    expect(screen.queryByTestId('fruit-list-state-retry')).toBeNull();
+  });
+});
+
+describe('ObjectList after Retry', () => {
+  it('shows the loading state at once and keeps focus in the list', async () => {
+    const { source, calls } = serverSource();
+    renderList({ source });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    await act(async () => {
+      calls[0]!.reject({ kind: 'network', message: 'down' } satisfies ListLoadError);
+      await Promise.resolve();
+    });
+    const retry = screen.getByTestId('fruit-list-state-retry');
+    retry.focus();
+    await act(async () => void fireEvent.click(retry));
+    expect(screen.getByTestId('fruit-list-state-loading')).toBeInTheDocument();
+    const region = screen.getByRole('group', { name: 'Fruit' });
+    expect(region).toHaveFocus();
+    await settle(calls[1]!, { rows: fruits(2), total: 2 });
+    expect(within(region).getByRole('table')).toBeInTheDocument();
+    expect(region).toHaveFocus();
+  });
+});
+
+describe('ObjectList: a filter that cannot be applied', () => {
+  const RIPE = { operator: 'AND', conditions: [{ field: 'ripe', operator: 'equals', value: 'yes' }] } as unknown as FilterConditionGroup;
+  const BAD = encodeListFilter({ operator: 'AND', conditions: [{ nope: true }] } as unknown as FilterConditionGroup);
+  const open = (hash: string) => window.history.replaceState(null, '', `/fruit${hash}`);
+  const goTo = (hash: string) =>
+    act(() => {
+      open(hash);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+  const probe = (): { api: () => ListToolbarApi; toolbar: (api: ListToolbarApi) => null } => {
+    let seen: ListToolbarApi | null = null;
+    return { api: () => seen!, toolbar: (api) => ((seen = api), null) };
+  };
+
+  it('an unreadable filter sends no request and draws no rows', async () => {
+    open(`#filters=${BAD}`);
+    const { source } = serverSource();
+    renderList({ source });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(source.load).not.toHaveBeenCalled();
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toHaveTextContent("This link's filter cannot be applied here");
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-pager')).toBeNull();
+    // The sort and page size a copied link carries are still written, beside the untouched filter.
+    expect(parseListHash(window.location.hash)).toMatchObject({ unreadableFilter: BAD, pageSize: 50 });
+  });
+
+  it('a static source draws no rows either', async () => {
+    open(`#filters=${BAD}`);
+    renderList({ source: { kind: 'static', rows: fruits(3) } });
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    await userEvent.click(screen.getByTestId('fruit-list-state-clear-filters'));
+    expect(within(table()).getByText('Fruit 0')).toBeInTheDocument();
+  });
+
+  it('the bulk bar and "all matching" are unavailable', async () => {
+    const { source, last, calls } = serverSource();
+    const { api, toolbar } = probe();
+    renderList({ source, toolbar, actions: [action({ id: 'wash' })] });
+    await settle(last(), { rows: fruits(50), total: 120 });
+    await userEvent.click(within(table()).getAllByRole('checkbox')[0]!);
+    expect(screen.getByTestId('fruit-list-select-all-matching')).toBeInTheDocument();
+    expect(screen.getByTestId('fruit-list-bulk')).toBeInTheDocument();
+    goTo(`#filters=${BAD}`);
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-select-all-matching')).toBeNull();
+    expect(screen.queryByTestId('fruit-list-bulk')).toBeNull();
+    expect(api()).toMatchObject({ filter: null, unreadable: true, held: true, selection: { mode: 'ids', rowIds: [] } });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('Clear loads the list', async () => {
+    open(`#filters=${BAD}&q=kiwi`);
+    const { source, calls, last } = serverSource();
+    renderList({ source });
+    await userEvent.click(screen.getByTestId('fruit-list-state-clear-filters'));
+    expect(calls).toHaveLength(1);
+    expect(last().query).toMatchObject({ filter: null, search: '' });
+    expect(window.location.hash).not.toContain('filters=');
+    await settle(last(), { rows: fruits(2), total: 2 });
+    expect(table()).toBeInTheDocument();
+    // The button is gone; keyboard focus stays in the list.
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it('an edit loads the list with the new filter', async () => {
+    open(`#filters=${BAD}`);
+    const { source, last, calls } = serverSource();
+    const { api, toolbar } = probe();
+    renderList({ source, toolbar });
+    act(() => api().setSearch('kiwi'));
+    expect(calls).toHaveLength(0);
+    act(() => api().setFilter(RIPE));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(last().query).toMatchObject({ filter: RIPE, search: 'kiwi' });
+  });
+
+  it('a filter supports refuses is held the same way', async () => {
+    open(`#filters=${encodeListFilter(RIPE)}`);
+    const { source, calls } = serverSource();
+    const { api, toolbar } = probe();
+    const supports = vi.fn(() => ({ ok: false as const, unsupported: [{ path: [0], reason: 'Not here' }] }));
+    renderList({ source: { ...source, supports }, toolbar });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(0);
+    expect(supports).toHaveBeenCalledWith(RIPE);
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    expect(api()).toMatchObject({ filter: RIPE, unreadable: false, held: true });
+    await userEvent.click(screen.getByTestId('fruit-list-state-clear-filters'));
+    expect(calls).toHaveLength(1);
+  });
+
+  it('a source that does not say what it supports takes no filter at all', async () => {
+    open(`#filters=${encodeListFilter(RIPE)}`);
+    const { source, calls } = serverSource();
+    const { supports: _none, ...silent } = source;
+    renderList({ source: silent });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(0);
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    cleanup();
+    renderList({ source: { kind: 'static', rows: fruits(3) } });
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    // Saying yes without a way to apply it is not enough for rows held in the browser.
+    cleanup();
+    renderList({ source: { kind: 'static', rows: fruits(3), supports: () => ({ ok: true }) } });
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+  });
+
+  const LEGACY = {
+    ripe: (values: string[]) =>
+      values[0] === '1' ? { field: 'ripe', operator: 'equals' as const, value: 'yes' } : null,
+  };
+
+  it('the first request uses the translated filter', async () => {
+    open('#ripe=1&page=2&keep=x');
+    const { source, calls } = serverSource();
+    renderList({ source, legacyFilterKeys: LEGACY });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.query).toMatchObject({ filter: RIPE, page: 2 });
+    expect(window.location.hash).not.toContain('ripe=');
+    expect(window.location.hash).toContain('keep=x');
+  });
+
+  it('an organization switch or Back translates again', async () => {
+    const { source, calls, last } = serverSource();
+    renderList({ source, legacyFilterKeys: LEGACY });
+    await settle(last(), { rows: fruits(1), total: 1 });
+    goTo('#ripe=1');
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(last().query).toMatchObject({ filter: RIPE });
+    expect(window.location.hash).not.toContain('ripe=');
+    // The switch keeps the page mounted, writes the kept hash and announces it.
+    act(() => {
+      useOrgStore.setState({ currentOrgId: 'org-b', allOrgs: false } as never);
+      open('#ripe=maybe');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByTestId('fruit-list-state-unreadable')).toBeInTheDocument();
+    expect(parseListHash(window.location.hash).unreadableFilter).toBeTruthy();
+  });
+});
+
+describe('ObjectList: rows of an earlier filter are not acted on', () => {
+  const RIPE = { operator: 'AND', conditions: [{ field: 'ripe', operator: 'equals', value: 'yes' }] } as unknown as FilterConditionGroup;
+  const open = (hash: string) => window.history.replaceState(null, '', `/fruit${hash}`);
+  let api: ListToolbarApi;
+  const toolbar = (next: ListToolbarApi) => ((api = next), null);
+  const pageBox = () => within(table()).getAllByRole('checkbox')[0]!;
+  const offered = () => screen.queryByTestId('fruit-list-select-all-matching');
+
+  it('after a link that cannot be read, a new filter offers nothing until its own rows arrive', async () => {
+    const { source, calls, last } = serverSource();
+    renderList({ source, toolbar, actions: [action({ id: 'wash' })] });
+    await settle(last(), { rows: fruits(50), total: 5000 });
+    act(() => {
+      open('#filters=broken');
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    act(() => api.setFilter(RIPE));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(api.rowsCurrent).toBe(false);
+    fireEvent.click(pageBox());
+    fireEvent.click(within(table()).getAllByRole('checkbox')[1]!);
+    expect(offered()).toBeNull();
+    expect(screen.queryByTestId('fruit-list-bulk')).toBeNull();
+    await settle(last(), { rows: fruits(50, 100), total: 80 });
+    expect(api.rowsCurrent).toBe(true);
+    expect(api.selection).toEqual({ mode: 'ids', rowIds: [] });
+    fireEvent.click(pageBox());
+    expect(offered()).toHaveTextContent('80');
+  });
+
+  it.each<[string, () => void]>([
+    ['filter', () => api.setFilter(RIPE)],
+    ['search', () => api.setSearch('kiwi')],
+    ['class', () => api.setClass('green')],
+    ['groups', () => api.setGroupIds(['g1'])],
+  ])('a changed %s drops "all matching" at once and offers it again with the new query', async (_name, change) => {
+    const { source, calls, last } = serverSource();
+    renderList({ source, toolbar, actions: [action({ id: 'wash' })] });
+    await settle(last(), { rows: fruits(50), total: 5000 });
+    fireEvent.click(pageBox());
+    fireEvent.click(offered()!);
+    expect(api.selection.mode).toBe('matching');
+    act(change);
+    expect(api.selection).toEqual({ mode: 'ids', rowIds: [] });
+    expect(api.rowsCurrent).toBe(false);
+    // Before the request is even sent, and while it runs.
+    fireEvent.click(pageBox());
+    expect(offered()).toBeNull();
+    await waitFor(() => expect(calls).toHaveLength(2));
+    fireEvent.click(pageBox());
+    expect(offered()).toBeNull();
+    expect(api.selection).toEqual({ mode: 'ids', rowIds: [] });
+    await settle(last(), { rows: fruits(50), total: 70 });
+    fireEvent.click(pageBox());
+    expect(offered()).toHaveTextContent('70');
+  });
+
+  it('a page turn, a sort and a change the query does not see keep the actions', async () => {
+    const { source, calls, last } = serverSource();
+    const trimmed = { ...source, toServerQuery: (s: ListQueryState) => source.toServerQuery({ ...s, search: s.search.trim() }) };
+    renderList({ source: trimmed, toolbar, actions: [action({ id: 'wash' })] });
+    await settle(last(), { rows: fruits(50), total: 5000 });
+    act(() => api.setSearch(' '));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(calls).toHaveLength(1);
+    expect(api.rowsCurrent).toBe(true);
+    fireEvent.click(pageBox());
+    expect(offered()).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('fruit-list-pager-page-2'));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(api.rowsCurrent).toBe(true);
+    expect(screen.getByTestId('fruit-list-bulk')).toBeInTheDocument();
+  });
+
+  it('another organization shows none of the last one’s rows', async () => {
+    const { source, last } = serverSource();
+    renderList({ source, toolbar });
+    await settle(last(), { rows: fruits(50), total: 5000 });
+    act(() => useOrgStore.setState({ currentOrgId: 'org-b', allOrgs: false } as never));
+    expect(api.rowsCurrent).toBe(false);
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  it('the filter object stays the same while its content does', async () => {
+    open(`#filters=${encodeListFilter(RIPE)}`);
+    renderList({ toolbar });
+    const first = api.filter;
+    expect(first).toEqual(RIPE);
+    act(() => api.setSearch('kiwi'));
+    act(() => window.dispatchEvent(new HashChangeEvent('hashchange')));
+    act(() => api.setFilter(structuredClone(RIPE)));
+    expect(api.filter).toBe(first);
+  });
+});
+
+describe('ObjectList: a static source that filters by its own rule (matches)', () => {
+  const rows = [...fruits(2), ...fruits(1, 2, 'rock')];
+  const KIND = { operator: 'AND', conditions: [{ field: 'kind', operator: 'equals', value: 'rock' }] } as unknown as FilterConditionGroup;
+  const source = {
+    kind: 'static' as const,
+    rows,
+    supports: (): FilterSupport => ({ ok: true }),
+    matches: (row: Fruit, state: ListQueryState) => {
+      const first = state.filter?.conditions[0];
+      return (!first || !('field' in first) || row.kind === first.value) && row.name.includes(state.search);
+    },
+  };
+
+  it('draws, counts and pages only the rows that match filter and search', async () => {
+    let api!: ListToolbarApi;
+    renderList({ source, toolbar: (next) => ((api = next), null) });
+    expect(within(table()).getAllByRole('row')).toHaveLength(4);
+    act(() => api.setFilter(KIND));
+    expect(within(table()).getAllByRole('row')).toHaveLength(2);
+    expect(table()).toHaveAttribute('aria-rowcount', '2');
+    act(() => api.setSearch('none of them'));
+    expect(screen.getByTestId('fruit-list-state-no-match')).toBeInTheDocument();
+  });
+
+  it('a ticked row that stops matching is unticked', async () => {
+    let api!: ListToolbarApi;
+    const props = { toolbar: (next: ListToolbarApi) => ((api = next), null) };
+    const view = renderList({ source: { ...source, matches: (r: Fruit) => r.kind === 'apple' }, ...props });
+    fireEvent.click(within(table()).getAllByRole('checkbox')[1]!);
+    expect(api.selection).toEqual({ mode: 'ids', rowIds: ['f0'] });
+    const changed = rows.map((r) => (r.id === 'f0' ? { ...r, kind: 'rock' as const } : r));
+    view.rerender(<ObjectList {...view.props} source={{ ...source, rows: changed, matches: (r: Fruit) => r.kind === 'apple' }} />);
+    expect(api.selection).toEqual({ mode: 'ids', rowIds: [] });
   });
 });

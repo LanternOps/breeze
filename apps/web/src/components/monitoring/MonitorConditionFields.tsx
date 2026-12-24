@@ -3,7 +3,8 @@ import { useFormContext, type FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { APPLICATION_INFO_EVENT_PROVIDERS, eventLogCollectionGap, type MonitorKind } from '@breeze/shared';
 import { fetchAllScripts } from '@/lib/scriptsFetch';
-import { MONITOR_KIND_FIELDS, NETWORK_CHECK_TARGET_DEFAULTS, type KindField } from './monitorKindFields';
+import { UnlistedOption } from '../automations/ActionsEditor';
+import { MONITOR_KIND_FIELDS, NETWORK_CHECK_TARGET_DEFAULTS, NO_SCRIPT_ID, formatIntList, parseIntList, type KindField } from './monitorKindFields';
 import { CompositeConditionFields } from './MonitorAuthoringFields';
 
 /**
@@ -235,6 +236,11 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
                 value={String(conditionValues[field.key] ?? '')}
               >
                 <option value="">{t('fields.scriptSelectPlaceholder')}</option>
+                {/* A stored script the list lacks stays selectable, or a blur would clear it. */}
+                <UnlistedOption
+                  value={conditionValues[field.key] === NO_SCRIPT_ID ? '' : conditionValues[field.key]}
+                  items={scripts}
+                />
                 {scripts.map((script) => (
                   <option key={script.id} value={script.id}>
                     {script.name}
@@ -300,6 +306,31 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
           );
         }
 
+        if (field.kind === 'intList') {
+          const rawValue = conditionValues[field.key];
+          return (
+            <div key={field.key} className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
+                {label}
+              </label>
+              <IntListInput
+                id={fieldId(field.key)}
+                testId={fieldTestId(field.key)}
+                describedBy={hintId}
+                value={rawValue}
+                invalidMessage={
+                  typeof rawValue === 'string' || (Array.isArray(rawValue) && rawValue.some((n) => n < 0 || n > 65535))
+                    ? t('fields.eventIdsInvalid')
+                    : undefined
+                }
+                onChange={(next) => setValue(path, next, { shouldDirty: true, shouldValidate: true })}
+              />
+              {hint}
+              {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
+            </div>
+          );
+        }
+
         return (
           <div key={field.key} className="space-y-1">
             <label className="text-xs font-medium text-muted-foreground" htmlFor={fieldId(field.key)}>
@@ -358,3 +389,48 @@ function ScalarConditionFields({ kind, name, testIdFor }: MonitorConditionFields
 }
 
 const collectionProviders = APPLICATION_INFO_EVENT_PROVIDERS.join(', ');
+
+/**
+ * Comma-separated integer list (#14799). Keeps the typed text locally so a
+ * trailing comma survives while typing; the form holds `number[]` (or the raw
+ * text while it is not a valid list, which the schema rejects at save). When the
+ * form value changes from outside (an existing monitor loading, a reset), the
+ * text is re-derived from it.
+ */
+function IntListInput(props: {
+  id: string;
+  testId: string;
+  describedBy?: string;
+  value: unknown;
+  invalidMessage?: string;
+  onChange: (next: number[] | string | undefined) => void;
+}) {
+  const { value, onChange } = props;
+  const [text, setText] = useState(() => formatIntList(value));
+  useEffect(() => {
+    const current = parseIntList(text);
+    if (JSON.stringify(current) !== JSON.stringify(value ?? undefined)) setText(formatIntList(value));
+    // Only an outside change of the form value should re-derive the text.
+  }, [value]);
+  return (
+    <>
+    <input
+      id={props.id}
+      data-testid={props.testId}
+      type="text"
+      inputMode="numeric"
+      value={text}
+      aria-describedby={props.describedBy}
+      aria-invalid={props.invalidMessage ? true : undefined}
+      className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+      onChange={(e) => {
+        setText(e.target.value);
+        onChange(parseIntList(e.target.value));
+      }}
+    />
+    {props.invalidMessage && (
+      <p data-testid={`${props.testId}-error`} className="text-xs text-destructive">{props.invalidMessage}</p>
+    )}
+    </>
+  );
+}

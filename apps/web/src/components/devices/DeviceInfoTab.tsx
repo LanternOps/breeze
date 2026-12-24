@@ -43,7 +43,7 @@ import { formatDeviceDetailOsVersion } from "./osDisplay";
 import { formatOsBuild } from "./formatOsLabel";
 import DeviceTimeSection from "./time/DeviceTimeSection";
 import { derivePromptRenderer, helperInstallIssueKey } from "./promptRenderer";
-import { formatNumber } from "@/lib/i18n/format";
+import { formatDisk, formatRam } from "./hardwareFormat";
 import { Trans, useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { formatHardwareIdentityValue } from "./hardwareIdentity";
@@ -72,6 +72,7 @@ type CustomFieldDef = {
     choices?: Array<{ label: string; value: string }>;
     min?: number;
     max?: number;
+    minLength?: number;
     maxLength?: number;
     pattern?: string;
   } | null;
@@ -179,21 +180,6 @@ type DeviceInfo = {
     motherboardVersion?: string | null;
   } | null;
 };
-
-function formatRam(valueMb: number | null | undefined): string {
-  if (valueMb === null || valueMb === undefined) return "—";
-  const gb = valueMb / 1024;
-  return gb >= 1
-    ? `${formatNumber(gb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`
-    : `${formatNumber(valueMb)} MB`;
-}
-
-function formatDisk(valueGb: number | null | undefined): string {
-  if (valueGb === null || valueGb === undefined) return "—";
-  if (valueGb >= 1024)
-    return `${formatNumber(valueGb / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} TB`;
-  return `${formatNumber(valueGb, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
-}
 
 const batteryChargingStateLabels: Record<
   NonNullable<BatteryStatus["chargingState"]>,
@@ -872,6 +858,19 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             body: JSON.stringify({ customFields: { [fieldKey]: editValue } }),
           }),
         errorFallback: `Failed to save "${fieldKey}"`,
+        friendly: (_code, _message, body) => {
+          const def = fieldDefs.find((d) => d.fieldKey === fieldKey);
+          const reason = (body as { fields?: Array<{ reason?: string }> } | undefined)?.fields?.[0]?.reason;
+          if (!def || !reason) return undefined;
+          const text = t(/* i18n-dynamic */ `deviceInfoTab.fieldErrors.${reason}`, {
+            name: def.name,
+            min: def.options?.minLength,
+            max: def.options?.maxLength ?? 10000,
+            pattern: def.options?.pattern,
+            defaultValue: "",
+          });
+          return text || undefined;
+        },
         successMessage: "Custom field saved",
       });
       setInfo((prev) =>

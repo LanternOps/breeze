@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { forceRebootArgv, forceRebootChangesBehavior } from '@breeze/shared';
@@ -7,12 +7,16 @@ import type { ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
 import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
 import { forceRebootDevice } from '../../services/deviceActions';
-import type { OSType } from './DeviceList';
+import type { OSType } from './deviceTypes';
+import RestartBitLockerChoiceBox from './RestartBitLockerChoiceBox';
+import { isWindowsOs } from './restartBitLockerChoice';
 import '../../lib/i18n';
 
 export interface ForceRebootDialogDevice {
   id: string;
   hostname: string;
+  /** What the page calls it; the hostname is what is typed. */
+  name?: string;
   os: OSType;
 }
 
@@ -21,6 +25,10 @@ export interface ForceRebootDialogProps {
   device: ForceRebootDialogDevice;
   onClose: () => void;
   onCompleted: (result: unknown) => void;
+  /** The device's state does not allow it, or is being read. */
+  blocked?: boolean;
+  /** Why, in words. */
+  note?: ReactNode;
 }
 
 type Phase = 'confirm' | 'stepUp';
@@ -42,7 +50,7 @@ const OS_LABELS: Record<OSType, string> = { windows: 'Windows', macos: 'macOS', 
  * The grant is bound to `{ deviceId }`. The typed hostname is locked once the
  * factor step opens.
  */
-export default function ForceRebootDialog({ open, device, onClose, onCompleted }: ForceRebootDialogProps) {
+export default function ForceRebootDialog({ open, device, onClose, onCompleted, blocked = false, note }: ForceRebootDialogProps) {
   const { t } = useTranslation('devices');
   // A scope change can unmount this dialog while step-up proof is pending.
   const live = useRef(false);
@@ -59,9 +67,12 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [tier, setTier] = useState<ReauthTier | null>(null);
+  // #13204: "Don't suspend BitLocker this time". Kept through the step-up
+  // retry, which re-sends the same request with a grant.
+  const [skipBitLockerSuspend, setSkipBitLockerSuspend] = useState(false);
 
-  // Reset on every opening, so a previously typed hostname can never arm the
-  // confirm button for a different device.
+  // Reset on every opening, so a previously typed hostname (or a ticked
+  // BitLocker box) can never carry over to a different device.
   useEffect(() => {
     if (!open) return;
     setTypedHostname('');
@@ -70,6 +81,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
     setError(null);
     setSubmitting(false);
     setTier(null);
+    setSkipBitLockerSuspend(false);
   }, [open, device.id]);
 
   const argv = useMemo(() => forceRebootArgv(device.os), [device.os]);
@@ -78,6 +90,8 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
   const hostnameConfirmed = typedHostname.trim() === device.hostname;
   // `password` is not a valid step-up method and there is no step-up SMS sender.
   const noUsableFactor = phase === 'stepUp' && tier === 'password';
+  const bitLockerBoxVisible = isWindowsOs(device.os);
+  const skipBitLocker = bitLockerBoxVisible && skipBitLockerSuspend;
 
   const submit = useCallback(async () => {
     let stepUpGrant: string | undefined;
@@ -97,7 +111,10 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
     if (!live.current) return;
 
     try {
-      const result = await forceRebootDevice(device.id, stepUpGrant ? { stepUpGrant } : {});
+      const result = await forceRebootDevice(device.id, {
+        ...(stepUpGrant ? { stepUpGrant } : {}),
+        ...(skipBitLocker ? { bitLockerChoice: 'none' as const } : {}),
+      });
       onCompleted(result);
       onClose();
     } catch (err) {
@@ -141,7 +158,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
       }
       setError((err as { message?: string } | null)?.message ?? t('forceRebootDialog.genericError'));
     }
-  }, [phase, tier, code, device.id, onCompleted, onClose, t]);
+  }, [phase, tier, code, device.id, skipBitLocker, onCompleted, onClose, t]);
 
   const handleSubmit = useCallback(() => {
     if (submitting) return;
@@ -152,6 +169,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
   const canSubmit =
     hostnameConfirmed &&
     argv !== null &&
+    !blocked &&
     !submitting &&
     !noUsableFactor &&
     (phase === 'confirm' || tier === 'passkey' || code.length === 6);
@@ -166,7 +184,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold text-foreground">{t('forceRebootDialog.title')}</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {t('forceRebootDialog.description', { hostname: device.hostname })}
+              {t('forceRebootDialog.description', { hostname: device.name ?? device.hostname })}
             </p>
           </div>
         </div>
@@ -211,6 +229,18 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
           />
         </label>
 
+        {bitLockerBoxVisible && (
+          <div className="mt-4">
+            <RestartBitLockerChoiceBox
+              visible
+              checked={skipBitLockerSuspend}
+              onChange={setSkipBitLockerSuspend}
+              disabled={submitting || phase === 'stepUp'}
+              disabledReason={phase === 'stepUp' ? t('restartBitLockerChoice.disabledReason') : undefined}
+            />
+          </div>
+        )}
+
         {phase === 'stepUp' && (
           noUsableFactor ? (
             <p
@@ -249,6 +279,7 @@ export default function ForceRebootDialog({ open, device, onClose, onCompleted }
           )
         )}
 
+        {note}
         {error != null && (
           <p className="mt-4 flex items-start gap-2 text-sm text-destructive" role="alert" data-testid="force-reboot-error">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

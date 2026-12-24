@@ -46,10 +46,10 @@ describe('ScriptsPage LAST RUN column', () => {
 
     render(<ScriptsPage />);
 
-    const ranRow = await screen.findByTestId('script-row-ran');
+    const ranRow = await screen.findByTestId('script-table-row-ran');
     expect(ranRow).toHaveTextContent('2h ago');
     expect(ranRow).not.toHaveTextContent('Never');
-    expect(screen.getByTestId('script-row-never')).toHaveTextContent('Never');
+    expect(screen.getByTestId('script-table-row-never')).toHaveTextContent('Never');
   });
 });
 
@@ -66,11 +66,11 @@ describe('ScriptsPage built-in provenance', () => {
     fireEvent.change(filter, { target: { value: 'system' } });
     await waitFor(() => expect(fetchWithAuth).toHaveBeenCalledWith('/scripts/system-library'));
     expect(screen.getByTestId('scripts-library-dialog')).toHaveTextContent('Built-in cleanup');
-    expect(screen.getByTestId('script-row-custom')).toBeInTheDocument();
+    expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
     expect(filter).toHaveValue('all');
     fireEvent.click(screen.getByTestId('scripts-library-close'));
     expect(screen.queryByTestId('scripts-library-dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('script-row-custom')).toBeInTheDocument();
+    expect(screen.getByTestId('script-table-row-custom')).toBeInTheDocument();
   });
 });
 
@@ -149,5 +149,45 @@ describe('system library import target', () => {
     fireEvent.click(button);
     await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'error', message: 'You cannot import scripts for all organizations. Choose an organization instead.' }));
     expect(await screen.findByTestId('scripts-library-import-built-in')).toBeEnabled();
+  });
+});
+
+describe('system library that could not be read', () => {
+  const open = async (library: () => Response | Promise<Response>) => {
+    vi.mocked(fetchWithAuth).mockImplementation(async (input) => (String(input) === '/scripts/system-library'
+      ? library()
+      : new Response(JSON.stringify({ data: String(input).startsWith('/scripts?') ? [script] : [] }), { status: 200 })));
+    render(<ScriptsPage />);
+    fireEvent.change(await screen.findByTestId('script-origin-filter'), { target: { value: 'system' } });
+    return screen.findByTestId('scripts-library-dialog');
+  };
+
+  it.each([
+    ['refused', () => new Response('{}', { status: 500 })],
+    ['unreachable', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['without a list', () => new Response('{}', { status: 200 })],
+  ])('%s: says so with Retry, and neither "none" nor a count', async (_case, library) => {
+    const dialog = await open(library);
+    expect(await screen.findByTestId('scripts-library-error')).toHaveTextContent('The script library could not be loaded');
+    expect(dialog).not.toHaveTextContent('No system scripts available');
+    expect(dialog).not.toHaveTextContent('0 script(s)');
+  });
+
+  it('Retry reads it again', async () => {
+    let up = false;
+    const dialog = await open(() => (up
+      ? new Response(JSON.stringify({ data: [{ ...script, id: 'built-in', name: 'Built-in cleanup' }] }), { status: 200 })
+      : new Response('{}', { status: 500 })));
+    await screen.findByTestId('scripts-library-error');
+    up = true;
+    fireEvent.click(screen.getByTestId('scripts-library-error-retry'));
+    expect(await screen.findByTestId('scripts-library-import-built-in')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('1 script(s) available');
+  });
+
+  it('a library that is empty says that', async () => {
+    const dialog = await open(() => new Response(JSON.stringify({ data: [] }), { status: 200 }));
+    await waitFor(() => expect(dialog).toHaveTextContent('No system scripts available'));
+    expect(screen.queryByTestId('scripts-library-error')).toBeNull();
   });
 });

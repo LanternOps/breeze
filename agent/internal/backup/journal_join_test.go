@@ -24,7 +24,7 @@ func TestJoinTailRepairCrash(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "journal")
-			j, _, err := openSnapshotJournalAt(path, "join", time.Hour)
+			j, _, err := openSnapshotJournalAt(testJournalPath(t, path), "join", time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -49,7 +49,7 @@ func TestJoinTailRepairCrash(t *testing.T) {
 				if tc.appendOnly {
 					j, resumed, err = openAppendOnlyForTest(t, path, "join", time.Hour)
 				} else {
-					j, resumed, err = openSnapshotJournalAt(path, "join", time.Hour)
+					j, resumed, err = openSnapshotJournalAt(testJournalPath(t, path), "join", time.Hour)
 				}
 				if err != nil || !resumed || !j.CheckpointingDisabled() {
 					t.Fatal(resumed, err)
@@ -90,7 +90,7 @@ func TestJoinTailRepairCrash(t *testing.T) {
 			if !bytes.Equal(before, after) {
 				t.Fatal("checkpoint changed during failed repair")
 			}
-			j, resumed, err := openSnapshotJournalAt(path, "join", time.Hour)
+			j, resumed, err := openSnapshotJournalAt(testJournalPath(t, path), "join", time.Hour)
 			if err != nil || !resumed {
 				t.Fatal(resumed, err)
 			}
@@ -110,7 +110,7 @@ func TestJoinNestedReplay(t *testing.T) {
 		t.Run(fmt.Sprint(budget), func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "journal")
-			j, _, err := openSnapshotJournalAt(path, "join", time.Hour)
+			j, _, err := openSnapshotJournalAt(testJournalPath(t, path), "join", time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -134,7 +134,7 @@ func TestJoinNestedReplay(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			j, resumed, err := openSpoolingJournal(path, "join", time.Hour, s, budget)
+			j, resumed, err := openSpoolingJournal(testJournalPath(t, path), "join", time.Hour, s, budget)
 			if err != nil || !resumed {
 				t.Fatal(resumed, err)
 			}
@@ -166,7 +166,7 @@ func TestJoinRetractNewerMetadata(t *testing.T) {
 	for _, kind := range []string{"plain", "digest", "verification", "displaced", "drain again"} {
 		t.Run(kind, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "journal")
-			j, _, err := openSnapshotJournalAt(path, "join", time.Hour)
+			j, _, err := openSnapshotJournalAt(testJournalPath(t, path), "join", time.Hour)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -51,7 +51,7 @@ import { assertNoUnresolvedIsolation, findUnresolvedIsolations, NetworkIsolation
 // internal calls interceptable by `vi.spyOn(mod, ...)` (an ESM live-binding
 // reference, which bare in-module calls bypass).
 import * as self from './tenantCascade';
-import { pgErrorCode } from '../utils/pgErrors';
+import { pgErrorCode, retryOnTransientLockError } from '../utils/pgErrors';
 import { deleteObjectKeys } from './ticketAttachmentStorage';
 import { getBlobStorage } from './artifacts/blobStorage';
 import { deleteObjects } from './s3Storage';
@@ -274,6 +274,7 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'agreement_request_recipients',
   'agreement_requests',
   'ai_action_plans',
+  'ai_action_reviews',
   // ai_agent_circuit_state / ai_agent_fix_watches (Wave 6 PR 2, #3828): sort
   // here alphabetically (before ai_agent_runs) even though
   // ai_agent_fix_watches FK-references ai_agent_runs/ai_agents, which sort
@@ -595,6 +596,10 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'deployments',
   'device_agent_health_latest',
   'device_boot_metrics',
+  // Third-party patch outcomes (#14129): current broken-install records. Their
+  // (opened_outcome_id, org_id) key names patch_install_outcomes with NO ACTION on
+  // delete, so this entry must stay before patch_install_outcomes.
+  'device_broken_installs',
   'device_change_log',
   'device_config_state',
   'device_connections',
@@ -924,6 +929,9 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   // every org_id-columned public table be enumerated for auditability).
   'partner_enrollment_key_idempotency',
   'patch_compliance_reports',
+  // Third-party patch outcomes (#14129): append-only install-outcome history. Parent of
+  // device_broken_installs (deleted earlier); no device key.
+  'patch_install_outcomes',
   'patch_jobs',
   'pax8_company_mappings',
   'pax8_contract_line_links',
@@ -1052,6 +1060,11 @@ const CORE_ORG_CASCADE_DELETE_ORDER: ReadonlyArray<string> = Object.freeze([
   'software_policies',
   'software_policy_audit',
   'software_remediation_requests',
+  // #8959 W3a removal runs. The target's composite (run_id, org_id) FK to the
+  // run is ON DELETE CASCADE and the target sorts first anyway (children
+  // before parents), the fleet remediation tables' situation.
+  'software_removal_run_targets',
+  'software_removal_runs',
   'software_upload_sessions',
   'sql_instances',
   'sso_providers',
@@ -2564,11 +2577,14 @@ async function cascadeDeleteOrgInternal(
   //    inside an open DB context (nesting poisons the pool).
   for (const assoc of ASSOCIATED_SYSTEM_SCOPED_TABLES) {
     try {
-      const count = await dbModule.withSystemDbAccessContext(async () => {
+      // Retried when it loses a deadlock: each clear is a transaction of its own.
+      // Deleting a command also locks the caller verification that refers to it,
+      // which others lock first.
+      const count = await retryOnTransientLockError('tenantCascade.preClear', () => dbModule.withSystemDbAccessContext(async () => {
         await setBackupErasureContext(orgId);
         const result = await dbModule.db.execute(assoc.clearSql(orgId));
         return extractRowCount(result);
-      });
+      }));
       stats.tablesDeleted[assoc.table] = (stats.tablesDeleted[assoc.table] ?? 0) + count;
       stats.totalRowsDeleted += count;
       // Rows this entry deliberately left behind. Counted AFTER the delete (so

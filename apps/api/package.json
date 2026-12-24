@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "ai:action-review-report": "tsx scripts/ai-action-review-report.ts",
     "ai:tool-capture": "tsx src/services/llm/__scripts__/tool-capture.ts",
     "ai:tool-eval": "tsx src/services/llm/__scripts__/tool-eval.ts",
     "ai:outcome-eval": "tsx src/services/llm/__scripts__/outcome-eval.ts",
@@ -101,6 +102,7 @@
     "google-auth-library": "^11.3.4",
     "hono": "^4.13.23",
     "i18next": "^26.3.6",
+    "imapflow": "2.15.0",
     "ioredis": "^5.11.1",
     "jose": "^6.2.12",
     "js-yaml": "^5.4.1",

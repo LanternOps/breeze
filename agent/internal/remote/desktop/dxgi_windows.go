@@ -4,8 +4,8 @@ package desktop
 
 import (
 	"fmt"
+	"image"
 	"log/slog"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -166,13 +166,26 @@ type dxgiCapturer struct {
 	texHeight int
 	rotation  uint32 // DXGI_MODE_ROTATION (0=unspecified, 1=identity, 2=90, 3=180, 4=270)
 	inited    bool
+	// outputMonitor is the HMONITOR of the selected output, from
+	// IDXGIOutput::GetDesc (0 if unknown), stored even when DuplicateOutput
+	// then fails. outputRect is the duplicated output's desktop rectangle in
+	// virtual-screen coordinates. The one-shot GDI fallback
+	// blits exactly this rectangle, and only while the monitor still has it.
+	outputMonitor uintptr
+	outputRect    image.Rectangle
 
 	// True when CaptureTexture has an in-flight AcquireNextFrame that hasn't been released yet.
 	textureFrameAcquired bool
 
-	// Desktop handle opened via OpenInputDesktop for secure desktop capture.
-	// Closed on next switch or release. Zero means no explicit desktop switch.
+	// Desktop handle opened via OpenInputDesktop: the one the constructor
+	// attached to for initDXGI (#14648), or the one a later desktop switch
+	// attached the capture thread to. Closed on next switch or release; the
+	// close is refused while a thread is still on it. Zero means the capturer
+	// no longer tracks a handle.
 	currentDesktop uintptr
+	// desktopCalls closes currentDesktop in closeDesktopHandle; nil means the
+	// real Win32 calls. Tests set a fake (dxgi_desktop_handle_windows_test.go).
+	desktopCalls desktopCalls
 
 	// Last AcquireNextFrame accumulated count
 	lastAccumulatedFrames uint32
@@ -194,6 +207,14 @@ type dxgiCapturer struct {
 	gdiFollowsSince   time.Time // when that attach failed; see gdiAlreadyFollowsInputDesktop
 	gdiNoFrameCount   int
 	lastGDIRepair     time.Time
+	lastRegionLog     time.Time // rate limit for newGDIFallbackLocked's warning
+
+	// origin is the current source's; see notePictureOriginLocked.
+	origin pictureOrigin
+	// dxgiInit is initDXGI and listMonitors is ListMonitors; nil means the
+	// real one. Tests set fakes (gdi_fallback_windows_test.go).
+	dxgiInit     func(*dxgiCapturer) error
+	listMonitors func() ([]MonitorInfo, error)
 
 	// Diagnostic counters for debugging capture failures
 	diagTimeouts      int
@@ -225,33 +246,69 @@ type dxgiCapturer struct {
 
 // newPlatformCapturer tries DXGI Desktop Duplication first, falls back to GDI.
 func newPlatformCapturer(config CaptureConfig) (ScreenCapturer, error) {
+	return newDXGICapturer(config, win32DesktopCalls{where: "newPlatformCapturer"}, (*dxgiCapturer).initDXGI), nil
+}
+
+// newDXGICapturer is newPlatformCapturer with the desktop calls and initDXGI
+// passed in, so a test can run the constructor and Close without a display.
+func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dxgiCapturer) error) *dxgiCapturer {
 	// When running as a helper process spawned into a user session (e.g.,
 	// SYSTEM in Session 1), the thread is not automatically attached to the
-	// input desktop. DuplicateOutput and GDI BitBlt both require the calling
-	// thread to be on the correct desktop. Pin the thread and switch before
-	// any display API calls. The thread MUST stay locked through initDXGI —
-	// UnlockOSThread would let Go migrate the goroutine to a different thread
-	// that hasn't been desktop-switched.
-	runtime.LockOSThread()
-	switchThreadToInputDesktop()
+	// input desktop. DuplicateOutput requires the calling thread to be on the
+	// correct desktop, so initDXGI runs on one locked OS thread attached to
+	// the input desktop (runInitOnInputDesktop).
+	//
+	// The attach lasts only as long as initDXGI (#14648): afterwards the
+	// thread goes back to the desktop it was on and the capturer takes the
+	// handle as currentDesktop, which Close releases. Left attached, the
+	// handle could not be closed, and every standalone capture (one capturer
+	// each) left one Desktop handle open.
+	c := &dxgiCapturer{config: config, desktopCalls: calls, dxgiInit: initDXGI}
+	var initErr error
+	res := runInitOnInputDesktop(calls, func() { initErr = c.startDXGILocked() })
+	c.currentDesktop = res.owned
+	if res.attachErr != nil {
+		slog.Debug("DXGI capturer init: could not attach to the input desktop", "error", res.attachErr.Error())
+	} else {
+		slog.Info("Attached thread to input desktop", "desktop", fmt.Sprintf("0x%X", res.owned))
+	}
+	if res.detachErr != nil {
+		slog.Warn("Capture thread could not leave the input desktop after init; its desktop handle stays open",
+			"desktop", fmt.Sprintf("0x%X", res.owned), "error", res.detachErr.Error())
+	}
 
-	c := &dxgiCapturer{config: config}
-	if err := c.initDXGI(); err != nil {
-		runtime.UnlockOSThread()
-		slog.Warn("DXGI Desktop Duplication unavailable, using internal GDI fallback", "error", err.Error())
+	if initErr != nil {
+		slog.Warn("DXGI Desktop Duplication unavailable, using internal GDI fallback", "error", initErr.Error())
 		// Return the dxgiCapturer with GDI fallback instead of a standalone
 		// gdiCapturer. The dxgiCapturer's checkDesktopSwitch() will detect
 		// desktop transitions (e.g. login after lock screen) and reinit DXGI
 		// when the desktop becomes available. A standalone gdiCapturer has no
 		// desktop switch detection and would be stuck forever.
-		c.setGDIFallbackLocked(&gdiCapturer{config: config})
+		// The flag first: it holds the fallback at the origin until the first
+		// checkDesktopSwitch has read which desktop this is.
 		c.secureDesktopFlag.Store(true)
-		return c, nil
+		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
+		return c
 	}
-	runtime.UnlockOSThread()
 	slog.Info("DXGI Desktop Duplication initialized",
 		"display", config.DisplayIndex, "width", c.width, "height", c.height)
-	return c, nil
+	return c
+}
+
+// startDXGILocked is initDXGI, and records where the output starts. Caller holds
+// c.mu (or is the constructor).
+func (c *dxgiCapturer) startDXGILocked() error {
+	init := c.dxgiInit
+	if init == nil {
+		init = (*dxgiCapturer).initDXGI
+	}
+	if err := init(c); err != nil {
+		return err
+	}
+	if !c.outputRect.Empty() {
+		c.notePictureOriginLocked(c.outputRect.Min)
+	}
+	return nil
 }
 
 func (c *dxgiCapturer) initDXGI() error {
@@ -326,6 +383,19 @@ func (c *dxgiCapturer) initDXGI() error {
 		comRelease(device)
 		return fmt.Errorf("IDXGIAdapter::EnumOutputs: %w", err)
 	}
+
+	// Record which monitor this output is. Non-fatal: 0 only disables the
+	// one-shot GDI fallback, which cannot then prove it reads this output.
+	var outDesc dxgiOutputDesc
+	var outputMonitor uintptr
+	var outputRect image.Rectangle
+	if hrOut, _, _ := syscall.SyscallN(comVtblFn(output, dxgiOutputGetDesc), output, uintptr(unsafe.Pointer(&outDesc))); int32(hrOut) >= 0 {
+		outputMonitor = outDesc.Monitor
+		outputRect = image.Rect(int(outDesc.Left), int(outDesc.Top), int(outDesc.Right), int(outDesc.Bottom))
+	}
+	// Stored now, not on success: the GDI fallback asks this monitor for its
+	// rectangle while DuplicateOutput keeps failing.
+	c.outputMonitor = outputMonitor
 
 	// QueryInterface → IDXGIOutput1
 	var output1 uintptr
@@ -461,6 +531,7 @@ func (c *dxgiCapturer) initDXGI() error {
 	c.width = alignedW
 	c.height = alignedH
 	c.rotation = rot
+	c.outputRect = outputRect
 	c.inited = true
 
 	slog.Info("DXGI Desktop Duplication initialized",

@@ -76,7 +76,7 @@ func TestCheckpointOrdinaryReplay(t *testing.T) {
 	}
 
 	j.Abandon()
-	replay, resumed, err := openSnapshotJournalAt(j.path, j.header.Identity, journalMaxAge)
+	replay, resumed, err := openSnapshotJournalAt(testJournalPath(t, j.path), j.header.Identity, journalMaxAge)
 	if err != nil || !resumed {
 		t.Fatalf("resume=%v err=%v", resumed, err)
 	}

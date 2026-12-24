@@ -106,7 +106,8 @@
         "outcomeDevicesEvaluated": "Dispositivos evaluados: {{count}}",
         "outcomeBilledOverage": "Excedente facturado: {{count}}",
         "empty": "Aún no se han generado facturas.",
-        "viewInvoice": "Ver factura"
+        "viewInvoice": "Ver factura",
+        "outcomeLoadError": "No se pudo cargar el resultado de este período."
       },
       "summary": {
         "active": "Este contrato está activo y generará facturas según su cadencia.",
@@ -134,6 +135,7 @@
           "cancel": "Contrato cancelado"
         },
         "invoiceGenerated": "Factura generada",
+        "notEmailed": "La factura se creó, pero no se pudo emitir o enviar por correo electrónico. Revísela en la página siguiente.",
         "flaggedOverage": "{{count}} línea(s) superan la cantidad incluida y no se facturaron: {{names}}",
         "uncoveredDevices": "Factura generada, pero {{count}} dispositivo(s) no se facturan en ninguna línea de este contrato: {{breakdown}}",
         "priceBookGaps": "{{count}} línea(s) de catálogo facturada(s) con el precio guardado en el contrato — no hay precio en {{currency}} en el catálogo: {{lines}}",
@@ -153,8 +155,19 @@
       },
       "deleteConfirm": {
         "title": "Eliminar borrador de contrato",
-        "message": "Esto elimina permanentemente el borrador del contrato. Esto no se puede deshacer.",
+        "message": "Esto elimina permanentemente el borrador del contrato «{{name}}». Esto no se puede deshacer.",
         "confirm": "Eliminar borrador"
+      },
+      "generateConfirm": {
+        "title": "¿Generar una factura ahora?",
+        "draft": "Esto crea un borrador de factura para «{{name}}» por el período {{start}} – {{end}}. No se envía nada al cliente.",
+        "issue": "Esto crea una factura para «{{name}}» por el período {{start}} – {{end}}, la emite y la envía por correo electrónico al cliente. Sin un contacto de facturación, o si el correo electrónico no está configurado, se emite pero no se envía. Con pago automático, el cliente recibe en su lugar el aviso de pago.",
+        "notDue": "«{{name}}» se factura la próxima vez el {{date}}. No se crea ninguna factura antes de ese día.",
+        "renewal": "«{{name}}» llegó a su fecha de finalización, {{date}}, y espera su renovación. No se crea ninguna factura hasta que se renueve.",
+        "expires": "«{{name}}» llegó a su fecha de finalización, {{date}}, y no queda ningún período por facturar. No se crea ninguna factura y el contrato queda marcado como vencido.",
+        "noLines": "«{{name}}» no tiene líneas para facturar, por lo que no se crea ninguna factura.",
+        "unknown": "¿Generar la factura pendiente de «{{name}}»? La página no muestra una próxima fecha de facturación.",
+        "confirm": "Generar factura"
       },
       "documents": {
         "title": "Acuerdos firmados",
@@ -177,7 +190,6 @@
     "contractEditor": {
       "validation": {
         "enterMonths": "Introduzca el número de meses",
-        "enterRenewalTermBeforeSaving": "Ingrese un plazo de renovación (meses) antes de guardar.",
         "enterContractName": "Introduzca un nombre de contrato.",
         "enterStartDate": "Introduzca una fecha de inicio.",
         "renewalTermRange": "Ingrese un plazo de renovación entre 1 y 120 meses.",
@@ -280,7 +292,9 @@
         "resolvingPrice": "Buscando el precio en {{currency}}…",
         "priceLookupFailed": "No se pudo obtener el precio en {{currency}}.",
         "priceNotRepresentable": "El precio en {{currency}} guardado para este artículo no es válido en {{currency}}: corríjalo en el catálogo o quite el vínculo con el catálogo e ingrese una línea manual.",
-        "priceSourceOrgOverride": "Precio específico de la organización {{org}}"
+        "priceSourceOrgOverride": "Precio específico de la organización {{org}}",
+        "catalogUnread": "No se pudo leer el catálogo.",
+        "sitesUnread": "No se pudieron leer los sitios. Podrá elegir cuando se hayan leído."
       },
       "editLine": {
         "save": "Guardar línea",
@@ -412,7 +426,8 @@
       "relink": "Volver a vincular",
       "link": "Enlace",
       "errors": {
-        "loadSubscriptions": "No se pudieron cargar las suscripciones de Pax8 para esta organización."
+        "loadSubscriptions": "No se pudieron cargar las suscripciones de Pax8 para esta organización.",
+        "loadMore": "No se pudieron cargar las siguientes suscripciones."
       }
     },
     "tabs": {
@@ -447,7 +462,8 @@
         "ORPHANED_BILLING_PERIOD": "Un período de facturación no tiene una factura accesible",
         "BROKEN_CONTRACT_LINEAGE": "La verificación del origen de la factura falló",
         "UNBILLED_MONETARY_ROWS": "Las facturas en borrador todavía retienen importes de este contrato"
-      }
+      },
+      "loadMoreError": "No se pudieron cargar más contratos."
     },
     "currency": {
       "actions": {
@@ -470,6 +486,10 @@
         "ORPHANED_BILLING_PERIOD": "Estos períodos de facturación no tienen una factura accesible. Resuélvalos antes de volver a sellar:",
         "ORPHANED_CONTRACT_SOURCE": "Estas líneas de factura originadas en contratos no se pueden atribuir a un contrato. Resuélvalas antes de volver a sellar:",
         "BROKEN_CONTRACT_LINEAGE": "La verificación del linaje de facturas falló para estas facturas. Resuélvalas antes de volver a sellar:"
+      },
+      "blockerRow": {
+        "createdOn": "Creada el {{date}}",
+        "notDescribed": "Un registro que no se puede mostrar aquí"
       },
       "toast": {
         "changed": "Moneda del contrato cambiada a {{currency}}."
@@ -523,7 +543,8 @@
         "nameRequired": "Ingresa un nombre de plantilla.",
         "cancel": "Cancelar",
         "create": "Crear plantilla de acuerdo",
-        "creating": "Creando…"
+        "creating": "Creando…",
+        "orgsUnread": "No se pudieron leer las organizaciones."
       }
     },
     "documentsTab": {
@@ -563,8 +584,9 @@
       "loadError": "No se pudo cargar la plantilla",
       "newVersion": "Nueva versión",
       "newVersionConfirm": {
-        "title": "¿Descartar los cambios sin guardar?",
-        "message": "Iniciar una nueva versión vaciará el editor. Se perderán los cambios sin guardar de este borrador.",
+        "title": "¿Empezar una versión nueva?",
+        "message": "La versión nueva empieza con un texto vacío. Las versiones guardadas siguen en la lista. Para partir del texto en pantalla, cancele y edítelo: cada vez que guarda se crea una versión nueva.",
+        "unsaved": "Se perderá el texto sin guardar del editor.",
         "confirm": "Iniciar nueva versión"
       },
       "uploadPdf": "Subir PDF",
@@ -583,6 +605,12 @@
       "publishDirtyHint": "Guarda tu borrador antes de publicar",
       "body": "Cuerpo",
       "bodyAria": "Cuerpo de la plantilla de acuerdo",
+      "bodySource": {
+        "version": "Este texto parte del texto de la versión {{number}}. Al guardar se crea una versión nueva a partir de él.",
+        "new": "Este es un texto nuevo. Al guardar se crea una versión nueva a partir de él.",
+        "empty": "El editor contiene un texto vacío. Escriba aquí y guarde para crear una versión nueva."
+      },
+      "previewExamples": "Los nombres, las fechas y los importes de esta vista previa son ejemplos. Una cotización pone los suyos.",
       "preview": "Vista previa",
       "edit": "Editar",
       "saveDraft": "Guardar borrador",
@@ -600,7 +628,11 @@
       "publishSuccess": "Versión publicada",
       "warnings": {
         "markupRemoved": "Se guardó, pero se eliminó formato no admitido: {{tags}}. Los cuerpos de los acuerdos admiten títulos, negrita, cursiva, subrayado, listas y enlaces."
-      }
+      },
+      "unsavedConfirm": "Esta plantilla tiene texto sin guardar. ¿Salir de esta página y descartarlo?",
+      "stale": "No se pudo volver a leer esta plantilla, por lo que sus versiones pueden estar desactualizadas. Su texto sigue aquí.",
+      "archiveUnsaved": "Se perderá el texto sin guardar del editor.",
+      "regionLabel": "Plantilla de acuerdo"
     },
     "hourBlock": {
       "form": {
@@ -694,7 +726,8 @@
   "agreements": {
     "tabs": {
       "templates": "Plantillas de acuerdo",
-      "signed": "Acuerdos firmados"
+      "signed": "Acuerdos firmados",
+      "label": "Vistas de acuerdos"
     },
     "signedPage": {
       "title": "Acuerdos firmados",
@@ -737,11 +770,45 @@
       "usage": "Usada en {{quotes}} cotizaciones · {{signed}} acuerdos firmados",
       "usageUnavailable": "Uso no disponible",
       "backToTemplates": "Volver a las plantillas de acuerdo",
+      "oneOrganization": "Una organización",
       "archiveConfirm": {
         "title": "¿Archivar esta plantilla de acuerdo?",
-        "message": "Usada en {{quotes}} cotizaciones · {{signed}} acuerdos firmados. Las cotizaciones ya fijadas a ella siguen funcionando, pero no se podrán agregar nuevas secciones de acuerdo.",
-        "messageUnknownUsage": "No pudimos verificar en qué se usa esta plantilla. Las cotizaciones ya fijadas a ella siguen funcionando, pero no se podrán agregar nuevas secciones de acuerdo.",
+        "message": "«{{name}}» ya no se puede agregar a cotizaciones ni enviar para firma. Las cotizaciones y solicitudes de firma ya enviadas la conservan. En una cotización en borrador, su bloque de acuerdo ya no se puede editar. Por ahora Breeze no puede recuperar una plantilla archivada.",
+        "usageReading": "Comprobando qué usa esta plantilla…",
+        "usageNotCounted": "No se cuentan las solicitudes de acuerdo que esperan una firma.",
+        "usageUnknown": "No se pudo comprobar dónde se usa esta plantilla.",
         "confirm": "Archivar plantilla"
+      },
+      "publishConfirm": {
+        "title": "¿Publicar esta versión?",
+        "first": "Después, «{{name}}» se puede agregar a cotizaciones, y las cotizaciones nuevas reciben la versión {{number}}. Una versión publicada ya no se puede cambiar.",
+        "replaces": "Las cotizaciones nuevas que usan «{{name}}» reciben la versión {{number}} en lugar de la versión {{current}}. Las cotizaciones que ya incluyen la plantilla conservan su versión. Una versión publicada ya no se puede cambiar.",
+        "older": "La versión {{number}} de «{{name}}» es anterior a la versión en uso: las cotizaciones nuevas siguen usando la versión {{current}}. Una versión publicada ya no se puede cambiar."
+      },
+      "version": {
+        "open": "Abrir v{{number}}",
+        "title": "Versión {{number}}",
+        "unknownTitle": "Versión no encontrada",
+        "unknown": "Esta plantilla no tiene esa versión.",
+        "notEdited": "Solo lectura. Esta no es la versión que se está editando.",
+        "edited": "Solo lectura. El texto del editor partió de esta versión; este es el texto tal como se guardó.",
+        "saved": "Guardada",
+        "published": "Publicada",
+        "notPublished": "No publicada",
+        "author": "Autor",
+        "authorHidden": "No visible para ti",
+        "authorLoading": "Cargando nombre…",
+        "authorUnknown": "No se pudo leer el nombre",
+        "readFailed": "No se pudo leer el texto de esta versión",
+        "empty": "Esta versión no tiene texto.",
+        "uploaded": "Esta versión es un PDF subido.",
+        "download": "Descargar PDF",
+        "fileFailed": "No se pudo leer el PDF de esta versión"
+      },
+      "details": {
+        "title": "Nombre y descripción",
+        "success": "Detalles de la plantilla guardados",
+        "error": "No se pudieron guardar los detalles de la plantilla"
       }
     },
     "contractPill": {
@@ -768,6 +835,7 @@
       "signerEmail": "Su correo electrónico (opcional)",
       "signedAt": "Fecha de firma",
       "file": "Copia firmada (opcional)",
+      "signedCopy": "Copia firmada",
       "fileHelp": "PDF, PNG o JPEG, de hasta 10 MB. Si adjuntas una copia firmada, ese archivo es el que se registra.",
       "fileTooLarge": "Ese archivo supera los 10 MB.",
       "fileWrongType": "Adjunta un archivo PDF, PNG o JPEG.",
@@ -830,11 +898,16 @@
       },
       "deleteDraft": {
         "label": "Eliminar borrador",
+        "confirmTitle": "¿Eliminar este borrador?",
+        "confirmMessage": "Se elimina la solicitud de acuerdo de «{{name}}». No se envió. Esto no se puede deshacer.",
         "success": "Borrador eliminado.",
         "error": "No se pudo eliminar el borrador."
       },
       "remind": {
         "label": "Recordar",
+        "confirmTitle": "¿Enviar un recordatorio?",
+        "confirmMessage": "Estas personas reciben ahora un correo con un enlace para firmar «{{name}}»:",
+        "confirm": "Enviar recordatorio",
         "success_one": "Recordatorio enviado a {{count}} destinatario",
         "success_other": "Recordatorio enviado a {{count}} destinatarios",
         "error": "No se pudo enviar el recordatorio.",
@@ -885,6 +958,12 @@
       "createError": "No se pudo crear el borrador.",
       "updateError": "No se pudo actualizar el acuerdo.",
       "sendError": "No se pudo enviar el acuerdo.",
+      "check": {
+        "sent": "El acuerdo se envió para firma. No se sabe si el correo electrónico llegó a los destinatarios.",
+        "stillDraft": "No llegó ninguna respuesta y el acuerdo sigue siendo un borrador. Puedes enviarlo de nuevo: es la misma solicitud.",
+        "unknown": "No se sabe si el acuerdo se envió. Vuelve a comprobarlo antes de hacer otra cosa. Enviarlo de nuevo afecta a la misma solicitud, que solo sale una vez.",
+        "again": "Comprobar de nuevo"
+      },
       "discardError": "No se pudo descartar el borrador; sigue en la lista de Pendiente de firma, donde puedes eliminarlo.",
       "sent_one": "Acuerdo enviado a {{count}} destinatario",
       "sent_other": "Acuerdo enviado a {{count}} destinatarios",
@@ -930,7 +1009,6 @@
         "driftChip": "el conteo cambió: {{stored}} → {{live}}",
         "refresh": "Actualizar conteos",
         "estimateError": "No se pudo comprobar el conteo actual de dispositivos.",
-        "pickerError": "No se pudieron cargar los grupos de dispositivos ni los sitios. Actualiza la página e inténtalo de nuevo.",
         "groupDeleted": "El grupo de dispositivos “{{name}}” fue eliminado: elige otro",
         "siteDeleted": "El sitio “{{name}}” fue eliminado: elige otro",
         "typeLocked": "Un conjunto de dispositivos no se puede cambiar después de crear la línea: elimina la línea y agrégala de nuevo.",
@@ -942,7 +1020,9 @@
         "overageFlag": "Informar para revisión",
         "overagePriceLabel": "Precio por excedente",
         "driftToast": "{{count}} línea(s) ya no coinciden con el conteo actual de dispositivos: {{lines}}",
-        "retargetToast": "{{count}} línea(s) necesitan que se vuelva a elegir un grupo de dispositivos o sitio para esta organización"
+        "retargetToast": "{{count}} línea(s) necesitan que se vuelva a elegir un grupo de dispositivos o sitio para esta organización",
+        "sitesUnread": "No se pudieron leer los sitios. Podrá elegir cuando se hayan leído.",
+        "groupsUnread": "No se pudieron leer los grupos de dispositivos. Podrá elegir cuando se hayan leído."
       },
       "actions": {
         "addImage": "Agregar imagen",
@@ -1051,9 +1131,8 @@
       "catalog": {
         "addSome": "Agregue algunos en el catálogo de productos",
         "empty": "Sin artículos de catálogo.",
-        "loadError": "No se pudo cargar el catálogo. Vuelva a abrir el editor para volver a intentarlo: sus elementos existentes están seguros.",
-        "searchPlaceholder": "Buscar catálogo por nombre o SKU",
-        "capNote": "Se muestran los primeros {{count}} artículos del catálogo: busca para encontrar el resto."
+        "loadError": "No se pudo leer el catálogo. Los artículos existentes están a salvo.",
+        "searchPlaceholder": "Buscar catálogo por nombre o SKU"
       },
       "categories": {
         "hardware": "Hardware",
@@ -1313,7 +1392,8 @@
         "updateToVersion": "Actualizar a v{{version}}",
         "saveVariables": "Guardar variables",
         "unresolvedWarning": "Variables sin resolver (bloquearán el envío): {{names}}",
-        "placementHint": "Los clientes lo ven después de los totales, contraído hasta que lo abren. En el PDF aparece después del precio."
+        "placementHint": "Los clientes lo ven después de los totales, contraído hasta que lo abren. En el PDF aparece después del precio.",
+        "templatesUnread": "No se pudieron leer las plantillas de acuerdo."
       },
       "coverPage": {
         "title": "Portada",
@@ -1532,7 +1612,9 @@
         "submit": "Marcar como rechazada",
         "success": "Propuesta marcada como rechazada.",
         "error": "No se pudo registrar el rechazo."
-      }
+      },
+      "staleHint": "En espera hasta que se pueda volver a leer esta cotización: es posible que el cliente o el estado hayan cambiado, o que ya se haya enviado.",
+      "sentMeanwhile": "Esta cotización ya se está enviando o ya se envió, así que se cerró el mensaje y no se volvió a enviar nada."
     },
     "detail": {
       "addContentInEditor": "Agregar contenido en el Editor",
@@ -1796,7 +1878,11 @@
         "title": "Nueva cotización",
         "titleOptional": "Título (opcional)",
         "titlePlaceholder": "p.ej. Actualización de la red de la oficina",
-        "working": "Procesando…"
+        "working": "Procesando…",
+        "sourceSearch": "Buscar por número, título o cliente…",
+        "sourceSearching": "Buscando…",
+        "sourceNoMatch": "No hay cotizaciones que coincidan.",
+        "sourceFailed": "No se pudieron buscar las cotizaciones."
       },
       "deposit": {
         "deposit": "Depósito",
@@ -1853,7 +1939,10 @@
       "searchFailed": "La búsqueda falló.",
       "searching": "Buscando…",
       "sellPrice": "precio de venta",
-      "term": "Término"
+      "term": "Término",
+      "noResults": "No hay productos coincidentes.",
+      "pricingUnread": "No se pudieron leer los precios de este producto.",
+      "noPrices": "Pax8 no tiene precios para este producto."
     },
     "recurrence": {
       "one_time": "una sola vez",
@@ -1886,7 +1975,11 @@
         "detail": "Detalles"
       },
       "loading": "Cargando cotización…",
-      "revisionBanner": "Esta es una revisión de {{number}}. Al enviarla se reemplazará el original y se desactivará el enlace que el cliente ya tiene."
+      "revisionBanner": "Esta es una revisión de {{number}}. Al enviarla se reemplazará el original y se desactivará el enlace que el cliente ya tiene.",
+      "stale": {
+        "done": "El cambio se realizó, pero no se pudo volver a leer esta cotización. Es posible que lo que ve aquí esté desactualizado.",
+        "unknown": "No se pudo volver a leer esta cotización. Es posible que lo que ve aquí esté desactualizado."
+      }
     }
   },
   "billingUi": {
@@ -1912,6 +2005,17 @@
       "searchPlaceholder": "Buscar organizaciones…",
       "noResults": "No hay organizaciones que coincidan.",
       "capNote": "Se muestran las primeras {{count}} coincidencias: sigue escribiendo para acotar."
+    },
+    "listFooter": {
+      "shown": "Se muestran {{shown}} de {{total}}",
+      "shownOnly": "Se muestran {{shown}}",
+      "loadMore": "Cargar más",
+      "loadingMore": "Cargando…",
+      "moreFailed": "No se pudieron cargar más. Los registros de arriba siguen siendo correctos.",
+      "retry": "Reintentar"
+    },
+    "totals": {
+      "failed": "No se pudo cargar el total."
     }
   },
   "bulk": {
@@ -2077,7 +2181,8 @@
       "tooManyRecipients": "Hasta {{max}} direcciones.",
       "recipientRequired": "Agregue al menos un destinatario.",
       "noBillingContactHint": "Esta empresa aún no tiene contacto de facturación: <orgLink>agregue uno</orgLink> o escriba una dirección arriba.",
-      "payLinkNote": "El correo incluye un enlace seguro para que tu cliente vea, descargue y pague esta factura — sin iniciar sesión."
+      "payLinkNote": "El correo incluye un enlace seguro para que tu cliente vea, descargue y pague esta factura — sin iniciar sesión.",
+      "deviceAppendixUnread": "No se pudo leer su valor predeterminado. La factura se envía exactamente como lo indica esta casilla."
     },
     "copyInvoiceLink": "Copiar enlace de la factura",
     "copyInvoiceLinkTitle": "Copia el enlace del cliente para ver y pagar — sin iniciar sesión",
@@ -2103,6 +2208,13 @@
       "message": "Esto emite la factura y la envía por correo electrónico a {{customer}} para {{amount}}. Esto no se puede deshacer.",
       "title": "¿Emitir y enviar esta factura?"
     },
+    "issueConfirm": {
+      "title": "¿Emitir esta factura?",
+      "message": "La factura para {{customer}} ({{amount}}) recibe su número y ya no se puede editar, salvo la fecha de vencimiento. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Después solo se puede anular.",
+      "beforeTax": "{{amount}} antes de impuestos",
+      "taxAtIssue": "El impuesto, si corresponde, se calcula al emitir la factura.",
+      "confirm": "Emitir factura"
+    },
     "issueSendError": "Factura emitida, pero el envío falló.",
     "issueSentSuccess": "Factura emitida y enviada",
     "issueSuccess": "Factura emitida",
@@ -2125,7 +2237,9 @@
     },
     "sourceHeldForHourBlock": "Parte del tiempo de este borrador está retenido para la bolsa de horas de esta organización y se facturará cuando se cierre el período de la bolsa. Quita esas líneas y luego emite la factura.",
     "unsavedHint": "«{{field}}» tiene un cambio sin guardar: emitir se desbloqueará cuando se guarde.",
-    "unsavedTitle": "«{{field}}» tiene un cambio sin guardar: emitir se desbloqueará cuando se guarde."
+    "unsavedTitle": "«{{field}}» tiene un cambio sin guardar: emitir se desbloqueará cuando se guarde.",
+    "staleHint": "En espera hasta que se pueda volver a leer esta factura: es posible que ya se haya emitido o enviado, o que haya cambiado.",
+    "sentMeanwhile": "Esta factura se envió mientras tanto, así que se cerró el mensaje y no se volvió a enviar nada."
   },
   "invoiceDetail": {
     "currency": {
@@ -2187,7 +2301,8 @@
       "showing": "Mostrando {{shown}} de {{total}}",
       "flaggedHeading": "Marcados, no facturados",
       "empty": "No se contaron dispositivos para esta línea.",
-      "loadError": "No se pudo cargar la lista de dispositivos."
+      "loadError": "No se pudo cargar la lista de dispositivos.",
+      "loadMoreError": "No se pudieron cargar más dispositivos."
     },
     "paymentMethods": {
       "cash": "Efectivo",
@@ -2243,7 +2358,9 @@
       "overpayment": "El monto supera el saldo pendiente ({{balance}}).",
       "fillLabel": "Completar monto",
       "fillDeposit": "Depósito ({{amount}})",
-      "fillBalance": "Saldo total ({{amount}})"
+      "fillBalance": "Saldo total ({{amount}})",
+      "refreshFailed": "No se pudieron volver a leer los pagos. Es posible que esta lista esté desactualizada.",
+      "staleBalance": "Es posible que el saldo de {{balance}} esté desactualizado: no se pudo volver a leer esta factura. Verifique que el pago no esté ya registrado."
     },
     "requestPayment": {
       "invoiceSent": "factura enviada",
@@ -2328,6 +2445,10 @@
       "editor": "Editor",
       "preview": "Vista previa",
       "detail": "Detalle"
+    },
+    "stale": {
+      "done": "El cambio se realizó, pero no se pudo volver a leer esta factura. Es posible que lo que ve aquí esté desactualizado.",
+      "unknown": "No se pudo volver a leer esta factura. Es posible que lo que ve aquí esté desactualizado."
     }
   },
   "invoicesPage": {
@@ -2352,6 +2473,12 @@
     "bulkDelete": {
       "message": "¿Eliminar las facturas seleccionadas {{count}}? Sólo se eliminarán las facturas DRAFT; esto no se puede deshacer.",
       "title": "Eliminar borradores de facturas"
+    },
+    "bulkIssue": {
+      "title": "¿Emitir las facturas seleccionadas?",
+      "message_one": "Hay {{count}} factura seleccionada. Un borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se puede anular. Esto no envía la factura por correo electrónico, pero un cliente con pago automático recibe el aviso del próximo cargo. Una factura que no es borrador o que no se puede emitir se omite.",
+      "message_other": "Hay {{count}} facturas seleccionadas. Cada borrador recibe su número de factura y ya no se puede editar, salvo la fecha de vencimiento. Después solo se pueden anular. Esto no envía las facturas por correo electrónico, pero los clientes con pago automático reciben el aviso del próximo cargo. Las facturas que no son borradores o que no se pueden emitir se omiten.",
+      "confirm": "Emitir facturas"
     },
     "bulkVoid": {
       "description": "La anulación de liberaciones libera el trabajo facturado para que pueda volver a facturarse. Esto no se puede deshacer.",
@@ -2724,7 +2851,18 @@
       "summaryBillableUnpriced": "Facturable · sin precio",
       "summaryIncluded": "Incluido",
       "summaryNotBilled": "No facturado"
-    }
+    },
+    "workTypesMissing": "No se pudieron cargar los tipos de trabajo, por lo que faltan sus columnas en esta tabla.",
+    "archiveTitle": "¿Archivar el perfil de facturación?",
+    "archiveConfirm": "\"{{name}}\" se quita de la lista y ya no se puede elegir.",
+    "archiveUnused": "Ninguna organización lo usa.",
+    "archiveUsageFailed": "No se pudieron leer las organizaciones que usan este perfil, así que aún no se puede archivar.",
+    "archiveUsedBy": "{{count}} organizaciones lo usan y pasan a las tarifas predeterminadas:",
+    "archiveUsedBy_one": "{{count}} organización lo usa y pasa a las tarifas predeterminadas:",
+    "archiveUsedBy_other": "{{count}} organizaciones lo usan y pasan a las tarifas predeterminadas:",
+    "archiveUnnamed": "{{count}} organizaciones que no se nombran aquí, por ejemplo suspendidas",
+    "archiveUnnamed_one": "{{count}} organización que no se nombra aquí, por ejemplo una suspendida",
+    "archiveUnnamed_other": "{{count}} organizaciones que no se nombran aquí, por ejemplo suspendidas"
   },
   "autopay": {
     "chargeConfirmTitle": "Confirmar pago automático",
@@ -2739,7 +2877,6 @@
     "error": "No se pudo completar esta acción. Inténtalo de nuevo.",
     "saved": "Pago automático actualizado",
     "save": "Guardar",
-    "invalid": "Ingresa entre 0 y 60 días enteros y un importe máximo positivo con un código de moneda de tres letras.",
     "offset-days": "Días después de la emisión",
     "offset-rule": "Comparación con la fecha de vencimiento",
     "cap-enabled": "Límite de pago automático",
@@ -2799,6 +2936,14 @@
     "chargeDate": "Cobro el {{date}} o cerca de esa fecha",
     "excludeInvoice": "Excluir esta factura de los pagos automáticos",
     "excludeRefusedProcessing": "El pago de esta factura ya se está procesando y no se puede detener. Puede excluir la factura cuando el pago se complete o falle.",
+    "excludeBlocked": {
+      "permission": "No tiene permiso para cambiar esto.",
+      "closed": "No se puede cambiar: la factura ya no está abierta.",
+      "processing": "No se puede cambiar mientras se procesa un pago.",
+      "unapplied": "No se puede cambiar: se cobró un pago que todavía no se aplicó a la factura.",
+      "pending": "No se puede cambiar hasta que termine el cambio anterior.",
+      "other": "No se puede cambiar en este momento."
+    },
     "excludeContract": "Excluir las facturas que incluyan este contrato",
     "failed": "No se pudo actualizar el pago automático. Inténtalo de nuevo.",
     "states": {
@@ -2961,6 +3106,19 @@
     "notEnabled": {
       "title": "Los pagos automáticos no están habilitados para su cuenta",
       "hint": "Los pagos automáticos aún no se han activado. Pida a su administrador de Breeze que los habilite y luego vuelva para solicitar la inscripción a sus clientes."
+    },
+    "invalidOffsetDays": "Ingresa un número entero de días de 0 a 60, o déjalo en blanco para heredar.",
+    "invalidCapAmount": "Ingresa un importe mayor que cero, con dos decimales como máximo.",
+    "invalidCapCurrency": "Ingresa un código de moneda de tres letras.",
+    "invalidCardFee": "Ingresa puntos básicos enteros de 0 a 300, o déjalo en blanco para heredar.",
+    "invalidAchFee": "Ingresa un importe de 0.00 a 25.00 con dos decimales, o déjalo en blanco para heredar.",
+    "invalidAttestation": "Marca las dos declaraciones o ninguna.",
+    "listUnread": "No se pudo leer la lista.",
+    "listStale": "No se pudo volver a leer la lista. Es posible que los estados que siguen estén desactualizados.",
+    "sendNowConfirm": {
+      "title": "¿Enviar las solicitudes ahora?",
+      "message_one": "{{count}} cliente recibirá un correo que solicita el pago automático:",
+      "message_other": "{{count}} clientes recibirán un correo que solicita el pago automático:"
     }
   },
   "reminders": {

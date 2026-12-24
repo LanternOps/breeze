@@ -35,6 +35,11 @@
     "confirm": "Trotzdem lösen",
     "cancel": "Zurück"
   },
+  "deleteConfirm": {
+    "title": "Schritt löschen?",
+    "message": "„{{step}}“ wird dauerhaft aus der Checkliste entfernt. Das kann nicht rückgängig gemacht werden.",
+    "notKnown": "Es kam keine Antwort, daher ist nicht bekannt, ob der Schritt gelöscht wurde. Die Checkliste wird neu geladen."
+  },
   "errors": {
     "loadFailed": "Checkliste konnte nicht geladen werden.",
     "saveFailed": "Checklisten-Schritt konnte nicht gespeichert werden.",

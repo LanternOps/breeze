@@ -18,7 +18,115 @@ function row(changes: Partial<SeedSeries> = {}, canExecute = true) {
 }
 beforeEach(() => vi.resetAllMocks());
 
+describe('large backups in parts', () => {
+  it('shows the active phase, restore time and saved totals without a percentage or file list', () => {
+    const view = render(row({laterSeries: true, jobPhase: 'checking', restorePointAt: '2026-12-20T12:34:00Z'}));
+    expect(screen.getByRole('heading')).toHaveTextContent(/Large backup in parts.*Checking files/);
+    expect(screen.getByTestId('parts-restore')).toHaveTextContent(/complete backup from .*2026.*:34/);
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent(/1.00 KB.*including unchanged files/);
+    expect(screen.getByTestId('seed-files')).toHaveTextContent('12');
+    expect(screen.queryByTestId('seed-outstanding')).toBeNull();
+    expect(view.container.textContent).not.toMatch(/%|checkpoint|seeding/i);
+    view.rerender(row());
+    expect(screen.getByRole('heading')).toHaveTextContent('Seeding');
+    expect(screen.getByTestId('seed-outstanding')).toBeVisible();
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('50%');
+  });
+
+  it('omits the restore claim when there is no usable restore point', () => {
+    render(row({laterSeries: true, restorePointAt: null}));
+    expect(screen.queryByTestId('parts-restore')).toBeNull();
+    expect(screen.getByTestId('seed-series')).not.toHaveTextContent('previous complete backup for restores');
+  });
+
+  it('does not turn unreported coverage into zero or show a blank restore date', () => {
+    render(row({laterSeries: true, restorePointAt: '', bytesCovered: null, filesCovered: null, lastAdvanceAt: null}));
+    expect(screen.queryByTestId('seed-coverage')).toBeNull();
+    expect(screen.queryByTestId('seed-files')).toBeNull();
+    expect(screen.getByTestId('parts-restore')).toHaveTextContent('previous complete backup for restores');
+  });
+
+  it('distinguishes verification from a scheduled wait and labels provisional coverage', () => {
+    render(row({laterSeries: true, bytesRecalculating: true, pendingSince: '2026-12-18T12:00:00Z'}));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Breeze is verifying the backup');
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('recalculating');
+  });
+
+  it.each([['not_converging', 'some files could not be read'], ['no_promotion_72h', '72 hours']])(
+    'keeps the reason for a later stall (%s)', (holdReason, reason) => {
+      render(row({laterSeries: true, hold: 'stalled', holdReason}));
+      expect(screen.getByTestId('seed-hold')).toHaveTextContent(reason);
+    });
+
+  it('shows when the next part can start without inventing a restore date', () => {
+    render(row({laterSeries: true, nextEligibleAt: '2099-01-03T12:00:00Z'}));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Waiting for the next run');
+    expect(screen.getByTestId('parts-restore')).toHaveTextContent('previous complete backup for restores');
+    expect(screen.getByTestId('seed-next')).toHaveTextContent('Jan 3');
+  });
+
+  it('reports only the wait when the backup window is closed', () => {
+    render(row({laterSeries: true, hold: 'waiting_for_window'}));
+    expect(screen.getByTestId('seed-hold')).toHaveTextContent(/^Waiting for the backup window\.$/);
+  });
+
+  it.each(['paused', 'stalled', 'unsupported_destination', 'helper_downgraded'] as const)(
+    'explains ordinary backups during %s', hold => {
+      render(row({laterSeries: true, hold}));
+      expect(screen.getByTestId('seed-hold')).toHaveTextContent('Ordinary backups continue.');
+      if (hold === 'stalled') expect(screen.getByTestId('seed-hold')).toHaveTextContent('This backup stopped making progress in parts.');
+      expect(screen.getByTestId('seed-series')).not.toHaveTextContent(/seeding|checkpoint/i);
+    });
+
+  it.each(['pause', 'resume'])('can %s just the parts', async action => {
+    request.mockResolvedValue(Response.json({}));
+    render(row({laterSeries: true, hold: action === 'pause' ? null : 'paused'}));
+    const button = screen.getByTestId('seed-' + action);
+    expect(button).toHaveAccessibleName(/backup in parts/i);
+    fireEvent.click(button);
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(request).toHaveBeenCalledWith('/backup/seed-series/s1/' + action, {method: 'POST'});
+    expect(showToast).toHaveBeenCalledWith({type: 'success', message: expect.stringMatching(/backup in parts/i)});
+  });
+});
+
 describe('checkpoint coverage', () => {
+  it.each([
+    [0, 24, '0 / 24'],
+    [9, 24, '9 / 24'],
+    [10, 10, '10 / 10'],
+    [undefined, 24, '12 / 24'],
+    [undefined, 10, '10 / 10'],
+  ] as const)('uses file coverage %s with inventory %s', (filesCoveredOnly, filesInventoried, expected) => {
+    render(row({ filesCoveredOnly, filesInventoried, phase: 'reconciling' }));
+    expect(screen.getByText('Files covered: ' + expected)).toBeVisible();
+  });
+
+  it('shows the running phase and time left during a wait', () => {
+    const view = render(row());
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Backing up files');
+    view.rerender(row({ jobPhase: 'checking' }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Checking files');
+    view.rerender(row({ jobPhase: 'checking', phaseFiles: 1234 }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Files checked: 1,234');
+    view.rerender(row({ jobPhase: 'waiting_for_previous_writer', writerWaitUntil: new Date(Date.now() + 300000).toISOString() }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent(/session to end.*up to 5 min left/);
+    view.rerender(row({ jobPhase: 'publishing' }));
+    expect(screen.getByTestId('seed-phase')).toHaveTextContent('Publishing backup');
+  });
+
+  it('marks previous coverage as provisional until a lower current figure arrives', () => {
+    const view = render(row({ bytesRecalculating: true }));
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('1.00 KB backed up (recalculating)');
+    view.rerender(row({ bytesCovered: 512 }));
+    expect(screen.getByTestId('seed-coverage')).toHaveTextContent('25% of 2.00 KB backed up');
+  });
+
+  it('shows the reported writer wait without an estimated time', () => {
+    render(row({writerPhase: 'waiting_for_previous_writer'}));
+    expect(screen.getByText("Waiting for the previous backup run's session to end")).toBeVisible();
+  });
+
   it('shows promoted coverage, checkpoint times and notices', () => {
     render(row({ lastAdvanceAt: '2026-01-02T12:00:00Z', nextEligibleAt: '2099-01-03T12:00:00Z',
       liveRoots: 1, restartedFromBytes: 4096 }));

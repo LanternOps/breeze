@@ -43,6 +43,7 @@ const WRITERS: Record<string, Classification> = {
   'src/routes/flowLimits.ts': { sites: 2, kind: 'no-agent-settings', reason: 'settings.flows.<limit> only (path-level jsonb_set; Tool Catalog W05 #5220)' },
   // 7th site: a reactivated partner's slug, written after its restore (slug only).
   'src/routes/orgs.ts': { sites: 7, kind: 'invalidates', via: 'invalidateAgentOrgSettingsCaches' },
+  'src/routes/orgSettingsSections.ts': { sites: 1, kind: 'invalidates', via: 'invalidateAgentOrgSettingsCaches' },
   'src/routes/partnerTrust.ts': { sites: 1, kind: 'no-agent-settings', reason: 'partners.trustReviewRequestedAt only' },
   'src/services/accounting/accountingMappingService.ts': { sites: 1, kind: 'no-agent-settings', reason: 'organizations billing address columns only' },
   'src/services/aiAgents/impactWeights.ts': { sites: 1, kind: 'no-agent-settings', reason: 'partners.aiImpactWeights only' },
@@ -66,7 +67,7 @@ const WRITERS: Record<string, Classification> = {
   'src/services/softwareDownloadPolicy.ts': { sites: 1, kind: 'no-agent-settings', reason: 'organizations.settings.softwareDownloadPolicy only (read-modify-write)' },
   'src/services/tenantCascade.ts': { sites: 3, kind: 'no-agent-settings', reason: 'partners service_management_mode/psa connection reset only' },
   'src/services/tenantOffboarding.ts': { sites: 14, kind: 'no-agent-settings', reason: 'offboarding lifecycle columns and settings archive/merge markers only' },
-  'src/services/unassignedPool/incidentActions.ts': { sites: 1, kind: 'no-agent-settings', reason: 'partners.deployKeyEnrollmentEnabled only' },
+  'src/services/unassignedPool/incidentActions.ts': { sites: 2, kind: 'no-agent-settings', reason: 'partners.deployKeyEnrollmentEnabled and holdingAreaTechnicianAccess only' },
 };
 
 const API_ROOT = join(import.meta.dirname, '..', '..');

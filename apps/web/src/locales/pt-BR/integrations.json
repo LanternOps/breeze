@@ -64,7 +64,8 @@
       "syncNow": "Sincronizar agora",
       "syncFailed": "Não foi possível solicitar a sincronização do locatário.",
       "syncSucceeded": "Sincronização do locatário solicitada.",
-      "connectTenant": "Conectar locatário"
+      "connectTenant": "Conectar locatário",
+      "retestNeedsAttention": "O novo teste foi concluído, mas a conexão ainda precisa de atenção."
     },
     "sync": {
       "lastSynced": "Última sincronização {{relative}}",
@@ -284,8 +285,8 @@
   },
   "connectionHealthPanel": {
     "title": "Integridade das conexões",
-    "allHealthy": "Todas as conexões estão saudáveis",
-    "allHealthyDetail": "As integrações conectadas são verificadas automaticamente. Os problemas aparecem aqui e ao lado da integração na lista.",
+    "allHealthy": "Nenhum problema nas conexões que você pode ver",
+    "allHealthyDetail": "Isso abrange as integrações conectadas que o Breeze verifica automaticamente e às quais você tem acesso. Os problemas aparecem aqui e ao lado da integração na lista.",
     "loadError": "Não foi possível carregar a integridade das conexões.",
     "retry": "Tentar novamente",
     "since": "desde {{time}}",
@@ -394,7 +395,17 @@
     "hideKey": "Ocultar chave",
     "showKey": "Mostrar chave",
     "updateConnection": "Atualizar conexão",
-    "saveAndVerify": "Salvar e verificar"
+    "saveAndVerify": "Salvar e verificar",
+    "chooseOrganization": "Um Google Workspace pertence a uma organização. Escolha a organização para ver ou conectar o Workspace dela.",
+    "needsAttention": "Requer atenção",
+    "checkFailedAt": "A última verificação desta conexão falhou ({{time}}). O Breeze não pode usar o Workspace até que isso seja corrigido.",
+    "checkFailed": "A última verificação desta conexão falhou. O Breeze não pode usar o Workspace até que isso seja corrigido.",
+    "loadFailed": "Não foi possível carregar a conexão do Google Workspace",
+    "disconnectConfirm": {
+      "title": "Desconectar o Google Workspace?",
+      "message": "O Breeze exclui a chave de conta de serviço armazenada de {{domain}}, e as ferramentas do Google Workspace deixam de funcionar para esta organização. Para conectar novamente, você precisa do arquivo da chave. Nada muda no Google."
+    },
+    "pasteTheKeyAgain": "(cole novamente: a chave armazenada pertence ao domínio ou administrador anterior)"
   },
   "huntressIntegration": {
     "disconnect": "Desconectar",
@@ -621,7 +632,14 @@
     "unmappedWorkloads": "Cargas de trabalho não mapeadas",
     "unmappedWorkloadsSummary": "{{customers}} clientes não mapeados, {{devices}} cargas de trabalho",
     "workloadMappingHelp": "Mapeie cada cliente do provedor para uma organização do Breeze. As cargas de trabalho dos clientes não mapeados são contadas, mas nunca armazenadas.",
-    "deleteWorkloadsConfirm": "Excluir \"{{name}}\"? As cargas de trabalho sincronizadas e o histórico serão removidos do Breeze. O produto de backup permanece inalterado."
+    "deleteWorkloadsConfirm": "Excluir \"{{name}}\"? As cargas de trabalho sincronizadas e o histórico serão removidos do Breeze. O produto de backup permanece inalterado.",
+    "errorLoadCustomers": "Não foi possível carregar os clientes desta conexão",
+    "remapConfirm": {
+      "title": "Alterar a organização de {{customer}}?",
+      "message": "{{customer}} passa de {{from}} para {{to}}. O Breeze exclui agora os dispositivos armazenados ({{devices}}) e o histórico de backup deles. A próxima sincronização traz os dispositivos de volta na nova organização, mas não o histórico anterior. Os backups no provedor não são afetados.",
+      "confirm": "Alterar e excluir",
+      "unmapMessage": "{{customer}} deixará de pertencer a {{from}}. O Breeze exclui agora os dispositivos armazenados ({{devices}}) e o histórico de backup deles. Os dispositivos não voltam até você escolher novamente uma organização para {{customer}}; o histórico anterior não é recuperado. Os backups no provedor não são afetados."
+    }
   },
   "linkSubscriptionPicker": {
     "couldNotLoadContractsForThisOrganizationClose": "Não foi possível carregar contratos para esta organização. Feche e tente novamente.",
@@ -642,7 +660,8 @@
     "billingQuantityRequired": "Informe uma quantidade de faturamento do Breeze.",
     "billingQuantityInvalid": "Informe zero ou um número positivo com até duas casas decimais.",
     "trackQuantityForDrift": "Acompanhar a quantidade informada pelo Pax8 para detectar divergências (nunca sobrescreve a cobrança do Breeze)",
-    "linkSubscription": "Vincular assinatura"
+    "linkSubscription": "Vincular assinatura",
+    "lineCreatedNotLinked": "A linha do contrato foi criada, mas a assinatura ainda não está vinculada. Uma nova tentativa refaz apenas o vínculo e não adiciona uma segunda linha."
   },
   "m365Integration": {
     "connectionVerifiedAndSaved": "Conexão verificada e salva.",
@@ -719,7 +738,9 @@
     "tenantIdGuidHint": "Use o ID do diretório (locatário), um GUID, na Visão geral do registro de aplicativo do Entra, não o domínio contoso.onmicrosoft.com.",
     "savingRequiresMfa": " Salvar exige verificação de MFA.",
     "clientSecretPlaceholder": "segredo do cliente do app",
-    "clientSecretStoredPlaceholder": "•••••••••• (armazenado, criptografado)"
+    "clientSecretStoredPlaceholder": "•••••••••• (armazenado, criptografado)",
+    "loadFailed": "Não foi possível carregar a conexão do Microsoft 365",
+    "enterTheSecretAgain": "(insira novamente: o segredo armazenado pertence ao locatário ou aplicativo anterior)"
   },
   "psaConnectionList": {
     "ticketsCompaniesAndConfigs": "Ingressos, empresas e configurações",
@@ -874,7 +895,9 @@
     "observingQuantity": "observando quantidade",
     "observationPaused": "observação pausada",
     "pauseObservations": "Pausar observações",
-    "resumeObservations": "Retomar observações"
+    "resumeObservations": "Retomar observações",
+    "searchSubscriptions": "Pesquisar por produto, fornecedor ou empresa",
+    "subscriptionsLoadFailed": "Não foi possível carregar as assinaturas"
   },
   "accountingProviders": {
     "connected": "Conectado",
@@ -974,7 +997,11 @@
     "reconciliationError": "A reconciliação de estornos de pagamento não está em execução: {{reason}} Substitua a chave Stripe por uma que possa ler Eventos.",
     "revocationCredentialUnavailable": "Não foi possível cancelar {{count}} link(s) de pagamento on-line porque a chave do Stripe que os criou não está mais disponível. Esses links ainda podem ser pagáveis no Stripe — cancele-os no seu painel do Stripe e reemita as faturas.",
     "revocationChargedRepair": "{{count}} link(s) de pagamento on-line foram pagos depois que o Breeze pediu ao Stripe para cancelá-los. O dinheiro é real — concilie esses pagamentos (e reembolse se a fatura já tiver sido quitada de outra forma).",
-    "revocationBlocked": "Não foi possível cancelar {{count}} link(s) de pagamento on-line — o Stripe recusou a solicitação com a chave cadastrada. Salve uma chave do Stripe válida para tentar novamente, ou cancele os links no seu painel do Stripe."
+    "revocationBlocked": "Não foi possível cancelar {{count}} link(s) de pagamento on-line — o Stripe recusou a solicitação com a chave cadastrada. Salve uma chave do Stripe válida para tentar novamente, ou cancele os links no seu painel do Stripe.",
+    "disconnectConfirm": {
+      "title": "Desconectar o Stripe?",
+      "message": "Os clientes não poderão mais pagar faturas online, os links de pagamento abertos são cancelados e a chave armazenada é removida. Os pagamentos já recebidos permanecem. Para conectar novamente, insira uma chave do Stripe."
+    }
   },
   "unifiIntegration": {
     "failedToSaveSiteMappings": "Falha ao salvar mapeamentos de sites.",
@@ -1112,6 +1139,9 @@
     "failedToTestKey": "Falha ao testar a chave de API.",
     "failedToUpdateKey": "Falha ao atualizar a chave de API.",
     "hostsIncompleteBanner": "Não foi possível ler pelo menos uma chave de API, então esta lista pode estar sem alguns sites. Salvar nunca remove o mapeamento de um site que não está sendo exibido.",
+    "hostsKeysRejected": "O UniFi rejeitou estas chaves de API: {{keys}}. Substitua a chave no cartão de chaves de API desta página e depois atualize.",
+    "hostsKeysRejectedAction": "Ir para as chaves de API",
+    "hostsLoadFailed": "Não foi possível carregar os hosts do UniFi. Tente novamente com Atualizar.",
     "keyAdd": "Adicionar chave",
     "keyAdded": "Chave de API adicionada",
     "keyApiKeyPlaceholder": "Chave de API do UniFi Site Manager",
@@ -1158,7 +1188,12 @@
     "runKeyResults": "Mostrar resultados por chave",
     "runKeySeen": "{{hosts}} hosts, {{sites}} sites",
     "saveNeedsReload": "Esses mapeamentos mudaram em outra aba ou sessão. Recarregue a página e salve novamente.",
-    "viaKey": "pela chave {{label}}"
+    "viaKey": "pela chave {{label}}",
+    "mappingsLoadFailed": "Não foi possível carregar os mapeamentos de sites salvos",
+    "disconnectConfirm": {
+      "title": "Desconectar o UniFi?",
+      "message": "A sincronização para e isto é excluído para todas as organizações: as chaves de API armazenadas, todos os mapeamentos de sites, os coletores com suas chaves de controlador, os dispositivos UniFi sincronizados com sua telemetria e o histórico de sincronização. Não é possível desfazer."
+    }
   },
   "webhookEditor": {
     "failedToSaveWebhook": "Falha ao salvar o webhook",
@@ -1306,7 +1341,9 @@
     "disconnectConfirm": {
       "title": "Desconectar do {{provider}}?",
       "message": "O Breeze vai parar de sincronizar com o {{provider}} e remover a conexão no {{provider}}. Você pode se reconectar a qualquer momento.",
-      "confirm": "Desconectar"
+      "confirm": "Desconectar",
+      "messageLocal": "O Breeze para de sincronizar com {{provider}}. Você pode reconectar a qualquer momento.",
+      "deletes": "Excluídos no Breeze: o acesso armazenado, as configurações de sincronização e todos os mapeamentos de clientes, itens, faturas e pagamentos. Os registros em {{provider}} permanecem."
     },
     "reconnectKeepsOrganisation": "Reconectar mantém sua organização atual do {{provider}}. Qualquer outra organização marcada na tela do {{provider}} é liberada.",
     "pendingTenant": "Escolher uma organização",
@@ -1423,12 +1460,11 @@
     "errorSync": "Não foi possível enfileirar a sincronização.",
     "errorDelete": "Não foi possível excluir a conexão.",
     "errorMap": "Não foi possível atualizar o mapeamento do locatário.",
+    "errorMappedElsewhere": "Este locatário já está mapeado pela conexão \"{{connection}}\". Remova primeiro o mapeamento nela.",
     "errorLink": "Não foi possível vincular o endpoint.",
     "errorLoadTenants": "Não foi possível carregar os locatários do provedor. Tente novamente.",
     "errorLoadEndpoints": "Não foi possível carregar os endpoints. Tente novamente.",
-    "errorLoadDevices": "Não foi possível carregar os dispositivos",
     "tenantRemapConfirm": "Alterar o mapeamento de {{tenant}} de {{from}} para {{to}} remove os endpoints sincronizados deste locatário de {{from}} e desvincula suas detecções. Eles serão sincronizados novamente com o novo mapeamento. Continuar?",
-    "devicesTruncated": "Exibindo os primeiros 200 dispositivos.",
     "createdToast": "Conexão adicionada",
     "savedToast": "Conexão salva",
     "deletedToast": "Conexão excluída",
@@ -1513,7 +1549,6 @@
     "stateAsOf": "leitura: {{time}}",
     "health": "Integridade",
     "device": "Dispositivo",
-    "selectDevice": "Selecionar dispositivo",
     "link": "Vincular",
     "healthValue": {
       "healthy": "Íntegro",
@@ -1548,7 +1583,9 @@
     "pushTestError": "Não foi possível enviar o evento de teste.",
     "pushTestNote": "O evento de teste pode levar alguns minutos para chegar.",
     "pushLast": "Último evento push: {{relative}}",
-    "pushNone": "Nenhum evento push recebido ainda"
+    "pushNone": "Nenhum evento push recebido ainda",
+    "linkDevice": "Vincular a um dispositivo",
+    "linkEndpointTitle": "Vincular {{name}} a um dispositivo"
   },
   "externalMatch": {
     "suggested": "Sugerido: {{target}}",

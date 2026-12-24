@@ -3,9 +3,11 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { cn, widthPercentClass } from '@/lib/utils';
-import { fetchWithAuth } from '@/stores/auth';
+import { getJwtClaims } from '@/lib/authScope';
+import { handleActionError, runAction } from '@/lib/runAction';
+import { fetchWithAuth, useAuthStore } from '@/stores/auth';
 import AccessReviewList, { type AccessReview } from './AccessReviewList';
-import AccessReviewForm from './AccessReviewForm';
+import AccessReviewForm, { type AccessReviewFormValues } from './AccessReviewForm';
 import { formatDate as formatLocaleDate } from '@/lib/dateTimeFormat';
 import { asList } from '@/lib/asList';
 import { csvRow } from '@/lib/csvExport';
@@ -74,15 +76,6 @@ type ReviewerOption = {
   id: string;
   name: string;
   email: string;
-};
-
-type AccessReviewFormValues = {
-  name: string;
-  description?: string;
-  scope: 'current' | 'organization' | 'partner';
-  reviewerIds?: string[];
-  dueDate?: string;
-  notifyReviewers?: boolean;
 };
 
 type DeadlineStatus = {
@@ -188,6 +181,8 @@ export default function AccessReviewPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [submitting, setSubmitting] = useState(false);
   const [reviewers, setReviewers] = useState<ReviewerOption[]>([]);
+  const ownUserId = useAuthStore((state) => state.user?.id);
+  const otherReviewers = useMemo(() => reviewers.filter((reviewer) => reviewer.id !== ownUserId), [ownUserId, reviewers]);
   const [reviewersError, setReviewersError] = useState<string>();
   const [decisionFilter, setDecisionFilter] = useState<AccessReviewDecision | 'all'>('all');
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
@@ -280,7 +275,7 @@ export default function AccessReviewPage() {
   };
 
   const handleNotifyReviewers = useCallback(
-    async (context: { id: string; name: string; dueDate?: string; reviewerIds?: string[] }) => {
+    async (context: { id: string; name: string; dueDate?: string; reviewerId?: string | null; created?: boolean }) => {
       if (!context.id) return false;
       setNotifying(true);
       setError(undefined);
@@ -288,12 +283,7 @@ export default function AccessReviewPage() {
         const outcome = await requestReviewerNotification(fetchWithAuth, context.id);
 
         if (outcome.emailed) {
-          // Reviews persist a single assigned reviewer; only that user is emailed.
-          const extra = (context.reviewerIds?.length ?? 0) > 1;
-          showToast({
-            type: extra ? 'warning' : 'success',
-            message: t(/* i18n-dynamic */ extra ? 'accessReviewPage.assignedReviewerEmailedOnly' : 'accessReviewPage.reviewersEmailed')
-          });
+          showToast({ type: 'success', message: t('accessReviewPage.reviewersEmailed') });
           return true;
         }
 
@@ -308,11 +298,9 @@ export default function AccessReviewPage() {
           request_failed: 'accessReviewPage.fallbackRequestFailed'
         };
 
-        const reviewerEmails = (context.reviewerIds ?? [])
-          .map((id) => reviewers.find((reviewer) => reviewer.id === id)?.email)
-          .filter((email): email is string => Boolean(email));
+        const reviewerEmail = reviewers.find((reviewer) => reviewer.id === context.reviewerId)?.email;
 
-        if (reviewerEmails.length === 0) {
+        if (!reviewerEmail) {
           throw new Error(
             `${t(/* i18n-dynamic */ fallbackReasonKeys[outcome.reason])} ${t('accessReviewPage.noReviewerEmailsAvailableForNotifications')}`
           );
@@ -330,55 +318,59 @@ export default function AccessReviewPage() {
             type: 'warning',
             message: t('accessReviewPage.fallbackToMailClient', { reason: t(/* i18n-dynamic */ fallbackReasonKeys[outcome.reason]) })
           });
-          window.location.href = `mailto:${reviewerEmails.join(',')}?subject=${subject}&body=${body}`;
+          window.location.href = `mailto:${reviewerEmail}?subject=${subject}&body=${body}`;
           return true;
         }
 
         throw new Error(t('accessReviewPage.unableToLaunchEmailNotification'));
       } catch (err) {
-        setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+        // Sticky, and outside the window, which closes after a review was created.
+        const reason = err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred');
+        showToast({
+          type: 'error',
+          message: context.created ? t('accessReviewPage.createdButNotNotified') : t('accessReviewPage.reviewerNotNotified'),
+          detail: reason,
+          duration: 0
+        });
         return false;
       } finally {
         setNotifying(false);
       }
     },
-    [reviewers]
+    [reviewers, t]
   );
 
   const handleCreateSubmit = async (values: AccessReviewFormValues) => {
     setSubmitting(true);
     try {
-      const response = await fetchWithAuth('/access-reviews', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: values.name,
-          description: values.description,
-          dueDate: values.dueDate ? new Date(values.dueDate).toISOString() : undefined,
-          reviewerId: values.reviewerIds?.[0],
-          reviewerIds: values.reviewerIds,
-          scope: values.scope
-        })
+      const result = await runAction<{ id: string }>({
+        request: () => fetchWithAuth('/access-reviews', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: values.name,
+            description: values.description,
+            dueDate: values.dueDate ? new Date(values.dueDate).toISOString() : undefined,
+            reviewerId: values.reviewerId || undefined
+          })
+        }),
+        errorFallback: t('accessReviewPage.failedToCreateAccessReview'),
+        successMessage: t('accessReviewPage.reviewCreated')
       });
 
-      if (!response.ok) {
-        throw new Error(t('accessReviewPage.failedToCreateAccessReview'));
-      }
-
-      const result = await response.json();
-
-      if (values.notifyReviewers && values.reviewerIds && values.reviewerIds.length > 0) {
+      if (values.notifyReviewer && values.reviewerId) {
         await handleNotifyReviewers({
           id: result.id,
           name: values.name,
           dueDate: values.dueDate,
-          reviewerIds: values.reviewerIds
+          reviewerId: values.reviewerId,
+          created: true
         });
       }
 
       await fetchReviews();
       handleCloseModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+      handleActionError(err, t('accessReviewPage.failedToCreateAccessReview'));
     } finally {
       setSubmitting(false);
     }
@@ -511,18 +503,17 @@ export default function AccessReviewPage() {
 
     setSubmitting(true);
     try {
-      const response = await fetchWithAuth(`/access-reviews/${selectedReview.id}/complete`, {
-        method: 'POST'
+      await runAction({
+        request: () => fetchWithAuth(`/access-reviews/${selectedReview.id}/complete`, { method: 'POST' }),
+        errorFallback: t('accessReviewPage.failedToCompleteReview'),
+        successMessage: t('accessReviewPage.reviewCompleted')
       });
-
-      if (!response.ok) {
-        throw new Error(t('accessReviewPage.failedToCompleteReview'));
-      }
 
       await fetchReviews();
       handleCloseModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('accessReviewPage.anErrorOccurred'));
+      // The reason is in a toast, above the window, which stays open.
+      handleActionError(err, t('accessReviewPage.failedToCompleteReview'));
     } finally {
       setSubmitting(false);
     }
@@ -701,7 +692,9 @@ export default function AccessReviewPage() {
         onSubmit={handleCreateSubmit}
         onCancel={handleCloseModal}
         loading={submitting}
-        reviewers={reviewers}
+        reviewers={otherReviewers}
+        reviewersError={reviewersError}
+        covers={getJwtClaims().scope === 'organization' ? 'organization' : 'partner'}
       />
 
       {/* Review Detail Modal */}
@@ -1081,7 +1074,7 @@ export default function AccessReviewPage() {
                         id: selectedReview.id,
                         name: selectedReview.name,
                         dueDate: selectedReview.dueDate,
-                        reviewerIds: selectedReview.reviewerId ? [selectedReview.reviewerId] : []
+                        reviewerId: selectedReview.reviewerId
                       })
                     }
                     disabled={notifying || !selectedReview.reviewerId}

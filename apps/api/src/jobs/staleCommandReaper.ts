@@ -1,3 +1,4 @@
+import { clearBackupWriterPhase } from '../services/backupWriterPhase';
 import { RESTORE_POINT_PAYLOAD_KEY, SOFTWARE_INSTALL_SERVER_TIMEOUT_MS } from '@breeze/shared';
 import { REMOTE_SESSION_ACTIVE_MAX_AGE_MS } from '../services/remoteSessionStaleness';
 import { Job, Queue, Worker } from 'bullmq';
@@ -36,6 +37,7 @@ import { DEFAULT_OFFLINE_THRESHOLD_MINUTES } from '../services/deviceLiveness';
 import { UNINSTALL_REASON_DEVICE_REMOVE } from '../services/deviceUninstallDrain';
 import { captureException } from '../services/sentry';
 import { releaseFilesystemScanGenerationForCommand } from '../services/filesystemScanGenerationRelease';
+import { failSensitiveDataScanWithoutResult } from '../services/sensitiveDataScanClose';
 import { failVaultSyncWithoutResult } from '../services/vaultSyncPersistence';
 import { finalizeContainmentAction } from '../services/incidentContainmentResults';
 import { recordBackupCommandTimeout, recordRestoreTimeout } from '../services/backupMetrics';
@@ -357,6 +359,20 @@ export async function propagateTimedOutDeviceCommand(params: {
     }
   }
 
+  // #5137 — a sensitive_data_scan that expired undelivered or never answered
+  // leaves its scan row `running` otherwise, holding a scan slot. Contained
+  // like the blocks above, in a savepoint for the manual mark-timed-out route's
+  // request transaction.
+  if (params.commandType === CommandTypes.SENSITIVE_DATA_SCAN) {
+    try {
+      await withDbTransactionIfHeld(() =>
+        failSensitiveDataScanWithoutResult(db, { payload, error: errorMsg, completedAt }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to close the sensitive-data scan for timed-out command ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
   // #11905 — a vault_sync that never answers leaves its vault `pending`
   // forever otherwise: the Sync route marks it pending before queueing, and
   // only an agent result moved it on. This covers both clocks and a delivery
@@ -369,6 +385,55 @@ export async function propagateTimedOutDeviceCommand(params: {
         failVaultSyncWithoutResult({ commandId, payload, reason: errorMsg, completedAt }));
     } catch (err) {
       console.error(`[StaleCommandReaper] Failed to record the vault sync outcome for timed-out command ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  // #14640 W1: a policy uninstall that expired undelivered or timed out
+  // leaves its compliance row `pending` forever otherwise (the compliance pass
+  // reads `pending` as in progress and never queues the title again). Only a
+  // command carrying a policyId is the policy's. Contained like the blocks
+  // above, inside withDbTransactionIfHeld for the manual mark-timed-out
+  // route's request transaction. A late real result still overwrites the
+  // settled row.
+  if (
+    params.commandType === CommandTypes.SOFTWARE_UNINSTALL
+    && typeof payload?.policyId === 'string' && payload.policyId.length > 0
+  ) {
+    try {
+      const { settleSoftwareUninstallWithoutResult } = await import('../routes/agents/helpers');
+      const expired = params.kind === 'expired';
+      await withDbTransactionIfHeld(() => settleSoftwareUninstallWithoutResult(db, {
+        commandId,
+        payload,
+        status: expired ? 'expired' : 'timeout',
+        message: expired
+          ? 'Expired before the device checked in'
+          : 'Timed out waiting for the device to report the uninstall result',
+      }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to settle the compliance row for timed-out uninstall ${commandId}:`, err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
+
+  // #8959 W3b: a removal-run uninstall that expired undelivered or timed out
+  // settles its run target from the run's commands (this row now reads as
+  // expired or failed) and recounts the run. Contained like the blocks above,
+  // in a savepoint for the manual mark-timed-out route's request transaction.
+  // A late real result re-derives the target again.
+  if (
+    params.commandType === CommandTypes.SOFTWARE_UNINSTALL
+    && typeof payload?.removalRunId === 'string' && payload.removalRunId.length > 0
+    && params.deviceId
+  ) {
+    const deviceId = params.deviceId;
+    try {
+      const { removalRunIdFromPayload, settleRemovalTarget } = await import('../services/softwareRemoval/outcomes');
+      const runId = removalRunIdFromPayload(payload);
+      if (runId) await withDbTransactionIfHeld(() => settleRemovalTarget(db, { runId, deviceId }));
+    } catch (err) {
+      console.error(`[StaleCommandReaper] Failed to settle the removal target for timed-out uninstall ${commandId}:`, err);
       captureException(err instanceof Error ? err : new Error(String(err)));
     }
   }
@@ -698,6 +763,10 @@ export async function reapStaleDeviceCommands(): Promise<number> {
         ? and(
             eq(deviceCommands.id, cmd.id),
             eq(deviceCommands.status, 'sent'),
+            cmd.type === CommandTypes.BACKUP_RESTORE
+              ? sql`${deviceCommands.payload}->'restoreProgress' IS NOT DISTINCT FROM
+                  ${JSON.stringify((cmd.payload as Record<string, unknown> | null)?.restoreProgress) ?? null}::jsonb`
+              : undefined,
             cmd.executedAt
               ? eq(deviceCommands.executedAt, cmd.executedAt)
               : isNull(deviceCommands.executedAt),
@@ -1551,6 +1620,7 @@ async function reapBackupJobRow(
       completedAt: now,
       updatedAt: now,
       errorLog,
+      seedResult: clearBackupWriterPhase(),
     })
     .where(
       and(
@@ -1719,12 +1789,20 @@ async function databaseRefusesWrites(): Promise<boolean> {
   return first.read_only;
 }
 
+function hasOnlySeedInventory(result: unknown) {
+  const frame = result as { seedEntriesInventoried?: number; seedFilesInventoried?: number; phaseFiles?: number } | null;
+  if (frame?.phaseFiles) return false;
+  return Number(frame?.seedEntriesInventoried ?? frame?.seedFilesInventoried) > 0;
+}
+
 // A fresh inventory report can pass the ordinary progress cutoff. Include
 // these jobs explicitly and repeat this predicate on the terminal write.
 function inventoryOnlyTimeout(cutoff: Date) {
   return sql`${backupJobs.seedOrdinal} IS NOT NULL
     AND COALESCE(${backupJobs.startedAt}, ${backupJobs.createdAt}) <= ${cutoff.toISOString()}
-    AND (${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
+    AND COALESCE(${backupJobs.seedResult}->>'seedEntriesInventoried',
+      ${backupJobs.seedResult}->>'seedFilesInventoried')::bigint > 0
+    AND COALESCE((${backupJobs.seedResult}->>'phaseFiles')::bigint, 0) = 0
     AND COALESCE(${backupJobs.transferredSize}, 0) = 0 AND COALESCE(${backupJobs.fileCount}, 0) = 0
     AND COALESCE(${backupJobs.verifiedSize}, 0) = 0 AND COALESCE(${backupJobs.verifiedFiles}, 0) = 0`;
 }
@@ -1796,7 +1874,9 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
     if (!livenessRef || !transferRef) continue;
 
     const deviceOffline = isDeviceOfflineForReap(job.deviceStatus, job.deviceLastSeenAt);
-    const noTransferWindowMs = backupNoTransferWindowMs(job.totalSize, job.transferredSize);
+    // Size the stall window from remaining work, including progress through reused files.
+    const processed = (job.seedResult as { bytesProcessed?: number } | null)?.bytesProcessed;
+    const noTransferWindowMs = backupNoTransferWindowMs(job.totalSize, processed ?? job.transferredSize);
 
     let errorMsg: string | null = null;
     if (liveness && now - countedFrom(liveness) > BACKUP_STALL_TIMEOUT_MS) {
@@ -1810,7 +1890,7 @@ async function reapStaleBackupJobsInWindow(now: number, windowStart: number): Pr
       errorMsg = 'Device went offline during backup';
     } else if (
       job.seedOrdinal != null && (job.startedAt ?? job.createdAt) <= inventoryCutoff &&
-      Number((job.seedResult as { seedFilesInventoried?: number } | null)?.seedFilesInventoried) > 0 &&
+      hasOnlySeedInventory(job.seedResult) &&
       !job.transferredSize && !job.fileCount && !job.verifiedSize && !job.verifiedFiles
     ) {
       errorMsg = 'seed_inventory_timeout';
@@ -2004,6 +2084,11 @@ export async function reapCommandlessPendingRestores(): Promise<number> {
  * reverts lands back in the `pending|queued|running` predicate, and the next
  * cycle (not this one) is where the script reaper should judge its deadline.
  */
+async function reapRemovalTargets(): Promise<number> {
+  const { repairRemovalTargets } = await import('../services/softwareRemoval/outcomes');
+  return repairRemovalTargets();
+}
+
 export const REAPER_DOMAINS = [
   ['deviceCommands', reapStaleDeviceCommands],
   ['scriptExecutions', reapStaleScriptExecutions],
@@ -2011,6 +2096,8 @@ export const REAPER_DOMAINS = [
   ['patchJobResults', reapStalePatchJobResults],
   ['deploymentDevices', reapStaleDeploymentDevices],
   ['softwareDeploymentResults', reapStaleSoftwareDeploymentResults],
+  // #8959 W3b: open removal-run targets whose settle was lost.
+  ['removalTargets', reapRemovalTargets],
   ['remoteSessions', reapStaleRemoteSessions],
   ['backupJobs', reapStaleBackupJobs],
   ['commandlessRestores', reapCommandlessPendingRestores],

@@ -1,19 +1,27 @@
-import { useState, useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Loader2, X } from "lucide-react";
-import { fetchWithAuth } from "../../../stores/auth";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { useFeatureDirty } from "./featureEditing";
 import MspTradeNote from "./MspTradeNote";
+import { usePickerRows } from "./usePickerRows";
+import { ErrorState, StateRegion } from "../../shared/states";
 type PolicyOption = {
   id: string;
   name: string;
   /** Present on `/configuration-policies/eligible-parents` rows (#5080). */
   ownerScope?: "organization" | "partner";
+  orgId?: string | null;
 };
 type PolicyLinkSelectorProps = {
   fetchUrl: string;
   selectedId: string | null;
+  /** The name of the selected policy, when the page knows it and the list may not hold it. */
+  selectedName?: string;
+  /** The organization that owns it, when the page knows it. */
+  selectedOrgId?: string | null;
+  /** The words beside a policy's name for the organization that owns it; null for none. */
+  ownerLabel?: (orgId: string) => string | null;
   onSelect: (id: string | null) => void;
   onPolicyNameResolved?: (name: string) => void;
   /** Filter out this ID from the options (e.g. to exclude the current policy) */
@@ -22,121 +30,152 @@ type PolicyLinkSelectorProps = {
 export default function PolicyLinkSelector({
   fetchUrl,
   selectedId,
+  selectedName,
+  selectedOrgId,
+  ownerLabel,
   onSelect,
   onPolicyNameResolved,
   excludeId,
 }: PolicyLinkSelectorProps) {
   useTranslation("policies");
   const { markDirty } = useFeatureDirty();
-  const [options, setOptions] = useState<PolicyOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      setLoading(true);
-      try {
-        const response = await fetchWithAuth(fetchUrl);
-        if (!response.ok)
-          throw new Error(
-            i18n.t(
-              "policies:configurationPolicies.featureTabs.policyLinkSelector.failedToFetchPolicies",
-            ),
-          );
-        const json = await response.json();
-        const list = Array.isArray(json.data)
-          ? json.data
-          : Array.isArray(json)
-            ? json
-            : [];
-        const mapped: PolicyOption[] = list.map((p: any) => ({
+  // These routes have no search, so every page is read: each policy can be chosen.
+  const { rows, gone, held, total, error, reading, partial, moved, readMore } = usePickerRows(fetchUrl, {
+    all: true,
+    pageBy: "offset",
+  });
+  const options = useMemo<PolicyOption[]>(
+    () =>
+      rows
+        .filter((p) => p.id !== excludeId)
+        .map((p) => ({
           id: p.id,
           name: p.name,
           ownerScope: p.ownerScope === "partner" || p.ownerScope === "organization" ? p.ownerScope : undefined,
-        }));
-        if (!cancelled)
-          setOptions(
-            excludeId ? mapped.filter((o) => o.id !== excludeId) : mapped,
-          );
-      } catch {
-        if (!cancelled) setOptions([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-    load();
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchUrl]);
+          orgId: p.orgId,
+        })),
+    [rows, excludeId],
+  );
   useEffect(() => {
     if (selectedId && onPolicyNameResolved && options.length > 0) {
       const match = options.find((o) => o.id === selectedId);
       if (match) onPolicyNameResolved(match.name);
     }
   }, [selectedId, options, onPolicyNameResolved]);
-  if (loading) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        {i18n.t(
-          "policies:configurationPolicies.featureTabs.policyLinkSelector.loadingPolicies",
-        )}
-      </div>
-    );
+  const labelOf = (name: string, orgId: string | null | undefined, ownerScope?: PolicyOption["ownerScope"]) => {
+    const owner =
+      ownerScope === "partner"
+        ? i18n.t("policies:configurationPolicies.featureTabs.policyLinkSelector.allOrgs")
+        : orgId && ownerLabel?.(orgId);
+    return owner ? `${name} (${owner})` : name;
+  };
+  const selected = options.find((o) => o.id === selectedId);
+  // Its place is the first one from the start, so that no option moves when it is read.
+  function selectedLabel(): string {
+    if (selected) return labelOf(selected.name, selected.orgId, selected.ownerScope);
+    if (selectedName) return labelOf(selectedName, selectedOrgId);
+    if (reading) return i18n.t("common:states.loading");
+    return error
+      ? i18n.t("policies:configurationPolicies.featureTabs.storedChoice.nameNotRead")
+      : i18n.t("policies:configurationPolicies.featureTabs.storedChoice.notInList");
   }
-  if (options.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        {i18n.t(
-          "policies:configurationPolicies.featureTabs.policyLinkSelector.noExistingPoliciesFound",
-        )}
-      </p>
-    );
-  }
-  return (
-    <>
-    <div className="flex items-center gap-2">
-      <select
-        data-testid="policy-link-selector"
-        value={selectedId ?? ""}
-        onChange={(e) => {
-          markDirty();
-          onSelect(e.target.value || null);
-        }}
-        className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-      >
-        <option value="">
-          {i18n.t(
-            "policies:configurationPolicies.featureTabs.policyLinkSelector.selectAPolicy",
-          )}
-        </option>
-        {options.map((opt) => (
-          <option key={opt.id} value={opt.id}>
-            {opt.ownerScope === "partner"
-              ? `${opt.name} (${i18n.t(
-                  "policies:configurationPolicies.featureTabs.policyLinkSelector.allOrgs",
-                )})`
-              : opt.name}
-          </option>
-        ))}
-      </select>
-      {selectedId && (
-        <button
-          type="button"
-          onClick={() => {
-            markDirty();
-            onSelect(null);
-          }}
-          className="inline-flex h-10 w-10 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted"
-          title={i18n.t(
-            "policies:configurationPolicies.featureTabs.policyLinkSelector.clearSelection",
-          )}
-        >
-          <X className="h-4 w-4" />
-        </button>
+  const spinner = (
+    <div role="status" data-state-loading="" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      {i18n.t(
+        "policies:configurationPolicies.featureTabs.policyLinkSelector.loadingPolicies",
       )}
     </div>
-    <MspTradeNote />
-    </>
+  );
+  const none = options.length === 0 && !selectedId;
+  return (
+    <StateRegion
+      className="space-y-2"
+      label={i18n.t("policies:configurationPolicies.featureTabs.policyLinkSelector.selectAPolicy")}
+    >
+      {error && (
+        <div data-feature-dirty-ignore>
+          <ErrorState
+            testId="policy-link-selector-error"
+            title={i18n.t(
+              "policies:configurationPolicies.featureTabs.policyLinkSelector.failedToFetchPolicies",
+            )}
+            message={
+              selectedId
+                ? i18n.t(
+                    "policies:configurationPolicies.featureTabs.policyLinkSelector.currentChoiceKept",
+                  )
+                : undefined
+            }
+            onRetry={readMore}
+          />
+        </div>
+      )}
+      {none && !error && !reading && (
+        <p className="text-sm text-muted-foreground">
+          {i18n.t(
+            "policies:configurationPolicies.featureTabs.policyLinkSelector.noExistingPoliciesFound",
+          )}
+        </p>
+      )}
+      {!none && (
+        <>
+        <div className="flex items-center gap-2">
+          <select
+            data-testid="policy-link-selector"
+            value={selectedId ?? ""}
+            onChange={(e) => {
+              markDirty();
+              onSelect(e.target.value || null);
+            }}
+            className="h-10 flex-1 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+          >
+            <option value="">
+              {i18n.t(
+                "policies:configurationPolicies.featureTabs.policyLinkSelector.selectAPolicy",
+              )}
+            </option>
+            {selectedId && <option value={selectedId}>{selectedLabel()}</option>}
+            {options
+              .filter((opt) => opt.id !== selectedId)
+              .map((opt) => (
+                <option key={opt.id} value={opt.id} disabled={gone.has(opt.id)}>
+                  {labelOf(opt.name, opt.orgId, opt.ownerScope)}
+                </option>
+              ))}
+          </select>
+          {selectedId && (
+            <button
+              type="button"
+              onClick={() => {
+                markDirty();
+                onSelect(null);
+              }}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-md border text-muted-foreground hover:bg-muted"
+              title={i18n.t(
+                "policies:configurationPolicies.featureTabs.policyLinkSelector.clearSelection",
+              )}
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        {partial && !reading && !error && (
+          <p data-testid="policy-link-selector-partial" className="mt-1 text-xs text-muted-foreground">
+            {moved
+              ? i18n.t(
+                  "policies:configurationPolicies.featureTabs.inlineEntityPicker.listMoved",
+                )
+              : i18n.t(
+                  "policies:configurationPolicies.featureTabs.policyLinkSelector.partial",
+                  { shown: held, total },
+                )}
+          </p>
+        )}
+        <MspTradeNote />
+        </>
+      )}
+      {reading && spinner}
+    </StateRegion>
   );
 }

@@ -73,6 +73,15 @@ describe('DeviceLinkedProfilesTab on the shared device list (device_list_v2 on)'
     expect(screen.getByTestId('linked-profiles-dissolve')).toBeInTheDocument();
   });
 
+  it('offers no row selection, so ticking can never open an empty bulk bar (#13852)', async () => {
+    serveGroup({ group: { id: 'g1', orgId: 'org-1', kind: 'multiboot', name: 'Lab machine' }, members: [member('dev-1', null), member('dev-2', null)] });
+    render(<DeviceLinkedProfilesTab deviceId="dev-1" />);
+
+    await screen.findByTestId(`${LIST}-table`);
+    expect(screen.queryByTestId(`${LIST}-table-select-page`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+  });
+
   it('vm_host: the host first, and a Role column that shows only a role the data carries', async () => {
     serveGroup({
       group: { id: 'g-vm', orgId: 'org-1', kind: 'vm_host', name: null },

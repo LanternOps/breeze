@@ -252,6 +252,24 @@ function screen(
   return { granularity: classification.granularity };
 }
 
+/**
+ * The requested paths `runCleanupExecution` would reject before it dispatches
+ * anything, by the same screening: not in the pinned plan, or in it but refused
+ * by today's rules. Dispatches nothing. Lets a caller refuse a call before a
+ * person approves it (#11287).
+ */
+export function undeletableCleanupPaths(params: {
+  os: CleanupOs | null;
+  requestedPaths: string[];
+  candidates: FilesystemCleanupCandidate[];
+}): string[] {
+  const byPath = new Map(params.candidates.map((candidate) => [candidate.path, candidate]));
+  return Array.from(new Set(params.requestedPaths)).filter((path) => {
+    const candidate = byPath.get(path);
+    return !candidate || 'reason' in screen(params.os, candidate);
+  });
+}
+
 export async function runCleanupExecution(params: {
   os: CleanupOs | null;
   requestedPaths: string[];

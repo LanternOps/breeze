@@ -70,9 +70,11 @@ export async function readOwnPartnerGroupIds(partnerId: string, ids: readonly st
  * The partner's organizations a partner group's members may be read in: every
  * organization of the partner except Quick Support organizations and the
  * holding organization (the predicate of `automationOwnerOrgIds` in
- * `automationRuntime.ts`). Callers narrow it further to what they may access.
+ * `automationRuntime.ts`). Callers narrow it further to what they may access;
+ * `onlyOrgId` keeps that one organization, when it is one of them (a
+ * partner-wide flow's run organization, #14682).
  */
-export async function readPartnerOwnerOrgIds(partnerId: string): Promise<string[]> {
+export async function readPartnerOwnerOrgIds(partnerId: string, opts: { onlyOrgId?: string } = {}): Promise<string[]> {
   const rows = await db
     .select({ id: organizations.id })
     .from(organizations)
@@ -80,6 +82,7 @@ export async function readPartnerOwnerOrgIds(partnerId: string): Promise<string[
       eq(organizations.partnerId, partnerId),
       ne(organizations.type, 'quick_support'),
       notHoldingOrgCondition(),
+      opts.onlyOrgId === undefined ? undefined : eq(organizations.id, opts.onlyOrgId),
     ));
   return rows.map((row) => row.id);
 }

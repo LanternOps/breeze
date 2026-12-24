@@ -546,15 +546,21 @@ describe('TicketWorkbench assignee picker', () => {
     expect(screen.getByRole('option', { name: 'MSP staff' })).toBeInTheDocument();
   });
 
-  it('/users failure on assigned ticket: degraded unassign button works', async () => {
+  it('/users failure on assigned ticket: the name is only a name, and More offers Unassign (F8)', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) }, 'fail');
     render(<TicketWorkbench ticketId="tk-1" />);
 
-    const unassignBtn = await screen.findByTestId('ticket-workbench-unassign');
-    expect(unassignBtn).toBeInTheDocument();
+    const name = await screen.findByTestId('ticket-workbench-assignee-name');
+    expect(name).toHaveTextContent('Alice');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(name);
+    expect(name.closest('button')).toBeNull();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/assign'))).toBe(false);
 
-    fireEvent.click(unassignBtn);
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    const unassign = await screen.findByTestId('ticket-workbench-unassign');
+    expect(unassign).toHaveTextContent('Unassign Alice');
+    fireEvent.click(unassign);
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -571,6 +577,8 @@ describe('TicketWorkbench assignee picker', () => {
     const span = await screen.findByTestId('ticket-workbench-unassigned');
     expect(span).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
+    fireEvent.click(screen.getByTestId('ticket-workbench-more'));
+    expect(await screen.findByTestId('ticket-workbench-move-org')).toBeInTheDocument();
     expect(screen.queryByTestId('ticket-workbench-unassign')).toBeNull();
   });
 });
@@ -1539,6 +1547,34 @@ describe('TicketWorkbench pending/on_hold prompt', () => {
     expect(screen.getByTestId('ticket-workbench-status')).toHaveValue('pending');
   });
 
+  it('says the status change was not saved when the resolve form is left by switching tickets', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+
+    await screen.findByTestId('ticket-workbench');
+    fireEvent.change(screen.getByTestId('ticket-workbench-status'), { target: { value: 'resolved' } });
+    expect(screen.getByTestId('ticket-workbench-resolve-form')).toBeInTheDocument();
+    showToast.mockClear();
+
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'warning',
+      message: 'Status change not saved. Add the note and resolve to save it.',
+    }));
+  });
+
+  it('stays quiet when a ticket is left with no form open', async () => {
+    mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }), 'tk-2': makeTicket({ id: 'tk-2', status: 'open' }) });
+    const { rerender } = render(<TicketWorkbench ticketId="tk-1" />);
+
+    await screen.findByTestId('ticket-workbench');
+    showToast.mockClear();
+    rerender(<TicketWorkbench ticketId="tk-2" />);
+
+    expect(showToast).not.toHaveBeenCalled();
+  });
+
   it('cancelling the pending form reverts the select back to the ticket\'s real status', async () => {
     mockTicketApiWithUsers({ 'tk-1': makeTicket({ status: 'open' }) });
     render(<TicketWorkbench ticketId="tk-1" />);
@@ -1781,7 +1817,7 @@ describe('TicketWorkbench host-supplied assignees prop', () => {
     mockTicketApi({ 'tk-1': makeTicket({ assignedTo: 'u-9', assigneeName: 'Alice' }) });
     render(<TicketWorkbench ticketId="tk-1" assignees={null} />);
 
-    await screen.findByTestId('ticket-workbench-unassign');
+    await screen.findByTestId('ticket-workbench-assignee-name');
     expect(screen.queryByTestId('ticket-workbench-assignee')).toBeNull();
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === '/users')).toHaveLength(0);
   });
@@ -1886,6 +1922,54 @@ const makeConfig = (overrides: Partial<TicketConfig> = {}): TicketConfig => ({
     low: { label: 'Low', responseSlaMinutes: null, resolutionSlaMinutes: null }
   },
   ...overrides
+});
+
+describe('TicketWorkbench status select offers only allowed transitions (#14316)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchConfigMock.mockResolvedValue(null);
+  });
+
+  const optionValues = (select: HTMLElement) =>
+    Array.from(select.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
+
+  it('an open ticket does not offer New', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'open' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'pending', 'on_hold', 'resolved', 'closed']);
+  });
+
+  it('a resolved ticket offers only itself, open and closed', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'resolved' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'resolved', 'closed']);
+  });
+
+  it('a closed ticket offers itself and open, and its current status is present', async () => {
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'closed' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    expect(optionValues(select)).toEqual(['open', 'closed']);
+  });
+
+  it('config path keeps same-core custom statuses and omits unreachable core groups', async () => {
+    fetchConfigMock.mockResolvedValue(makeConfig({
+      statuses: [
+        ...makeConfig().statuses,
+        { id: 'st-triage', name: 'Triage', coreStatus: 'open', color: null, sortOrder: 1, isSystem: false, isActive: true },
+      ],
+    }));
+    mockTicketApi({ 'tk-1': makeTicket({ status: 'open' }) });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    const select = await screen.findByTestId('ticket-workbench-status');
+    await waitFor(() => expect(select.querySelectorAll('optgroup').length).toBeGreaterThan(0));
+    expect(screen.getByRole('option', { name: 'Triage' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Open' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'New' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'Waiting on customer' })).toBeInTheDocument();
+  });
 });
 
 describe('TicketWorkbench custom-status select (config path)', () => {
@@ -3132,6 +3216,15 @@ describe('TicketWorkbench move-org action', () => {
 describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  // Create invoice is offered only once the billing totals were read (#14905).
+  const otherwise = (url: string) => (url === '/tickets/tk-1/billing-summary'
+    ? makeJsonResponse({ data: { time: { totalMinutes: 60, billableMinutes: 60, billableAmounts: [] }, parts: { partsCount: 0, billableTotals: [] } } })
+    : makeJsonResponse({ success: true }));
+  const clickCreateInvoice = async () => {
+    await waitFor(() => expect(screen.getByTestId('ticket-workbench-create-invoice')).toBeEnabled());
+    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+  };
+
   const invoiceCalls = () =>
     fetchMock.mock.calls.filter(([url, init]) => init?.method === 'POST' && String(url).includes('/invoice'));
 
@@ -3154,12 +3247,12 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
         }
         return makeJsonResponse({ data: { invoice: { id: 'inv-eur' }, lines: [], blockedByCurrency: [] } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
 
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     const btn = await screen.findByTestId('ticket-assemble-in-EUR');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(invoiceCalls()[0][0]).toBe('/tickets/tk-1/invoice');
@@ -3194,12 +3287,12 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
         }
         return makeJsonResponse({ data: { invoice: { id: 'inv-eur' }, lines: [], blockedByCurrency: [], missingRate: [] } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
 
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     const panel = await screen.findByTestId('ticket-invoice-blocked');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(panel.textContent).toContain('EUR');
@@ -3218,11 +3311,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
       if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
         return makeJsonResponse({ data: { invoice: { id: 'inv-1' }, lines: [], blockedByCurrency: [], missingRate: [] } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1'));
     expect(screen.queryByTestId('ticket-invoice-blocked')).toBeNull();
   });
@@ -3235,11 +3328,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
       if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
         return makeJsonResponse({ data: { invoice: { id: 'inv-1' }, lines: [], blockedByCurrency: [], missingRate: [], heldForHourBlock: { count: 1, hours: 0.5 } } });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/billing/invoices/inv-1'));
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       type: 'warning', message: expect.stringContaining('1 time entry (0.5 hours) is held'),
@@ -3261,17 +3354,40 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
           },
         });
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     const row = await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(row.textContent).toContain('Unrated work');
     expect(row.textContent).toContain('1.50');
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.getByTestId('ticket-invoice-set-rate').getAttribute('href')).toBe('/timesheet');
     expect(screen.getByTestId('ticket-invoice-open-draft').getAttribute('href')).toBe('/billing/invoices/inv-1');
+  });
+
+  it('on 409 ALL_MISSING_RATE leads from each entry to the week and technician it stands on (F4)', async () => {
+    const ticket = makeTicket({ id: 'tk-1' });
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if ((!init?.method || init.method === 'GET') && url === '/tickets/tk-1') return makeJsonResponse({ data: ticket });
+      if (init?.method === 'POST' && url === '/tickets/tk-1/invoice') {
+        return makeJsonResponse({
+          error: '1 billable time entry has no hourly rate in USD',
+          code: 'ALL_MISSING_RATE',
+          details: { missingRate: [{ timeEntryId: 'te-9', ticketId: 'tk-1', description: 'Unrated work', hours: '0.25', day: '2026-06-10', technicianId: 'u-4' }] },
+        }, false, 409);
+      }
+      return otherwise(url);
+    });
+    render(<TicketWorkbench ticketId="tk-1" />);
+    await screen.findByTestId('ticket-workbench');
+    await clickCreateInvoice();
+    await screen.findByTestId('ticket-invoice-missing-rate-te-9');
+    expect(screen.getByTestId('ticket-invoice-set-rate-te-9').getAttribute('href')).toBe('/timesheet#week=2026-06-08&tech=u-4');
+    expect(screen.queryByTestId('ticket-invoice-set-rate')).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it('on 409 ALL_MISSING_RATE lists the entries with the set-rate link and no draft link', async () => {
@@ -3286,11 +3402,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
           details: { missingRate: [{ timeEntryId: 'te-9', ticketId: 'tk-1', description: 'Unrated work', hours: '0.25' }] },
         }, false, 409);
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await screen.findByTestId('ticket-invoice-missing-rate-te-9');
     expect(screen.getByTestId('ticket-invoice-set-rate')).toBeTruthy();
     expect(screen.queryByTestId('ticket-invoice-open-draft')).toBeNull();
@@ -3313,11 +3429,11 @@ describe('TicketWorkbench create-invoice blocked by currency (#3776)', () => {
           },
         }, false, 409);
       }
-      return makeJsonResponse({ success: true });
+      return otherwise(url);
     });
     render(<TicketWorkbench ticketId="tk-1" />);
     await screen.findByTestId('ticket-workbench');
-    fireEvent.click(screen.getByTestId('ticket-workbench-create-invoice'));
+    await clickCreateInvoice();
     await screen.findByTestId('ticket-assemble-in-EUR');
     expect(screen.getByTestId('ticket-invoice-missing-rate-te-9')).toBeTruthy();
   });

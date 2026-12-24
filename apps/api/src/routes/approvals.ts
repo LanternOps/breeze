@@ -40,6 +40,7 @@ import { revokeUserOauthClient } from './lifecycle';
 import { recordActionIntentEvent } from '../services/actionIntents/metrics';
 import { canAccessOrg, canAccessSite, hasPermission, PERMISSIONS } from '../services/permissions';
 import { getDeciderPermissionsForOrg } from '../services/approvals/deciderPermissions';
+import { resolveApprovalDeviceLists } from '../services/approvals/removalDeviceList';
 import {
   isIntentRowLiveAuthorized,
   isIntentRowVisibleToUser,
@@ -155,6 +156,47 @@ function isAfterPendingCursor(
   if (rowMs !== cursorMs) return rowMs < cursorMs;
   return row.id < cursor.id;
 }
+
+/** `?sort=expiringSoonest`: the request that expires first comes first, ties by id. */
+type PendingSort = 'newest' | 'expiringSoonest';
+type PendingRowPosition = { createdAt: Date; expiresAt: Date; id: string };
+
+function compareExpiry(a: { expiresAt: Date; id: string }, b: { expiresAt: Date; id: string }): number {
+  return a.expiresAt.getTime() - b.expiresAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/**
+ * The expiry order has its own cursor, marked with its order: a cursor of one
+ * order read under the other names no position and is ignored, exactly as an
+ * unreadable cursor is.
+ */
+const EXPIRY_CURSOR_PREFIX = 'expiry:';
+
+function encodeCursorFor(sort: PendingSort, row: PendingRowPosition): string {
+  if (sort === 'newest') return encodePendingCursor(row.createdAt, row.id);
+  return Buffer.from(`${EXPIRY_CURSOR_PREFIX}${row.expiresAt.toISOString()}|${row.id}`, 'utf8').toString('base64');
+}
+
+/** The "is this row on a later page" test for `raw`, or null when it names no position in `sort`. */
+function afterCursorFor(sort: PendingSort, raw: string | undefined): ((row: PendingRowPosition) => boolean) | null {
+  if (!raw) return null;
+  if (sort === 'newest') {
+    const cursor = decodePendingCursor(raw);
+    return cursor && ((row) => isAfterPendingCursor(row, cursor));
+  }
+  const decoded = Buffer.from(raw, 'base64').toString('utf8');
+  if (!decoded.startsWith(EXPIRY_CURSOR_PREFIX)) return null;
+  const [iso = '', id = ''] = decoded.slice(EXPIRY_CURSOR_PREFIX.length).split('|');
+  const expiresAt = new Date(iso);
+  if (!id || Number.isNaN(expiresAt.getTime())) return null;
+  return (row) => compareExpiry(row, { expiresAt, id }) > 0;
+}
+
+const pendingLinkSchema = z.object({
+  intentId: z.string().uuid().optional(),
+  approvalId: z.string().uuid().optional(),
+});
+type PendingLink = z.infer<typeof pendingLinkSchema>;
 
 /** An approval row paired with its linked intent's scope (null when the row
  * has no intent). The scope is what lets a client tell a supervised row —
@@ -412,6 +454,7 @@ const wispInProgressIntent = and(
  */
 async function fetchAuthorizedPendingApprovals(
   userId: string,
+  link: PendingLink = {},
 ): Promise<AuthorizedApproval[]> {
   const rows = await runOutsideDbContext(() =>
     withSystemDbAccessContext(() =>
@@ -427,6 +470,10 @@ async function fetchAuthorizedPendingApprovals(
             // decided is never listed here: its requests were expired by the
             // decision, and its read-only entry lives in Recent only.
             and(eq(approvalRequests.status, 'pending'), gt(approvalRequests.expiresAt, new Date())),
+            // A link names one request. It only narrows: every condition
+            // above and the live check below apply to it unchanged.
+            link.intentId ? eq(approvalRequests.intentId, link.intentId) : undefined,
+            link.approvalId ? eq(approvalRequests.id, link.approvalId) : undefined,
           ),
         )
         .orderBy(desc(approvalRequests.createdAt), desc(approvalRequests.id)),
@@ -644,7 +691,7 @@ function toIntentOutcome(
  * pending tab and another in Recent is exactly the confusion this issue is
  * about.
  */
-async function serializePage(page: AuthorizedApproval[]) {
+async function serializePage(page: AuthorizedApproval[], userId: string) {
   // Batched lookup: one query resolves the customer tenant for ALL M365
   // mutation rows in this page (no N+1).
   const tenants = await lookupCustomerTenants(page.map((r) => r.approval));
@@ -670,6 +717,13 @@ async function serializePage(page: AuthorizedApproval[]) {
     runId: targetRef?.requestingAgentRunId ?? null,
     orgId: targetRef?.orgId ?? null,
   })));
+  // #14795: the pinned devices of an assistant removal, named under THIS reader's access. One batched pass per page.
+  const deviceLists = await resolveApprovalDeviceLists(userId, page.map(({ approval, targetRef }) => ({
+    key: approval.id,
+    toolName: approval.actionToolName,
+    args: approval.actionArguments,
+    orgId: targetRef?.orgId ?? null,
+  })));
   return page.map(({ approval, approvalScope, attribution, targetRef, intent }) => {
     const executionOrg = (!targetRef && approval.executionId && executionOrgs.get(approval.executionId)) || null;
     const orgId = targetRef?.orgId ?? executionOrg?.orgId ?? null;
@@ -692,6 +746,7 @@ async function serializePage(page: AuthorizedApproval[]) {
       ),
       wispHandled,
       ticket: ticketRefs.get(approval.id) ?? null,
+      targetDeviceList: deviceLists.get(approval.id) ?? null,
     };
   });
 }
@@ -705,9 +760,6 @@ approvalRoutes.get('/pending', async (c) => {
       ? Math.min(Math.floor(requestedLimit), PENDING_PAGE_MAX)
       : PENDING_PAGE_MAX;
 
-  const cursorParam = c.req.query('cursor');
-  const cursor = cursorParam ? decodePendingCursor(cursorParam) : null;
-
   // ADDITIVE (#6022): `?view=recent` returns this caller's TERMINAL rows
   // instead of the pending ones, so a failed/rejected/expired intent finally
   // has a UI home. Anything else — including the param being absent, which is
@@ -717,21 +769,32 @@ approvalRoutes.get('/pending', async (c) => {
   const recentView = c.req.query('view') === 'recent';
   if (recentView) {
     const rows = await fetchAuthorizedRecentApprovals(userId, Math.min(limit, RECENT_PAGE_MAX));
-    return c.json({ approvals: await serializePage(rows), nextCursor: null });
+    return c.json({ approvals: await serializePage(rows, userId), nextCursor: null });
   }
 
-  const authorized = await fetchAuthorizedPendingApprovals(userId);
-  const afterCursor = cursor
-    ? authorized.filter((r) => isAfterPendingCursor(r.approval, cursor))
-    : authorized;
+  // Additive: `sort=expiringSoonest` orders the whole waiting set by expiry,
+  // so its first page holds what expires first. Absent or anything else is the
+  // newest-first order every existing client reads.
+  const sort: PendingSort = c.req.query('sort') === 'expiringSoonest' ? 'expiringSoonest' : 'newest';
+  // Additive: `intentId` / `approvalId` read the one request a link names.
+  const link = pendingLinkSchema.safeParse({
+    intentId: c.req.query('intentId'),
+    approvalId: c.req.query('approvalId'),
+  });
+  if (!link.success) return c.json({ error: 'intentId and approvalId must be a request id' }, 400);
+
+  const authorized = await fetchAuthorizedPendingApprovals(userId, link.data);
+  if (sort === 'expiringSoonest') authorized.sort((a, b) => compareExpiry(a.approval, b.approval));
+  const isAfter = afterCursorFor(sort, c.req.query('cursor'));
+  const afterCursor = isAfter ? authorized.filter((r) => isAfter(r.approval)) : authorized;
   const page = afterCursor.slice(0, limit);
   const last = page[page.length - 1];
   const nextCursor =
     afterCursor.length > limit && last
-      ? encodePendingCursor(last.approval.createdAt, last.approval.id)
+      ? encodeCursorFor(sort, last.approval)
       : null;
 
-  return c.json({ approvals: await serializePage(page), nextCursor });
+  return c.json({ approvals: await serializePage(page, userId), nextCursor });
 });
 
 // Registered BEFORE the `/:id` param route below so Hono never captures
@@ -977,15 +1040,22 @@ approvalRoutes.get('/:id', async (c) => {
   const tenants = await lookupCustomerTenants([row]);
   const customerTenant = (row.executionId && tenants.get(row.executionId)) || null;
   const targetDevices = await resolveTargetDevices([{ key: row.id, intent: live.targetRef }]);
+  const deviceLists = await resolveApprovalDeviceLists(userId, [{
+    key: row.id, toolName: row.actionToolName, args: row.actionArguments, orgId: live.targetRef?.orgId ?? null,
+  }]);
   return c.json({
-    approval: serialize(
-      row,
-      customerTenant,
-      live.approvalScope,
-      live.attribution,
-      targetDevices.get(row.id) ?? null,
-      live.targetRef?.orgId ?? null,
-    ),
+    approval: {
+      ...serialize(
+        row,
+        customerTenant,
+        live.approvalScope,
+        live.attribution,
+        targetDevices.get(row.id) ?? null,
+        live.targetRef?.orgId ?? null,
+      ),
+      // #14795: same list, same reader rule as the pending page.
+      targetDeviceList: deviceLists.get(row.id) ?? null,
+    },
   });
 });
 

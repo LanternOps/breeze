@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { isRestrictOnlyFromSelfReportedGroup, type ConfigFeatureType, type GroupExecutionVerdict } from '@breeze/shared';
+import { isExecutionGatedFeatureType, isRestrictOnlyFromNonExecutionGroup, isRestrictOnlyFromSelfReportedGroup, type ConfigFeatureType, type GroupExecutionVerdict } from '@breeze/shared';
 import { brokenGroupReason } from '@/lib/groupExecutionVerdicts';
 import { configFeatureLabel } from '../configurationPolicies/configPolicyLabels';
 import { reviewListHref } from '../devices/admissions/admissionHash';
@@ -24,6 +24,19 @@ type GroupExecutionNoticeProps = {
   className?: string;
 };
 
+/**
+ * Whether admission changes what a policy does on a reviewed group: the group
+ * is reviewed and the policy has a feature that runs on the device
+ * (execution-gated) or applies in full only once a device is admitted
+ * (Peripheral Control). A policy of protective features only, or a verdict
+ * without the policy's feature list, is unchanged by admission.
+ */
+export function admissionChangesPolicy(verdict: GroupExecutionVerdict): boolean {
+  if (verdict.execution.source !== 'admissions') return false;
+  const applies = (verdict.policyEffect?.applies ?? []) as ConfigFeatureType[];
+  return applies.some((type) => isExecutionGatedFeatureType(type) || isRestrictOnlyFromNonExecutionGroup(type));
+}
+
 const fieldLabel = (key: string) => FILTER_FIELDS.find((field) => field.key === key)?.label ?? key;
 
 /** What a feature will do with a chosen group, before it is saved. Nothing when the group's members run. */
@@ -32,14 +45,32 @@ export function GroupExecutionNotice({ verdict, context = 'execution', groupName
   if (!verdict) return null;
   if (verdict.execution.source === 'admissions') {
     const { admitted = 0, proposed = 0 } = verdict.execution;
-    const runsOn = context === 'policy'
-      ? (admitted > 0
-        ? t('filters.groupExecution.admissions.policyRunsOn', { count: admitted })
-        : t('filters.groupExecution.admissions.policyRunsOnNone'))
-      : (admitted > 0
+    let runsOn: string[];
+    if (context === 'policy') {
+      // The server sends every feature as applying. Worded from the features, as
+      // Effective Config is: execution-gated ones run on admitted devices,
+      // Peripheral Control applies in full after admission, protective ones
+      // say nothing here. A policy with neither, or a verdict without the
+      // feature list, says nothing: admission changes nothing it does, so the
+      // proposal count and Review link are left out too.
+      if (!admissionChangesPolicy(verdict)) return null;
+      const applies = (verdict.policyEffect?.applies ?? []) as ConfigFeatureType[];
+      const runsScripts = applies.some((type) => isExecutionGatedFeatureType(type));
+      const hasPeripheral = applies.some((type) => isRestrictOnlyFromNonExecutionGroup(type));
+      runsOn = [
+        runsScripts
+          ? (admitted > 0
+            ? t('filters.groupExecution.admissions.policyRunsOn', { count: admitted })
+            : t('filters.groupExecution.admissions.policyRunsOnNone'))
+          : '',
+        hasPeripheral ? t('filters.groupExecution.admissions.policyPeripheral') : '',
+      ];
+    } else {
+      runsOn = [admitted > 0
         ? t('filters.groupExecution.admissions.runsOn', { count: admitted })
-        : t('filters.groupExecution.admissions.runsOnNone'));
-    const sentences = [runsOn, admitted > 0 && proposed > 0 ? t('filters.groupExecution.admissions.proposed', { count: proposed }) : ''].filter(Boolean);
+        : t('filters.groupExecution.admissions.runsOnNone')];
+    }
+    const sentences = [...runsOn, admitted > 0 && proposed > 0 ? t('filters.groupExecution.admissions.proposed', { count: proposed }) : ''].filter(Boolean);
     const showReview = reviewable && proposed > 0;
     return (
       <p data-testid={`group-execution-notice-${verdict.groupId}`} className={`text-xs text-muted-foreground ${className}`}>

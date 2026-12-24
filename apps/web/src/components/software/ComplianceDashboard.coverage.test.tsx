@@ -1,7 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (sel?: (s: { user: null }) => unknown) => (sel ? sel({ user: null }) : { user: null }),
+}));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
   return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: 'org-1' }) };
@@ -41,7 +44,7 @@ const coverage = {
     },
   ],
   data: [
-    row({ id: 'c1', deviceName: 'Device-01', state: 'gap', reasonCode: 'install_failed' }),
+    row({ id: 'c1', deviceName: 'Device-01', deviceHostname: 'dev01', state: 'gap', reasonCode: 'install_failed' }),
     row({ id: 'c2', deviceName: 'Device-02', state: 'covered', reasonCode: null }),
     row({ id: 'c3', deviceId: null, deviceName: null, state: 'vendor_only', reasonCode: null }),
   ],
@@ -92,6 +95,7 @@ describe('ComplianceDashboard — security agent coverage strip', () => {
     route(serverCoverage());
     render(<ComplianceDashboard />);
     expect(await screen.findByRole('link', { name: 'Device-01' })).toHaveAttribute('href', '/devices/dev-x');
+    expect(screen.getByText('dev01')).toHaveAttribute('title', 'dev01');
     const agentOnly = screen.getAllByTestId('coverage-row')[2]!;
     expect(agentOnly).toHaveTextContent('Vendor-only agent');
     expect(within(agentOnly).queryByRole('link')).toBeNull();

@@ -11,10 +11,9 @@ import (
 	"github.com/breeze-rmm/agent/internal/backup/providers"
 )
 
-// replayJournal expects the caller to hold the journal lock and supply a
-// dedicated private workspace under the journal's parent. The returned spool
-// owns its directory lock until Close, including when Drain is stopped early.
+// A replay borrows the run workspace. Standalone fixtures own their directory.
 type journalSpool struct {
+	names        *autoSelection
 	ownedDir     *extsort.Dir
 	dir          *extsort.Dir
 	budget       int
@@ -26,37 +25,8 @@ type journalSpool struct {
 	tainted      taintedOrdinals
 }
 
-func replayJournal(path, spoolDir string) (*journalSpool, error) {
-	return replayWithBudget(path, spoolDir, extsort.DefaultBudget)
-}
-
-func replayWithBudget(path, spoolDir string, budget int) (_ *journalSpool, err error) {
-	if _, err := LstatRegularOrMissing(path); err != nil {
-		return nil, err
-	}
-	dir, err := extsort.Open(spoolDir)
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, dir.Close())
-		}
-	}()
-	builder := newJournalReplay(dir, budget)
-	r, err := scanJournal(path, builder.add)
-	if err != nil {
-		return nil, err
-	}
-	spool, err := builder.finish(r)
-	if err != nil {
-		return nil, err
-	}
-	spool.ownedDir = dir
-	return spool, nil
-}
-
 type journalReplay struct {
+	names    *autoSelection
 	dir      *extsort.Dir
 	lines    *extsort.Sorter
 	budget   int
@@ -74,7 +44,7 @@ func newJournalReplay(dir *extsort.Dir, budget int) *journalReplay {
 // An unaware header changes the epoch for every key without rewriting
 // earlier runs. Stable sorting preserves last-line-wins within each key.
 func (b *journalReplay) add(entry journalEntryLine, raw []byte, epoch uint64) error {
-	key := journalEntryKey(entry.SnapshotFile)
+	key := b.names.liveKey(journalEntryKey(entry.SnapshotFile))
 	record := make([]byte, 0, 12+len(key)+len(raw))
 	record = walkOrder.AppendUint32(record, uint32(len(key)))
 	record = append(record, key...)
@@ -85,7 +55,7 @@ func (b *journalReplay) add(entry journalEntryLine, raw []byte, epoch uint64) er
 
 func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 	lines := b.lines
-	spool := &journalSpool{dir: b.dir, budget: b.budget, sorted: b.dir.New(b.budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
+	spool := &journalSpool{names: b.names, dir: b.dir, budget: b.budget, sorted: b.dir.New(b.budget, walkLess), header: r.header, tornAt: r.tornAt, epoch: r.epoch}
 	// A failed collapse can leave complete runs before the first failed
 	// write. Reclaim those immediately even when the workspace survives.
 	defer func() {
@@ -109,14 +79,18 @@ func (b *journalReplay) finish(r *journalRead) (_ *journalSpool, err error) {
 			return errInvalidWalkRecord
 		}
 		var entry struct {
-			Size       int64  `json:"size"`
-			BackupPath string `json:"backupPath"`
+			Verification *struct{} `json:"verification"`
+			Size         int64     `json:"size"`
+			BackupPath   string    `json:"backupPath"`
 		}
 		if err := json.Unmarshal(last[offset:], &entry); err != nil {
 			return err
 		}
 		if err := paths.add(entry.BackupPath); err != nil {
 			return err
+		}
+		if r.tornAt != noTornTail && walkOrder.Uint64(last[offset-8:offset]) == r.epoch && entry.Verification != nil {
+			r.dropped++
 		}
 		spool.resumedBytes += entry.Size
 		return spool.sorted.Add(last)
@@ -333,8 +307,8 @@ func (v *resumeVerifier) recordMissingReplay(scan manifestFileScan, missing tain
 		v.journal.current = nil
 		err = errors.Join(err, history.Close(), ordered.Close())
 	}()
-	_, err = scanJournal(v.journal.path, func(line journalEntryLine, raw []byte, _ uint64) error {
-		b := append(spoolKey(journalEntryKey(line.SnapshotFile)), 0)
+	_, err = scanJournal(v.journal.location, func(line journalEntryLine, raw []byte, _ uint64) error {
+		b := append(spoolKey(s.names.liveKey(journalEntryKey(line.SnapshotFile))), 0)
 		return history.Add(append(b, raw...))
 	})
 	if err != nil {
@@ -344,7 +318,7 @@ func (v *resumeVerifier) recordMissingReplay(scan manifestFileScan, missing tain
 		if !missing.has(uint64(i)) {
 			return nil
 		}
-		b := append(spoolKey(journalEntryKey(f)), 1)
+		b := append(spoolKey(s.names.liveKey(journalEntryKey(f))), 1)
 		return history.Add(walkOrder.AppendUint64(b, uint64(i)))
 	}); err != nil {
 		return err

@@ -116,6 +116,30 @@ Some member changes reach the whole account, not only its membership in your par
 
 Partner staff and customer organisation members are meant to be separate accounts. If one person needs both, give them two accounts so each side can manage its own.
 
+### Invite someone into an organisation
+
+A partner member can invite people into one of the partner's organisations, and manage that organisation's members, without signing in to the organisation. You need a partner membership with access to **every** organisation (`orgAccess: all`). A member limited to selected organisations, or with no organisation access, is refused with `403`, even for an organisation they can reach. API keys and other non-interactive callers are refused too.
+
+The routes take the organisation in the path (`/orgs/:orgId/users/...`) and ask for the same permissions as their `/users` counterparts: `users:read` to list, `users:invite` to invite or resend, `users:write` to change a role or reset MFA, `users:delete` to remove. Every change needs an MFA-satisfied session. An organisation you can't reach, or one that is suspended, answers `404`.
+
+```json
+{
+  "email": "tech@customer.example",
+  "name": "Jane Doe",
+  "roleId": "<org-role-uuid>",
+  "siteIds": ["<site-uuid>"]
+}
+```
+
+- **Roles.** Only organisation roles can be given: the built-in organisation roles (Org Admin, Org Technician, Org Viewer and the like) and the organisation's own custom roles. A partner role or another organisation's custom role is refused with `400 Invalid role for this scope`. You can't give a role with permissions your own partner role doesn't hold.
+- **Sites.** Omit `siteIds` for access to every site. Given `siteIds` must all belong to the organisation. An empty list is refused with `400`: omit the field instead.
+- **Other fields.** `orgAccess`, `orgIds` and `deviceGroupIds` are refused with `400`.
+- **People who already have an account.** The invite is refused with `409` when the person is on your partner team (`PARTNER_MEMBER_USE_MOVE`), or is a member of another of your organisations, suspended ones included (`MEMBER_OF_ANOTHER_ORG`). Someone already in this organisation gets the usual `409 User already exists in this scope`.
+
+Role changes, removals, MFA resets and resent invites from these routes follow the rules in [Changes that affect the whole account](#changes-that-affect-the-whole-account), at organisation scope: they are refused with `403` for anyone who also has a partner membership (your own colleagues included), belongs to another organisation, or is a platform administrator. You can remove an organisation's only Org Admin, then invite a new one.
+
+These changes are recorded in the organisation's audit log under the usual actions (`user.invite`, `user.invite.resend`, `user.role.assign`, `user.remove`, `user.mfa_reset`), with `actorScope: "partner"` in the details. The organisation's own administrators with `audit:read` see them.
+
 ### Self-Service Profile
 
 Authenticated users can view and update their own profile at `GET /users/me` and `PATCH /users/me` without any special permissions. Updatable fields are `name`, `email`, and `preferences`. Avatars are managed separately via `POST /users/me/avatar` (upload) and `DELETE /users/me/avatar` (remove) -- `PATCH /users/me` rejects an `avatarUrl` field with `400` rather than silently dropping it.
@@ -671,7 +695,7 @@ Use `POST /roles/:id/clone` to duplicate an existing role (including system role
 }
 ```
 
-The cloned role copies all permissions and the `forceMfa` setting from the source and is created as a non-system role owned by your partner or organisation. Because the clone is a custom role, its MFA requirement can then be changed with `PATCH /roles/:id`.
+The cloned role copies all permissions and the `forceMfa` setting from the source. It also keeps the source's parent role when you may assign it; otherwise the clone is created without a parent, the response says `parentRoleOmitted: true`, and `missingPermissions` lists what the source inherited and the clone lacks. To decide the parent yourself, send `parentRoleId`: a role ID, or `null` for no parent. It is checked as on `POST /roles`, and a parent you may not use is refused with `400` or `403` and nothing is created. The clone is created as a non-system role owned by your partner or organisation. Because the clone is a custom role, its MFA requirement can then be changed with `PATCH /roles/:id`.
 
 ### Deleting Roles
 
@@ -703,6 +727,19 @@ All user endpoints are mounted under `/api/v1/users` and require JWT authenticat
 | `POST` | `/users/:id/role` | `users:write` | Assign a different role to a user. |
 | `POST` | `/users/:id/mfa/reset` | `users:write` + MFA-satisfied session | Clear another user's MFA so they re-enroll at next login (lost-authenticator recovery). Refused for your own account. |
 | `GET` | `/users/roles` | `users:read` | List available roles for the current scope. |
+
+### Organisation Member Endpoints (partner side)
+
+Mounted under `/api/v1/orgs`. Partner token with access to every organisation, interactive session only. See [Invite someone into an organisation](#invite-someone-into-an-organisation). Not to be confused with `/client-ai/orgs/:orgId/users`, which lists the organisation's portal users.
+
+| Method | Path | Permission | Description |
+|---|---|---|---|
+| `GET` | `/orgs/:orgId/users` | `users:read` | List the organisation's members. |
+| `POST` | `/orgs/:orgId/users/invite` | `users:invite` + MFA | Invite someone into the organisation. |
+| `POST` | `/orgs/:orgId/users/:userId/resend-invite` | `users:invite` + MFA | Resend a pending invitation. |
+| `POST` | `/orgs/:orgId/users/:userId/role` | `users:write` + MFA | Give a member another organisation role. |
+| `DELETE` | `/orgs/:orgId/users/:userId` | `users:delete` + MFA | Remove a member from the organisation. |
+| `POST` | `/orgs/:orgId/users/:userId/mfa/reset` | `users:write` + MFA | Clear a member's MFA so they re-enroll at next login. |
 
 ### Role Endpoints
 

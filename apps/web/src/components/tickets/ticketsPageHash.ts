@@ -1,4 +1,8 @@
-import { ticketTypeFromHash, type TicketType } from './ticketType';
+import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
+import { translateLegacyFilterKeys, type LegacyFilterKey, type LegacyFilterKeys } from '../shared/filter/legacyFilterKeys';
+import { isAnyOf, isGroup } from '../shared/filter/filterGroup';
+import { decodeListFilter, encodeListFilter } from '../shared/list/listFilterCodec';
+import { isTicketType } from './ticketType';
 
 // 'review' is the inbound email review queue — a sibling surface, not a ticket
 // query. It renders InboundReviewQueue instead of the queue, and is only
@@ -43,87 +47,145 @@ export function tabQuery(tab: LiveTab): string {
   }
 }
 
+/** Whether a `queue=` value names a queue tab. */
+const isTab = (value: string): value is Tab => isLiveTab(value) || value === 'review' || value === 'archived';
+
+/** Conditions that are either set or not: the list can show only such tickets, not leave them out. */
+export const FLAG_FIELDS = ['imported', 'wantsPerson', 'unreadReplies', 'waitingForTechnician'] as const;
+export type FlagField = (typeof FLAG_FIELDS)[number];
+export const flagCondition = (field: FlagField): FilterCondition => ({ field, operator: 'equals', value: true });
+
 // Hash layout (hash-based UI state per CLAUDE.md):
-// `#<focus>&sort=<sort>&type=<type>&merged=1&imported=1&wantsPerson=1&unreadReplies=1&waitingForTechnician=1&comment=<id>`.
+// `#<focus>&site=<id>&queue=<tab>&sort=<sort>&filters=<group>&q=<search>&merged=1&comment=<id>`.
 // The bare segment is the focused ticket key (internal number or id): with it
-// the page shows that ticket in focus, without it the triage board.
-// `merged=1` is the "Show merged" list toggle (#8972) and `imported=1` the
-// "Imported only" filter (#8313), `wantsPerson=1` the "Wants a person" filter
-// (#13240 W07). `unreadReplies=1` and `waitingForTechnician=1` filter replies;
-// absent = off. `comment=` anchors one navigation to a message. `sort=`
-// carries the queue sort and `type=` the ticket-type filter (#7900). All are
-// optional, and the default sort ('triage') is omitted so plain
-// `#T-2026-0001` hashes keep working. A `type=` segment is matched BEFORE the
-// focus fallback, so it can never be read as a ticket key; an unknown type
-// value is dropped, not turned into a focus key.
-// Pure: takes the raw hash (leading `#` already stripped by useHashState, #2421).
-export function parseHash(hash: string): Omit<QueueHash, 'type'> & { type: TicketType | null } {
-  const q = { ...DEFAULT_QUEUE_HASH };
-  for (const part of hash.split('&')) {
-    if (!part) continue;
-    if (part.startsWith('sort=')) {
-      const value = part.slice('sort='.length);
-      if (isTicketSort(value)) q.sort = value;
-    } else if (part.startsWith('merged=')) {
-      q.showMerged = part.slice('merged='.length) === '1';
-    } else if (part.startsWith('imported=')) {
-      q.importedOnly = part.slice('imported='.length) === '1';
-    } else if (part.startsWith('wantsPerson=')) {
-      q.wantsPerson = part.slice('wantsPerson='.length) === '1';
-    } else if (part.startsWith('unreadReplies=')) {
-      q.unreadReplies = part === 'unreadReplies=1';
-    } else if (part.startsWith('waitingForTechnician=')) {
-      q.waitingForTechnician = part === 'waitingForTechnician=1';
-    } else if (part.startsWith('comment=')) {
-      q.comment = part.slice('comment='.length) || null;
-    } else if (!part.startsWith('type=')) {
-      q.selection = part;
-    }
-  }
-  // Same helper as the sidebar, over the whole hash, so a repeated `type=`
-  // segment resolves identically in the list filter and the nav highlight.
-  return { ...q, type: ticketTypeFromHash(hash) };
-}
+// the page shows that ticket in focus, without it the triage board. Only a
+// segment without `=` is one; a `key=value` nobody here knows is kept as it is.
+// `queue=` is the queue tab: without it the page opens the tab it always did.
+// `filters=` and `q=` are the shared filter bar's (`listFilterCodec.ts`). A
+// value that cannot be read is kept too: it holds the list.
+// `merged=1` is the "Show merged" list toggle (#8972): it adds rows, so it is
+// no filter. `comment=` anchors one navigation to a message. `sort=` carries
+// the queue sort; the default ('triage') is omitted, so plain `#T-2026-0001`
+// hashes keep working.
+// `site=` (#14528) lists only tickets on that site's devices. It is kept
+// exactly as spelled, not shape-checked: a malformed key must reach the site
+// resolver (`useSiteFromHash`) and show "not found", never fall back to the
+// unfiltered queue. Absent = no site.
+
+/** The filters links had a key of their own for: the sidebar's `#type=<type>` and bookmarks. */
+const LEGACY_KEYS: LegacyFilterKeys = {
+  type: ([value, ...more]) => (more.length === 0 && isTicketType(value) ? { field: 'type', operator: 'equals', value } : null),
+  ...Object.fromEntries(
+    FLAG_FIELDS.map((field): [string, LegacyFilterKey] => [
+      field,
+      (values) => (values.join() === '1' ? flagCondition(field) : values.join() === '0' ? undefined : null),
+    ]),
+  ),
+};
+const translate = (hash: string): string => translateLegacyFilterKeys(hash, { legacyKeys: LEGACY_KEYS });
 
 // The whole queue hash as ONE piece of state (#8682 sweep). Focus, sort and
-// type must move together: with one `useHashState` per field, each field had
+// filter must move together: with one `useHashState` per field, each field had
 // its own hashchange listener, and an external change landed one field at a
 // time while a state-to-hash writer could clobber the half-applied URL.
 export type QueueHash = {
   selection: string | null;
+  /** The queue tab; absent when the hash names none. */
+  queue?: Tab;
   sort: TicketSort;
-  type: TicketType | '';
+  filter: FilterConditionGroup | null;
+  /** The `filters` value when it cannot be read: never taken for "no filter". */
+  unreadableFilter?: string;
+  search: string;
   showMerged: boolean;
-  importedOnly: boolean;
-  wantsPerson: boolean;
-  unreadReplies: boolean;
-  waitingForTechnician: boolean;
   comment: string | null;
+  /** The site whose devices' tickets the queue lists; absent when the hash names none. */
+  siteId?: string;
+  /** `key=value` segments of nobody here, as they are spelled. */
+  other?: readonly string[];
 };
 export const DEFAULT_QUEUE_HASH: QueueHash = {
-  selection: null, sort: 'triage', type: '', showMerged: false, importedOnly: false,
-  wantsPerson: false, unreadReplies: false, waitingForTechnician: false, comment: null,
+  selection: null, sort: 'triage', filter: null, search: '', showMerged: false, comment: null,
 };
+
+function decoded(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+// Pure: takes the raw hash, with or without its leading `#`.
 export function parseQueueHash(hash: string): QueueHash {
-  const q = parseHash(hash);
-  return { ...q, type: q.type ?? '' };
+  const q: QueueHash = { ...DEFAULT_QUEUE_HASH };
+  const other: string[] = [];
+  for (const part of translate(hash).replace(/^#/, '').split('&')) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    const value = part.slice(eq + 1);
+    if (eq === -1) q.selection = part;
+    else switch (part.slice(0, eq)) {
+      case 'site': q.siteId = value; break;
+      case 'queue': q.queue = isTab(value) ? value : undefined; break;
+      case 'sort': if (isTicketSort(value)) q.sort = value; break;
+      case 'filters': {
+        const raw = decoded(value);
+        q.filter = decodeListFilter(raw);
+        q.unreadableFilter = raw !== '' && q.filter === null ? raw : undefined;
+        break;
+      }
+      case 'q': q.search = decoded(value); break;
+      case 'merged': q.showMerged = value === '1'; break;
+      case 'comment': q.comment = value || null; break;
+      default: other.push(part);
+    }
+  }
+  if (other.length > 0) q.other = other;
+  return q;
 }
 
 export function hashFor(q: Partial<QueueHash> & { selection: string | null }): string {
-  const { selection, sort, type, showMerged, importedOnly, wantsPerson, unreadReplies, waitingForTechnician, comment } = {
-    ...DEFAULT_QUEUE_HASH, ...q,
-  };
+  const { selection, siteId, queue, sort, filter, unreadableFilter, search, showMerged, comment, other = [] } = { ...DEFAULT_QUEUE_HASH, ...q };
   const parts: string[] = [];
   if (selection) parts.push(selection);
+  // Written even when empty: a key the URL carried is never dropped by a rewrite.
+  if (siteId !== undefined) parts.push(`site=${siteId}`);
+  if (queue) parts.push(`queue=${queue}`);
   if (sort !== 'triage') parts.push(`sort=${sort}`);
-  if (type) parts.push(`type=${type}`);
+  const filters = encodeListFilter(filter) || unreadableFilter;
+  if (filters) parts.push(`filters=${encodeURIComponent(filters)}`);
+  if (search) parts.push(`q=${encodeURIComponent(search)}`);
   if (showMerged) parts.push('merged=1');
-  if (importedOnly) parts.push('imported=1');
-  if (wantsPerson) parts.push('wantsPerson=1');
-  if (unreadReplies) parts.push('unreadReplies=1');
-  if (waitingForTechnician) parts.push('waitingForTechnician=1');
+  parts.push(...other);
   if (comment) parts.push(`comment=${comment}`);
   return parts.length > 0 ? `#${parts.join('&')}` : '';
+}
+
+/** A link in its one form: with the filter keys of old links turned into `filters`, and with `queue` unless it names a tab. */
+export function canonicalQueueHash(hash: string, queue?: Tab): string {
+  const q = parseQueueHash(hash);
+  if (queue && !q.queue) return hashFor({ ...q, queue });
+  return translate(hash) === hash ? hash : hashFor(q);
+}
+
+/** Fields whose values belong to one organization. */
+const ORG_FIELDS: readonly string[] = ['category', 'assignee'];
+
+/**
+ * What of the hash means the same in another organization (no leading `#`), or
+ * null: the tab, the sort, the search, "Show merged" and the conditions on
+ * anything but a category or an assignee. The site, the open ticket and keys
+ * nobody here knows stay behind. A filter that holds the list, because it
+ * cannot be read or is no flat list of conditions, is kept as it is: it goes on
+ * holding. One held only for its category or assignee is let go with it.
+ */
+export function hashAcrossOrgSwitch(hash: string): string | null {
+  const { queue, sort, filter, unreadableFilter, search, showMerged } = parseQueueHash(hash);
+  const kept = filter === null || isAnyOf(filter) || filter.conditions.some(isGroup)
+    ? filter
+    : { ...filter, conditions: filter.conditions.filter((c) => isGroup(c) || !ORG_FIELDS.includes(c.field)) };
+  return hashFor({ selection: null, queue, sort, filter: kept?.conditions.length ? kept : null, unreadableFilter, search, showMerged }).replace(/^#/, '') || null;
 }
 
 export const isUuid = (key: string): boolean =>

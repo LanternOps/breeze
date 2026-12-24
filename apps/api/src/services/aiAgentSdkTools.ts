@@ -3562,6 +3562,9 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         path: z.string().max(4096),
         content: z.string().max(1_000_000).optional(),
         newPath: z.string().max(4096).optional(),
+        // #9853: delete only, Tier 3 like every delete. The approval says it
+        // cannot be restored.
+        permanent: z.boolean().optional(),
       },
       makeHandler('file_operations')
     ),
@@ -4258,6 +4261,8 @@ function declareBreezeSdkToolTemplates(): SdkTool[] {
         }).optional().describe(
           'Windows feature releases: block (default), allow newest, or pin (product + targetVersion like "25H2"; sets the WUfB target-release policy).'
         ),
+        holdFailingVersions: z.boolean().optional().describe('Hold an app version that fails on devices (default true).'),
+        restorePreviousOnMissing: z.boolean().optional().describe('Reinstall the previous version if an update removes the app (default true).'),
         enabled: z.boolean().optional(),
         limit: z.number().int().min(1).max(100).optional(),
       },

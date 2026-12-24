@@ -5,8 +5,12 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useIsOrganizationScope } from '../../lib/partnerOnlyFeatures';
 import { runAction, ActionError, handleActionError } from '../../lib/runAction';
 import { broadcastBillingChanged } from '../../lib/timerActions';
+import { watchOutcome } from '../../lib/billingWrite';
+import { requireApiAnswer } from '../../lib/unknownOutcome';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
-import { listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
+import ReadFailed from '../shared/ReadFailed';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { getCatalogItem, listCatalog, priceFor, type CatalogItem } from '../../lib/api/catalog';
 import { formatMoney } from '../billing/shared/format';
 
 interface PartRow {
@@ -28,8 +32,9 @@ interface PartRow {
 interface Props {
   /** Inside a titled Details section: no own rule or heading. */
   embedded?: boolean;
-  /** Reports how many parts the ticket carries, for the section summary. */
-  onCountChange?: (count: number) => void;
+  /** Reports how many parts the ticket carries, for the section summary;
+   *  `null` while the list of this ticket has not been read. */
+  onCountChange?: (count: number | null) => void;
   ticketId: string;
   /** The ticket org's currency (ISO 4217). Drives the catalog prefill (#3775):
    *  unit price comes from the item's price-book row in THIS currency (blank
@@ -48,11 +53,26 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   // organization-scope token (#13578) and render nothing.
   const orgScope = useIsOrganizationScope();
   const [parts, setParts] = useState<PartRow[]>([]);
+  // True only after a read of THIS ticket's list succeeded: until then an empty
+  // `parts` means "not read", never "no parts" (#14905).
   const [partsLoaded, setPartsLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // The workbench swaps ticketId without remounting. Dropped during render so no
+  // frame shows the earlier ticket's parts.
+  const [shownTicketId, setShownTicketId] = useState(ticketId);
+  if (shownTicketId !== ticketId) {
+    setShownTicketId(ticketId);
+    setParts([]);
+    setPartsLoaded(false);
+    setLoadFailed(false);
+  }
+  const latestTicketId = useRef(ticketId);
+  latestTicketId.current = ticketId;
+  const loadSeq = useRef(0);
   const onCountRef = useRef(onCountChange);
   onCountRef.current = onCountChange;
   useEffect(() => {
-    if (partsLoaded) onCountRef.current?.(parts.length);
+    onCountRef.current?.(partsLoaded ? parts.length : null);
   }, [partsLoaded, parts.length]);
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -65,43 +85,74 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
   const [costBasis, setCostBasis] = useState('');
   const [billable, setBillable] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
+  // State is a render late: the ref is what makes two quick presses one part.
+  const sending = useRef(false);
+  // What is missing is said after the first press of Save, not while typing.
+  const [asked, setAsked] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PartRow | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   // Optional catalog link (#1368): pick an item to prefill description/price/cost
   // and record ticket_parts.catalog_item_id. Catalog + ticket parts share the
   // partner/system scope gate, so anyone who can edit parts can read the catalog.
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogItemId, setCatalogItemId] = useState<string | null>(null);
+  // The picker searches the whole catalog, so a pick need not be in `catalog`.
+  const [pickedItem, setPickedItem] = useState<CatalogItem | null>(null);
 
   const refresh = useCallback(async () => {
-    if (orgScope) return;
+    // A mutation started on an earlier ticket asks for that ticket's list.
+    if (orgScope || ticketId !== latestTicketId.current) return;
+    const seq = ++loadSeq.current;
     const res = await fetchWithAuth(`/tickets/${ticketId}/parts`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
-    if (res?.data) { setParts(res.data as PartRow[]); setPartsLoaded(true); }
+    if (seq !== loadSeq.current || ticketId !== latestTicketId.current) return;
+    if (!Array.isArray(res?.data)) { setLoadFailed(true); return; }
+    setParts(res.data as PartRow[]);
+    setPartsLoaded(true);
+    setLoadFailed(false);
   }, [ticketId, orgScope]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
-  // Load active catalog items for the picker once. A failure (e.g. nothing in
-  // the catalog) just leaves the picker empty — parts stay free-text.
-  useEffect(() => {
-    if (orgScope) return;
-    void listCatalog({ isActive: true, limit: 200 })
+  // The items the picker offers before a search. The link is optional, so a
+  // failed read is said in the form and leaves parts free-text.
+  const [catalogFailed, setCatalogFailed] = useState(false);
+  const loadCatalog = useCallback(async () => {
+    const body = await listCatalog({ isActive: true, isBundle: false, limit: 200 })
       .then((r) => (r.ok ? r.json() : null))
-      .then((body) => { if (body?.data) setCatalog(body.data as CatalogItem[]); })
-      .catch(() => { /* picker simply has no options */ });
-  }, [orgScope]);
+      .catch(() => null);
+    if (!Array.isArray(body?.data)) { setCatalogFailed(true); return; }
+    setCatalog(body.data as CatalogItem[]);
+    setCatalogFailed(false);
+  }, []);
+  useEffect(() => { if (!orgScope) void loadCatalog(); }, [orgScope, loadCatalog]);
 
   // A form left open when the ticket turns read-only (merged while editing)
   // stops rendering; nothing on it could save.
   const showForm = formOpen && !readOnly;
 
-  const linkedItem = catalogItemId ? catalog.find((c) => c.id === catalogItemId) ?? null : null;
+  const linkedItem = catalogItemId
+    ? (pickedItem?.id === catalogItemId ? pickedItem : catalog.find((c) => c.id === catalogItemId) ?? null)
+    : null;
+  // A stored link beyond the loaded items: read its name. The link is shown, and
+  // can be removed, also while the name is unknown.
+  const unnamedLink = showForm && catalogItemId && !linkedItem ? catalogItemId : null;
+  useEffect(() => {
+    if (!unnamedLink) return;
+    let current = true;
+    void getCatalogItem(unnamedLink)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => { if (current && body?.data?.item?.id === unnamedLink) setPickedItem(body.data.item as CatalogItem); })
+      .catch(() => { /* the link keeps its neutral label */ });
+    return () => { current = false; };
+  }, [unnamedLink]);
 
   const pickCatalogItem = (it: CatalogItem) => {
     setCatalogItemId(it.id);
+    setPickedItem(it);
     setDescription(it.name);
     // Price-book row in the org currency, or blank — never another currency's row.
     const price = priceFor(it, currencyCode);
@@ -120,8 +171,9 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     setUnitPrice('');
     setCostBasis('');
     setBillable(true);
-    setConfirmingDeleteId(null);
+    setPendingDelete(null);
     setCatalogItemId(null);
+    setAsked(false);
   }, [ticketId]);
 
   const resetForm = () => {
@@ -133,6 +185,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     setCostBasis('');
     setBillable(true);
     setCatalogItemId(null);
+    setAsked(false);
   };
 
   const openAdd = () => { resetForm(); setFormOpen(true); };
@@ -146,16 +199,26 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     setCostBasis(part.costBasis != null ? String(Number(part.costBasis)) : '');
     setBillable(part.isBillable);
     setCatalogItemId(part.catalogItemId ?? null);
+    setAsked(false);
     setFormOpen(true);
   };
 
+  const locked = Boolean(editingId) && editingBilled;
+  const qty = Number(quantity);
+  const price = Number(unitPrice);
+  const cost = Number(costBasis);
+  const problems = {
+    description: description.trim() ? null : t('ticketPartsCard.missing.description'),
+    quantity: locked || (Number.isFinite(qty) && qty > 0) ? null : t('ticketPartsCard.missing.quantity'),
+    // Empty is missing, not zero: Number('') would add the part for nothing.
+    unitPrice: locked || (unitPrice.trim() !== '' && Number.isFinite(price) && price >= 0) ? null : t('ticketPartsCard.missing.unitPrice'),
+    cost: locked || (Number.isFinite(cost) && cost >= 0) ? null : t('ticketPartsCard.missing.cost'),
+  };
+
   const submitForm = async () => {
-    if (!description.trim()) return;
-    const locked = Boolean(editingId) && editingBilled;
-    const qty = Number(quantity);
-    const price = Number(unitPrice);
-    if (!locked && (!Number.isFinite(qty) || qty <= 0)) return;
-    if (!locked && (!Number.isFinite(price) || price < 0)) return;
+    if (sending.current) return;
+    setAsked(true);
+    if (Object.values(problems).some(Boolean)) return;
 
     // A billed part: the API 409s when ANY locked field is present, so the
     // body carries only what may still change.
@@ -173,7 +236,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
       body.costBasis = cb !== '' ? Number(cb) : null;
     }
 
+    sending.current = true;
     setBusy(true);
+    const outcome = watchOutcome();
+    // The card is reused for the next ticket: its form is not this one's to clear.
+    const sameTicket = () => latestTicketId.current === ticketId;
     try {
       if (editingId) {
         await runAction({
@@ -184,6 +251,8 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             }),
           errorFallback: t('ticketPartsCard.toast.updateFailed'),
           successMessage: t('ticketPartsCard.toast.updated'),
+          parseSuccess: requireApiAnswer,
+          suppressErrorToast: outcome.suppressErrorToast,
         });
       } else {
         await runAction({
@@ -194,46 +263,57 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             }),
           errorFallback: t('ticketPartsCard.toast.addFailed'),
           successMessage: t('ticketPartsCard.toast.added'),
+          parseSuccess: requireApiAnswer,
+          suppressErrorToast: outcome.suppressErrorToast,
         });
       }
-      resetForm();
+      if (sameTicket()) resetForm();
       await refresh();
       broadcastBillingChanged();
     } catch (err) {
+      if (outcome.saidNotKnown()) {
+        await refresh();
+        broadcastBillingChanged();
+        return;
+      }
       handleActionError(err, editingId ? t('ticketPartsCard.toast.updateFailedSentence') : t('ticketPartsCard.toast.addFailedSentence'));
       // BQ-7: a 404 on an edit means the part was deleted out from under it
       // (e.g. by another session) — leaving the form open just edits a ghost
       // row. Exit edit mode and refetch so it disappears from the list.
       if (editingId && err instanceof ActionError && err.status === 404) {
-        resetForm();
+        if (sameTicket()) resetForm();
         await refresh();
       }
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
 
-  const deletePart = async (id: string) => {
+  const confirmDelete = async () => {
+    const part = pendingDelete;
+    if (!part || readOnly) return;
+    setDeletingId(part.id);
+    const outcome = watchOutcome();
     try {
       await runAction({
         request: () =>
-          fetchWithAuth(`/tickets/parts/${id}`, { method: 'DELETE' }),
+          fetchWithAuth(`/tickets/parts/${part.id}`, { method: 'DELETE' }),
         errorFallback: t('ticketPartsCard.toast.deleteFailed'),
         successMessage: t('ticketPartsCard.toast.deleted'),
+        parseSuccess: requireApiAnswer,
+        suppressErrorToast: outcome.suppressErrorToast,
       });
-      setConfirmingDeleteId(null);
-      await refresh();
       broadcastBillingChanged();
     } catch (err) {
-      handleActionError(err, t('ticketPartsCard.toast.deleteFailedSentence'));
-      // BQ-7: a 404 means the part is already gone (e.g. deleted by another
-      // session) — the confirm affordance would otherwise stay stuck on a
-      // ghost row. Exit confirm mode and refetch so it disappears.
-      if (err instanceof ActionError && err.status === 404) {
-        setConfirmingDeleteId(null);
-        await refresh();
-      }
+      if (outcome.saidNotKnown()) broadcastBillingChanged();
+      else handleActionError(err, t('ticketPartsCard.toast.deleteFailedSentence'));
     }
+    // By id: a question about a part of the next ticket stays open.
+    setDeletingId((cur) => (cur === part.id ? null : cur));
+    setPendingDelete((cur) => (cur?.id === part.id ? null : cur));
+    // Read again also after a refusal: the part may be invoiced or gone.
+    await refresh();
   };
 
   if (orgScope) return null;
@@ -242,7 +322,25 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
     <div className={embedded ? undefined : 'mt-3 border-t pt-3'} data-testid="ticket-parts-card">
       {!embedded && <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t('ticketPartsCard.title')}</p>}
 
-      {parts.length === 0 && !showForm && (
+      {!partsLoaded && !loadFailed && (
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-parts-loading">{t('common:states.loading')}</p>
+      )}
+
+      {loadFailed && (
+        <div className="mt-1 flex items-center gap-2 text-xs" role="alert" data-testid="ticket-parts-error">
+          <span className="text-destructive">{partsLoaded ? t('ticketPartsCard.refreshFailed') : t('ticketPartsCard.loadFailed')}</span>
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            className="rounded-md border px-2 py-0.5 hover:bg-muted"
+            data-testid="ticket-parts-retry"
+          >
+            {t('common:actions.retry')}
+          </button>
+        </div>
+      )}
+
+      {partsLoaded && parts.length === 0 && !loadFailed && !showForm && (
         <p className="mt-1 text-xs text-muted-foreground" data-testid="ticket-parts-empty">{t('ticketPartsCard.empty')}</p>
       )}
 
@@ -282,31 +380,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
                     </span>
                   )}
                 </div>
-                {readOnly ? null : confirmingDeleteId === part.id ? (
-                  <div
-                    className="mt-0.5 flex items-center gap-1"
-                    data-testid={`ticket-part-delete-confirm-${part.id}`}
-                  >
-                    <span className="text-destructive">{t('ticketPartsCard.deletePrompt')}</span>
-                    <span className="text-muted-foreground">·</span>
-                    <button
-                      type="button"
-                      onClick={() => void deletePart(part.id)}
-                      className="rounded px-1 py-0.5 text-xs font-medium text-destructive hover:bg-muted"
-                      data-testid={`ticket-part-delete-confirm-yes-${part.id}`}
-                    >
-                      {t('common:actions.confirm')}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmingDeleteId(null)}
-                      className="rounded px-1 py-0.5 text-xs hover:bg-muted"
-                      data-testid={`ticket-part-delete-confirm-cancel-${part.id}`}
-                    >
-                      {t('common:actions.cancel')}
-                    </button>
-                  </div>
-                ) : (
+                {readOnly ? null : (
                   <div className="mt-0.5 flex gap-1">
                     <button
                       type="button"
@@ -318,7 +392,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
                     </button>
                     <button
                       type="button"
-                      onClick={() => setConfirmingDeleteId(part.id)}
+                      onClick={() => setPendingDelete(part)}
                       className="rounded px-1 py-0.5 text-xs text-destructive hover:bg-muted"
                       data-testid={`ticket-part-delete-${part.id}`}
                     >
@@ -347,12 +421,12 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
       {showForm && (
         <div className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-2" data-testid="ticket-parts-form">
           {/* Optional: pull a part from the catalog to prefill + link it (#1368). */}
-          {catalog.length > 0 && !(editingId != null && editingBilled) && (
-            linkedItem ? (
+          {!(editingId != null && editingBilled) && (
+            catalogItemId ? (
               <div className="flex items-center justify-between gap-2 rounded-md border bg-background px-2 py-1 text-xs" data-testid="ticket-parts-form-linked">
                 <span className="min-w-0 truncate">
                   <span className="text-muted-foreground">{t('ticketPartsCard.fromCatalogPrefix')} </span>
-                  <span className="font-medium">{linkedItem.name}</span>
+                  <span className="font-medium">{linkedItem?.name ?? t('ticketPartsCard.linkedUnnamed')}</span>
                 </span>
                 <button
                   type="button"
@@ -363,7 +437,9 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
                   {t('ticketPartsCard.unlink')}
                 </button>
               </div>
-            ) : (
+            ) : catalogFailed ? (
+              <ReadFailed testId="ticket-parts-catalog-error" message={t('ticketPartsCard.catalogUnread')} onRetry={() => loadCatalog()} />
+            ) : catalog.length > 0 && (
               <CatalogItemPicker
                 items={catalog}
                 currencyCode={currencyCode ?? ''}
@@ -381,8 +457,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             placeholder={t('common:labels.description')}
             aria-label={t('common:labels.description')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
+            aria-invalid={asked && problems.description ? true : undefined}
+            aria-describedby={asked && problems.description ? 'ticket-parts-form-description-problem' : undefined}
             data-testid="ticket-parts-form-description"
           />
+          {asked && problems.description && <p id="ticket-parts-form-description-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-description-problem">{problems.description}</p>}
           <input
             type="number"
             min={0.01}
@@ -393,8 +472,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             aria-label={t('ticketPartsCard.quantity')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.quantity ? true : undefined}
+            aria-describedby={asked && problems.quantity ? 'ticket-parts-form-quantity-problem' : undefined}
             data-testid="ticket-parts-form-quantity"
           />
+          {asked && problems.quantity && <p id="ticket-parts-form-quantity-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-quantity-problem">{problems.quantity}</p>}
           <input
             type="number"
             min={0}
@@ -405,8 +487,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             aria-label={t('ticketPartsCard.unitPrice')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.unitPrice ? true : undefined}
+            aria-describedby={asked && problems.unitPrice ? 'ticket-parts-form-unit-price-problem' : undefined}
             data-testid="ticket-parts-form-unit-price"
           />
+          {asked && problems.unitPrice && <p id="ticket-parts-form-unit-price-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-unit-price-problem">{problems.unitPrice}</p>}
           <input
             type="number"
             min={0}
@@ -417,8 +502,11 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
             aria-label={t('ticketPartsCard.cost')}
             className="w-full rounded-md border bg-background px-2 py-1 text-xs"
             disabled={editingId != null && editingBilled}
+            aria-invalid={asked && problems.cost ? true : undefined}
+            aria-describedby={asked && problems.cost ? 'ticket-parts-form-cost-basis-problem' : undefined}
             data-testid="ticket-parts-form-cost-basis"
           />
+          {asked && problems.cost && <p id="ticket-parts-form-cost-basis-problem" role="alert" className="text-xs text-destructive-ink" data-testid="ticket-parts-form-cost-basis-problem">{problems.cost}</p>}
           <label className="flex items-center gap-1.5 text-xs">
             <input
               type="checkbox"
@@ -434,7 +522,7 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
               type="button"
               onClick={() => void submitForm()}
               disabled={busy}
-              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50"
+              className="flex-1 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
               data-testid="ticket-parts-form-submit"
             >
               {busy ? t('common:states.saving') : editingId ? t('ticketPartsCard.update') : t('ticketPartsCard.addPart')}
@@ -450,6 +538,23 @@ export default function TicketPartsCard({ ticketId, currencyCode, readOnly = fal
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={pendingDelete !== null && !readOnly}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={() => void confirmDelete()}
+        title={t('ticketPartsCard.deleteConfirmTitle')}
+        message={pendingDelete
+          ? t('ticketPartsCard.deleteConfirmMessage', {
+              description: pendingDelete.description,
+              quantity: Number(pendingDelete.quantity),
+              price: formatMoney(Number(pendingDelete.unitPrice), pendingDelete.currencyCode),
+            })
+          : ''}
+        confirmLabel={t('common:actions.delete')}
+        isLoading={pendingDelete !== null && deletingId === pendingDelete.id}
+        dialogTestId="ticket-part-delete-dialog"
+        confirmTestId="ticket-part-delete-confirm"
+      />
     </div>
   );
 }

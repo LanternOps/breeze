@@ -198,6 +198,48 @@ describe('DeviceBackupTab', () => {
     expect(screen.queryByText(/already running/i)).toBeNull();
   });
 
+  it('shows the stable refusal in the last run and history', async () => {
+    const job = {id: 'one', status: 'failed', autoRefusal: 'series_changed', errorLog: 'Server text', failureSummary: 'Server text'};
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true, lastJob: job}});
+      return makeJsonResponse({data: String(input).includes('/jobs') ? [job] : []});
+    });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    expect(await screen.findAllByText(/The backup changed before this run finished/)).toHaveLength(2);
+    expect(screen.queryByText('Server text')).toBeNull();
+  });
+
+  it.each([
+    [undefined, 'Part saved, continues in the next run'], [true, 'Part no longer needed'],
+  ])('uses the later job status and protected date in both summaries and lists (unused %s)', async (partUnused, label) => {
+    const job = {id: 'one', status: 'checkpointed', laterSeries: true, partUnused};
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true, lastJob: job, lastFinishedJob: job}});
+      if (input === '/backup/jobs?deviceId=device-1') return makeJsonResponse({data: [job]});
+      if (input === '/backup/snapshots?deviceId=device-1') return makeJsonResponse({data: [{
+        id: 'point', label: 'Complete', seedProtectedSince: '2026-12-18T12:00:00Z', expiresAt: '2024-01-01T00:00:00Z',
+      }]});
+      return makeJsonResponse({data: []});
+    });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    expect(await screen.findByTestId('device-backup-last-status')).toHaveTextContent(label);
+    expect(screen.getByTestId('device-backup-job-status')).toHaveTextContent(label);
+    expect(screen.getAllByTestId('restore-point-protected')).toHaveLength(2);
+    expect(screen.queryByText(/2024/)).toBeNull();
+  });
+
+  it('does not call an ongoing later backup the first run when history is empty', async () => {
+    fetchMock.mockImplementation(async input => {
+      if (input === '/backup/status/device-1') return makeJsonResponse({data: {protected: true}});
+      return makeJsonResponse({data: String(input).includes('seed-series') ? [
+        {id: 'later', deviceId: 'device-1', laterSeries: true, jobPhase: 'publishing'},
+      ] : []});
+    });
+    render(<DeviceBackupTab deviceId="device-1" />);
+    expect(await screen.findByTestId('mock-series')).toHaveTextContent('later');
+    expect(screen.queryAllByText(/first backup/i)).toHaveLength(0);
+  });
+
   it('labels checkpoints in history and the last run, translating diagnostics and failure summaries', async () => {
     const checkpoint = { id: 'one', status: 'checkpointed', errorLog: 'seed_snapshot_dropped', dataAccounting: {
       protectedBytes: null, uploadedBytes: null, reusedBytes: null, processedBytes: 1073741824, runKind: null, fullRunReason: null,
@@ -405,6 +447,18 @@ describe('DeviceBackupTab', () => {
       );
     });
 
+    it.each([
+      [undefined, null],
+      ['uploading', 'Checking files'],
+      ['publishing', 'Publishing backup'],
+    ])('shows history activity when reported (%s)', async (phase, label) => {
+      mockTab({ jobs: [{ ...baseJob, status: 'running', phase, transferredSize: 0, verifiedSize: 100 }] });
+      render(<DeviceBackupTab deviceId="device-1" />);
+      const row = within(await historyRow());
+      expect(row.queryByText('Uploading')).toBeNull();
+      if (label) expect(row.getByText(label)).toBeVisible();
+    });
+
     it.each(['running', 'pending'] as const)('job history Size cell shows a dash, not the job total, while a job is %s (#11280)', async (status) => {
       mockTab({
         jobs: [{
@@ -535,9 +589,9 @@ describe('DeviceBackupTab', () => {
       expect(within(row).getByTestId('backup-failure-category').textContent).toBe('Cancelled');
     });
 
-    it('shows warning text on a completed job in the warning style', async () => {
+    it.each(['completed', 'checkpointed'])('shows warning text on a %s job in the warning style', async status => {
       mockTab({
-        jobs: [{ ...baseJob, status: 'completed', errorLog: 'VSS shadow copy could not be created', failureCategory: null }],
+        jobs: [{ ...baseJob, status, warning: 'VSS shadow copy could not be created', failureCategory: null }],
       });
 
       render(<DeviceBackupTab deviceId="device-1" />);

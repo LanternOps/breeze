@@ -11,6 +11,7 @@ interface FieldSelectorProps {
   className?: string;
 }
 
+/** Headings for the device catalog's categories, for definitions that carry no `categoryLabel`. */
 const CATEGORY_LABELS: Record<FilterFieldCategory, string> = {
   core: 'Device',
   os: 'Operating System',
@@ -37,6 +38,25 @@ const CATEGORY_ORDER: FilterFieldCategory[] = [
   'patches'
 ];
 
+const isDeviceCategory = (category: string): category is FilterFieldCategory =>
+  (CATEGORY_ORDER as readonly string[]).includes(category);
+
+/** Fields by category: the device categories in their own order, then any other as its fields come. */
+export function groupFieldsByCategory(fields: readonly FilterFieldDefinition[]): Array<[string, FilterFieldDefinition[]]> {
+  const groups = new Map<string, FilterFieldDefinition[]>();
+  for (const field of fields) groups.set(field.category, [...(groups.get(field.category) ?? []), field]);
+  const order = [...CATEGORY_ORDER, ...[...groups.keys()].filter((c) => !isDeviceCategory(c))];
+  return order.flatMap((category) => {
+    const members = groups.get(category);
+    return members ? [[category, members] as [string, FilterFieldDefinition[]]] : [];
+  });
+}
+
+/** A category's heading: the one its fields carry, else the device catalog's. */
+export function fieldCategoryHeading(category: string, members: readonly FilterFieldDefinition[]): string {
+  return members.find((f) => f.categoryLabel)?.categoryLabel ?? (isDeviceCategory(category) ? CATEGORY_LABELS[category] : category);
+}
+
 export function FieldSelector({
   value,
   onChange,
@@ -61,15 +81,7 @@ export function FieldSelector({
         )
       : fields;
 
-    const groups = new Map<FilterFieldCategory, FilterFieldDefinition[]>();
-
-    for (const field of filtered) {
-      const existing = groups.get(field.category) || [];
-      existing.push(field);
-      groups.set(field.category, existing);
-    }
-
-    return groups;
+    return groupFieldsByCategory(filtered);
   }, [fields, searchQuery]);
 
   // Close dropdown when clicking outside (shared hook).
@@ -96,6 +108,7 @@ export function FieldSelector({
       <button
         type="button"
         onClick={() => setIsOpen(!isOpen)}
+        data-testid="condition-field-button"
         className="flex w-48 items-center justify-between rounded-md border bg-background px-3 py-2 text-sm hover:bg-muted"
       >
         <span className="truncate">{selectedField?.label || t('filters.selectField')}</span>
@@ -119,25 +132,23 @@ export function FieldSelector({
           </div>
 
           <div className="max-h-72 overflow-y-auto p-1">
-            {groupedFields.size === 0 ? (
+            {groupedFields.length === 0 ? (
               <div className="px-3 py-2 text-sm text-muted-foreground">
                 {t('filters.noFields')}
               </div>
             ) : (
-              CATEGORY_ORDER.map((category) => {
-                const categoryFields = groupedFields.get(category);
-                if (!categoryFields || categoryFields.length === 0) return null;
-
+              groupedFields.map(([category, categoryFields]) => {
                 return (
                   <div key={category}>
                     <div className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">
-                      {CATEGORY_LABELS[category]}
+                      {fieldCategoryHeading(category, categoryFields)}
                     </div>
                     {categoryFields.map((field) => (
                       <button
                         key={field.key}
                         type="button"
                         onClick={() => handleSelect(field.key)}
+                        data-testid={`condition-field-${field.key}`}
                         className={`flex w-full items-start gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-muted ${
                           field.key === value ? 'bg-muted' : ''
                         }`}

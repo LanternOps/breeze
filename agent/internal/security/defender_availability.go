@@ -40,7 +40,7 @@ const defenderAvailabilityTTL = 24 * time.Hour
 const defenderServiceDisabledTTL = time.Hour
 
 // defenderStatusPS is the per-tick Defender status query.
-const defenderStatusPS = "Get-MpComputerStatus | Select-Object AMServiceEnabled,AntispywareEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated,QuickScanEndTime,FullScanEndTime | ConvertTo-Json -Compress"
+const defenderStatusPS = "Get-MpComputerStatus | Select-Object AMRunningMode,AMServiceEnabled,AntispywareEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated,QuickScanEndTime,FullScanEndTime | ConvertTo-Json -Compress"
 
 // defenderGetCommandPS confirms the cmdlet is absent before the gate closes.
 // It runs only when the module directory is missing, at most once per TTL.
@@ -224,6 +224,7 @@ func collectDefenderStatus() (DefenderStatus, error) {
 }
 
 type defenderStatusRaw struct {
+	AMRunningMode                 string `json:"AMRunningMode"`
 	AMServiceEnabled              bool   `json:"AMServiceEnabled"`
 	AntispywareEnabled            bool   `json:"AntispywareEnabled"`
 	AntivirusEnabled              bool   `json:"AntivirusEnabled"`
@@ -251,6 +252,7 @@ func parseDefenderStatus(output string) (DefenderStatus, error) {
 	return DefenderStatus{
 		Enabled:              raw.AntivirusEnabled || raw.AntispywareEnabled || raw.AMServiceEnabled,
 		RealTimeProtection:   raw.RealTimeProtectionEnabled,
+		RunningMode:          strings.TrimSpace(raw.AMRunningMode),
 		DefinitionsVersion:   strings.TrimSpace(raw.AntivirusSignatureVersion),
 		DefinitionsUpdatedAt: normalizeTimeString(raw.AntivirusSignatureLastUpdated),
 		LastQuickScan:        normalizeTimeString(raw.QuickScanEndTime),

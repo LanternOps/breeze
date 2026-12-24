@@ -66,3 +66,21 @@ it('previewing a hidden feature lifts only maturity: its permission still applie
   expect(isNavGateVisible(gate, previewed)).toBe(false);
   expect(isNavGateVisible(gate, { ...previewed, permissions: [{ resource: 'devices', action: 'read' }] })).toBe(true);
 });
+
+it('the holding area: a full partner admin with organizations:write, or a technician while triage is on (#8318 §9)', () => {
+  const gate = { requiresHoldingArea: true, requiredPermission: { resource: 'devices', action: 'write' } } as const;
+  const devicesWrite = { resource: 'devices', action: 'write' };
+  const orgsWrite = { resource: 'organizations', action: 'write' };
+  const admin = { ...context, permissions: [devicesWrite, orgsWrite], canManagePartnerWide: true };
+  expect(isNavGateVisible(gate, admin)).toBe(true);
+  // The pre-assignment gates still ask a full admin for organizations:write.
+  expect(isNavGateVisible(gate, { ...admin, permissions: [devicesWrite] })).toBe(false);
+  // Unknown capability fails closed.
+  expect(isNavGateVisible(gate, { ...admin, canManagePartnerWide: undefined })).toBe(false);
+
+  const technician = { ...context, permissions: [devicesWrite], canManagePartnerWide: false };
+  expect(isNavGateVisible(gate, technician)).toBe(false);
+  expect(isNavGateVisible(gate, { ...technician, holdingAreaTriage: false })).toBe(false);
+  expect(isNavGateVisible(gate, { ...technician, holdingAreaTriage: true })).toBe(true);
+  expect(isNavGateVisible(gate, { ...technician, holdingAreaTriage: true, permissions: [] })).toBe(false);
+});

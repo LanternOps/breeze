@@ -32,6 +32,7 @@ import type {
   RemoteWsKind,
 } from './remoteWsOwnership';
 import { tightenStatementTimeout } from '../db/lockTimeout';
+import { agentMayStillReturnHere } from './agentReconnectGrace';
 import { AGENT_MOVED_REASON } from './remoteSessionMove';
 import { isViewerFailureDiagnosticRow } from './viewerFailureDiagnostics';
 
@@ -245,7 +246,7 @@ async function resolveRemoteWsLiveAuthority(
   bypassPolicyCache: boolean,
   statementTimeoutMs?: number,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
-  accessMode: 'live' | 'failure-diagnostics' | 'ended-by-move' = 'live',
+  accessMode: 'live' | 'live-recheck' | 'failure-diagnostics' | 'ended-by-move' = 'live',
 ) {
   return runOutsideDbContext(() => withSystemDbAccessContext(async () => {
     if (statementTimeoutMs !== undefined) {
@@ -321,7 +322,15 @@ async function resolveRemoteWsLiveAuthority(
       consumed.sessionType === 'tunnel' && joined.session.errorMessage === AGENT_MOVED_REASON;
     const readOnly = readingFailure || readingMove;
     if (!ACTIVE_SESSION_STATES.includes(joined.session.status) && !readOnly) return { denied: 'session_inactive' as const };
-    if (joined.device.status !== 'online' && !readOnly) return { denied: 'device_offline' as const };
+    // #14399 item 1: the periodic check of a live session leaves the offline
+    // decision to the reconnect grace while its agent may be back on this
+    // process (services/agentReconnectGrace.ts): the device was written offline
+    // when the socket ended, and the grace ends the session itself, with a
+    // retryable reason, if the agent does not come back. Only `offline`, only
+    // for the periodic check, only with slots; every check below still applies.
+    const offlineDeferred = accessMode === 'live-recheck' && joined.device.status === 'offline'
+      && agentMayStillReturnHere(joined.device.agentId);
+    if (joined.device.status !== 'online' && !readOnly && !offlineDeferred) return { denied: 'device_offline' as const };
 
     const [organization] = await db
       .select({
@@ -468,10 +477,13 @@ export async function revalidateRemoteWsAuthority(
   statementTimeoutMs = REMOTE_WS_LIVE_AUTHORIZATION_TIMEOUT_MS,
 ): Promise<RemoteWsLiveAuthorizationResult> {
   try {
+    // The periodic check of a live terminal or desktop socket.
     const live = await resolveRemoteWsLiveAuthority(
       subject,
       true,
       statementTimeoutMs,
+      [PERMISSIONS.REMOTE_ACCESS],
+      'live-recheck',
     );
     if ('denied' in live && live.denied !== undefined) {
       const status = live.denied === 'session_missing' ? 404
@@ -499,7 +511,8 @@ export async function revalidateRemoteWsAuthorityBounded(
 export async function authorizeRemoteSessionContinuation(
   consumed: Pick<ConsumedRemoteWsTicketContext, 'sessionId' | 'sessionType' | 'userId'>,
   requiredPermissions: Permission[] = [PERMISSIONS.REMOTE_ACCESS],
-  accessMode: 'live' | 'ended-by-move' = 'live',
+  /** `live-recheck`: the periodic check of a live tunnel socket (#14399 item 1). */
+  accessMode: 'live' | 'live-recheck' | 'ended-by-move' = 'live',
 ): Promise<RemoteSessionContinuationResult> {
   try {
     const live = await resolveRemoteWsLiveAuthority(consumed, false, undefined, requiredPermissions, accessMode);

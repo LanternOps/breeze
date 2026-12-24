@@ -7,9 +7,9 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FilterCondition, FilterFieldDefinition } from '@breeze/shared';
 
-import { defaultConditionForField } from './FilterChipBar';
+import { defaultConditionForField } from './defaultFilterValue';
 import { FilterValueEditor, summarizeCondition } from './FilterValueEditor';
-import { FilterSentenceBuilder } from './FilterSentenceBuilder';
+import { DeviceFilterToolbar } from './DeviceFilterToolbar';
 import { getAllFilterFields } from './filterFields';
 import { PageFilterFieldsContext } from './pageFilterFields';
 import { securityFilterField } from '../security/securityDeviceList';
@@ -40,15 +40,16 @@ describe('a yes/no field starts at Yes', () => {
     expect(onChange).toHaveBeenCalledWith({ field: firewall.key, operator: 'notEquals', value: true });
   });
 
-  it('the Advanced builder adds a yes/no field at Yes', () => {
+  it('Advanced sets a yes/no field at Yes', () => {
     const onChange = vi.fn();
     render(
       <PageFilterFieldsContext.Provider value={[firewall]}>
-        <FilterSentenceBuilder value={{ operator: 'AND', conditions: [] }} onChange={onChange} />
+        <DeviceFilterToolbar value={null} onChange={onChange} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />
       </PageFilterFieldsContext.Provider>,
     );
-    // The page's fields come first, so the new row is the Firewall field.
-    fireEvent.click(screen.getByTestId('sentence-add-condition-0'));
+    fireEvent.click(screen.getByTestId('filter-advanced-toggle'));
+    fireEvent.click(screen.getByTestId('condition-field-button'));
+    fireEvent.click(screen.getByTestId(`condition-field-${firewall.key}`));
     const added = onChange.mock.calls.at(-1)![0].conditions[0] as FilterCondition;
     expect(added).toEqual({ field: firewall.key, operator: 'equals', value: true });
   });
@@ -136,5 +137,60 @@ describe('a date range shows only dates it holds', () => {
 
   it('a yes/no chip holding the text "false" reads No', () => {
     expect(summarizeCondition(firewall, { field: firewall.key, operator: 'equals', value: 'false' })).toBe('Firewall is No');
+  });
+});
+
+describe('a Device Group condition starts empty (#14316)', () => {
+  const groupField: FilterFieldDefinition = {
+    key: 'groupId', label: 'Device Group', category: 'hierarchy', type: 'enum',
+    operators: ['equals', 'notEquals', 'in', 'notIn'], enumValues: ['g-1', 'g-2'],
+  } as FilterFieldDefinition;
+  const otherEnum: FilterFieldDefinition = {
+    key: 'osType', label: 'OS', category: 'hardware', type: 'enum',
+    operators: ['equals', 'notEquals'], enumValues: ['windows', 'macos'],
+  } as FilterFieldDefinition;
+
+  it('picking the field holds no group, so the input shows "Select a value"', () => {
+    const onChange = vi.fn();
+    render(
+      <ConditionRow
+        value={{ field: 'osType', operator: 'equals', value: 'windows' }}
+        filterFields={[groupField, otherEnum]}
+        onChange={onChange}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'OS' }));
+    fireEvent.click(screen.getByRole('button', { name: /Device Group/ }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ field: 'groupId', value: '' }));
+  });
+
+  it('a list operator on the group field still starts as an empty list', () => {
+    const onChange = vi.fn();
+    render(
+      <ConditionRow
+        value={{ field: 'groupId', operator: 'equals', value: 'g-1' }}
+        filterFields={[groupField, otherEnum]}
+        onChange={onChange}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: 'in' } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ operator: 'in', value: [] }));
+  });
+
+  it('other enums still start at their first value', () => {
+    const onChange = vi.fn();
+    render(
+      <ConditionRow
+        value={{ field: 'groupId', operator: 'equals', value: '' }}
+        filterFields={[groupField, otherEnum]}
+        onChange={onChange}
+        onRemove={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Device Group' }));
+    fireEvent.click(screen.getByRole('button', { name: /^OS/ }));
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ field: 'osType', value: 'windows' }));
   });
 });

@@ -17,6 +17,7 @@ import {
   type DiscoveredAssetTypeSource,
 } from './networkTypes';
 import { asList } from '@/lib/asList';
+import { ipInSubnet, parseProfileSubnets, type SubnetCidr } from './topologySubnets';
 import { useStableT } from '@/lib/i18n/useStableT';
 
 // Re-exported so existing consumers importing it from './DiscoveredAssetList'
@@ -210,6 +211,17 @@ export function toDetail(asset: DiscoveredAsset): AssetDetail {
   };
 }
 
+const OTHER_SUBNETS = 'other';
+const NO_ADDRESS = 'none';
+
+/** The subnet chips an asset counts under: every scanned subnet that holds its address, else what it has instead. */
+function subnetKeysOf(asset: DiscoveredAsset, scanned: SubnetCidr[]): string[] {
+  if (asset.ip === '—') return [NO_ADDRESS];
+  const holding = scanned.filter(subnet => ipInSubnet(asset.ip, subnet)).map(subnet => subnet.label);
+  if (holding.length > 0) return holding;
+  return scanned.length > 0 ? [OTHER_SUBNETS] : [];
+}
+
 interface FilterChipGroupProps {
   label: string;
   chips: Array<{ key: string; label: string; count: number; color: string }>;
@@ -255,9 +267,11 @@ const primaryChipColor = 'border-primary/40 bg-primary/10 text-primary';
 
 interface DiscoveredAssetListProps {
   timezone?: string;
+  /** One site's assets (the page's resolved `#assets/site/<id>`); the API narrows by it. */
+  siteId?: string;
 }
 
-export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListProps) {
+export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAssetListProps) {
   const { t } = useTranslation('discovery');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { approve, dismiss } = useNetworkAssetMutations();
@@ -276,7 +290,9 @@ export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListPro
     try {
       setLoading(true);
       setError(undefined);
-      const response = await fetchWithAuth('/discovery/assets');
+      const response = await fetchWithAuth(
+        siteId ? `/discovery/assets?${new URLSearchParams({ siteId })}` : '/discovery/assets'
+      );
       if (!response.ok) {
         throw new Error(stableT('discoveredAssetList.errors.fetch'));
       }
@@ -291,16 +307,27 @@ export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListPro
     } finally {
       setLoading(false);
     }
-  }, [stableT]);
+  }, [siteId, stableT]);
+
+  // The chips' subnets come from the profiles; which asset is in one is read
+  // from its address, whatever profile found it.
+  const subnetBase = useMemo(
+    () => (profileFilter ? assets.filter(a => a.profileId === profileFilter) : assets),
+    [assets, profileFilter]
+  );
+  const scannedSubnets = useMemo(
+    () => parseProfileSubnets(subnetBase.flatMap(a => a.profileSubnets ?? [])),
+    [subnetBase]
+  );
 
   const filteredAssets = useMemo(() => {
     let result = assets;
     if (approvalFilter !== 'all') result = result.filter(a => a.approvalStatus === approvalFilter);
     if (typeFilter !== 'all') result = result.filter(a => a.type === typeFilter);
     if (profileFilter) result = result.filter(a => a.profileId === profileFilter);
-    if (subnetFilter) result = result.filter(a => a.profileSubnets?.includes(subnetFilter));
+    if (subnetFilter) result = result.filter(a => subnetKeysOf(a, scannedSubnets).includes(subnetFilter));
     return result;
-  }, [assets, approvalFilter, typeFilter, profileFilter, subnetFilter]);
+  }, [assets, approvalFilter, typeFilter, profileFilter, subnetFilter, scannedSubnets]);
 
   const approvalCounts = useMemo(() => {
     const counts: Record<string, number> = { pending: 0, approved: 0, dismissed: 0 };
@@ -329,15 +356,17 @@ export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListPro
     return map;
   }, [assets, t]);
 
-  const availableSubnets = useMemo(() => {
-    const base = profileFilter ? assets.filter(a => a.profileId === profileFilter) : assets;
+  const subnetChips = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const a of base) {
-      if (!a.profileSubnets) continue;
-      for (const s of a.profileSubnets) counts.set(s, (counts.get(s) ?? 0) + 1);
+    for (const a of subnetBase) {
+      for (const key of subnetKeysOf(a, scannedSubnets)) counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    return counts;
-  }, [assets, profileFilter]);
+    return [
+      ...scannedSubnets.map(({ label }) => ({ key: label, label })),
+      { key: OTHER_SUBNETS, label: t('discoveredAssetList.filters.otherSubnets') },
+      { key: NO_ADDRESS, label: t('discoveredAssetList.filters.noAddress') },
+    ].map(chip => ({ ...chip, count: counts.get(chip.key) ?? 0, color: primaryChipColor }));
+  }, [subnetBase, scannedSubnets, t]);
 
   useEffect(() => {
     fetchAssets();
@@ -637,17 +666,12 @@ export default function DiscoveredAssetList({ timezone }: DiscoveredAssetListPro
           </>
         )}
 
-        {availableSubnets.size > 0 && (
+        {subnetChips.some(chip => chip.count > 0) && (
           <>
             {filterDivider}
             <FilterChipGroup
               label={t('discoveredAssetList.filters.subnet')}
-              chips={[...availableSubnets.entries()].map(([subnet, count]) => ({
-                key: subnet,
-                label: subnet,
-                count,
-                color: primaryChipColor,
-              }))}
+              chips={subnetChips}
               activeKey={subnetFilter}
               onToggle={key => setSubnetFilter(subnetFilter === key ? null : key)}
             />

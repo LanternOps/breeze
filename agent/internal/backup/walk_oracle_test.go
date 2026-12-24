@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -22,7 +23,12 @@ type oraclePaths struct {
 }
 
 func (m *BackupManager) referenceCollect(ctx context.Context, paths []string, excl *excludeMatcher, journalDirs []string) ([]backupFile, *reparseSkips, error) {
-	return m.referenceWalk(ctx, paths, excl, journalDirs, oracleFilepath(filepath.WalkDir))
+	files, skips, err := m.referenceWalk(ctx, paths, excl, journalDirs, oracleFilepath(filepath.WalkDir))
+	// The frozen walker produced bare-metal placeholders for every selection.
+	if !m.config.SystemStateEnabled {
+		files = slices.DeleteFunc(files, func(f backupFile) bool { return f.placeholder })
+	}
+	return files, skips, err
 }
 
 func oracleFilepath(walk func(string, fs.WalkDirFunc) error) oraclePaths {
@@ -82,7 +88,7 @@ func (m *BackupManager) referenceWalk(ctx context.Context, paths []string, excl 
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(cleanRoot),
+				sd:           m.capturePermission(cleanRoot, nil, &permissionReport{}),
 			})
 			continue
 		}
@@ -238,7 +244,7 @@ func (m *BackupManager) referenceWalk(ctx context.Context, paths []string, excl 
 				modeBits:     fullModeBits(info.Mode()),
 				owner:        fileOwner(info),
 				winAttrs:     winFileAttrs(info),
-				sd:           m.captureSD(path),
+				sd:           m.capturePermission(path, nil, &permissionReport{}),
 			})
 			return nil
 		})
@@ -277,7 +283,7 @@ func (m *BackupManager) referenceWalk(ctx context.Context, paths []string, excl 
 			files = append(files, backupFile{
 				sourcePath: d.path, snapshotPath: snapshotPath, modTime: info.ModTime(), mode: info.Mode(),
 				kind: KindDir, modeBits: fullModeBits(info.Mode()), owner: owner, placeholder: d.forced,
-				winAttrs: winFileAttrs(info), sd: m.captureSD(d.path),
+				winAttrs: winFileAttrs(info), sd: m.capturePermission(d.path, nil, &permissionReport{}),
 			})
 		}
 	}

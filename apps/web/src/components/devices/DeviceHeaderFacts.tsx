@@ -28,7 +28,7 @@ import {
 } from '../shared/useContactResponsibilities';
 import { isPlacementResponse, type PlacementFields } from './PhysicalPlacementCard';
 import type { WarrantyData } from './DeviceWarrantyCard';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 type Props = {
   device: Device;

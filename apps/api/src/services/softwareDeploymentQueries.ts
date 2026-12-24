@@ -6,7 +6,8 @@
  * code. `orgId` is always already resolved (resolveScopedOrgId) and the
  * caller runs inside its own request/auth DB context.
  */
-import { and, eq, sql, desc, inArray, type SQL } from 'drizzle-orm';
+import { and, eq, gte, lt, sql, desc, inArray, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db';
 import {
   softwareDeployments,
@@ -66,13 +67,16 @@ export function softwareDeploymentSiteScopePredicate(
     )`;
 }
 
-export type SoftwareDeploymentAggregateStatus =
-  | 'pending'
-  | 'in_progress'
-  | 'completed'
-  | 'completed_with_errors'
-  | 'failed'
-  | 'cancelled';
+export const SOFTWARE_DEPLOYMENT_AGGREGATE_STATUSES = [
+  'pending',
+  'in_progress',
+  'completed',
+  'completed_with_errors',
+  'failed',
+  'cancelled',
+] as const;
+
+export type SoftwareDeploymentAggregateStatus = (typeof SOFTWARE_DEPLOYMENT_AGGREGATE_STATUSES)[number];
 
 export function computeSoftwareDeploymentAggregateStatus(
   results: Array<{ status: string; count: number }>,
@@ -104,6 +108,41 @@ export function computeSoftwareDeploymentAggregateStatus(
   if (pendingCount > 0 && completedCount > 0) return 'in_progress';
 
   return 'in_progress';
+}
+
+/**
+ * `computeSoftwareDeploymentAggregateStatus` as SQL, so a list can be filtered
+ * on it. An aggregate over the result rows of ONE deployment (or one fleet
+ * request); `status` is their status column. No rows gives 'pending'.
+ *
+ * The two state one rule: change them together.
+ * `__tests__/integration/softwareDeploymentListFilters.integration.test.ts`
+ * runs every combination of result statuses through both and compares.
+ */
+export function softwareDeploymentAggregateStatusSql(status: SQL): SQL<SoftwareDeploymentAggregateStatus> {
+  return sql<SoftwareDeploymentAggregateStatus>`CASE
+    WHEN count(*) FILTER (WHERE ${status} IN ('running', 'paused', 'downloading', 'installing', 'rollback')) > 0 THEN 'in_progress'
+    WHEN count(*) FILTER (WHERE ${status} = 'failed') > 0 THEN
+      CASE WHEN count(*) FILTER (WHERE ${status} = 'completed') > 0 THEN 'completed_with_errors' ELSE 'failed' END
+    WHEN count(*) FILTER (WHERE ${status} <> 'pending') = 0 THEN 'pending'
+    WHEN count(*) FILTER (WHERE ${status} <> 'cancelled') = 0 THEN 'cancelled'
+    WHEN count(*) FILTER (WHERE ${status} <> 'completed') = 0 THEN 'completed'
+    ELSE 'in_progress'
+  END`;
+}
+
+/**
+ * The aggregate status of the outer `software_deployments` row. The outer id
+ * is written table-qualified (`${softwareDeployments}.id`): Drizzle renders a
+ * bare column unqualified in a select field, and it would then resolve inside
+ * the subquery.
+ */
+export function softwareDeploymentStatusSql(): SQL<SoftwareDeploymentAggregateStatus> {
+  return sql<SoftwareDeploymentAggregateStatus>`(
+    SELECT ${softwareDeploymentAggregateStatusSql(sql`status_result.status`)}
+    FROM ${deploymentResults} AS status_result
+    WHERE status_result.deployment_id = ${softwareDeployments}.id
+  )`;
 }
 
 /**
@@ -207,6 +246,18 @@ export const DEPLOYMENT_RESULT_STATUSES = [
 
 export type DeploymentResultStatus = (typeof DEPLOYMENT_RESULT_STATUSES)[number];
 
+/** The status and period filters of a deployment list; an instant carries its zone. */
+export const deploymentListFilterFields = {
+  status: z.enum(SOFTWARE_DEPLOYMENT_AGGREGATE_STATUSES).optional(),
+  createdFrom: z.string().datetime({ offset: true }).transform((value) => new Date(value)).optional(),
+  createdBefore: z.string().datetime({ offset: true }).transform((value) => new Date(value)).optional(),
+};
+
+/** What createDeploymentSchema (softwareDeploymentOps.ts) accepts as `scheduleType`. */
+export const SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES = ['immediate', 'scheduled', 'maintenance'] as const;
+
+export type SoftwareDeploymentScheduleType = (typeof SOFTWARE_DEPLOYMENT_SCHEDULE_TYPES)[number];
+
 /** Common inputs of the deployment reads: the caller and its resolved org. */
 type DeploymentReadScope = {
   auth: AuthContext;
@@ -218,39 +269,42 @@ type DeploymentReadScope = {
  * GET /deployments — one page of the org's deployments (strict parent site
  * scope), each enriched with its computed aggregate status and counts.
  *
- * NOTE on `status`: the deployment status is a *computed aggregate* over
- * grouped deployment_results (computeSoftwareDeploymentAggregateStatus),
- * so filtering on it in SQL would mean re-expressing that derivation as a
- * correlated subquery. Server-side aggregate filtering is intentionally
- * not implemented; the param stays accepted for backwards compatibility
- * but is ignored — clients filter the returned page on the computed
- * `status` field instead. (Previously the route fetched every org row,
- * filtered in JS and sliced — SQL pagination replaces that.)
+ * The filters apply to every deployment of the org, not to the page: one
+ * `where` serves the rows and the total, so the total is the number of
+ * deployments of exactly that filter. `createdFrom` is included,
+ * `createdBefore` is not.
  */
 export async function listSoftwareDeployments(params: DeploymentReadScope & {
   status?: SoftwareDeploymentAggregateStatus;
+  scheduleType?: SoftwareDeploymentScheduleType;
+  createdFrom?: Date;
+  createdBefore?: Date;
   page: number;
   limit: number;
 }) {
-  const { permissions, orgId, page, limit } = params;
+  const { permissions, orgId, status, scheduleType, createdFrom, createdBefore, page, limit } = params;
   const offset = (page - 1) * limit;
 
-  const orgCondition = and(
+  const where = and(
     eq(softwareDeployments.orgId, orgId),
     softwareDeploymentSiteScopePredicate(
       softwareDeployments.id,
       permissions,
     ),
+    scheduleType && eq(softwareDeployments.scheduleType, scheduleType),
+    createdFrom && gte(softwareDeployments.createdAt, createdFrom),
+    createdBefore && lt(softwareDeployments.createdAt, createdBefore),
+    status && sql`${softwareDeploymentStatusSql()} = ${status}`,
   );
   const [items, countRows] = await Promise.all([
     db.select().from(softwareDeployments)
-      .where(orgCondition)
+      .where(where)
       .orderBy(desc(softwareDeployments.createdAt), desc(softwareDeployments.id))
       .limit(limit)
       .offset(offset),
     db.select({ count: sql<number>`count(*)::int` })
       .from(softwareDeployments)
-      .where(orgCondition),
+      .where(where),
   ]);
 
   const statusMap = await getDeploymentStatusMap(items.map((item) => item.id));
@@ -258,6 +312,8 @@ export async function listSoftwareDeployments(params: DeploymentReadScope & {
     const entry = statusMap.get(item.id);
     return {
       ...item,
+      // #13183: the fleet request that made this row; null for every other deployment.
+      requestId: item.requestId ?? null,
       status: entry?.status ?? 'pending',
       counts: entry?.counts ?? emptyStatusCounts(),
     };
@@ -377,15 +433,18 @@ export async function getSoftwareDeploymentSummary(params: DeploymentReadScope):
 /**
  * Load one deployment parent under the strict site-scope predicate. Null when
  * it does not exist, belongs to another org, or is outside the caller's sites
- * — every deployment-parent route treats all three as 404.
+ * — every deployment-parent route treats all three as 404. `lock` also takes the
+ * row FOR NO KEY UPDATE until the caller's transaction ends, and returns it as
+ * it is once the lock is held.
  */
 export async function loadScopedSoftwareDeployment(params: {
   permissions: UserPermissions | undefined;
   orgId: string;
   deploymentId: string;
+  lock?: boolean;
 }): Promise<typeof softwareDeployments.$inferSelect | null> {
-  const { permissions, orgId, deploymentId: id } = params;
-  const [deployment] = await db.select().from(softwareDeployments)
+  const { permissions, orgId, deploymentId: id, lock = false } = params;
+  const query = db.select().from(softwareDeployments)
     .where(and(
       eq(softwareDeployments.id, id),
       eq(softwareDeployments.orgId, orgId),
@@ -394,6 +453,7 @@ export async function loadScopedSoftwareDeployment(params: {
         permissions,
       ),
     ));
+  const [deployment] = await (lock ? query.for('no key update') : query);
   return deployment ?? null;
 }
 
@@ -480,6 +540,7 @@ export async function listSoftwareDeploymentResults(params: DeploymentReadScope 
       retryCount: deploymentResults.retryCount,
       deviceCommandId: deploymentResults.deviceCommandId,
       hostname: devices.hostname,
+      deviceDisplayName: devices.displayName,
       // #4759 — newest System Restore ledger row for this device's install
       // (NULL when Breeze never asked). Drives the inline badge.
       restorePoint: deploymentResultRestorePointSql(deploymentResults.deploymentId, deploymentResults.deviceId),

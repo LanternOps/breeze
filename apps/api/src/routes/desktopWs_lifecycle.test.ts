@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureException } from '../services/sentry';
 
 const {
   persistDesktopFinalizationIntentMock,
@@ -24,6 +25,7 @@ const {
 }));
 
 // Existing route cases exercise the non-isolated ICE plan.
+vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
 vi.mock('./remote/desktopRelayPolicy', async () => {
   const { getIceServers } = await import('./remote/helpers');
   return {
@@ -942,18 +944,21 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     expect(await startFails()).toEqual(['AGENT_SEND_FAILED']);
   });
 
-  it.each([['input', input], ['config', { data: JSON.stringify({ type: 'config', quality: 50 }) }]])('%s while the agent may come back is dropped without a word: an error frame ends the session in the viewer; with no slots the answer of main', async (_kind, message) => {
+  it.each([['input', input], ['config', { data: JSON.stringify({ type: 'config', quality: 50 }) }]])('%s while the agent may come back gets no error frame, which would end the session in the viewer (input waits, config is dropped); with no slots the answer of main', async (kind, message) => {
     const waiting = await open();
     acceptPublishedStart();
     live(false);
-    vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
+    // Waiting input is not even tried (#15000).
+    if (kind === 'config') vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
     await waiting.handlers.onMessage(message, waiting.ws);
     expect(errors(waiting.ws)).toEqual([]);
     expect(waiting.ws.close).not.toHaveBeenCalled();
     live(true);
     vi.mocked(sendCommandToAgent).mockReturnValueOnce(false);
     await waiting.handlers.onMessage(message, waiting.ws);
-    expect(errors(waiting.ws), 'refused by a socket that is here').toEqual(['AGENT_DISCONNECTED']);
+    await vi.waitFor(() => {
+      expect(errors(waiting.ws), 'refused by a socket that is here').toEqual(['AGENT_DISCONNECTED']);
+    });
 
     __resetDesktopWsForTest();
     vi.stubEnv('BREEZE_API_SLOTS', '');
@@ -975,6 +980,20 @@ describe('the agent of a WebSocket-fallback desktop moves (#13656 W3b)', () => {
     endDesktopRelaysOnAgentMove(AGENT_ID);
     await expect(handlers[event]({}, ws)).resolves.toBeUndefined();
     expect(error).toHaveBeenCalledWith(expect.stringContaining('cleanup retained'), expect.objectContaining({ trigger: event === 'onClose' ? 'client_close' : 'socket_error' }));
+    // It still reaches error tracking, as the unhandled rejection it was did (#14399 item 8).
+    expect(captureException).toHaveBeenCalledWith(expect.objectContaining({ message: 'store down' }));
+    error.mockRestore();
+  });
+
+  it('one failed cleanup that the move and both handlers share reaches error tracking once (#14399 item 4)', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { handlers, ws } = await open();
+    acceptPublishedStart();
+    persistDesktopFinalizationIntentMock.mockRejectedValueOnce(new Error('store down'));
+    vi.mocked(captureException).mockClear();
+    endDesktopRelaysOnAgentMove(AGENT_ID);
+    await Promise.all([handlers.onClose({}, ws), handlers.onError({}, ws)]);
+    expect(vi.mocked(captureException).mock.calls.filter(([err]) => (err as Error)?.message === 'store down')).toHaveLength(1);
     error.mockRestore();
   });
 

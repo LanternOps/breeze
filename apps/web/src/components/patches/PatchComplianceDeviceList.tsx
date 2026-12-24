@@ -16,6 +16,7 @@ import type { DeviceAction } from '../devices/list/deviceActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { showToast } from '../shared/Toast';
 import type { ActionTargets } from '../shared/list/types';
+import { useListSetChange } from '../shared/list/useListSetChange';
 import { PatchComplianceSummaryBar, EMPTY_SUMMARY, parseComplianceSummary, type ComplianceSummary } from './PatchComplianceSummaryBar';
 import { queuePatchInstall, queuePatchScan, type PatchInstallOutcome } from './patchBulkRequests';
 import {
@@ -29,7 +30,7 @@ import {
   patchFilterFields,
   patchInclude,
 } from './patchDeviceList';
-import { COMPLIANCE_LIST_HASH_PREFIX } from './patchesHash';
+import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS } from './patchesHash';
 import { usePatchComplianceExport } from './usePatchComplianceExport';
 
 export interface PatchComplianceDeviceListProps {
@@ -37,6 +38,8 @@ export interface PatchComplianceDeviceListProps {
   ringId?: string | null;
   /** Opens a patch job's per-device results. */
   onOpenJob?(jobId: string): void;
+  /** Patches chosen with Deploy on the Patches tab; the install confirmation repeats them. */
+  chosenPatchTitles?: string[];
 }
 
 /** Ticked rows waiting for the user's confirmation. */
@@ -56,7 +59,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
  * (resolved and confirmed by the list). The summary strip and the compliance
  * report export keep their own endpoints.
  */
-export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchComplianceDeviceListProps) {
+export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles = [] }: PatchComplianceDeviceListProps) {
   const { t } = useTranslation('patches');
   const { t: tDevices } = useTranslation('devices');
   const stableT = useStableT(t);
@@ -84,8 +87,9 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
     const onHashChange = () => {
       if (adopt()) setLinkKey((key) => key + 1);
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    // In the capture phase: before the list reads a hash whose status is not its filter yet.
+    window.addEventListener('hashchange', onHashChange, true);
+    return () => window.removeEventListener('hashchange', onHashChange, true);
   }, []);
 
   // --- Summary strip: totals over every device in scope, not the loaded page.
@@ -158,6 +162,8 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
     setPending(null);
     return () => { actionScope.current += 1; };
   }, [currentOrgId, ringId]);
+  // Nor devices chosen under another filter of the list.
+  useListSetChange(() => setPending(null), { hashPrefix: COMPLIANCE_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS });
   useEffect(() => setInstall(null), [currentOrgId]);
 
   // One request at a time: the rows stay ticked until it answers, and a second
@@ -255,6 +261,15 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
     ? t('patchComplianceView.confirm.scanAction')
     : t('patchComplianceView.confirm.installAction');
 
+  // Both confirmations of an install repeat the patches chosen with Deploy.
+  const chosenNote = (action: string) =>
+    action === 'patch-install' && chosenPatchTitles.length > 0 ? (
+      <div data-testid="patch-install-chosen" className="mt-3 max-h-48 space-y-1 overflow-y-auto text-sm text-muted-foreground">
+        <p className="break-words">{t('patchComplianceView.confirm.chosen', { patches: chosenPatchTitles.join(', ') })}</p>
+        <p>{t('patchesPage.installChoice.installsAllApproved')}</p>
+      </div>
+    ) : null;
+
   return (
     <div className="space-y-4">
       <PatchComplianceSummaryBar
@@ -300,6 +315,7 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
           handlers={{}}
           pageActions={pageActions}
           onMatchingTargets={handleMatching}
+          matchingNote={chosenNote}
           onRowsLoaded={handleRowsLoaded}
           refreshKey={listKey}
           messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
@@ -333,7 +349,9 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob }: PatchCompliance
                   orgNames: pending.orgNames.join(', '),
                 })
           }
-        />
+        >
+          {chosenNote(pending.id)}
+        </ConfirmDialog>
       )}
     </div>
   );

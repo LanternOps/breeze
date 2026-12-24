@@ -302,7 +302,8 @@ func drainResults(c *Client) int {
 	n := 0
 	for {
 		select {
-		case <-c.resultChan:
+		case res := <-c.resultChan:
+			c.resends.dequeued(res.result.CommandID, res.storedGen, true)
 			n++
 		default:
 			return n
@@ -405,7 +406,7 @@ func TestSentResultTracker_EntryCapEvictsOldest(t *testing.T) {
 	tr := newBoundedTracker(3, 1<<20, time.Hour, &now)
 	for _, id := range []string{"a", "b", "c", "d"} {
 		now = now.Add(time.Second)
-		tr.record(CommandResult{CommandID: id}, 10)
+		tr.record(CommandResult{CommandID: id}, 10, 0)
 	}
 	if tr.tracked("a") {
 		t.Fatal("oldest entry survived past the entry cap")
@@ -417,30 +418,44 @@ func TestSentResultTracker_EntryCapEvictsOldest(t *testing.T) {
 	}
 }
 
-func TestSentResultTracker_ByteCapEvictsOldest(t *testing.T) {
+// Over the byte cap the oldest result cannot be resent any more, but its record
+// stays: it says that an answer is still to come.
+func TestSentResultTracker_ByteCapDropsTheOldestCopyNotItsRecord(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	tr := newBoundedTracker(100, 250, time.Hour, &now)
 	for _, id := range []string{"a", "b", "c"} {
 		now = now.Add(time.Second)
-		tr.record(CommandResult{CommandID: id}, 100)
-	}
-	if tr.tracked("a") {
-		t.Fatal("oldest entry survived past the byte cap")
-	}
-	if !tr.tracked("b") || !tr.tracked("c") {
-		t.Fatal("byte cap evicted more than needed")
+		tr.record(CommandResult{CommandID: id}, 100, 0)
 	}
 	if tr.totalBytes != 200 {
 		t.Fatalf("totalBytes = %d, want 200", tr.totalBytes)
+	}
+	resend := func(string, CommandResult, bool) {}
+	if tr.onProcessingFailed("a", resend) {
+		t.Fatal("the oldest result is still held past the byte cap")
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if !tr.tracked(id) {
+			t.Fatalf("the record of %q is gone; the answer to its frame would count for a later one", id)
+		}
+	}
+	if !tr.onProcessingFailed("b", resend) || !tr.onProcessingFailed("c", resend) {
+		t.Fatal("byte cap dropped more than needed")
+	}
+	tr.record(CommandResult{CommandID: "a"}, 100, 0) // sent again: held again
+	if !tr.onProcessingFailed("a", resend) || tr.totalBytes != 200 {
+		t.Fatalf("a new send of the oldest is not held (%d bytes)", tr.totalBytes)
 	}
 }
 
 func TestSentResultTracker_TTLExpiresUnackedEntries(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	tr := newBoundedTracker(100, 1<<20, time.Minute, &now)
-	tr.record(CommandResult{CommandID: "old"}, 10)
+	tr.record(CommandResult{CommandID: "old"}, 10, 0)
+	tr.dequeued("old", 0, true)
 	now = now.Add(2 * time.Minute)
-	tr.record(CommandResult{CommandID: "new"}, 10)
+	tr.record(CommandResult{CommandID: "new"}, 10, 0)
+	tr.dequeued("new", 0, true)
 	if tr.tracked("old") {
 		t.Fatal("an entry older than the TTL survived")
 	}
@@ -449,7 +464,7 @@ func TestSentResultTracker_TTLExpiresUnackedEntries(t *testing.T) {
 	}
 	// An expired entry must not be resent even if the prune has not run yet.
 	now = now.Add(2 * time.Minute)
-	if tr.onProcessingFailed("new", func(CommandResult) { t.Fatal("resent an expired entry") }) {
+	if tr.onProcessingFailed("new", func(string, CommandResult, bool) { t.Fatal("resent an expired entry") }) {
 		t.Fatal("onProcessingFailed reported an expired entry as known")
 	}
 }
@@ -459,15 +474,17 @@ func TestSentResultTracker_RerecordKeepsAttemptCount(t *testing.T) {
 	tr := newBoundedTracker(100, 1<<20, time.Hour, &now)
 	fired := make(chan CommandResult, 8)
 	tr.delay = func(int) time.Duration { return time.Millisecond }
-	tr.record(CommandResult{CommandID: "x"}, 10)
+	tr.record(CommandResult{CommandID: "x"}, 10, 0)
+	tr.dequeued("x", 0, true)
 	for i := 0; i < resultResendMaxAttempts; i++ {
-		if !tr.onProcessingFailed("x", func(r CommandResult) { fired <- r }) {
+		if !tr.onProcessingFailed("x", func(_ string, r CommandResult, _ bool) { fired <- r }) {
 			t.Fatalf("attempt %d: entry unknown", i+1)
 		}
 		r := <-fired
-		tr.record(r, 10) // what SendResult does on the resend
+		tr.record(r, 10, 0) // what SendResult does on the resend
+		tr.dequeued("x", 0, true)
 	}
-	if !tr.onProcessingFailed("x", func(CommandResult) { t.Fatal("resent past the attempt cap") }) {
+	if !tr.onProcessingFailed("x", func(string, CommandResult, bool) { t.Fatal("resent past the attempt cap") }) {
 		t.Fatal("entry at the cap reported as unknown")
 	}
 	if tr.tracked("x") {

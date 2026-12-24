@@ -33,6 +33,7 @@ import type {
 import { createOsPresets, createExclusionGroups } from "./backupTabPresets";
 import type { BackupOsPreset } from "./backupTabPresets";
 import { ToggleRow, FieldError, PathList } from "./backupTabPrimitives";
+import BackupAppCacheSetting from "./BackupAppCacheSetting";
 import {
   deriveS3RegionFromEndpoint,
   hypervStagingDirSchema,
@@ -44,6 +45,8 @@ import { extractApiError } from "@/lib/apiError";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import AccessDenied from "../../shared/AccessDenied";
+import { ErrorState } from "../../shared/states/ErrorState";
+import { StateRegion } from "../../shared/states/StateRegion";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 type ScheduleFrequency = "daily" | "weekly" | "monthly";
@@ -74,6 +77,9 @@ type BackupScheduleSettings = {
   retentionVersions: number | null;
   paths: string[];
   excludePatterns: string[];
+  // #14580: append the shared built-in cache list to file backups' exclusions.
+  // Absent on a stored link means on.
+  skipAppCaches: boolean;
   gfsDailyRetention: number | null;
   gfsWeeklyRetention: number | null;
   gfsMonthlyRetention: number | null;
@@ -114,6 +120,7 @@ type BackupInlineSettingsPayload = {
   paths: string[];
   backupMode: string;
   targets: Record<string, unknown>;
+  skipAppCaches: boolean;
 };
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -140,6 +147,7 @@ const scheduleDefaults: BackupScheduleSettings = {
   retentionVersions: 5,
   paths: [],
   excludePatterns: [],
+  skipAppCaches: true,
   gfsDailyRetention: 7,
   gfsWeeklyRetention: 4,
   gfsMonthlyRetention: 12,
@@ -434,6 +442,12 @@ export function inflateSettings(
     ...(stored ? inflateRetention(retention) : {}),
     paths: persistedPaths.length > 0 ? persistedPaths : targetPaths,
     excludePatterns: excludes,
+    // Sent and read top level; the API stores it in targets and lifts it back
+    // out. A targets copy is still read in case an older read shape slips by.
+    skipAppCaches:
+      typeof stored?.skipAppCaches === "boolean"
+        ? stored.skipAppCaches
+        : targets.skipAppCaches !== false,
     legalHoldEnabled: retention.legalHold === true,
     legalHoldReason:
       (retention.legalHoldReason as string) ?? scheduleDefaults.legalHoldReason,
@@ -539,6 +553,7 @@ export function buildInlineSettings(
     paths: settings.paths ?? [],
     backupMode,
     targets: normalizedTargets,
+    skipAppCaches: settings.skipAppCaches,
   };
 }
 
@@ -555,10 +570,11 @@ type PolicyBackupProfile = {
   isActive: boolean;
 };
 
-// The Hyper-V staging location travels top-level on the link's inline
-// settings (#13128). The API stores it inside `targets` and lifts it out on
-// read; a `targets.stagingDir` is still read here in case an older read
-// shape slips through, and stripped so it is never sent back inside targets.
+// The Hyper-V staging location (#13128) and "Skip application caches"
+// (#14580) travel top-level on the link's inline settings. The API stores
+// them inside `targets` and lifts them out on read; a copy inside `targets` is
+// still read in case an older read shape slips through, and stripped so it is
+// never sent back inside targets.
 function storedStagingDir(
   inline: Record<string, unknown> | null | undefined,
 ): string {
@@ -568,13 +584,14 @@ function storedStagingDir(
   return typeof legacy === "string" ? legacy : "";
 }
 
-function targetsWithoutStagingDir(
+function targetsWithoutTopLevelFields(
   targets: Record<string, unknown> | null | undefined,
 ): Record<string, unknown> {
   if (!targets) return {};
-  if (!("stagingDir" in targets)) return targets;
+  if (!("stagingDir" in targets) && !("skipAppCaches" in targets)) return targets;
   const rest = { ...targets };
   delete rest.stagingDir;
+  delete rest.skipAppCaches;
   return rest;
 }
 
@@ -676,6 +693,15 @@ export default function BackupTab({
   const [configsError, setConfigsError] = useState<"none" | "denied" | "other">(
     "none",
   );
+  // Until this holds, nothing can be said about what a destination supports.
+  const destinationsKnown = configsLoaded && configsError === "none";
+  const storedProviderMode =
+    inflateSettings(
+      effectiveLink?.inlineSettings as Record<string, unknown> | null,
+    ).immutabilityMode === "provider";
+  // A partner-wide policy goes to each organization's own default destination,
+  // which the list read here does not hold: a lock it already has is saved as stored.
+  const keepsPartnerWideLock = isPartnerWide && storedProviderMode;
   const [selectedConfigId, setSelectedConfigId] = useState<string>(() => {
     if (storedDestinationId) return storedDestinationId;
     // Legacy custom links stored the destination in featurePolicyId; profile
@@ -689,6 +715,9 @@ export default function BackupTab({
     useState<ConfigFormState>(emptyConfigForm);
   const [configSaving, setConfigSaving] = useState(false);
   const [configError, setConfigError] = useState<string>();
+  // A save refused because the destinations were not read. Nothing was saved,
+  // so it stays when they arrive, until the person saves or edits.
+  const [unreadRefusal, setUnreadRefusal] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [testStatus, setTestStatus] = useState<TestStatus>("idle");
   const [testMessage, setTestMessage] = useState<string>();
@@ -714,7 +743,7 @@ export default function BackupTab({
       ?.backupMode as string) ?? "file",
   );
   const [targets, setTargets] = useState<Record<string, unknown>>(() =>
-    targetsWithoutStagingDir(
+    targetsWithoutTopLevelFields(
       (effectiveLink?.inlineSettings as Record<string, unknown> | null)
         ?.targets as Record<string, unknown> | undefined,
     ),
@@ -825,7 +854,7 @@ export default function BackupTab({
       if (stored.backupMode) setBackupMode(stored.backupMode as string);
       if (stored.targets) {
         setTargets(
-          targetsWithoutStagingDir(stored.targets as Record<string, unknown>),
+          targetsWithoutTopLevelFields(stored.targets as Record<string, unknown>),
         );
       }
       setStagingDir(storedStagingDir(stored));
@@ -1235,6 +1264,20 @@ export default function BackupTab({
           | undefined
       )?.hyperv?.enabled === true
     : null;
+  // "Skip application caches" (#14580) applies only to file backups.
+  const profileBacksUpFiles =
+    (
+      selectedProfile?.selections as
+        | Record<string, { enabled?: unknown } | undefined>
+        | null
+        | undefined
+    )?.file?.enabled === true;
+  const skipAppCachesField = (
+    <BackupAppCacheSetting
+      checked={settings.skipAppCaches}
+      onChange={(checked) => update("skipAppCaches", checked)}
+    />
+  );
   const stagingDirVisible =
     sourceMode === "profile"
       ? profileBacksUpHyperv === true
@@ -1267,6 +1310,7 @@ export default function BackupTab({
   }) => {
     clearError();
     setConfigError(undefined);
+    setUnreadRefusal(false);
     setFieldErrors({});
 
     // Block the save only when a profile link is actually at stake: we're
@@ -1280,6 +1324,17 @@ export default function BackupTab({
           "policies:configurationPolicies.featureTabs.backupTab.profilesLoadFailed",
         ),
       );
+      return;
+    }
+
+    // Neither the provider lock nor "org default" can be checked against a list
+    // that is not read: say that, not that the provider or the default lacks it.
+    const checksDestinations =
+      !isPartnerWide &&
+      (settings.immutabilityMode === "provider" ||
+        selectedConfigId === ORG_DEFAULT_DESTINATION);
+    if (!destinationsKnown && checksDestinations) {
+      setUnreadRefusal(true);
       return;
     }
 
@@ -1300,6 +1355,7 @@ export default function BackupTab({
       const selected = destinationConfigForCapabilities(destination.destinationConfigId);
       const providerModeInvalid =
         settings.immutabilityMode === "provider" &&
+        !keepsPartnerWideLock &&
         !supportsProviderImmutability(selected);
       if (providerModeInvalid && !options?.downgradeInvalidProvider) {
         setConfigError(
@@ -1324,6 +1380,7 @@ export default function BackupTab({
             ? { destinationConfigId: destination.destinationConfigId }
             : {}),
           ...stagingFields,
+          skipAppCaches: full.skipAppCaches,
         },
       });
       if (result) {
@@ -1362,6 +1419,7 @@ export default function BackupTab({
     const selected = destinationConfigForCapabilities(destination.destinationConfigId);
     const providerModeInvalid =
       settings.immutabilityMode === "provider" &&
+      !keepsPartnerWideLock &&
       !supportsProviderImmutability(selected);
     if (providerModeInvalid && !options?.downgradeInvalidProvider) {
       setConfigError(
@@ -1423,7 +1481,12 @@ export default function BackupTab({
     !isPartnerWide &&
     (mode === "create" || mode === "edit") &&
     destinationPrefixError(configForm) !== null;
-  const combinedError = configError || error;
+  const combinedError =
+    unreadRefusal
+      ? i18n.t(
+          "policies:configurationPolicies.featureTabs.backupTab.destinationsNotReadNotSaved",
+        )
+      : configError || error;
   const retentionInfo = retentionPresets.find(
     (p) => p.value === settings.retentionPreset,
   );
@@ -1448,7 +1511,14 @@ export default function BackupTab({
   const selectedConfigSupportsProvider =
     supportsProviderImmutability(selectedConfig);
   const invalidSavedProviderMode =
-    settings.immutabilityMode === "provider" && !selectedConfigSupportsProvider;
+    !isPartnerWide &&
+    destinationsKnown &&
+    settings.immutabilityMode === "provider" &&
+    !selectedConfigSupportsProvider;
+  // While that is not known, the stored lock can still be chosen back.
+  const providerModeOffered =
+    keepsPartnerWideLock ||
+    (destinationsKnown ? selectedConfigSupportsProvider : storedProviderMode);
 
   const backupTypeOptions = [
     {
@@ -1541,6 +1611,7 @@ export default function BackupTab({
       saveDisabled={destinationPrefixInvalid}
       error={combinedError}
       onSave={handleSave}
+      onEdit={() => setUnreadRefusal(false)}
       {...featureEditProps(existingLink, parentLink, { remove: handleRemove, reset: handleRevert })}
       isInherited={isInherited}
       {...change.shellProps}
@@ -1703,6 +1774,7 @@ export default function BackupTab({
                     ))}
                   </div>
                   <FieldError message={fieldErrors.profile} />
+                  {profileBacksUpFiles && skipAppCachesField}
                   {stagingDirVisible && (
                     <div className="rounded-md border bg-muted/30 p-4">
                       {stagingDirField}
@@ -2107,6 +2179,8 @@ export default function BackupTab({
                   />
                 </div>
               </div>
+
+              {skipAppCachesField}
             </>
           )}
             </>
@@ -2687,7 +2761,61 @@ export default function BackupTab({
             </div>
           )}
 
-          <div>
+          <StateRegion
+            label={i18n.t(
+              "policies:configurationPolicies.featureTabs.backupTab.immutability",
+            )}
+          >
+            {isPartnerWide && settings.immutabilityMode === "provider" && (
+              <p
+                data-testid="backup-lock-per-organization"
+                className="mb-3 text-xs text-muted-foreground"
+              >
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.backupTab.lockPerOrganization",
+                )}
+              </p>
+            )}
+            {!isPartnerWide && !destinationsKnown && settings.immutabilityMode === "provider" && (
+              <div className="mb-3">
+                {configsError === "none" ? (
+                  <p
+                    role="status"
+                    data-state-loading=""
+                    data-testid="backup-lock-destinations-loading"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.lockDestinationsReading",
+                    )}
+                  </p>
+                ) : configsError === "denied" ? (
+                  <p
+                    data-testid="backup-lock-destinations-denied"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {i18n.t(
+                      "policies:configurationPolicies.featureTabs.backupTab.lockDestinationsDenied",
+                    )}
+                  </p>
+                ) : (
+                  <div data-feature-dirty-ignore>
+                    <ErrorState
+                      size="sm"
+                      title={i18n.t(
+                        "policies:configurationPolicies.featureTabs.backupTab.destinationsLoadFailed",
+                      )}
+                      hint={i18n.t(
+                        "policies:configurationPolicies.featureTabs.backupTab.lockDestinationsUnread",
+                      )}
+                      // A read-only viewer's controls are disabled with the tab.
+                      onRetry={readOnly ? undefined : () => void fetchConfigs()}
+                      testId="backup-lock-destinations-error"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
             <label className="text-xs text-muted-foreground">
               {i18n.t(
                 "policies:configurationPolicies.featureTabs.backupTab.immutability",
@@ -2708,7 +2836,7 @@ export default function BackupTab({
               </option>
               <option
                 value="provider"
-                disabled={!selectedConfigSupportsProvider}
+                disabled={!providerModeOffered}
               >
                 {i18n.t(
                   "policies:configurationPolicies.featureTabs.backupTab.providerEnforcedWORM",
@@ -2720,7 +2848,14 @@ export default function BackupTab({
                 "policies:configurationPolicies.featureTabs.backupTab.applicationLevelProtectionBlocksDeletionInBreeze",
               )}
             </p>
-          </div>
+            {!isPartnerWide && !destinationsKnown && configsError !== "denied" && !providerModeOffered && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {i18n.t(
+                  "policies:configurationPolicies.featureTabs.backupTab.providerLockOnceRead",
+                )}
+              </p>
+            )}
+          </StateRegion>
           {settings.immutabilityMode !== "none" && (
             <div>
               <label className="text-xs text-muted-foreground">

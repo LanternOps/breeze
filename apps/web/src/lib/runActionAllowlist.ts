@@ -3,6 +3,7 @@
 export const RUN_ACTION_ALLOWLIST: ReadonlyArray<{ file: string; reason: string }> = [
   { file: 'apps/web/src/services/deviceActions.ts', reason: 'typed Wake service (WakeCommandError) — the pattern runAction generalizes' },
   { file: 'apps/web/src/stores/auth.ts', reason: 'transport/auth store, not a UI action handler' },
+  { file: 'apps/web/src/lib/remoteDesktop/launchDeps.ts', reason: 'browser desktop launch steps: every failure is returned as a reason the page words; the exchange sends a single-use code, so it must not retry or toast generically' },
 ];
 
 // KNOWN UNMIGRATED — pre-existing components with mutating fetchWithAuth NOT yet
@@ -13,7 +14,7 @@ export const RUN_ACTION_MIGRATION_BACKLOG: ReadonlyArray<string> = [
   'apps/web/src/components/devices/AddDeviceModal.tsx',
   'apps/web/src/components/devices/ChangeSiteModal.tsx',
   'apps/web/src/components/devices/DeviceBootPerformanceTab.tsx',
-  'apps/web/src/components/devices/DeviceGroupsPage.tsx',
+  // DeviceGroupsPage.tsx and its form, move and script run go through runAction — now in TARGET_GLOBS.
   // DeviceList.tsx removed: its only fetchWithAuth call (POST /filters/preview,
   // a read) moved to hooks/useAdvancedFilterIds.ts — no mutating calls remain.
   // DevicePatchStatusTab.tsx migrated to runAction (patch scan/install) — now in TARGET_GLOBS.
@@ -42,10 +43,5 @@ export const RUN_ACTION_MIGRATION_BACKLOG: ReadonlyArray<string> = [
   // bare fetchWithAuth — out of that wave's scope. Not yet moved into
   // TARGET_GLOBS: doing so would flag those three untouched handlers.
   'apps/web/src/components/software/ComplianceDashboard.tsx',
-  // ReportsList.tsx: handleGenerate (2026-09-16 pre-release sweep — "Generate
-  // now" 200'd with no toast and the row kept reading "Last Generated: Never"
-  // until reload) IS migrated to runAction. handleDelete remains on bare
-  // fetchWithAuth — out of that fix's scope. Not yet moved into TARGET_GLOBS:
-  // doing so would flag that untouched handler.
-  'apps/web/src/components/reports/ReportsList.tsx',
+  // ReportsList.tsx: generate and delete go through runAction — now in TARGET_GLOBS.
 ];

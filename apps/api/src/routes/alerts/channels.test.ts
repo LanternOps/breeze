@@ -635,6 +635,66 @@ describe('notification channels — partner-wide gating (#2130)', () => {
     });
   });
 
+  describe('channel message templates (#14411)', () => {
+    const webhookBody = {
+      name: 'Hook',
+      type: 'webhook',
+      config: { url: 'https://hooks.example.com/x', method: 'POST' },
+      enabled: true,
+    };
+    const send = (method: 'POST' | 'PUT', body: unknown) =>
+      makeApp().request(method === 'POST' ? '/alerts/channels' : `/alerts/channels/${CHANNEL_ID}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    it('persists and returns templates on create', async () => {
+      setPartnerAuth('all');
+      const templates = { alert_triggered: '{{alertName}} fired', alert_resolved: '{{alertName}} cleared' };
+      const res = await send('POST', { ...webhookBody, ownerScope: 'partner', templates });
+      expect(res.status).toBe(201);
+      expect(insertedRef.current?.templates).toEqual(templates);
+      expect(((await res.json()) as { templates: unknown }).templates).toEqual(templates);
+    });
+
+    it('persists templates on update and returns them', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL, templates: {} };
+      const templates = { alert_triggered: 'Down: {{deviceName}}' };
+      const res = await send('PUT', { templates });
+      expect(res.status).toBe(200);
+      expect(updateSetRef.current?.templates).toEqual(templates);
+      expect(((await res.json()) as { templates: unknown }).templates).toEqual(templates);
+    });
+
+    it('clears stored templates when an update sends an empty object', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL, templates: { alert_triggered: 'old' } };
+      const res = await send('PUT', { templates: {} });
+      expect(res.status).toBe(200);
+      expect(updateSetRef.current?.templates).toEqual({});
+    });
+
+    it('leaves templates untouched when an update omits them', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL, templates: { alert_triggered: 'old' } };
+      const res = await send('PUT', { name: 'Renamed' });
+      expect(res.status).toBe(200);
+      expect(updateSetRef.current).not.toHaveProperty('templates');
+    });
+
+    it('rejects unknown template keys and oversized templates', async () => {
+      setPartnerAuth('all');
+      existingRowRef.current = { ...PARTNER_WIDE_CHANNEL };
+      expect((await send('PUT', { templates: { alert_other: 'x' } })).status).toBe(400);
+      expect((await send('PUT', { templates: { alert_triggered: 'x'.repeat(5001) } })).status).toBe(400);
+      expect((await send('POST', { ...webhookBody, ownerScope: 'partner', templates: { bogus: 'x' } })).status).toBe(400);
+      expect(updateSetRef.current).toBeUndefined();
+      expect(insertedRef.current).toBeUndefined();
+    });
+  });
+
   describe('POST /alerts/channels (email recipients, #12148)', () => {
     const postEmailChannel = (recipients: unknown) => {
       setPartnerAuth('all');

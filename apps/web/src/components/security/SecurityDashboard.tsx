@@ -27,8 +27,10 @@ import {
 import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
+import { MissingValue } from "../shared/states/MissingValue";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
 import { encodeVulnHash } from "../vulnerabilities/vulnHash";
@@ -42,6 +44,7 @@ type Recommendation = {
 type AdminDevice = {
   id: string;
   name: string;
+  hostname?: string;
   issue?: string;
 };
 type SecurityOverview = {
@@ -66,6 +69,8 @@ type SecurityOverview = {
     total: number;
   };
   passwordCompliance: number;
+  /** `null` when the answer does not say it. */
+  totalDevices: number | null;
   adminAudit: {
     defaultAccounts: number;
     weakAccounts: number;
@@ -78,6 +83,15 @@ type SecurityOverview = {
     score: number;
   }>;
 };
+/** How many devices reported their administrators, and how many have an issue. */
+type AdminReporting = {
+  devicesWithIssues: number;
+  notReported: number;
+  reported: number;
+  total: number;
+};
+/** `/security/dashboard` sends at most this many flagged devices. */
+const FLAGGED_DEVICES_MAX = 10;
 type VulnerabilitySummary = {
   critical: number;
   high: number;
@@ -121,6 +135,7 @@ const defaultOverview: SecurityOverview = {
     total: 0,
   },
   passwordCompliance: 0,
+  totalDevices: null,
   adminAudit: {
     defaultAccounts: 0,
     weakAccounts: 0,
@@ -287,7 +302,12 @@ const normalizeAdminAudit = (raw: unknown) => {
   const devices = deviceList
     .map((entry, index) => {
       const item = getRecord(entry);
-      const name = item.name ?? item.deviceName ?? item.hostname ?? item.asset;
+      // `name` is the hostname; the display name travels beside it.
+      const hostname = item.name ?? item.deviceName ?? item.hostname ?? item.asset;
+      const name = deviceDisplayLabel(
+        typeof item.displayName === "string" ? item.displayName : null,
+        hostname == null ? null : String(hostname),
+      );
       if (!name) return null;
       const issue =
         typeof item.issue === "string"
@@ -298,9 +318,14 @@ const normalizeAdminAudit = (raw: unknown) => {
               ? item.summary
               : undefined;
       const device: AdminDevice = {
-        id: String(item.id ?? name ?? index),
-        name: String(name),
+        id: String(item.id ?? hostname ?? index),
+        name,
       };
+      const secondaryHostname = deviceSecondaryHostname(
+        name,
+        hostname == null ? null : String(hostname),
+      );
+      if (secondaryHostname) device.hostname = secondaryHostname;
       if (issue !== undefined) {
         device.issue = issue;
       }
@@ -453,6 +478,7 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
       total: encryptionTotal ?? bitlockerEnabled + filevaultEnabled,
     },
     passwordCompliance,
+    totalDevices: parseNumber(data.totalDevices) ?? null,
     adminAudit,
     recommendations,
     trend,
@@ -469,6 +495,16 @@ const normalizeVulnerabilities = (raw: unknown): VulnerabilitySummary => {
   const medium = pickNumber(by.medium);
   const low = pickNumber(by.low);
   return { critical, high, medium, low, total: critical + high + medium + low };
+};
+/** `null` when the answer does not say it: then the card must not claim it either. */
+const normalizeAdminReporting = (raw: unknown): AdminReporting | null => {
+  const summary = getRecord(getRecord(raw).summary);
+  const total = parseNumber(summary.totalDevices);
+  const devicesWithIssues = parseNumber(summary.devicesWithIssues);
+  const notReported = parseNumber(summary.notReported);
+  if (total === undefined || devicesWithIssues === undefined || notReported === undefined)
+    return null;
+  return { devicesWithIssues, notReported, reported: total - notReported, total };
 };
 const fetchJson = async (url: string) => {
   const response = await fetchWithAuth(url);
@@ -499,7 +535,22 @@ export default function SecurityDashboard({
   const [overview, setOverview] = useState<SecurityOverview | null>(null);
   const [vulnerabilities, setVulnerabilities] =
     useState<VulnerabilitySummary | null>(null);
+  // Each answer keeps the organization it is about: a failed overview read keeps
+  // the earlier one on screen, and the counts must not be another organization's.
+  const [overviewOrgId, setOverviewOrgId] = useState<string | null>(null);
+  const [adminAnswer, setAdminAnswer] = useState<{
+    orgId: string | null;
+    reporting: AdminReporting;
+  } | null>(null);
+  const adminReporting =
+    adminAnswer?.orgId === overviewOrgId ? (adminAnswer?.reporting ?? null) : null;
+  // The admin counts are a read of their own: only their card waits for it.
+  const [adminPending, setAdminPending] = useState(true);
   const [loading, setLoading] = useState(true);
+  // Also while the devices on screen are still those of another organization.
+  const adminLoading =
+    !adminReporting &&
+    (adminPending || (loading && adminAnswer?.orgId !== overviewOrgId));
   // Per-axis load outcome. Was a pair of booleans, which collapsed a 403 into
   // the same "failed" bit as a 500 and offered a Retry that could never
   // succeed (#2429).
@@ -517,14 +568,35 @@ export default function SecurityDashboard({
   const fetchSecurityData = useCallback(async () => {
     const seq = ++requestSeq.current;
     const isCurrent = () => seq === requestSeq.current;
+    const orgId = useOrgStore.getState().currentOrgId ?? null;
     setLoading(true);
+    setAdminPending(true);
+    void (async () => {
+      // The dashboard answer counts every device and cuts its list of flagged
+      // ones, so the card reads the audit's own counts. A failure is said in
+      // the card, not in the page banner: every other card is unaffected.
+      let reporting: AdminReporting | null = null;
+      try {
+        reporting = normalizeAdminReporting(
+          await fetchJson("/security/admin-audit?limit=1"),
+        );
+      } catch (err) {
+        console.warn("[SecurityDashboard] admin audit counts failed:", err);
+      }
+      if (!isCurrent()) return;
+      setAdminAnswer(reporting && { orgId, reporting });
+      setAdminPending(false);
+    })();
     const failures: { overview: LoadErrorKind; vulnerabilities: LoadErrorKind } =
       { overview: "none", vulnerabilities: "none" };
     await Promise.all([
       (async () => {
         try {
           const overviewData = await fetchJson("/security/dashboard");
-          if (isCurrent()) setOverview(normalizeOverview(overviewData));
+          if (isCurrent()) {
+            setOverview(normalizeOverview(overviewData));
+            setOverviewOrgId(orgId);
+          }
         } catch (err) {
           // Keep any previously loaded data on refresh failure rather than
           // clobbering the dashboard with fabricated zeros.
@@ -650,6 +722,36 @@ export default function SecurityDashboard({
     },
   ];
   const adminDevices = ovData.adminAudit.devices.slice(0, 3);
+  const flaggedDevices = Math.max(
+    adminReporting?.devicesWithIssues ?? 0,
+    ovData.adminAudit.devices.length,
+  );
+  const flaggedCountIsMinimum =
+    !adminReporting && ovData.adminAudit.devices.length >= FLAGGED_DEVICES_MAX;
+  const noDeviceReportedAdmins =
+    adminReporting?.reported === 0 && flaggedDevices === 0;
+  const noAdminDevices = (adminReporting?.total ?? ovData.totalDevices) === 0;
+  const adminCount = (value: number) =>
+    // A zero is a reading only when some device reported.
+    value === 0 && !adminReporting?.reported ? (
+      adminLoading ? (
+        <span aria-hidden="true" className="text-muted-foreground">
+          …
+        </span>
+      ) : (
+        <MissingValue
+          reason={
+            noAdminDevices
+              ? "notApplicable"
+              : adminReporting
+                ? "notReported"
+                : "unknown"
+          }
+        />
+      )
+    ) : (
+      formatNumber(value)
+    );
 
   const pageHeader = (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -1243,7 +1345,7 @@ export default function SecurityDashboard({
                     {t("securitySecurityDashboard.passwordPolicy")}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.complianceRate")}
+                    {t("securitySecurityDashboard.averageScore")}
                   </p>
                 </div>
                 <div className="rounded-full border bg-muted/30 p-2.5">
@@ -1255,10 +1357,10 @@ export default function SecurityDashboard({
                   <>
                     <div className="flex items-baseline gap-2">
                       <span className="text-3xl font-semibold">
-                        {Math.round(passwordCompliance)}%
+                        {Math.round(passwordCompliance)}
                       </span>
                       <span className="text-xs text-muted-foreground">
-                        {t("securitySecurityDashboard.compliant")}
+                        {t("securitySecurityDashboard.outOf100")}
                       </span>
                     </div>
                     <div className="h-2 w-full rounded-full bg-muted">
@@ -1296,11 +1398,17 @@ export default function SecurityDashboard({
                   <p className="text-sm font-semibold">
                     {t("securitySecurityDashboard.adminAccountAudit")}
                   </p>
-                  {overview && (
+                  {overview && (flaggedDevices > 0 || Boolean(adminReporting?.reported)) && (
                     <p className="text-xs text-muted-foreground">
-                      {t("securitySecurityDashboard.devicesFlagged", {
-                        count: formatNumber(overview.adminAudit.deviceCount),
-                      })}
+                      {flaggedCountIsMinimum
+                        ? t("securitySecurityDashboard.devicesFlaggedAtLeast", {
+                            count: flaggedDevices,
+                            countLabel: formatNumber(flaggedDevices),
+                          })
+                        : t("securitySecurityDashboard.devicesFlagged", {
+                            count: flaggedDevices,
+                            countLabel: formatNumber(flaggedDevices),
+                          })}
                     </p>
                   )}
                 </div>
@@ -1316,7 +1424,7 @@ export default function SecurityDashboard({
                         {t("securitySecurityDashboard.defaultAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
-                        {formatNumber(overview.adminAudit.defaultAccounts)}
+                        {adminCount(overview.adminAudit.defaultAccounts)}
                       </p>
                     </div>
                     <div>
@@ -1324,11 +1432,11 @@ export default function SecurityDashboard({
                         {t("securitySecurityDashboard.weakAdmins")}
                       </p>
                       <p className="mt-1 text-lg font-semibold">
-                        {formatNumber(overview.adminAudit.weakAccounts)}
+                        {adminCount(overview.adminAudit.weakAccounts)}
                       </p>
                     </div>
                   </div>
-                  <div className="mt-4">
+                  <div className="mt-4 space-y-2">
                     {adminDevices.length > 0 ? (
                       <div className="divide-y">
                         {adminDevices.map((device) => (
@@ -1337,8 +1445,16 @@ export default function SecurityDashboard({
                             href={`/devices/${device.id}`}
                             className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-2 text-xs hover:bg-muted/50"
                           >
-                            <div>
+                            <div className="min-w-0">
                               <p className="font-medium">{device.name}</p>
+                              {device.hostname && (
+                                <p
+                                  className="truncate text-muted-foreground"
+                                  title={device.hostname}
+                                >
+                                  {device.hostname}
+                                </p>
+                              )}
                               {device.issue && (
                                 <p className="text-muted-foreground">
                                   {device.issue}
@@ -1348,26 +1464,56 @@ export default function SecurityDashboard({
                             <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground" />
                           </a>
                         ))}
-                        {overview.adminAudit.devices.length >
-                          adminDevices.length && (
+                        {flaggedDevices > adminDevices.length && (
                           <a
                             href="/security/admin-audit"
                             className="block py-2 text-xs text-primary hover:underline"
                           >
-                            {t("securitySecurityDashboard.moreDevices", {
-                              count:
-                                overview.adminAudit.devices.length -
-                                adminDevices.length,
-                            })}
+                            {flaggedCountIsMinimum
+                              ? t("securitySecurityDashboard.viewAllFlagged")
+                              : t("securitySecurityDashboard.moreDevices", {
+                                  count: flaggedDevices - adminDevices.length,
+                                })}
                           </a>
                         )}
                       </div>
                     ) : (
-                      <p className="text-xs text-muted-foreground">
-                        {t(
-                          "securitySecurityDashboard.noWeakAdminAccountsDetected",
-                        )}
+                      flaggedDevices === 0 &&
+                      Boolean(adminReporting?.reported) && (
+                        <p className="text-xs text-muted-foreground">
+                          {t(
+                            "securitySecurityDashboard.noWeakAdminAccountsDetected",
+                          )}
+                        </p>
+                      )
+                    )}
+                    {adminLoading ? (
+                      <p
+                        role="status"
+                        data-testid="security-overview-admin-loading"
+                        className="text-xs text-muted-foreground"
+                      >
+                        {t("common:states.loading")}
                       </p>
+                    ) : noAdminDevices ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t("securitySecurityDashboard.adminNoDevices")}
+                      </p>
+                    ) : !adminReporting ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t("securitySecurityDashboard.adminReportingUnknown")}
+                      </p>
+                    ) : (
+                      adminReporting.notReported > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {t("securitySecurityDashboard.adminNotReported", {
+                            count: adminReporting.notReported,
+                            countLabel: formatNumber(
+                              adminReporting.notReported,
+                            ),
+                          })}
+                        </p>
+                      )
                     )}
                   </div>
                 </>

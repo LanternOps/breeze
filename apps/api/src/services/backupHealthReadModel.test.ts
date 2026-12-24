@@ -185,6 +185,20 @@ beforeEach(() => {
   selectMock.mockImplementation((columns?: Record<string, unknown>) => chainMock(columns));
 });
 
+it('checks the later owner before setting the in-parts flag and excludes waiting finals before ranking', async () => {
+  queue([breezeRow()], []);
+  await listBackupHealthRows({orgIds: [ORG_A]}, {page: {limit: 10}, now: NOW});
+  const columns = selectMock.mock.calls[mainCallIndex(0)]![0]!;
+  const flag = JSON.stringify(columns.largeBackups);
+  expect(flag).toContain('protectedSeriesId');
+  expect(flag).toContain('closed_at is null');
+  expect(flag).not.toContain('pin.device_id = backup_seed_series.device_id');
+  expect(JSON.stringify(columns.lastSuccessAt)).not.toContain('proof.status');
+  for (const result of selectMock.mock.results.filter((_, i) => isSubqueryCall(i))) {
+    expect(JSON.stringify(result.value.where.mock.calls[0][0])).toContain('seed_promoted_at is null');
+  }
+});
+
 describe('listBackupHealthRows — last test restore', () => {
   const compiled = (node: any): string => (node?.strings ? [...node.strings].join('?') : '');
 

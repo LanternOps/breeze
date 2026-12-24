@@ -132,6 +132,23 @@ func prepareSecurity(sd []byte) (preparedSD, error) {
 	return preparedSD{info: info, access: access, desc: desc}, nil
 }
 
+// Prepare the private aligned copy before sharing an applier across entries.
+// Quarantine and the reduced descriptor use their existing paths.
+func prepareRestoreSecurity(sd []byte) (preparedSD, error) {
+	p, err := prepareSecurity(sd)
+	if err != nil {
+		return preparedSD{}, err
+	}
+	control := uint16(sd[2]) | uint16(sd[3])<<8
+	added := windows.SECURITY_DESCRIPTOR_CONTROL(restoreInheritanceControl(control, p.info) &^ control)
+	if added != 0 {
+		if err := p.desc.SetControl(added, added); err != nil {
+			return preparedSD{}, fmt.Errorf("prepare inherited permission flags: %w", err)
+		}
+	}
+	return p, nil
+}
+
 // applyToHandle sets the descriptor on an already-open handle carrying
 // p.access. This is the one place a descriptor reaches the kernel; both
 // applySecurity and the restore's securefs applier go through it. Setting an
@@ -152,7 +169,7 @@ func securityApplier(sd []byte) (*securefs.SecurityApplier, error) {
 	if len(sd) == 0 {
 		return nil, nil
 	}
-	p, err := prepareSecurity(sd)
+	p, err := prepareRestoreSecurity(sd)
 	if err != nil {
 		return nil, err
 	}
@@ -172,7 +189,7 @@ func applySecurity(path string, sd []byte) error {
 	if len(sd) == 0 {
 		return nil
 	}
-	p, err := prepareSecurity(sd)
+	p, err := prepareRestoreSecurity(sd)
 	if err != nil {
 		return fmt.Errorf("%q: %w", path, err)
 	}

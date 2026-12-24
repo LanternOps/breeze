@@ -35,6 +35,8 @@ export type StatusRow = {
   deviceId: string;
   orgId: string;
   deviceName: string;
+  /** `devices.display_name`; null when none is set. The web cell falls back to `deviceName`. */
+  deviceDisplayName: string | null;
   os: 'windows' | 'macos' | 'linux';
   deviceState: 'online' | 'offline' | 'maintenance' | 'decommissioned' | 'quarantined' | 'updating' | 'pending';
   provider: ProviderKey;
@@ -63,6 +65,8 @@ export type ThreatRow = {
   deviceId: string;
   orgId: string;
   deviceName: string;
+  /** `devices.display_name`; null when none is set. The web cell falls back to `deviceName`. */
+  deviceDisplayName: string | null;
   provider: ProviderKey;
   threatName: string;
   threatType: string;
@@ -78,14 +82,19 @@ export type PostureFactorKey = keyof SecurityPostureItem['factors'];
 export type PolicyCheckResponse = {
   rule: string;
   key: string;
+  /** The check passed. `false` for a failure and for a setting nobody read: `result` tells them apart. */
   pass: boolean;
+  result: 'pass' | 'fail' | 'unknown';
   current?: string;
   required?: string;
 };
 
 export type ParsedPasswordPolicy = {
   checks: PolicyCheckResponse[];
+  /** Every check passed. */
   compliant: boolean;
+  /** `non_compliant` only for a measured failure; `unknown` when none failed but some were not read. */
+  compliance: 'compliant' | 'non_compliant' | 'unknown';
 };
 
 export type ParsedAdminAccount = {
@@ -98,6 +107,8 @@ export type ParsedAdminAccount = {
 };
 
 export type ParsedAdminSummary = {
+  /** The device sent an account list or a count. Without one, the zeros below are not a reading. */
+  reported: boolean;
   accounts: ParsedAdminAccount[];
   totalAdmins: number;
   localAccounts: number;
@@ -117,7 +128,10 @@ export type Be9Recommendation = {
   category: string;
   impact: 'high' | 'medium' | 'low';
   effort: 'low' | 'medium' | 'high';
+  /** Devices on which the problem was measured. */
   affectedDevices: number;
+  /** Devices without the reading this category needs: neither affected nor clean. */
+  noDataDevices: number;
   steps: string[];
 };
 
@@ -288,7 +302,7 @@ export const firewallQuerySchema = z.object({
 export const encryptionQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  status: z.enum(['encrypted', 'partial', 'unencrypted']).optional(),
+  status: z.enum(['encrypted', 'partial', 'unencrypted', 'unknown', 'not_reported']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional(),
@@ -298,7 +312,7 @@ export const encryptionQuerySchema = z.object({
 export const passwordPolicyQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  compliance: z.enum(['compliant', 'non_compliant']).optional(),
+  compliance: z.enum(['compliant', 'non_compliant', 'unknown', 'not_reported']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional()
@@ -307,7 +321,7 @@ export const passwordPolicyQuerySchema = z.object({
 export const adminAuditQuerySchema = z.object({
   page: z.string().optional(),
   limit: z.string().optional(),
-  issue: z.enum(['default_account', 'weak_password', 'stale_account', 'no_issues']).optional(),
+  issue: z.enum(['default_account', 'weak_password', 'stale_account', 'no_issues', 'not_reported']).optional(),
   os: z.enum(['windows', 'macos', 'linux']).optional(),
   search: z.string().optional(),
   orgId: z.string().guid().optional()

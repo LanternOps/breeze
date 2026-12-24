@@ -36,6 +36,15 @@
       "toggle": "Impossibile aggiornare il monitor"
     },
     "deleteConfirm": "Eliminare il monitor {{name}}? Verranno rimosse anche la relativa regola di avviso e l'automazione di risposta.",
+    "bulk": {
+      "codeNotFound": "Non esiste più o non è accessibile",
+      "codeOwnershipForbidden": "Il tuo accesso non consente di modificarlo",
+      "codeHasDependents": "Ancora in uso",
+      "codeValidationFailed": "Le impostazioni salvate non sono più valide",
+      "deleteConfirm": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta.",
+      "deleteConfirm_one": "Eliminare {{formatted}} monitor? Vengono rimosse anche la regola di avviso e l'automazione di risposta.",
+      "deleteConfirm_other": "Eliminare {{formatted}} monitor? Vengono rimosse anche le regole di avviso e le automazioni di risposta."
+    },
     "builtIn": "Integrato",
     "builtInHint": "Fornito da Breeze. Modifica le soglie, disattivalo o eliminalo: non tornerà.",
     "recommended": {
@@ -157,7 +166,8 @@
       "generic": "Qualcosa è andato storto",
       "invalidCondition": "Alcuni valori della condizione mancano o sono fuori intervallo. Non è stato salvato nulla.",
       "invalidResponses": "Alcune impostazioni di risposta mancano o sono fuori intervallo. Non è stato salvato nulla.",
-      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio."
+      "restartServiceRequiresName": "Il riavvio del servizio richiede un nome di servizio.",
+      "attachments": "Impossibile aggiornare l'elenco dei criteri."
     },
     "saved": "Monitor salvato",
     "deleted": "Monitor eliminato",
@@ -237,6 +247,18 @@
       "replaceCustom": "Sostituisci",
       "invalid": "Uno dei valori della condizione di ripristino non è valido.",
       "customUnusable": "Questa condizione non può essere valutata, quindi gli avvisi di questo monitor non si risolveranno automaticamente. Sostituiscila per correggere il problema."
+    },
+    "load": {
+      "notFound": "Questo monitor non è stato trovato. Potrebbe essere stato eliminato.",
+      "noAccess": "Non hai accesso a questo monitor.",
+      "reloadFailed": "Impossibile ricaricare il monitor. Le tue modifiche sono ancora nel modulo."
+    },
+    "pickers": {
+      "scriptsFailed": "Impossibile caricare gli script.",
+      "softwareFailed": "Impossibile caricare i titoli software.",
+      "aiAgentsFailed": "Impossibile caricare gli agenti IA.",
+      "truncated": "Sono elencate solo le prime {{shown}} voci.",
+      "unknownPolicy": "Criterio di escalation sconosciuto ({{id}})"
     }
   },
   "kinds": {
@@ -272,6 +294,9 @@
     "level": "Livello",
     "sourcePattern": "L'origine corrisponde a",
     "messagePattern": "Il messaggio corrisponde a",
+    "eventIds": "ID evento di Windows",
+    "eventIdsHint": "Facoltativo. Separati da virgole, ad esempio 4625, 4740. Vengono conteggiati solo gli eventi Windows con questi ID; lasciare vuoto per contare tutti gli eventi.",
+    "eventIdsInvalid": "Inserisci numeri interi da 0 a 65535, separati da virgole.",
     "countThreshold": "Occorrenze",
     "windowMinutes": "Entro (minuti)",
     "serviceName": "Nome del servizio",
@@ -410,7 +435,8 @@
       "attach": "Impossibile collegare il monitor",
       "detach": "Impossibile scollegare il monitor",
       "linkedFeature": "I monitor di questa policy provengono da una policy di funzionalità condivisa. Modifica quella policy o scegline un'altra.",
-      "loadMonitors": "Impossibile caricare i monitor."
+      "loadMonitors": "Impossibile caricare i monitor.",
+      "loadPolicies": "Impossibile caricare i criteri di configurazione."
     },
     "partnerWideGroups": "Tutte le org. (a livello di partner)",
     "organizationGroups": "Gruppi dell’organizzazione"
@@ -456,7 +482,8 @@
     "errors": {
       "fetch": "Impossibile caricare le regole di avviso",
       "convert": "Impossibile convertire la regola"
-    }
+    },
+    "truncated": "Non tutte le regole sono elencate. Converti le regole mostrate qui, poi riapri questo elenco per vedere le altre."
   },
   "builtInRules": {
     "title": "Avvisi integrati",
@@ -816,7 +843,8 @@
       "days_many": "~{{count}} di giorni",
       "capped": "180+ giorni",
       "basis": "Dal {{from}} % al {{to}} % in {{days}} giorni",
-      "learning": "Servono almeno 7 giorni di letture"
+      "learning": "Servono almeno 7 giorni di letture",
+      "historyTooLong": "Lo storico dei materiali di consumo è troppo lungo per essere letto"
     },
     "actions": {
       "setUp": "Configura il monitoraggio",
@@ -826,7 +854,8 @@
     "empty": {
       "noPrinters": "Nessuna stampante trovata finora",
       "noPrintersHint": "Esegui un rilevamento di rete per trovare le stampanti",
-      "noMatch": "Nessuna stampante corrisponde a questi filtri"
+      "noMatch": "Nessuna stampante corrisponde a questi filtri",
+      "runsOutUnknown": "Non si sa quali stampanti si esauriscono entro 14 giorni"
     },
     "truncated": "Sono mostrate le prime {{count}} stampanti. Scegli un’organizzazione per vedere le altre.",
     "error": "Impossibile caricare le stampanti",
@@ -834,7 +863,8 @@
       "forbidden": "Non hai accesso alle stampanti in questo ambito."
     },
     "export": {
-      "truncated": "Questa esportazione contiene solo le prime {{count}} stampanti. Restringi l'organizzazione o la sede per esportare le altre."
+      "truncated": "Questa esportazione contiene solo le prime {{count}} stampanti. Restringi l'organizzazione o la sede per esportare le altre.",
+      "noEstimates": "Questa esportazione è senza stime di esaurimento: lo storico dei materiali di consumo è troppo lungo per essere letto."
     },
     "usage": {
       "period": {
@@ -900,6 +930,7 @@
       "partial": "Periodo parziale",
       "replaced": "Materiali sostituiti",
       "notes": "Note sul contatore"
-    }
+    },
+    "estimatesMissing": "Lo storico dei materiali di consumo è troppo lungo per essere letto, quindi non viene mostrata alcuna stima di esaurimento. I materiali in esaurimento sono contati solo in base al livello. Scegli un'organizzazione o un sito per vedere le stime."
   }
 }

@@ -2,7 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { AlertTriangle, PackageCheck } from 'lucide-react';
-import { OEM_UPDATE_MIN_AGENT_VERSION, type OemCategory, type OemLane } from '@breeze/shared';
+import {
+  OEM_UPDATE_MIN_AGENT_VERSION,
+  oemLaneNeedsRestartControlForEveryCategory,
+  type OemCategory,
+  type OemLane,
+} from '@breeze/shared';
 import { ActionError, runAction } from '@/lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { Dialog } from '../shared/Dialog';
@@ -72,6 +77,10 @@ function refusalMessage(code: string, t: TFunction<'devices'>, minAgentVersion: 
  */
 export default function RunVendorUpdatesDialog({ open, device, lane, onClose, onCompleted }: RunVendorUpdatesDialogProps) {
   const { t } = useTranslation('devices');
+  // Dell (#14673): the vendor tool restarts the device by itself when nobody is signed in,
+  // so every category needs a restart Breeze controls and Leave reboot to me runs nothing.
+  const restartsItself = oemLaneNeedsRestartControlForEveryCategory(lane);
+  const vendor = OEM_VENDOR_NAMES[lane];
   const [reboot, setReboot] = useState<RebootChoice | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -123,8 +132,18 @@ export default function RunVendorUpdatesDialog({ open, device, lane, onClose, on
     }
   }, [reboot, submitting, device.id, device.hostname, t, onCompleted, onClose]);
 
-  const choice = (value: RebootChoice, testId: string, label: string, description: string) => (
-    <label className="flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm has-[:checked]:border-primary">
+  const choice = (
+    value: RebootChoice,
+    testId: string,
+    label: string,
+    description: string,
+    extra: { disabled?: boolean; note?: { testId: string; text: string } } = {},
+  ) => (
+    <label
+      className={`flex items-start gap-3 rounded-md border p-3 text-sm has-[:checked]:border-primary ${
+        extra.disabled ? 'cursor-not-allowed' : 'cursor-pointer'
+      }`}
+    >
       <input
         type="radio"
         name="vendor-updates-reboot"
@@ -134,13 +153,18 @@ export default function RunVendorUpdatesDialog({ open, device, lane, onClose, on
           setReboot(value);
           setError(null);
         }}
-        disabled={submitting}
+        disabled={submitting || extra.disabled}
         data-testid={testId}
         className="mt-0.5"
       />
       <span className="min-w-0">
-        <span className="block font-medium text-foreground">{label}</span>
+        <span className={`block font-medium ${extra.disabled ? 'text-muted-foreground' : 'text-foreground'}`}>{label}</span>
         <span className="block text-muted-foreground">{description}</span>
+        {extra.note && (
+          <span data-testid={extra.note.testId} className="mt-1 block text-foreground">
+            {extra.note.text}
+          </span>
+        )}
       </span>
     </label>
   );
@@ -155,7 +179,7 @@ export default function RunVendorUpdatesDialog({ open, device, lane, onClose, on
           <div className="min-w-0 flex-1">
             <h3 className="text-base font-semibold text-foreground">{t('runVendorUpdatesDialog.title')}</h3>
             <p className="mt-1 text-sm text-muted-foreground">
-              {t('runVendorUpdatesDialog.description', { vendor: OEM_VENDOR_NAMES[lane], hostname: device.hostname })}
+              {t('runVendorUpdatesDialog.description', { vendor, hostname: device.hostname })}
             </p>
           </div>
         </div>
@@ -167,12 +191,29 @@ export default function RunVendorUpdatesDialog({ open, device, lane, onClose, on
             'run-vendor-updates-reboot-when-finished',
             t('runVendorUpdatesDialog.whenFinishedLabel'),
             t('runVendorUpdatesDialog.whenFinishedDescription'),
+            restartsItself
+              ? {
+                  note: {
+                    testId: 'run-vendor-updates-dell-restart-note',
+                    text: t('runVendorUpdatesDialog.vendorRestartsItselfNote', { vendor }),
+                  },
+                }
+              : {},
           )}
           {choice(
             'leave_to_me',
             'run-vendor-updates-reboot-leave-to-me',
             t('runVendorUpdatesDialog.leaveToMeLabel'),
             t('runVendorUpdatesDialog.leaveToMeDescription'),
+            restartsItself
+              ? {
+                  disabled: true,
+                  note: {
+                    testId: 'run-vendor-updates-leave-to-me-unavailable',
+                    text: t('runVendorUpdatesDialog.leaveToMeUnavailable', { vendor }),
+                  },
+                }
+              : {},
           )}
         </fieldset>
 

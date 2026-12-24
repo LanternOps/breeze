@@ -63,6 +63,7 @@
  * don't reason about it from memory.
  */
 import type { BreezeRole } from '../config/env';
+import type { JobSchedulerLossDetector } from './jobSchedulerLoss';
 
 export type WorkerPlacement = 'global' | 'socket-owner';
 
@@ -291,6 +292,49 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
       return {
         init: m.initializeEndpointMessageRetentionWorker,
         shutdown: m.shutdownEndpointMessageRetentionWorker,
+      };
+    },
+  },
+  {
+    // #14129 W2a: re-checks apps a winget update left missing, raises the "App missing after
+    // update" alerts a maintenance window deferred, and settles interrupted / reboot-pending
+    // installs. Queues verify_packages through the relay facade, so the entry is `global`.
+    name: 'brokenInstallSweep',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/brokenInstallSweep');
+      return {
+        init: m.initializeBrokenInstallSweepWorker,
+        shutdown: m.shutdownBrokenInstallSweepWorker,
+      };
+    },
+  },
+  {
+    // #14129 W4a (#14135): instance advisories for third-party patch versions, every 15 minutes in
+    // one system-scope transaction. Reads outcome rows and writes patch_advisories only; queues no
+    // command and touches no socket, so `global`.
+    name: 'patchAdvisoryAggregator',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryAggregator');
+      return {
+        init: m.initializePatchAdvisoryAggregatorWorker,
+        shutdown: m.shutdownPatchAdvisoryAggregatorWorker,
+      };
+    },
+  },
+  {
+    // #14129 W5a (#14137): hourly pull of the signed patch advisory feed (scheduled only when a
+    // feed URL and key are configured). A few outbound GETs (manifest, signature, new pages), then
+    // patch_advisories and signed_feed_cursors in one system transaction; no command, no socket,
+    // so `global`.
+    name: 'patchAdvisoryFeedSync',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/patchAdvisoryFeedSync');
+      return {
+        init: m.initializePatchAdvisoryFeedSyncWorker,
+        shutdown: m.shutdownPatchAdvisoryFeedSyncWorker,
       };
     },
   },
@@ -634,6 +678,17 @@ export const WORKER_REGISTRY: readonly WorkerRegistration[] = [
     load: async () => {
       const m = await import('../jobs/wispNudgeDigest');
       return { init: m.initializeWispNudgeDigestWorker, shutdown: m.shutdownWispNudgeDigestWorker };
+    },
+  },
+  {
+    // #11990: 15-minute silent trial of the AI action reviewer over approvals a
+    // person already decided; returns zeros, with no read, while
+    // BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS is empty.
+    name: 'aiActionReviewShadow',
+    placement: 'global',
+    load: async () => {
+      const m = await import('../jobs/aiActionReviewShadow');
+      return { init: m.initializeAiActionReviewShadow, shutdown: m.shutdownAiActionReviewShadow };
     },
   },
   {
@@ -2427,6 +2482,9 @@ export function selectWorkers(role: BreezeRole): readonly WorkerRegistration[] {
  */
 const loadedShutdowns = new Map<string, () => Promise<void>>();
 
+/** Set by `startRegisteredWorkers` (#13592). */
+let schedulerLossDetector: JobSchedulerLossDetector | undefined;
+
 async function runEntries(
   entries: readonly WorkerRegistration[],
   hooks: StartWorkersHooks,
@@ -2458,7 +2516,15 @@ export async function startRegisteredWorkers(
   role: BreezeRole,
   hooks: StartWorkersHooks,
 ): Promise<void> {
+  // #13592: armed before any init, so losing the sentinel later means losing the
+  // schedulers those inits register. A failure here never gates boot.
+  try {
+    schedulerLossDetector = (await import('./jobSchedulerLoss')).armJobSchedulerLossDetector();
+  } catch (error) {
+    console.error('[workerRegistry] Job scheduler loss detection did not start:', error);
+  }
   await runEntries(selectWorkers(role), hooks);
+  schedulerLossDetector?.start();
 }
 
 async function runRedisIndependentEntries(
@@ -2511,6 +2577,7 @@ export async function buildWorkerShutdownTasks(
   role: BreezeRole,
 ): Promise<Array<() => Promise<void>>> {
   const selected = selectWorkers(role);
+  schedulerLossDetector?.stop();
   const tasks: Array<() => Promise<void>> = [];
   for (const entry of selected) {
     const shutdown = loadedShutdowns.get(entry.name);

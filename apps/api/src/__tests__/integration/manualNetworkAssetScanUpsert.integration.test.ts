@@ -276,7 +276,7 @@ describe('UniFi telemetry upsert against the partial index (#5213)', () => {
     const partnerId = (await raw.execute(sql`
       select partner_id from organizations where id = ${orgId}`)) as unknown as { partner_id: string }[];
     const [integration] = await raw.insert(unifiIntegrations)
-      .values({ partnerId: partnerId[0]!.partner_id, apiKeyEncrypted: 'test-cloud-key' })
+      .values({ partnerId: partnerId[0]!.partner_id })
       .returning({ id: unifiIntegrations.id });
     const [collector] = await raw.insert(unifiCollectors).values({
       integrationId: integration.id, orgId, siteId,

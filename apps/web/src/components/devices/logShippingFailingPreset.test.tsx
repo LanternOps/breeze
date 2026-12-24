@@ -4,7 +4,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { FilterConditionGroup } from '@breeze/shared';
 
-import { QUICK_ADD_CHIPS, QuickAddChips } from './QuickAddChips';
+import { DeviceFilterToolbar } from './DeviceFilterToolbar';
+import { QUICK_ADD_CHIPS } from './QuickAddChips';
 import { decodeFilterFromHash, encodeFilterToHash } from './filterUrl';
 import { getFieldDef } from './filterFields';
 
@@ -28,7 +29,7 @@ describe('"Log shipping failing" preset', () => {
 
   it('clicking the chip applies the filter, and it survives the URL hash round trip', () => {
     const onChange = vi.fn();
-    render(<QuickAddChips value={null} onChange={onChange} />);
+    render(<DeviceFilterToolbar value={null} onChange={onChange} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} />);
 
     const button = screen.getByTestId('quick-add-logShippingFailing');
     expect(button.textContent).toBe('Log Shipping Failing');

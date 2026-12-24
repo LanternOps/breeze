@@ -268,5 +268,6 @@
   "requests.shot.error.reconnecting": "Die Verbindung zu Ihrem Konto wird wiederhergestellt. Versuchen Sie es gleich noch einmal.",
   "requests.shot.error.network": "Verbindung nicht möglich. Prüfen Sie Ihre Internetverbindung und versuchen Sie es dann erneut.",
   "requests.shot.error.failed": "Der Screenshot wurde nicht gesendet.",
-  "requests.shot.error.capture_failed": "Der Screenshot konnte nicht erstellt werden. Sie können stattdessen einen einfügen oder eine Datei hinzufügen."
+  "requests.shot.error.capture_failed": "Der Screenshot konnte nicht erstellt werden. Sie können stattdessen einen einfügen oder eine Datei hinzufügen.",
+  "welcome.row.messagesHintNamed": "Wenn {partnerName} Ihnen etwas mitteilen muss, zum Beispiel einen Neustart, erscheint es hier unter diesem Namen."
 }

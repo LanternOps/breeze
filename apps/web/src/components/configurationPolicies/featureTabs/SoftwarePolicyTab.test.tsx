@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import SoftwarePolicyTab from './SoftwarePolicyTab';
+import { useOrgStore } from '../../../stores/orgStore';
 import type { FeatureLink, FeatureTabProps } from './types';
 
 const saveMock = vi.fn(async () => ({ id: 'link-1' }));
@@ -25,6 +26,7 @@ const { fetchWithAuthMock } = vi.hoisted(() => ({
   fetchWithAuthMock: vi.fn(async () => ({ ok: false, json: async () => ({}) })),
 }));
 vi.mock('../../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: fetchWithAuthMock,
 }));
 
@@ -85,5 +87,68 @@ describe('SoftwarePolicyTab — re-sync when the parent arrives (#5080)', () => 
     // from an explicit override.
     await new Promise((r) => setTimeout(r, 0));
     expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/software-policies/sp-parent');
+  });
+});
+
+describe('SoftwarePolicyTab — a linked policy outside of the list', () => {
+  it('is shown by its name and kept on save', async () => {
+    saveMock.mockClear();
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () =>
+        url === '/software-policies/far-away'
+          ? { data: { id: 'far-away', name: 'Policy 120', mode: 'allowlist' } }
+          : { data: [{ id: 'p1', name: 'Policy 1' }], pagination: { page: 1, limit: 50, total: 1 } },
+    })) as never);
+    render(<SoftwarePolicyTab {...baseProps} existingLink={{ ...parentLink('far-away'), id: 'link-own' }} />);
+
+    const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Policy 120'));
+    expect(screen.queryByTestId('policy-link-selector-partial')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalledWith('link-own', { featureType: 'software_policy', featurePolicyId: 'far-away' }));
+  });
+
+  it('never carries the name of the earlier policy while the next one is read', async () => {
+    let answerSecond!: (r: unknown) => void;
+    const item = (id: string, name: string) => ({ ok: true, json: async () => ({ data: { id, name, mode: 'allowlist' } }) });
+    fetchWithAuthMock.mockImplementation(((url: string) => {
+      if (url === '/software-policies/first') return Promise.resolve(item('first', 'First policy'));
+      if (url === '/software-policies/second') return new Promise((resolve) => { answerSecond = resolve; });
+      return Promise.resolve({ ok: true, json: async () => ({ data: [], pagination: { total: 120 } }) });
+    }) as never);
+    const { rerender } = render(<SoftwarePolicyTab {...baseProps} parentLink={parentLink('first')} />);
+    const select = await screen.findByTestId<HTMLSelectElement>('policy-link-selector');
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('First policy'));
+
+    rerender(<SoftwarePolicyTab {...baseProps} parentLink={parentLink('second')} />);
+    await waitFor(() => expect(answerSecond).toBeDefined());
+    expect(select.value).toBe('second');
+    expect(select.selectedOptions[0]!.textContent).not.toBe('First policy');
+    answerSecond(item('second', 'Second policy'));
+    await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Second policy'));
+  });
+});
+
+describe('SoftwarePolicyTab — policies of other organizations', () => {
+  it('says the organization beside the name, for the others only', async () => {
+    useOrgStore.setState({ organizations: [{ id: 'o1', name: 'Alpha Ltd' }, { id: 'o2', name: 'Beta Ltd' }] as never });
+    const data = [
+      { id: 'a', name: 'Browsers', orgId: 'o1' },
+      { id: 'b', name: 'Browsers', orgId: 'o2' },
+      { id: 'c', name: 'Games', orgId: null },
+      { id: 'd', name: 'Tools', orgId: 'o3' },
+    ];
+    fetchWithAuthMock.mockImplementation((async (url: string) => ({
+      ok: true,
+      json: async () => (url === '/software-policies/far' ? { data: { id: 'far', name: 'Stored', mode: 'audit', orgId: 'o2' } } : { data, pagination: { total: 4 } }),
+    })) as never);
+    render(<SoftwarePolicyTab {...baseProps} orgId="o1" parentLink={parentLink('far')} />);
+    await screen.findByRole('option', { name: 'Games' });
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Select a policy...', 'Stored (Beta Ltd)', 'Browsers', 'Browsers (Beta Ltd)', 'Games', 'Tools (another organization)',
+    ]));
+    useOrgStore.setState({ organizations: [] });
   });
 });

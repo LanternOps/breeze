@@ -64,7 +64,7 @@ async function readJson<T>(res: Response): Promise<T> {
     } catch {
       body = undefined;
     }
-    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status);
+    throw new ActionError(extractApiError(body, `Request failed (${res.status})`), res.status, undefined, body);
   }
   try {
     return (await res.json()) as T;
@@ -389,7 +389,8 @@ export async function deleteFlowDraft(flowId: string, expectedVersion: number): 
     // Only `flow_has_history` is rendered inline (the detail page links the Job);
     // every other refusal, a stale version included, is toasted.
     suppressErrorToast: (_status, code, body) => errorToken(code, body) === 'flow_has_history',
-    friendly: flowFriendly,
+    // The shared sentence for a stale version is about enabling.
+    friendly: (code) => (code === 'version_conflict' ? i18n.t('flows:detail.deleteVersionConflict') : flowFriendly(code)),
   });
 }
 

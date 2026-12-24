@@ -45,6 +45,7 @@
       "everyMinute": "Her dakika",
       "everyNMinutes": "Her {{count}} dakikada bir",
       "everyHourAtMinute": "Her saat her dakika {{minute}}",
+      "timezone": "Saat dilimi: {{timezone}}",
       "quickPresets": "Hızlı ön ayarlar:",
       "presets": {
         "everyFifteenMin": "Her 15 dakikada bir",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "Değer gerekli",
       "nameRequired": "Otomasyon adı gerekli",
-      "actionRequired": "En az bir işlem gerekli"
+      "actionRequired": "En az bir işlem gerekli",
+      "failureChannelRequired": "“Durdur ve Bildir” için bir kanal gerekir. Bir kanal seçin veya yukarıdan başka bir seçenek belirleyin."
     },
     "triggerTypes": {
       "schedule": {
@@ -127,16 +129,20 @@
     "failure": {
       "stop": {
         "label": "Yürütmeyi Durdur",
-        "description": "Kalan tüm işlemleri durdurun"
+        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz."
       },
       "continue": {
         "label": "Devam et",
-        "description": "Kalan işlemlere devam edin"
+        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda yine de çalışır."
       },
       "notify": {
-        "label": "Bildir ve Devam Et",
-        "description": "Bildirim gönder ve devam et"
-      }
+        "label": "Durdur ve Bildir",
+        "description": "Bir işlem bir cihazda başlatılamazsa kalan işlemler o cihazda çalışmaz ve aşağıdaki kanala haber verilir.",
+        "alsoNotified": "Ayrıca bildirim gönderilenler:",
+        "unknownChannel": "Bilinmeyen kanal ({{id}})",
+        "removeChannel": "{{name}} kanalına bildirimi durdur"
+      },
+      "meaning": "Yalnızca başlatılamayan veya gönderilemeyen bir işlem başarısız sayılır; bakım penceresi, desteklenmeyen sistem veya zaten güncel sürüm nedeniyle atlanan bir işlem sayılmaz ve bir işlemin sonrasında cihazda yaptıkları hiçbir şeyi durdurmaz, kimseye bildirim göndermez."
     },
     "actions": {
       "saveAutomation": "Otomasyonu kaydet",
@@ -149,7 +155,8 @@
       "title": "Kapsam",
       "allOrganizations": "Tüm kuruluşlar",
       "partnerWide": "(iş ortağı çapında otomasyon)",
-      "organizationOnly": "Yalnızca bu kuruluş"
+      "organizationOnly": "Yalnızca bu kuruluş",
+      "orgUnset": "Kaydetmeden önce bu işin ait olduğu kuruluşu seçin."
     },
     "fields": {
       "name": "Otomasyon adı",
@@ -166,6 +173,7 @@
       "command": "Komut",
       "whenOffline": "Cihaz çevrimdışıysa",
       "software": "Yazılım",
+      "scheduleTimezone": "Saat dilimi",
       "failureNotificationChannel": "Arıza Bildirim Kanalı",
       "actionType": "Eylem türü"
     },
@@ -214,7 +222,10 @@
       "noActions": "Tanımlanmış eylem yok. Bir tane oluşturmak için \"Eylem Ekle\"yi tıklayın."
     },
     "partnerTargetBlocked": "Bu ortak geneli otomasyon belirli cihazları veya bir kuruluşun cihaz gruplarını hedefliyor; bu desteklenmez. Kaydetmeden önce bunları kaldırın ya da hedefi Tüm Cihazlar, ortağın cihaz grupları veya Gelişmiş Filtre olarak değiştirin.",
-    "groupsTargetEmpty": "Kaydetmeden önce en az bir cihaz grubu seçin ya da hedefi Tüm Cihazlar veya Gelişmiş Filtre olarak değiştirin."
+    "groupsTargetEmpty": "Kaydetmeden önce en az bir cihaz grubu seçin ya da hedefi Tüm Cihazlar veya Gelişmiş Filtre olarak değiştirin.",
+    "channels": {
+      "loadFailed": "Bildirim kanalları yüklenemedi."
+    }
   },
   "automationList": {
     "elevated": "Yükseltilmiş yetkiler",
@@ -250,21 +261,12 @@
     "managedByAgentHint": "Bu otomasyon, kendi yapay zeka aracısı tarafından yönetilir. Bunun yerine aracıyı yapılandırın.",
     "never": "Hiçbir zaman",
     "actions": {
-      "viewHistory": "Geçmişi görüntüle",
       "runNow": "Şimdi çalıştır",
       "runHistory": "Çalıştırma Geçmişi"
     },
     "pagination": {
       "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
       "page": "Sayfa {{page}} / {{total}}"
-    },
-    "status": {
-      "idle": "Boşta",
-      "running": "Çalışıyor",
-      "success": "Başarılı",
-      "failed": "Başarısız",
-      "partial": "Kısmi",
-      "skipped": "Atlandı"
     }
   },
   "automationRunHistory": {
@@ -311,7 +313,10 @@
     "title": "Çalıştırma Geçmişi",
     "summary": "{{shown}} / {{total}} çalıştırma",
     "filters": {
-      "allStatus": "Tüm Durumlar"
+      "allStatus": "Tüm Durumlar",
+      "allTriggers": "Tüm tetikleyiciler",
+      "trigger": "Tetikleyici",
+      "triggerLoadedOnly": "Tetikleyici filtresi şimdiye kadar yüklenen çalıştırmaları kapsar. Daha eski çalıştırmalarda aramak için daha fazlasını yükleyin."
     },
     "status": {
       "success": "Başarılı",
@@ -359,13 +364,35 @@
       "no_target_devices": "Hedeflenen cihaz yoktu.",
       "no_admitted_members": "İncelenen grupta kabul edilmiş cihaz yok.",
       "policy_inactive": "Yapılandırma ilkesi etkin değil.",
-      "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi."
+      "all_devices_in_maintenance": "Tüm hedef cihazlar bakım penceresindeydi.",
+      "all_devices_covered": "Tüm hedef cihazlar bu otomasyonu sessiz dönem içinde zaten çalıştırdı."
     },
     "notAdmitted_one": "{{count}} öneri kabul edilmedi",
     "notAdmitted_other": "{{count}} öneri kabul edilmedi",
     "summaryMore": "Gösterilen çalıştırma: {{shown}}. Daha eski çalıştırmalar mevcut.",
     "loading": "Yükleniyor…",
-    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil."
+    "noMatch": "Yüklenen çalıştırmaların hiçbiri bu durumda değil.",
+    "trigger": {
+      "label": "Tetikleyici",
+      "daily": "her gün {{time}}",
+      "schedule": "Zamanlama, {{when}}",
+      "scheduleBare": "Zamanlama",
+      "event": "Olay",
+      "webhook": "Webhook",
+      "manual": "Manuel",
+      "unknown": "Bilinmeyen tetikleyici",
+      "eventType": {
+        "cameOnline": "Çevrimiçi oldu",
+        "wentOffline": "Çevrimdışı oldu",
+        "enrolled": "Kaydedildi",
+        "alertTriggered": "Uyarı tetiklendi",
+        "alertResolved": "Uyarı çözüldü"
+      }
+    },
+    "counters": "Son 7 günde {{covered}} olay karşılandı, {{dropped}} olay düşürüldü",
+    "countersUnavailable": "Atılan olay sayıları şu anda kullanılamıyor.",
+    "rateLimitWarning": "Son bir günde hız sınırı nedeniyle olaylar düşürüldü",
+    "rateLimitNote": "Olay tetikleyicileri hız sınırına tabidir. Sınırı aşan olaylar düşürülür ve çalıştırma geçmişinde sayılır."
   },
   "automationsPage": {
     "fallback": {
@@ -398,12 +425,22 @@
       "on-demand": "İsteğe bağlı",
       "webhooks": "Webhook'lar",
       "event-rules": "Uyarı iş akışları"
+    },
+    "run": {
+      "started": "“{{name}}” çalıştırması başlatıldı.",
+      "starting": "Başlatılıyor…",
+      "view": "Çalıştırmayı görüntüle",
+      "noAnswer": "“{{name}}” çalıştırması için yanıt gelmedi. Başlamış olabilir: yeniden çalıştırmadan önce çalıştırma geçmişine bakın.",
+      "viewHistory": "Çalıştırma geçmişini görüntüle"
     }
   },
   "executionDetails": {
     "output": {
       "emptyMarker": "(boş)",
       "noOutput": "Çıkış yok",
+      "loading": "Çıktı yükleniyor…",
+      "loadFailed": "Çıktı yüklenemedi.",
+      "waiting": "Bu çalıştırma henüz bitmedi. Bittiğinde çıktısı burada görünür.",
       "purged": "Çıktı saklama süresi sonrasında kaldırıldı ({{date}})",
       "title": "Çıkış",
       "stdout": "Standart Çıkış (stdout)",
@@ -430,7 +467,10 @@
         "marker_too_large": "İşaretleyici boyut sınırını aştı",
         "forbidden_key": "Anahtara izin verilmiyor",
         "envelope_unparseable": "Yapılandırılmış sonuç ayrıştırılamadı",
-        "envelope_unsupported_version": "Yapılandırılmış sonuç desteklenmeyen bir sürüm kullandı"
+        "envelope_unsupported_version": "Yapılandırılmış sonuç desteklenmeyen bir sürüm kullandı",
+        "too_short": "Değer, alanın izin verdiğinden kısa",
+        "pattern_mismatch": "Değer, alanın desenine uymuyor",
+        "required": "Alan zorunludur ve boşaltılamaz"
       }
     },
     "actions": {
@@ -681,6 +721,18 @@
     "status": {
       "maintenance": "Bakım"
     },
+    "advancedFilter": {
+      "incomplete": "Filtreyi uygulamak için tüm koşulları tamamlayın veya filtresiz seçim yapmak için Gelişmiş Filtreler’i kapatın. O zamana kadar cihaz seçilemez ve komut dosyası çalıştırılamaz.",
+      "outside": "Filtrelerin dışında",
+      "notLoaded": "Şu ana kadar yüklenen cihazlar arasında değil",
+      "selectedOutside_one": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalır ve komut dosyası bu cihazda çalıştırılır.",
+      "selectedOutside_other": "{{count}} seçili cihaz filtrelerin dışında. Seçili kalırlar ve komut dosyası bu cihazlarda çalıştırılır.",
+      "listChanged": "Eşleşen cihazlar yüklenirken değişti. Yeniden deneyin.",
+      "tooLarge": "Bu filtrede burada uygulanamayacak kadar çok koşul veya iç içe grup var. Bazılarını kaldırın.",
+      "removedOutside_one": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
+      "removedOutside_other": "Filtrelerin dışındaki {{count}} seçili cihaz seçimden kaldırıldı.",
+      "tooManyConditions": "Gelişmiş Filtreler burada en fazla {{left}} koşul içerebilir. Bir filtrede en fazla {{max}} koşul olur; kalanını arama, durum ve işletim sistemi kullanır. Bazı koşulları kaldırın."
+    },
     "matchCount": "{{count}} eşleşmesi",
     "empty": {
       "noCompatibleDevices": "Uyumlu cihaz bulunamadı. Bu komut dosyası {{os}} gerektirir.",
@@ -782,7 +834,8 @@
         "partnerGroupNeedsAllOrgs": "İş ortağı çapındaki bir cihaz grubunda komut dosyası çalıştırmak için iş ortağının tüm kuruluşlarına erişiminiz olmalıdır.",
         "partnerGroupNotForThisRun": "İş ortağı çapındaki cihaz grupları bu çalıştırmada kullanılamaz."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} cihaz seçildi; bu, çalıştırma başına {{max}} sınırını aşıyor. Bazı cihazların seçimini kaldırın veya çalıştırmayı bölün."
   },
   "secretParameters": {
     "requiresSystemContext": "Bu komut dosyası gizli değişkenler kullanır; bunlar yalnızca hedef oturum seçilmeyen, sistem bağlamındaki çalıştırmalara iletilir. \"Oturum açmış kullanıcı\" seçiliyken veya belirli bir oturum hedeflendiğinde cihazlar \"çalıştırılmadı\" hatasıyla başarısız olur."
@@ -1015,7 +1068,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} / {{total}}",
     "headers": {
       "language": "Dil",
       "category": "Kategori",
@@ -1024,14 +1076,22 @@
     },
     "empty": "Komut dosyası bulunamadı. Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "actions": {
-      "runTitle": "Komut dosyasını çalıştır",
-      "editTitle": "Komut dosyasını düzenle",
-      "duplicateTitle": "Komut dosyasını çoğalt",
-      "deleteTitle": "Komut dosyasını sil"
+      "duplicateTitle": "Komut dosyasını çoğalt"
     },
-    "pagination": {
-      "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
-      "page": "Sayfa {{page}} / {{total}}"
+    "bulk": {
+      "changeCategory": "Kategoriyi değiştir",
+      "deleteTitle": "Komut dosyalarını sil",
+      "deleteMessage": "Seçili komut dosyaları ({{formatted}}) silinsin mi? Silinemeyen komut dosyaları atlanır ve sonradan belirtilir.",
+      "categoryTitle": "Kategoriyi değiştir",
+      "categoryMessage": "Seçili komut dosyalarının ({{formatted}}) kategorisini belirleyin.",
+      "categoryPlaceholder": "Bir kategori seçin veya yazın",
+      "failed": "Komut dosyaları değiştirilemedi",
+      "codes": {
+        "NOT_FOUND": "Bulunamadı",
+        "SYSTEM_SCRIPT_READ_ONLY": "Sistem komut dosyaları salt okunurdur",
+        "PARTNER_WIDE_FORBIDDEN": "Partner genelindeki komut dosyaları için izin gerekir",
+        "ACTIVE_EXECUTIONS": "Etkin yürütmeleri var"
+      }
     },
     "status": {
       "active": "Aktif",
@@ -1183,6 +1243,7 @@
       "description": "Komut dosyalarını kuruluşunuza aktarın",
       "searchPlaceholder": "Sistem komut dosyalarını arayın...",
       "empty": "Sistem komut dosyası yok",
+      "loadFailed": "Komut dosyası kitaplığı yüklenemedi",
       "noMatches": "Aramanızla eşleşen komut dosyası yok",
       "imported": "İçe aktarıldı",
       "import": "İçe Aktar",
@@ -1198,6 +1259,8 @@
     "clearSelection": "Seçimi temizle",
     "exportSelected": "Dışa aktarma {{count}} seçildi",
     "exportEmpty": "Dışa aktarılacak komut dosyası yok.",
+    "incomplete": "Bu liste eksik: {{shown}} komut dosyası gösteriyor ve daha fazlası var. “Tümünü seç” yalnızca gösterilen komut dosyalarını alır.",
+    "loadFailed": "Komut dosyaları yüklenemedi",
     "exportFailed": "Komut dosyaları dışa aktarılamadı",
     "importTitle": "Komut dosyası paketini içe aktar",
     "importDescription": "Bir paket (.json) veya gevşek komut dosyaları (.ps1, .sh, .py, .bat) yükleyin.",
@@ -1294,6 +1357,14 @@
     "statusLabel": "Durum",
     "riskTierLabel": "Risk düzeyi",
     "reviewSummaryLabel": "İnceleme özeti",
+    "noReview": "Bu komut dosyası için kayıtlı bir yapay zekâ incelemesi yok.",
+    "dangerousPatterns": "Komut dosyasında bulunan tehlikeli kalıplar",
+    "scanHits": "Güvenlik taraması komut dosyasını neden reddetti",
+    "runs": "Çalıştırmalar",
+    "noRuns": "Bu komut dosyası, görebildiğiniz hiçbir cihazda çalışmadı.",
+    "noDevices": "Görebildiğiniz hedef cihaz yok.",
+    "visibleDevicesOnly": "Burada ve Çalıştırmalar bölümünde yalnızca görebildiğiniz hedef cihazlar listelenir. Başka cihazlar da olabilir.",
+    "deviceUnnamed": "Adı olmayan cihaz",
     "riskLow": "Düşük",
     "riskMedium": "Orta",
     "riskHigh": "Yüksek",

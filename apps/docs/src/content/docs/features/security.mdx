@@ -42,7 +42,7 @@ The agent reports a `SecurityStatus` payload on each heartbeat. The payload incl
 | **`firewallEnabled`** | Whether the host firewall is active. `null` when the agent could not read it; shown as **Unknown** |
 | **`firewallStatus`** | `enabled`, `disabled` or `unsupported`, as the agent reports it. Omitted when the read failed. The API does not store this field yet, so an `unsupported` host shows as **Unknown** |
 | **`firewallStatusReason`** | Why a host is `unsupported`: `no_firewall_tool` (ufw, firewalld, nftables and iptables are all absent) or `permission` (the agent may not read the ruleset) |
-| **`encryptionStatus`** | Disk encryption state: `encrypted`, `partial`, or `unencrypted` |
+| **`encryptionStatus`** | Disk encryption state: `encrypted`, `partial`, or `unencrypted`; `unknown` when the agent could not read it, shown as **Unknown** and never as Unencrypted. On Windows the state and the volumes are read apart: when only the state failed, the BitLocker volumes decide (none protected is Unencrypted, some is Partial, all is Encrypted) |
 | **`encryptionDetails`** | Per-volume encryption breakdown (method, mount point, protection status) |
 | **`localAdminSummary`** | Local administrator account inventory with issue flags |
 | **`passwordPolicySummary`** | Password policy settings (min length, complexity, lockout, history) |
@@ -64,13 +64,13 @@ The agent reports a `SecurityStatus` payload on each heartbeat. The payload incl
     - **Firewall**: `socketfilterfw --getglobalstate`. Before macOS 15, `defaults read com.apple.alf globalstate` runs first
     - **Encryption**: `fdesetup status` detects FileVault state
     - **Local admins**: `dscl . -read /Groups/admin GroupMembership` lists admin group members
-    - **Password policy**: `pwpolicy -getglobalpolicy` parses min chars, complexity, lockout, and history
+    - **Password policy**: `pwpolicy -getglobalpolicy` parses min chars, complexity, max age, lockout, and history. The agent sends no max age when passwords never expire, so a missing one fails the 90-day check
   </TabItem>
   <TabItem label="Linux">
     - **Firewall**: Checks `ufw status`, then `firewall-cmd --state` and `systemctl is-active firewalld`, then reads the kernel ruleset with `nft list ruleset` and `iptables -S INPUT`. The full `iptables -S` is read only when INPUT jumps to other chains. A ruleset counts as enabled when it has a drop policy on input, or a drop or reject rule on input or in a chain input jumps to. Both rulesets are read, because iptables-legacy rules do not appear in `nft list ruleset`
     - **Encryption**: `lsblk -J` walks the block device tree looking for `crypt` type entries (LUKS)
     - **Local admins**: `getent group sudo` or `getent group wheel` enumerates privileged group members
-    - **Password policy**: Parses `/etc/login.defs` for min length and max age, checks PAM modules for complexity, and reads `/etc/security/faillock.conf` for lockout threshold
+    - **Password policy**: Parses `/etc/login.defs` for min length and max age, checks PAM modules for complexity, and reads `/etc/security/faillock.conf` for lockout threshold. The agent sends complexity only when a PAM file names `pam_pwquality` or `pam_cracklib`, so a missing one fails the check. Password history is not read and shows as Unknown
   </TabItem>
 </Tabs>
 
@@ -435,6 +435,8 @@ The admin audit identifies three categories of risk in local administrator accou
 | **`weak_password`** | Admin accounts with passwords older than 180 days |
 | **`stale_account`** | Admin accounts with no login activity in 90+ days |
 
+A device that never sent its administrator list is **Not reported**, in the row, the summary and the filter (`issue=not_reported`). It is not counted as a device without issues.
+
 ### Compliance Trend Tracking
 
 ```bash
@@ -453,10 +455,12 @@ The recommendations engine analyzes posture data across the fleet and generates 
 
 <Steps>
 1. The engine loads the latest posture snapshots for all devices in the organization.
-2. For each security factor, it counts devices scoring below the target threshold (e.g. AV health below 80, firewall below 90).
+2. For each security factor, it counts devices scoring below the target threshold (e.g. AV health below 80, firewall below 90). A device that did not send the value a factor needs is not affected: it is counted as **No data** for that category. A device with an open threat is always affected for antivirus, and one whose agent left a failing password setting out is affected for the password policy.
 3. If any devices are affected, a recommendation is generated with priority scaled to the percentage of the fleet impacted.
 4. Recommendations are sorted by priority (critical first), then by affected device count.
 </Steps>
+
+The page shows how many devices have no data for at least one category, how many per category, and on each recommendation the number beside the affected devices. The posture score itself still uses a neutral stand-in for a missing value.
 
 ### Recommendation Categories
 
@@ -561,7 +565,9 @@ Breeze tracks disk-encryption status across your fleet and can **escrow** each d
 
 ### Encryption overview
 
-The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail), status (Encrypted, Partial, Unencrypted), and whether a recovery key has been escrowed. An **Unknown** tile counts those devices. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
+The **Encryption** page (under **Security**) lists every device with its encryption method as the agent reported it (BitLocker, FileVault, LUKS, or None; **Unknown** when an encrypted device sent no method detail, or the state itself could not be read), status (Encrypted, Partial, Unencrypted, Unknown), and whether a recovery key has been escrowed. **Unknown** is a device that sent a security report without an encryption reading; a device that never sent a report is **Not reported**. Neither counts as Unencrypted: each has its own tile and one-click filter, and the CSV export uses the same words. The list is the shared device list: one-click filters for status, operating system and **escrow state** (**Key escrowed** / **Key missing**) find machines that are protected but whose recovery key isn't yet on file, and the filter controls, search, sort and paging work as on the **Devices** list. A row's **Details** shows its volumes and its **Recovery Keys** panel. The **Firewall**, **Password Policy** and **Antivirus** pages list devices the same way.
+
+On the **Password Policy** page a device is **Non-compliant** only when a setting was read and failed. A device with no failed setting whose report has no reading for one is **Unknown**, and **Details** marks each such setting **Unknown** rather than **Fail**. A setting the agent leaves out because it is zero or off (the maximum age on macOS, complexity on Linux) was read, and fails. A device that never sent a report is **Not reported**. The compliance percentage is of the devices that are compliant or non-compliant; with none, the page shows a dash and the API answers `compliancePercent: null`.
 
 ### Recovery keys on a device
 
@@ -704,7 +710,7 @@ The agent could not detect a known AV provider. Common causes:
 
 ### Encryption status shows `unknown`
 
-The agent failed to query the encryption subsystem. Check:
+The agent failed to query the encryption subsystem, and on Windows the volumes did not settle it. Check:
 
 - **Windows**: Ensure the device has BitLocker support and the `Get-BitLockerVolume` cmdlet is available. Requires admin privileges.
 - **macOS**: Ensure `fdesetup` is accessible. The agent runs `fdesetup status` which requires appropriate permissions.

@@ -54,8 +54,8 @@ describe('DEVICE_BULK_ACTIONS', () => {
     expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(500);
   });
 
-  it('page-only ids are exactly the patch and group review actions and stay out of the standard set', () => {
-    expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['group-admit', 'group-dismiss', 'patch-install', 'patch-scan']);
+  it('page-only ids are exactly the patch, group review and software removal actions and stay out of the standard set', () => {
+    expect([...DEVICE_PAGE_BULK_ACTION_IDS].sort()).toEqual(['group-admit', 'group-dismiss', 'patch-install', 'patch-scan', 'software-remove']);
     for (const id of DEVICE_PAGE_BULK_ACTION_IDS) {
       expect(isDevicePageBulkActionId(id), id).toBe(true);
       expect(DEVICE_STANDARD_BULK_ACTION_IDS, id).not.toContain(id);

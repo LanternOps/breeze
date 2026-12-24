@@ -55,6 +55,15 @@ export type McpExemptReason =
    */
   | 'human_only_provisioning'
   /**
+   * Fleet software deployments (#13183, `softwareDeploymentRequests.ts`): one
+   * request installs a package on partner-wide device groups in every
+   * organization of a partner at once. The spec keeps the AI tool on
+   * per-organization device lists (`manage_software_deployments`); one call
+   * reaching every organization's devices is a full-access partner user's
+   * interactive decision, behind `devices.execute` and MFA.
+   */
+  | 'human_only_fleet_execution'
+  /**
    * Partner-level administration of an EXTERNAL VENDOR CONSOLE connection and
    * the tenant bookkeeping it requires: storing/rotating the vendor login,
    * mapping a discovered vendor customer onto a Breeze organization, and
@@ -168,6 +177,24 @@ export type McpExemptReason =
    */
   | 'human_only_oem_updates'
   /**
+   * Broken installs (#14129): apps a winget update left missing on a device.
+   * Repair reinstalls the version the device had and Re-check asks the agent
+   * to look again; both are MFA-gated and audited, in an interactive session
+   * with a person choosing the device. The spec (§12) puts no AI in this path:
+   * broken installs reach the AI later only as read evidence of the patch
+   * agent (services/aiAgents/patchEvidence.ts), never as a repair tool.
+   */
+  | 'human_only_package_repair'
+  /**
+   * Holding or releasing a third-party package version for a whole partner
+   * (#14129 W3a, #14133). A hold gates every install path for every org under
+   * the partner, and a release lifts it. The spec keeps AI out of the
+   * detection, hold and advisory path (spec §12, "No AI"): interactive session,
+   * devices:execute, MFA and partner-wide access only. The held state reaches a
+   * human through the patch and device views.
+   */
+  | 'human_only_patch_holds'
+  /**
    * The chat / script-builder session transport itself (sessions, messages,
    * interrupt, approve-plan). This is the plumbing the AI features run over,
    * not a tool surface an AI agent calls (W05 gap triage).
@@ -263,6 +290,9 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'admin/desktopFinalization.ts': { exempt: 'platform_admin' },
   'admin/entitlements.ts': { exempt: 'platform_admin' },
   'admin/partners.ts': { exempt: 'platform_admin' },
+  // #14135: platform review of instance patch advisories (activate / withdraw with MFA); a human
+  // platform decision by design, no tenant or agent equivalent.
+  'admin/patchAdvisories.ts': { exempt: 'platform_admin' },
   'admin/previewFeatures.ts': { exempt: 'platform_admin' },
   'admin/exchangeRates.ts': { exempt: 'platform_admin' },
   'admin/llmProviderCatalog.ts': { exempt: 'platform_admin' },
@@ -327,6 +357,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'ai/dataPolicy.ts': { exempt: 'human_only_ai_governance', note: 'Org override of the AI data policy (device file read level, tool-output retention) -- the AI must not loosen the limits on what it may read or how long its outputs persist.' },
   'ai/scriptPolicy.ts': { exempt: 'human_only_ai_governance', note: 'Unattended script-lane grant plus lane reset (approvals:decide + step-up) -- the AI must not widen its own authority.' },
   'ai/scriptProposals.ts': { tools: ['propose_script', 'get_script_proposal'] },
+  'aiActionRequests.ts': { exempt: 'human_only_ai_governance', note: 'AI risk dashboard, Approvals and Denials tabs: the action requests of agents, flows and MCP clients that the caller may already see on the Approvals page -- a person reviewing what the AI asked for, like the ai.ts admin sub-routes; not an agent workflow.' },
   'aiAttach.ts': { exempt: 'ai_transport', note: 'Chat session transport (#9427): a read-only SSE attach to the caller\'s own running chat turn; a browser surface, not an agent action.' },
   'aiAgentSchedules.ts': { tools: ['list_ai_agent_schedules', 'manage_ai_agent_schedules'] }, // W10 (#6780) read; W16 PR B (#6786): create, update, four-eyes delete. Left human (Decision 3): arming act mode (actMode: true) stays on the AI Agents page
   'aiAgentWispTrust.ts': { exempt: 'human_only_ai_governance', note: 'Wisp trust report, canary report (#12956 W03b: the numbers that decide whether Wisp keeps acting unattended) and suspension acknowledgement (#12956 W02): a person reads Wisp\'s record and, on a fresh step-up proof, acknowledges the failures that suspend an operation -- the AI must never judge its own canary or clear its own suspension.' },
@@ -360,6 +391,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'analytics.ts': { tools: ['query_analytics', 'get_executive_summary'] },
   'analyticsStorageRunway.ts': { tools: ['query_analytics'] }, // disk space over time W06 (#13096): the disk capacity answer
   'apiKeys.ts': { exempt: 'identity' },
+  'apiProcessDrain.ts': { exempt: 'internal_plumbing', note: 'Deploy tooling drains one API process on loopback inside its container (#14262); no user or tenant credential is accepted, so no tool.' },
   'approvals.ts': { exempt: 'human_only_approval', note: 'The human decision gate itself (passkey assertion-challenge, approve/deny/report-suspicious). An AI that could decide approvals defeats four-eyes.' },
   'auditBaselines.ts': { tools: ['manage_audit_baselines'] }, // W11 (#6781): list/create/compliance/device results/apply request; the request decision and /apply stay human-only
   'auditLogs.ts': { tools: ['query_audit_log'] },
@@ -393,6 +425,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'backup/health.ts': { tools: ['get_backup_health'] },
   'backup/hyperv.ts': { tools: ['query_hyperv_vms', 'get_hyperv_vm_details', 'manage_hyperv_vm', 'trigger_hyperv_backup', 'restore_hyperv_vm', 'manage_hyperv_checkpoints'] },
   'backup/jobs.ts': { tools: ['query_backups', 'trigger_backup'] },
+  'backup/jobsBulk.ts': { exempt: 'human_only_bulk_destructive', note: 'Bulk cancel of queued and running backup jobs (#7947 W8a); the single-job cancel (backup/jobs.ts) has no tool either.' },
   'backup/mssql.ts': { tools: ['query_mssql_instances', 'get_mssql_backup_status', 'trigger_mssql_backup', 'restore_mssql_database', 'verify_mssql_backup'] },
   'backup/profiles.ts': { tools: ['manage_backup_profiles'] },
   // #6008 W01 — the external backup-provider (Cove) admin surface; see
@@ -538,6 +571,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/networkIsolation.ts': { tools: ['execute_containment', 'release_containment'] },
   'agents/isolationVerify.ts': { exempt: 'agent_transport' },
   'devices/forceReboot.ts': { exempt: 'human_only_force_reboot', note: 'Force reboot now: closes running apps; step-up bound to one device.' },
+  'devices/brokenInstalls.ts': { exempt: 'human_only_package_repair', note: 'Broken installs list, Repair, Re-check and Dismiss (#14131); Repair and Re-check require MFA. No AI tool by design (#14129 spec §12); broken installs reach the AI later only as patch-agent read evidence.' },
   'devices/oemUpdates.ts': { exempt: 'human_only_oem_updates', note: 'Run vendor updates (BIOS, firmware, drivers through the maker\'s tool) plus its status and history reads; no AI tool in v1 (#11065 Decision 9).' },
   'oemUpdates/fleet.ts': { exempt: 'human_only_oem_updates', note: 'Vendor updates fleet read: counts and the device list behind the Patches tab. Read-only; no AI tool in v1 (#11065 Decision 9).' },
   'devices/moveOrg.ts': { exempt: 'human_only_tenant_restructure', note: 'Cross-tenant device move -- rewrites which tenant owns the device.' },
@@ -548,6 +582,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'devices/queryCounts.ts': { tools: ['query_devices'] }, // #13852: counts over the device list's matching set for a page's tiles; the same filtered listing and its total is query_devices
   'devices/options.ts': { exempt: 'internal_plumbing' },
   'devices/circuits.ts': { exempt: 'internal_plumbing', note: 'Read-only WAN circuits/interfaces of a device for the placement card (W1-D2, #8134): the spec defines no AI/MCP tool for circuits.' },
+  'devices/deviceGroupStanding.ts': { exempt: 'internal_plumbing', note: 'Read-only list behind the device record\'s Device groups card (#14588); no AI tool in this change. Groups and their review lists reach the model through manage_groups.' },
   'devices/placement.ts': { tools: ['get_device_details'] },
   'devices/patches.ts': { tools: ['manage_patches'] },
   'devices/posture.ts': { tools: ['get_management_posture'] }, // W13 (#6783)
@@ -609,6 +644,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'incidents.ts': { tools: ['list_incidents', 'create_incident', 'execute_containment', 'collect_evidence', 'get_incident_timeline', 'generate_incident_report'] },
   'installer.ts': { exempt: 'internal_plumbing' },
   'integrations.ts': { exempt: 'vendor_console_admin' },
+  'internal/patchAdvisoryExport.ts': { exempt: 'internal_plumbing', note: 'Token-gated export read only by the patch advisory feed publisher workflow (#14138); no user, no tenant.' },
   'internal/synthetic.ts': { exempt: 'internal_plumbing', note: 'Internal synthetic monitoring and canary cleanup endpoints.' },
   'invoices/assembly.ts': { tools: ['manage_invoices'] },
   'invoices/autopay.ts': { exempt: 'human_only_autopay', note: 'Invoice collection controls are human-only under autopay v1 (§3).' },
@@ -633,6 +669,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'mobile.ts': { exempt: 'mobile_surface', note: 'The mobile app\'s aggregate API, analogous to addin_surface. Its actions duplicate manage_alerts and device tools.' },
   'monitorDefinitions.conversion.ts': { exempt: 'human_only_migration', note: 'Legacy-to-monitor conversion (#6370): preview/convert/revert/retire are MFA- and governance-gated one-time migration actions a technician runs from the UI; the spec assigns them no AI tool.' },
   'monitorDefinitions.ts': { tools: ['list_monitors', 'get_monitor', 'get_monitor_activity', 'reset_monitor_escalation', 'manage_monitor_definitions'] },
+  // #7947: POST /bulk is many monitors of the same enable/disable/delete the tool does per monitor.
+  'monitorDefinitionsBulk.ts': { tools: ['manage_monitor_definitions'] },
   'monitoring.ts': { tools: ['query_monitors', 'get_service_monitoring_status'] },
   'monitoringAssetMetrics.ts': { tools: ['get_snmp_metrics'] }, // W09 (#6779): bucketed history (action history)
   'monitoringPrinters.ts': { exempt: 'tool_in_later_wave', note: 'Printer supplies fleet and usage reads (#13018); no AI tool in this step (spec §3).' },
@@ -659,6 +697,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'orgContactResponsibilities.ts': { exempt: 'tool_in_later_wave', note: 'Read-only resolved responsibilities for a Site/Device (UI view, spec #8087). No AI tool yet.' },
   'orgDocuments.ts': { tools: ['list_org_documents', 'manage_org_documents'] },
   'orgKeyDates.ts': { tools: ['manage_key_dates'] },
+  'orgUsers.ts': { exempt: 'identity', note: 'Partner-side member management of one org (#12683): invite, role change, removal, MFA reset and resend stay human, as on users.ts (W18-1). Spec D1 adds no tool; a later org option on list_users must go through the same full-partner gate.' },
   'orgMerge.ts': { exempt: 'human_only_tenant_restructure', note: 'Org merge preview/merge/run status -- rewrites which tenant owns the data.' },
   'orgPortalAccessPolicy.ts': { exempt: 'identity', note: 'Portal sign-in policy, partner default and org override (#11380 W3): which sign-in methods an org\'s portal accepts is authentication configuration and stays human. The W3 plan gives it no AI tool, and manage_org_portal_settings does not gain it.' },
   'orgCustomerDomains.ts': { exempt: 'identity', note: 'Customer domain verification (#11382 W5): proving a customer owns an email domain feeds portal self-registration and Google sign-in trust, so it stays a human decision; the W5 plan gives it no AI tool. Domain CRUD stays reachable through manage_ticket_config.' },
@@ -670,9 +709,12 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'orgPortalPreview.ts': { exempt: 'staff_ui_render', note: 'Staff read-only Customer view of the portal read models (#9350). Permanently no AI action (#11129): it is a human-facing render that adds no capability over the per-domain read tools (it shows the customer-flag-filtered view of the same data); manage_org_portal_settings stays get/update/set_sensitive_access. Revisit if an agent workflow needs the customer-as-seen view.' },
   'orgPortalSettings.ts': { tools: ['manage_org_portal_settings'] }, // W18 PR B (#6789): get, update, four-eyes set_sensitive_access; customCss stays human
   'orgPortalUsers.ts': { tools: ['list_portal_users'] }, // W18 (#6789): invite / disable / delete stay identity, no tool action (W18-1)
+  'orgSettingsSections.ts': { tools: ['manage_organizations'] }, // one card of the organization PATCH in orgs.ts; no tool writes a settings section
   'orgSummary.ts': { tools: ['get_org_summary'] }, // W18 (#6789)
   'orgTicketSettings.ts': { tools: ['manage_ticket_config'] }, // W06 (#6776): get_org_settings / update_org_settings
   'orgs.ts': { tools: ['list_sites', 'get_site', 'list_organizations', 'manage_organizations'] },
+  'siteSummary.ts': { exempt: 'staff_ui_render', note: 'Site record Overview counts (#14514 W08): one count per list the Overview links to (devices, open alerts, discovered assets, policies assigned at the site), each equal to that list\'s row total. The AI reaches every one of those lists through its per-domain read tools; a tool here would add no capability. Revisit if an agent workflow wants a get_site_summary like get_org_summary.' },
+  'siteAppliedPolicies.ts': { exempt: 'staff_ui_render', note: 'Site record Policies tab (#14513): the policies that reach one site from above, with device counts for its second list. The AI reads the policies, their assignments and a device\'s effective configuration through the configuration policy tools. Revisit if an agent workflow needs the per-site view.' },
   'siteLocation.ts': { exempt: 'mobile_surface', note: 'Technician pin of a site coordinate from the phone\'s current fix (#4186), deliberately without MFA step-up. An agent has no position to pin; the same fields are editable through PATCH /orgs/sites/:id.' },
   'packageSearch.ts': { tools: ['search_packages'] }, // W12 (#6782)
   'pam.ts': { tools: ['request_elevation', 'revoke_elevation', 'get_elevation_history', 'manage_pam_rules'] }, // W11 (#6781): rules, org config, signer groups (#6141 gap)
@@ -688,6 +730,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partnerApi/ticketWrites.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API ticket writes for service principals; in-product ticket writes already have tools (manage_tickets).' },
   'partnerApi/audit.ts': { exempt: 'internal_plumbing', note: 'Authorization/helper or router composition module; the textual scanner matches context access, not a standalone endpoint.' },
   'partnerApi/configuration.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
+  'partnerApi/configurationFlows.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API flows export for service principals (#12444), read-only; in-product flow reads already have tools.' },
   'partnerApi/contracts.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/deviceStatus.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/devices.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
@@ -701,7 +744,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'partnerApi/provisioning.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerApi/relationships.ts': { exempt: 'partner_api_surface', note: 'Machine-to-machine Partner API for service principals (#3243); duplicates in-product reads that already have tools.' },
   'partnerLoginBranding.ts': { exempt: 'internal_plumbing', note: "Cosmetic, one-time partner login branding setup. From #6802." },
-  'preAssignment.ts': { exempt: 'human_only_tenant_restructure', note: 'Parked-device assignment and holding-area incident actions (enrollment switch, expire by deploy key) -- full-partner-admin surface that decides which customer org a pre-assignment device joins; no AI tool in v1.' },
+  'preAssignment.ts': { exempt: 'human_only_tenant_restructure', note: 'Parked-device assignment and holding-area incident actions (enrollment switch, expire by deploy key) -- full-partner-admin surface, and with the partner technician-triage switch on (#8318 wave H) also technicians limited to selected orgs for listing and assigning into their orgs; it decides which customer org a pre-assignment device joins; no AI tool in v1.' },
   'preAssignmentDeployKeys.ts': { exempt: 'human_only_tenant_restructure', note: 'Holding-area deploy keys (#8318 wave D-1): minting, rotating and revoking the image credential that parks devices in the partner holding area -- full-partner-admin surface, MFA and step-up gated, plaintext shown once; no AI tool.' },
   'partnerSendingDomains.ts': { exempt: 'human_only_trust_material', note: "DNS verification is completed by a human at the registrar; test-send leaves the tenant. From #6803." },
   'partnerServicePrincipals.ts': { exempt: 'identity' },
@@ -710,6 +753,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'patchPolicies.ts': { exempt: 'internal_plumbing', note: "Read-only kind='legacy' surface superseded by config-policy patch features; retire rather than build a tool. From #6804." },
   'patches/appOptions.ts': { exempt: 'internal_plumbing' },
   'patches/approvals.ts': { tools: ['manage_patches'] },
+  'patches/holds.ts': { exempt: 'human_only_patch_holds', note: 'GET/POST /patches/held-versions (#14133); spec §12 keeps AI out of the hold path.' },
   'patches/compliance.ts': { tools: ['manage_patches'] },
   // Bulk install from the device list; the assistant installs through manage_patches action install.
   'patches/install.ts': { tools: ['manage_patches'] },
@@ -785,6 +829,8 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'scriptBundle.ts': { exempt: 'ui_file_transfer', note: "Bundle export/import; import is bulk content ingestion, low frequency. From #6806." },
   'scriptLibrary.ts': { tools: ['search_script_library'] },
   'scripts.ts': { tools: ['list_scripts', 'get_script_details', 'run_script', 'cancel_script_execution', 'get_script_execution_history', 'get_script_execution', 'list_script_templates'] },
+  // #7947: POST /bulk deletes or re-categorizes many scripts at once from the list's multi-select bar.
+  'scriptsBulk.ts': { exempt: 'human_only_bulk_destructive', note: 'Bulk delete / change category of scripts (#7947), the list multi-select bar. Script edits and deletes stay human one at a time too: no AI tool writes them (propose_script only drafts a new script for review).' },
   'search.ts': { exempt: 'internal_plumbing' },
   'security/compliance.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): trends, firewall, encryption, password policy, admin audit
   'security/dashboard.ts': { tools: ['get_security_compliance'] }, // W11 (#6781): dashboard and score breakdown
@@ -813,8 +859,13 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // read (a presigned bearer URL), the deprecated POST /deploy, and the download-policy egress allowlist (human-only).
   'software.ts': { tools: ['manage_software_catalog', 'manage_software_deployments', 'get_device_software'] },
   'softwareBuiltinPackages.ts': { exempt: 'human_only_provisioning', note: 'Provisions Breeze-pinned DNS client packages (scripts run as SYSTEM/root); MFA + devices.execute + partner-wide-manage (#6958 D2).' },
+  'softwareDeploymentRequests.ts': { exempt: 'human_only_fleet_execution', note: 'Fleet deployment to partner-wide groups across every organization (#13183); per-organization deployments stay on manage_software_deployments.' },
   'softwareInstallMethods.ts': { tools: ['manage_software_catalog'] }, // W12 (#6782): install methods + import-package
   'softwareInventory.ts': { tools: ['manage_software_inventory'] }, // W12 (#6782)
+  // #7947: POST /bulk is many titles of the same approve/deny/clear the tool mirrors per title; /query/targets resolves a
+  // browser "select all N matching" selection.
+  'softwareInventoryBulk.ts': { tools: ['manage_software_inventory'] },
+  'softwareInventoryRemoval.ts': { tools: ['manage_software_inventory'] }, // #8959 W7: remove_preview, remove, stop_removal; #14640: keep_removing_off
   'softwarePolicies.ts': { tools: ['get_software_compliance', 'manage_software_policy', 'manage_software_policies', 'remediate_software_violation'] },
   'softwareUploads.ts': { exempt: 'ui_file_transfer', note: 'Chunked binary upload -- a browser file flow.' },
   'sso.ts': { exempt: 'identity' },
@@ -902,6 +953,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   // The topology template library and version publishing have no registered AI tool.
   'topology/templates.ts': { tools: ['manage_topology_templates'] }, // W08 (#6778): templates, versions, publish (supervised), site options
   'flows.ts': { tools: ['list_flows', 'get_flow', 'draft_flow', 'validate_flow', 'run_flow', 'list_flow_runs', 'get_flow_run', 'cancel_flow_run'] }, // Tool Catalog W03/W04 (#5218/#5219) + Flows completion W01b (#12435): list/detail, draft create/update (draft_flow), validate (validate_flow), run/runs/cancel. Draft delete, enable and disable are UI-only.
+  'flowsBulk.ts': { exempt: 'human_only_bulk_destructive', note: 'Bulk enable / disable / delete draft (#7947 W6a). An MFA-gated bulk write kept off the AI surface: the single-flow enable, disable and draft delete are UI-only too (flows.ts), and enable needs an interactive session.' },
   'flowLimits.ts': { exempt: 'tool_in_later_wave', note: 'Flow limits settings (partner default / org lower-only override, Tool Catalog W05 #5220); no MCP tool planned yet — caps are read through get_flow usage.' },
   'flowConversions.ts': { exempt: 'tool_in_later_wave', note: 'Legacy Job → flow conversions (preview, create, bulk, list/get; Tool Catalog W06 #5221). Converting is an interactive-session action; manage_automations list/get/history report each Job\'s conversion.' },
   'flowWebhooks.ts': { exempt: 'inbound_integration', note: 'Public flow webhook ingress (Tool Catalog W05); HMAC/token authenticated, not an operator surface.' },
@@ -935,6 +987,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'unifi/index.ts': { gap: '#6779' },
   'unifi/keys.ts': { exempt: 'vendor_console_admin', note: 'adds, replaces, renames and removes the UniFi Site Manager API keys (#12278); stores and rotates vendor API keys, like edr/connections.ts' },
   'updateRings.ts': { tools: ['manage_update_rings'] },
+  'userDashboardGroups.ts': { exempt: 'identity', note: "The device groups the signed-in user shows on their own dashboard." },
   'userListPreferences.ts': { exempt: 'identity', note: "The signed-in user's own list column, page-size and sort preferences." },
   'userRisk.ts': { tools: ['get_fleet_health', 'get_user_risk_scores', 'get_user_risk_detail', 'assign_security_training'] },
   'users.ts': { tools: ['list_users', 'get_user'] }, // W18 (#6789): every user write stays identity (W18-1); /me/* self-service has no tool

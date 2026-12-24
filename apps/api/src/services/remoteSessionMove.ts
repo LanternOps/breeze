@@ -14,7 +14,9 @@
  *     back here. One that comes back to this process in time finds its sessions
  *     as they were, as with no slots. Meanwhile terminal and desktop input is
  *     dropped, and a tunnel that has data to send ends, because a byte stream
- *     cannot have a gap. (services/agentReconnectGrace.ts)
+ *     cannot have a gap. The periodic authorization check of a viewer socket
+ *     does not end it because the device was written offline: the grace decides
+ *     that; every other check still applies (#14399). (services/agentReconnectGrace.ts)
  * A socket that goes silent without closing is noticed by the pong timeout, 60 s
  * after its last pong at most, so a session outlives its agent by 70 s at most.
  *

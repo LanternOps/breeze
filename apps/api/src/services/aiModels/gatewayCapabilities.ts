@@ -33,7 +33,7 @@ export interface GatewayVerificationRecord {
   passed: boolean;
   toolUse: boolean;
   adaptiveEffort: boolean;
-  /** Scrubbed, ≤ 200 chars. */
+  /** Scrubbed, ≤ 2500 chars (a failed run keeps the provider's reason, #14453). */
   summary: string | null;
 }
 
@@ -46,7 +46,7 @@ const recordSchema = z.object({
   passed: z.boolean(),
   toolUse: z.boolean(),
   adaptiveEffort: z.boolean(),
-  summary: z.string().max(200).nullable(),
+  summary: z.string().max(2500).nullable(),
 }).strict();
 
 const UNVERIFIED: DerivedCapabilities = Object.freeze({

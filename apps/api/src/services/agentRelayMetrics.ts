@@ -9,12 +9,14 @@
  * LEAF: `prom-client` and `metricsRegistry` are the only imports, matching
  * `services/agentRoutingMetrics.ts`.
  */
-import { Counter, Histogram } from 'prom-client';
+import { Counter, Gauge, Histogram } from 'prom-client';
 import { metricsRegistry } from './metricsRegistry';
 
 /**
  * `send_failed`: the owner's socket write threw (the frame may be partly
  * written; never retried). `indeterminate`: no readable ack in time.
+ * `local_write_failed`: the same throw on this process's own socket, with no
+ * relay involved (#14621 W2).
  */
 export type AgentRelayOutcome =
   | 'sent'
@@ -23,6 +25,7 @@ export type AgentRelayOutcome =
   | 'owner_mismatch'
   | 'indeterminate'
   | 'send_failed'
+  | 'local_write_failed'
   | 'infrastructure_error';
 
 export const AGENT_RELAY_OUTCOMES_METRIC = 'breeze_agent_relay_outcomes_total';
@@ -36,7 +39,7 @@ const outcomesTotal: Counter<'outcome'> =
   existing<Counter<'outcome'>>(AGENT_RELAY_OUTCOMES_METRIC)
   ?? new Counter({
     name: AGENT_RELAY_OUTCOMES_METRIC,
-    help: 'Agent command relay attempts by outcome, as the producing process saw them; send_failed = the owner socket write threw (never retried), indeterminate = no readable ack in time (#13656 W2b, #4136)',
+    help: 'Agent command relay attempts by outcome, as the producing process saw them; send_failed = the owner socket write threw (never retried), local_write_failed = this process socket write threw (no relay; never retried), indeterminate = no readable ack in time (#13656 W2b, #4136)',
     labelNames: ['outcome'],
     registers: [metricsRegistry],
   });
@@ -59,4 +62,26 @@ export function recordAgentRelayOutcome(outcome: AgentRelayOutcome): void {
 /** Seconds a relay job waited in its shard queue before the consumer took it. Negative / non-finite values are clamped to 0. */
 export function observeAgentRelayQueueAge(seconds: number): void {
   queueAge.observe(Number.isFinite(seconds) && seconds > 0 ? seconds : 0);
+}
+
+export const AGENT_COMMAND_RELAY_CONSUMER_RUNNING_METRIC = 'breeze_agent_command_relay_consumer_running';
+
+/** Read at scrape time; jobs/agentCommandRelayWorker.ts installs it. */
+let relayConsumerRunning: () => boolean = () => false;
+
+/** Install the reader of whether this process's relay consumer runs now (#14533). */
+export function observeAgentCommandRelayConsumer(read: () => boolean): void {
+  relayConsumerRunning = read;
+}
+
+const existingRunningGauge = metricsRegistry.getSingleMetric(AGENT_COMMAND_RELAY_CONSUMER_RUNNING_METRIC);
+if (!existingRunningGauge) {
+  new Gauge({
+    name: AGENT_COMMAND_RELAY_CONSUMER_RUNNING_METRIC,
+    help: '1 while this process consumes its agent command relay shard, 0 while it does not (not started, start failed or skipped, shard lost, or a worker-role process, which runs none). With BREEZE_API_SLOTS set a consumer that is not running is restarted with backoff (#14533)',
+    registers: [metricsRegistry],
+    collect() {
+      this.set(relayConsumerRunning() ? 1 : 0);
+    },
+  });
 }

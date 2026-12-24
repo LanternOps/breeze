@@ -42,12 +42,19 @@ const VERIFICATION_CLASS: Record<OfferingVerificationState, string> = {
   invalid: 'bg-warning/10 text-warning',
 };
 
+/** The list chip stays short; the model's Details view shows the saved reason in full (#14453). */
+const CHIP_SUMMARY_MAX = 160;
+function chipSummary(summary: string): string {
+  const text = summary.replace('[responses_api_required]', '').replace(/\s+/g, ' ').trim();
+  return text.length > CHIP_SUMMARY_MAX ? `${text.slice(0, CHIP_SUMMARY_MAX - 1)}…` : text;
+}
+
 function verificationLabel(v: NonNullable<AiOfferingDto['verification']>, t: TFunction<'settings'>): string {
   switch (v.state) {
     case 'verified': return t('aiModels.models.verification.verified');
     case 'unverified': return t('aiModels.models.verification.unverified');
     case 'failed': return v.summary
-      ? t('aiModels.models.verification.failedWithSummary', { summary: v.summary })
+      ? t('aiModels.models.verification.failedWithSummary', { summary: chipSummary(v.summary) })
       : t('aiModels.models.verification.failed');
     case 'stale': return t('aiModels.models.verification.stale');
     case 'invalid': return t('aiModels.models.verification.invalid');

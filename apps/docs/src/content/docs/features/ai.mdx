@@ -67,8 +67,8 @@ The assistant and background agents can author a script mid-conversation, have i
 | Tier | Execution | Examples |
 |---|---|---|
 | **Tier 1** | Auto-execute (read-only, no approval) | `query_devices`, `analyze_metrics`, `get_security_posture`, `ioc_hunt` (list_rule_sets/preview_sweep/list_sweeps/sweep_status), `get_active_users`, `disk_cleanup` (preview), `system_cleanup` (status), `propose_action_plan`, `list_configuration_policies`, `get_effective_configuration`, `preview_configuration_change`, `get_configuration_policy`, `configuration_policy_compliance`, `get_service_monitoring_status`, `query_monitors`, `manage_monitors` (get/create/update/delete), `query_backups`, `get_backup_status`, `browse_snapshots`, `get_incident_timeline`, `generate_incident_report`, `manage_software_policy` (list/get), `manage_browser_policy` (list), `list_playbooks`, `get_playbook_history`, `get_vulnerability_report`, `find_proven_fixes`, `get_device_vulnerabilities`, `search_documentation`, `propose_script`, `get_script_proposal` |
-| **Tier 2** | Auto-execute + audit logged | `manage_alerts` (acknowledge/resolve), `manage_services` (list), `ioc_hunt` (cancel_sweep), `manage_processes` (list), `manage_scheduled_tasks` (list), `system_cleanup` (list), `analyze_disk_usage` (refresh), `analyze_boot_performance` (triggerCollection), `set_device_context`, `resolve_device_context`, `apply_configuration_policy`, `remove_configuration_policy_assignment`, `manage_configuration_policy` (activate/deactivate), `create_incident`, `revoke_elevation`, `assign_security_training`, `acknowledge_network_device`, `registry_operations` (read_key/get_value), `file_operations` (list), `execute_command` (list_processes/file_list/event_logs_list) |
-| **Tier 3** | Requires human approval before execution | `execute_command` (kill_process/start_service/stop_service/restart_service/file_read/list_services/event_logs_query), `run_script`, `disk_cleanup` (execute), `system_cleanup` (run/cancel), `network_discovery`, `security_scan` (quarantine/remove/restore), `ioc_hunt` (sweep/import_iocs), `file_operations` (read/write/delete/mkdir/rename), `manage_configuration_policy` (create/update/delete), `manage_processes` (kill), `manage_scheduled_tasks` (run/disable/enable), `registry_operations` (set_value/create_key/delete_key), `create_remote_session`, `request_elevation`, `trigger_agent_restart`, `trigger_agent_upgrade`, `configure_network_baseline`, `trigger_backup`, `restore_snapshot`, `execute_containment`, `release_containment`, `collect_evidence`, `execute_playbook`, `remediate_vulnerability`, `manage_ai_agents` (authorize_supervised_key) |
+| **Tier 2** | Auto-execute + audit logged | `manage_alerts` (acknowledge/resolve), `manage_services` (list), `ioc_hunt` (cancel_sweep), `manage_processes` (list), `manage_scheduled_tasks` (list), `system_cleanup` (list), `analyze_disk_usage` (refresh), `analyze_boot_performance` (triggerCollection), `set_device_context`, `resolve_device_context`, `apply_configuration_policy`, `remove_configuration_policy_assignment`, `manage_configuration_policy` (activate/deactivate), `create_incident`, `revoke_elevation`, `assign_security_training`, `acknowledge_network_device`, `registry_operations` (read_key/get_value), `file_operations` (list), `execute_command` (list_processes/list_services/file_list/event_logs_list), `manage_monitor_definitions` (describe) |
+| **Tier 3** | Requires human approval before execution | `execute_command` (kill_process/start_service/stop_service/restart_service/file_read/event_logs_query), `run_script`, `disk_cleanup` (execute), `system_cleanup` (run/cancel), `network_discovery`, `security_scan` (quarantine/remove/restore), `ioc_hunt` (sweep/import_iocs), `file_operations` (read/write/delete/mkdir/rename), `manage_configuration_policy` (create/update/delete), `manage_processes` (kill), `manage_scheduled_tasks` (run/disable/enable), `registry_operations` (set_value/create_key/delete_key), `create_remote_session`, `request_elevation`, `trigger_agent_restart`, `trigger_agent_upgrade`, `configure_network_baseline`, `trigger_backup`, `restore_snapshot`, `execute_containment`, `release_containment`, `collect_evidence`, `execute_playbook`, `remediate_vulnerability`, `manage_ai_agents` (authorize_supervised_key) |
 | **Tier 4** | Blocked — never executed | Cross-org operations |
 
 `manage_monitors` supports `get` only. Its retired `create`, `update`, and `delete` actions return guidance without approval or write permission. Author network checks with `manage_monitor_definitions` using kind `network_check`; retire unconverted checks through the conversion ledger to preserve history.
@@ -116,13 +116,11 @@ To decide a pending four-eyes request:
 
 <Steps>
 
-1. Open **AI → AI governance**.
+1. Open **Action approvals**.
 
-2. Click **Approval History**.
+2. Find the pending request and review the action details.
 
-3. Find the pending request and review the action details.
-
-4. Click **Approve** to allow execution, or **Reject** to cancel it.
+3. Click **Approve** to allow execution, or **Reject** to cancel it.
 
 </Steps>
 
@@ -161,13 +159,13 @@ A chat turn that is waiting on an approval is held open, so the wait is bounded.
 - A **supervised** Tier 3 request stops waiting and expires at the same moment. It never runs. To proceed, ask the AI again.
 - A **four-eyes** request stops holding the chat, but it stays open for its full 60 minutes. If a second person approves it in that time, it still runs.
 
-The timeout is for interactive chat only. It deliberately stops at 60 minutes. Work that must wait longer, such as scheduled or overnight AI agent runs, goes through the durable approvals queue (**AI → AI governance → Approval History** and the mobile app), where a request stays open for 24 hours.
+The timeout is for interactive chat only. It deliberately stops at 60 minutes. Work that must wait longer, such as scheduled or overnight AI agent runs, goes through the durable approvals queue (the **Action approvals** page and the mobile app), where a request stays open for 24 hours.
 
 #### Approving your own request when you are the only approver
 
 If the technician who asked for a four-eyes action is also the **only** user eligible to approve it (a sole-operator setup), the chat's approval card offers **Verify & Approve** directly inline. Clicking it runs a **Touch ID / Windows Hello** (WebAuthn platform authenticator) verification in the browser, and that verification — not the click — is what satisfies the assurance requirement for approving your own request. Cancel the prompt and nothing is approved.
 
-When other users are eligible to approve, the inline button does not appear: someone else must approve from **Approval History** or the mobile app. That four-eyes separation is deliberate. Disabled and invited (not-yet-accepted) users do not count as eligible approvers, so a team whose only other admin account is disabled behaves as a sole-operator setup.
+When other users are eligible to approve, the inline button does not appear: someone else must approve from **Action approvals** or the mobile app. That four-eyes separation is deliberate. Disabled and invited (not-yet-accepted) users do not count as eligible approvers, so a team whose only other admin account is disabled behaves as a sole-operator setup.
 
 #### Who can approve
 
@@ -183,15 +181,15 @@ To let another role approve four-eyes actions, add `approvals:decide` to it unde
 
 #### Pending approvals survive a restart
 
-Tier 3 requests raised from AI chat or the MCP server are stored durably, so a pending approval is no longer tied to the session that created it. If the server restarts — or you simply close the browser and come back later — the request is still waiting in **Approval History**, and approving it there executes the action.
+Tier 3 requests raised from AI chat or the MCP server are stored durably, so a pending approval is no longer tied to the session that created it. If the server restarts — or you simply close the browser and come back later — the request is still waiting in **Action approvals**, and approving it there executes the action.
 
 This also means an approved identity action against a connected Google Workspace or Microsoft 365 tenant (for example a password reset, sign-out, or user disable) runs against that organization's connection without needing the original chat session to still be open. Microsoft 365 write actions additionally require the Graph-actions executor to be enabled — see [Customer Microsoft 365 Graph-actions (write) executor](/deploy/environment/#customer-microsoft-365-graph-actions-write-executor-optional).
 
-When an approved Microsoft 365 **password reset** executes this way, the requesting technician retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **Approval History** — see [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
+When an approved Microsoft 365 **password reset** executes this way, the requesting technician retrieves the temporary password afterwards with a one-time **Reveal temporary password** action in **AI → AI governance → Approvals** — see [Identity Console → Retrieving a reset password](/features/identity-console/#retrieving-a-microsoft-365-reset-password).
 
 ### Rate limits
 
-Many tools have a per-tool sliding window rate limit. Requests that exceed the limit are rejected and logged in the **Rejection & Denial Log**. Read-only or lower-risk tools not listed here (for example `get_user_experience_metrics`, `get_backup_status`, `browse_snapshots`, `create_incident`, `get_incident_timeline`, `generate_incident_report`, and `list_playbooks`) currently have no rate limit.
+Many tools have a per-tool sliding window rate limit. Requests that exceed the limit are rejected and logged under **AI → AI governance → Denials**. Read-only or lower-risk tools not listed here (for example `get_user_experience_metrics`, `get_backup_status`, `browse_snapshots`, `create_incident`, `get_incident_timeline`, `generate_incident_report`, and `list_playbooks`) currently have no rate limit.
 
 When you ask which files a first backup left out, each user can read up to two checkpoints per organization every five minutes. `query_backups` and the backup API share this limit. If you reach it, the tool tells you how many seconds to wait. Checking progress does not count.
 
@@ -253,9 +251,9 @@ The Risk Engine dashboard provides seven views. All but the Tier Overview Matrix
 |---|---|
 | **Tier Overview Matrix** | Tool counts per tier with colour-coded risk levels |
 | **Tool Execution Analytics** | Execution status breakdown, top tools, average duration |
-| **Approval History** | Pending, approved, and rejected Tier 3 requests |
+| **Approvals** | Actions that need approval, whatever their state: tool calls made in AI sessions, and the action requests that the **Action approvals** page shows you. Action requests that only other people can see are not listed. A request carries the same title as on the Action approvals page and links to it |
 | **Rate Limit Status** | The per-tool limits in effect for the selected organisation, with the rate-limit multiplier applied |
-| **Rejection & Denial Log** | Failed, rejected, and security-denied operations |
+| **Denials** | Failed, denied, and stopped tool calls, failed and denied action requests that the **Action approvals** page shows you, and security-denied operations, with the reason where one was recorded |
 | **Script Proposals** | Script proposals per day, reviewer disagreements between the AI reviewer and humans, unattended runs, and the state of the unattended lane |
 | **Tool discovery** | How the model finds and uses tools: searches, searches with no match, and per-tool calls and invalid input (see below) |
 
@@ -267,8 +265,9 @@ The Tool discovery tab shows four figures for the selected time range: the numbe
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/ai/admin/tool-executions` | Tool execution analytics (`?since=ISO&limit=1–200, default 100`) |
-| GET | `/ai/admin/security-events` | Guardrail audit trail (`?since=ISO&limit=1–100&action=filter`) |
+| GET | `/ai/admin/tool-executions` | Tool execution analytics (`?orgId=&since=ISO&until=ISO&toolName=&status=&needsApproval=true&limit=1–200, default 100`; `since` defaults to the last 7 days). `status` takes one value or several separated by commas: `pending`, `approved`, `executing`, `completed`, `failed`, `rejected`, `refused`; any other value gets `400`. `needsApproval=true` keeps only the actions that need approval. A call left waiting shows how its request ended, and a call whose request did not run gives the reason |
+| GET | `/ai/admin/action-requests` | Action requests of one organisation that the **Action approvals** page shows the caller and that `/ai/admin/tool-executions` does not list, newest first (`?orgId=&since=ISO&status=&limit=1–100, default 100`; `since` defaults to the last 7 days). `status` takes the values above except `refused`, and also `expired` and `cancelled`. Each has the title it has on the Action approvals page (`actionLabel`); the arguments are not returned. `truncated` and `completeSince` say how far back the list is complete |
+| GET | `/ai/admin/security-events` | Guardrail audit trail (`?orgId=&since=ISO&limit=1–100, default 50&action=filter&denied=true`). `denied=true` keeps only the events that were denied or blocked |
 | GET | `/ai/admin/tool-discovery` | Tool-discovery report for one organisation (`?orgId=&since=ISO&until=ISO`, window at most 31 days, default the last 7 days; a partner or system caller without an organisation gets `400` with `code: "org_required"`; each read is limited to 5 seconds, and a report that runs past it gets `503` with `code: "report_timeout"`) |
 
 ---
@@ -693,15 +692,17 @@ These tools manage the software catalog, search winget and Homebrew, deploy cata
 | `get_device_software` | 1 | Installed software on one device |
 | `manage_device_software` (update/uninstall) | 3 | Update or uninstall an application on one device |
 | `bootstrap_homebrew` | 3 | Install Homebrew on one Mac (needs a signed-in admin user) |
-| `manage_software_inventory` (list/names/devices) | 1 | Software seen across the fleet, its allow/block status, and the devices that have it |
+| `manage_software_inventory` (list/names/devices/remove_preview) | 1 | Software seen across the fleet, its allow/block status, and the devices that have it. `remove_preview` shows which devices a removal would reach and removes nothing |
 | `manage_software_inventory` (approve/deny/clear) | 3 | Add software to the organization's default allowlist or blocklist, or remove it. If that policy removes unapproved software automatically, this changes what is uninstalled |
+| `manage_software_inventory` (keep_removing_off) | 3 | Turn **Keep removing** off for one application, as **Stop removing** does on the Titles list. The application stays on the Default Blocklist, and its queued automatic uninstalls are cancelled. The answer says how many were cancelled, or that the application had no keep removing, and lists any other rule that still has it set for the application, and whether that rule removes anything now. To also take the application off the list, use `clear` |
+| `manage_software_inventory` (remove/stop_removal) | 3 | Uninstall one application from the devices the preview listed (up to 500), or stop that application's removals that have not finished. The approval of a removal lists the devices, and only those are touched |
 | `manage_fleet_findings` (acknowledge/dismiss/reopen) | 2 | Acknowledge, dismiss or reopen a fleet finding (read them with `get_fleet_findings`) |
 | `manage_custom_fields` (create_definition/update_definition) | 2 | Create or edit a custom field definition. A partner-wide definition needs approval to create and is edited in the web app |
 | `manage_custom_fields` (delete_definition/set_values) | 3 | Delete a definition (every device's value for it is removed), or set values on one device (the previous values are returned) |
 
 Not available to the assistant or over MCP: uploading an installer, the installer download link, pre- and post-install scripts, deploying to groups or a whole organization, fleet-finding remediation, and the managed-software download-origin policy. Every software, fleet-finding and custom-field write needs a session that has completed MFA.
 
-AI agents can read the software tools. Their catalog, deployment, inventory, fleet-finding and update writes become proposals that a person approves. They are never offered uninstall, `bootstrap_homebrew` or `manage_custom_fields` (custom-field values decide dynamic-group membership, which can widen what an agent may act on). A session limited to some sites or devices cannot change the catalog or the inventory allow/blocklists.
+AI agents can read the software tools. Their catalog, deployment, inventory, fleet-finding and update writes become proposals that a person approves. They are never offered uninstall, removing an application from the software inventory, turning keep removing off, `bootstrap_homebrew` or `manage_custom_fields` (custom-field values decide dynamic-group membership, which can widen what an agent may act on). An agent run that covers the whole organization can preview a removal and tell you which devices have the application. A run bound to one device, or to a set of devices, cannot preview a removal; it can read the software of the devices it is bound to. A person then asks for the removal. A session limited to some sites or devices cannot change the catalog or the inventory allow/blocklists.
 
 ### Device inventory and ops tools
 
@@ -724,7 +725,7 @@ These tools read a device's activity timeline, agent health and recorded process
 | `manage_device_warranty` (get/expiring) | 1 | One device's warranty, or devices whose warranty ends within a number of days |
 | `manage_device_warranty` (refresh) | 3 | Re-check one device's warranty with its manufacturer now. The device's serial number is sent to the manufacturer, so the refresh is approved. Devices whose warranty the agent collects (HP) are refused |
 | `browse_device_event_log` (list_logs) | 2 | List a Windows device's event logs, read live from its agent (runs without a prompt, with an audit row) |
-| `browse_device_event_log` (query/get_event) | 3 | Read event text from a device's live event logs. Security and Application logs can hold credentials and personal data, so a read is approved. In AI chat, a read of the System or Setup log runs without a prompt, with an audit row; every other log, and every read over MCP, by an AI agent or in a Helper session, is approved. `search_logs` reads the ingested copy without reaching the device |
+| `browse_device_event_log` (query/get_event) | 3 | Read event text from a device's live event logs. Security and Application logs can hold credentials and personal data, so a read is approved. In AI chat, a read of the System or Setup log runs without a prompt, with an audit row, and so do the logs listed under [Unattended reads](/features/wisp/#unattended-reads) in a Wisp chat whose owner turned that on; every other log, and every read over MCP, by an AI agent or in a Helper session, is approved. `search_logs` reads the ingested copy without reaching the device |
 | `manage_tenant_variables` (list) | 1 | Tenant variables that scripts receive as `{{var.key}}`. Secret values are never shown |
 | `manage_tenant_variables` (create/update/delete) | 3 | Change a value that every script on the organization's devices receives. Secret variables and partner-wide variables are changed in the web app; a partner-wide variable can be created here |
 | `manage_support_sessions` (list/get) | 1 | Quick Support sessions and whether their temporary client is online |
@@ -1093,7 +1094,7 @@ The **Failovers** column on the AI usage page counts calls that a backup model s
 
 **Tier 3 action pending but never executing**
 
-Tier 3 actions require manual approval. Open **AI → AI governance → Approval History** and approve or reject the pending request.
+Tier 3 actions require manual approval. Open **Action approvals** and approve or reject the pending request.
 
 **The AI governance page shows no data**
 

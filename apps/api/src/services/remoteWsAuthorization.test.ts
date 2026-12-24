@@ -27,7 +27,10 @@ const mocks = vi.hoisted(() => ({
   checkVncConsentGate: vi.fn(async (): Promise<any> => ({ ok: true })),
   resolveRoleLineage: vi.fn(async (roleId: string): Promise<Array<{ id: string; name: string }>> => [{ id: roleId, name: 'role' }]),
   grantReadRoleIds: vi.fn<(roleIds: string[]) => void>(),
+  agentMayStillReturnHere: vi.fn((_agentId: string) => false),
 }));
+
+vi.mock('./agentReconnectGrace', () => ({ agentMayStillReturnHere: mocks.agentMayStillReturnHere }));
 
 // #9600: lineage-free by default; the grant read consumes the next queued
 // select exactly as the old direct role_permissions read did.
@@ -291,6 +294,7 @@ beforeEach(() => {
   mocks.evaluateCapability.mockResolvedValue({ allow: true });
   mocks.evaluateCapabilityContinuationForState.mockReturnValue({ allow: true });
   mocks.tightenStatementTimeout.mockResolvedValue(0);
+  mocks.agentMayStillReturnHere.mockReturnValue(false);
 });
 
 describe('V3 tickets (#13656 W3a1)', () => {
@@ -1045,3 +1049,71 @@ describe('tunnel sessions re-prove partner trust on every authorization', () => 
     }
   });
 });
+
+describe('the periodic check of a live session while its agent may come back (#14399 item 1)', () => {
+  const recheckTunnel = () => authorizeRemoteSessionContinuation(
+    consumed('tunnel'), [PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE], 'live-recheck',
+  );
+  beforeEach(() => { mocks.agentMayStillReturnHere.mockImplementation((agentId) => agentId === 'agent-1'); });
+
+  it.each(['terminal', 'desktop'] as const)('does not end a %s session for an offline device during the grace', async (kind) => {
+    installAuthorizationRows({ kind, deviceStatus: 'offline' });
+    await expect(revalidateRemoteWsAuthority(consumed(kind))).resolves.toEqual({ ok: true });
+    expect(mocks.agentMayStillReturnHere).toHaveBeenCalledWith('agent-1');
+  });
+
+  it('nor a tunnel', async () => {
+    installAuthorizationRows({ kind: 'tunnel', deviceStatus: 'offline' });
+    await expect(recheckTunnel()).resolves.toMatchObject({ ok: true });
+  });
+
+  it('an agent that is not waited for is offline as before', async () => {
+    mocks.agentMayStillReturnHere.mockReturnValue(false);
+    installAuthorizationRows({ kind: 'terminal', deviceStatus: 'offline' });
+    await expect(revalidateRemoteWsAuthority(consumed('terminal'))).resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+  });
+
+  it.each(['quarantined', 'decommissioned', 'maintenance', 'updating'])('a device that is %s, not offline, is refused as before', async (deviceStatus) => {
+    installAuthorizationRows({ kind: 'terminal', deviceStatus });
+    await expect(revalidateRemoteWsAuthority(consumed('terminal'))).resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+    expect(mocks.agentMayStillReturnHere).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['user_inactive', { userStatus: 'disabled' }],
+    ['session_inactive', { session: { status: 'disconnected' } }],
+    ['session_not_owned', { orgMembership: false, partnerOrgAccess: 'none' }],
+    ['site_denied', { siteIds: [] }],
+    ['permission_denied', { permissions: [] }],
+  ] as const)('every other check still applies during the grace: %s', async (reason, overrides) => {
+    installAuthorizationRows({ kind: 'terminal', deviceStatus: 'offline', ...overrides });
+    await expect(revalidateRemoteWsAuthority(consumed('terminal'))).resolves.toMatchObject({ ok: false, reason });
+  });
+
+  it('a revoked credential still ends it', async () => {
+    installAuthorizationRows({ kind: 'terminal', deviceStatus: 'offline', session: { createdAt: new Date(Date.now() - 60_000) } });
+    await revokeAllUserTokens(USER_ID);
+    await expect(revalidateRemoteWsAuthority(consumed('terminal'))).resolves.toMatchObject({ ok: false, reason: 'credential_revoked' });
+  });
+
+  it('a policy that now refuses still ends it', async () => {
+    installAuthorizationRows({ kind: 'terminal', deviceStatus: 'offline' });
+    mocks.checkRemoteAccess.mockResolvedValueOnce({ allowed: false });
+    await expect(revalidateRemoteWsAuthority(consumed('terminal'))).resolves.toMatchObject({ ok: false, reason: 'policy_denied' });
+  });
+
+  it('setting up, continuing or minting is not a periodic check: an offline device is refused there', async () => {
+    installAuthorizationRows({ kind: 'tunnel', deviceStatus: 'offline' });
+    await expect(authorizeRemoteSessionContinuation(consumed('tunnel'), [PERMISSIONS.REMOTE_ACCESS, PERMISSIONS.DEVICES_EXECUTE]))
+      .resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+    // A denial leaves the rows of the later checks unread.
+    mocks.select.mockReset();
+    installAuthorizationRows({ kind: 'desktop', deviceStatus: 'offline' });
+    await expect(authorizeLiveRemoteSessionAccess(consumed('desktop'))).resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+    mocks.select.mockReset();
+    installAuthorizationRows({ kind: 'terminal', deviceStatus: 'offline' });
+    await expect(authorizeConsumedRemoteWsTicket(consumed('terminal'))).resolves.toMatchObject({ ok: false, reason: 'device_offline' });
+    expect(mocks.agentMayStillReturnHere).not.toHaveBeenCalled();
+  });
+});
+

@@ -45,13 +45,13 @@ type Severity = 'critical' | 'important' | 'moderate' | 'low' | 'unknown';
 interface PatchValue {
   pending: number; approved: number; awaitingApproval: number; failed: number;
   critical: number; important: number; os: number; thirdParty: number;
-  staleImages: number; compliant: boolean;
+  staleImages: number; compliant: boolean; installable: boolean;
   lastInstalledAt: string | null; lastScannedAt: string | null; lastActivity: string | null;
 }
 
 const ZERO: PatchValue = {
   pending: 0, approved: 0, awaitingApproval: 0, failed: 0, critical: 0, important: 0, os: 0, thirdParty: 0,
-  staleImages: 0, compliant: true, lastInstalledAt: null, lastScannedAt: null, lastActivity: null,
+  staleImages: 0, compliant: true, installable: false, lastInstalledAt: null, lastScannedAt: null, lastActivity: null,
 };
 
 async function catalogPatch(source: Source = 'microsoft', severity: Severity = 'unknown'): Promise<string> {

@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Play } from 'lucide-react';
 import ExecutionHistory, { type ScriptExecution } from './ExecutionHistory';
-import ExecutionDetails from './ExecutionDetails';
+import ExecutionDetails, { type ExecutionOutputState } from './ExecutionDetails';
+import { isExecutionFinished } from './executionStatus';
 import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
 import type { Script } from './ScriptList';
 import type { ScriptParameter } from './ScriptForm';
@@ -35,6 +36,9 @@ type ScriptWithDetails = Script & {
 // is `running` or `cancelling` the list can go stale (a stop resolving, or a
 // run simply finishing) with nothing else on this page to re-trigger a fetch.
 const POLL_INTERVAL_MS = 2000;
+// While every unfinished run waits for its device (offline, or not picked up
+// yet) nothing changes soon, so the list is only looked at now and then.
+const WAITING_POLL_INTERVAL_MS = 30_000;
 
 export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageProps) {
   const { t } = useTranslation('scripts');
@@ -46,6 +50,10 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
+  // The read of the opened run's full record. `ended`: the record was read
+  // after the run ended, so its output is complete.
+  const [detailRead, setDetailRead] = useState<{ id: string; state: ExecutionOutputState; ended: boolean } | null>(null);
+  const detailReadSeq = useRef(0);
   const [showExecuteModal, setShowExecuteModal] = useState(false);
   // #4885 "Run again" — carries the clicked execution's device + parameters
   // into the next open of the execute modal. Cleared on close so a later
@@ -73,10 +81,17 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     }
   }, [scriptId, stableT]);
 
+  // Reads can overlap (the poll, a Stop, a tab that comes back) and answer in another order.
+  // `failed` is the one whose error is on screen (0 is none): it goes when a newer one answers.
+  const listSeq = useRef({ asked: 0, shown: 0, failed: 0 });
+  // The list on screen is from an older read than the newest one: the polling goes on.
+  const [listBehind, setListBehind] = useState(false);
   const fetchExecutions = useCallback(async () => {
+    const mine = ++listSeq.current.asked;
     try {
       setLoading(true);
       setError(undefined);
+      listSeq.current.failed = 0;
       const response = await fetchWithAuth(`/scripts/${scriptId}/executions`);
       if (!response.ok) {
         if (response.status === 401) {
@@ -87,6 +102,13 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
       }
       const data = await response.json();
       const list = asList(data, 'executions') as ScriptExecution[];
+      if (mine < listSeq.current.shown) return;
+      listSeq.current.shown = mine;
+      setListBehind(mine !== listSeq.current.asked);
+      if (listSeq.current.failed > 0 && listSeq.current.failed < mine) {
+        listSeq.current.failed = 0;
+        setError(undefined);
+      }
       setExecutions(list);
       // #4767 review: the details modal holds its own snapshot
       // (selectedExecution), so without this a Stop/Force-stop clicked from
@@ -99,6 +121,8 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
         return updated ? { ...prev, ...updated } : prev;
       });
     } catch (err) {
+      if (mine < listSeq.current.shown) return;
+      listSeq.current.failed = mine;
       setError(err instanceof Error ? err.message : stableT('scriptExecutionsPage.errors.generic'));
     } finally {
       setLoading(false);
@@ -127,17 +151,42 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   // "Stopping…" doesn't freeze forever once the device (or the reaper) settles
   // it. Keyed on a boolean rather than the executions array itself so the
   // interval isn't torn down and recreated on every poll tick.
+  // The run in the details window counts while it waits for its device too: the
+  // window reads its output when it ends.
+  const selectedId = selectedExecution?.id;
+  const selectedFinished = selectedExecution !== null && isExecutionFinished(selectedExecution.status);
+  const selectedUnfinished = selectedExecution !== null && !selectedFinished;
   const hasActiveExecutions = useMemo(
-    () => executions.some((execution) => execution.status === 'running' || execution.status === 'cancelling'),
+    () => selectedUnfinished
+      || executions.some((execution) => execution.status === 'running' || execution.status === 'cancelling'),
+    [executions, selectedUnfinished],
+  );
+  const hasWaitingExecutions = useMemo(
+    () => executions.some((execution) => execution.status === 'queued' || execution.status === 'pending'),
     [executions],
   );
+  const pollInterval = hasActiveExecutions || (listBehind && !hasWaitingExecutions)
+    ? POLL_INTERVAL_MS
+    : hasWaitingExecutions ? WAITING_POLL_INTERVAL_MS : null;
+  // Nobody reads a hidden tab: it asks nothing, and reads at once when it is back.
   useEffect(() => {
-    if (!hasActiveExecutions) return;
-    const timer = setInterval(() => {
-      fetchExecutions();
-    }, POLL_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [hasActiveExecutions, fetchExecutions]);
+    if (pollInterval === null) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const start = () => {
+      clearInterval(timer);
+      timer = document.hidden ? undefined : setInterval(() => void fetchExecutions(), pollInterval);
+    };
+    const onVisibilityChange = () => {
+      if (!document.hidden) void fetchExecutions();
+      start();
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [pollInterval, fetchExecutions]);
 
   const handleCancel = useCallback(async (execution: ScriptExecution, graceSeconds: number) => {
     try {
@@ -154,28 +203,61 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
     }
   }, [t, fetchExecutions]);
 
-  const handleViewDetails = (execution: ScriptExecution) => {
-    // Open immediately with the list row, then upgrade with the full record —
-    // the list endpoint omits stdout/stderr to keep its payload small.
-    setSelectedExecution(execution);
-    void (async () => {
-      try {
-        const response = await fetchWithAuth(`/scripts/executions/${execution.id}`);
-        if (!response.ok) {
-          if (response.status === 401) void navigateTo('/login', { replace: true });
-          return;
-        }
-        const detail = await response.json();
-        setSelectedExecution(prev =>
-          prev && prev.id === execution.id ? { ...prev, ...detail } : prev
-        );
-      } catch {
-        // Keep the list row; the modal still shows status/metadata.
+  // The list omits stdout/stderr to keep its payload small, so the details
+  // window reads the full record itself. A background read leaves what the
+  // window shows alone until it has an answer.
+  const readDetails = useCallback(async (id: string, background = false) => {
+    const mine = ++detailReadSeq.current;
+    if (!background) setDetailRead({ id, state: 'loading', ended: false });
+    try {
+      const response = await fetchWithAuth(`/scripts/executions/${id}`);
+      if (response.status === 401) {
+        void navigateTo('/login', { replace: true });
+        return;
       }
-    })();
+      if (!response.ok) throw new Error(`details read answered ${response.status}`);
+      const detail = (await response.json()) as ScriptExecution;
+      if (mine !== detailReadSeq.current) return;
+      setSelectedExecution((prev) => (prev && prev.id === id ? { ...prev, ...detail } : prev));
+      setDetailRead({ id, state: 'ready', ended: isExecutionFinished(detail.status) });
+    } catch (err) {
+      if (mine !== detailReadSeq.current) return;
+      console.warn('[ScriptExecutionsPage] could not read the details of a run', err);
+      if (!background) setDetailRead({ id, state: 'error', ended: false });
+    }
+  }, []);
+
+  // Read when the window opens, and again when a run that was still going ends.
+  // A read that already saw the run ended is not repeated.
+  const completeRecordId = detailRead?.ended ? detailRead.id : undefined;
+  const completeRecordIdRef = useRef(completeRecordId);
+  completeRecordIdRef.current = completeRecordId;
+  useEffect(() => {
+    if (!selectedId) return;
+    if (selectedFinished && completeRecordIdRef.current === selectedId) return;
+    void readDetails(selectedId);
+  }, [selectedId, selectedFinished, readDetails]);
+
+  // The list holds the newest runs only. Once newer ones have pushed the open
+  // run off it, its own record is the one place that says that it ended.
+  useEffect(() => {
+    if (!selectedId || !selectedUnfinished || executions.some((execution) => execution.id === selectedId)) return;
+    void readDetails(selectedId, true);
+  }, [executions, selectedId, selectedUnfinished, readDetails]);
+
+  // Between the end of a run and its second read the output is not known yet.
+  const outputState: ExecutionOutputState =
+    !detailRead || detailRead.id !== selectedId || (detailRead.state === 'ready' && selectedFinished && !detailRead.ended)
+      ? 'loading'
+      : detailRead.state;
+
+  const handleViewDetails = (execution: ScriptExecution) => {
+    setSelectedExecution(execution);
   };
 
   const handleCloseDetails = () => {
+    detailReadSeq.current += 1; // an answer still under way is for nobody
+    setDetailRead(null);
     setSelectedExecution(null);
   };
 
@@ -183,7 +265,7 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
   // and the runtime parameters it was submitted with, instead of the operator
   // re-picking both from scratch.
   const handleRunAgain = (execution: ScriptExecution) => {
-    setSelectedExecution(null);
+    handleCloseDetails();
     setRunAgainSeed({
       deviceIds: [execution.deviceId],
       parameters: execution.parameters ?? {}
@@ -354,6 +436,8 @@ export default function ScriptExecutionsPage({ scriptId }: ScriptExecutionsPageP
           onRunAgain={handleRunAgain}
           onCancel={handleCancel}
           permissions={permissions}
+          outputState={outputState}
+          onRetryOutput={() => void readDetails(selectedExecution.id)}
         />
       )}
 

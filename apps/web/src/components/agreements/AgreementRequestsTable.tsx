@@ -4,7 +4,9 @@ import { FileText } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { runAction, ActionError } from '../../lib/runAction';
+import { runAction } from '../../lib/runAction';
+import { reportActionError } from '../../lib/reportActionError';
+import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import {
   listAgreementRequests,
   getAgreementRequestLink,
@@ -21,6 +23,7 @@ import { usePermissions } from '../../lib/permissions';
 import { formatDate } from '../billing/invoiceTypes';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 const MAX_INLINE_RECIPIENTS = 2;
@@ -66,6 +69,10 @@ export default function AgreementRequestsTable({
   // Ids with a reminder in flight: a second click must not mail the recipients twice.
   const [reminding, setReminding] = useState<ReadonlySet<string>>(new Set());
   const remindingRef = useRef<Set<string>>(new Set());
+  // Ids of the requests that an open question names. The question is shown only
+  // while the list still holds that request in a state the action fits.
+  const [deleteAskedFor, setDeleteAskedFor] = useState<string | null>(null);
+  const [remindAskedFor, setRemindAskedFor] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
   // Latest-wins: a slow earlier response (chip switch, reloadKey bump) must not
@@ -121,15 +128,16 @@ export default function AgreementRequestsTable({
     }
   };
 
-  const remind = async (row: AgreementRequestRow) => {
-    if (remindingRef.current.has(row.id)) return;
-    remindingRef.current.add(row.id);
+  const remind = async (id: string) => {
+    if (remindingRef.current.has(id)) return;
+    remindingRef.current.add(id);
     setReminding(new Set(remindingRef.current));
     try {
       const result = await runAction<RemindAgreementRequestResult>({
-        request: () => remindAgreementRequest(row.id),
+        request: () => remindAgreementRequest(id),
         errorFallback: t('agreements.requests.remind.error'),
-        parseSuccess: (data) => (data as { data: RemindAgreementRequestResult }).data,
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: (data) => (requireApiAnswer(data) as { data: RemindAgreementRequestResult }).data,
         onUnauthorized: UNAUTHORIZED,
       });
       if (result.emailed) {
@@ -146,10 +154,9 @@ export default function AgreementRequestsTable({
       }
       reload();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('agreements.requests.remind.error') });
+      if (reportActionError(err, t('agreements.requests.remind.error'))) reload();
     } finally {
-      remindingRef.current.delete(row.id);
+      remindingRef.current.delete(id);
       setReminding(new Set(remindingRef.current));
     }
   };
@@ -162,31 +169,36 @@ export default function AgreementRequestsTable({
         request: () => voidAgreementRequest(voiding.id, voidReason),
         errorFallback: t('agreements.requests.void.error'),
         successMessage: t('agreements.requests.void.success'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       setVoiding(null);
       setVoidReason('');
       reload();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('agreements.requests.void.error') });
+      if (reportActionError(err, t('agreements.requests.void.error'))) {
+        setVoiding(null);
+        reload();
+      }
     } finally {
       setVoidBusy(false);
     }
   };
 
-  const deleteDraft = async (row: AgreementRequestRow) => {
+  const deleteDraft = async (id: string) => {
     try {
       await runAction({
-        request: () => deleteAgreementRequest(row.id),
+        request: () => deleteAgreementRequest(id),
         errorFallback: t('agreements.requests.deleteDraft.error'),
         successMessage: t('agreements.requests.deleteDraft.success'),
+        suppressErrorToast: isUnknownOutcome,
+        parseSuccess: requireApiAnswer,
         onUnauthorized: UNAUTHORIZED,
       });
       reload();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('agreements.requests.deleteDraft.error') });
+      if (reportActionError(err, t('agreements.requests.deleteDraft.error'))) reload();
     }
   };
 
@@ -229,6 +241,16 @@ export default function AgreementRequestsTable({
     return null;
   };
 
+  const templateLabel = (row: AgreementRequestRow) =>
+    t('contracts.contractDetail.documents.templateVersion', { name: row.templateName, number: row.templateVersionNumber });
+  /** What a question says about the request besides its template: label and organization. */
+  const requestContext = (row: AgreementRequestRow) => {
+    const parts = [row.label, orgNames[row.orgId]].filter(Boolean);
+    return parts.length > 0 ? <p className="text-sm font-medium">{parts.join(' · ')}</p> : null;
+  };
+  const draftToDelete = rows.find((row) => row.id === deleteAskedFor && row.status === 'draft');
+  const requestToRemind = rows.find((row) => row.id === remindAskedFor && (row.status === 'sent' || row.status === 'viewed'));
+
   return (
     <>
       <div className="overflow-x-auto rounded-lg border">
@@ -253,9 +275,7 @@ export default function AgreementRequestsTable({
               return (
                 <tr key={row.id} data-testid="agreement-request-row" data-request-id={row.id} className="border-t hover:bg-muted/20">
                   <td className="px-3 py-2">
-                    {t('contracts.contractDetail.documents.templateVersion', {
-                      name: row.templateName, number: row.templateVersionNumber,
-                    })}
+                    {templateLabel(row)}
                     {row.label && <div className="text-xs text-muted-foreground">{row.label}</div>}
                     {reason && <div className="text-xs text-muted-foreground" data-testid="agreement-request-reason">{reason}</div>}
                   </td>
@@ -290,7 +310,7 @@ export default function AgreementRequestsTable({
                         <>
                           <button
                             type="button"
-                            onClick={() => void remind(row)}
+                            onClick={() => setRemindAskedFor(row.id)}
                             disabled={reminding.has(row.id)}
                             data-testid={`agreement-request-remind-${row.id}`}
                             className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
@@ -318,7 +338,7 @@ export default function AgreementRequestsTable({
                       {canWrite && row.status === 'draft' && (
                         <button
                           type="button"
-                          onClick={() => void deleteDraft(row)}
+                          onClick={() => setDeleteAskedFor(row.id)}
                           data-testid={`agreement-request-delete-${row.id}`}
                           className="rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-muted"
                         >
@@ -333,6 +353,40 @@ export default function AgreementRequestsTable({
           </tbody>
         </table>
       </div>
+
+      <ConfirmDialog
+        open={draftToDelete !== undefined}
+        onClose={() => setDeleteAskedFor(null)}
+        onConfirm={() => { setDeleteAskedFor(null); if (draftToDelete) void deleteDraft(draftToDelete.id); }}
+        title={t('agreements.requests.deleteDraft.confirmTitle')}
+        message={draftToDelete ? t('agreements.requests.deleteDraft.confirmMessage', { name: templateLabel(draftToDelete) }) : ''}
+        confirmLabel={t('agreements.requests.deleteDraft.label')}
+        confirmTestId="agreement-request-delete-confirm"
+        dialogTestId="agreement-request-delete-question"
+      >
+        {draftToDelete && requestContext(draftToDelete)}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={requestToRemind !== undefined}
+        onClose={() => setRemindAskedFor(null)}
+        onConfirm={() => { setRemindAskedFor(null); if (requestToRemind) void remind(requestToRemind.id); }}
+        variant="warning"
+        title={t('agreements.requests.remind.confirmTitle')}
+        message={requestToRemind ? t('agreements.requests.remind.confirmMessage', { name: templateLabel(requestToRemind) }) : ''}
+        confirmLabel={t('agreements.requests.remind.confirm')}
+        confirmTestId="agreement-request-remind-confirm"
+        dialogTestId="agreement-request-remind-question"
+      >
+        {requestToRemind && (
+          <>
+            {requestContext(requestToRemind)}
+            <ul className="mt-1 max-h-48 list-disc overflow-y-auto pl-5 text-sm">
+              {requestToRemind.recipients.map((email) => <li key={email} className="break-all">{email}</li>)}
+            </ul>
+          </>
+        )}
+      </ConfirmDialog>
 
       <Dialog
         open={voiding !== null}

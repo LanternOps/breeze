@@ -1,6 +1,6 @@
 ---
 title: Filters & Search
-description: Saved device filters with nested AND/OR conditions across dozens of fields, plus global search over devices, scripts, alerts, and settings.
+description: Saved device filters with nested AND/OR conditions across dozens of fields, plus global search over devices, tickets, scripts, alerts, and settings.
 sidebar:
   order: 7
   label: Filters & Search
@@ -13,7 +13,7 @@ import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 Breeze RMM provides two complementary systems for locating and segmenting devices:
 
 - **Saved Filters** -- Persistent, reusable rule sets that match devices based on field conditions. Filters are scoped to an organization and support nested AND/OR logic across dozens of device fields (core attributes, hardware, network, metrics, software, hierarchy, custom fields, and computed values). Deployments and dynamic device groups copy a saved filter's conditions when they use it. Later edits to the saved filter do not change those copies.
-- **Global Search** -- A fast, multi-category search endpoint that queries devices, scripts, alerts, and settings pages simultaneously using case-insensitive substring matching.
+- **Global Search** -- A fast, multi-category search endpoint that queries devices, organizations, sites, scripts, alerts, and tickets simultaneously using case-insensitive substring matching.
 
 Both systems enforce multi-tenant access control. Organization-scoped users see only their own resources; partner-scoped users see resources across their accessible organizations.
 
@@ -165,8 +165,13 @@ Search queries are matched using SQL `ILIKE` against the following fields:
 | **Devices** | `hostname`, `displayName`, `lastUser` |
 | **Scripts** | `name`, `description` |
 | **Alerts** | `title`, `message` |
+| **Sites** | `name` |
+| **Organizations** | `name` (partner users only) |
+| **Tickets** | `subject`, the ticket number (with or without a leading `#`), the older 10-character code, and the whole source number of an imported ticket |
 
-Results are returned in a flat array, each item tagged with its `type` (`devices`, `scripts`, or `alerts`) and the organization it belongs to (`orgId`, `orgName`). A partner-wide script has `orgId: null`.
+Results are returned in a flat array, each item tagged with its `type` (`devices`, `sites`, `scripts`, `alerts`, `organizations`, or `tickets`) and the organization it belongs to (`orgId`, `orgName`). A partner-wide script has `orgId: null`. An organization result is its own label and has neither field. Organization, site and ticket results also carry `href`, the page to open.
+
+A category is returned only when you have its read permission. Ticket results need `tickets:read` and cover the open and closed tickets you can see in the ticket list. Deleted tickets and tickets merged into another are left out. The title is the ticket number and subject, and the description is its status name, or the status code (such as `on_hold`) when there is no name you can read.
 
 By default the search covers every organization you can access. Two optional parameters change that:
 
@@ -206,14 +211,16 @@ curl "https://breeze.yourdomain.com/api/v1/search?q=workstation&limit=20" \
 ```
 
 <Aside type="tip">
-  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across categories. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly.
+  The total result limit (controlled by the `limit` query parameter, default 20, max 50) is distributed across devices, sites, scripts and alerts. Each category receives roughly `limit / 4` results, capped at **8 per category** regardless of how high `limit` is set, ensuring a balanced mix when the query matches broadly. Organizations and tickets each get the same share on top of `limit`.
 </Aside>
 
 ### Command Palette and Keyboard Shortcuts
 
-In the web app the same search backs the command palette. Open it with **Cmd+K** (macOS) or **Ctrl+K**, or press **/** on any page that does not claim that key for its own filter bar. Before you type, the palette lists your **recent devices** (the last five device pages you opened), **recently visited** pages, and quick actions — so `Cmd+K`, `Enter` returns you to the last device you were working on. As you type, matching recents and **settings pages** appear instantly while the server search runs. Settings results come from the same catalogue as the **Settings** page and sidebar, in your language, and only include screens you have access to.
+In the web app the same search backs the command palette. Open it with **Cmd+K** (macOS) or **Ctrl+K**, or press **/** on any page. Before you type, the palette lists your **recent devices** (the last five device pages you opened), **recently visited** pages, and quick actions — so `Cmd+K`, `Enter` returns you to the last device you were working on. As you type, matching recents and **settings pages** appear instantly while the server search runs. Settings results come from the same catalogue as the **Settings** page and sidebar, in your language, and only include screens you have access to.
 
 Server results come from every customer you can access, even when one is selected in the header. When you have more than one customer, each result shows the customer it belongs to, and partner-wide scripts show **Partner-wide**. Matches from the customer selected in the header are listed first. To see only that customer, turn on **This customer only** under the search box. It is off by default.
+
+Ticket results appear when **Tickets** is in your navigation. Type a ticket number or a word of its subject; selecting a result opens the ticket.
 
 Recent devices also appear in the sidebar under **Devices & Assets**; the chevron beside the row hides or shows them, and the choice is remembered. Recents are stored per user in the browser, never on the server.
 
@@ -228,7 +235,7 @@ Single-key shortcuts work anywhere except inside a text field:
 | `Cmd+Shift+H` / `Ctrl+Shift+H` | Open the help panel |
 | `Esc` | Close a dialog or menu |
 
-The Devices list keeps its own `/` (focus the filter bar) and `?` (filter syntax help); the shortcuts card is still reachable there from the palette's **Keyboard shortcuts** quick action.
+These work the same on the Devices list as everywhere else. The palette's **Keyboard shortcuts** quick action also opens the shortcuts card.
 
 ### Advanced Filtering
 
@@ -240,7 +247,7 @@ The two systems complement each other:
 
 | Capability | Search (`/search`) | Filters |
 |---|---|---|
-| Multi-category results | Yes (devices, scripts, alerts) | No (devices only) |
+| Multi-category results | Yes (devices, organizations, sites, scripts, alerts, tickets) | No (devices only) |
 | Substring matching | Yes | Yes (via `contains` operator) |
 | Typed field operators | No | Yes (24 operators) |
 | Nested AND/OR logic | No | Yes |
@@ -369,7 +376,7 @@ Four additional core fields are yes/no checks -- they don't read a single column
 | Field Key | Label | Operators |
 |---|---|---|
 | `orgId` | Organization | `equals`, `in` |
-| `siteId` | Site | `equals`, `in` |
+| `siteId` | Site | `equals`, `notEquals`, `in`, `notIn` (an exclusion must name at least one site) |
 | `groupId` | Device Group | `equals`, `notEquals`, `in`, `notIn` (negations from v0.124.0; a device in no group matches `notEquals`, and excluding a dynamic group uses its last evaluated membership) |
 
   </TabItem>

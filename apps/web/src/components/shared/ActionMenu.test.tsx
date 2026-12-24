@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -120,6 +121,14 @@ describe('ActionMenu', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 
+  it('text longer than the menu may be wide wraps, also without a space to break at', () => {
+    render(<ActionMenu label="Row actions" items={[{ id: 'a', label: 'Contact', description: `${'long.name.'.repeat(12)}@example.test`, href: 'mailto:x@example.test' }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Row actions' }));
+    expect(screen.getByRole('menuitem').className).toContain('[overflow-wrap:anywhere]');
+    expect(screen.getByRole('menuitem').className).not.toContain('whitespace-nowrap');
+    expect(screen.getByRole('menu').className).toContain('w-max');
+  });
+
   it('draws a separator above items that ask for one, and the arrow keys skip it', () => {
     render(
       <ActionMenu
@@ -181,6 +190,66 @@ describe('ActionMenu', () => {
       scrollHeight.mockRestore();
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: innerHeight });
     }
+  });
+
+  // #14316: a trigger near the content's left edge (an organization's Devices
+  // tab) opened its right-aligned menu leftward over the sidebar.
+  describe('horizontal placement inside the content area', () => {
+    const rectOf = (left: number, right: number, top = 400, bottom = 430) =>
+      ({ top, bottom, left, right, width: right - left, height: bottom - top, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
+
+    function openIn(triggerLeft: number, triggerRight: number, menuWidth: number, inMain = true) {
+      const innerWidth = window.innerWidth;
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+      const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (this.tagName === 'MAIN') return rectOf(256, 1024, 0, 700);
+        if (this.getAttribute('role') === 'menu') return rectOf(0, menuWidth, 0, 40);
+        return rectOf(triggerLeft, triggerRight);
+      });
+      const menu = <ActionMenu label="More actions" items={[{ id: 'a', label: 'Collapse linked inactive profiles', onSelect: () => undefined }]} />;
+      render(inMain ? <main>{menu}</main> : menu);
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      const popup = screen.getByRole('menu');
+      rect.mockRestore();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: innerWidth });
+      return popup;
+    }
+
+    it('keeps the menu aligned to the trigger’s right edge when it fits', () => {
+      const menu = openIn(900, 932, 258);
+      expect(menu.style.right).toBe('92px');
+      expect(menu.style.left).toBe('');
+    });
+
+    it('aligns to the trigger’s left edge when the right-aligned menu would cross the content’s left edge', () => {
+      const menu = openIn(410, 442, 258);
+      expect(menu.style.left).toBe('410px');
+      expect(menu.style.right).toBe('');
+    });
+
+    it('opened rightward, a menu wider than the room to the window edge is pulled back inside it', () => {
+      const menu = openIn(300, 332, 800);
+      expect(menu.style.left).toBe('224px');
+    });
+
+    it('outside <main> (a dialog), a menu that fits the window stays right-aligned', () => {
+      expect(openIn(300, 332, 258, false).style.right).toBe('692px');
+    });
+
+    it('outside <main>, only the window edge turns it rightward', () => {
+      expect(openIn(10, 42, 258, false).style.left).toBe('10px');
+    });
+  });
+
+  it('puts an item’s dataAttributes on its menuitem', () => {
+    render(
+      <ActionMenu
+        label="Row actions"
+        items={[{ id: 'reboot', label: 'Reboot', onSelect: () => undefined, dataAttributes: { 'data-device-action': 'reboot' } }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Row actions' }));
+    expect(screen.getByRole('menuitem', { name: 'Reboot' })).toHaveAttribute('data-device-action', 'reboot');
   });
 
   it('a mousedown inside the portalled menu is not an outside click', () => {
@@ -266,4 +335,146 @@ describe('ActionMenu', () => {
     expect(def.firstElementChild?.tagName.toLowerCase()).toBe('svg');
     expect(def.firstElementChild).toHaveAttribute('aria-hidden', 'true');
   });
+  it('an item with `checked` is a menuitemcheckbox that says its state, in the arrow-key order with the others', () => {
+    const onToggle = vi.fn();
+    render(
+      <ActionMenu
+        label="More"
+        testId="menu"
+        items={[
+          { id: 'a', label: 'A', onSelect: vi.fn(), testId: 'item-a' },
+          { id: 'collapse', label: 'Collapse', checked: true, onSelect: onToggle, testId: 'item-collapse' },
+          { id: 'b', label: 'B', checked: false, onSelect: vi.fn(), testId: 'item-b' },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('menu'));
+    const [on, off] = screen.getAllByRole('menuitemcheckbox');
+    expect(on).toBe(screen.getByTestId('item-collapse'));
+    expect(on).toHaveAttribute('aria-checked', 'true');
+    expect(off).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+
+    const a = screen.getByTestId('item-a');
+    fireEvent.keyDown(a, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(on);
+    fireEvent.keyDown(on, { key: 'End' });
+    expect(document.activeElement).toBe(off);
+
+    fireEvent.click(on);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+});
+
+// A question opened by a menu item can draw its confirm button where the item was: the rest of a double
+// click or double tap must not press it. `detail` is the platform's count of presses in a row.
+describe('ActionMenu: the rest of a double press', () => {
+  function QuestionMenu({ onConfirm, onCancel }: { onConfirm: () => void; onCancel?: () => void }) {
+    const [asking, setAsking] = useState(false);
+    return (
+      <>
+        <ActionMenu label="More actions" items={[{ id: 'reboot', label: 'Reboot', onSelect: () => setAsking(true) }]} />
+        {asking && (
+          <div role="dialog">
+            <button type="button" onClick={onConfirm}>Confirm</button>
+            <button type="button" onClick={onCancel}>Cancel</button>
+          </div>
+        )}
+      </>
+    );
+  }
+  const pressAt = (el: Element, detail: number) => {
+    fireEvent.mouseDown(el, { detail });
+    fireEvent.mouseUp(el, { detail });
+    fireEvent.click(el, { detail });
+  };
+  const open = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+
+  it('does not press what the item opened, in whatever number it comes', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    pressAt(screen.getByRole('menuitem'), 1);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 2);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 3);
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('is armed before the handler runs, so what the handler draws at once is covered', () => {
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={under}>under</button>
+        <ActionMenu label="More actions" items={[{ id: 'a', label: 'A', onSelect: () => pressAt(screen.getByText('under'), 2) }]} />
+      </>,
+    );
+    open();
+    fireEvent.click(screen.getByRole('menuitem'), { detail: 1 });
+    expect(under).not.toHaveBeenCalled();
+  });
+
+  it('a new press right after it works, and so does its own double click: the guard is gone', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    pressAt(screen.getByRole('menuitem'), 1);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 1);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 2);
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('a key press on an item arms nothing', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    fireEvent.click(screen.getByRole('menuitem'), { detail: 0 });
+    pressAt(screen.getByRole('button', { name: 'Confirm' }), 2);
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('a key press on the question works after an item chosen by touch', () => {
+    const onConfirm = vi.fn();
+    render(<QuestionMenu onConfirm={onConfirm} />);
+    open();
+    pressAt(screen.getByRole('menuitem'), 1);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }), { detail: 0 });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('covers an item that is a link, and leaves its navigation alone', () => {
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={under}>under</button>
+        <ActionMenu label="More actions" items={[{ id: 'a', label: 'Open', href: '#there' }]} />
+      </>,
+    );
+    open();
+    expect(fireEvent.click(screen.getByRole('menuitem'), { detail: 1 })).toBe(true);
+    pressAt(screen.getByText('under'), 2);
+    expect(under).not.toHaveBeenCalled();
+  });
+
+  it('a disabled item arms nothing', () => {
+    const under = vi.fn();
+    render(
+      <>
+        <button type="button" onClick={under}>under</button>
+        <ActionMenu label="More actions" items={[{ id: 'a', label: 'A', disabled: true }]} />
+      </>,
+    );
+    open();
+    fireEvent.click(screen.getByRole('menuitem'), { detail: 1 });
+    pressAt(screen.getByText('under'), 2);
+    expect(under).toHaveBeenCalledTimes(1);
+  });
+});
+
+it('ActionMenu: items are at least 44 px high for a finger and unchanged for a mouse', () => {
+  render(<ActionMenu label="More actions" items={[{ id: 'a', label: 'A', onSelect: () => {} }, { id: 'b', label: 'B', href: '#b' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+  for (const item of screen.getAllByRole('menuitem')) expect(item).toHaveClass('py-1.5', 'pointer-coarse:min-h-11', 'pointer-coarse:py-3');
 });

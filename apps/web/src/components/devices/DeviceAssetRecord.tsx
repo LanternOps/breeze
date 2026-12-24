@@ -1,7 +1,7 @@
 // The Details tab's "Asset record": the full-detail home for who to contact
-// and where the box physically sits (both summarised in the header), plus
-// which contract bills it (Details only). Placement is edited here; contacts
-// and billing are read-only. Overview stays a triage view and ends at
+// and where the box physically sits (both summarised in the header), plus its
+// device groups and which contract bills it (Details only). Placement is edited
+// here; contacts, device groups and billing are read-only. Overview stays a triage view and ends at
 // the performance graphs (DeviceDetails.overviewOrder.test.tsx); a new record
 // about the device joins this section, not the bottom of Overview.
 import { useTranslation } from 'react-i18next';
@@ -9,13 +9,17 @@ import '@/lib/i18n';
 import ContactResponsibilitiesCard from '../shared/ContactResponsibilitiesCard';
 import PhysicalPlacementCard from './PhysicalPlacementCard';
 import DeviceBillingCard from './DeviceBillingCard';
-import type { Device } from './DeviceList';
+import DeviceGroupsCard from './DeviceGroupsCard';
+import type { Device } from './deviceTypes';
 
 export default function DeviceAssetRecord({
   device,
+  workingOrgId,
   onPlacementSaved,
 }: {
   device: Device;
+  /** The organization selected in the switcher; null or absent when all are. */
+  workingOrgId?: string | null;
   /** Placement is a header fact too; the page reloads it there. */
   onPlacementSaved?: () => void;
 }) {
@@ -34,6 +38,7 @@ export default function DeviceAssetRecord({
         deviceId={device.id}
         assignHref={device.orgId ? `/organizations/${device.orgId}#contacts` : undefined}
       />
+      <DeviceGroupsCard device={device} workingOrgId={workingOrgId} />
       <div className="grid gap-4 xl:grid-cols-2">
         <PhysicalPlacementCard subject="device" id={device.id} onSaved={onPlacementSaved} />
         <DeviceBillingCard deviceId={device.id} />

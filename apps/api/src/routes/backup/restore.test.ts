@@ -221,8 +221,27 @@ import { TENANT_INACTIVE_COMMAND_REFUSAL_MESSAGE } from '../../services/tenantWo
 import { writeRouteAudit } from '../../services/auditEvents';
 import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 
+const RESTORE_ID = '33333333-3333-4333-8333-333333333333';
+const OTHER_RESTORE_ID = '44444444-4444-4444-8444-444444444444';
+const THIRD_RESTORE_ID = '55555555-5555-4555-8555-555555555555';
+const FOURTH_RESTORE_ID = '66666666-6666-4666-8666-666666666666';
+const REBUILD_ID = '77777777-7777-4777-8777-777777777777';
+const MISSING_RESTORE_ID = '88888888-8888-4888-8888-888888888888';
+
 describe('restore routes', () => {
   let app: Hono;
+
+  it.each([
+    ['GET', '/restore/0c1fc9b7-', 'id'],
+    ['POST', '/restore/0c1fc9b7-/cancel', 'id'],
+  ])('rejects a malformed path ID on %s %s', async (method, path, field) => {
+    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { [field]: [expect.any(String)] } },
+    });
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -284,7 +303,7 @@ describe('restore routes', () => {
       new ResilienceAuthorizationError(403, 'site_access_denied')
     );
 
-    const res = await app.request('/restore/restore-1/cancel', { method: 'POST' });
+    const res = await app.request(`/restore/${RESTORE_ID}/cancel`, { method: 'POST' });
 
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: 'site_access_denied' });
@@ -410,6 +429,20 @@ describe('restore routes', () => {
     expect(res.status).toBe(403);
     expect(selectMock).not.toHaveBeenCalled();
     expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+  });
+
+  it('offers the complete backup instead of dispatching a private listed-file restore', async () => {
+    selectMock.mockReturnValueOnce(chainMock([{
+      id: 'snap-db-1', orgId: 'org-1', coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(),
+      fileIndexStatus: 'complete', metadata: { privateSeedCheckpoint: true },
+    }]));
+    const res = await app.request('/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: 'snap-db-1', restoreType: 'selective', selectedPaths: ['C:/a.txt'] }),
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('complete backup');
+    expect(insertMock).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -1044,7 +1077,7 @@ describe('restore routes', () => {
   it('returns a restore job by id', async () => {
     selectMock.mockReturnValueOnce(
       chainMock([{
-        id: 'restore-1',
+        id: RESTORE_ID,
         snapshotId: 'snap-db-1',
         deviceId: 'device-1',
         restoreType: 'full',
@@ -1067,13 +1100,13 @@ describe('restore routes', () => {
       }])
     );
 
-    const res = await app.request('/restore/restore-1', {
+    const res = await app.request(`/restore/${RESTORE_ID}`, {
       method: 'GET',
     });
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.data.id).toBe('restore-1');
+    expect(body.data.id).toBe(RESTORE_ID);
     expect(body.data.commandId).toBe('command-1');
     expect(body.data.resultDetails).toEqual({
       status: 'running',
@@ -1085,7 +1118,7 @@ describe('restore routes', () => {
   // folder; the response names it rather than leaving `targetPath: null`.
   it('reports the folder the device wrote the files under', async () => {
     const row = (result: Record<string, unknown>) => ({
-      id: 'restore-4',
+      id: FOURTH_RESTORE_ID,
       snapshotId: 'snap-1',
       deviceId: 'device-1',
       restoreType: 'full',
@@ -1104,23 +1137,23 @@ describe('restore routes', () => {
     const staging = '/var/lib/breeze/backup/restore-work/restored/snap-1';
 
     selectMock.mockReturnValueOnce(chainMock([row({ restoredTo: staging })]));
-    const reported = await (await app.request('/restore/restore-4', { method: 'GET' })).json();
+    const reported = await (await app.request(`/restore/${FOURTH_RESTORE_ID}`, { method: 'GET' })).json();
     expect(reported.data.targetPath).toBeNull();
     expect(reported.data.restoredTo).toBe(staging);
 
     // An older helper does not report it.
     selectMock.mockReturnValueOnce(chainMock([row({})]));
-    const older = await (await app.request('/restore/restore-4', { method: 'GET' })).json();
+    const older = await (await app.request(`/restore/${FOURTH_RESTORE_ID}`, { method: 'GET' })).json();
     expect(older.data.restoredTo).toBeNull();
 
     selectMock.mockReturnValueOnce(chainMock([row({ restoredTo: 7 })]));
-    const malformed = await (await app.request('/restore/restore-4', { method: 'GET' })).json();
+    const malformed = await (await app.request(`/restore/${FOURTH_RESTORE_ID}`, { method: 'GET' })).json();
     expect(malformed.data.restoredTo).toBeNull();
   });
 
   it('does not present warnings on a completed restore as an error summary', async () => {
     const row = (status: string) => ({
-      id: 'restore-3',
+      id: THIRD_RESTORE_ID,
       snapshotId: 'snap-1',
       deviceId: 'device-1',
       restoreType: 'full',
@@ -1144,18 +1177,18 @@ describe('restore routes', () => {
     });
 
     selectMock.mockReturnValueOnce(chainMock([row('completed')]));
-    const completed = await (await app.request('/restore/restore-3', { method: 'GET' })).json();
+    const completed = await (await app.request(`/restore/${THIRD_RESTORE_ID}`, { method: 'GET' })).json();
     expect(completed.data.errorSummary).toBeNull();
     expect(completed.data.resultDetails.warnings).toHaveLength(1);
 
     selectMock.mockReturnValueOnce(chainMock([row('partial')]));
-    const partial = await (await app.request('/restore/restore-3', { method: 'GET' })).json();
+    const partial = await (await app.request(`/restore/${THIRD_RESTORE_ID}`, { method: 'GET' })).json();
     expect(partial.data.errorSummary).toBeNull();
   });
 
   it('uses the first non-advisory warning as the summary of a partial restore', async () => {
     selectMock.mockReturnValueOnce(chainMock([{
-      id: 'restore-4',
+      id: FOURTH_RESTORE_ID,
       snapshotId: 'snap-1',
       deviceId: 'device-1',
       restoreType: 'full',
@@ -1181,14 +1214,14 @@ describe('restore routes', () => {
       createdAt: new Date('2026-04-01T00:00:00Z'),
       updatedAt: new Date('2026-04-01T00:05:00Z'),
     }]));
-    const body = await (await app.request('/restore/restore-4', { method: 'GET' })).json();
+    const body = await (await app.request(`/restore/${FOURTH_RESTORE_ID}`, { method: 'GET' })).json();
     expect(body.data.errorSummary).toBe('C:\\Data\\x.bin: access denied');
   });
 
   it('surfaces immediate dispatch failure details through the read API', async () => {
     selectMock.mockReturnValueOnce(
       chainMock([{
-        id: 'restore-2',
+        id: OTHER_RESTORE_ID,
         snapshotId: 'snap-db-1',
         deviceId: 'device-1',
         restoreType: 'full',
@@ -1208,7 +1241,7 @@ describe('restore routes', () => {
       }])
     );
 
-    const res = await app.request('/restore/restore-2', {
+    const res = await app.request(`/restore/${OTHER_RESTORE_ID}`, {
       method: 'GET',
     });
 
@@ -1224,7 +1257,7 @@ describe('restore routes', () => {
   it('returns 404 when a restore job is not found by id', async () => {
     selectMock.mockReturnValueOnce(chainMock([]));
 
-    const res = await app.request('/restore/missing-restore', {
+    const res = await app.request(`/restore/${MISSING_RESTORE_ID}`, {
       method: 'GET',
     });
 
@@ -1291,6 +1324,8 @@ describe('restore routes', () => {
     });
 
     expect(res.status).toBe(502);
+    // With a code: a 502 without one can also come from a proxy, and then says nothing.
+    expect(await res.json()).toEqual({ error: 'Command bus unavailable', code: 'dispatch_refused' });
     expect(updateMock).toHaveBeenCalled();
   });
 
@@ -1590,7 +1625,7 @@ describe('restore routes', () => {
   it('cancels a running restore job and queues backup_stop', async () => {
     selectMock.mockReturnValueOnce(
       chainMock([{
-        id: 'restore-3',
+        id: THIRD_RESTORE_ID,
         orgId: 'org-1',
         snapshotId: 'snap-db-1',
         deviceId: 'device-1',
@@ -1610,7 +1645,7 @@ describe('restore routes', () => {
     );
     updateMock.mockReturnValueOnce(
       chainMock([{
-        id: 'restore-3',
+        id: THIRD_RESTORE_ID,
         orgId: 'org-1',
         snapshotId: 'snap-db-1',
         deviceId: 'device-1',
@@ -1633,18 +1668,18 @@ describe('restore routes', () => {
     );
     queueBackupStopCommandMock.mockResolvedValueOnce({ command: { id: 'stop-1', status: 'sent' } });
 
-    const res = await app.request('/restore/restore-3/cancel', { method: 'POST' });
+    const res = await app.request(`/restore/${THIRD_RESTORE_ID}/cancel`, { method: 'POST' });
 
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.data.status).toBe('cancelled');
-    expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-1', { userId: 'user-1' });
+    expect(queueBackupStopCommandMock).toHaveBeenCalledWith('device-1', { userId: 'user-1', jobId: 'command-3' });
   });
 
   it('removes a pending restore dispatch before cancelling', async () => {
     selectMock.mockReturnValueOnce(
       chainMock([{
-        id: 'restore-4',
+        id: FOURTH_RESTORE_ID,
         orgId: 'org-1',
         snapshotId: 'snap-db-1',
         deviceId: 'device-1',
@@ -1664,7 +1699,7 @@ describe('restore routes', () => {
     );
     updateMock.mockReturnValueOnce(
       chainMock([{
-        id: 'restore-4',
+        id: FOURTH_RESTORE_ID,
         orgId: 'org-1',
         snapshotId: 'snap-db-1',
         deviceId: 'device-1',
@@ -1687,7 +1722,7 @@ describe('restore routes', () => {
     );
     deleteMock.mockReturnValueOnce(chainMock([{ id: 'command-4' }]));
 
-    const res = await app.request('/restore/restore-4/cancel', { method: 'POST' });
+    const res = await app.request(`/restore/${FOURTH_RESTORE_ID}/cancel`, { method: 'POST' });
 
     expect(res.status).toBe(200);
     expect(queueBackupStopCommandMock).not.toHaveBeenCalled();
@@ -1695,7 +1730,7 @@ describe('restore routes', () => {
 
   describe('rebuild-engine jobs (#7512)', () => {
     const rebuildJob = (status: string) => ({
-      id: 'restore-r1',
+      id: REBUILD_ID,
       orgId: 'org-1',
       snapshotId: 'snap-db-1',
       deviceId: 'device-1',
@@ -1719,7 +1754,7 @@ describe('restore routes', () => {
       deleteMock.mockReturnValueOnce(chainMock([{ id: 'command-r1' }]));
       cancelBareMetalRecoveryMock.mockResolvedValue({});
 
-      const res = await app.request('/restore/restore-r1/cancel', { method: 'POST' });
+      const res = await app.request(`/restore/${REBUILD_ID}/cancel`, { method: 'POST' });
 
       expect(res.status).toBe(200);
       expect(cancelBareMetalRecoveryMock).toHaveBeenCalledWith(
@@ -1734,7 +1769,7 @@ describe('restore routes', () => {
       deleteMock.mockReturnValueOnce(chainMock([{ id: 'command-r1' }]));
       cancelBareMetalRecoveryMock.mockRejectedValue(new Error('db down'));
 
-      const res = await app.request('/restore/restore-r1/cancel', { method: 'POST' });
+      const res = await app.request(`/restore/${REBUILD_ID}/cancel`, { method: 'POST' });
 
       expect(res.status).toBe(200);
       expect((await res.json()).warning).toMatch(/recovery could not be closed/);
@@ -1745,7 +1780,7 @@ describe('restore routes', () => {
       updateMock.mockReturnValueOnce(chainMock([{ ...rebuildJob('cancelled') }]));
       cancelBareMetalRecoveryMock.mockResolvedValue({});
 
-      const res = await app.request('/restore/restore-r1/cancel', { method: 'POST' });
+      const res = await app.request(`/restore/${REBUILD_ID}/cancel`, { method: 'POST' });
 
       expect(res.status).toBe(200);
       expect(cancelBareMetalRecoveryMock).toHaveBeenCalled();
@@ -1754,7 +1789,7 @@ describe('restore routes', () => {
     it('refuses to cancel a rebuild that is already running', async () => {
       selectMock.mockReturnValueOnce(chainMock([rebuildJob('running')]));
 
-      const res = await app.request('/restore/restore-r1/cancel', { method: 'POST' });
+      const res = await app.request(`/restore/${REBUILD_ID}/cancel`, { method: 'POST' });
 
       expect(res.status).toBe(409);
       expect(updateMock).not.toHaveBeenCalled();
@@ -1765,7 +1800,7 @@ describe('restore routes', () => {
       selectMock.mockReturnValueOnce(chainMock([rebuildJob('pending')]));
       deleteMock.mockReturnValueOnce(chainMock([]));
 
-      const res = await app.request('/restore/restore-r1/cancel', { method: 'POST' });
+      const res = await app.request(`/restore/${REBUILD_ID}/cancel`, { method: 'POST' });
 
       expect(res.status).toBe(409);
       expect(updateMock).not.toHaveBeenCalled();

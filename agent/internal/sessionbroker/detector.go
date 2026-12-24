@@ -26,6 +26,9 @@ type SessionEvent struct {
 	Session  string           `json:"session"`
 	IsRemote bool             `json:"isRemote"`
 	Display  string           `json:"display,omitempty"`
+	// NextUsername is set on a macOS logout when another user has the console
+	// already; a login event for that user follows.
+	NextUsername string `json:"nextUsername,omitempty"`
 }
 
 // DetectedSession is a snapshot of a currently logged-in session.

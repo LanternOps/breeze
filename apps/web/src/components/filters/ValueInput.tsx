@@ -3,6 +3,8 @@ import { X, Plus } from 'lucide-react';
 import type { FilterFieldDefinition, FilterOperator, FilterValue } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
 import { dateInputValue, dateTimeInputValue, heldDateTimeFromInput } from '../../lib/filterDateTime';
+import { filterValueLabel, titleCaseValue, yesNoValue } from './filterValueLabels';
+import { fieldBaseKey } from './fieldBaseKey';
 
 interface ValueInputProps {
   value: FilterValue;
@@ -30,7 +32,7 @@ export function ValueInput({
     );
   }
 
-  if (field?.key === 'software.version') {
+  if (field && fieldBaseKey(field) === 'software.version') {
     const software = value && typeof value === 'object' && 'name' in value && 'version' in value
       ? value
       : { name: '', version: '' };
@@ -87,13 +89,17 @@ export function ValueInput({
 
   // Multi-select for in/notIn/hasAny/hasAll
   if (['in', 'notIn', 'hasAny', 'hasAll'].includes(operator)) {
-    const arrayValue = Array.isArray(value) ? value.map(v => String(v)) : [];
+    const items = Array.isArray(value) ? value.map(v => String(v)) : [];
+    // An edit leaves blank items out: they are no option, hold nothing alone, and add rows to "any of".
+    // Beside the other texts of an exclusion or of "all of" one narrows the match, so it stays.
+    const keepBlank = !field?.enumValues && ['notIn', 'hasAll'].includes(operator) && items.some((v) => v.trim() !== '');
+    const edit = (next: string[]) => onChange(keepBlank ? next : next.filter((v) => v.trim() !== ''));
     return (
       <MultiValueInput
-        value={arrayValue}
-        onChange={onChange}
+        value={items}
+        onChange={edit}
         enumValues={field?.enumValues}
-        enumLabels={field?.enumLabels}
+        labelOf={(v) => enumLabel(field, v, t)}
         className={className}
       />
     );
@@ -111,12 +117,12 @@ export function ValueInput({
       >
         {!field.enumValues.includes(current) && (
           <option value={current} disabled>
-            {current ? enumLabel(current, field.enumLabels, t) : t('filters.value.selectValue')}
+            {current ? enumLabel(field, current, t) : t('filters.value.selectValue')}
           </option>
         )}
         {field.enumValues.map((enumValue) => (
           <option key={enumValue} value={enumValue}>
-            {enumLabel(enumValue, field.enumLabels, t)}
+            {enumLabel(field, enumValue, t)}
           </option>
         ))}
       </select>
@@ -126,8 +132,11 @@ export function ValueInput({
   // Boolean select
   if (field?.type === 'boolean') {
     // Show Yes or No only when the condition holds it; a select left on its
-    // first option would show "Yes" for a value that is not there.
-    const current = value === true || value === 'true' ? 'true' : value === false || value === 'false' ? 'false' : '';
+    // first option would show "Yes" for a value that is not there. The texts
+    // the server also reads (a quick chip stores 'yes', #14387) show as Yes or
+    // No too, and stay as stored until a choice is made.
+    const yes = yesNoValue(value);
+    const current = yes === null ? '' : String(yes);
     return (
       <select
         data-testid="value-boolean-select"
@@ -286,18 +295,18 @@ function MultiValueInput({
   value,
   onChange,
   enumValues,
-  enumLabels,
+  labelOf,
   className
 }: {
   value: string[];
-  onChange: (value: FilterValue) => void;
+  onChange: (value: string[]) => void;
   enumValues?: string[];
-  enumLabels?: Record<string, string>;
+  labelOf: (value: string) => string;
   className?: string;
 }) {
   const { t } = useTranslation('common');
   const [inputValue, setInputValue] = useState('');
-  const label = (v: string) => enumValues ? enumLabel(v, enumLabels, t) : v;
+  const label = (v: string) => enumValues ? labelOf(v) : v;
 
   const addValue = (newValue: string) => {
     const trimmed = newValue.trim();
@@ -408,38 +417,42 @@ const ENUM_VALUE_OVERRIDE_KEYS: Record<string, string> = {
   decommissioned: 'filters.value.enumOverrides.decommissioned'
 };
 
-// Only Device Group has labels: an id without one is a group that is not
-// among the options (deleted, or of another organization) (#13448).
-function enumLabel(value: string, labels: Record<string, string> | undefined, t: (key: string) => string): string {
-  if (!labels) return formatEnumValue(value, t);
-  return Object.hasOwn(labels, value) ? labels[value] : t('filters.value.unknownGroup');
+// A value reads as its label (#14387): the field's own labels first. Only
+// Device Group and Site carry them here, and an id without one is a group or
+// site that is not among the options (deleted, or of another organization)
+// (#13448). Then
+// the labels the app uses for the catalog's fixed values ("Online", "macOS");
+// a value none covers is Title-Cased.
+function enumLabel(field: FilterFieldDefinition | undefined, value: string, t: (key: string) => string): string {
+  if (field?.enumLabels) {
+    if (Object.hasOwn(field.enumLabels, value)) return field.enumLabels[value];
+    return fieldBaseKey(field) === 'siteId' ? t('filters.value.unknownSite') : t('filters.value.unknownGroup');
+  }
+  return filterValueLabel(field, value, 'none') ?? formatEnumValue(value, t);
 }
 
 function formatEnumValue(value: string, t: (key: string) => string): string {
   if (Object.hasOwn(ENUM_VALUE_OVERRIDE_KEYS, value)) {
     return t(/* i18n-dynamic */ ENUM_VALUE_OVERRIDE_KEYS[value]);
   }
-  // Convert snake_case or camelCase to Title Case
-  return value
-    .replace(/_/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return titleCaseValue(value);
 }
 
 function getPlaceholder(field: FilterFieldDefinition | undefined, operator: FilterOperator, t: (key: string) => string): string {
   if (operator === 'matches') {
     return t('filters.value.regex');
   }
-  if (field?.key.includes('ip')) {
+  const key = field ? fieldBaseKey(field) : undefined;
+  if (key?.includes('ip')) {
     return t('filters.value.ipExample');
   }
-  if (field?.key.includes('mac')) {
+  if (key?.includes('mac')) {
     return t('filters.value.macExample');
   }
-  if (field?.key === 'hostname') {
+  if (key === 'hostname') {
     return t('filters.value.hostnameExample');
   }
-  if (field?.key === 'software.installed' || field?.key === 'software.notInstalled') {
+  if (key === 'software.installed' || key === 'software.notInstalled') {
     return t('filters.value.softwareExample');
   }
   return t('filters.value.enterValue');

@@ -79,6 +79,27 @@
       "triage": {
         "categoryLabel": "Kategori",
         "categoryUnresolved": "Önerildi — bu görünümde ad kullanılamıyor"
+      },
+      "failure": {
+        "failedTitle": "Bu çalıştırma neden başarısız oldu",
+        "blockedTitle": "Bu çalıştırma neden engellendi",
+        "notRecorded": "Herhangi bir neden kaydedilmedi.",
+        "wallClock": "Bir sonuç elde etmeden süre sınırına ulaştı.",
+        "budget": "Bir sonuç elde etmeden tek çalıştırma bütçesine ulaştı.",
+        "orgBudget": "Kuruluşun yapay zeka bütçesi tükendi.",
+        "maxTurns": "Bir sonuç elde etmeden izin verilen tüm adımları kullandı.",
+        "modelUnavailable": "Yapay zeka modeline ulaşılamadı.",
+        "modelRefused": "Yapay zeka modeli isteği reddetti.",
+        "modelUnderpowered": "Seçilen yapay zeka modeli bu ajanın işini yapamıyor.",
+        "modelError": "Yapay zeka modeli çalıştırmayı bir hatayla sonlandırdı.",
+        "badOutput": "Yapay zeka modeli sonucunu kullanılabilir bir biçimde vermedi.",
+        "stalled": "Yanıt vermeyi kesti ve sonlandırıldı.",
+        "notStarted": "Başlatılamadı.",
+        "grantInactive": "Çalıştığı izin duraklatılmış, geri alınmış veya süresi dolmuş.",
+        "ownership": "Cihaz veya ajan artık çalıştırmanın başladığı kuruluşa ait değil.",
+        "evidence": "İhtiyaç duyduğu veriler okunamadı.",
+        "unexpected": "Beklenmeyen bir hatayla sona erdi.",
+        "other": "Hata kodu: {{code}}"
       }
     },
     "headerLinks": {
@@ -247,7 +268,18 @@
       "ai_write": "Verileri değiştiren MCP araçları.",
       "ai_execute": "Cihazlarda eylem çalıştıran MCP araçları.",
       "ai_execute_admin": "Yönetim eylemleri çalıştıran MCP araçları. Yalnızca tamamen güvendiğiniz bir istemciye verin."
-    }
+    },
+    "enable": "Etkinleştir",
+    "enabled": "Hizmet sorumlusu etkinleştirildi",
+    "enableFailed": "Hizmet sorumlusu etkinleştirilemedi",
+    "ownerOnlyEnableTooltip": "Yalnızca {{owner}} yeniden etkinleştirebilir",
+    "disableTitle": "Hizmet sorumlusu devre dışı bırakılsın mı?",
+    "disableConfirm": "\"{{name}}\" kullanan her şey, sahibi yeniden etkinleştirene kadar erişimini kaybeder. Çalışmaz hâle gelecek anahtarlar: {{keys}}.",
+    "disableConfirmNoKeys": "\"{{name}}\" için etkin anahtar yok. Sahibi yeniden etkinleştirene kadar anahtar verilemez.",
+    "rotateTitle": "Anahtar döndürülsün mü?",
+    "rotateConfirm": "{{principal}} sorumlusunun \"{{name}}\" anahtarı hemen çalışmaz hâle gelir. Onu kullanan her şeyin, yalnızca bir kez gösterilen yeni anahtara ihtiyacı vardır.",
+    "revokeTitle": "Anahtar iptal edilsin mi?",
+    "revokeConfirm": "{{principal}} sorumlusunun \"{{name}}\" anahtarı hemen çalışmaz hâle gelir ve onu kullanan her şey erişimini kaybeder. Bu işlem geri alınamaz."
   },
   "language": {
     "title": "Dil",
@@ -613,6 +645,8 @@
       "verifyQueued": "Model denetimi sıraya alındı",
       "verifyFailed": "Model denetimi sıraya alınamadı.",
       "verifyGatewayHint": "Uç noktanıza bir araç çağırma testi uygular. Yukarıdaki maliyet notuna bakın.",
+      "verifyFailureTitle": "Doğrulama neden başarısız oldu",
+      "verifyNeedsResponsesApi": "Bu model, Chat Completions API'sinde işlev araçlarını kabul etmiyor. Breeze'in bu bağlantıda henüz desteklemediği Responses API'sini gerektiriyor.",
       "remove": "Modeli kaldır",
       "removeTitle": "Bu model kaldırılsın mı?",
       "removeMessage": "“{{model}}” bu bağlantıdan silinecek. Geçmiş kullanım ve maliyet kayıtları korunur. Daha sonra yeniden ekleyebilirsiniz.",
@@ -1007,7 +1041,8 @@
       "AR": "Arjantin",
       "CL": "Şili",
       "CO": "Kolombiya"
-    }
+    },
+    "nameRequired": "Şirket adını girin."
   },
   "partnerBranding": {
     "trayIcon": "Bildirim alanındaki Assist simgesi",
@@ -1672,10 +1707,28 @@
     "deleting": "Siliniyor...",
     "deleteKey": "Anahtarı Sil",
     "rotateTitle": "Kayıt Anahtarını Döndür",
-    "rotateConfirm": "\"{{name}}\" şimdi döndürülsün mü? Mevcut kayıtlar çalışmaya devam edecek ancak yeni kayıtların yeni anahtarı kullanması gerekiyor.",
+    "rotateConfirm": "\"{{name}}\" şimdi döndürülsün mü? Zaten kayıtlı cihazlar etkilenmez. Diğer her şey için:",
     "rotateKey": "Döndürme Tuşu",
     "deleteExpiredTitle": "Süresi dolmuş kayıt anahtarlarını silin",
-    "deleteExpiredConfirm": "Süresi dolmuş tüm kayıt anahtarları silinsin mi? Canlı yükleyici indirme bağlantısını destekleyen anahtarlar hâlâ korunuyor. Bu geri alınamaz."
+    "validUntil": "Geçerlilik sonu: {{date}}",
+    "rotateStopsKey": "Mevcut anahtar yeni kayıtlar için çalışmaz hâle gelir.",
+    "rotateStopsInstallers": "Bu anahtarla oluşturulan ve henüz kullanılmamış yükleyiciler çalışmaz hâle gelir. Sonrasında bunları yeniden indirin.",
+    "rotateStopsLink": "Kısa bağlantı yeni bir adres alır. Paylaştığınız bağlantı çalışmaz hâle gelir.",
+    "rotateResetsUses": "Kullanım sayısı 0’a döner.",
+    "rotateExpired": "Bu anahtarın süresi doldu. Yeni anahtar, kendisiyle birlikte gösterilen yeni bir bitiş tarihi alır.",
+    "deleteExpiredKept": "Bir yükleyici bağlantısının hâlâ bağlı olduğu anahtarlar korunur. Bu işlem geri alınamaz.",
+    "deleteExpiredScope": "Kimin süresi dolmuş anahtarları silinecek",
+    "deleteExpiredScopeOne": "Yalnızca {{organization}}",
+    "deleteExpiredScopeAll": "Tüm kuruluşlar",
+    "deleteExpiredCounting": "Süresi dolmuş anahtarlar sayılıyor…",
+    "deleteExpiredCountFailed": "Süresi dolmuş anahtarlar sayılamadı, bu nedenle henüz hiçbir şey silinemez.",
+    "deleteExpiredNone": "Silinecek süresi dolmuş kayıt anahtarı yok.",
+    "deleteExpiredCountOne": "{{organization}} kuruluşunun süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
+    "deleteExpiredCountOne_one": "{{organization}} kuruluşunun süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
+    "deleteExpiredCountOne_other": "{{organization}} kuruluşunun süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
+    "deleteExpiredCountAll": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
+    "deleteExpiredCountAll_one": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?",
+    "deleteExpiredCountAll_other": "Süresi dolmuş {{count}} kayıt anahtarı silinsin mi?"
   },
   "emailTemplates": {
     "title": "E-posta şablonları",
@@ -1776,13 +1829,15 @@
       "invoice_autopay": "Otomatik ödeme bildirimi içeren fatura",
       "payment_reminder": "Ödeme hatırlatması",
       "payment_overdue": "Gecikmiş ödeme hatırlatması"
-    }
+    },
+    "resetConfirm": "Bu e-posta için konu, başlık, düğme etiketi ve metniniz silinir ve müşteriler varsayılanları alır. Bu işlem geri alınamaz.",
+    "resetConfirmNoButton": "Bu e-posta için konu, başlık ve metniniz silinir ve müşteriler varsayılanları alır. Bu işlem geri alınamaz."
   },
   "inboundEmail": {
     "saveError": "Gelen e-posta ayarları kaydedilemedi — oturumunuzun MFA'nın yeniden doğrulanması gerekebilir. Tekrar dene.",
     "orgNotAccessible": "Bu organizasyon ortağınızın bünyesinde mevcut değil.",
     "saved": "Gelen e-posta ayarları kaydedildi",
-    "changeAddressConfirm": "Mevcut adresinizi kullanan müşteriler size ulaşmaya devam edecek. Yeni yanıtlar yeni adresten gönderilecektir. Değiştirmek mi?",
+    "changeAddressConfirm": "{{current}} adresini kullanan müşteriler size ulaşmaya devam edecek. Yeni yanıtlar {{next}} adresinden gönderilecek.",
     "addressUpdated": "Gelen adresi güncellendi",
     "addressCopied": "Gelen adresi kopyalandı",
     "loadFailed": "Gelen e-posta ayarları yüklenemedi.",
@@ -1834,7 +1889,10 @@
       "ticketSubject": "E-posta senkronize edilmiyor",
       "requesterName": "Örnek Talep Eden Kişi",
       "partnerName": "Şirketiniz"
-    }
+    },
+    "changeAddressTitle": "Gelen e-posta adresi değiştirilsin mi?",
+    "changeAddress": "Adresi değiştir",
+    "changeAddressStops": "Adresi değiştirdiğiniz anda {{current}} adresine gönderilen e-postalar size ulaşmaz. Önce bu adresi kullanan müşterilere haber verin. {{permanent}} her zaman çalışmaya devam eder. Yeni yanıtlar {{next}} adresinden gönderilecek."
   },
   "m365Mailbox": {
     "consentNotCompleted": "Onay tamamlanmadı",
@@ -1889,6 +1947,28 @@
     "displayName": "Görünen ad (isteğe bağlı)",
     "namePlaceholder": "Destek",
     "connect": "Bağlan"
+  },
+  "imapMailbox": {
+    "title": "IMAP posta kutuları",
+    "description": "Kendi sunucunuzda barındırılan bir destek posta kutusunu doğrulayıp kaydedin. Bu sürüm e-postaları içe aktarmaz.",
+    "unavailable": "Sunucu işletmecisi IMAP kurulumunu devre dışı bıraktı.",
+    "loadFailed": "IMAP posta kutuları yüklenemedi.",
+    "verified": "Bağlantı doğrulandı",
+    "add": "IMAP posta kutusu ekle",
+    "edit": "Bağlantıyı düzenle",
+    "address": "Posta kutusu adresi",
+    "host": "IMAP sunucu adı",
+    "username": "IMAP kullanıcı adı",
+    "password": "IMAP uygulama parolası",
+    "folder": "IMAP klasörü",
+    "save": "Test et ve kaydet",
+    "cancel": "İptal",
+    "saved": "IMAP bağlantısı doğrulandı ve kaydedildi.",
+    "saveFailed": "IMAP bağlantısı kaydedilemedi.",
+    "disable": "Posta kutusunu devre dışı bırak",
+    "disableDescription": "Kayıtlı uygulama parolası silinecek. Yeniden bağlanmak için parolayı tekrar girmeniz gerekir.",
+    "disabled": "Posta kutusu devre dışı",
+    "disableFailed": "IMAP posta kutusu devre dışı bırakılamadı."
   },
   "gmailMailbox": {
     "title": "Google Workspace destek posta kutusu",
@@ -2020,7 +2100,6 @@
       "help": "Bu kuruluşun müşteri portalında ve tekliflerinde, faturalarında ve raporlarında gösterilir. İş ortağının logosunu kullanmak için boş bırakın.",
       "inheritedSource": "İş ortağı logosu",
       "remove": "Kaldır",
-      "loadError": "Kaydedilen logo yüklenemedi. Yüklenene kadar logo yükleme devre dışı.",
       "legacyNotice": "Bu logo daha önce kaydedildi ancak müşterilere hiç gösterilmedi. Kullanmaya başlamak için kaydedin veya kaldırın."
     },
     "colors": {
@@ -2029,17 +2108,14 @@
       "primaryInheritedSource": "İş ortağı marka rengi",
       "primaryHelp": "Bu kuruluşun tekliflerinde, faturalarında ve diğer müşteri belgelerinde kullanılan vurgu rengi. İş ortağının marka rengini kullanmak için boş bırakın.",
       "primaryInvalid": "#2563eb gibi bir onaltılık renk girin.",
-      "primaryLoadError": "Kaydedilen ana renk yüklenemedi. Yüklenene kadar düzenleme devre dışı.",
       "secondaryInheritedSource": "İş ortağı ikincil rengi",
-      "secondaryHelp": "Bu kuruluşun teklif PDF'lerinde, okunacak kadar koyuysa başlık rengi; rapor PDF'lerinde vurgu rengi. İş ortağının ikincil rengini kullanmak için boş bırakın.",
-      "secondaryLoadError": "Kaydedilen ikincil renk yüklenemedi. Yüklenene kadar düzenleme devre dışı."
+      "secondaryHelp": "Bu kuruluşun teklif PDF'lerinde, okunacak kadar koyuysa başlık rengi; rapor PDF'lerinde vurgu rengi. İş ortağının ikincil rengini kullanmak için boş bırakın."
     },
     "customCss": {
       "title": "Özel CSS (gelişmiş)",
-      "description": "Aralığa, tipografiye veya düzene ince ayar yapmak için özel stiller kullanın.",
-      "loadError": "Şu anda kayıtlı özel CSS yüklenemedi. Bu yüklenene kadar düzenleme devre dışı.",
-      "saveBlockedByLoadError": "Özel CSS kaydedilmedi: mevcut değer doğrulanamadı. Sayfayı yeniden yükleyip tekrar deneyin."
-    }
+      "description": "Aralığa, tipografiye veya düzene ince ayar yapmak için özel stiller kullanın."
+    },
+    "loadError": "Marka ayarları yüklenemedi"
   },
   "orgDefaultsEditor": {
     "title": "Varsayılan ayarlar",
@@ -2177,7 +2253,6 @@
       "smtpHost": "SMTP ana bilgisayarı",
       "port": "Bağlantı noktası",
       "username": "Kullanıcı adı",
-      "password": "Şifre",
       "encryption": "Şifreleme",
       "tls": "TLS",
       "ssl": "SSL",
@@ -2186,9 +2261,7 @@
     "slack": {
       "title": "Slack entegrasyonu",
       "webhookUrl": "Web kancası URL'si",
-      "defaultChannel": "Varsayılan kanal",
-      "test": "Testi",
-      "testSent": "Test {{channel}} adresine gönderildi."
+      "defaultChannel": "Varsayılan kanal"
     },
     "webhooks": {
       "title": "Web kancası bildirimleri",
@@ -2212,7 +2285,8 @@
         "updates": "Temsilci güncellemeleri",
         "billing": "Faturalandırma bildirimleri"
       }
-    }
+    },
+    "notSet": "Ayarlanmadı"
   },
   "orgPortalSettingsEditor": {
     "preview": {
@@ -2477,7 +2551,9 @@
       "reactivated": "Kullanıcı yeniden etkinleştirildi",
       "disabled": "Kullanıcı devre dışı bırakıldı",
       "removed": "Kullanıcı kaldırıldı",
-      "browserAccessGranted": "Tarayıcı erişimi verildi"
+      "browserAccessGranted": "Tarayıcı erişimi verildi",
+      "resendEmailFailed": "Davet e-postası gönderilemedi.",
+      "pendingInvitedPartly": "Gönderilen davetler: {{sent}}. Gönderilemeyen e-postalar: {{failed}}. Atlananlar: {{skipped}}."
     },
     "errors": {
       "load": "Portal kullanıcıları yüklenemedi.",
@@ -2497,12 +2573,8 @@
     "sites": {
       "title": "Siteler",
       "empty": "(Bu kuruluşta site yok)",
-      "activeCount": "{{count}} aktif"
-    },
-    "policy": {
-      "title": "Etkili Politika",
-      "edit": "Politikayı düzenle",
-      "empty": "(Uzaktan erişim politikası atanmadı)"
+      "activeCount": "{{count}} aktif",
+      "search": "Sitelerde ara"
     },
     "allowlist": {
       "title": "Hedef İzin Verilenler Listesi",
@@ -2521,7 +2593,12 @@
         "discovery": "keşif",
         "policy": "politikası",
         "manual": "manuel"
-      }
+      },
+      "added": "Kural eklendi",
+      "updated": "Kural güncellendi",
+      "deleted": "Kural silindi",
+      "deleteTitle": "Bu kural silinsin mi?",
+      "deleteMessage": "{{pattern}} hedefine bu kuralla artık izin verilmeyecek."
     },
     "tunnels": {
       "title": "Aktif Tüneller",
@@ -2535,32 +2612,32 @@
         "vnc": "VNC",
         "proxy": "VEKİL"
       },
-      "units": {
-        "bytes": "B",
-        "kilobytes": "KB",
-        "megabytes": "MB"
-      },
       "columns": {
         "target": "Hedef",
-        "viaAgent": "Temsilci aracılığıyla",
-        "duration": "Süre",
-        "bytes": "Bayt"
-      }
+        "duration": "Süre"
+      },
+      "openDevice": "Cihazı aç",
+      "closed": "Tünel kapatıldı",
+      "closeTitle": "Bu tünel kapatılsın mı?",
+      "closeMessage": "{{target}} bağlantısı, onu kullanan kişi için hemen sona erer."
     },
     "errors": {
       "loadAllowlist": "İzin verilenler listesi yüklenemedi",
       "loadActiveTunnels": "Etkin tüneller yüklenemedi",
-      "loadTunnels": "Tüneller yüklenemedi",
       "addRule": "Kural eklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
-      "closeTunnel": "Tünel kapatılamadı"
+      "closeTunnel": "Tünel kapatılamadı",
+      "loadSites": "Siteler yüklenemedi"
+    },
+    "policy": {
+      "note": "Bir cihazın hangi uzaktan erişim türlerine izin verdiğini yapılandırma politikaları belirler.",
+      "link": "Bu sitenin politikaları"
     }
   },
   "accessReviewForm": {
     "reviewNameIsRequired": "İnceleme adı gerekli",
     "basics": "Temel Bilgiler",
-    "scopeReviewers": "Kapsam ve İnceleyenler",
     "deadline": "Son Tarih",
     "createAccessReview": "Erişim İncelemesi Oluştur",
     "startANewAccessReviewToAuditUserPermissionsThisWillGener": "Kullanıcı izinlerini denetlemek için yeni bir erişim incelemesi başlatın. Bu, kapsamdaki tüm kullanıcılar için inceleme öğeleri oluşturacaktır.",
@@ -2569,25 +2646,20 @@
     "q12024AccessReview": "2024 1. Çeyrek Erişim İncelemesi",
     "descriptionOptional": "Açıklama (isteğe bağlı)",
     "describeThePurposeOfThisAccessReview": "Bu erişim incelemesinin amacını açıklayın...",
-    "scope": "Kapsam",
-    "currentWorkspace": "Mevcut çalışma alanı",
-    "organization": "Organizasyon",
-    "partner": "Ortak",
-    "scopeIsDeterminedByYourCurrentOrganizationOrPartnerConte": "Kapsam, mevcut kuruluşunuza veya iş ortağı bağlamınıza göre belirlenir.",
-    "reviewers": "İnceleyenler",
     "searchReviewers": "İncelemecileri arayın",
     "noReviewersFound": "İnceleyen bulunamadı.",
-    "reviewer": "yorumcu",
-    "selected": "seçildi.",
+    "reviewer": "İnceleyen",
     "setADeadlineToKeepReviewersOnSchedule": "İncelemecileri programa uygun tutmak için bir son tarih belirleyin.",
-    "emailReviewersWhenTheCampaignStarts": "Kampanya başladığında incelemecilere e-posta gönderin.",
     "cancel": "İptal",
     "back": "Geri",
     "next": "Sonraki",
     "creating": "Oluşturuluyor...",
     "createReview": "İnceleme Oluştur",
-    "reviewersSelectedCount_one": "{{count}} incelemeci seçildi.",
-    "reviewersSelectedCount_other": "{{count}} inceleyenler seçildi."
+    "oneReviewer": "Bir incelemenin tek bir inceleyeni vardır. Kimseyi seçmezseniz inceleyen siz olursunuz.",
+    "youDefault": "Siz (varsayılan)",
+    "coversPartnerStaff": "İş ortağınızın tüm personeli incelenir. Müşteri kuruluşlarındaki kişiler buna dahil değildir.",
+    "coversOrganization": "Kuruluşunuzdaki herkes incelenir.",
+    "emailReviewerWhenTheReviewStarts": "İnceleme başladığında inceleyene e-posta gönder."
   },
   "accessReviewList": {
     "noDeadline": "Son tarih yok",
@@ -2693,7 +2765,6 @@
     "noReviewerEmailsAvailableForNotifications": "Bildirimler için inceleme e-postası yok",
     "unableToLaunchEmailNotification": "E-posta bildirimi başlatılamıyor",
     "reviewersEmailed": "Atanan gözden geçirici e-posta ile bilgilendirildi",
-    "assignedReviewerEmailedOnly": "Atanan gözden geçirici e-posta ile bilgilendirildi. Seçilen diğer gözden geçiriciler e-posta almadı — bir inceleme yalnızca tek bir atanmış gözden geçirici saklar.",
     "fallbackToMailClient": "{{reason}} Bunun yerine e-posta istemciniz açılıyor.",
     "fallbackEmailNotConfigured": "Bu sunucuda e-posta gönderimi yapılandırılmamış.",
     "fallbackNoReviewerEmail": "Atanan gözden geçiricinin kayıtlı bir e-posta adresi yok.",
@@ -2718,7 +2789,11 @@
     "selfDecidedHint": "Başka hiçbir yönetici inceleyemediği için, ilgili kullanıcının kendisi tarafından karara bağlandı (tek yönetici istisnası).",
     "ownItemBlocked": "Kendi erişiminiz hakkında karar veremezsiniz. Kullanıcı yönetimi yetkisi olan başka bir yönetici bu öğeyi incelemelidir.",
     "ownItemBlockedShort": "Başka bir inceleyici gerekli",
-    "ownItemSelfDecisionWarning": "Bunu inceleyebilecek tek yönetici sizsiniz, bu yüzden kendi erişiminiz hakkında karar verebilirsiniz. Bu, kendi kararı olarak kaydedilecek."
+    "ownItemSelfDecisionWarning": "Bunu inceleyebilecek tek yönetici sizsiniz, bu yüzden kendi erişiminiz hakkında karar verebilirsiniz. Bu, kendi kararı olarak kaydedilecek.",
+    "reviewCreated": "Erişim incelemesi oluşturuldu",
+    "reviewCompleted": "Erişim incelemesi tamamlandı",
+    "createdButNotNotified": "İnceleme oluşturuldu, ancak inceleyene haber verilmedi.",
+    "reviewerNotNotified": "İnceleyene bu inceleme hakkında haber verilmedi."
   },
   "aiUsagePage": {
     "aIUsageBudget": "Yapay Zeka Kullanımı",
@@ -2789,7 +2864,11 @@
     "todaysCost": "Bugünkü maliyet",
     "monthlyCost": "Aylık maliyet",
     "messagesToday": "Bugünkü mesajlar",
-    "tokensThisMonth": "Bu ayki belirteçler"
+    "tokensThisMonth": "Bu ayki belirteçler",
+    "usageLoadFailed": "Yapay zekâ kullanımı yüklenemedi",
+    "sessionsLoadFailed": "Yapay zekâ oturumları yüklenemedi",
+    "selectOrgForSessions": "Oturumlar her seferinde tek bir kuruluş için listelenir. Yukarıdaki rakamlar tüm kuruluşları kapsar.",
+    "noFlaggedSessions": "İşaretlenmiş yapay zekâ oturumu yok"
   },
   "aiAgentsPage": {
     "schedules": {
@@ -3318,6 +3397,7 @@
           "managed_by_vendor_updates": "Üretici güncellemeleri tarafından yönetiliyor",
           "blocked_by_app_rule": "Bir uygulama kuralı tarafından engellendi",
           "blocked_by_feature_update_policy": "Halkanın Windows özellik güncellemesi ilkesi tarafından dışlandı",
+          "held_version": "Bu sürüm tutuluyor",
           "awaiting_manual_approval": "Manuel onay bekleniyor",
           "awaiting_device_report": "Cihazın güncellemeyi yeniden bildirmesi bekleniyor",
           "explicitly_declined": "Açıkça reddedildi",
@@ -3437,7 +3517,8 @@
           "preview": "Önizleme",
           "attachToTicket": "Dahili not olarak ekle",
           "attach": "{{name}} dosyasını dahili not olarak ekle",
-          "ticketIdPlaceholder": "Bilet No",
+          "chooseTicket": "Dosyanın ekleneceği bilet",
+          "ticketMissing": "Dosyanın ekleneceği bileti seçin.",
           "attachedToTicket": "Bilete dahili not olarak eklendi",
           "attachFailed": "Dosya bu bilete eklenemedi",
           "attachedButCommentFailed": "Dosya eklendi, ancak bilete not eklenemedi",
@@ -4942,8 +5023,12 @@
           "clear": "Bir yazılım kararını temizle",
           "deny": "Yazılımı engelle",
           "devices": "Yazılım bulunan cihazlar",
+          "keep_removing_off": "\"Kaldırmaya devam et\" seçeneğini kapat",
           "list": "Yazılım envanterini listele",
-          "names": "Yazılım adlarında ara"
+          "names": "Yazılım adlarında ara",
+          "remove": "Yazılımı cihazlardan kaldır",
+          "remove_preview": "Yazılım kaldırma önizlemesi",
+          "stop_removal": "Kaldırmayı durdur"
         },
         "manage_software_policies": {
           "create": "Bir yazılım politikası oluştur",
@@ -5425,35 +5510,26 @@
       "split": "Bugün {{org}} içinde harcanan: {{total}} (uyarı kararları {{verdict}}, uyarı triyajı {{alertTriage}}, Wisp değerlendirmeleri {{assessment}}, diğer çalıştırmalar {{other}}).",
       "total": "Bugün {{org}} içinde harcanan: {{total}}.",
       "shareRule": "Uyarı kararları, uyarı triyajı ve Wisp değerlendirmeleri her biri günlük bütçenin en fazla %{{percent}} kadarını kullanabilir. Biri payına ulaştığında yalnızca o tür reddedilir; diğer çalıştırmalar günlük bütçe tükenene kadar devam eder."
+    },
+    "unsavedAgent": {
+      "closeBlocked": "Bu aracıdaki değişiklikleri kaydedin veya atmak için İptal'i seçin.",
+      "discardTitle": "Bu aracıdaki değişiklikler atılsın mı?",
+      "discardMessage": "Değişiklikleriniz kaydedilmedi. Düzenleyiciyi kapatmak bunları ve düzenlemekte olduğunuz zamanlamayı atar.",
+      "discardConfirm": "Değişiklikleri at",
+      "discardNewTitle": "Bu yeni aracı atılsın mı?",
+      "discardNewMessage": "Aracı henüz oluşturulmadı. Çıkmak, girdiğiniz her şeyi atar.",
+      "leaveConfirm": "Bu aracıda kaydedilmemiş değişiklikler var. Bu sayfadan çıkılsın ve değişiklikler atılsın mı?"
     }
   },
   "apiKeyForm": {
     "devicesRead": "Cihazlar: Okuma",
-    "viewDeviceInformationAndStatus": "Cihaz bilgilerini ve durumunu görüntüleyin",
     "devicesWrite": "Cihazlar: Yaz",
-    "createUpdateAndDeleteDevices": "Cihazları oluşturun, güncelleyin ve silin",
-    "scriptsRead": "Komut Dosyaları: Oku",
-    "viewScriptsAndExecutionHistory": "Komut dosyalarını ve yürütme geçmişini görüntüleyin",
-    "scriptsWrite": "Komut Dosyaları: Yaz",
-    "createAndModifyScripts": "Komut dosyaları oluşturun ve değiştirin",
-    "scriptsExecute": "Komut Dosyaları: Yürüt",
-    "runScriptsOnDevices": "Cihazlarda komut dosyalarını çalıştırma",
-    "alertsRead": "Uyarılar: Oku",
-    "viewAlertsAndNotifications": "Uyarıları ve bildirimleri görüntüleyin",
-    "alertsWrite": "Uyarılar: Yaz",
-    "createAndManageAlertRules": "Uyarı kuralları oluşturma ve yönetme",
-    "reportsRead": "Raporlar: Oku",
-    "viewAndDownloadReports": "Raporları görüntüleyin ve indirin",
-    "reportsWrite": "Raporlar: Yaz",
-    "createAndScheduleReports": "Raporları oluşturun ve planlayın",
     "aIRead": "AI: Oku",
     "queryDevicesAlertsAndMetricsViaAIMCP": "AI/MCP aracılığıyla cihazları, uyarıları ve ölçümleri sorgulama",
     "aIWrite": "AI: Yaz",
     "createAutomationsAndManageAlertsViaAIMCP": "AI/MCP aracılığıyla otomasyonlar oluşturun ve uyarıları yönetin",
     "aIExecute": "AI: Yürüt",
     "executeCommandsAndScriptsViaAIMCP": "AI/MCP aracılığıyla komutları ve komut dosyalarını yürütün",
-    "usersRead": "Kullanıcılar: Oku",
-    "viewUserInformation": "Kullanıcı bilgilerini görüntüle",
     "aPIKeyCreated": "API Anahtar Oluşturuldu",
     "yourNewAPIKeyHasBeenCreatedSuccessfully": "Yeni API anahtarınız başarıyla oluşturuldu.",
     "thisKeyWillOnlyBeShownOncePleaseCopyAndStoreItSecurely": "Bu anahtar yalnızca bir kez gösterilecektir. Lütfen kopyalayıp güvenli bir şekilde saklayın.",
@@ -5477,7 +5553,9 @@
     "createKey": "Anahtar Oluştur",
     "organization": "Organizasyon",
     "selectOrganization": "Bir kuruluş seçin…",
-    "organizationRequired": "Bu anahtarın ait olduğu kuruluşu seçin"
+    "organizationRequired": "Bu anahtarın ait olduğu kuruluşu seçin",
+    "readCustomFieldValues": "Cihazların özel alan değerlerini okuma",
+    "writeCustomFieldValues": "Cihazların özel alan değerlerini değiştirme"
   },
   "apiKeyList": {
     "aPIKeys": "API Anahtarlar",
@@ -5501,13 +5579,13 @@
     "next": "Sonraki",
     "allStatuses": "Tüm durumlar",
     "createYourFirstAPIKeyToGetStarted": "Başlamak için ilk API anahtarınızı oluşturun.",
-    "tryAdjustingYourSearchOrFilters": "Aramanızı veya filtrelerinizi ayarlamayı deneyin.",
     "active": "Aktif",
     "revoked": "İptal edildi",
     "expired": "Süresi dolmuş",
     "statusFilterLabel": "Anahtar durumu",
     "expires": "Son geçerlilik",
-    "neverExpires": "Hiçbir zaman"
+    "neverExpires": "Hiçbir zaman",
+    "organizationUnknown": "Kuruluş adı bilinmiyor"
   },
   "apiKeysPage": {
     "loadingAPIKeys": "API anahtarlar yükleniyor...",
@@ -5632,10 +5710,10 @@
     "close": "Kapat",
     "imported": "\"{{name}}\" kataloğa aktarıldı",
     "importedWithoutCleanup": "İçe aktarılan \"{{name}}\" — Yapay zeka temizleme kullanılamıyordu, orijinal başlık korundu.",
-    "couldNotImportTheDistributorItem": "Distribütör öğesi içe aktarılamadı."
+    "couldNotImportTheDistributorItem": "Distribütör öğesi içe aktarılamadı.",
+    "markupNotRead": "Varsayılan kâr oranı okunamadı. Başlangıç fiyatı liste fiyatıdır."
   },
   "catalogItemEditorDrawer": {
-    "couldNotLoadThisItemSComponentsAndPricingReopenToRetryBe": "Bu öğenin bileşenleri ve fiyatı yüklenemedi. Kaydetmeden önce yeniden denemek için yeniden açın.",
     "pickAnOrganization": "Bir kuruluş seçin.",
     "enterAValidOverridePrice": "Geçerli bir geçersiz kılma fiyatı girin.",
     "overrideSaved": "Geçersiz kılma kaydedildi",
@@ -5672,6 +5750,9 @@
     "saveTheItemFirstThenAddAProductImage": "Önce öğeyi kaydedin, ardından bir ürün resmi ekleyin.",
     "thisItemIsABundle": "Bu öğe bir pakettir",
     "groupsOtherCatalogItemsSoldTogether": "Birlikte satılan diğer katalog ürünlerini gruplandırır.",
+    "taxable": "Vergiye tabi",
+    "taxableHint": "Yeni satırlar bu değeri alır. Tekliflerdeki ve faturalardaki satırlar kendi değerini korur; bir sözleşmeden oluşturulan sonraki fatura öğenin yeni değerini alır. Destek kayıtlarındaki parçalar her zaman vergiye tabi olarak faturalandırılır.",
+    "taxableBundleHint": "Bir faturaya eklenen paket, buradaki ayar ne olursa olsun her zaman vergiye tabidir. Yeni satırlar bu değeri alır. Tekliflerdeki ve faturalardaki satırlar kendi değerini korur; bir sözleşmeden oluşturulan sonraki fatura öğenin yeni değerini alır. Destek kayıtlarındaki parçalar her zaman vergiye tabi olarak faturalandırılır.",
     "itemsIncludedInThisBundle": "Bu pakete dahil olan öğeler",
     "addComponent": "Bileşen ekle",
     "loadingComponents": "Bileşenler yükleniyor.",
@@ -5731,7 +5812,11 @@
     "frequencyAnnual": "Yıllık",
     "commitmentTerm": "Taahhüt süresi (ay)",
     "commitmentTermPlaceholder": "ör. 12",
-    "commitmentTermRange": "Taahhüt süresi: 1 ile 120 ay arasında bir tam sayı girin."
+    "commitmentTermRange": "Taahhüt süresi: 1 ile 120 ay arasında bir tam sayı girin.",
+    "itemDetails": "Öğe ayrıntıları",
+    "detailNotRead": "Bu öğenin kuruluş başına fiyatları ve paket içeriği okunamadı",
+    "orgPricesUnknown": "Bilinmiyor: kuruluş başına fiyatlar okunamadı.",
+    "choicesNotRead": "Ekleyebileceğiniz öğeler okunamadı"
   },
   "catalogItemsTab": {
     "viewActive": "Etkin",
@@ -5752,16 +5837,15 @@
     "importFromPax8": "Pax8'den içe aktar",
     "addItem": "Öğe ekle",
     "catalogFailedToLoad": "Katalog yüklenemedi.",
-    "tryAgain": "Tekrar deneyin",
     "noArchivedItems": "Arşivlenmiş öğe yok.",
     "buildYourCatalog": "Kataloğunuzu oluşturun",
     "addTheHardwareSoftwareAndServiceItemsYouSellCatalogItems": "Sattığınız donanım, yazılım ve hizmet öğelerini ekleyin. Katalog öğeleri fiyat tekliflerini, sözleşmeleri ve faturaları destekler.",
     "addYourFirstItem": "İlk öğenizi ekleyin",
-    "noItemsMatchTheseFilters": "Bu filtrelerle eşleşen öğe yok.",
     "type": "Tür",
     "sKU": "Ürün Kodu",
     "cost": "Maliyet",
     "bundle": "Paket",
+    "notTaxable": "Vergiye tabi değil",
     "loadingComponents": "Bileşenler yükleniyor.",
     "couldnRsquoTLoadComponents": "Bileşenler yüklenemedi.",
     "retry": "Tekrar dene",
@@ -5769,7 +5853,6 @@
     "onInvoice": "faturada",
     "componentCost": "Bileşen maliyeti",
     "bundleMargin": "Paket marjı",
-    "capNote": "İlk {{limit}} öğe gösteriliyor. Listeyi daraltmak için aramayı kullanın.",
     "archiveItem": "Öğeyi arşivle",
     "rowActions": "Satır işlemleri",
     "edit": "Düzenle",
@@ -5791,7 +5874,8 @@
     "marginUnavailable": "Marj kullanılamıyor",
     "marginUnavailableCostIn": "Maliyet {{currency}} cinsinden — marj kullanılamıyor",
     "marginUnknownMissingCost_one": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
-    "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok"
+    "marginUnknownMissingCost_other": "Marj bilinmiyor — {{count}} bileşenin maliyeti yok",
+    "listLabel": "Katalog öğeleri"
   },
   "catalogSettingsPage": {
     "productCatalog": "Ürün Kataloğu",
@@ -5967,7 +6051,11 @@
     "removeTotpBackupDescription": "Geçiş anahtarınızla oturum açmaya devam edeceksiniz. Kurtarma kodlarınız aynı kalır.",
     "removeTotpPrimaryDescription": "Geçiş anahtarınız birincil oturum açma yönteminiz olur. Kurtarma kodlarınız aynı kalır.",
     "removeTotpConfirmWithPasskey": "Geçiş anahtarınızla onaylayacaksınız.",
-    "removing": "Kaldırılıyor..."
+    "removing": "Kaldırılıyor...",
+    "smsNoLongerAllowed": "Kuruluşunuz artık SMS kodlarına izin vermiyor, bu yüzden bunu kapatmak için kod gönderilemez. Bir yöneticiden iki adımlı oturum açmanızı sıfırlamasını isteyin.",
+    "smsPasskeysFirst": "Önce geçiş anahtarlarınızı kaldırın. Ardından SMS kodlarını kapatabilirsiniz.",
+    "smsSentToVerifiedPhone": "SMS kodları doğrulanmış telefonunuza gönderilir.",
+    "smsWillBeSentToVerifiedPhone": "SMS kodları doğrulanmış telefonunuza gönderilecek."
   },
   "pax8CatalogDrawer": {
     "importFromPax8": "Pax8'den içe aktar",
@@ -6014,7 +6102,6 @@
     "onboarding": "Katılım",
     "resetTheProductTourToSeeTheWelcomeWalkthroughAgain": "Hoş geldiniz adım adım açıklamalı açıklamayı tekrar görmek için ürün turunu sıfırlayın.",
     "restartTour": "Turu yeniden başlat",
-    "failedToFetchUserData": "Kullanıcı verileri getirilemedi",
     "failedToLoadProfileData": "Profil verileri yüklenemedi",
     "profileUpdatedSuccessfully": "Profil başarıyla güncellendi",
     "avatarSavedButNameUpdateFailed": "Profil fotoğrafı değişikliği kaydedildi ancak adınız güncellenemedi: {{error}}",
@@ -6183,7 +6270,8 @@
     "inheritedFromParentRole": "Üst rolden devralındı",
     "waitingForPermissionCatalog": "İzin kataloğunun yüklenmesi bekleniyor",
     "summary": "{{filtered}} / {{total}} rol",
-    "typeFilterLabel": "Rol türü"
+    "typeFilterLabel": "Rol türü",
+    "inheritedPermissionsNotLoaded": "Devralınan izinler yüklenemedi"
   },
   "roleSelector": {
     "currentRole": "Mevcut görev",
@@ -6208,7 +6296,9 @@
     "failedToCloneRole": "Rol kopyalanamadı",
     "roleClonedButApplyingTheEditedPermissionsFailedEditTheNe": "Rol kopyalandı, ancak düzenlenen izinlerin uygulanması başarısız oldu. Yeniden denemek için yeni rolü düzenleyin.",
     "failedToDeleteRole": "Rol silinemedi",
-    "anErrorOccurred": "Bir hata oluştu"
+    "anErrorOccurred": "Bir hata oluştu",
+    "roleClonedWithoutParent": "\"{{name}}\" rolü klonlandı, ancak özgün rolün üst rolünden devralmıyor. Eksik olanlar: {{permissions}}.",
+    "roleClonedWithoutParentNothingMissing": "\"{{name}}\" rolü klonlandı, ancak özgün rolün üst rolünden devralmıyor. Özgün rolün şu anda sahip olduğu tüm izinlere sahip."
   },
   "settingsSectionNav": {
     "settingsSection": "Ayarlar bölümü",
@@ -6371,7 +6461,8 @@
     "providerUpdated": "Sağlayıcı güncellendi",
     "providerDeleted": "Sağlayıcı silindi",
     "providerEnabled": "Sağlayıcı etkinleştirildi",
-    "providerDisabled": "Sağlayıcı devre dışı bırakıldı"
+    "providerDisabled": "Sağlayıcı devre dışı bırakıldı",
+    "loadDetailsFailed": "{{name}} ayarları yüklenemedi"
   },
   "ssoCallbackAddress": {
     "title": "Yönlendirme URI'si",
@@ -6442,7 +6533,6 @@
     "description": "Açıklama",
     "cancel": "İptal",
     "imported": "İçe aktarıldı {{name}}",
-    "failed": "başarısız oldu",
     "tDSYNNEXSettingsFailedToSave": "TD SYNNEX ayarları kaydedilemedi.",
     "tDSYNNEXConnectionTestFailed": "TD SYNNEX bağlantı testi başarısız oldu.",
     "tDSYNNEXItemImportFailed": "TD SYNNEX öğesinin içe aktarımı başarısız oldu.",
@@ -6652,7 +6742,9 @@
     "theseAreYourPartnerWideSLADefaultsEachTicketUsesTheMostS": "Bunlar iş ortağı çapındaki SLA varsayılanlarınızdır. Her bilet, geçerli olan en spesifik SLA değerini kullanır - bilet başına geçersiz kılma, ardından kategorisi, ardından organizasyon geçersiz kılma - ve aksi takdirde bu varsayılanlara geri döner. Yerleşik varsayılanı (yalnızca Acil ve Yüksek) kullanmak için bir alanı boş bırakın.",
     "couldnTSavePrioritiesAndSLAsRetry": "Öncelikler ve SLA'lar kaydedilemedi. Tekrar dene.",
     "saving": "Kaydediliyor…",
-    "save": "Kaydet"
+    "save": "Kaydet",
+    "slaTimeFormat": "Hedefleri dakika olarak veya 4h ya da 1h 30m gibi saatle girin.",
+    "slaTimeInvalid": "Bu bir süre değil. Dakika ya da 4h veya 1h 30m gibi saat ve dakika girin; en fazla bir yıl."
   },
   "ticketStatusesTab": {
     "statusUpdated": "Durum güncellendi",
@@ -7405,6 +7497,14 @@
         "payment_in_flight": "Birleştirilerek kapatılacak kuruluşun işlemdeki bir ödemesi var. Ödemenin tamamlanmasını bekleyin, ardından birleştirmeyi yeniden deneyin.",
         "lineage_depth": "Bu kuruluşlar zaten çok kez birleştirildi ve bu birleştirme azami birleştirme geçmişi derinliğini aşacak.",
         "entra_tenant_conflict": "Birleştirilerek kapatılacak kuruluşun kanıtlanmış bir Microsoft kiracısı var ve kalan kuruluş da bir Microsoft kiracısına bağlı. Kiracı bağlantılarından birini kaldırın, ardından birleştirmeyi yeniden deneyin."
+      },
+      "progressUnknown": {
+        "title": "Birleştirmenin ilerlemesi okunamadı",
+        "hint": "Birleştirme bu pencere olmadan da sürer. Pencereyi kapatabilir veya ilerlemeyi yeniden okumayı deneyebilirsiniz."
+      },
+      "progressNotFound": {
+        "title": "Birleştirmenin sonucu bilinmiyor",
+        "hint": "Sunucuda bu birleştirmenin kaydı artık yok. Bu pencereyi kapatın ve kuruluş listesini denetleyin."
       }
     },
     "archive": {
@@ -7460,16 +7560,15 @@
       "generic": "Bir hata oluştu",
       "notFound": "Site bulunamadı veya yüklenemedi.",
       "loadAssignments": "Politika atamaları yüklenemedi",
+      "loadAppliedPolicies": "Burada da geçerli olan politikalar yüklenemedi",
       "saveSite": "Site kaydedilemedi",
       "assignPolicy": "Politika atanamadı",
-      "removeAssignment": "Politika ataması kaldırılamadı"
+      "removeAssignment": "Politika ataması kaldırılamadı",
+      "loadPolicyChoices": "Seçilebilecek politikalar yüklenemedi"
     },
     "saveStatus": {
       "unsaved": "Kaydedilmemiş değişiklikler",
       "savedAt": "{{time}} adresinde kaydedildi"
-    },
-    "sidebar": {
-      "title": "Site Ayarları"
     },
     "tabs": {
       "details": "Ayrıntılar",
@@ -7487,7 +7586,7 @@
       "sendMessage": "Mesaj gönder"
     },
     "policies": {
-      "assignedTitle": "Atanan Politikalar",
+      "assignedTitle": "Bu sitede atananlar",
       "empty": "Bu siteye henüz atanan yapılandırma politikası yok.",
       "policyName": "Politika Adı",
       "priority": "Öncelik",
@@ -7495,7 +7594,22 @@
       "policy": "Politika",
       "selectPolicy": "Bir politika seçin...",
       "assigning": "Atanıyor...",
-      "assign": "Politika Ata"
+      "assign": "Politika Ata",
+      "remove": "İlke atamasını kaldır",
+      "allOrgPolicies": "{{organization}} için tüm politikalar",
+      "removeConfirmMessage": "“{{policy}}”, başka bir düzeyde de atanmadıkça bu sitenin cihazlarına uygulanmaz.",
+      "appliedTitle": "Burada da geçerli olanlar",
+      "appliedHelp": "Çoğu özellikte en yakın düzey geçerli olur. Bir cihazda nelerin yürürlükte olduğunu, yalnızca o cihaza atanan politikalar dahil görmek için cihazı açın.",
+      "appliedEmpty": "Burada geçerli olan başka yapılandırma politikası yok.",
+      "configurationPolicy": "Yapılandırma politikası",
+      "level": "Düzey",
+      "devicesHere": "Buradaki cihazlar",
+      "features": "Özellikler",
+      "allDevices_one": "{{total}} / {{total}}",
+      "allDevices_other": "{{total}} cihazın tümü",
+      "someDevices": "{{matching}} / {{total}}",
+      "noDevices": "Cihaz yok",
+      "filterOnly": "Yalnızca {{names}}"
     },
     "devices": {
       "title": "Cihazlar\nBu siteye atanmış ",
@@ -7503,6 +7617,40 @@
       "viewAll": "Tüm cihazları görüntüle"
     },
     "allContactsLink": "Bu müşterinin tüm kişileri"
+  },
+  "siteRecord": {
+    "tabs": {
+      "overview": "Genel bakış"
+    },
+    "header": {
+      "scopeLine": "Üst bilgi {{currentOrg}} kuruluşunu gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "scopeLineAll": "Üst bilgi tüm kuruluşları gösteriyor; bu sayfa {{orgName}} kuruluşunu gösteriyor",
+      "edit": "Düzenle"
+    },
+    "states": {
+      "forbiddenTitle": "Bu siteye erişiminiz yok",
+      "forbiddenDescription": "Bu site, kuruluşunuzun veya açabileceğiniz sitelerin dışında. Gerekirse bir yöneticiden erişim isteyin.",
+      "notFoundTitle": "Bu site bulunamadı",
+      "notFoundDescription": "Silinmiş olabilir veya bağlantı yanlış olabilir.",
+      "errorTitle": "Bu site yüklenemedi",
+      "errorDescription": "Site okunurken bir şeyler ters gitti. Tekrar deneyin."
+    },
+    "overview": {
+      "factsTitle": "Site ayrıntıları",
+      "notSet": "Ayarlanmadı",
+      "ticketsFor": "{{orgName}} kayıtları",
+      "ticketsForOrg": "Kuruluş kayıtları",
+      "couldNotLoad": "Yüklenemedi",
+      "noOpenAlerts": "Açık uyarı yok",
+      "noNetworkAssets": "Ağ varlığı yok",
+      "noPolicies": "Burada atanmış ilke yok",
+      "subAgent": "aracılı",
+      "subNetwork": "ağ",
+      "subManual": "manuel",
+      "subCritical": "kritik",
+      "subHigh": "yüksek",
+      "noDevices": "Cihaz yok"
+    }
   },
   "siteForm": {
     "description": "Yalnızca site adı gereklidir. Adres ve iletişim bilgileri isteğe bağlıdır; bunları daha sonra doldurabilirsiniz.",
@@ -7750,7 +7898,9 @@
     "ownerScope": {
       "legend": "Şunlara uygulanır",
       "allOrganizations": "Tüm kuruluşlar (iş ortağı genelinde)",
-      "thisOrganizationOnly": "Yalnızca bu kuruluş"
+      "thisOrganizationOnly": "Yalnızca bu kuruluş",
+      "oneOrganizationOnly": "Yalnızca bir kuruluş",
+      "chooseOrganization": "Bir kuruluş seçin"
     },
     "actions": {
       "add": "Özel Alan Ekle",
@@ -7767,9 +7917,12 @@
       "nameRequired": "İsim gerekli",
       "keyRequired": "Alan anahtarı gerekli",
       "keyFormat": "Alan anahtarı bir harfle başlamalı ve yalnızca küçük harf, rakam ve alt çizgi içermelidir",
-      "dropdownChoices": "Açılan alanlarda en az 2 seçenek olmalıdır",
+      "dropdownChoices": "Açılan alanlarda etiketi ve değeri olan en az 2 seçenek olmalıdır",
       "save": "Özel alan kaydedilemedi",
-      "delete": "Özel alan silinemedi"
+      "delete": "Özel alan silinemedi",
+      "organizationRequired": "Bu alanın ait olduğu kuruluşu seçin.",
+      "organizationUnknown": "Kuruluş belirlenemedi. Sayfayı yeniden yükleyip tekrar deneyin.",
+      "limitsContradict": "En düşük değer, en yüksek değerden büyük olamaz."
     },
     "empty": {
       "filtered": "Filtrelerinizle eşleşen özel alan yok",
@@ -7834,7 +7987,8 @@
       "deviceTypesHelp": "Tüm cihaz türlerinde gösterilmesi için boş bırakın",
       "requiredField": "Gerekli alan",
       "scriptWrite": "Betiklerin bu alana yazmasına izin ver",
-      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın."
+      "scriptWriteHelp": "Bir cihazda çalışan betikler, ::breeze:custom-fields:: {\"key\": \"value\"} yazdırarak bu alanı ayarlayabilir. Değer, betiğin kaydedilen çıktısında da görünür — bu şekilde asla bir gizli bilgi yazmayın.",
+      "minLength": "Minimum Uzunluk (isteğe bağlı)"
     },
     "delete": {
       "title": "Özel Alanı Sil",
@@ -7912,7 +8066,7 @@
   },
   "userList": {
     "title": "Kullanıcılar",
-    "description": "Kuruluşunuz için erişimi, rolleri ve etkinliği yönetin.",
+    "description": "Erişimi ve rolleri yönetin.",
     "actions": {
       "invite": "Kullanıcıyı davet et",
       "resendInvite": "Daveti yeniden gönder",
@@ -7942,7 +8096,11 @@
       "suspended": "Askıya alındı",
       "pending": "Beklemede"
     },
-    "empty": "Aramanızla eşleşen kullanıcı yok."
+    "empty": "Aramanızla eşleşen kullanıcı yok.",
+    "partnerTitle": "İş ortağı personeli",
+    "partnerDescription": "Hangi müşteri seçili olursa olsun kendi ekibinizdeki kişiler. Bir müşterinin kullanıcıları burada listelenmez.",
+    "organizationTitle": "Kuruluş kullanıcıları",
+    "organizationDescription": "Bu kuruluş için oturum açan kişiler, rolleri ve son oturum açmaları."
   },
   "usersPage": {
     "loading": "Kullanıcılar yükleniyor...",
@@ -8015,8 +8173,7 @@
       "save": "Kaydet",
       "cancel": "İptal",
       "edit": "Değişkeni düzenle",
-      "delete": "Değişkeni sil",
-      "confirmDelete": "Onayla"
+      "delete": "Değişkeni sil"
     },
     "fields": {
       "key": "Anahtar",
@@ -8065,6 +8222,18 @@
       "saveFailed": "Değişken kaydedilemedi",
       "deleted": "Değişken silindi",
       "deleteFailed": "Değişken silinemedi"
+    },
+    "delete": {
+      "title": "{{name}} silinsin mi?",
+      "message": "Saklanan değer kaldırılır ve geri getirilemez. Cihazın kuruluşu için başka bir değer geçerli değilse değişkeni kullanan betik başarısız olur.",
+      "usageLoading": "Hangi betiklerin kullandığı denetleniyor…",
+      "usageUnknown": "Bu değişkeni hangi betiklerin kullandığı denetlenemedi.",
+      "usageNone": "Görebildiğiniz hiçbir betik bu değişkeni kullanmıyor.",
+      "usedBy_one": "{{count}} betik bu değişkeni kullanıyor:",
+      "usedBy_other": "{{count}} betik bu değişkeni kullanıyor:",
+      "moreScripts_one": "ve {{count}} tane daha",
+      "moreScripts_other": "ve {{count}} tane daha",
+      "packagesNote": "Yazılım paketleri de değişken kullanabilir; bunlar burada denetlenmez."
     }
   },
   "officeAddinBindings": {
@@ -8131,7 +8300,9 @@
     "unknownSite": "Site kullanılamıyor",
     "empty": "Henüz kişi yok. Bir tane ekleyin ya da önceki aracınızdan bir CSV içe aktarın.",
     "loading": "Kişiler yükleniyor…",
+    "deleteTitle": "Kişi silinsin mi?",
     "confirmDelete": "{{name}} silinsin mi? Bu geri alınamaz.",
+    "deleteNotKnown": "Yanıt gelmedi, bu nedenle {{name}} kişisinin silinip silinmediği bilinmiyor. Liste yeniden okunuyor.",
     "actions": {
       "add": "Kişi ekle",
       "import": "CSV içe aktar",
@@ -8353,12 +8524,14 @@
       "title": "İş ortağı üst sınırı",
       "description": "Bu iş ortağına bağlı herhangi bir kuruluşun kullanabileceği en geniş ayar. Tek tek kuruluşlar bunu yalnızca daraltabilir.",
       "readOnly": "Üst sınırı yalnızca tam kuruluş erişimine sahip bir iş ortağı yöneticisi değiştirebilir.",
+      "readFailed": "İş ortağı üst sınırı okunamadı.",
       "missing": "İş ortağınız henüz bir üst sınır belirlemedi, bu nedenle gözetimsiz kanal burada etkinleştirilemez."
     },
     "orgCard": {
       "title": "Bu kuruluş",
       "description": "Açık bir izin. Hem iş ortağı üst sınırı hem de bu anahtar izin verene kadar gözetimsiz kanal kapalı kalır.",
-      "noOrgSelected": "Betik yazımı ayarlarını yönetmek için bir kuruluş seçin."
+      "noOrgSelected": "Betik yazımı ayarlarını yönetmek için bir kuruluş seçin.",
+      "notSavedAfterSwitch": "Ayarlar kaydedilmeden önce kuruluş değiştirildi. Hiçbir şey kaydedilmedi."
     },
     "fields": {
       "proposingEnabled": "Yapay zekânın betik önermesine izin ver",
@@ -8748,6 +8921,7 @@
     "limitedOrgs": "Yalnızca {{count}} kuruluş",
     "catchAll": "Her talebe uyar",
     "noActions": "Hiçbir şey ayarlamaz",
+    "categoryOff": "Kategori kapalı: {{name}}",
     "enabledLabel": "{{name}} kuralını etkinleştir",
     "enabledOn": "Kural etkinleştirildi",
     "enabledOff": "Kural devre dışı bırakıldı",
@@ -8824,6 +8998,9 @@
       "noChange": "Değişiklik yok",
       "unavailableUser": "Kullanılamayan kullanıcı",
       "unavailableStatus": "Kullanılamayan durum",
+      "unavailableCategory": "Kullanılamayan kategori",
+      "categoryOff": "{{name}} (kapalı)",
+      "categoryNotRead": "Kayıtlı kategori, adı okunamadı",
       "enabled": "Etkin",
       "save": "Kaydet",
       "saving": "Kaydediliyor...",
@@ -9394,5 +9571,10 @@
       "saveError": "Bildirim kaydedilemedi",
       "loadFailed": "Bildirim yüklenemedi"
     }
+  },
+  "notificationSettingsUnused": {
+    "text": "Bu ayarlar kaydedilir ancak henüz kullanılmaz: Breeze, buradaki gönderen, posta sunucusu, Slack, webhook ve uyarı türü ayarlarıyla hiçbir şey göndermez. Uyarılar bildirim kanalları üzerinden gönderilir.",
+    "link": "Uyarı teslimatını aç",
+    "partnerText": "Buradaki gönderen, posta sunucusu ve Slack ayarları kaydedilir ancak henüz kullanılmaz: Breeze bunlarla hiçbir şey göndermez. Pushover ayarları kullanılır. Uyarılar bildirim kanalları üzerinden gönderilir."
   }
 }

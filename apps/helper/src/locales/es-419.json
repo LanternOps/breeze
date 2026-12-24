@@ -268,5 +268,6 @@
   "requests.shot.error.reconnecting": "Reconectando con tu cuenta. Inténtalo de nuevo en un momento.",
   "requests.shot.error.network": "No se pudo conectar. Revisa tu conexión e inténtalo de nuevo.",
   "requests.shot.error.failed": "La captura de pantalla no se envió.",
-  "requests.shot.error.capture_failed": "No se pudo tomar la captura de pantalla. Puedes pegar una o agregar un archivo."
+  "requests.shot.error.capture_failed": "No se pudo tomar la captura de pantalla. Puedes pegar una o agregar un archivo.",
+  "welcome.row.messagesHintNamed": "Cuando {partnerName} necesite avisarte algo, como un reinicio, aparecerá aquí con su nombre."
 }

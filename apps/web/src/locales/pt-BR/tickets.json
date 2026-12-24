@@ -264,10 +264,13 @@
   },
   "ticketPartsCard": {
     "title": "Peças",
+    "loadFailed": "Não foi possível carregar as peças.",
+    "refreshFailed": "Não foi possível atualizar as peças. A lista pode estar desatualizada.",
     "empty": "Nenhuma peça.",
     "nonBillableSuffix": " · não faturável",
     "marginTitle": "Margem",
-    "deletePrompt": "Excluir?",
+    "deleteConfirmTitle": "Excluir peça?",
+    "deleteConfirmMessage": "{{description}} ({{quantity}} × {{price}}) será removido permanentemente do chamado. Isso não pode ser desfeito.",
     "addPart": "Adicionar peça",
     "fromCatalogPrefix": "Do catálogo:",
     "unlink": "Desvincular",
@@ -276,6 +279,12 @@
     "unitPrice": "Preço unitário",
     "costPlaceholder": "Custo (opcional)",
     "cost": "Custo",
+    "missing": {
+      "description": "Informe uma descrição.",
+      "quantity": "Informe uma quantidade maior que 0.",
+      "unitPrice": "Informe um preço unitário de 0 ou mais.",
+      "cost": "Informe um custo de 0 ou mais, ou deixe em branco."
+    },
     "billable": "Faturável",
     "update": "Atualizar",
     "toast": {
@@ -288,10 +297,14 @@
       "deleteFailed": "Falha ao excluir peça",
       "deleted": "Peça excluída",
       "deleteFailedSentence": "Falha ao excluir peça."
-    }
+    },
+    "linkedUnnamed": "item vinculado",
+    "catalogUnread": "Não foi possível ler o catálogo. Você ainda pode inserir a peça manualmente."
   },
   "ticketTimeBilling": {
     "title": "Tempo e Faturamento",
+    "loadFailed": "Não foi possível carregar o tempo e o faturamento.",
+    "refreshFailed": "Não foi possível carregar parte do tempo e do faturamento. O que é exibido pode estar incompleto ou desatualizado.",
     "totalTime": "Tempo total",
     "billable": "Faturável",
     "timeAmount": "Valor do tempo",
@@ -303,6 +316,21 @@
     "startTimer": "Iniciar timer",
     "logTime": "Registrar tempo",
     "minutes": "Minutos",
+    "minutesMissing": "Informe os minutos trabalhados, 1 ou mais.",
+    "minutesTooMany": "Uma entrada pode ter no máximo 24 horas.",
+    "minutesTooLong": "Neste dia cabem no máximo {{max}}. Informe menos ou altere o início.",
+    "day": "Dia trabalhado",
+    "dayMissing": "Escolha o dia em que o trabalho foi feito.",
+    "dayInFuture": "O dia não pode estar no futuro.",
+    "dayTooEarly": "Escolha um dia entre {{from}} e hoje.",
+    "start": "Início",
+    "startInFuture": "A entrada terminaria no futuro.",
+    "savedSpan": "Será salva de {{start}} a {{end}}",
+    "endDay": "A entrada termina em {{day}}.",
+    "timesheetDay": "A folha de ponto mostra esta entrada em {{day}}.",
+    "invoiceDay": "As faturas a contam em {{day}}, o dia em que termina.",
+    "chooseTicket": "Chamado ao qual o tempo pertence",
+    "ticketMissing": "Escolha o chamado ao qual o tempo pertence.",
     "rate": "Taxa horária",
     "rateWithCurrency": "Taxa horária ({{currency}})",
     "rateInvalid": "Informe uma taxa de 0 ou mais.",
@@ -310,11 +338,16 @@
     "descriptionPlaceholder": "Descrição (opcional)",
     "techFallback": "Técnico",
     "running": "em execução",
+    "entryCount_one": "{{count}} entrada",
+    "entryCount_other": "{{count}} entradas",
+    "entriesShown": "As {{shown}} entradas mais recentes de {{total}}",
+    "showMoreEntries": "Mostrar mais entradas",
     "toast": {
       "startTimerFailed": "Falha ao iniciar timer.",
       "logFailed": "Falha ao registrar tempo",
       "logged": "Tempo registrado",
       "logFailedSentence": "Falha ao registrar tempo.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se isso foi salvo. Verifique as entradas antes de tentar novamente.",
       "deleted": "Entrada de tempo excluída",
       "deleteFailed": "Falha ao excluir entrada de tempo."
     },
@@ -351,6 +384,12 @@
     "createTicket": "Criar chamado",
     "convertToTicket": "Converter em chamado",
     "dismiss": "Dispensar",
+    "dismissDialog": {
+      "title": "Dispensar este e-mail?",
+      "message": "“{{subject}}” de {{sender}} sai da fila de revisão e não vira um chamado.",
+      "confirm": "Dispensar e-mail",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o e-mail foi dispensado. A fila é carregada novamente."
+    },
     "prev": "Anterior",
     "pageOf": "Página {{page}} de {{totalPages}}",
     "pickOrgFirst": "Escolha uma organização primeiro.",
@@ -400,37 +439,53 @@
   "ticketFormFields": {
     "selectPlaceholder": "Selecionar…"
   },
+  "ticketFilters": {
+    "assignee": "Responsável",
+    "assigneeHeld": {
+      "title": "Esta aba já define o responsável",
+      "description": "Seu filtro também indica um responsável, por isso nada foi carregado. Remova essa condição para carregar a lista. Os outros filtros e a busca são mantidos.",
+      "remove": "Remover filtro de responsável"
+    },
+    "nameNotKnown": "{{field}}: nome desconhecido",
+    "refused": {
+      "nested": "As condições sobre os chamados só podem ser unidas com E, fora de um grupo",
+      "twice": "A lista aceita uma única condição neste campo",
+      "notHere": "A lista de chamados não pode ser filtrada por isto"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Respostas não lidas",
     "waitingForTechnician": "Aguardando técnico",
     "title": "Chamados",
+    "siteDevicesTitle": "Chamados dos dispositivos deste local",
     "createTicket": "Criar chamado",
     "reviewQueue": "Fila de revisão",
     "archived": "Arquivados",
     "searchPlaceholder": "Pesquisar chamados",
-    "filterByPriority": "Filtrar por prioridade",
-    "allPriorities": "Todas as prioridades",
-    "filterByCategory": "Filtrar por categoria",
-    "allCategories": "Todas as categorias",
     "assigneeLockedTitle": "A aba já filtra por responsável",
-    "filterByAssignee": "Filtrar por responsável",
-    "allAssignees": "Todos os responsáveis",
     "sortTickets": "Ordenar chamados",
     "loadFailed": "Falha ao carregar chamados.",
-    "selectAll": "Selecionar todos",
+    "selectAll": "Selecionar os {{count}} exibidos",
+    "notOnThisPage_one": "{{count}} não está nesta página",
+    "notOnThisPage_other": "{{count}} não estão nesta página",
+    "someNotOnPage_one": "{{count}} deles não está nesta página.",
+    "someNotOnPage_other": "{{count}} deles não estão nesta página.",
+    "itNotOnPage": "Ele não está nesta página.",
     "selectedCount": "{{count}} selecionados",
     "selectedCount_one": "{{count}} selecionado",
     "selectedCount_other": "{{count}} selecionados",
     "clearSelection": "Limpar",
     "noSelection": "Selecione um chamado. Use j/k para mover, Enter para expandir.",
     "ticketNotInView": "O chamado {{number}} não está nesta visualização.",
+    "ticketNotLoaded": "Não foi possível carregar o chamado {{number}}.",
+    "ticketNotOnPage": "O chamado {{number}} não está nesta página.",
     "movedToClosed": {
       "message": "{{status}} — agora em {{tab}}",
       "view": "Ver em {{tab}}"
     },
     "ticketingSettings": "Configurações de chamados",
     "assignFailed": "Falha ao atribuir. Tente novamente.",
-    "assignedToYou": "Atribuído a você",
+    "assignedToYou": "Chamado {{number}} atribuído a você",
     "restoreFailed": "Falha ao restaurar. Tente novamente.",
     "ticketRestored": "Chamado restaurado",
     "tabs": {
@@ -471,6 +526,11 @@
       "unassign": "Remover atribuição",
       "setStatusAria": "Definir status em massa",
       "setStatus": "Definir status…",
+      "chooseFirst": "Escolha primeiro uma pessoa ou um status.",
+      "tooMany": "No máximo {{max}} chamados podem ser alterados de uma vez.",
+      "running": "A última alteração ainda está em andamento.",
+      "loading": "A lista ainda está carregando.",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se os chamados foram alterados. Verifique-os antes de tentar novamente.",
       "updateFailed": "Falha na atualização em massa. Tente novamente.",
       "deleteFailed": "Falha na exclusão em massa. Tente novamente.",
       "updatedPast": "atualizados",
@@ -492,6 +552,13 @@
         "other": "outros erros"
       }
     },
+    "bulkCloseDialog": {
+      "title_one": "Fechar {{count}} chamado?",
+      "title_other": "Fechar {{count}} chamados?",
+      "message_one": "{{count}} deles tem etapas do checklist em aberto.",
+      "message_other": "{{count}} deles têm etapas do checklist em aberto.",
+      "confirm": "Fechar mesmo assim"
+    },
     "bulkDeleteDialog": {
       "title": "Excluir {{count}} chamado?",
       "title_one": "Excluir {{count}} chamado?",
@@ -499,8 +566,6 @@
       "message": "Isso os oculta de todas as filas; um administrador pode restaurá-los em Arquivados.",
       "confirm": "Excluir chamados"
     },
-    "filterByType": "Filtrar por tipo",
-    "allTypes": "Todos os tipos",
     "showMerged": "Mostrar mesclados",
     "shortcutsButton": "Atalhos",
     "announce": {
@@ -530,7 +595,8 @@
     "assignee": "Responsável",
     "unassigned": "Não atribuído",
     "mspStaff": "Equipe MSP",
-    "assigneeValue": "Responsável: {{assignee}} ✕",
+    "assigneeValue": "Responsável: {{assignee}}",
+    "unassignPerson": "Remover atribuição a {{assignee}}",
     "source": "Origem",
     "dueDate": "Data de vencimento",
     "waitingOn": "Aguardando",
@@ -558,6 +624,8 @@
     },
     "invoice": {
       "create": "Criar fatura",
+      "totalsLoading": "Os totais de tempo e faturamento do chamado ainda estão sendo carregados.",
+      "totalsNotLoaded": "Não foi possível carregar os totais de tempo e faturamento do chamado. Primeiro tente novamente acima.",
       "creating": "Criando…",
       "createFailed": "Não foi possível criar uma fatura a partir deste chamado.",
       "created": "Rascunho de fatura criado",
@@ -569,6 +637,7 @@
       "missingRateHeading": "Lançamentos de tempo sem valor por hora (não faturados — defina um valor e crie a fatura novamente):",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Definir um valor na folha de horas",
+      "setRateFor": "Definir um valor na folha de horas para {{description}}",
       "heldForHourBlock_one": "{{count}} lançamento de tempo ({{hours}} horas) está retido para o banco de horas desta organização e será cobrado quando o período do banco for encerrado.",
       "heldForHourBlock_other": "{{count}} lançamentos de tempo ({{hours}} horas) estão retidos para o banco de horas desta organização e serão cobrados quando o período do banco for encerrado."
     },
@@ -578,6 +647,8 @@
       "selectOrganization": "Selecionar organização…",
       "confirm": "Mover",
       "failed": "Falha ao mover. Tente novamente.",
+      "moved": "Chamado movido para {{organization}}",
+      "notKnown": "Nenhuma resposta chegou, então não se sabe se o chamado foi movido. Ele é carregado novamente.",
       "blockedCurrency": "Este chamado tem {{timeCount}} registros de tempo não faturados e {{partCount}} peças não faturadas precificados em {{sourceCurrency}}, mas {{targetOrg}} fatura em {{targetCurrency}}. Fature-os primeiro ou mova mesmo assim: os valores permanecem em {{sourceCurrency}} e só podem ser faturados em um rascunho em {{sourceCurrency}}.",
       "acceptCurrency": "Entendo que esses valores permanecem em {{sourceCurrency}} e não são convertidos.",
       "moveAnyway": "Mover mesmo assim"
@@ -770,6 +841,7 @@
     "toast": {
       "statusUpdated": "Status atualizado",
       "statusUpdateFailed": "Falha ao atualizar status. Tente novamente.",
+      "statusChangeNotSaved": "Alteração de status não salva. Adicione a nota e resolva para salvá-la.",
       "ticketResolved": "Chamado resolvido",
       "resolveFailed": "Falha ao resolver. Tente novamente.",
       "replyFailed": "Falha ao responder. Tente novamente.",
@@ -992,6 +1064,7 @@
     "searching": "Buscando…",
     "searchFailed": "A busca falhou. Tente novamente.",
     "noResults": "Nenhum chamado correspondente.",
+    "firstMatches": "Somente as primeiras {{shown}} correspondências são exibidas.",
     "changePick": "Escolher outro chamado",
     "addSubmit": "Adicionar vínculo",
     "adding": "Adicionando…",
@@ -1034,6 +1107,8 @@
     "position": "{{index}} de {{total}}",
     "previous": "Chamado anterior",
     "next": "Próximo chamado",
+    "firstOnPage": "Este é o primeiro chamado desta página",
+    "lastOnPage": "Este é o último chamado desta página",
     "more": "Mais ações",
     "sections": "Seções do chamado",
     "tabs": {

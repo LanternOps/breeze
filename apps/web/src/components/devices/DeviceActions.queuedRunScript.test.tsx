@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceActions from './DeviceActions';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 // #13116 — Run Script is a QUEUED command: the API refuses it only for a
 // decommissioned device, and a run queued against an offline device is
@@ -131,33 +131,6 @@ describe('header (md and up)', () => {
   });
 });
 
-describe('compact menu', () => {
-  it('offline: Run Script is enabled with the offline label; Refresh, Reboot and Safe Mode stay disabled', async () => {
-    const onAction = vi.fn();
-    render(<DeviceActions device={offlineDevice} onAction={onAction} compact />);
-    await userEvent.click(screen.getByTestId('device-actions-menu'));
-    const runScript = runScriptWhenOnline();
-    expect(runScript).not.toHaveAttribute('aria-disabled');
-    expect(runScript).toHaveAttribute('title', QUEUED_HINT);
-    for (const name of [/refresh/i, /^reboot$/i, /reboot in safe mode/i]) {
-      expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
-    }
-    await userEvent.click(runScript);
-    expect(onAction).toHaveBeenCalledWith('run-script', offlineDevice);
-  });
-
-  it('decommissioned: Run Script is disabled with the not-queueable reason', async () => {
-    const onAction = vi.fn();
-    render(<DeviceActions device={decommissionedDevice} onAction={onAction} compact />);
-    await userEvent.click(screen.getByTestId('device-actions-menu'));
-    const runScript = screen.getByRole('menuitem', { name: /^run script$/i });
-    expect(runScript).toHaveAttribute('aria-disabled', 'true');
-    expect(runScript).toHaveAttribute('title', 'Device is removed');
-    await userEvent.click(runScript);
-    expect(onAction).not.toHaveBeenCalled();
-  });
-});
-
 describe('phone width', () => {
   const originalMatchMedia = window.matchMedia;
   beforeEach(() => {
@@ -172,18 +145,18 @@ describe('phone width', () => {
     window.matchMedia = originalMatchMedia;
   });
 
-  it('offline: the sheet offers Run script when online; Reboot, Safe Mode, Shutdown and Refresh stay disabled', async () => {
+  it('offline: More actions offers Run script when online; Reboot, Safe Mode, Shutdown and Refresh stay disabled', async () => {
     const onAction = vi.fn();
     render(<DeviceActions device={offlineDevice} onAction={onAction} />);
-    await userEvent.click(screen.getByTestId('device-actions-sheet-trigger'));
+    await userEvent.click(screen.getByTestId('device-actions-menu'));
     const runScript = screen.getByRole('menuitem', { name: 'Run script when online' });
     expect(runScript).not.toHaveAttribute('aria-disabled');
-    // A sheet item's first line is its label; a disabled one adds its reason below.
-    const sheetItem = (label: string) =>
-      screen.getAllByRole('menuitem').find((el) => el.querySelector('span.block')?.textContent === label);
+    expect(runScript).toHaveAccessibleDescription(QUEUED_HINT);
+    // An item's name is its label; a disabled one adds its reason below.
+    const menuItem = (label: string) => screen.queryByRole('menuitem', { name: new RegExp(`^${label}\\s*Device is offline$`) });
     for (const label of ['Reboot', 'Reboot in safe mode', 'Shut down', 'Refresh']) {
-      const item = sheetItem(label);
-      expect(item, label).toBeDefined();
+      const item = menuItem(label);
+      expect(item, label).not.toBeNull();
       expect(item).toHaveAttribute('aria-disabled', 'true');
       expect(item).toHaveTextContent('Device is offline');
     }

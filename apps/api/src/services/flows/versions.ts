@@ -31,11 +31,12 @@ import {
   type PreApprovalEligibility,
 } from '@breeze/shared';
 import { db, getCurrentDbAccessContext, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
+import { tightenLockTimeout } from '../../db/lockTimeout';
 import { sqlTimestamptz } from '../../db/sqlValues';
 import { actionIntents, flowRuns, flows, flowVersions, users, type FlowRow, type FlowVersionRow } from '../../db/schema';
 import { isInteractiveUserSession, type AuthContext } from '../../middleware/auth';
 import { publishIntentTerminalOutbox } from '../aiOperator/taskOutbox';
-import { requestLikeFromSnapshot, writeAuditEvent } from '../auditEvents';
+import { requestLikeFromSnapshot, writeAuditEvent, type AuditEventInput } from '../auditEvents';
 import {
   FlowStepPinError,
   isFlowEventDeliveryDurable,
@@ -101,6 +102,22 @@ export interface EnableFlowOptions {
   scriptReadExecutor?: ScriptReadExecutor;
   /** The shadow conversion this enable switches; any other enable of a shadow conversion's draft is refused. */
   switchingConversionId?: string;
+  /** Extra `flow.enable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
+  /**
+   * When set, the `flow.enable` audit event is handed here instead of written,
+   * for a caller that writes it once its own transaction has committed (the
+   * bulk route, #14729). The row route leaves it unset.
+   */
+  onAudit?: (event: AuditEventInput) => void;
+}
+
+/** Options of `disableFlow`. */
+export interface DisableFlowOptions {
+  /** Extra `flow.disable` audit details (the bulk route's `batchId`, #7947). The service's own keys win. */
+  auditDetails?: Record<string, unknown>;
+  /** As `EnableFlowOptions.onAudit`, for the `flow.disable` event. */
+  onAudit?: (event: AuditEventInput) => void;
 }
 
 export type DisableFlowResult =
@@ -171,9 +188,10 @@ function audit(
   row: Pick<FlowRow, 'id' | 'name' | 'orgId' | 'partnerId'>,
   actor: { id: string; email: string } | null,
   details: Record<string, unknown>,
+  onAudit?: (event: AuditEventInput) => void,
 ): void {
   try {
-    writeAuditEvent(requestLikeFromSnapshot({}), {
+    const event: AuditEventInput = {
       orgId: row.orgId,
       ...(row.orgId ? {} : { partnerId: row.partnerId }),
       ...(actor ? { actorId: actor.id, actorEmail: actor.email } : { actorType: 'system' as const }),
@@ -183,7 +201,9 @@ function audit(
       resourceName: row.name,
       result: 'success',
       details,
-    });
+    };
+    if (onAudit) onAudit(event);
+    else writeAuditEvent(requestLikeFromSnapshot({}), event);
   } catch (err) {
     console.error('[flows] audit write failed', err);
     captureException(err, undefined,
@@ -463,9 +483,10 @@ export async function enableFlow(
   if (opts.onPublished) await opts.onPublished(db, { publication, flow: updated });
 
   audit('flow.enable', updated, auth.user, {
+    ...opts.auditDetails,
     publicationSeq, definitionVersion: row.definitionVersion, preApprovedStepIds: requested, effectiveTier,
     ...(invalidateWebhookSecret ? { webhookSecretInvalidated: true, invalidatedSecretFingerprint: row.webhookSecretFingerprint } : {}),
-  });
+  }, opts.onAudit);
 
   return {
     ok: true,
@@ -486,7 +507,7 @@ export async function enableFlow(
  * get `cancel_requested_at` and stop at their next checkpoint. One
  * transaction, the caller's.
  */
-export async function disableFlow(auth: AuthContext, flowId: string): Promise<DisableFlowResult> {
+export async function disableFlow(auth: AuthContext, flowId: string, opts: DisableFlowOptions = {}): Promise<DisableFlowResult> {
   const [row] = await db.select().from(flows).where(eq(flows.id, flowId)).limit(1);
   if (!row) return { ok: false, error: 'flow_not_found' };
   const reach = partnerWideReach(row, auth);
@@ -535,12 +556,13 @@ export async function disableFlow(auth: AuthContext, flowId: string): Promise<Di
     .returning({ id: flowRuns.id });
 
   audit('flow.disable', row, auth.user, {
+    ...opts.auditDetails,
     previousStatus: row.status,
     publicationSeq: row.enabledPublicationSeq,
     cancelledRuns: cancelled.length,
     cancelRequestedRuns: parked.length + running.length,
     cancelledIntents,
-  });
+  }, opts.onAudit);
   return { ok: true, cancelledRuns: cancelled.length };
 }
 
@@ -598,13 +620,17 @@ const PAUSE_REASON_TEXT: Readonly<Record<FlowPausedReason, string>> = {
  * Joins an ambient system context; from any other context it commits in its
  * own transaction, so never call it while holding a lock on this flows row
  * outside system scope.
+ *
+ * `lockTimeoutMs` bounds each lock wait of the transaction (55P03 when it runs
+ * out): the flow row, and the partner-export locks its trigger takes.
  */
 export async function pauseFlow(
   flowId: string,
   reason: FlowPausedReason,
-  opts: { expectedPublicationSeq?: number } = {},
+  opts: { expectedPublicationSeq?: number; lockTimeoutMs?: number } = {},
 ): Promise<void> {
   await inSystemContext(async () => {
+    if (opts.lockTimeoutMs !== undefined) await tightenLockTimeout(db, opts.lockTimeoutMs);
     // `expectedPublicationSeq` fences the pause to the publication the caller
     // judged (round-2 review): a run of an OLD publication — whose delegator
     // was demoted, whose tool drifted — must never pause a flow someone has

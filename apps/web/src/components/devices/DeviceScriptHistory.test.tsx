@@ -234,6 +234,26 @@ describe('DeviceScriptHistory highlighted execution (#4886)', () => {
     expect(window.location.hash).toBe('#scripts/view=all');
   });
 
+  it('Escape closes the details dialog and focus returns to the row that opened it (#14316)', async () => {
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} orgId="org-b" />);
+    const row = (await screen.findByText('Collect Inventory')).closest('tr') as HTMLElement;
+    row.focus();
+    fireEvent.click(row);
+    const dialog = await screen.findByRole('dialog');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+
+    await waitFor(() => expect(screen.queryByText('Execution Details')).toBeNull());
+    expect(row).toHaveFocus();
+  });
+
+  it('Enter on a focused row opens the details dialog (#14316)', async () => {
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} orgId="org-b" />);
+    const row = (await screen.findByText('Collect Inventory')).closest('tr') as HTMLElement;
+    fireEvent.keyDown(row, { key: 'Enter' });
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
   it('closing a row opened by hand keeps a pending highlight hash', async () => {
     window.location.hash = '#scripts/exec-pending';
     render(<DeviceScriptHistory deviceId={DEVICE_ID} highlightExecutionId="exec-pending" />);
@@ -519,11 +539,39 @@ describe('DeviceScriptHistory queued-run expiry (#13116)', () => {
     expect(note.getAttribute('title')).toBeTruthy();
   });
 
-  it('shows an elapsed deadline as expired, not as awaiting delivery', async () => {
+  // #14316 — until the reaper marks it, an elapsed deadline reads like the
+  // reaped row (Failed), never "Queued" beside "Expired".
+  it('shows an elapsed deadline as failed, not queued, and does not say it twice', async () => {
     const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
     await renderWith(queued({ deliverBy }));
-    const note = await screen.findByTestId('device-execution-expiry-exec-q');
-    expect(note.textContent).toMatch(/^Expired /);
+    expect((await screen.findByTestId('device-execution-status-exec-q')).textContent).toBe('Failed');
+    expect(screen.queryByTestId('device-execution-expiry-exec-q')).toBeNull();
+    expect(screen.queryByText(/Queued/)).toBeNull();
+  });
+
+  it('the latest-run group row follows the elapsed deadline too', async () => {
+    const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    await renderWith(queued({ deliverBy }));
+    cleanup();
+    window.location.hash = '#scripts/view=latest';
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceStatus="offline" />);
+    const badge = await screen.findByTestId('device-script-latest-status-script-1');
+    expect(badge.textContent).toBe('Failed');
+    expect(screen.queryByText(/Queued/)).toBeNull();
+  });
+
+  it('the details banner follows the elapsed deadline too', async () => {
+    const deliverBy = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    window.location.hash = '#scripts/view=all';
+    fetchWithAuthMock.mockImplementation(async (input: string) =>
+      String(input) === `/devices/${DEVICE_ID}/scripts`
+        ? jsonResponse({ data: [queued({ deliverBy })] })
+        : jsonResponse({}, 404),
+    );
+    render(<DeviceScriptHistory deviceId={DEVICE_ID} deviceStatus="offline" highlightExecutionId="exec-q" />);
+    expect(await screen.findByText('Execution Details')).toBeInTheDocument();
+    expect(screen.queryByText(/Queued/)).toBeNull();
+    expect(screen.queryByText(/device is offline/i)).toBeNull();
   });
 
   it('shows nothing without a deadline', async () => {

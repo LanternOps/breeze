@@ -11,6 +11,7 @@ import type { CatalogItem } from '../../lib/api/catalog';
 import DistributorLookup from '../billing/quotes/DistributorLookup';
 import { feedCurrencyCode } from './marginMath';
 import { usePartnerCurrency } from '../../lib/usePartnerCurrency';
+import { usePartnerDefaultMarkup } from '../../lib/usePartnerDefaultMarkup';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -39,6 +40,7 @@ export default function CatalogDistributorDrawer({ open, onClose, onImported }: 
   // currency gate must be the partner currency (#3775 review #3). No 'USD'
   // fallback: while it is unresolved the lookup is not rendered at all.
   const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open);
+  const { markupPct, failed: markupFailed } = usePartnerDefaultMarkup(open);
 
   useEffect(() => {
     if (!open) return;
@@ -126,7 +128,13 @@ export default function CatalogDistributorDrawer({ open, onClose, onImported }: 
                 {t('catalogItemEditorDrawer.loadingPartnerCurrency')}</p>
             )
           ) : (
-            <DistributorLookup blockId="catalog-import" busy={busy} currencyCode={partnerCurrency} onImportAdd={importAdd} />
+            <>
+              {markupFailed && (
+                <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid="catalog-distributor-markup-error">
+                  {t('catalogDistributorDrawer.markupNotRead')}</p>
+              )}
+              <DistributorLookup blockId="catalog-import" busy={busy} currencyCode={partnerCurrency} defaultMarkupPct={markupPct} onImportAdd={importAdd} />
+            </>
           )}
         </div>
       </div>

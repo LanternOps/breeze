@@ -49,6 +49,77 @@ describe('export projection columns', () => {
     ]);
   });
 
+  // The Firewall column reads "Unknown" for a report without a firewall
+  // reading; a device with no report stays blank (#14388).
+  it('writes Unknown for a reported device without a firewall reading and a blank for one with no report', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
+      { header: 'Firewall', projection: 'securityStatus', field: 'firewallEnabled' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [
+      agent({ securityStatus: { reported: true, firewallEnabled: true } }),
+      agent({ securityStatus: { reported: true, firewallEnabled: false } }),
+      agent({ securityStatus: { reported: true, firewallEnabled: null } }),
+      agent({ securityStatus: { reported: false, firewallEnabled: null } }),
+      agent({}),
+    ], {}, cols);
+    expect(csv.split('\n')).toEqual([
+      '"Device","Firewall"',
+      '"qa-01","Yes"',
+      '"qa-01","No"',
+      '"qa-01","Unknown"',
+      '"qa-01",""',
+      '"qa-01",""',
+    ]);
+  });
+
+  it('writes the words the Encryption and Password policy pages show for what was not measured', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
+      { header: 'Encryption', projection: 'securityStatus', field: 'encryptionStatus' },
+      { header: 'Password', projection: 'securityStatus', field: 'passwordPolicyCompliant' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [
+      agent({ securityStatus: { reported: true, encryptionStatus: 'unencrypted', passwordPolicyCompliant: false } }),
+      agent({ securityStatus: { reported: true, encryptionStatus: 'unknown', passwordPolicyCompliant: null } }),
+      agent({ securityStatus: { reported: false, encryptionStatus: null, passwordPolicyCompliant: null } }),
+      agent({}),
+    ], {}, cols);
+    expect(csv.split('\n').slice(1)).toEqual([
+      '"qa-01","unencrypted","No"', '"qa-01","unknown","Unknown"', '"qa-01","Not reported","Not reported"', '"qa-01","",""',
+    ]);
+  });
+
+  it('keeps a blank for another empty security field of a reported device', () => {
+    const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }], [
+      { header: 'Local', projection: 'securityStatus', field: 'localAccounts' },
+    ]);
+    const csv = devicesToCsv(['hostname'], [agent({ securityStatus: { reported: true, localAccounts: null } })], {}, cols);
+    expect(csv.split('\n')[1]).toBe('"qa-01",""');
+  });
+
+  // The Removal column draws the removal's state and, on its own line, an
+  // automatic uninstall; the file carries both (#14840).
+  it('writes the automatic uninstall of the Removal column, alone or after the state', () => {
+    const cols = exportProjectionColumns([{ name: 'softwareRemoval', args: { name: 'Browser' } }], [
+      { header: 'Removal', projection: 'softwareRemoval', field: 'status' },
+    ]);
+    const removal = (status: string | null, automatic: string | null) => agent({ softwareRemoval: { status, automatic, runId: null, reason: null, completedAt: null } });
+    const csv = devicesToCsv(['hostname'], [
+      removal(null, 'queued'), removal(null, 'running'), removal(null, 'failed'),
+      removal(null, 'waiting'), removal('found_again', 'queued'), removal('failed', null), removal(null, null), agent({}),
+    ], {}, cols);
+    expect(csv.split('\n')).toEqual([
+      '"Device","Removal"',
+      '"qa-01","automatic uninstall queued"',
+      '"qa-01","automatic uninstall running"',
+      '"qa-01","automatic uninstall failed"',
+      '"qa-01","automatic uninstall waiting for a maintenance window"',
+      '"qa-01","found_again, automatic uninstall queued"',
+      '"qa-01","failed"',
+      '"qa-01",""',
+      '"qa-01",""',
+    ]);
+  });
+
   it('writes an object value by its name and a list by its entries', () => {
     const cols = exportProjectionColumns([{ name: 'securityStatus', args: {} }, { name: 'software', args: {} }], [
       { header: 'Provider', projection: 'securityStatus', field: 'provider' },

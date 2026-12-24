@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 type Perm = { resource: string; action: string };
 const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   useAuthStore: (selector: (s: { user: { permissions: Perm[] } }) => unknown) =>
     selector({ user: { permissions: authState.permissions } }),

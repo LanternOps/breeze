@@ -54,8 +54,9 @@ type ProtocolInfo struct {
 	BackupHypervCheckpointProtocolVersion int `json:"backupHypervCheckpointProtocolVersion"`
 	// BackupManifestProtocolVersion reports support for reading segmented
 	// snapshot manifests (0 = none, 1 = v4).
-	BackupManifestProtocolVersion int `json:"backupManifestProtocolVersion"`
-	BackupSeedProtocolVersion     int `json:"backupSeedProtocolVersion"`
+	BackupManifestProtocolVersion int  `json:"backupManifestProtocolVersion"`
+	BackupSeedProtocolVersion     int  `json:"backupSeedProtocolVersion"`
+	BackupSeedAutoSlice           bool `json:"backupSeedAutoSlice,omitempty"`
 }
 
 // BackupCommandRequest is sent from the agent to the backup helper.
@@ -100,6 +101,24 @@ func IsQueuedWorkload(commandType string) bool {
 	return false
 }
 
+// SeedStopGrace is the time reserved for publishing a checkpoint on request.
+// Automatic slicing follows ordinary cancellation and gets no such grace.
+func (req BackupCommandRequest) SeedStopGrace() time.Duration {
+	if req.CommandType != CommandBackupRun {
+		return 0
+	}
+	var p struct {
+		Seed *struct {
+			AutoSlice          bool `json:"autoSlice"`
+			StopPublishSeconds int  `json:"stopPublishSeconds"`
+		} `json:"seed"`
+	}
+	if json.Unmarshal(req.Payload, &p) != nil || p.Seed == nil || p.Seed.AutoSlice {
+		return 0
+	}
+	return time.Duration(min(900, max(1, p.Seed.StopPublishSeconds))) * time.Second
+}
+
 // BackupCommandResult is sent from the backup helper to the agent.
 type BackupCommandResult struct {
 	CommandID  string `json:"commandId"`
@@ -114,16 +133,25 @@ type BackupCommandResult struct {
 // Current/Total are bytes for backup_run; restore keeps its existing meaning
 // (see RestoreFromSnapshotContext's progress callback). FilesDone/FilesTotal
 // are populated for backup_run, backup_verify and backup_test_restore;
-// restore progress doesn't report a file count, hence omitempty. Verify and
+// restore reports completed files and bytes separately. Verify and
 // test-restore progress (phase "verifying" / "test_restore") carry manifest
 // entries finished in both Current/Total and FilesDone/FilesTotal.
 type BackupProgress struct {
-	CommandID  string `json:"commandId"`
-	Phase      string `json:"phase"`
-	Current    int64  `json:"current"` // bytes done (backup_run) — restore keeps its existing meaning
-	Total      int64  `json:"total"`   // bytes total
-	FilesDone  int    `json:"filesDone,omitempty"`
-	FilesTotal int    `json:"filesTotal,omitempty"`
+	CommandID       string `json:"commandId"`
+	Phase           string `json:"phase"`
+	Activity        string `json:"activity,omitempty"`
+	WriterWaitUntil string `json:"writerWaitUntil,omitempty"`
+	Current         int64  `json:"current"` // bytes uploaded (backup_run) — restore keeps its existing meaning
+	Total           int64  `json:"total"`   // bytes total
+	PhaseFiles      int    `json:"phaseFiles,omitempty"`
+	FilesDone       int    `json:"filesDone,omitempty"`
+	FilesTotal      int    `json:"filesTotal,omitempty"`
+	// Completed restore counts, independent of the current phase's units.
+	// Pointers distinguish zero completed from a legacy helper.
+	FilesRestored *int   `json:"filesRestored,omitempty"`
+	BytesRestored *int64 `json:"bytesRestored,omitempty"`
+	// Logical backup bytes including reused files, or cumulative restore I/O including checking and installation.
+	BytesProcessed int64 `json:"bytesProcessed,omitempty"`
 	// VerifiedFiles/VerifiedBytes (backup_run only) count files, and their
 	// source bytes, the run has finished checking before deciding whether to
 	// upload them: the resume pass over the checkpoint journal and the
@@ -140,17 +168,20 @@ type BackupProgress struct {
 	// while the run is in flight (#3006) instead of learning it only from the
 	// terminal result — a result that can be lost in transit (#3001, #2998),
 	// stranding the uploaded objects with no restore point.
-	SnapshotID            string `json:"snapshotId,omitempty"`
-	SeedPhase             string `json:"seedPhase,omitempty"`
-	SeedFilesInventoried  int64  `json:"seedFilesInventoried,omitempty"`
-	SeedBytesInventoried  int64  `json:"seedBytesInventoried,omitempty"`
-	SeedInventoryComplete bool   `json:"seedInventoryComplete,omitempty"`
-	SeedFilesCovered      int64  `json:"seedFilesCovered,omitempty"`
-	SeedBytesCovered      int64  `json:"seedBytesCovered,omitempty"`
-	SliceSecondsLeft      int64  `json:"sliceSecondsLeft,omitempty"`
-	SliceCallsLeft        int64  `json:"sliceCallsLeft,omitempty"`
-	SliceObjectsLeft      int64  `json:"sliceObjectsLeft,omitempty"`
-	SliceStopReason       string `json:"sliceStopReason,omitempty"`
+	SnapshotID                 string `json:"snapshotId,omitempty"`
+	SeedPhase                  string `json:"seedPhase,omitempty"`
+	SeedFilesInventoried       *int64 `json:"seedFilesInventoried,omitempty"`
+	SeedEntriesInventoried     int64  `json:"seedEntriesInventoried,omitempty"`
+	SeedBytesInventoried       int64  `json:"seedBytesInventoried,omitempty"`
+	SeedInventoryComplete      bool   `json:"seedInventoryComplete,omitempty"`
+	SeedFilesCovered           int64  `json:"seedFilesCovered,omitempty"`
+	SeedFilesCoveredOnly       *int64 `json:"seedFilesCoveredOnly,omitempty"`
+	SeedBytesCovered           *int64 `json:"seedBytesCovered,omitempty"`
+	SeedBytesCoveredCumulative bool   `json:"seedBytesCoveredCumulative,omitempty"`
+	SliceSecondsLeft           int64  `json:"sliceSecondsLeft,omitempty"`
+	SliceCallsLeft             int64  `json:"sliceCallsLeft,omitempty"`
+	SliceObjectsLeft           int64  `json:"sliceObjectsLeft,omitempty"`
+	SliceStopReason            string `json:"sliceStopReason,omitempty"`
 }
 
 // VerifyCommandTimeout is the BASE time the agent waits for the helper to

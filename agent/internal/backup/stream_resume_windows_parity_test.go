@@ -133,9 +133,9 @@ func traceJoinWindows(t *testing.T, identity string, fixture []byte, files []bac
 	var journal *snapshotJournal
 	var resumed bool
 	if budget == 0 {
-		journal, resumed, err = openSnapshotJournalAt(path, identity, time.Hour)
+		journal, resumed, err = openSnapshotJournalAt(testJournalPath(t, path), identity, time.Hour)
 	} else {
-		journal, resumed, err = openSpoolingJournal(path, identity, time.Hour, w, budget)
+		journal, resumed, err = openSpoolingJournal(testJournalPath(t, path), identity, time.Hour, w, budget)
 	}
 	if err != nil || !resumed {
 		t.Fatalf("resume=%v: %v", resumed, err)

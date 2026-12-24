@@ -910,6 +910,35 @@ describe('GET /approvals/pending', () => {
     expect(body2.nextCursor).toBeNull();
   });
 
+  it('orders the whole waiting set by expiry with sort=expiringSoonest, across pages', async () => {
+    const soon = Date.now() + 60_000;
+    const row = (id: string, createdOffset: number, expiresOffset: number) => ({
+      approval: buildPendingApproval({
+        id,
+        createdAt: new Date(Date.UTC(2026, 7, 5, 12, 0, createdOffset)),
+        expiresAt: new Date(soon + expiresOffset * 1000),
+      }),
+      intent: null,
+    });
+    // Newest first, as the query returns them; the oldest expires first.
+    const rows = [row('r4', 4, 30), row('r3', 3, 20), row('r2', 2, 20), row('r1', 1, 10)];
+    mockPendingJoinResolves(rows);
+
+    const body1 = await (await buildApp().request('/approvals/pending?limit=2&sort=expiringSoonest')).json();
+    expect(body1.approvals.map((a: any) => a.id)).toEqual(['r1', 'r2']);
+    const body2 = await (await buildApp().request(
+      `/approvals/pending?limit=2&sort=expiringSoonest&cursor=${encodeURIComponent(body1.nextCursor)}`,
+    )).json();
+    expect(body2.approvals.map((a: any) => a.id)).toEqual(['r3', 'r4']);
+    expect(body2.nextCursor).toBeNull();
+  });
+
+  it('answers 400 for a link that is not a request id', async () => {
+    mockPendingJoinResolves([]);
+    expect((await buildApp().request('/approvals/pending?intentId=nope')).status).toBe(400);
+    expect((await buildApp().request('/approvals/pending?approvalId=nope')).status).toBe(400);
+  });
+
   it('caps limit at 50 even when a larger limit is requested', async () => {
     const rows = Array.from({ length: 3 }, (_, i) => ({
       approval: buildPendingApproval({ id: `cap-${i}`, createdAt: new Date(Date.now() - i * 1000) }),

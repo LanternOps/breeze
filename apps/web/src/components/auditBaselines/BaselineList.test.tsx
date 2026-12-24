@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import BaselineList from './BaselineList';
 import type { Baseline } from './BaselineFormModal';
 import { fetchWithAuth } from '../../stores/auth';
-import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -91,59 +90,98 @@ describe('BaselineList active toggle org scoping', () => {
   });
 });
 
-describe('BaselineList delete confirmation (#3531)', () => {
-  const toastMock = vi.mocked(showToast);
-  const listFetches = () =>
-    fetchWithAuthMock.mock.calls.filter(
-      ([url, init]) => String(url).startsWith('/audit-baselines?') && !(init as RequestInit | undefined)?.method
-    ).length;
-
-  function route(deleteStatus: number, deleteBody: unknown) {
+// The switch sends what it changes. The rest of the row may be older than what
+// is stored, because someone else can edit the baseline while this list is open.
+describe('BaselineList active switch changes only the active state', () => {
+  beforeEach(() => {
     fetchWithAuthMock.mockReset();
-    toastMock.mockReset();
     orgStoreState.currentOrgId = 'org-1';
-    fetchWithAuthMock.mockImplementation(async (_url, init) => {
-      if ((init as RequestInit | undefined)?.method === 'DELETE') {
-        return { ok: deleteStatus < 400, status: deleteStatus, json: async () => deleteBody } as unknown as Response;
-      }
-      return jsonResponse({ data: [existing] });
-    });
-  }
-
-  async function openAndConfirm() {
-    render(<BaselineList />);
-    await screen.findByText('Windows CIS L1');
-    await userEvent.click(screen.getByTitle('Delete'));
-    const heading = await screen.findByRole('heading', { name: 'Delete Baseline' });
-    const dialog = heading.parentElement as HTMLElement;
-    const confirm = Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Delete')!;
-    await userEvent.click(confirm);
-  }
-
-  it.each([
-    [500, { error: 'Delete blew up' }, 'Delete blew up'],
-    [403, { error: 'Insufficient permissions' }, 'Insufficient permissions'],
-  ])('%i: toasts, keeps the modal open, does not refetch the list', async (status, body, message) => {
-    route(status, body);
-    await openAndConfirm();
-
-    await waitFor(() =>
-      expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message }))
-    );
-    expect(fetchWithAuthMock).toHaveBeenCalledWith(
-      '/audit-baselines/baseline-1',
-      expect.objectContaining({ method: 'DELETE' })
-    );
-    expect(screen.getByRole('heading', { name: 'Delete Baseline' })).toBeInTheDocument();
-    expect(listFetches()).toBe(1);
   });
 
-  it('success: refetches and closes the modal', async () => {
-    route(200, { success: true });
-    await openAndConfirm();
+  it.each([
+    ['a template baseline', 'cis_l1', true, 'Active'],
+    ['a custom baseline', 'custom', false, 'Inactive']
+  ] as const)('sends the id and the new value for %s', async (_label, profile, isActive, button) => {
+    const row: Baseline = { ...existing, profile, isActive, settings: { 'auditpol:Logon': 'Success' } };
+    fetchWithAuthMock.mockImplementation(async (_url, init) =>
+      (init as RequestInit | undefined)?.method === 'POST' ? jsonResponse({}) : jsonResponse({ data: [row] })
+    );
+    render(<BaselineList />);
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Delete Baseline' })).toBeNull());
-    expect(listFetches()).toBe(2);
-    expect(toastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    await userEvent.click(await screen.findByRole('button', { name: button }));
+
+    // orgId only says where to look the row up; the switch cannot change it.
+    await waitFor(() =>
+      expect(postBody()).toEqual({ id: 'baseline-1', orgId: 'org-other', isActive: !isActive })
+    );
+  });
+
+  it("keeps a second person's newer settings and name", async () => {
+    // The server merges what a request sends into the stored row.
+    let stored: Baseline = { ...existing, settings: { 'auditpol:Logon': 'Success' } };
+    fetchWithAuthMock.mockImplementation(async (_url, init) => {
+      if ((init as RequestInit | undefined)?.method !== 'POST') return jsonResponse({ data: [stored] });
+      stored = { ...stored, ...JSON.parse(String((init as RequestInit).body)) };
+      return jsonResponse(stored);
+    });
+    render(<BaselineList />);
+    const toggle = await screen.findByRole('button', { name: 'Active' });
+
+    // The second person saves while the first still has the old list open.
+    const newer = { 'auditpol:Logon': 'Success and Failure' };
+    stored = { ...stored, name: 'Renamed by B', settings: newer };
+    await userEvent.click(toggle);
+
+    expect(await screen.findByRole('button', { name: 'Inactive' })).toBeInTheDocument();
+    expect(screen.getByText('Renamed by B')).toBeInTheDocument();
+    expect(stored).toMatchObject({ name: 'Renamed by B', settings: newer, isActive: false });
+  });
+});
+
+// The list answer says whether the caller may change baselines.
+describe('BaselineList for a caller limited to some sites', () => {
+  beforeEach(() => {
+    fetchWithAuthMock.mockReset();
+  });
+
+  it('disables the switch and offers no create or edit', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing], canManage: false }));
+    render(<BaselineList />);
+
+    expect(await screen.findByText('Windows CIS L1')).toBeInTheDocument();
+    expect(screen.getByTestId('audit-baselines-read-only')).toHaveTextContent('Your access is limited to some sites');
+    expect(screen.getAllByRole('button')).toEqual([screen.getByRole('button', { name: 'Active' })]);
+    expect(screen.getByRole('button', { name: 'Active' })).toBeDisabled();
+    expect(screen.queryByTitle('Edit')).toBeNull();
+  });
+
+  it('does not suggest creating one when there are none', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [], canManage: false }));
+    render(<BaselineList />);
+
+    expect(await screen.findByText('No baselines configured.')).toBeInTheDocument();
+    expect(screen.queryByText(/Create one/)).toBeNull();
+  });
+
+  it('offers everything when the caller may change them', async () => {
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing], canManage: true }));
+    render(<BaselineList />);
+
+    expect(await screen.findByRole('button', { name: 'Active' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New Baseline' })).toBeInTheDocument();
+    expect(screen.getByTitle('Edit')).toBeInTheDocument();
+    expect(screen.queryByTestId('audit-baselines-read-only')).toBeNull();
+  });
+});
+
+// The API has no route that deletes a baseline, so the page does not offer it.
+describe('BaselineList offers no delete', () => {
+  it('shows Edit but no Delete on a row', async () => {
+    fetchWithAuthMock.mockReset();
+    fetchWithAuthMock.mockResolvedValue(jsonResponse({ data: [existing] }));
+    render(<BaselineList />);
+
+    expect(await screen.findByTitle('Edit')).toBeInTheDocument();
+    expect(screen.queryByTitle('Delete')).toBeNull();
   });
 });

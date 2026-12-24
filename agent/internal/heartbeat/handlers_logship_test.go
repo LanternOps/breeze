@@ -231,9 +231,7 @@ func TestHandleSetLogLevelCanaryLine(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			buf := &syncBuffer{}
-			logging.Init("text", "debug", buf)
-			t.Cleanup(func() { logging.Init("text", "info", nil) })
+			buf := captureLog(t, "debug")
 			overridePath := ""
 			if tc.persist {
 				overridePath = filepath.Join(t.TempDir(), logging.LevelOverrideFileName)

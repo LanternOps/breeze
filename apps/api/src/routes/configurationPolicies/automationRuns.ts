@@ -56,6 +56,11 @@ automationRunRoutes.get(
       // client starts again from the first page.
       return c.json({ error: 'The cursor is not a run of this list', code: 'invalid_cursor' }, 400);
     }
-    return c.json({ data: result.data, pagination: { limit: query.limit, nextCursor: result.nextCursor } });
+    return c.json({
+      data: result.data,
+      pagination: { limit: query.limit, nextCursor: result.nextCursor },
+      // #13838: covered and dropped occurrences per trigger and day, last 7 days.
+      triggerCounters: result.triggerCounters,
+    });
   },
 );

@@ -16,6 +16,7 @@ export type Hold = string; // 'table.column' | 'transient:<holder name>' | 'excl
  * the exact number of calls in it, and where the values it seals go.
  */
 export const SEAL_FUNCTIONS: Record<string, { calls: number; holds: Hold[] }> = {
+  'apps/api/src/services/ticketMailbox/imapConnection.ts#connectImapMailbox': { calls: 1, holds: ['ticket_mailbox_connections.imap_password_encrypted'] },
   'apps/api/scripts/manifest-key-rotation.ts#runPrepare': { calls: 1, holds: ['manifest_signing_keys.private_key_enc'] },
   'apps/api/src/extensions/stageExtension.ts#defaultStageExtension': { calls: 1, holds: ['excluded:extension-host-bridge'] },
   'apps/api/src/jobs/s1Sync.ts#upsertDiscoveredSites': { calls: 1, holds: ['s1_org_mappings.registration_token'] },
@@ -73,8 +74,7 @@ export const SEAL_FUNCTIONS: Record<string, { calls: number; holds: Hold[] }> = 
   'apps/api/src/services/trustPage/attestationKeys.ts#generateTrustKey': { calls: 1, holds: ['trust_signing_keys.private_key_enc'] },
   'apps/api/src/services/unifi/unifiCollectorService.ts#upsertCollector': { calls: 1, holds: ['unifi_collectors.local_api_key_encrypted'] },
   'apps/api/src/services/unifi/unifiCollectorService.ts#upsertSelfHostedController': { calls: 1, holds: ['unifi_collectors.local_api_key_encrypted'] },
-  // A replacement also mirrors the first key into the legacy column until the switchover.
-  'apps/api/src/services/unifi/unifiKeyService.ts#sealUnifiKey': { calls: 1, holds: ['unifi_integration_keys.api_key_encrypted', 'unifi_integrations.api_key_encrypted'] },
+  'apps/api/src/services/unifi/unifiKeyService.ts#sealUnifiKey': { calls: 1, holds: ['unifi_integration_keys.api_key_encrypted'] },
   'ee/workspace/src/services/credentialService.ts#createCredentialService': { calls: 1, holds: ['workspace_sources.credential_enc'] },
   'packages/extension-sdk/src/server.ts#<top-level>': { calls: 1, holds: ['excluded:sdk-interface'] },
 };
@@ -96,9 +96,10 @@ export const SEAL_WRAPPERS: Record<string, { holds: Hold[]; callers: Record<stri
   'apps/api/src/services/actionIntents/resultSecrets.ts#sealActionResultSecrets': { holds: ['transient:action_intents.result'], callers: { 'apps/api/src/jobs/intentReleaseWorker.ts': 1 } },
   'apps/api/src/services/actionIntents/secretBearingTools.ts#sealToolSecrets': { holds: ['transient:action_intents.result'], callers: { 'apps/api/src/jobs/intentReleaseWorker.ts': 2, 'apps/api/src/services/aiAgentSdkTools.ts': 2 } },
   'apps/api/src/services/agentCommandRelay.ts#dispatchClaimedCommandOnce': { holds: ['transient:redis:agent-command-relay'], callers: { 'apps/api/src/services/wisp/unattendedDelivery.ts': 1 } },
-  'apps/api/src/services/agentCommandRelay.ts#dispatchCommandToAgent': { holds: ['transient:redis:agent-command-relay'], callers: { 'apps/api/src/jobs/backupWorker.ts': 1, 'apps/api/src/jobs/discoveryWorker.ts': 1, 'apps/api/src/jobs/monitorWorker.ts': 1, 'apps/api/src/jobs/pamActuationWorker.ts': 1, 'apps/api/src/jobs/snmpWorker.ts': 1, 'apps/api/src/routes/tunnelRelayState.ts': 1, 'apps/api/src/services/agentRouting.ts': 2, 'apps/api/src/services/assetProbeRun.ts': 1, 'apps/api/src/services/callerVerification/deliverers/workstation.ts': 1, 'apps/api/src/services/commandQueue.ts': 2, 'apps/api/src/services/dispatchDeviceCommand.ts': 1, 'apps/api/src/services/quickSupportEnd.ts': 1, 'apps/api/src/services/remoteSessionOperatorEnd.ts': 1, 'apps/api/src/services/remoteSessionTeardown.ts': 3, 'apps/api/src/services/scriptCancellation.ts': 1, 'apps/api/src/services/scriptDispatch.ts': 1, 'apps/api/src/services/topology/diagnosticDelivery.ts': 1 } },
+  'apps/api/src/services/agentCommandRelay.ts#dispatchCommandToAgent': { holds: ['transient:redis:agent-command-relay'], callers: { 'apps/api/src/jobs/backupWorker.ts': 1, 'apps/api/src/jobs/discoveryWorker.ts': 1, 'apps/api/src/jobs/monitorWorker.ts': 1, 'apps/api/src/jobs/pamActuationWorker.ts': 1, 'apps/api/src/jobs/snmpWorker.ts': 1, 'apps/api/src/routes/tunnelRelayState.ts': 1, 'apps/api/src/services/agentRouting.ts': 1, 'apps/api/src/services/assetProbeRun.ts': 1, 'apps/api/src/services/callerVerification/deliverers/workstation.ts': 1, 'apps/api/src/services/commandQueue.ts': 2, 'apps/api/src/services/commandReconcile.ts': 1, 'apps/api/src/services/dispatchDeviceCommand.ts': 1, 'apps/api/src/services/quickSupportEnd.ts': 1, 'apps/api/src/services/remoteSessionOperatorEnd.ts': 1, 'apps/api/src/services/remoteSessionTeardown.ts': 3, 'apps/api/src/services/scriptCancellation.ts': 1, 'apps/api/src/services/scriptDispatch.ts': 1, 'apps/api/src/services/topology/diagnosticDelivery.ts': 1 } },
   'apps/api/src/services/agentCommandRelay.ts#sealRelayCommand': { holds: ['transient:redis:agent-command-relay'], callers: {} },
   'apps/api/src/services/aiModels/connectionKeys.ts#encryptConnectionKey': { holds: ['partner_ai_connections.api_key_encrypted'], callers: { 'apps/api/src/services/aiModels/connectionRemap.ts': 1, 'apps/api/src/services/aiModels/connections.ts': 3 } },
+  'apps/api/src/services/ticketMailbox/imapConnection.ts#connectImapMailbox': { holds: ['ticket_mailbox_connections.imap_password_encrypted'], callers: { 'apps/api/src/routes/tickets/mailboxConnect.ts': 1 } },
   'apps/api/src/services/autopay/linkTokens.ts#mintBillingLinkToken': { holds: ['billing_link_tokens.token_ct'], callers: { 'apps/api/src/services/autopay/bankPayment.ts': 1, 'apps/api/src/services/autopay/cardExpiryCheck.ts': 1, 'apps/api/src/services/autopay/chargingNotice.ts': 2, 'apps/api/src/services/autopay/enrollmentLifecycle.ts': 3, 'apps/api/src/services/autopay/paymentNotices.ts': 2, 'apps/api/src/services/autopay/setupCompletion.ts': 2 } },
   'apps/api/src/services/backupProviders/credentials.ts#encryptProviderCredentials': { holds: ['backup_provider_connections.credentials_encrypted'], callers: { 'apps/api/src/routes/backup/providers.ts': 2 } },
   'apps/api/src/services/backupStorageCredentialHistory.ts#recordCredentialChange': { holds: ['backup_storage_credential_history.sealed_previous_secret'], callers: { 'apps/api/src/routes/backup/configs.ts': 3 } },
@@ -150,7 +151,7 @@ export const SEAL_WRAPPERS: Record<string, { holds: Hold[]; callers: Record<stri
   'apps/api/src/services/unifi/unifiCollectorService.ts#upsertCollector': { holds: ['unifi_collectors.local_api_key_encrypted'], callers: { 'apps/api/src/routes/unifi/index.ts': 1 } },
   'apps/api/src/services/unifi/unifiCollectorService.ts#upsertSelfHostedController': { holds: ['unifi_collectors.local_api_key_encrypted'], callers: { 'apps/api/src/routes/unifi/index.ts': 1 } },
   'apps/api/src/services/unifi/unifiKeyService.ts#addKey': { holds: ['unifi_integration_keys.api_key_encrypted'], callers: { 'apps/api/src/routes/unifi/keys.ts': 2 } },
-  'apps/api/src/services/unifi/unifiKeyService.ts#sealUnifiKey': { holds: ['unifi_integration_keys.api_key_encrypted', 'unifi_integrations.api_key_encrypted'], callers: { 'apps/api/src/services/unifi/unifiConnectionService.ts': 1 } },
-  'apps/api/src/services/unifi/unifiKeyService.ts#updateKey': { holds: ['unifi_integration_keys.api_key_encrypted', 'unifi_integrations.api_key_encrypted'], callers: { 'apps/api/src/routes/unifi/keys.ts': 2 } },
+  'apps/api/src/services/unifi/unifiKeyService.ts#sealUnifiKey': { holds: ['unifi_integration_keys.api_key_encrypted'], callers: { 'apps/api/src/services/unifi/unifiConnectionService.ts': 1 } },
+  'apps/api/src/services/unifi/unifiKeyService.ts#updateKey': { holds: ['unifi_integration_keys.api_key_encrypted'], callers: { 'apps/api/src/routes/unifi/keys.ts': 2 } },
   'ee/workspace/src/services/credentialService.ts#createCredentialService': { holds: ['workspace_sources.credential_enc'], callers: { 'ee/workspace/src/index.ts': 1, 'ee/workspace/src/routes/agent.ts': 1, 'ee/workspace/src/routes/sources.ts': 2 } },
 };

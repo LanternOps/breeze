@@ -8,7 +8,7 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { useOrgStore } from '../../stores/orgStore';
 
 const fetchWithAuthMock = vi.hoisted(() => vi.fn());

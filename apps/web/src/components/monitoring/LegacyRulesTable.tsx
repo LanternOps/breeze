@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
@@ -6,7 +6,8 @@ import { ActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { fetchAllPages, ListFetchError } from '@/lib/fetchAllPages';
+import { useListLoad, type ListLoadResult } from './useListLoad';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -26,36 +27,25 @@ type LegacyRule = {
   systemManaged?: boolean;
 };
 
+/** Every rule that needs conversion: the route answers at most 100 (#14905). */
+async function loadRules(): Promise<ListLoadResult<LegacyRule>> {
+  let truncated = false;
+  // #7206: the API excludes monitor-managed and built-in system anchor rules
+  // (so its count agrees with this list); the filter below mirrors it.
+  const all = await fetchAllPages<LegacyRule>(async (page, limit) => {
+    const response = await fetchWithAuth(`/alerts/rules?limit=${limit}&needsConversion=true&page=${page}`);
+    if (!response.ok) throw new ListFetchError(response.status, `Alert rules read failed (status ${response.status})`);
+    return response.json();
+  }, { strictShape: true, onTruncated: () => { truncated = true; } });
+  if (all === null) throw new Error('Alert rules response was empty');
+  return { data: all.filter((rule) => rule.managedByMonitorId == null && rule.systemManaged !== true), truncated };
+}
+
 export default function LegacyRulesTable({ onConverted }: { onConverted?: () => void }) {
   const { t } = useTranslation(['monitoring', 'common']);
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [rows, setRows] = useState<LegacyRule[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const { data: rows, status, truncated, reload } = useListLoad(loadRules);
   const [converting, setConverting] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-
-  const fetchRules = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      // #7206: the API excludes monitor-managed and built-in system anchor rules
-      // (so its count agrees with this list); the client filter below mirrors it.
-      const response = await fetchWithAuth('/alerts/rules?limit=200&needsConversion=true');
-      if (!response.ok) throw new Error(stableT('monitoring:legacy.errors.fetch'));
-      const data = await response.json();
-      const all: LegacyRule[] = Array.isArray(data?.data) ? data.data : [];
-      setRows(all.filter((rule) => rule.managedByMonitorId == null && rule.systemManaged !== true));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : stableT('monitoring:legacy.errors.fetch'));
-    } finally {
-      setLoading(false);
-    }
-  }, [stableT]);
-
-  useEffect(() => {
-    void fetchRules();
-  }, [fetchRules]);
 
   const handleConvert = async (rule: LegacyRule) => {
     setConverting(rule.id);
@@ -79,7 +69,7 @@ export default function LegacyRulesTable({ onConverted }: { onConverted?: () => 
       onConverted?.();
       const monitorId = data?.data?.monitorId;
       if (monitorId) void navigateTo(`/alerts/monitors/${monitorId}`);
-      else void fetchRules();
+      else reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('monitoring:legacy.errors.convert') });
@@ -94,13 +84,25 @@ export default function LegacyRulesTable({ onConverted }: { onConverted?: () => 
 
   return (
     <div className="space-y-6" data-testid="legacy-rules-table">
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
+      {status === 'error' && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+        >
+          <span>{t('monitoring:legacy.errors.fetch')}</span>
+          <button type="button" data-testid="legacy-rules-retry" onClick={reload} className="font-medium underline">
+            {t('common:actions.retry')}
+          </button>
         </div>
       )}
 
-      {!loading && rows.length === 0 && !error && (
+      {truncated && (
+        <p className="text-sm text-muted-foreground" data-testid="legacy-rules-truncated">
+          {t('monitoring:legacy.truncated')}
+        </p>
+      )}
+
+      {status === 'success' && rows.length === 0 && !truncated && (
         <div className="rounded-md border border-dashed p-6 text-center">
           <p className="text-sm text-muted-foreground">{t('monitoring:legacy.empty')}</p>
         </div>

@@ -264,10 +264,13 @@
   },
   "ticketPartsCard": {
     "title": "Pièces",
+    "loadFailed": "Impossible de charger les pièces.",
+    "refreshFailed": "Impossible d’actualiser les pièces. La liste n’est peut-être plus à jour.",
     "empty": "Aucune pièce.",
     "nonBillableSuffix": " · non facturable",
     "marginTitle": "Marge",
-    "deletePrompt": "Supprimer ?",
+    "deleteConfirmTitle": "Supprimer la pièce ?",
+    "deleteConfirmMessage": "{{description}} ({{quantity}} × {{price}}) sera définitivement retiré du billet. Cette action est irréversible.",
     "addPart": "Ajouter une pièce",
     "fromCatalogPrefix": "À partir du catalogue :",
     "unlink": "Dissocier",
@@ -276,6 +279,12 @@
     "unitPrice": "Prix unitaire",
     "costPlaceholder": "Coût (optionnel)",
     "cost": "Coût",
+    "missing": {
+      "description": "Saisissez une description.",
+      "quantity": "Saisissez une quantité supérieure à 0.",
+      "unitPrice": "Saisissez un prix unitaire de 0 ou plus.",
+      "cost": "Saisissez un coût de 0 ou plus, ou laissez vide."
+    },
     "billable": "Facturable",
     "update": "Mettre à jour",
     "toast": {
@@ -288,10 +297,14 @@
       "deleteFailed": "Impossible de supprimer la pièce",
       "deleted": "Pièce supprimée",
       "deleteFailedSentence": "Impossible de supprimer la pièce."
-    }
+    },
+    "linkedUnnamed": "article lié",
+    "catalogUnread": "Le catalogue n'a pas pu être lu. Vous pouvez toujours saisir la pièce à la main."
   },
   "ticketTimeBilling": {
     "title": "Temps et facturation",
+    "loadFailed": "Impossible de charger le temps et la facturation.",
+    "refreshFailed": "Une partie du temps et de la facturation n’a pas pu être chargée. Les informations affichées sont peut-être incomplètes ou obsolètes.",
     "totalTime": "Temps total",
     "billable": "Facturable",
     "timeAmount": "Durée",
@@ -303,6 +316,21 @@
     "startTimer": "Démarrer le minuteur",
     "logTime": "Consigner du temps",
     "minutes": "Minutes",
+    "minutesMissing": "Saisissez les minutes travaillées, 1 ou plus.",
+    "minutesTooMany": "Une entrée peut durer 24 heures au maximum.",
+    "minutesTooLong": "Ce jour peut contenir au maximum {{max}}. Saisissez moins ou modifiez le début.",
+    "day": "Jour travaillé",
+    "dayMissing": "Choisissez le jour où le travail a été fait.",
+    "dayInFuture": "Le jour ne peut pas être dans le futur.",
+    "dayTooEarly": "Choisissez un jour entre le {{from}} et aujourd’hui.",
+    "start": "Début",
+    "startInFuture": "L’entrée se terminerait dans le futur.",
+    "savedSpan": "Sera enregistrée de {{start}} à {{end}}",
+    "endDay": "L’entrée se termine le {{day}}.",
+    "timesheetDay": "La feuille de temps place cette entrée au {{day}}.",
+    "invoiceDay": "Les factures la comptent au {{day}}, le jour où elle se termine.",
+    "chooseTicket": "Billet auquel le temps se rapporte",
+    "ticketMissing": "Choisissez le billet auquel le temps se rapporte.",
     "rate": "Taux horaire",
     "rateWithCurrency": "Taux horaire ({{currency}})",
     "rateInvalid": "Saisissez un taux de 0 ou plus.",
@@ -310,11 +338,16 @@
     "descriptionPlaceholder": "Description (optionnelle)",
     "techFallback": "Technicien",
     "running": "En cours",
+    "entryCount_one": "{{count}} entrée",
+    "entryCount_other": "{{count}} entrées",
+    "entriesShown": "Les {{shown}} entrées les plus récentes sur {{total}}",
+    "showMoreEntries": "Afficher plus d’entrées",
     "toast": {
       "startTimerFailed": "Impossible de démarrer le minuteur.",
       "logFailed": "Impossible d’enregistrer le temps",
       "logged": "Temps enregistré",
       "logFailedSentence": "Impossible de noter le temps.",
+      "notKnown": "Aucune réponse n’est arrivée ; on ignore donc si l’enregistrement a eu lieu. Vérifiez les entrées avant de réessayer.",
       "deleted": "Entrée de temps supprimée",
       "deleteFailed": "Impossible de supprimer l’entrée de temps."
     },
@@ -351,6 +384,12 @@
     "createTicket": "Créer un billet",
     "convertToTicket": "Convertir en billet",
     "dismiss": "Ignorer",
+    "dismissDialog": {
+      "title": "Ignorer ce courriel?",
+      "message": "« {{subject}} » de {{sender}} quitte la file de révision et ne devient pas un billet.",
+      "confirm": "Ignorer le courriel",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le courriel a été ignoré. La file est relue."
+    },
     "prev": "Précédent",
     "pageOf": "Page {{page}} de {{totalPages}}",
     "pickOrgFirst": "Choisissez d’abord une organisation.",
@@ -400,37 +439,53 @@
   "ticketFormFields": {
     "selectPlaceholder": "Sélectionner..."
   },
+  "ticketFilters": {
+    "assignee": "Personne assignée",
+    "assigneeHeld": {
+      "title": "Cet onglet détermine déjà la personne assignée",
+      "description": "Votre filtre indique aussi une personne assignée; rien n’a donc été chargé. Retirez cette condition pour charger la liste. Vos autres filtres et la recherche sont conservés.",
+      "remove": "Retirer le filtre de personne assignée"
+    },
+    "nameNotKnown": "{{field}} : nom inconnu",
+    "refused": {
+      "nested": "Les conditions sur les billets ne peuvent être jointes que par ET, hors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "notHere": "La liste des billets ne peut pas être filtrée par ceci"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Réponses non lues",
     "waitingForTechnician": "En attente d’un technicien",
     "title": "Billets",
+    "siteDevicesTitle": "Billets des appareils de cet emplacement",
     "createTicket": "Créer un billet",
     "reviewQueue": "File de révision",
     "archived": "Archivé",
     "searchPlaceholder": "Rechercher des billets",
-    "filterByPriority": "Filtrer par priorité",
-    "allPriorities": "Toutes les priorités",
-    "filterByCategory": "Filtrer par catégorie",
-    "allCategories": "Toutes les catégories",
     "assigneeLockedTitle": "Cet onglet filtre déjà par personne assignée",
-    "filterByAssignee": "Filtrer par personne assignée",
-    "allAssignees": "Toutes les personnes assignées",
     "sortTickets": "Trier les billets",
     "loadFailed": "Les billets n’ont pas été chargés.",
-    "selectAll": "Sélectionner tout",
+    "selectAll": "Sélectionner les {{count}} affichés",
+    "notOnThisPage_one": "{{count}} n’est pas sur cette page",
+    "notOnThisPage_other": "{{count}} ne sont pas sur cette page",
+    "someNotOnPage_one": "{{count}} d’entre eux n’est pas sur cette page.",
+    "someNotOnPage_other": "{{count}} d’entre eux ne sont pas sur cette page.",
+    "itNotOnPage": "Il n’est pas sur cette page.",
     "selectedCount": "{{count}} sélectionné",
     "selectedCount_one": "{{count}} sélectionné",
     "selectedCount_other": "{{count}} sélectionnés",
     "clearSelection": "Effacer la sélection",
     "noSelection": "Choisissez un billet. Utilisez j/k pour naviguer et Entrée pour développer.",
     "ticketNotInView": "Le billet {{number}} n’est pas dans cette vue.",
+    "ticketNotLoaded": "Le billet {{number}} n’a pas pu être chargé.",
+    "ticketNotOnPage": "Le billet {{number}} n’est pas sur cette page.",
     "movedToClosed": {
       "message": "{{status}} — maintenant sous {{tab}}",
       "view": "Voir dans {{tab}}"
     },
     "ticketingSettings": "Paramètres de billetterie",
     "assignFailed": "Assignation échouée. Réessayez.",
-    "assignedToYou": "Vous a été attribué",
+    "assignedToYou": "Le billet {{number}} vous a été attribué",
     "restoreFailed": "Échec de la restauration. Réessayez.",
     "ticketRestored": "Billet rétabli",
     "tabs": {
@@ -471,6 +526,11 @@
       "unassign": "Désattribuer",
       "setStatusAria": "Définir le statut en bloc",
       "setStatus": "Définir le statut...",
+      "chooseFirst": "Choisissez d’abord une personne ou un statut.",
+      "tooMany": "{{max}} billets au maximum peuvent être modifiés à la fois.",
+      "running": "La dernière modification est encore en cours.",
+      "loading": "La liste est encore en cours de chargement.",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si les billets ont été modifiés. Vérifiez-les avant de réessayer.",
       "updateFailed": "La mise à jour en masse a échoué. Réessayez.",
       "deleteFailed": "La suppression massive a échoué. Réessayez.",
       "updatedPast": "mis à jour",
@@ -492,6 +552,13 @@
         "other": "autres erreurs"
       }
     },
+    "bulkCloseDialog": {
+      "title_one": "Fermer {{count}} billet?",
+      "title_other": "Fermer {{count}} billets?",
+      "message_one": "{{count}} d’entre eux a des étapes de liste de vérification non terminées.",
+      "message_other": "{{count}} d’entre eux ont des étapes de liste de vérification non terminées.",
+      "confirm": "Fermer quand même"
+    },
     "bulkDeleteDialog": {
       "title": "Supprimer {{count}} billet ?",
       "title_one": "Supprimer {{count}} billet ?",
@@ -499,8 +566,6 @@
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
       "confirm": "Supprimer les billets"
     },
-    "filterByType": "Filtrer par type",
-    "allTypes": "Tous les types",
     "showMerged": "Afficher les fusionnés",
     "shortcutsButton": "Raccourcis",
     "announce": {
@@ -530,7 +595,8 @@
     "assignee": "Personne assignée",
     "unassigned": "Non attribué",
     "mspStaff": "Personnel du MSP",
-    "assigneeValue": "Personne assignée : {{assignee}} ✕",
+    "assigneeValue": "Responsable : {{assignee}}",
+    "unassignPerson": "Retirer l’attribution à {{assignee}}",
     "source": "Source",
     "dueDate": "Date d’échéance",
     "waitingOn": "En attente",
@@ -558,6 +624,8 @@
     },
     "invoice": {
       "create": "Créer une facture",
+      "totalsLoading": "Les totaux de temps et de facturation du billet sont en cours de chargement.",
+      "totalsNotLoaded": "Impossible de charger les totaux de temps et de facturation du billet. Réessayez d’abord ci-dessus.",
       "creating": "Création…",
       "createFailed": "Impossible de créer une facture à partir de ce billet.",
       "created": "Projet de facture créé",
@@ -569,6 +637,7 @@
       "missingRateHeading": "Entrées de temps sans taux horaire (non facturées — définissez un taux puis recréez la facture) :",
       "missingRateEntry": "{{description}} — {{hours}} h",
       "setRate": "Définir un taux dans la feuille de temps",
+      "setRateFor": "Définir un taux dans la feuille de temps pour {{description}}",
       "heldForHourBlock_one": "{{count}} saisie de temps ({{hours}} heures) est retenue pour la banque d'heures de cette organisation et sera facturée à la clôture de la période de la banque.",
       "heldForHourBlock_other": "{{count}} saisies de temps ({{hours}} heures) sont retenues pour la banque d'heures de cette organisation et seront facturées à la clôture de la période de la banque."
     },
@@ -578,6 +647,8 @@
       "selectOrganization": "Sélectionner une organisation...",
       "confirm": "Déplacer",
       "failed": "Échec du déplacement. Réessayez.",
+      "moved": "Billet déplacé vers {{organization}}",
+      "notKnown": "Aucune réponse n’est arrivée; on ne sait donc pas si le billet a été déplacé. Il est relu.",
       "blockedCurrency": "Ce billet comporte {{timeCount}} entrées de temps non facturées et {{partCount}} pièces non facturées évaluées en {{sourceCurrency}}, mais {{targetOrg}} facture en {{targetCurrency}}. Facturez-les d’abord, ou déplacez quand même : les montants restent en {{sourceCurrency}} et ne peuvent être facturés que sur un brouillon en {{sourceCurrency}}.",
       "acceptCurrency": "Je comprends que ces montants restent en {{sourceCurrency}} et ne sont pas convertis.",
       "moveAnyway": "Déplacer quand même"
@@ -770,6 +841,7 @@
     "toast": {
       "statusUpdated": "Statut mis à jour",
       "statusUpdateFailed": "Mise à jour de statut échouée. Réessayez.",
+      "statusChangeNotSaved": "Changement de statut non enregistré. Ajoutez la note et résolvez pour l'enregistrer.",
       "ticketResolved": "Billet résolu",
       "resolveFailed": "Impossible de résoudre. Réessayez.",
       "replyFailed": "Réponse échouée. Réessayez.",
@@ -992,6 +1064,7 @@
     "searching": "Recherche en cours…",
     "searchFailed": "La recherche a échoué. Réessayez.",
     "noResults": "Aucun ticket correspondant.",
+    "firstMatches": "Seules les {{shown}} premières correspondances sont affichées.",
     "changePick": "Choisir un autre ticket",
     "addSubmit": "Ajouter le lien",
     "adding": "Ajout en cours…",
@@ -1034,6 +1107,8 @@
     "position": "{{index}} sur {{total}}",
     "previous": "Billet précédent",
     "next": "Billet suivant",
+    "firstOnPage": "C’est le premier billet de cette page",
+    "lastOnPage": "C’est le dernier billet de cette page",
     "more": "Plus d'actions",
     "sections": "Sections du billet",
     "tabs": {

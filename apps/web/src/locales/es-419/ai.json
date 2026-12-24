@@ -16,6 +16,26 @@
     "pendingApproverTitle": "Esperando a un aprobador",
     "selfApproveTitle": "Se requiere tu aprobación",
     "pendingApproverDescription": "Esta acción necesita aprobación en el área de Aprobaciones o en la aplicación móvil de Breeze.",
+    "askReason": {
+      "standing_instruction": "Se pregunta porque una instrucción permanente abarca un dispositivo de esta solicitud",
+      "chat_paused": "Se pregunta porque este chat está en pausa",
+      "pause_unknown": "Se pregunta porque Breeze no pudo comprobar si este chat está en pausa",
+      "outside_plan": "Se pregunta porque este no es el siguiente paso del plan aprobado",
+      "many_devices": "Se pregunta porque alcanza {{count}} dispositivos",
+      "all_customers": "Se pregunta porque puede afectar a todas las organizaciones del partner",
+      "runs_as_admin": "Se pregunta porque se ejecuta en el dispositivo como administrador",
+      "remote_control": "Se pregunta porque toma el control remoto de un dispositivo",
+      "customer_sees": "Se pregunta porque puede llegar a un cliente o a un usuario final",
+      "changes_access": "Se pregunta porque cambia cuentas o accesos",
+      "affects_billing": "Se pregunta porque afecta la facturación",
+      "reads_private": "Se pregunta porque puede leer datos privados del dispositivo",
+      "lowers_protection": "Se pregunta porque quita una protección de seguridad",
+      "cannot_undo": "Se pregunta porque no se puede deshacer",
+      "changes_policy": "Se pregunta porque esto cambia una política",
+      "runs_on_its_own": "Se pregunta porque esto cambia lo que se ejecuta automáticamente",
+      "changes_alerting": "Se pregunta porque esto cambia las alertas o el monitoreo",
+      "needs_approver": "Se pregunta porque este tipo de acción necesita un aprobador"
+    },
     "timeRemaining": "{{minutes}} minutos {{seconds}} segundos restantes",
     "urgentWarning": "Quedan menos de 30 segundos. Esta solicitud será rechazada automáticamente.",
     "progressLabel": "Tiempo restante antes de que se deniegue automáticamente",
@@ -86,7 +106,8 @@
     "waiting": "Esperando respuesta...",
     "placeholder": "Pregunta por sus dispositivos...",
     "stopResponse": "Detener respuesta",
-    "send": "Enviar mensaje"
+    "send": "Enviar mensaje",
+    "armed": "Se enviará cuando termine esta respuesta. Esc para retenerlo."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +118,8 @@
     "unattendedRelease": "Revisado por el revisor de scripts de la IA y publicado sin una tarjeta de aprobación.",
     "openScriptProposal": "Abrir la propuesta para ver sus ejecuciones o guardarla en la biblioteca",
     "pauseAi": "Pausa AI",
+    "paused": "Este chat está en pausa. Cada cambio pide aprobación primero.",
+    "resumeAi": "Reanudar",
     "quickActions": {
       "serverHealth": {
         "label": "Comprobar el estado del servidor",
@@ -312,7 +335,11 @@
       "ruleNameRequired": "Cada regla DLP personalizada necesita un nombre",
       "invalidPattern": "La regla DLP \"{{ruleName}}\" tiene un patrón no válido; corríjalo antes de guardar",
       "save": "No se pudo guardar la política",
-      "load": "No se pudo cargar la política de la organización."
+      "load": "No se pudo cargar la política de la organización.",
+      "loadUsers": "No se pudieron cargar los usuarios de esta organización.",
+      "limitRange": "Ingrese un número entero de {{min}} a {{max}}.",
+      "wholeOrBlank": "Ingrese un número entero de {{min}} a {{max}} o deje el campo en blanco.",
+      "amountOrBlank": "Ingrese un importe de {{min}} a {{max}} con dos decimales como máximo, o deje el campo en blanco para no tener límite."
     },
     "messages": {
       "saved": "Política guardada"
@@ -385,7 +412,12 @@
     "matchCount_other": "{{count}} coincide en la muestra",
     "patternCompiles": "Compilaciones de patrones: agregue una muestra de prueba arriba para ver coincidencias",
     "patternError": "Error de patrón: {{error}}",
-    "savePolicy": "Guardar política"
+    "savePolicy": "Guardar política",
+    "titleFor": "Política de {{organization}}",
+    "unsavedConfirm": "Esta política tiene cambios sin guardar. ¿Salir y descartarlos?",
+    "discardTitle": "¿Descartar los cambios de esta política?",
+    "discardMessage": "Los cambios no se han guardado. Al salir de la política se descartan.",
+    "discardConfirm": "Descartar cambios"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -514,10 +546,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "No se pudo realizar un borrador automático de esta conversación; puede completar el ticket manualmente.",
-      "createTicket": "No se pudo crear el ticket."
+      "createTicket": "No se pudo crear el ticket.",
+      "restore": "No se pudo cargar esta conversación.",
+      "restoreHint": "Sus mensajes siguen guardados. Vuelva a intentarlo para leerlos."
     },
     "createTicket": "Crear ticket",
-    "dismiss": "Descartar"
+    "dismiss": "Descartar",
+    "conversation": "Conversación"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -727,6 +762,7 @@
       "opening": "Abriendo…",
       "grantEnded": "Wisp ya no está activado para este alcance. Confirma que eres tú para volver a activarlo.",
       "unattendedReadsTitle": "Activar las lecturas sin supervisión",
+      "eventLogsTitle": "Permitir que Wisp lea más registros de eventos",
       "actingTitle": "Dejar que Wisp actúe dentro de la política",
       "actingExplain": "Esto permite que Wisp reinicie un servicio detenido sin preguntar, pero solo donde tu política de agentes de IA lo permita y dos personas hayan promovido ese tipo de reinicio. Puedes bajar este nivel en cualquier momento.",
       "actingNeedsFactor": "Para activarlo necesitas una passkey o una app de autenticación. Configura una primero en tu perfil.",
@@ -770,6 +806,10 @@
         "registryKey": "Leer una clave del registro",
         "registryValue": "Leer un valor del registro",
         "securityLog": "Buscar en el registro de eventos de seguridad",
+        "eventLogs": "Buscar en estos registros de eventos: Aplicación, WMI, Windows Hello, inicio de sesión de Microsoft Entra, Hyper-V, impresión y tareas programadas, y búsquedas filtradas en Sistema e Instalación",
+        "eventLogsNote": "Los programas escriben su propio texto en estos registros, así que pueden contener datos personales o una contraseña. Los registros de PowerShell siempre piden confirmación.",
+        "eventLogsNew": "Nuevo: esta opción también puede abarcar más registros de eventos, como Aplicación, Hyper-V y los de inicio de sesión. Wisp seguirá pidiendo confirmación antes de leerlos hasta que lo confirmes.",
+        "eventLogsConfirm": "Revisar y confirmar",
         "deviceNote": "Guardar una nota sobre un dispositivo",
         "applies": "Se aplica a las conversaciones nuevas y a las nuevas ejecuciones en segundo plano."
       },
@@ -832,6 +872,8 @@
       "resumeFailed": "No se pudo reanudar Wisp",
       "unattendedReadsOn": "Lecturas sin supervisión activadas",
       "unattendedReadsOnFailed": "No se pudieron activar las lecturas sin supervisión",
+      "eventLogsOn": "Wisp ya puede leer estos registros de eventos sin pedir confirmación",
+      "eventLogsOnFailed": "No se pudieron agregar estos registros de eventos",
       "unattendedReadsOff": "Lecturas sin supervisión desactivadas",
       "unattendedReadsOffFailed": "No se pudieron desactivar las lecturas sin supervisión",
       "summaryRefineOn": "Notas de sesión activadas",
@@ -1014,7 +1056,8 @@
       },
       "cancel": "Cancelar revisión programada",
       "cancelled": "Revisión programada cancelada",
-      "cancelFailed": "No se pudo cancelar la revisión programada."
+      "cancelFailed": "No se pudo cancelar la revisión programada.",
+      "labelledUntil": "{{label}} · hasta {{time}}"
     },
     "welcome": {
       "title": "Estoy revisando {{scope}}.",
@@ -1100,6 +1143,13 @@
         "patch_install": "instalar parches",
         "any_change": "hacer cualquier cambio"
       }
+    },
+    "nextMoves": {
+      "label": "Respuestas rápidas",
+      "accept": "Sí, adelante",
+      "acceptPrompt": "Sí, adelante.",
+      "about": "Más sobre {{name}}",
+      "aboutPrompt": "Cuéntame más sobre {{name}}."
     }
   },
   "wispConcerns": {

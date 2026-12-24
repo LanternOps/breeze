@@ -1,5 +1,5 @@
 import { checkpointRestoreRefusal } from '@breeze/shared';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
 import { eq, and, inArray } from 'drizzle-orm';
@@ -78,6 +78,23 @@ const vmIdParamSchema = z.object({
 });
 
 export const hypervRoutes = new Hono();
+
+/** No answer in time says nothing about the outcome: the host may still finish the command. */
+function hostDidNotAnswer(c: Context, details: { backupJobId?: string } = {}) {
+  // Never 502 or 504: the proxy in front replaces such answers with its own page,
+  // and the code is lost (routes/systemTools/fileBrowserHelpers.ts).
+  return c.json({ error: 'The host did not answer in time', code: 'command_timeout', ...details }, 503);
+}
+
+/**
+ * True when no answer came: the command timed out here, or the agent lost the
+ * helper that ran it (its texts are in agent/internal/sessionbroker). What the
+ * helper started can go on without it.
+ */
+function isUnanswered(result: { status: string; error?: string | null }): boolean {
+  return result.status === 'timeout' || (result.status === 'failed'
+    && /session closed while waiting for response|sessionbroker: command timed out/.test(result.error ?? ''));
+}
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
@@ -279,20 +296,25 @@ hypervRoutes.post(
         500
       );
     }
+    if (result.status === 'timeout') return hostDidNotAnswer(c);
 
     // Parse discovered VMs and upsert into the database. D20-A: the manual
     // "parse once, unwrap again if it's still a string" here is exactly what
     // parseAgentJsonStdout does — replaced with the shared implementation so
     // every forwarded-helper route (mssql.ts too) tolerates a double-encoded
     // stdout from any agent still on a pre-D20-B build the same way.
+    // `discovery` tells the caller what became of the result: an empty list is
+    // also sent when the host's answer held no list at all.
     let discoveredVMs: any[] = [];
+    let read = false;
     try {
       if (result.stdout) {
         const parsed = parseAgentJsonStdout(result.stdout);
+        read = Array.isArray(parsed) || parsed === null; // a nil list marshals to `null`
         discoveredVMs = Array.isArray(parsed) ? parsed : [];
       }
     } catch {
-      return c.json({ data: result.stdout });
+      return c.json({ data: result.stdout, discovery: { outcome: 'unreadable' } });
     }
 
     if (Array.isArray(discoveredVMs)) {
@@ -344,7 +366,11 @@ hypervRoutes.post(
       details: { vmCount: discoveredVMs.length },
     });
 
-    return c.json({ vms: discoveredVMs, total: discoveredVMs.length });
+    return c.json({
+      vms: discoveredVMs,
+      total: discoveredVMs.length,
+      discovery: read ? { outcome: 'stored', found: discoveredVMs.length } : { outcome: 'unreadable' },
+    });
   }
 );
 
@@ -512,6 +538,40 @@ hypervRoutes.post(
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return tenantInactiveRefusalResponse(c);
     }
+    const auditDetails = {
+      vmName: payload.vmName,
+      consistencyType: payload.consistencyType,
+      ...('backupMethod' in methodPayload ? { backupMethod: methodPayload.backupMethod } : {}),
+    };
+    // Never sent, and the command is closed: no result can come, so the job
+    // fails now instead of holding up the next backup of the host.
+    if (result.neverSent) {
+      const error = 'The backup was never sent to the host, so it did not run';
+      await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, error));
+      writeRouteAudit(c, {
+        orgId,
+        action: 'hyperv.backup',
+        resourceType: 'device',
+        resourceId: payload.deviceId,
+        result: 'failure',
+        details: { ...auditDetails, backupJobId: backupJob.id, code: 'command_not_sent' },
+      });
+      return c.json({ error, code: 'command_not_sent', backupJobId: backupJob.id }, 503);
+    }
+    // No answer in time says nothing about the backup, so nothing is recorded
+    // on the job: it stays open, and a late result of the host completes it
+    // (services/commandResultHandlers.ts, handleProviderBackedBackupResult).
+    if (result.status === 'timeout') {
+      writeRouteAudit(c, {
+        orgId,
+        action: 'hyperv.backup',
+        resourceType: 'device',
+        resourceId: payload.deviceId,
+        result: 'dispatched',
+        details: { ...auditDetails, backupJobId: backupJob.id, code: 'command_timeout' },
+      });
+      return hostDidNotAnswer(c, { backupJobId: backupJob.id });
+    }
 
     // Phase 3 — record the reply, each write in a short context of its own.
     let snapshotDbId: string | null = null;
@@ -583,11 +643,7 @@ hypervRoutes.post(
       action: 'hyperv.backup',
       resourceType: 'device',
       resourceId: payload.deviceId,
-      details: {
-        vmName: payload.vmName,
-        consistencyType: payload.consistencyType,
-        ...('backupMethod' in methodPayload ? { backupMethod: methodPayload.backupMethod } : {}),
-      },
+      details: auditDetails,
     });
 
     return c.json({
@@ -826,7 +882,7 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
-    if (result.status === 'failed') {
+    if (result.status === 'failed' && !isUnanswered(result)) {
       return c.json(
         { error: result.error || 'Checkpoint operation failed' },
         500
@@ -845,6 +901,7 @@ hypervRoutes.post(
         checkpointName: payload.checkpointName,
       },
     });
+    if (isUnanswered(result)) return hostDidNotAnswer(c);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;
@@ -909,7 +966,7 @@ hypervRoutes.post(
     if (isTenantInactiveRefusal(result)) {
       return tenantInactiveRefusalResponse(c);
     }
-    if (result.status === 'failed') {
+    if (result.status === 'failed' && !isUnanswered(result)) {
       return c.json(
         { error: result.error || 'VM state change failed' },
         500
@@ -927,6 +984,7 @@ hypervRoutes.post(
         targetState: payload.state,
       },
     });
+    if (isUnanswered(result)) return hostDidNotAnswer(c);
 
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) : null;

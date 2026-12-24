@@ -1,7 +1,9 @@
 import type { FilterCondition, FilterConditionGroup, FilterFieldDefinition, FilterOperator } from '@breeze/shared';
 import { FILTER_FIELDS } from '../filters/filterFields';
-import { OPERATOR_LABELS } from '../filters/OperatorSelector';
+import { operatorLabel as operatorText } from '../filters/OperatorSelector';
 import { formatHeldDateTime } from '../../lib/filterDateTime';
+import { i18n } from '@/lib/i18n';
+import { filterValueLabel } from '../filters/filterValueLabels';
 
 interface LegacyDeviceGroupRule {
   id: string;
@@ -55,8 +57,8 @@ export function legacyRulesToFilterConditions(rules: LegacyDeviceGroupRule[]): F
   return { operator: 'AND', conditions };
 }
 
-/** Field key -> its label and type (the type picks how a value reads). */
-type FieldLabels = ReadonlyMap<string, { label: string; type?: string }>;
+/** Field key -> its definition (the label, and the type and fixed values that pick how a value reads). */
+type FieldLabels = ReadonlyMap<string, FilterFieldDefinition>;
 
 /** Id -> name tables for the org/site/group fields (same shape the /devices chips use). */
 export interface DescribeLookups {
@@ -73,7 +75,7 @@ const LOOKUP_KEY_BY_FIELD: Record<string, keyof DescribeLookups> = {
 
 
 const fieldLabels = (fields: readonly FilterFieldDefinition[]): FieldLabels =>
-  new Map(fields.map(field => [field.key, { label: field.label, type: field.type }]));
+  new Map(fields.map(field => [field.key, field]));
 const FIELD_LABELS: FieldLabels = fieldLabels(FILTER_FIELDS);
 
 export const NO_VALUE_OPERATORS: FilterOperator[] = ['isNull', 'isNotNull', 'isEmpty', 'isNotEmpty'];
@@ -82,9 +84,9 @@ function isConditionGroup(entry: FilterCondition | FilterConditionGroup): entry 
   return entry !== null && typeof entry === 'object' && Array.isArray((entry as FilterConditionGroup).conditions);
 }
 
-function formatFilterValue(value: unknown, names?: ReadonlyMap<string, string>): string {
+function formatFilterValue(value: unknown, names?: ReadonlyMap<string, string>, field?: FilterFieldDefinition): string {
   if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.map(item => formatFilterValue(item, names)).filter(Boolean).join(', ');
+  if (Array.isArray(value)) return value.map(item => formatFilterValue(item, names, field)).filter(Boolean).join(', ');
   if (typeof value === 'object') {
     const record = value as Record<string, unknown>;
     if ('name' in record && 'version' in record) return `${record.name} ${record.version}`.trim();
@@ -93,7 +95,10 @@ function formatFilterValue(value: unknown, names?: ReadonlyMap<string, string>):
     return '';
   }
   const raw = String(value);
-  return names?.get(raw) ?? raw;
+  // A group the lookup does not list is gone or not readable: say so rather than show its id (#14316).
+  if (names && field?.key === 'groupId' && !names.has(raw)) return i18n.t('common:filters.value.unknownGroup');
+  // A fixed value or a yes/no reads as its label, as on the chips (#14387).
+  return names?.get(raw) ?? filterValueLabel(field, value);
 }
 
 function describeEntry(
@@ -109,7 +114,7 @@ function describeEntry(
 
   const known = labels.get(entry.field);
   const fieldLabel = known?.label ?? entry.field;
-  const operatorLabel = OPERATOR_LABELS[entry.operator] ?? entry.operator;
+  const operatorLabel = operatorText(entry.operator);
   if (NO_VALUE_OPERATORS.includes(entry.operator)) return `${fieldLabel} ${operatorLabel}`;
 
   const table = lookups?.[LOOKUP_KEY_BY_FIELD[entry.field]];
@@ -117,7 +122,7 @@ function describeEntry(
   // A date-time reads as the local time the value input shows.
   const value = known?.type === 'datetime' && typeof entry.value === 'string'
     ? formatHeldDateTime(entry.value)
-    : formatFilterValue(entry.value, names);
+    : formatFilterValue(entry.value, names, known);
   return value ? `${fieldLabel} ${operatorLabel} ${value}` : '';
 }
 

@@ -167,6 +167,8 @@ export const GATED_COMMAND_TYPES = [
   'registry_keys',
   'registry_set',
   'registry_values',
+  // #14130: installs a named or the latest version as SYSTEM.
+  'repair_package',
   'restart_service',
   'rollback_patches',
   'run_script',
@@ -212,6 +214,9 @@ export const GATED_COMMAND_TYPES = [
   'vault_configure',
   'vault_status',
   'vault_sync',
+  // #14130: settling a saved snapshot can run a restore install as SYSTEM,
+  // so this is not a read-only lifecycle command.
+  'verify_packages',
   'vm_instant_boot',
   'vm_restore_estimate',
   'vm_restore_from_backup',

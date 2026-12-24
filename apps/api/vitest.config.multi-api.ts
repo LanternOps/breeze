@@ -1,11 +1,12 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * Two real API processes (#13656 W5a0). Drives the running stack of
- * docker/docker-compose.multi-api.test.yml over HTTP and WebSocket, and kills
- * one of its containers. Run by .github/workflows/multi-api.yml, or by hand:
- * the commands are in the overlay's header. Excluded from vitest.config.ts; it
- * never skips itself, so without the stack it fails.
+ * Two real API processes (#13656 W5a0, W5a). Drives the running stack of the
+ * shipped multi-API override under docker/docker-compose.multi-api.test.yml
+ * over HTTP and WebSocket, and kills one of its containers. Run by
+ * .github/workflows/multi-api.yml, or by hand: the commands are in the
+ * overlay's header. Excluded from vitest.config.ts; it never skips itself, so
+ * without the stack it fails.
  */
 export default defineConfig({
   test: {

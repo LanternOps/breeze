@@ -16,6 +16,26 @@
     "pendingApproverTitle": "In attesa di un approvatore",
     "selfApproveTitle": "È richiesta la tua approvazione",
     "pendingApproverDescription": "Questa azione richiede l'approvazione nell'area Approvazioni o nell'app mobile Breeze.",
+    "askReason": {
+      "standing_instruction": "Richiesta dovuta a un’istruzione permanente che riguarda un dispositivo di questa richiesta",
+      "chat_paused": "Richiesta dovuta al fatto che questa chat è in pausa",
+      "pause_unknown": "Richiesta dovuta al fatto che Breeze non ha potuto verificare se questa chat è in pausa",
+      "outside_plan": "Richiesta dovuta al fatto che questo non è il passaggio successivo del piano approvato",
+      "many_devices": "Richiesta dovuta al fatto che riguarda {{count}} dispositivi",
+      "all_customers": "Richiesta dovuta al fatto che può riguardare tutte le organizzazioni del partner",
+      "runs_as_admin": "Richiesta dovuta al fatto che viene eseguita sul dispositivo come amministratore",
+      "remote_control": "Richiesta dovuta al fatto che prende il controllo remoto di un dispositivo",
+      "customer_sees": "Richiesta dovuta al fatto che può raggiungere un cliente o un utente finale",
+      "changes_access": "Richiesta dovuta al fatto che modifica account o accessi",
+      "affects_billing": "Richiesta dovuta al fatto che incide sulla fatturazione",
+      "reads_private": "Richiesta dovuta al fatto che può leggere dati privati sul dispositivo",
+      "lowers_protection": "Richiesta dovuta al fatto che rimuove una protezione di sicurezza",
+      "cannot_undo": "Richiesta dovuta al fatto che non si può annullare",
+      "changes_policy": "Richiesta dovuta al fatto che modifica un criterio",
+      "runs_on_its_own": "Richiesta dovuta al fatto che modifica ciò che viene eseguito automaticamente",
+      "changes_alerting": "Richiesta dovuta al fatto che modifica gli avvisi o il monitoraggio",
+      "needs_approver": "Richiesta dovuta al fatto che questo tipo di azione richiede un approvatore"
+    },
     "timeRemaining": "{{minutes}} minuti e {{seconds}} secondi rimanenti",
     "urgentWarning": "Meno di 30 secondi rimanenti. Questa richiesta verrà rifiutata automaticamente.",
     "progressLabel": "Tempo rimanente prima del rifiuto automatico",
@@ -86,7 +106,8 @@
     "waiting": "In attesa della risposta...",
     "placeholder": "Chiedi informazioni sui tuoi dispositivi...",
     "stopResponse": "Interrompi risposta",
-    "send": "Invia messaggio"
+    "send": "Invia messaggio",
+    "armed": "Verrà inviato al termine di questa risposta. Esc per trattenerlo."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +118,8 @@
     "unattendedRelease": "Verificato dal revisore di script dell'IA e rilasciato senza una scheda di approvazione.",
     "openScriptProposal": "Apri la proposta per vederne le esecuzioni o salvarla nella libreria",
     "pauseAi": "Metti in pausa l'AI",
+    "paused": "Questa chat è in pausa. Ogni modifica chiede prima l'approvazione.",
+    "resumeAi": "Riprendi",
     "quickActions": {
       "serverHealth": {
         "label": "Controlla integrità server",
@@ -312,7 +335,11 @@
       "ruleNameRequired": "Ogni regola DLP personalizzata richiede un nome",
       "invalidPattern": "La regola DLP \"{{ruleName}}\" contiene un pattern non valido — correggilo prima di salvare",
       "save": "Impossibile salvare il criterio",
-      "load": "Impossibile caricare il criterio dell'organizzazione."
+      "load": "Impossibile caricare il criterio dell'organizzazione.",
+      "loadUsers": "Impossibile caricare gli utenti di questa organizzazione.",
+      "limitRange": "Inserisci un numero intero da {{min}} a {{max}}.",
+      "wholeOrBlank": "Inserisci un numero intero da {{min}} a {{max}} oppure lascia vuoto il campo.",
+      "amountOrBlank": "Inserisci un importo da {{min}} a {{max}} con al massimo due decimali oppure lascia vuoto il campo per non avere limiti."
     },
     "messages": {
       "saved": "Criterio salvato"
@@ -385,7 +412,12 @@
     "matchCount_other": "{{count}} corrispondenze nel campione",
     "patternCompiles": "Il pattern viene compilato — aggiungi un campione di test sopra per vedere le corrispondenze",
     "patternError": "Errore pattern: {{error}}",
-    "savePolicy": "Salva criterio"
+    "savePolicy": "Salva criterio",
+    "titleFor": "Criteri per {{organization}}",
+    "unsavedConfirm": "Questi criteri contengono modifiche non salvate. Uscire e annullarle?",
+    "discardTitle": "Eliminare le modifiche a questi criteri?",
+    "discardMessage": "Le modifiche non sono state salvate. Uscendo dai criteri andranno perse.",
+    "discardConfirm": "Elimina modifiche"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -514,10 +546,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Impossibile generare automaticamente una bozza da questa conversazione — puoi compilare il ticket manualmente.",
-      "createTicket": "Impossibile creare il ticket."
+      "createTicket": "Impossibile creare il ticket.",
+      "restore": "Impossibile caricare questa conversazione.",
+      "restoreHint": "I messaggi sono ancora salvati. Riprova per leggerli."
     },
     "createTicket": "Crea ticket",
-    "dismiss": "Ignora"
+    "dismiss": "Ignora",
+    "conversation": "Conversazione"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -727,6 +762,7 @@
       "opening": "Apertura…",
       "grantEnded": "Wisp non è più attivo per questo ambito. Conferma la tua identità per riattivarlo.",
       "unattendedReadsTitle": "Attiva le letture non presidiate",
+      "eventLogsTitle": "Consenti a Wisp di leggere altri registri eventi",
       "actingTitle": "Consenti a Wisp di agire entro il criterio",
       "actingExplain": "Questo consente a Wisp di riavviare un servizio fermo senza chiedere, ma solo dove il criterio dell’agente IA lo consente e due persone hanno promosso quel tipo di riavvio. Puoi abbassare questo livello in qualsiasi momento.",
       "actingNeedsFactor": "Per attivarlo serve una passkey o un’app di autenticazione. Configurane prima una nel tuo profilo.",
@@ -770,6 +806,10 @@
         "registryKey": "Leggere una chiave del registro",
         "registryValue": "Leggere un valore del registro",
         "securityLog": "Cercare nel registro eventi di sicurezza",
+        "eventLogs": "Cercare in questi registri eventi: Applicazione, WMI, Windows Hello, accesso a Microsoft Entra, Hyper-V, stampa e attività pianificate, e ricerche filtrate in Sistema e Installazione",
+        "eventLogsNote": "I programmi scrivono il proprio testo in questi registri, che possono quindi contenere dati personali o una password. Per i registri di PowerShell viene sempre chiesta conferma.",
+        "eventLogsNew": "Novità: questa opzione può includere anche altri registri eventi, come Applicazione, Hyper-V e i registri di accesso. Wisp continua a chiedere prima di leggerli finché non confermi.",
+        "eventLogsConfirm": "Rivedi e conferma",
         "deviceNote": "Salvare una nota su un dispositivo",
         "applies": "Si applica alle nuove conversazioni e alle nuove esecuzioni in background."
       },
@@ -832,6 +872,8 @@
       "resumeFailed": "Impossibile riprendere Wisp",
       "unattendedReadsOn": "Letture non presidiate attivate",
       "unattendedReadsOnFailed": "Impossibile attivare le letture non presidiate",
+      "eventLogsOn": "Ora Wisp può leggere questi registri eventi senza chiedere",
+      "eventLogsOnFailed": "Impossibile aggiungere questi registri eventi",
       "unattendedReadsOff": "Letture non presidiate disattivate",
       "unattendedReadsOffFailed": "Impossibile disattivare le letture non presidiate",
       "summaryRefineOn": "Note di sessione attivate",
@@ -1014,7 +1056,8 @@
       },
       "cancel": "Annulla controllo programmato",
       "cancelled": "Controllo programmato annullato",
-      "cancelFailed": "Impossibile annullare il controllo programmato."
+      "cancelFailed": "Impossibile annullare il controllo programmato.",
+      "labelledUntil": "{{label}} · fino a {{time}}"
     },
     "welcome": {
       "title": "Sto dando un’occhiata a {{scope}}.",
@@ -1100,6 +1143,13 @@
         "patch_install": "installare patch",
         "any_change": "apportare qualsiasi modifica"
       }
+    },
+    "nextMoves": {
+      "label": "Risposte rapide",
+      "accept": "Sì, procedi",
+      "acceptPrompt": "Sì, procedi.",
+      "about": "Altro su {{name}}",
+      "aboutPrompt": "Dimmi di più su {{name}}."
     }
   },
   "wispConcerns": {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TICKET_ATTACHMENT_LIMITS } from '../constants/ticketAttachments';
+import { TIME_ENTRY_MAX_MINUTES, TIME_ENTRY_TOO_LONG_MESSAGE } from '../constants/timeEntryLimits';
 import { retiredLabourPricingFields } from './retiredLabourPricing';
 import { positiveMoneyAmountSchema } from './ticketApproval';
 
@@ -19,6 +20,16 @@ export const TICKET_TYPES = ['incident', 'service_request', 'problem', 'change']
 export const ticketTypeSchema = z.enum(TICKET_TYPES);
 export type TicketType = z.infer<typeof ticketTypeSchema>;
 export type TicketStatus = z.infer<typeof ticketStatusSchema>;
+
+// Lifecycle per spec §2 (docs/superpowers/specs/ticketing/2026-06-09-native-ticketing-design.md). Closed/resolved reopen only to 'open'; any active status can short-circuit to resolved/closed. The API enforces this table (409 INVALID_TRANSITION) and the web status select offers only these targets.
+export const TICKET_STATUS_TRANSITIONS: Record<TicketStatus, readonly TicketStatus[]> = {
+  new: ['open', 'pending', 'on_hold', 'resolved', 'closed'],
+  open: ['pending', 'on_hold', 'resolved', 'closed'],
+  pending: ['open', 'on_hold', 'resolved', 'closed'],
+  on_hold: ['open', 'pending', 'resolved', 'closed'],
+  resolved: ['open', 'closed'],
+  closed: ['open']
+};
 export type TicketPriority = z.infer<typeof ticketPrioritySchema>;
 
 // #7900 W02: ticket-to-ticket links (ticket_links). A stored row reads
@@ -122,7 +133,7 @@ export const createTicketFromChatSchema = z
     description: z.string().max(50_000).optional(),
     status: z.enum(['open', 'resolved']),
     resolutionNote: z.string().max(50_000).optional(),
-    timeMinutes: z.number().int().min(0).max(24 * 60),
+    timeMinutes: z.number().int().min(0).max(TIME_ENTRY_MAX_MINUTES, TIME_ENTRY_TOO_LONG_MESSAGE),
     billable: z.boolean().optional(),
     priority: ticketPrioritySchema.optional(),
   })
@@ -291,6 +302,9 @@ export const listTicketsQuerySchema = z.object({
   statusGroup: z.enum(['open', 'closed']).optional(),
   orgId: z.string().guid().optional(),
   deviceId: z.string().guid().optional(),
+  // #14528: tickets whose device is currently at this site. Device-less
+  // tickets are excluded under this filter only.
+  siteId: z.string().guid().optional(),
   assignee: z.union([z.literal('me'), z.literal('unassigned'), z.string().guid()]).optional(),
   categoryId: z.string().guid().optional(),
   // #7900: `?ticketType=incident,change` (comma list; a repeated key works
@@ -328,7 +342,7 @@ export const ticketCategoryInputSchema = z.object({
   // #4615 / spec §3.1: applied server-side at stamp time when the entry has
   // no workTypeId. The work type selects a row in the resolved billing profile.
   defaultWorkTypeId: z.string().uuid().nullable().optional(),
-  defaultTimeEntryMinutes: z.number().int().min(1).max(1440).nullable().optional(),
+  defaultTimeEntryMinutes: z.number().int().min(1).max(TIME_ENTRY_MAX_MINUTES).nullable().optional(),
   sortOrder: z.number().int().optional(),
   isActive: z.boolean().optional()
 });

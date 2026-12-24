@@ -20,6 +20,7 @@ import { errorKindOf, throwIfNotOk, type LoadErrorKind } from '@/lib/httpError';
 import { friendlyFetchError } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { DeviceListScopeGate } from '../devices/list/DeviceListScopeGate';
 import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
@@ -151,6 +152,15 @@ export function quickFilter(
   return requires ? { id, label, condition, requires } : { id, label, condition };
 }
 
+/**
+ * Whether a quick filter needs a security report to match: it selects on one of
+ * the report's readings. The escrowed key is read from the key table and needs
+ * no report, so a device with a key and no report can match it.
+ */
+const readsSecurityStatus = (filter: QuickFilter): boolean =>
+  [filter.condition, ...(filter.requires ?? [])].some(
+    (cond) => cond.field.startsWith('securityStatus.') && cond.field !== 'securityStatus.recoveryKeyEscrowed');
+
 /** The operating system quick filters, on the catalog's `osType`. */
 export function osQuickFilters(labels: { windows: string; macos: string; linux: string }): QuickFilter[] {
   return (['windows', 'macos', 'linux'] as const).map((os) =>
@@ -219,6 +229,11 @@ export function Blank({ testId }: { testId?: string }) {
   return <span className="text-muted-foreground" data-testid={testId}>-</span>;
 }
 
+/** The page's own reading of a device that never sent a security report: said, not left blank. */
+export function NotReported({ testId, t }: { testId?: string; t: TFunction<'security'> }) {
+  return <span className="text-sm text-muted-foreground" data-testid={testId}>{t('security:securityDeviceList.notReported')}</span>;
+}
+
 // ---------------------------------------------------------------------------
 // The list
 // ---------------------------------------------------------------------------
@@ -271,15 +286,17 @@ export function SecurityDeviceList({
   testId,
 }: SecurityDeviceListProps) {
   const { t } = useTranslation('security');
-  const currentOrgId = useOrgStore((state) => state.currentOrgId);
-  const context = useMemo<DeviceListContext>(
-    () => (currentOrgId ? { scope: 'org', orgId: currentOrgId } : { scope: 'all' }),
-    [currentOrgId],
-  );
   const allQuickFilters = useMemo(
     () => [
       ...quickFilters,
-      { id: NOT_REPORTED_QUICK_FILTER_ID, label: t('security:securityDeviceList.notReported'), condition: NOT_REPORTED_CONDITION },
+      {
+        id: NOT_REPORTED_QUICK_FILTER_ID,
+        label: t('security:securityDeviceList.notReported'),
+        condition: NOT_REPORTED_CONDITION,
+        // A device with a reading has sent a report: it is one choice with the
+        // page's reading filters, whatever their field (#14436).
+        excludes: quickFilters.filter(readsSecurityStatus).map((filter) => filter.id),
+      },
     ],
     [quickFilters, t],
   );
@@ -288,6 +305,8 @@ export function SecurityDeviceList({
     [emptyText],
   );
   return (
+    <DeviceListScopeGate empty={emptyState}>
+      {(context) => (
     <HostedDeviceList
       context={context}
       onDevicesChanged={onDevicesChanged}
@@ -295,6 +314,8 @@ export function SecurityDeviceList({
         listId,
         label,
         include: SECURITY_STATUS_INCLUDE,
+        // Manual and network assets have no security readings (#14434).
+        agentOnly: true,
         defaultSort,
         extraColumns: columns,
         defaultColumns,
@@ -308,5 +329,7 @@ export function SecurityDeviceList({
         testId,
       }}
     />
+      )}
+    </DeviceListScopeGate>
   );
 }

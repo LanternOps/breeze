@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -13,18 +13,24 @@ import ProgressBar from "../shared/ProgressBar";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
 import { fetchWithAuth } from "../../stores/auth";
+import { cancelDeployment } from "./cancelDeployment";
+import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 import { runAction, handleActionError } from "../../lib/runAction";
 import type {
   SoftwareDeploymentAggregateStatus,
   SoftwareDeploymentCounts,
 } from "./DeploymentList";
-import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS, commandOutputExcerpt } from "@breeze/shared";
+import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS, commandOutputExcerpt, type ListPageSize } from "@breeze/shared";
 import { describeInFlight, type InFlightStage } from "./deploymentInFlight";
 import { DeviceCell } from "../shared/list";
+import { ListPager, lastPage } from "../shared/list/ListPager";
+import { ErrorState, LoadingState, NoMatchState, StateRegion } from "../shared/states";
+import { FilterSelect } from "../shared/FilterSelect";
 import RestorePointBadge, { type RestorePointBadgeOutcome } from "../restorePoints/RestorePointBadge";
 
 export const DEPLOYMENT_POLL_INTERVAL_MS = 5000;
-const RESULTS_LIMIT = 200;
+const RESULTS_LIMIT: ListPageSize = 200;
+const ALL = "all";
 
 type DeploymentDetail = {
   id: string;
@@ -50,6 +56,8 @@ type DeploymentResultRow = {
   retryCount?: number;
   deviceCommandId?: string | null;
   hostname?: string | null;
+  /** #14316: the device's display name, when set. */
+  deviceDisplayName?: string | null;
   queuedOffline?: boolean;
   /** #3578: when the server handed the command to the agent (null until then). */
   sentAt?: string | null;
@@ -177,25 +185,53 @@ function formatDateTime(value?: string | null): string {
   return formatDateTimeCentral(value);
 }
 
-export default function DeploymentProgress({
+/** Which results are on screen. */
+type ResultsView = { status: string; page: number; pageSize: ListPageSize };
+
+const FIRST_VIEW: ResultsView = { status: ALL, page: 1, pageSize: RESULTS_LIMIT };
+
+function resultsUrl(deploymentId: string, { status, page, pageSize }: ResultsView): string {
+  const params = new URLSearchParams({ limit: String(pageSize) });
+  if (page > 1) params.set("offset", String((page - 1) * pageSize));
+  if (status !== ALL) params.set("status", status);
+  return `/software/deployments/${deploymentId}/results?${params}`;
+}
+
+/** Another deployment starts anew, at its first page and without a filter. */
+export default function DeploymentProgress(props: DeploymentProgressProps) {
+  return <DeploymentProgressView key={props.deploymentId} {...props} />;
+}
+
+function DeploymentProgressView({
   deploymentId,
   onBack,
 }: DeploymentProgressProps) {
   const { t } = useTranslation(["policies", "common"]);
   const [deployment, setDeployment] = useState<DeploymentDetail | null>(null);
-  const [results, setResults] = useState<DeploymentResultRow[]>([]);
+  const [view, setView] = useState(FIRST_VIEW);
+  // What was read last, with the view it answers.
+  const [read, setRead] = useState<{ view: ResultsView; rows: DeploymentResultRow[]; total: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [retrying, setRetrying] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
+  // Every read asks for the view on screen at that moment, and only the newest
+  // read may answer: neither the timer nor a late answer moves the page.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const newestRead = useRef(0);
+  const reading = useRef(false);
+
   const fetchData = useCallback(async () => {
+    const id = ++newestRead.current;
+    const asked = viewRef.current;
+    reading.current = true;
     try {
       const [detailResponse, resultsResponse] = await Promise.all([
         fetchWithAuth(`/software/deployments/${deploymentId}`),
-        fetchWithAuth(
-          `/software/deployments/${deploymentId}/results?limit=${RESULTS_LIMIT}`,
-        ),
+        fetchWithAuth(resultsUrl(deploymentId, asked)),
       ]);
       if (!detailResponse.ok || !resultsResponse.ok) {
         throw new Error(
@@ -204,10 +240,13 @@ export default function DeploymentProgress({
       }
       const detailPayload = await detailResponse.json();
       const resultsPayload = await resultsResponse.json();
+      if (id !== newestRead.current) return;
+      const rows = Array.isArray(resultsPayload?.data) ? resultsPayload.data : [];
       setDeployment(detailPayload?.data ?? null);
-      setResults(Array.isArray(resultsPayload?.data) ? resultsPayload.data : []);
+      setRead({ view: asked, rows, total: Number(resultsPayload?.total ?? rows.length) });
       setError(undefined);
     } catch (err) {
+      if (id !== newestRead.current) return;
       setError(
         err instanceof Error
           ? err.message
@@ -216,14 +255,21 @@ export default function DeploymentProgress({
             ),
       );
     } finally {
-      setLoading(false);
+      if (id === newestRead.current) {
+        reading.current = false;
+        setLoading(false);
+      }
     }
   }, [deploymentId]);
 
   useEffect(() => {
     setLoading(true);
+    setError(undefined);
     void fetchData();
-  }, [fetchData]);
+    return () => {
+      newestRead.current++;
+    };
+  }, [fetchData, view]);
 
   const isPolling =
     deployment?.status === "pending" || deployment?.status === "in_progress";
@@ -234,10 +280,16 @@ export default function DeploymentProgress({
   useEffect(() => {
     if (!isPolling) return;
     const interval = setInterval(() => {
-      void fetchData();
+      if (!reading.current) void fetchData();
     }, DEPLOYMENT_POLL_INTERVAL_MS);
     return () => clearInterval(interval);
   }, [isPolling, fetchData]);
+
+  // A deployment that ended under the open question takes the question with it;
+  // a retry must not bring it back.
+  useEffect(() => {
+    if (!isPolling) setCancelOpen(false);
+  }, [isPolling]);
 
   const mutationUrl = useCallback(
     (action: "retry" | "cancel") => {
@@ -273,29 +325,13 @@ export default function DeploymentProgress({
   const handleCancel = useCallback(async () => {
     try {
       setCancelling(true);
-      await runAction({
-        request: () =>
-          fetchWithAuth(mutationUrl("cancel"), {
-            method: "POST",
-            body: JSON.stringify({}),
-          }),
-        errorFallback: i18n.t(
-          "policies:software.deploymentProgress.failedToCancelDeployment",
-        ),
-        successMessage: i18n.t(
-          "policies:software.deploymentProgress.deploymentCancelled",
-        ),
-      });
+      await cancelDeployment(mutationUrl("cancel"), deployment?.counts.cancelled ?? 0);
       await fetchData();
-    } catch (err) {
-      handleActionError(
-        err,
-        i18n.t("policies:software.deploymentProgress.failedToCancelDeployment"),
-      );
     } finally {
       setCancelling(false);
+      setCancelOpen(false);
     }
-  }, [mutationUrl, fetchData]);
+  }, [mutationUrl, fetchData, deployment?.counts.cancelled]);
 
   if (loading && !deployment) {
     return (
@@ -350,9 +386,17 @@ export default function DeploymentProgress({
   const finished = counts.completed + counts.failed + counts.cancelled;
   // Grouped so a fleet-wide setup gap reads as ONE problem rather than N
   // scattered package failures (#3604).
-  const managerUnavailableCount = results.filter((r) =>
+  const results = read?.view === view ? read.rows : null;
+  // The number of devices of this status; known while another page is read.
+  const total = read && read.view.status === view.status ? read.total : null;
+  const pastEnd = total !== null && view.page > lastPage(total, view.pageSize);
+  const paged = total !== null
+    && (total > view.pageSize || view.page > 1 || view.pageSize !== RESULTS_LIMIT);
+  const managerUnavailableCount = (results ?? []).filter((r) =>
     isManagerUnavailable(r.errorMessage),
   ).length;
+  // With more pages the count covers this one only: say so, also when it is zero.
+  const morePages = results !== null && !pastEnd && total !== null && total > results.length;
   const percent =
     counts.total > 0 ? Math.round((finished / counts.total) * 100) : 0;
   const cancellable =
@@ -487,7 +531,7 @@ export default function DeploymentProgress({
               type="button"
               data-testid="deployment-cancel"
               disabled={cancelling}
-              onClick={() => void handleCancel()}
+              onClick={() => setCancelOpen(true)}
               className="inline-flex h-9 items-center justify-center rounded-md border px-4 text-sm font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
             >
               {i18n.t("common:actions.cancel")}
@@ -507,31 +551,91 @@ export default function DeploymentProgress({
       </div>
 
       <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <h2 className="text-lg font-semibold">
-          {i18n.t("policies:software.deploymentProgress.perDeviceStatus")}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          {i18n.t(
-            "policies:software.deploymentProgress.trackStatusUpdatesAsDevicesReportBack",
-          )}
-        </p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold">
+              {i18n.t("policies:software.deploymentProgress.perDeviceStatus")}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {i18n.t(
+                "policies:software.deploymentProgress.trackStatusUpdatesAsDevicesReportBack",
+              )}
+            </p>
+          </div>
+          <FilterSelect
+            value={view.status}
+            onChange={(event) => setView({ ...view, status: event.target.value, page: 1 })}
+            label={i18n.t("common:labels.status")}
+            data-testid="deployment-results-status-filter"
+          >
+            <option value={ALL}>
+              {i18n.t("policies:software.deploymentList.allStatuses")}
+            </option>
+            {/* What the server stores. "Downloading" and the like come from the agent's
+                reports on a device that is stored as pending. */}
+            <option value="pending">{t("policies:software.deploymentProgress.notFinished")}</option>
+            {["completed", "failed", "cancelled"].map((status) => (
+              <option key={status} value={status}>
+                {t(/* i18n-dynamic */ resultStatusStyles[status].labelKey)}
+              </option>
+            ))}
+          </FilterSelect>
+        </div>
 
-        {managerUnavailableCount > 0 && (
+        {(managerUnavailableCount > 0 || (morePages && counts.failed > 0)) && (
           <div
-            className="mt-4 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800"
+            className={cn(
+              "mt-4 flex items-start gap-2 rounded-md border p-3 text-sm",
+              managerUnavailableCount > 0
+                ? "border-amber-500/40 bg-amber-500/10 text-amber-800"
+                : "text-muted-foreground",
+            )}
             data-testid="deployment-manager-unavailable-summary"
           >
             <Wrench className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              {t(
-                "policies:software.deploymentProgress.managerUnavailableSummary",
-                { count: managerUnavailableCount },
+              {managerUnavailableCount > 0
+                ? t("policies:software.deploymentProgress.managerUnavailableSummary", { count: managerUnavailableCount })
+                : t("policies:software.deploymentProgress.managerUnavailableNoneOnPage")}
+              {managerUnavailableCount > 0 && morePages && (
+                <> {t("policies:software.deploymentProgress.countedOnThisPage")}</>
               )}
             </p>
           </div>
         )}
 
-        <div className="mt-4 overflow-x-auto rounded-md border">
+        <StateRegion
+          label={i18n.t("policies:software.deploymentProgress.perDeviceStatus")}
+          className="mt-4"
+        >
+        {error && results && !loading && (
+          <div className="mb-3">
+            <ErrorState
+              size="sm"
+              title={i18n.t("policies:software.deploymentProgress.resultsNotRefreshed")}
+              onRetry={() => void fetchData()}
+              testId="deployment-results-stale"
+            />
+          </div>
+        )}
+        {error && !results ? (
+          <ErrorState
+            title={i18n.t("policies:software.deploymentProgress.failedToLoadResults")}
+            onRetry={() => {
+              setError(undefined);
+              void fetchData();
+            }}
+            testId="deployment-results-error"
+          />
+        ) : !results || pastEnd ? (
+          <LoadingState layout="rows" columns={6} testId="deployment-results-loading" />
+        ) : results.length === 0 && view.status !== ALL ? (
+          <NoMatchState
+            onClearFilters={() => setView({ ...view, status: ALL, page: 1 })}
+            testId="deployment-results-no-match"
+          />
+        ) : (
+        <div className="overflow-x-auto rounded-md border">
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -579,7 +683,7 @@ export default function DeploymentProgress({
                   >
                     <td className="px-4 py-3 font-medium text-foreground">
                       <DeviceCell
-                        device={{ id: result.deviceId, name: result.hostname ?? result.deviceId }}
+                        device={{ id: result.deviceId, name: result.deviceDisplayName || result.hostname || result.deviceId, hostname: result.hostname }}
                         showOrg={false}
                       />
                     </td>
@@ -681,7 +785,31 @@ export default function DeploymentProgress({
             </tbody>
           </table>
         </div>
+        )}
+        </StateRegion>
+        {paged && (
+          <ListPager
+            page={view.page}
+            pageSize={view.pageSize}
+            total={total}
+            pageRowCount={results?.length ?? 0}
+            busy={false}
+            onPageChange={(page) => setView((current) => (current.page === page ? current : { ...current, page }))}
+            onPageSizeChange={(pageSize) => setView({ ...view, page: 1, pageSize })}
+            testId="deployment-results-pager"
+          />
+        )}
       </div>
+
+      {cancelOpen && cancellable && (
+        <CancelDeploymentDialog
+          name={deployment.name}
+          pendingCount={counts.pending}
+          isLoading={cancelling}
+          onClose={() => setCancelOpen(false)}
+          onConfirm={() => void handleCancel()}
+        />
+      )}
     </div>
   );
 }

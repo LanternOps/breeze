@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { formatAddress } from '@/lib/formatAddress';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { ActionMenu, type ActionMenuItem } from '../shared/ActionMenu';
+import { NoMatchState } from '../shared/states';
 
 export type Site = {
   id: string;
@@ -75,6 +76,7 @@ export default function SiteList({
 }: SiteListProps) {
   const { t } = useTranslation('settings');
   const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   const showSearch = sites.length >= SITE_SEARCH_THRESHOLD;
   const emptyText = emptyMessage ?? t('siteList.empty');
   const columnCount = showOrgColumn ? 7 : 6;
@@ -94,6 +96,13 @@ export default function SiteList({
         (showOrgColumn && (site.orgName ?? '').toLowerCase().includes(normalizedQuery)),
     );
   }, [query, sites, showSearch, showOrgColumn]);
+
+  // There are sites, only none that the search finds.
+  const noMatch = sites.length > 0 && filteredSites.length === 0;
+  const clearSearch = () => {
+    setQuery('');
+    searchRef.current?.focus();
+  };
 
   const renderOrgName = (site: Site) => site.orgName || '—';
 
@@ -214,6 +223,7 @@ export default function SiteList({
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           {showSearch && (
             <input
+              ref={searchRef}
               type="search"
               placeholder={t('siteList.searchPlaceholder')}
               aria-label={t('siteList.searchPlaceholder')}
@@ -255,7 +265,7 @@ export default function SiteList({
               {filteredSites.length === 0 ? (
                 <tr>
                   <td colSpan={columnCount} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {emptyText}
+                    {noMatch ? <NoMatchState size="sm" onClearFilters={clearSearch} testId="sites-no-match" /> : emptyText}
                   </td>
                 </tr>
               ) : (
@@ -282,9 +292,11 @@ export default function SiteList({
         cards={
           filteredSites.length === 0 ? (
             <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {emptyText}
-              </p>
+              {noMatch ? (
+                <NoMatchState size="sm" onClearFilters={clearSearch} testId="sites-card-no-match" />
+              ) : (
+                <p className="py-2 text-center text-sm text-muted-foreground">{emptyText}</p>
+              )}
             </DataCard>
           ) : (
             filteredSites.map(site => (

@@ -53,6 +53,7 @@
       "providerUnavailable": "Dieses Fernwartungstool ist für dieses Gerät nicht mehr verfügbar. Aktualisieren Sie die Seite und versuchen Sie es erneut."
     },
     "fallback": {
+      "openInBrowser": "Im Browser öffnen",
       "linuxLimitation": "Der Linux-Viewer kann noch keinen Remote-Desktop auf einem Gerät öffnen, dessen Agent als Dienst läuft, und das gilt für jedes Windows-Gerät.",
       "linuxFirstRun": "Machen Sie die heruntergeladene Datei unter Linux ausführbar (chmod +x) und starten Sie sie einmal. Damit wird der Viewer registriert und Sitzungen öffnen sich danach automatisch.",
       "linuxFuse": "Wenn sie sich ohne Fenster beendet, fehlt FUSE 2: Installieren Sie libfuse2t64 (Debian 13 / Ubuntu 24.04+) bzw. libfuse2 auf älteren Versionen, oder starten Sie sie mit --appimage-extract-and-run.",
@@ -115,6 +116,9 @@
     },
     "opensNewWindow": "(öffnet ein neues Fenster)",
     "split": {
+      "connectInBrowser": "Im Browser verbinden",
+      "openInBrowser": "Im Browser öffnen",
+      "openInBrowserUnsupported": "Dieser Browser kann den Remotedesktop nicht anzeigen.",
       "builtInViewer": "Integrierter Viewer",
       "connectWith": "Mit {{name}} verbinden",
       "connectWithBuiltIn": "Mit dem integrierten Viewer verbinden",
@@ -161,7 +165,7 @@
     "clearAll": "Alles löschen",
     "copyMessage": "Nachricht kopieren",
     "dateRange": "Datumsbereich",
-    "detailsTitle": "Details Titel",
+    "detailsTitle": "Ereignisdetails",
     "eventCount": "Ereignisanzahl",
     "eventIdPlaceholder": "z. B. 7036",
     "eventLogs": "Ereignisprotokolle",
@@ -187,6 +191,8 @@
       "critical": "Kritisch",
       "error": "Fehler",
       "information": "Informationen",
+      "unknown": "Unbekannt",
+      "verbose": "Ausführlich",
       "warning": "Warnung"
     },
     "logTitle": "{{name}} Protokoll",
@@ -212,7 +218,22 @@
       "minutesAgo": "Vor {{count}}m"
     },
     "eventCount_one": "{{count}} Ereignis",
-    "eventCount_other": "{{count}} Ereignisse"
+    "eventCount_other": "{{count}} Ereignisse",
+    "detailsFailed": "Die Details dieses Ereignisses konnten nicht gelesen werden",
+    "detailsFromList": "Unten steht, was die Liste bereits enthielt.",
+    "coverage": {
+      "all": "Auf dem Gerät gibt es keine älteren passenden Ereignisse.",
+      "filterIgnored": "Der Agent auf diesem Gerät hat den Filter nicht verwendet. Es kann weitere passende Ereignisse geben. Aktualisieren Sie den Agent, um sie zu sehen.",
+      "loaded_one": "{{count}} Ereignis geladen.",
+      "loaded_other": "{{count}} Ereignisse geladen.",
+      "loadedSince_one": "{{count}} Ereignis geladen, zurück bis {{date}}.",
+      "loadedSince_other": "{{count}} Ereignisse geladen, zurück bis {{date}}.",
+      "loadOlder": "Ältere Ereignisse laden",
+      "more": "Auf dem Gerät gibt es ältere Ereignisse.",
+      "olderFailed": "Ältere Ereignisse konnten nicht geladen werden",
+      "search_one": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer.",
+      "search_other": "Die Suche umfasst nur die geladenen Ereignisse. {{count}} Treffer."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -266,11 +287,19 @@
       "delete": "Fehler beim Löschen",
       "download": "Download fehlgeschlagen",
       "downloadTooLarge": "Zu groß für den Download ({{size}}). Der Dateibrowser überträgt Dateien bis {{max}}.",
+      "folderExists": "Nicht verschoben: Im Zielordner gibt es bereits einen Ordner mit demselben Namen.",
+      "intoItself": "Ein Ordner kann nicht in sich selbst kopiert oder verschoben werden.",
       "loadDirectory": "Das Verzeichnis konnte nicht geladen werden",
       "move": "Fehler beim Verschieben",
       "readFile": "Datei konnte nicht gelesen werden",
+      "readTarget": "Der Zielordner konnte nicht gelesen werden. Es wurde nichts kopiert, verschoben oder hochgeladen.",
+      "replacesParent": "Das würde den Ordner ersetzen, in dem ein ausgewähltes Element liegt.",
+      "sameFolder": "Die ausgewählten Elemente liegen bereits in diesem Ordner.",
+      "targetTooLarge": "Der Zielordner enthält mehr Elemente, als das Gerät auflisten kann. Deshalb ist nicht bekannt, welche Namen es dort schon gibt. Es wurde nichts kopiert, verschoben oder hochgeladen.",
       "upload": "Hochladen fehlgeschlagen",
-      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung."
+      "uploadNotNow": "Dieser Ordner ist nicht bereit. Es wurde nichts hochgeladen. Versuchen Sie es erneut, sobald sein Inhalt angezeigt wird.",
+      "uploadTimeout": "Zeitüberschreitung beim Hochladen nach 2 Minuten. Möglicherweise wird die Datei noch auf das Gerät geschrieben – aktualisieren Sie sie zur Überprüfung.",
+      "uploadUnknown": "Es ist nicht bekannt, ob die Datei geschrieben wurde; sie kann noch geschrieben werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen."
     },
     "folderPath": "Ordnerpfad",
     "freeOf": "{{free}} frei von {{total}}",
@@ -294,7 +323,18 @@
     "transfers": "Dateiübertragungen",
     "trash": "Papierkorb",
     "selectedCount_one": "{{count}} ausgewählt",
-    "selectedCount_other": "{{count}} ausgewählt"
+    "selectedCount_other": "{{count}} ausgewählt",
+    "outcome": {
+      "copyFailed": "{{failed}} von {{total}} Elementen konnten nicht kopiert werden.",
+      "moveFailed": "{{failed}} von {{total}} Elementen konnten nicht verschoben werden.",
+      "deleteFailed": "{{failed}} von {{total}} Elementen konnten nicht gelöscht werden.",
+      "unverified": "Bei {{unverified}} von {{total}} Elementen ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie den Ordner, bevor Sie es erneut versuchen.",
+      "linksLeftOut": "Verknüpfungen werden nicht kopiert. Ausgelassen: {{links}}."
+    },
+    "truncated_one": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
+    "truncated_other": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt, in beliebiger Auswahl. Eine hier fehlende Datei kann trotzdem vorhanden sein.",
+    "selectAll": "Alle auswählen",
+    "selectItem": "{{name}} auswählen"
   },
   "folderPickerDialog": {
     "errors": {
@@ -302,8 +342,9 @@
     },
     "goUp": "Übergeordneten Ordner öffnen",
     "noSubdirectories": "Keine Unterverzeichnisse",
+    "selectedFolder": "Ausgewählter Ordner",
     "selectFolder": "Wählen Sie Ordner aus",
-    "selectedFolder": "Ausgewählter Ordner"
+    "truncated": "Dieser Ordner enthält mehr, als das Gerät aufgelistet hat. Hier können Unterordner fehlen."
   },
   "processManager": {
     "autoRefresh": "Automatische Aktualisierung",
@@ -332,18 +373,15 @@
     "processes": "Prozesse",
     "searchPlaceholder": "Nach Name oder PID suchen...",
     "showing": "Zeigt {{shown}} von {{total}} Prozessen",
-    "status": {
-      "idle": "Leerlauf",
-      "running": "Wird ausgeführt",
-      "sleeping": "Schlafen",
-      "stopped": "Angehalten",
-      "zombie": "Zombie"
-    },
     "title": "Prozessmanager",
     "totalCpu": "Insgesamt CPU",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Überwachen"
+    "monitorThis": "Überwachen",
+    "listedOf": "{{listed}} von {{total}}",
+    "listedCpu": "CPU der aufgeführten",
+    "listedMemory": "Arbeitsspeicher der aufgeführten",
+    "listCut": "{{shown}} angezeigt. Das Gerät hat {{listed}} von {{total}} Prozessen aufgeführt; Suche, Sortierung und Summen umfassen nur diese."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -374,7 +412,8 @@
       "connected": "Verbunden",
       "connecting": "Verbinden...",
       "disconnected": "Nicht verbunden",
-      "failed": "Fehlgeschlagen"
+      "failed": "Fehlgeschlagen",
+      "unread": "Status konnte nicht gelesen werden"
     },
     "target": "Ziel",
     "title": "Netzwerk-Proxy",
@@ -383,6 +422,10 @@
     "agentMoved": {
       "title": "Verbindung unterbrochen",
       "body": "Die Seite wird erneut geöffnet..."
+    },
+    "closedByUser": {
+      "title": "Sie haben diese Sitzung geschlossen",
+      "body": "Die Verbindung zur Geräteseite ist beendet. „Wieder verbinden“ öffnet eine neue Sitzung."
     }
   },
   "registryEditor": {
@@ -410,17 +453,19 @@
       "deleteValue": "Registrierungswert konnte nicht gelöscht werden",
       "deleteValueDetail": "Registrierungswert konnte nicht gelöscht werden: {{message}}",
       "invalidFormat": "Ungültiges Wertformat",
-      "invalidNumber": "Ungültiger Zahlenwert",
       "keyNameBackslash": "Der Schlüsselname darf keinen Backslash enthalten",
       "keyNameRequired": "Schlüsselname ist erforderlich",
       "keyProvider": "Der Registrierungsschlüssel-Provider ist nicht konfiguriert",
+      "listEntries": "Schreiben Sie einen Eintrag pro Zeile, ohne Leerzeile und ohne Leerzeichen am Anfang oder Ende eines Eintrags.",
       "loadKeys": "Registrierungsschlüssel konnten nicht geladen werden",
       "loadKeysDetail": "Registrierungsschlüssel konnten nicht geladen werden: {{message}}",
       "loadValues": "Registrierungswerte konnten nicht geladen werden",
       "loadValuesDetail": "Registrierungswerte konnten nicht geladen werden: {{message}}",
+      "numberRange": "Geben Sie eine ganze Zahl ohne Vorzeichen ein, die in {{bits}} Bit passt.",
       "saveValue": "Registrierungswert konnte nicht gespeichert werden",
       "saveValueDetail": "Registrierungswert konnte nicht gespeichert werden: {{message}}",
       "valueNameRequired": "Wertname ist erforderlich",
+      "valueNameTaken": "Dieser Schlüssel hat bereits einen Wert mit dem Namen „{{name}}“.",
       "valueProvider": "Der Registrierungswert-Provider ist nicht konfiguriert"
     },
     "hexadecimal": "Hexadezimal",
@@ -440,7 +485,15 @@
     "valueName": "Wertname",
     "valueNotSet": "Wert nicht festgelegt",
     "valueCount_one": "{{count}} Wert",
-    "valueCount_other": "{{count}} Werte"
+    "valueCount_other": "{{count}} Werte",
+    "notExact": "Nicht genau gelesen",
+    "notExactReason": "Dieser Wert konnte nicht genau gelesen werden und lässt sich hier deshalb nicht bearbeiten. Beim Speichern würde er verändert.",
+    "lineBreaksReason": "Dieser Wert enthält Zeilenumbrüche oder leere Zeilen, die dieser Dialog nicht erhalten kann, und lässt sich deshalb hier nicht bearbeiten. Beim Speichern würde er sich ändern.",
+    "keysTruncated_one": "Das Gerät hat nur {{count}} Schlüssel aufgelistet. Es gibt weitere.",
+    "keysTruncated_other": "Das Gerät hat nur die ersten {{count}} Schlüssel aufgelistet. Es gibt weitere.",
+    "valuesTruncated_one": "Das Gerät hat nur {{count}} Wert aufgelistet. Dieser Schlüssel enthält weitere.",
+    "valuesTruncated_other": "Das Gerät hat nur {{count}} Werte aufgelistet. Dieser Schlüssel enthält weitere.",
+    "listNotExactReason": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Deshalb lässt sie sich hier nicht bearbeiten; beim Speichern könnten Einträge verloren gehen. Eventuell ist ein Agent-Update nötig."
   },
   "remoteDeviceLauncherPage": {
     "action": "Aktion",
@@ -476,7 +529,7 @@
     "deviceNotFoundTitle": "Gerät nicht gefunden",
     "deviceOfflineDescription": "Das Gerät ist derzeit {{status}}. Der Fernzugriff auf Dateien ist nur verfügbar, wenn das Gerät online ist.",
     "deviceOfflineTitle": "Gerät ist offline",
-    "errorTitle": "Fehlertitel",
+    "errorTitle": "Der Dateimanager konnte nicht geöffnet werden",
     "errors": {
       "deviceNotFound": "Gerät nicht gefunden",
       "fetchDevice": "Gerät konnte nicht abgerufen werden",
@@ -514,12 +567,17 @@
       "failed": "Fehlgeschlagen",
       "reconnecting": "Wieder verbinden"
     },
-    "welcome": "Willkommen"
+    "welcome": "Willkommen",
+    "copy": {
+      "copied": "Kopiert",
+      "nothingSelected": "Im Terminal ist nichts ausgewählt",
+      "failed": "Die Auswahl konnte nicht kopiert werden. Prüfen Sie, ob dieser Browser die Zwischenablage verwenden darf, und versuchen Sie es erneut."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Das gesuchte Gerät existiert nicht oder Sie haben keinen Zugriff darauf.",
     "deviceNotFoundTitle": "Gerät nicht gefunden",
-    "errorTitle": "Fehlertitel",
+    "errorTitle": "Das Terminal konnte nicht geöffnet werden",
     "errors": {
       "deviceNotFound": "Gerät nicht gefunden",
       "fetchDevice": "Gerät konnte nicht abgerufen werden",
@@ -531,10 +589,13 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "Der Breeze-Agent wird neu gestartet. Das Gerät verbindet sich automatisch wieder...",
     "agentRestartingTitle": "Agent wird neu gestartet",
+    "deviceRegion": "Gerät",
     "errors": {
+      "actionUnverified": "Es ist nicht bekannt, ob die Aktion ausgeführt wurde; sie kann noch ausgeführt werden. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
       "createRegistryKey": "Registrierungsschlüssel konnte nicht erstellt werden",
       "deleteRegistryKey": "Der Registrierungsschlüssel konnte nicht gelöscht werden",
       "deleteRegistryValue": "Der Registrierungswert konnte nicht gelöscht werden",
+      "device": "Dieses Gerät konnte nicht gelesen werden",
       "disableTask": "Die Aufgabe konnte nicht deaktiviert werden",
       "enableTask": "Aufgabe konnte nicht aktiviert werden",
       "eventDetails": "Ereignisdetails konnten nicht abgerufen werden",
@@ -543,9 +604,16 @@
       "fetchServices": "Dienste konnten nicht abgerufen werden",
       "fetchTasks": "Aufgaben konnten nicht abgerufen werden",
       "killProcess": "Prozess konnte nicht beendet werden",
+      "otherTask": "Das Gerät hat für eine andere Aufgabe geantwortet. Aktualisieren Sie die Liste und versuchen Sie es erneut.",
       "processDetails": "Prozessdetails konnten nicht abgerufen werden",
       "queryEvents": "Ereignisse konnten nicht abgefragt werden",
+      "registryKeyExists": "Ein Schlüssel mit diesem Namen ist hier bereits vorhanden. Es wurde nichts geändert.",
       "registryKeys": "Registrierungsschlüssel konnten nicht geladen werden",
+      "registryListNotExact": "Der Agent auf diesem Gerät hat nicht bestätigt, dass er jeden Eintrag dieser Liste lesen kann. Es wurde nichts gespeichert, damit kein Eintrag verloren geht.",
+      "registryUnverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
+      "registryValueChanged": "Der Wert auf dem Gerät hat sich geändert, seit Sie ihn geöffnet haben. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
+      "registryValueChangedDelete": "Der Wert auf dem Gerät ist nicht mehr der, den Sie gesehen haben. Es wurde nichts gelöscht, und der Schlüssel wurde neu gelesen.",
+      "registryValueExists": "Das Gerät hat in diesem Schlüssel bereits einen Wert mit diesem Namen. Es wurde nichts gespeichert, und der Schlüssel wurde neu gelesen.",
       "registryValues": "Registrierungswerte konnten nicht geladen werden",
       "restartService": "Der Dienst konnte nicht neu gestartet werden",
       "runTask": "Aufgabe konnte nicht ausgeführt werden",
@@ -567,7 +635,12 @@
       "tasks": "Geplante Aufgaben",
       "terminal": "Terminal"
     },
-    "title": "Remote-Tools"
+    "title": "Remote-Tools",
+    "restartGaveUp": {
+      "title": "Die Seite wartet nicht mehr auf den Agenten",
+      "body": "Der Breeze-Agent hat sich innerhalb einer Minute nach dem Neustart nicht zurückgemeldet. Prüfen Sie, ob das Gerät eingeschaltet und mit dem Netzwerk verbunden ist und der Dienst des Breeze-Agenten darauf läuft, und aktualisieren Sie dann die Liste.",
+      "statusUnread": "Der Status des Geräts konnte in der Minute nach dem Neustart nicht gelesen werden. Daher ist nicht bekannt, ob der Breeze-Agent wieder läuft. Aktualisieren Sie die Liste, um zu sehen, ob das Gerät antwortet."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -585,7 +658,6 @@
     "matching": "passend zu „{{query}}“",
     "nextRun": "Nächster Lauf",
     "noActions": "Keine Aktionen konfiguriert",
-    "noConditions": "Keine Bedingungen konfiguriert",
     "noDescription": "Keine Beschreibung",
     "noHistory": "Keine Historie verfügbar",
     "noTasksAvailable": "Keine geplanten Aufgaben verfügbar",
@@ -593,10 +665,8 @@
     "noneInFolder": "In diesem Ordner sind keine geplanten Aufgaben vorhanden",
     "notLoaded": "Für dieses Gerät wurden keine geplanten Aufgaben geladen",
     "programScript": "Programm/Skript",
-    "runAs": "Ausführen als",
     "runNow": "Jetzt ausführen",
     "searchPlaceholder": "Aufgaben suchen...",
-    "startIn": "Beginnen Sie mit",
     "startProgram": "Programm starten",
     "status": {
       "disabled": "Deaktiviert",
@@ -607,34 +677,43 @@
     },
     "tabs": {
       "actions": "Aktionen",
-      "conditions": "Bedingungen",
       "general": "Allgemein",
       "history": "Geschichte",
-      "settings": "Einstellungen",
       "triggers": "Auslöser"
     },
     "taskCount": "Aufgabenanzahl",
     "title": "Geplante Aufgaben",
-    "idleConditions": "Leerlaufbedingungen",
-    "powerConditions": "Strombedingungen",
-    "networkConditions": "Netzwerkbedingungen",
-    "generalSettings": "Allgemeine Einstellungen",
-    "restartOnFailure": "Bei Fehler neu starten",
-    "waitForIdle": "Warten auf Leerlauf: {{value}}",
-    "waitTimeout": "Wartezeitüberschreitung: {{value}}",
-    "stopOnIdleEnd": "Stopp am Leerlaufende: {{value}}",
-    "restartOnIdle": "Neustart im Leerlauf: {{value}}",
-    "startOnAcOnly": "Nur mit Wechselstrom starten: {{value}}",
-    "stopOnBattery": "Anhalten bei Batteriebetrieb: {{value}}",
-    "requiredNetwork": "Erforderlich: {{name}}",
-    "allowOnDemand": "Erlauben Sie, dass die Aufgabe bei Bedarf ausgeführt wird",
-    "runOnlyIfNetwork": "Nur ausführen, wenn das Netzwerk verfügbar ist",
-    "executionTimeLimit": "Ausführungszeitlimit: {{value}}",
-    "multipleInstances": "Bei mehreren Instanzen: {{value}}",
-    "restartCount": "Anzahl der Neustarts: {{count}}",
-    "restartInterval": "Neustartintervall: {{value}}",
     "taskCount_one": "{{count}} Aufgabe",
-    "taskCount_other": "{{count}} Aufgaben"
+    "taskCount_other": "{{count}} Aufgaben",
+    "result": {
+      "success": "Erfolgreich",
+      "incorrectFunction": "Falsche Funktion (0x1)",
+      "running": "Wird gerade ausgeführt",
+      "disabled": "Aufgabe deaktiviert",
+      "notRunYet": "Noch nicht ausgeführt",
+      "neverRun": "Nie ausgeführt",
+      "endedByUser": "Von einem Benutzer beendet",
+      "error": "Fehler ({{code}})"
+    },
+    "notScheduled": "Nicht geplant",
+    "detailsFailed": "Diese Aufgabe konnte nicht gelesen werden",
+    "historyFailed": "Der Verlauf konnte nicht gelesen werden",
+    "listCut": "Das Gerät listet nur seine ersten {{limit}} Aufgaben auf. Ordner und Suche umfassen nur die {{count}} aufgelisteten.",
+    "rootFolder": "Aufgabenplanungsbibliothek",
+    "triggerFrom": "{{trigger}}, ab {{when}}",
+    "trigger": {
+      "registration": "Bei der Aufgabenerstellung",
+      "boot": "Beim Start",
+      "logon": "Bei der Anmeldung",
+      "idle": "Im Leerlauf",
+      "time": "Einmal",
+      "daily": "Täglich",
+      "weekly": "Wöchentlich",
+      "monthly": "Monatlich",
+      "event": "Bei einem Ereignis",
+      "sessionChange": "Bei Änderung einer Benutzersitzung",
+      "schedule": "Nach Zeitplan"
+    }
   },
   "servicesManager": {
     "account": "Konto",
@@ -650,11 +729,10 @@
     "allStatus": "Alle Status",
     "cannotStartMasked": "Maskierte Units können nicht gestartet werden. Heben Sie die Maskierung zuerst auf dem Gerät auf.",
     "cannotStopAgent": "Der Agent kann nicht gestoppt werden",
-    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Neu starten“.",
+    "cannotStopWatchdog": "Der Breeze-Watchdog kann nicht gestoppt werden. Verwenden Sie stattdessen „Dienst neu starten“.",
     "changeStartupType": "Ändern Sie den Starttyp",
     "confirmAction": "Aktion bestätigen",
     "dependencies": "Abhängigkeiten",
-    "dependentServices": "Abhängige Dienste",
     "displayName": "Anzeigename",
     "executablePath": "Ausführbarer Pfad",
     "loading": "Laden",
@@ -672,12 +750,27 @@
     "startup": "Startup",
     "status": {
       "running": "Wird ausgeführt",
-      "stopped": "Angehalten"
+      "stopped": "Angehalten",
+      "paused": "Angehalten",
+      "starting": "Wird gestartet",
+      "stopping": "Wird beendet",
+      "failed": "Fehlgeschlagen",
+      "unknown": "Unbekannt"
     },
     "stopService": "Stoppen Sie den Dienst",
     "summary": "{{shown}} von {{total}} Leistungen auf {{device}}",
     "title": "Dienste",
-    "monitorThis": "Überwachen"
+    "monitorThis": "Überwachen",
+    "startupTypes": {
+      "automatic": "Automatisch",
+      "automaticDelayed": "Automatisch (verzögert)",
+      "disabled": "Deaktiviert",
+      "manual": "Manuell",
+      "masked": "Maskiert",
+      "unknown": "Unbekannt"
+    },
+    "summaryCut": "{{shown}} angezeigt auf {{device}}",
+    "listCut": "Das Gerät hat mehr Dienste als die {{listed}} hier aufgeführten. Suche und Filter umfassen nur diese."
   },
   "sessionHistory": {
     "columns": {
@@ -698,9 +791,7 @@
       "dateFilterLabel": "Zeitraum"
     },
     "noSessions": "Keine Sitzungen",
-    "page": "Seite {{current}} von {{total}}",
-    "searchPlaceholder": "Nach Gerät oder Benutzer suchen...",
-    "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
+    "searchPlaceholder": "Nach Gerätename suchen...",
     "stats": {
       "averageDuration": "Durchschnittliche Dauer",
       "dataTransferred": "Daten übertragen",
@@ -715,7 +806,7 @@
       "pending": "Ausstehend",
       "teardownPending": "Wird beendet (Gerät bestätigt noch)"
     },
-    "subtitle": "Überwachungsprotokoll für den Fernzugriff",
+    "subtitle": "Ihre eigenen beendeten Remotesitzungen",
     "title": "Sitzungsverlauf",
     "todayAt": "Heute {{time}}",
     "types": {
@@ -739,10 +830,27 @@
       "accessRevoked": "Zugriff widerrufen",
       "maxDuration": "Maximale Sitzungsdauer erreicht",
       "deviceRemoved": "Gerät entfernt oder neu installiert"
+    },
+    "subtitleAllUsers": "Beendete Remotesitzungen aller Benutzer",
+    "errors": {
+      "load": "Die Sitzungen konnten nicht geladen werden"
+    },
+    "openDevice": "Gerät öffnen",
+    "connectAgain": {
+      "title": "Erneut verbinden",
+      "readFailed": "Der aktuelle Zustand von {{device}} konnte nicht gelesen werden",
+      "openTerminal": "Terminal öffnen",
+      "openFiles": "Dateimanager öffnen",
+      "preparing": "Die Verbindung wird vorbereitet und lässt sich jetzt nicht mehr abbrechen. Sie können dieses Fenster gleich schließen."
     }
   },
+  "connectDevice": {
+    "title": "Verbinden",
+    "chooseTitle": "Verbinden mit…",
+    "tabHint": "Das Tool wird in einem neuen Tab geöffnet. Wenn sich keiner geöffnet hat, hat der Browser ihn blockiert: Klicken Sie erneut auf die Schaltfläche zum Verbinden."
+  },
   "sessionHistoryPage": {
-    "detailsTitle": "Details Titel",
+    "detailsTitle": "Sitzungsdetails",
     "errors": {
       "exportFetch": "Sitzungen für den Export konnten nicht abgerufen werden"
     },
@@ -764,11 +872,12 @@
       "sessionInformation": "Sitzungsinformationen",
       "timeline": "Zeitleiste"
     },
-    "subtitle": "Fernzugriffssitzungen anzeigen und überwachen",
+    "subtitle": "Beendete Remotesitzungen nachsehen",
     "teardownPending": "Bestätigung des Geräts ausstehend",
     "title": "Sitzungsverlauf",
     "viewDevice": "Gerät anzeigen",
-    "viewRecording": "Aufzeichnung ansehen"
+    "viewRecording": "Aufzeichnung ansehen",
+    "exportPartial": "Die Datei enthält nur {{shown}} von {{total}} Sitzungen. Exportieren Sie erneut, um alle zu erhalten."
   },
   "trashView": {
     "columns": {
@@ -788,14 +897,27 @@
       "load": "Laden fehlgeschlagen",
       "purge": "Endgültiges Löschen fehlgeschlagen",
       "restore": "Wiederherstellung fehlgeschlagen",
-      "unverified": "Die Überprüfung konnte nicht aufgehoben werden"
+      "unverified": "Es ist nicht bekannt, ob die Änderung vorgenommen wurde; sie kann noch erfolgen. Prüfen Sie die Liste, bevor Sie es erneut versuchen."
     },
     "itemCount": "Anzahl der Elemente",
     "loading": "Laden",
     "permanentlyDelete": "Endgültig löschen",
     "restoreSelected": "Ausgewählte wiederherstellen ({{count}})",
     "itemCount_one": "{{count}} Element im Papierkorb",
-    "itemCount_other": "{{count}} Elemente im Papierkorb"
+    "itemCount_other": "{{count}} Elemente im Papierkorb",
+    "truncated_one": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Element wird angezeigt. „Papierkorb leeren“ löscht alle.",
+    "truncated_other": "Der Papierkorb enthält mehr, als das Gerät aufgelistet hat. Nur {{count}} Elemente werden angezeigt. „Papierkorb leeren“ löscht alle.",
+    "purgeLeft_one": "{{count}} Element konnte nicht endgültig gelöscht werden.",
+    "purgeLeft_other": "{{count}} Elemente konnten nicht endgültig gelöscht werden.",
+    "purgeLeftAtLeast_one": "Mindestens {{count}} Element konnte nicht endgültig gelöscht werden.",
+    "purgeLeftAtLeast_other": "Mindestens {{count}} Elemente konnten nicht endgültig gelöscht werden.",
+    "purgeLeftHint": "Was nicht gelöscht werden konnte, kann noch auf dem Gerät liegen, auch wenn der Papierkorb es nicht mehr anzeigt.",
+    "purgeNamesAtMost": "Das Gerät nennt höchstens {{count}} Elemente.",
+    "purgeUnnamed": "{{count}} davon nennt das Gerät nicht.",
+    "restoreFailed_one": "{{count}} Element konnte nicht wiederhergestellt werden.",
+    "restoreFailed_other": "{{count}} Elemente konnten nicht wiederhergestellt werden.",
+    "restoreUnconfirmed_one": "{{count}} Element wurde vom Gerät nicht bestätigt.",
+    "restoreUnconfirmed_other": "{{count}} Elemente wurden vom Gerät nicht bestätigt."
   },
   "vncViewer": {
     "connect": "Verbinden",
@@ -829,7 +951,13 @@
       "passwordRequired": "Passwort erforderlich"
     },
     "syncClipboard": "Zwischenablage mit Remote-Gerät synchronisieren",
-    "tunnel": "Tunnel {{id}}"
+    "tunnel": "Tunnel {{id}}",
+    "clipboard": {
+      "sent": "Der Text der Zwischenablage wurde an das entfernte Gerät gesendet",
+      "empty": "Die Zwischenablage enthält keinen Text zum Senden",
+      "failed": "Der Text der Zwischenablage konnte nicht gesendet werden. Prüfen Sie, ob dieser Browser die Zwischenablage lesen darf, und versuchen Sie es erneut.",
+      "partlySent": "Der Text der Zwischenablage wurde gesendet, aber diese Verbindung kann einige seiner Zeichen nicht übertragen. Jedes davon kommt als „?“ an."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "Die Verbindung zum Gerät wurde unterbrochen. Eine neue Sitzung wird geöffnet...",
@@ -840,7 +968,14 @@
       "invalidTicket": "Ungültige Antwort für Tunnel-Ticket",
       "obtainTicket": "VNC-Tunnel-Ticket konnte nicht abgerufen werden"
     },
-    "sessionTitle": "Sitzungstitel"
+    "sessionTitle": "VNC-Sitzung",
+    "ended": {
+      "password": "Das Gerät hat das Kennwort abgelehnt",
+      "refused": "Das Gerät hat die Verbindung abgelehnt",
+      "lost": "Die Verbindung zum Gerät ist abgebrochen",
+      "passwordHint": "„Erneut versuchen“ öffnet eine neue Sitzung, in der Sie das Kennwort erneut eingeben können.",
+      "hint": "„Erneut versuchen“ öffnet eine neue Sitzung."
+    }
   },
   "quickSupport": {
     "title": "Schnellsupport",
@@ -848,8 +983,8 @@
     "newSession": "Neue Supportsitzung",
     "form": {
       "title": "Supportsitzung starten",
-      "attributionOrg": "Kunden zuordnen (optional)",
-      "attributionOrgHint": "Nur für Auswertungen — der Zugriff auf die Daten dieses Kunden ändert sich dadurch nicht.",
+      "attributionOrg": "Organisation (optional)",
+      "attributionOrgHint": "Nur für Berichte – dadurch wird kein Zugriff auf die Daten dieser Organisation gewährt oder geändert.",
       "attributionOrgNone": "Nicht zugeordnet",
       "attributionLabel": "Bezeichnung (optional)",
       "attributionLabelPlaceholder": "Für wen oder wofür ist diese Sitzung?",
@@ -877,7 +1012,11 @@
       "heading": "Sitzungsdetails",
       "noCode": "Für diese Sitzung wird kein Code angezeigt. Erstellen Sie einen neuen Code, wenn die Person noch einen braucht.",
       "attribution": "Referenz",
-      "close": "Sitzungsdetails schließen"
+      "close": "Sitzungsdetails schließen",
+      "startedBy": "Gestartet von",
+      "you": "Sie",
+      "anotherUser": "Ein anderer Benutzer",
+      "endReason": "Grund für das Ende"
     },
     "status": {
       "heading": "Sitzungsfortschritt",
@@ -886,7 +1025,8 @@
       "ready": "Bereit zum Verbinden",
       "active": "Sitzung läuft",
       "ended": "Sitzung beendet",
-      "expired": "Sitzung abgelaufen"
+      "expired": "Sitzung abgelaufen",
+      "stale": "Der Status konnte nicht aktualisiert werden. Dies ist der zuletzt bekannte; Breeze versucht es weiter."
     },
     "connect": {
       "waitingForDevice": "Das Gerät wird registriert. Die Schaltfläche zum Verbinden erscheint, sobald es online ist."
@@ -895,10 +1035,15 @@
       "button": "Sitzung beenden",
       "success": "Supportsitzung beendet",
       "error": "Supportsitzung konnte nicht beendet werden",
-      "alreadyEnded": "Diese Supportsitzung war bereits beendet"
+      "alreadyEnded": "Diese Supportsitzung war bereits beendet",
+      "confirmTitle": "Diese laufende Sitzung beenden?",
+      "confirmMessage": "Die Verbindung zu der Person, der Sie helfen, wird sofort getrennt. Um fortzufahren, brauchen Sie eine neue Sitzung und einen neuen Code.",
+      "confirmUnknownTitle": "Diese Sitzung beenden?",
+      "confirmUnknownMessage": "Der Status konnte nicht gelesen werden. Daher ist nicht bekannt, ob die Person, der Sie helfen, bereits beigetreten ist. Falls ja, wird ihre Verbindung getrennt. Um fortzufahren, brauchen Sie eine neue Sitzung und einen neuen Code."
     },
     "errors": {
       "create": "Supportsitzung konnte nicht erstellt werden",
+      "detail": "Diese Supportsitzung konnte nicht geladen werden",
       "list": "Aktuelle Supportsitzungen konnten nicht geladen werden",
       "notFound": "Diese Supportsitzung ist nicht mehr verfügbar."
     },
@@ -908,7 +1053,14 @@
       "columnCreated": "Gestartet",
       "columnEnded": "Beendet",
       "unlabeled": "Sitzung ohne Bezeichnung",
-      "openSession": "Sitzungsdetails öffnen"
+      "openSession": "Sitzungsdetails öffnen",
+      "cut": "Nur die neuesten {{shown}} Sitzungen sind aufgeführt.",
+      "more": "Mehr anzeigen"
+    },
+    "endReasons": {
+      "expired": "Die Zeit ist abgelaufen",
+      "error": "Der Client hat die Verbindung nie vollständig hergestellt",
+      "endUser": "Der Benutzer hat den Client geschlossen oder das Gerät ist offline gegangen"
     }
   },
   "activeSessionsBanner": {
@@ -928,5 +1080,87 @@
     "announcement_one": "{{names}} hat eine Sitzung auf diesem Gerät",
     "announcement_other": "{{names}} haben Sitzungen auf diesem Gerät",
     "announcementNone": "Niemand sonst hat eine Sitzung auf diesem Gerät"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Browser wird geprüft",
+      "body": "Breeze prüft, ob dieser Browser den Remotedesktop anzeigen kann."
+    },
+    "disabled": {
+      "title": "Remotedesktop im Browser ist ausgeschaltet",
+      "body": "Die Funktion ist auf diesem Breeze-Server nicht eingeschaltet, oder Breeze konnte die Einstellung nicht lesen. Laden Sie die Seite neu, um erneut zu prüfen, oder verwenden Sie Breeze Viewer."
+    },
+    "unsupported": {
+      "title": "Dieser Browser kann den Remotedesktop nicht anzeigen",
+      "noH264": "Der Remotedesktop im Browser benötigt H.264-Video, das dieser Browser nicht bietet. Verwenden Sie Chrome, Edge oder einen anderen Chromium-basierten Browser oder Breeze Viewer.",
+      "noWebrtc": "Der Remotedesktop im Browser benötigt WebRTC, das in diesem Browser fehlt oder blockiert ist. Erlauben Sie es in den Einstellungen und Erweiterungen des Browsers, oder verwenden Sie einen anderen Browser oder Breeze Viewer.",
+      "decodeTitle": "Verbunden, aber dieser Browser dekodiert das Video nicht",
+      "presentTitle": "Verbunden, aber das Video kann nicht angezeigt werden",
+      "afterSession": "Die Sitzung wurde beendet. Verwenden Sie Chrome, Edge oder einen anderen Chromium-basierten Browser oder Breeze Viewer.",
+      "pluginLoading": "Möglicherweise lädt der Browser sein Video-Plug-in noch herunter. Warten Sie eine Minute und versuchen Sie es erneut, oder verwenden Sie Chrome oder Edge."
+    },
+    "ready": {
+      "title": "Remotedesktop",
+      "body": "Sehen und steuern Sie dieses Gerät in diesem Tab. Die Sitzung beginnt, wenn Sie „Verbinden“ wählen.",
+      "unofficial": "Dieser Browser wird für den Remotedesktop nicht offiziell unterstützt. Verwenden Sie Chrome oder Edge, wenn Bild oder Eingabe Probleme machen."
+    },
+    "connecting": {
+      "title": "Verbindung zum Gerät wird hergestellt",
+      "body": "Breeze startet die Remotedesktop-Sitzung."
+    },
+    "connected": {
+      "title": "Remotedesktop: {{name}}",
+      "titleUnnamed": "Remotedesktop-Sitzung",
+      "problem": "Der Remotedesktop hat ein Problem gemeldet. Die Einzelheiten stehen auf dem Bildschirm."
+    },
+    "ended": {
+      "operatorTitle": "Sitzung beendet",
+      "operator": "Die Remotedesktop-Sitzung auf diesem Gerät ist geschlossen.",
+      "replacedTitle": "In einem anderen Tab geöffnet",
+      "replaced": "Der Remotedesktop dieses Geräts wurde in einem anderen Tab geöffnet, daher wurde die Sitzung hier beendet. Arbeiten Sie dort weiter, oder verbinden Sie sich erneut, um diesen Tab zu verwenden.",
+      "signedOutTitle": "Sie wurden abgemeldet",
+      "signedOut": "Die Sitzung wurde beendet, weil Ihre Anmeldung bei Breeze beendet wurde. Melden Sie sich an, um sich erneut zu verbinden.",
+      "stallTitle": "Das Remotevideo wurde unterbrochen",
+      "stall": "Es kam kein Video mehr an, daher wurde die Sitzung beendet. Prüfen Sie Ihre Verbindung und die des Geräts, und verbinden Sie sich dann erneut.",
+      "lostTitle": "Verbindung beendet",
+      "lost": "Die Sitzung wurde beendet oder die Verbindung ist abgebrochen. Wenn Sie das nicht erwartet haben, prüfen Sie, ob das Gerät online ist.",
+      "crashedTitle": "Der Remotedesktop funktioniert nicht mehr",
+      "crashed": "Die Sitzung wurde wegen eines Fehlers auf dieser Seite beendet. Verbinden Sie sich erneut. Wenn das wieder passiert, verwenden Sie Breeze Viewer."
+    },
+    "failed": {
+      "title": "Verbindung nicht möglich",
+      "deviceStatus": "Dieses Gerät kann im Moment keine Sitzung starten. Möglicherweise ist es offline, wird aktualisiert oder befindet sich in Wartung. Prüfen Sie seinen Status auf der Geräteseite.",
+      "permission": "Für den Remotedesktop ist die Berechtigung „Remotezugriff“ (remote:access) erforderlich, die Ihre Rolle nicht enthält. Bitten Sie einen Administrator, sie Ihrer Rolle hinzuzufügen.",
+      "policy": "Der Fernzugriff auf dieses Gerät ist im Moment nicht erlaubt. Versuchen Sie es gleich noch einmal. Wenn es so bleibt, bitten Sie einen Administrator, die Fernzugriffsrichtlinie zu prüfen.",
+      "noAccess": "Dieses Gerät existiert nicht, oder Sie haben keinen Zugriff darauf. Bitten Sie einen Administrator um Zugriff.",
+      "refused": "Breeze hat diese Sitzung aus Sicherheitsgründen abgelehnt. Bitten Sie einen Administrator, Ihr Konto und Ihren Zugriff zu prüfen.",
+      "unassigned": "Dieses Gerät ist noch keiner Organisation zugewiesen. Weisen Sie es zu, und verbinden Sie sich dann erneut.",
+      "mfa": "Der Remotedesktop erfordert die Multi-Faktor-Authentifizierung. Richten Sie sie in Ihrem Profil ein, melden Sie sich erneut an, und verbinden Sie sich dann.",
+      "agentUpdate": "Der Agent auf diesem Gerät benötigt ein Update. Er aktualisiert sich selbst, meist innerhalb einer Minute. Verbinden Sie sich danach erneut.",
+      "tooMany": "Zu viele Sitzungen oder Anfragen. Warten Sie einen Moment, oder beenden Sie eine Sitzung, die noch offen ist.",
+      "server": "Breeze kann im Moment keine Sitzung starten. Warten Sie einen Moment, und verbinden Sie sich dann erneut.",
+      "tooLate": "Breeze hat nicht rechtzeitig geantwortet. Prüfen Sie Ihre Internetverbindung, und verbinden Sie sich dann erneut.",
+      "general": "Die Sitzung konnte nicht gestartet werden. Verbinden Sie sich erneut. Wenn es weiterhin fehlschlägt, wenden Sie sich an einen Administrator."
+    },
+    "actions": {
+      "connect": "Verbinden",
+      "connectAgain": "Erneut verbinden",
+      "endSession": "Sitzung beenden",
+      "signIn": "Anmelden",
+      "downloadViewer": "Breeze Viewer herunterladen",
+      "copyLink": "Link kopieren",
+      "linkCopied": "Link kopiert",
+      "copyFailed": "Der Link konnte nicht kopiert werden. Kopieren Sie ihn aus der Adressleiste.",
+      "backToDevice": "Zurück zum Gerät"
+    }
+  },
+  "replaceNamesDialog": {
+    "heading_one": "{{count}} Name ist im Zielordner bereits vorhanden",
+    "heading_other": "{{count}} Namen sind im Zielordner bereits vorhanden",
+    "explanationCopy": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ordner können zusammengeführt werden; gleichnamige Dateien darin werden dann ebenfalls ersetzt.",
+    "explanationMove": "Ersetzte Dateien lassen sich nicht wiederherstellen. Ein Ordner wird nicht auf einen vorhandenen Ordner mit demselben Namen verschoben.",
+    "explanationUpload": "Ersetzte Dateien lassen sich nicht wiederherstellen.",
+    "replace": "Ersetzen",
+    "skip": "Diese überspringen"
   }
 }

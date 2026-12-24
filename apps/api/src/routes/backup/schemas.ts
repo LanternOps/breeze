@@ -21,6 +21,10 @@ import {
   SMB_VAULT_UNSUPPORTED_MESSAGE,
 } from '../../services/localStoreTargets';
 
+export const idParamSchema = z.object({ id: z.string().guid() });
+export const deviceIdParamSchema = z.object({ deviceId: z.string().guid() });
+export const snapshotIdParamSchema = z.object({ snapshotId: z.string().guid() });
+
 const queryBoolean = z.preprocess((value) => {
   if (typeof value === 'boolean') return value;
   if (typeof value !== 'string') return value;
@@ -335,6 +339,8 @@ export const verificationListSchema = z.object({
   backupJobId: z.string().optional(),
   verificationType: z.enum(['integrity', 'test_restore']).optional(),
   status: z.enum(['pending', 'running', 'passed', 'failed', 'partial']).optional(),
+  /** Failed and partial checks that no later passed check of the same device and kind has replaced. */
+  currentFailures: queryBoolean.optional(),
   from: z.string().optional(),
   to: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).optional()

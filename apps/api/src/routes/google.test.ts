@@ -8,6 +8,10 @@ const insertCalls: Array<Record<string, unknown>> = [];
 let deleteRows: unknown[] = [];
 let parseThrows = false;
 let dirGetThrows = false;
+let updateRows: unknown[] = [];
+const updateSets: Array<Record<string, unknown>> = [];
+const updateWheres: unknown[] = [];
+let decryptThrows = false;
 
 const { authOverrides } = vi.hoisted(() => ({ authOverrides: { current: null as Record<string, unknown> | null } }));
 
@@ -38,7 +42,13 @@ vi.mock('../middleware/auth', () => ({
 vi.mock('../db/schema/google', () => ({ googleWorkspaceConnections: { orgId: 'org_id' } }));
 vi.mock('../services/auditEvents', () => ({ writeRouteAudit: vi.fn() }));
 vi.mock('../services/sentry', () => ({ captureException: vi.fn() }));
-vi.mock('../services/secretCrypto', () => ({ encryptSecret: vi.fn(() => 'ENCRYPTED-KEY') }));
+vi.mock('../services/secretCrypto', () => ({
+  encryptSecret: vi.fn(() => 'ENCRYPTED-KEY'),
+  decryptForColumn: vi.fn(() => {
+    if (decryptThrows) throw new Error('cannot decrypt');
+    return '{"stored":"key"}';
+  }),
+}));
 vi.mock('./c2c/helpers', () => ({ resolveScopedOrgId: vi.fn(() => 'org-1') }));
 vi.mock('../services/googleClient', () => ({
   parseServiceAccountKey: vi.fn(() => {
@@ -54,6 +64,7 @@ vi.mock('../db', () => ({
   db: {
     select: vi.fn(() => ({ from: vi.fn(() => ({ where: vi.fn(() => ({ limit: vi.fn(async () => selectRows) })) })) })),
     insert: vi.fn(() => ({ values: vi.fn((v: unknown) => { insertCalls.push({ values: v }); return { onConflictDoUpdate: vi.fn((c: unknown) => { insertCalls.push({ conflict: c }); return { returning: vi.fn(async () => insertRows) }; }) }; }) })),
+    update: vi.fn(() => ({ set: vi.fn((v: Record<string, unknown>) => { updateSets.push(v); return { where: vi.fn((condition: unknown) => { updateWheres.push(condition); return { returning: vi.fn(async () => updateRows) }; }) }; }) })),
     delete: vi.fn(() => ({ where: vi.fn(() => ({ returning: vi.fn(async () => deleteRows) })) })),
   },
 }));
@@ -85,6 +96,7 @@ beforeEach(() => {
   authOverrides.current = null;
   selectRows = []; insertRows = []; deleteRows = [];
   parseThrows = false; dirGetThrows = false;
+  updateRows = []; updateSets.length = 0; updateWheres.length = 0; decryptThrows = false;
 });
 
 describe('google connection routes', () => {
@@ -103,6 +115,17 @@ describe('google connection routes', () => {
     expect(body.serviceAccountEmail).toBe('sa@proj.iam.gserviceaccount.com');
     expect(body).not.toHaveProperty('serviceAccountKey');
     expect(JSON.stringify(body)).not.toContain('ENCRYPTED-KEY');
+  });
+
+  it('GET /connection returns the result of the last regular check', async () => {
+    selectRows = [{ ...storedRow, lastProbeStatus: 'failed', lastProbeError: 'Delegation was removed', lastProbeAt: new Date('2026-11-02T10:00:00.000Z') }];
+    const body = await (await app().request('/google/connection')).json();
+    expect(body).toMatchObject({
+      connected: true,
+      lastProbeStatus: 'failed',
+      lastProbeError: 'Delegation was removed',
+      lastProbeAt: '2026-11-02T10:00:00.000Z',
+    });
   });
 
   it('POST /connection verifies via a live Directory call, encrypts the key, returns 201 without the key', async () => {
@@ -159,6 +182,80 @@ describe('google connection routes', () => {
       body: JSON.stringify({ customerDomain: 'example.com', adminEmail: 'admin@example.com' }),
     });
     expect(res.status).toBe(400);
+  });
+
+  describe('a save without a key keeps the stored one', () => {
+    const post = (body: unknown) => app().request('/google/connection', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const noKey = { customerDomain: 'example.com', adminEmail: 'admin@example.com' };
+
+    it.each([
+      ['admin email', { adminEmail: 'other@example.com' }, storedRow],
+      ['customer domain', { customerDomain: 'new.example.com' }, storedRow],
+      ["key's client", {}, { ...storedRow, serviceAccountEmail: 'another@proj.iam.gserviceaccount.com' }],
+    ])('asks for the key again when the %s changes', async (_name, changed, row) => {
+      selectRows = [row];
+      const res = await post({ ...noKey, ...changed });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'KEY_REQUIRED', field: 'serviceAccountKey' });
+      expect(getDirectoryClient).not.toHaveBeenCalled();
+      expect(db.update).not.toHaveBeenCalled();
+      expect(db.insert).not.toHaveBeenCalled();
+    });
+
+    it('takes a changed admin email with its own key', async () => {
+      selectRows = [storedRow];
+      insertRows = [{ ...storedRow, adminEmail: 'other@example.com' }];
+      expect((await post({ ...validBody, adminEmail: 'other@example.com' })).status).toBe(201);
+      expect(getDirectoryClient).toHaveBeenCalledWith(validBody.serviceAccountKey, 'other@example.com');
+    });
+
+    it('verifies with the stored key, updates the row and never writes the key column', async () => {
+      selectRows = [storedRow];
+      updateRows = [storedRow];
+      const res = await post(noKey);
+      expect(res.status).toBe(201);
+      expect(getDirectoryClient).toHaveBeenCalledWith('{"stored":"key"}', 'admin@example.com');
+      expect(updateSets).toHaveLength(1);
+      expect(updateSets[0]).toMatchObject(noKey);
+      expect(updateSets[0]).not.toHaveProperty('serviceAccountKey');
+      expect(db.insert).not.toHaveBeenCalled();
+      expect(encryptSecret).not.toHaveBeenCalled();
+      expect(JSON.stringify(await res.json())).not.toContain('stored');
+    });
+
+    it('stores nothing when the stored key does not verify', async () => {
+      selectRows = [storedRow];
+      dirGetThrows = true;
+      expect((await post(noKey)).status).toBe(400);
+      expect(db.update).not.toHaveBeenCalled();
+    });
+
+    it('asks for the key when the stored one cannot be read', async () => {
+      selectRows = [storedRow];
+      decryptThrows = true;
+      const res = await post(noKey);
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('STORED_KEY_UNREADABLE');
+      expect(getDirectoryClient).not.toHaveBeenCalled();
+    });
+
+    it('asks for the key when nothing is stored', async () => {
+      const res = await post(noKey);
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe('KEY_REQUIRED');
+      expect(getDirectoryClient).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the stored connection changed while it was verified', async () => {
+      selectRows = [storedRow];
+      updateRows = [];
+      const res = await post(noKey);
+      expect(res.status).toBe(409);
+      // Only the row that the check ran with, by its stored value.
+      expect(JSON.stringify(updateWheres)).toContain(JSON.stringify(storedRow.serviceAccountKey));
+    });
   });
 
   it('DELETE /connection → connected:false', async () => {

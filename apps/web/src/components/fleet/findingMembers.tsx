@@ -72,6 +72,25 @@ export function findingMembership(row: DeviceRow): DeviceListFleetFindingProject
 
 const DASH = '—';
 
+/** The producers write three source codes; an unknown one is shown as it arrives. */
+function sourceKindLabel(t: T, code: string): string {
+  switch (code) {
+    case 'metric_anomaly_episode':
+      return t('common:longTail.fleet.FindingDrawer.sourceKinds.metric_anomaly_episode');
+    case 'log_correlation':
+      return t('common:longTail.fleet.FindingDrawer.sourceKinds.log_correlation');
+    case 'device_reliability':
+      return t('common:longTail.fleet.FindingDrawer.sourceKinds.device_reliability');
+    default:
+      return code;
+  }
+}
+
+function memberSourceLabel(t: T, row: DeviceRow): string | null {
+  const code = findingMembership(row)?.sourceKind;
+  return code ? sourceKindLabel(t, code) : null;
+}
+
 /** Source and last seen in the finding, sorted on the server by the projection's keys. */
 export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
   return [
@@ -82,10 +101,10 @@ export function findingMemberColumns(t: T): ListColumn<DeviceRow>[] {
       card: 'subtitle',
       testId: 'device-col-findingSource',
       exportProjection: { projection: 'fleetFinding', field: 'sourceKind' },
-      exportValue: (row) => findingMembership(row)?.sourceKind ?? null,
+      exportValue: (row) => memberSourceLabel(t, row),
       cell: (row) => (
         <span className="text-muted-foreground" data-testid={`finding-member-${row.id}-source`}>
-          {findingMembership(row)?.sourceKind ?? DASH}
+          {memberSourceLabel(t, row) ?? DASH}
         </span>
       ),
     },

@@ -42,7 +42,7 @@ vi.mock('../../stores/auth', () => ({
 
 // #7217 — "Install agent…" is offered only to a role that can mint enrollment
 // keys (organizations:write). Mutable so a case can drop the grant.
-const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write']) }));
+const permState = vi.hoisted(() => ({ grants: new Set<string>(['organizations:write', 'devices:write', 'scripts:execute']) }));
 vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({
     permissions: [],
@@ -180,7 +180,6 @@ vi.mock('./AddDeviceModal', () => ({
   default: ({ isOpen }: { isOpen: boolean }) => (isOpen ? <div data-testid="add-device-modal-stub" /> : null),
 }));
 vi.mock('./AddNetworkAssetModal', () => ({ default: () => null }));
-vi.mock('../filters/DeviceFilterBar', () => ({ DeviceFilterBar: () => null }));
 vi.mock('./DeviceFilterToolbar', () => ({
   DeviceFilterToolbar: ({ deviceClass }: { deviceClass?: string }) => (
     <div data-testid="device-filter-toolbar-stub" data-device-class={deviceClass ?? ''} />
@@ -205,12 +204,6 @@ vi.mock('./DeviceCard', () => ({
       ))}
       <button type="button" aria-label="card open" data-testid={`card-open-${device.id}`} onClick={() => onClick?.(device)} />
     </div>
-  ),
-}));
-
-vi.mock('./DeviceList', () => ({
-  default: ({ devices }: { devices: Array<{ id: string }> }) => (
-    <div data-testid="device-list" data-device-count={devices.length} />
   ),
 }));
 
@@ -1757,5 +1750,157 @@ describe('preview port: page chrome (#9035)', () => {
   it('hands the list/grid toggle to the list toolbar', async () => {
     await mount(fleet());
     expect(within(screen.getByTestId('stub-toolbar-end')).getByLabelText('Grid view')).toBeInTheDocument();
+  });
+});
+
+// #13204: the page's bulk confirm (which also serves a single row of the new
+// list) carries the "Don't suspend BitLocker this time" box for Reboot and
+// Reboot in safe mode when the restart reaches a Windows device, or a device
+// whose OS the list has not reported.
+describe('preview port: "Don\'t suspend BitLocker this time" on the bulk confirm (#13204)', () => {
+  const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
+  const ok = () => vi.mocked(sendBulkCommand).mockResolvedValue({ commands: [{}], failed: [], skipped: [] } as never);
+
+  it('safe mode on a Windows row: box unticked; ticked, the request carries bitLockerChoice none', async () => {
+    ok();
+    await mount(fleet());
+    await bulk('reboot-safe-mode', [alpha()]);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()!.checked).toBe(false);
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    await waitFor(() =>
+      expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'reboot_safe_mode', undefined, { bitLockerChoice: 'none' }),
+    );
+  });
+
+  it('unticked, safe mode is sent exactly as before', async () => {
+    ok();
+    await mount(fleet());
+    await bulk('reboot-safe-mode', [alpha()]);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(sendBulkCommand).mock.calls[0]).toEqual([[DEV_1], 'reboot_safe_mode']);
+  });
+
+  it('a mixed selection with one Windows row shows the box', async () => {
+    const rows = [alpha(), beta({ os: 'macos' }), gamma({ os: 'linux' })];
+    await mount(rows);
+    await bulk('reboot', rows);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).not.toBeNull();
+  });
+
+  it('an all-macOS and Linux selection gets no box', async () => {
+    const rows = [alpha({ os: 'macos' }), beta({ os: 'linux' })];
+    await mount(rows);
+    await bulk('reboot', rows);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).toBeNull();
+  });
+
+  it('a row whose OS is not reported yet counts as possibly Windows', async () => {
+    const rows = [alpha({ os: 'macos' }), beta({ os: null })];
+    await mount(rows);
+    await bulk('reboot', rows);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).not.toBeNull();
+  });
+
+  it('Shutdown and Lock get no box', async () => {
+    await mount(fleet());
+    await bulk('shutdown', [alpha()]);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).toBeNull();
+  });
+
+  it('after a ticked bulk confirm, the next bulk reboot starts unticked and sends no choice', async () => {
+    ok();
+    await mount([alpha()]);
+    await bulk('reboot', [alpha()]);
+    await screen.findByTestId('confirm-bulk-command');
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByTestId('confirm-bulk-command')).toBeNull());
+
+    await bulk('reboot', [alpha()]);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()!.checked).toBe(false);
+    fireEvent.click(screen.getByTestId('confirm-bulk-command'));
+    await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(sendBulkCommand).mock.calls[1]).toEqual([[DEV_1], 'reboot']);
+  });
+
+  it('bulk Wake has no box', async () => {
+    vi.mocked(deviceActions.requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [], failed: [] }));
+    await mount([alpha({ status: 'offline' })]);
+    await bulk('wake', [alpha({ status: 'offline' })]);
+    await screen.findByTestId('confirm-bulk-command');
+    expect(box()).toBeNull();
+  });
+
+  // The grid card's single-device confirm (confirm-device-action) carries the same box.
+  describe('single device (grid card confirm)', () => {
+    const sendOne = () => vi.mocked(deviceActions.sendDeviceCommand).mockResolvedValue({ delivery: 'delivered' } as never);
+
+    it('a Windows card shows the box unticked; ticked, the reboot carries bitLockerChoice none', async () => {
+      sendOne();
+      await mount([alpha()], { grid: true });
+      fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()!.checked).toBe(false);
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+      await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledTimes(1));
+      expect(deviceActions.sendDeviceCommand).toHaveBeenCalledWith(DEV_1, 'reboot', undefined, { bitLockerChoice: 'none' });
+    });
+
+    it('unticked, the reboot is sent exactly as before', async () => {
+      sendOne();
+      await mount([alpha()], { grid: true });
+      fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+      fireEvent.click(await screen.findByTestId('confirm-device-action'));
+      await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(deviceActions.sendDeviceCommand).mock.calls[0]).toEqual([DEV_1, 'reboot']);
+    });
+
+    it('a macOS card gets no box', async () => {
+      await mount([alpha({ os: 'macos' })], { grid: true });
+      fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()).toBeNull();
+    });
+
+    it('after a ticked confirm, the next device\'s dialog starts unticked and sends no choice', async () => {
+      sendOne();
+      await mount([alpha(), beta()], { grid: true });
+      fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+      await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByTestId('confirm-device-action')).toBeNull());
+
+      fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_2}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()!.checked).toBe(false);
+      fireEvent.click(screen.getByTestId('confirm-device-action'));
+      await waitFor(() => expect(deviceActions.sendDeviceCommand).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(deviceActions.sendDeviceCommand).mock.calls[1]).toEqual([DEV_2, 'reboot']);
+    });
+
+    it('a ticked then cancelled dialog reopens unticked', async () => {
+      await mount([alpha()], { grid: true });
+      fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      fireEvent.click(box()!);
+      fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+      await waitFor(() => expect(screen.queryByTestId('confirm-device-action')).toBeNull());
+
+      fireEvent.click(await screen.findByTestId(`card-reboot-${DEV_1}`));
+      await screen.findByTestId('confirm-device-action');
+      expect(box()!.checked).toBe(false);
+    });
   });
 });

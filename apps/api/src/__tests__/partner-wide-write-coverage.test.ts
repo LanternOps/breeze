@@ -157,6 +157,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // administer the partner".
   'routes/auth/cfAccessRedirectLogin.ts': 'writes the authenticating user\'s own session/login columns',
   'routes/auth/invite.ts': 'user invitation lifecycle; org/partner membership is gated by USERS_INVITE',
+  'routes/userMembers/invite.ts': 'member invite and resend, moved out of routes/users.ts (#12683): writes the invitee\'s users row and one partner_users or organization_users membership, never partner-wide config. Callers gate it: routes/users.ts (USERS_INVITE + requireMfa + the full-partner router gate at partner scope) and routes/orgUsers.ts (requireScope(partner) + requireFullPartnerMembership + USERS_INVITE + requireMfa, re-checked under lock)',
+  'routes/userMembers/manage.ts': 'member role change, removal and MFA reset, moved out of routes/users.ts (#12683): writes ONE target\'s membership row and account lifecycle state, never partner-wide config. Callers gate it as for routes/userMembers/invite.ts with USERS_WRITE/USERS_DELETE; every write also runs assertNoMembershipOutsideScope',
   'routes/auth/login.ts': 'writes last-login/lockout columns for the authenticating user',
   'routes/auth/mfa.ts': 'writes the acting user\'s own MFA enrolment',
   'routes/auth/passkeys.ts': 'writes the acting user\'s own passkey credentials',
@@ -176,6 +178,7 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'routes/agents/mtls.ts': 'agent enrolment touches organizations for cert/tenant bookkeeping, not partner config',
   'routes/partnerApi/provisioning.ts': 'service-principal org provisioning; authority comes from the principal\'s scopes',
   'services/aiToolsOrgs.ts': 'org CRUD tool; org-axis authority, no partner-owned row written',
+  'routes/orgSettingsSections.ts': 'writes the settings of the one organization named in the path, under the scope, permission, MFA and caller organization scope of the organization PATCH in orgs.ts; no partner-owned row written',
 
   // --- integrations / connections owned by the partner but gated elsewhere ---
   'routes/accounting/index.ts': 'QBO/Xero connection lifecycle is gated by its own admin permission set',
@@ -206,6 +209,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   // MFA + a resource-bound ai_script_lane_grant step-up.
   'routes/ai/scriptPolicy.ts': 'org GRANT writes only (org_id always set); partner ceiling gated at routes/partnerAiScriptPolicy.ts — canManagePartnerWidePolicies on the PUT',
   'routes/ai/dataPolicy.ts': 'org override writes only (org_id always set); partner default gated at routes/partnerAiDataPolicy.ts — canManagePartnerWidePolicies on the PUT',
+  'services/softwareInventoryDefaultLists.ts': 'the Default Allowlist / Default Blocklist write (#7947): rows are selected and created with orgId = the one organization the caller resolved (resolveOrgId), never org_id NULL, so it can never create or modify a partner-wide row',
+  'services/softwareKeepRemoving.ts': 'keep removing / stop removing (#8959 W4a): writes only the Default Blocklist of the one organization the route resolved (resolveOrgId), selected and found or created with orgId = that organization through writeInventoryDefaultLists, never org_id NULL, so it can never create or modify a partner-wide row; the route applies canMutateOrgWideGovernance',
   'services/softwareInventoryPolicy.ts': 'software_policies/configurationPolicies writes here (lifted from routes/softwareInventory.ts) are always org-scoped — resolveOrgId always resolves a concrete org id, so these writes can never create or modify a partner-wide (org_id NULL) row; the site-restricted-user gap is closed separately by canMutateOrgWideGovernance in the route (an AI caller must apply the same gate)',
 
   // ==========================================================================
@@ -250,6 +255,8 @@ const ALLOWED_WITHOUT_CAPABILITY_CHECK: Record<string, string> = {
   'services/pendingEmail.ts': 'pending-email state and auth epochs for the acting user only',
   'services/recoveryCodeAuth.ts': 'atomically consumes one recovery code belonging to the authenticating user',
 
+  'routes/userDashboardGroups.ts':
+    "writes only the caller's OWN users row (id = auth.user.id in every UPDATE), one dashboard-preference key; never partner-wide config",
   'routes/userListPreferences.ts':
     "writes only the caller's OWN users row (id = auth.user.id in both UPDATEs), one display-preference key; never partner-wide config",
   // --- cross-user credential / account-lifecycle writes on `users` ----------

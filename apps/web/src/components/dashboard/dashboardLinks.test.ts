@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseAlertsHash } from '../alerts/alertsHash';
 import { parseListHash } from '../shared/list/useListHashState';
 import { topLevelNav, navSections } from '../layout/Sidebar';
 import { canOpenDestination, pickNavGate, type NavViewer } from '../../lib/navVisibility';
@@ -10,6 +11,7 @@ import {
   type MetricKey,
 } from './dashboardLinks';
 import type { DeviceStats } from './types';
+import { deviceGroupDevicesHref } from '../devices/list/devicesHref';
 
 const stats: DeviceStats = {
   total: 10,
@@ -31,6 +33,7 @@ const viewer = (over: Partial<NavViewer> = {}): NavViewer => ({
 });
 
 const entries = Object.entries(DASHBOARD_METRICS) as Array<[MetricKey, MetricDef]>;
+const GROUP_ID = '11111111-1111-4111-8111-111111111111';
 
 describe('DASHBOARD_METRICS registry', () => {
   it('every entry has a valid kind', () => {
@@ -152,6 +155,31 @@ describe('patch registry (#9791 C)', () => {
   });
 });
 
+// #13139 W2b: a group on the dashboard opens the Devices list for that group,
+// through the one link the Device groups page uses.
+describe('device groups card registry', () => {
+  it('dashboardGroups.count is a count link to the group devices', () => {
+    expect(DASHBOARD_METRICS['dashboardGroups.count'].kind).toBe('count');
+    expect(metricHref('dashboardGroups.count', { groupId: GROUP_ID })).toBe(deviceGroupDevicesHref(GROUP_ID));
+  });
+
+  it('dashboardGroups.count has no link without a group', () => {
+    expect(metricHref('dashboardGroups.count')).toBeNull();
+  });
+
+  it('dashboardGroups.count is gated by /devices', () => {
+    const noDevices = viewer({ permissions: [{ resource: 'alerts', action: 'read' }] });
+    expect(DASHBOARD_METRICS['dashboardGroups.count'].visible?.(noDevices)).toBe(false);
+    expect(DASHBOARD_METRICS['dashboardGroups.count'].visible?.(viewer())).toBe(true);
+  });
+
+  it('dashboardGroups.otherOrgs is exempt with a reason', () => {
+    const def: MetricDef = DASHBOARD_METRICS['dashboardGroups.otherOrgs'];
+    expect(def.kind).toBe('exempt');
+    expect(def.reason?.length).toBeGreaterThan(10);
+  });
+});
+
 describe('visibility gates (R4)', () => {
   it('devices links need devices:read', () => {
     const v = viewer({ permissions: [{ resource: 'alerts', action: 'read' }] });
@@ -177,7 +205,7 @@ describe('each metric is gated by its own destination', () => {
   for (const [key, def] of entries) {
     if (def.kind === 'exempt') continue;
     it(key, () => {
-      const href = metricHref(key, { devices: stats })!;
+      const href = metricHref(key, { devices: stats, groupId: GROUP_ID })!;
       // A sub-page (`/security/vulnerabilities`) is gated by its Sidebar section
       // root (`/security`): resolve to the longest registered gate prefix.
       const pathname = new URL(href, 'http://x').pathname;
@@ -210,4 +238,18 @@ describe('gates match the Sidebar item for the same destination', () => {
       expect(gate).toEqual(expected);
     });
   }
+});
+
+// #14888: the alert links carry the shared filter bar's key and open what the old keys did.
+describe('alert links', () => {
+  it.each([
+    ['kpi.critical', 'severity=critical'],
+    ['kpi.high', 'severity=high'],
+    ['alerts.mediumCount', 'severity=medium'],
+    ['alerts.shownOfTotal', ''],
+  ] as const)('%s builds the new keys', (key, severity) => {
+    const href = metricHref(key, { devices: stats })!;
+    expect(href).toMatch(/^\/alerts#filters=[\w-]+$/);
+    expect(parseAlertsHash(href.slice('/alerts'.length))).toEqual(parseAlertsHash(`#status=active,acknowledged${severity && `&${severity}`}`));
+  });
 });

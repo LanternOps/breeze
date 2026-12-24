@@ -877,6 +877,9 @@ const REPOINT_TABLES: readonly string[] = [
   "agreement_request_recipients",
   "agreement_requests",
   "ai_action_plans",
+  // #11990: follows its session; the composite FK to ai_sessions(id, org_id)
+  // is DEFERRABLE, and execution_id is unique across orgs, so no collision.
+  "ai_action_reviews",
   // ai_invocations (#7600 W02) is append-only, but its trigger admits exactly
   // the org_id-only UPDATE this policy issues while the loser org is fenced
   // 'merging' (same partner), and breeze_app holds a column-level UPDATE
@@ -1013,6 +1016,12 @@ const REPOINT_TABLES: readonly string[] = [
   "deployments",
   "device_agent_health_latest",
   "device_boot_metrics",
+  // Third-party patch outcomes (#14129): plain repoint. The open-record unique key
+  // (device_id, source, package_id) is per device, so it cannot collide across orgs; the
+  // (opened_outcome_id, org_id) and (device_id, org_id) keys are DEFERRABLE INITIALLY
+  // IMMEDIATE for the merge's SET CONSTRAINTS ALL DEFERRED. The device-move trigger
+  // breeze_patch_broken_installs_device_moved stands down while the loser is merging.
+  "device_broken_installs",
   "device_change_log",
   "device_config_state",
   "device_connections",
@@ -1268,6 +1277,9 @@ const REPOINT_TABLES: readonly string[] = [
   "partner_api_idempotency_keys",
   "partner_enrollment_key_idempotency",
   "patch_compliance_reports",
+  // Third-party patch outcomes (#14129): plain repoint. Its unique key leads with
+  // reported_by_command_id (one device's command), so it cannot collide across orgs.
+  "patch_install_outcomes",
   "patch_jobs",
   "pax8_company_mappings",
   "pax8_contract_line_links",
@@ -1372,6 +1384,12 @@ const REPOINT_TABLES: readonly string[] = [
   "software_policies",
   "software_policy_audit",
   "software_remediation_requests",
+  // #8959 W3a removal runs. Own org_id (shape 1); unique keys are the run id
+  // and (run_id, target_device_uuid), neither org-scoped, so a plain repoint
+  // cannot collide. The target's composite (run_id, org_id) FK is DEFERRABLE
+  // INITIALLY IMMEDIATE, so run and target repoint in separate statements.
+  "software_removal_run_targets",
+  "software_removal_runs",
   "software_upload_sessions",
   "sql_instances",
   "sso_providers",

@@ -15,14 +15,14 @@ import type {
   FilterFieldDefinition,
   FilterOperator,
 } from '@breeze/shared';
-import { writeHashKeys } from '@/lib/hashParams';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import type { ListColumn } from '../shared/list/types';
 import { encodeListFilter } from '../shared/list/useListHashState';
 import type { ComplianceSummary } from './PatchComplianceSummaryBar';
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
-import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
+import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, heldFilterValue, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -45,10 +45,14 @@ export function patchProjection(row: DeviceRow): DeviceListPatchProjection | nul
   return (row.projections?.patch as DeviceListPatchProjection | undefined) ?? null;
 }
 
-/** Whether the device reports a patch an install could take: an approved one, or one whose last attempt failed. */
+/**
+ * Whether a patch install would take the device: the server's own rule
+ * (`installable`, the rule of `POST /patches/install`), not the counts of the
+ * ring shown, so ticked rows and "all matching" offer Install on the same
+ * devices (#14586).
+ */
 export function hasInstallablePatches(row: DeviceRow): boolean {
-  const patch = patchProjection(row);
-  return patch !== null && patch.approved + patch.failed > 0;
+  return patchProjection(row)?.installable === true;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,18 +114,27 @@ export function patchFilterFields(t: T): FilterFieldDefinition[] {
 
 /**
  * The hash with a link's `status=` turned into the list's own filter, or null
- * when the hash names no status. The link's filter replaces one the list had
- * (and its page); every other key stays.
+ * when the hash names no status (or `all`). The link's filter replaces one the
+ * list had (and its page); every other key stays. A status it does not know,
+ * and a list filter that cannot be read, stay unreadable: the list holds.
  */
 export function adoptStatusLink(hash: string): string | null {
+  const { tab, params } = parseHashGrammar(hash, PATCHES_TABS);
+  // Only a link into this tab: a hash change towards another tab is that tab's.
+  if (tab !== null && tab !== 'compliance') return null;
+  if (params.status === undefined || params.status.every((value) => value === 'all')) return null;
   const { status } = parsePatchesHash(hash);
-  if (!status) return null;
-  const filter: FilterConditionGroup = { operator: 'AND', conditions: [COMPLIANCE_STATUS_CONDITIONS[status]] };
+  const held = heldFilterValue(hash, COMPLIANCE_LIST_HASH_PREFIX);
+  const filters =
+    params.status.length === 1 && status !== null
+      ? encodeListFilter({ operator: 'AND', conditions: [COMPLIANCE_STATUS_CONDITIONS[status]] })
+      : // `old:` is no filter value, so the list reads it as one it cannot read (`legacyFilterKeys.ts`).
+        `old:status=${params.status.join(',')}`;
   return writeHashKeys(
     hash,
     {
       status: null,
-      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [encodeListFilter(filter)],
+      [`${COMPLIANCE_LIST_HASH_PREFIX}.filters`]: [held ?? filters],
       [`${COMPLIANCE_LIST_HASH_PREFIX}.page`]: null,
     },
     PATCHES_TABS,

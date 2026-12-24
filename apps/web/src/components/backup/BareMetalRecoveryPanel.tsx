@@ -20,6 +20,7 @@ import { navigateTo } from '@/lib/navigation';
 import { loginPathWithNext } from '../../lib/authScope';
 import { cn } from '@/lib/utils';
 import { formatDateTime, formatTime } from '@/lib/dateTimeFormat';
+import { EntityLink } from '../shared/EntityLink';
 
 type RecoveryIdentity = 'original' | 'new';
 
@@ -46,6 +47,7 @@ interface RecoverySnapshotOption {
   id: string;
   deviceId: string | null;
   label: string | null;
+  deviceName: string | null;
   timestamp: string | null;
 }
 
@@ -67,6 +69,16 @@ interface CreatedRecovery extends RecoverySummary {
 
 const POLL_INTERVAL_MS = 10_000;
 
+const formatSnapshotTime = (timestamp: string) =>
+  formatDateTime(timestamp, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -85,6 +97,7 @@ function parseSnapshotOptions(payload: unknown): RecoverySnapshotOption[] {
       coverageKind: toText(item.coverageKind),
       deviceId: toText(item.deviceId),
       label: toText(item.label),
+      deviceName: toText(item.deviceName) ?? toText(item.deviceHostname),
       timestamp: toText(item.createdAt) ?? toText(item.timestamp),
     });
   }
@@ -137,12 +150,15 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
 
   const orgQuery = useMemo(() => (orgId ? `orgId=${encodeURIComponent(orgId)}&` : ''), [orgId]);
   const pollTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Counts the loads and the created recoveries: a list read before the latest of them picks no recovery to follow.
+  const followed = useRef(0);
 
   const onUnauthorized = useCallback(() => {
     navigateTo(loginPathWithNext());
   }, []);
 
   const loadInitialData = useCallback(async () => {
+    const load = ++followed.current;
     setSnapshotsState('loading');
     try {
       const [snapshotsRes, recoveriesRes] = await Promise.all([
@@ -163,7 +179,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
         // failure reason, or just settle the timeline) even though the
         // polling effect below will never start a timer for it.
         const mostRecent = recoveries[0];
-        if (mostRecent) setActive(mostRecent);
+        if (mostRecent && load === followed.current) setActive(mostRecent);
       }
     } catch (err) {
       // Best-effort background load — the create form still renders, but the
@@ -194,20 +210,25 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       return;
     }
     stopPolling();
+    // False once another recovery is followed: a late answer of this one is not taken then.
+    let current = true;
     pollTimer.current = setInterval(() => {
       void (async () => {
         try {
           const res = await fetchWithAuth(`/backup/bmr/recoveries/${activeId}?${orgQuery.slice(0, -1)}`);
           if (!res.ok) return;
           const summary = parseRecoverySummary(await res.json().catch(() => null));
-          if (summary) setActive(summary);
+          if (summary && current) setActive(summary);
         } catch {
           // A transient poll failure just leaves the current status showing
           // until the next tick — no need to surface a toast for this.
         }
       })();
     }, POLL_INTERVAL_MS);
-    return stopPolling;
+    return () => {
+      current = false;
+      stopPolling();
+    };
   }, [activeId, activeStatus, orgQuery, stopPolling]);
 
   useEffect(() => stopPolling, [stopPolling]);
@@ -248,6 +269,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       }));
       if (!outcome.confirmed) return false;
       const result = outcome.value;
+      followed.current += 1;
       setCreated(result);
       setActive(result);
       return true;
@@ -287,6 +309,23 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
       : active
         ? TIMELINE_STATUSES.indexOf(active.status)
         : -1;
+  // The name of a device as the list of snapshots gives it; a recovery carries only the id.
+  const deviceLabel = (deviceId: string | null, name?: string | null): string => {
+    const known = name ?? (deviceId ? snapshots.find((s) => s.deviceId === deviceId && s.deviceName)?.deviceName : null);
+    if (known) return known;
+    return deviceId
+      ? t('bareMetalRecovery.subject.unnamedDevice', { id: deviceId.slice(0, 8) })
+      : t('bareMetalRecovery.subject.deviceUnknown');
+  };
+  const snapshotTime = ({ snapshotId }: RecoverySummary): string => {
+    if (!snapshotId) return t('bareMetalRecovery.subject.noSnapshot');
+    const snapshot = snapshots.find((s) => s.id === snapshotId);
+    if (snapshot) return snapshot.timestamp ? formatSnapshotTime(snapshot.timestamp) : t('bareMetalRecovery.subject.timeUnknown');
+    if (snapshotsState === 'loading') return t('common:stateParts.loading');
+    return snapshotsState === 'error'
+      ? t('bareMetalRecovery.subject.listUnread')
+      : t('bareMetalRecovery.subject.notListed', { id: snapshotId.slice(0, 8) });
+  };
   const isFailedOrRefused = active?.status === 'failed' || active?.status === 'refused';
 
   return (
@@ -314,16 +353,13 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               {snapshots.map((s) => (
                 <option key={s.id} value={s.id} disabled={isIncomplete(s)}
                   data-testid={isIncomplete(s) ? 'bare-metal-incomplete-backup' : undefined}>
-                  {recoveryOptionLabel(t, s, s.label ?? s.id) + (s.timestamp
-                    ? ` — ${formatDateTime(s.timestamp, {
-                        year: 'numeric',
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                        second: '2-digit',
-                      })}`
-                    : '')}
+                  {recoveryOptionLabel(
+                    t,
+                    s,
+                    [deviceLabel(s.deviceId, s.deviceName), s.label ?? s.id, s.timestamp && formatSnapshotTime(s.timestamp)]
+                      .filter(Boolean)
+                      .join(' — '),
+                  )}
                 </option>
               ))}
             </select>
@@ -407,6 +443,19 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
 
       {active && (
         <div className="space-y-2" data-testid="bare-metal-recovery-status">
+          <div className="text-sm" data-testid="bare-metal-recovery-subject">
+            <p className="font-medium">{t('bareMetalRecovery.subject.title')}</p>
+            <p className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
+              {t('bareMetalRecovery.subject.device')}:{' '}
+              {active.deviceId
+                ? <EntityLink kind="device" id={active.deviceId} name={deviceLabel(active.deviceId)} />
+                : t('bareMetalRecovery.subject.deviceUnknown')}
+            </p>
+            <p className="text-muted-foreground">
+              {t('bareMetalRecovery.subject.snapshot')}: {snapshotTime(active)}
+            </p>
+          </div>
+
           {active.overdue && (
             <div
               className="flex items-center gap-2 rounded border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-800"
@@ -422,8 +471,19 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
               className="flex items-center gap-2 rounded border border-muted bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
               data-testid="bare-metal-recovery-file-index-status"
             >
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              <span>{t('bareMetalRecovery.fileIndexPreparing')}</span>
+              {active.fileIndexStatus === 'hydrating' ? (
+                <>
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                  <span>{t('bareMetalRecovery.fileIndexPreparing')}</span>
+                </>
+              ) : active.fileIndexStatus === 'failed' ? (
+                <>
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-warning" />
+                  <span>{t('bareMetalRecovery.fileIndexFailed')}</span>
+                </>
+              ) : (
+                <span>{t('bareMetalRecovery.fileIndexNotMade')}</span>
+              )}
             </div>
           )}
 

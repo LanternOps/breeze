@@ -50,6 +50,31 @@ export function requestedGroupIds(scopeGroupIds: readonly string[] | undefined, 
 }
 
 /**
+ * The ids among `ids` (lower-cased) of the groups the caller may read here:
+ * {@link canListGroupMembers} and {@link groupSiteAllowed}, the checks the
+ * list applies. A missing id is simply absent. `tx` is the statement-timeout
+ * transaction of the read budget (`run.ts`) or the request's `db`; ids must be
+ * uuid-shaped.
+ */
+export async function readableGroupIds(
+  tx: Pick<FilterQueryTx, 'select'>,
+  auth: DeviceListAuth,
+  permissions: DeviceListPermissions,
+  ids: readonly string[],
+): Promise<Set<string>> {
+  const readable = new Set<string>();
+  if (ids.length === 0) return readable;
+  const rows = await tx
+    .select({ id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId, siteId: deviceGroups.siteId })
+    .from(deviceGroups)
+    .where(inArray(deviceGroups.id, [...ids]));
+  for (const row of rows) {
+    if (await canListGroupMembers(row, auth) && groupSiteAllowed(row, permissions)) readable.add(row.id.toLowerCase());
+  }
+  return readable;
+}
+
+/**
  * Throws the 404 unless the caller may read every named group. `tx` is the
  * statement-timeout transaction of the read budget (`run.ts`).
  */
@@ -60,14 +85,7 @@ export async function assertReadableGroups(
   ids: readonly string[],
 ): Promise<void> {
   if (ids.length === 0) return;
-  const rows = await tx
-    .select({ id: deviceGroups.id, orgId: deviceGroups.orgId, partnerId: deviceGroups.partnerId, siteId: deviceGroups.siteId })
-    .from(deviceGroups)
-    .where(inArray(deviceGroups.id, [...ids]));
-  const readable = new Set<string>();
-  for (const row of rows) {
-    if (await canListGroupMembers(row, auth) && groupSiteAllowed(row, permissions)) readable.add(row.id.toLowerCase());
-  }
+  const readable = await readableGroupIds(tx, auth, permissions, ids);
   if (ids.some((id) => !readable.has(id))) throw deviceGroupNotFound();
 }
 

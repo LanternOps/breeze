@@ -12,6 +12,8 @@ import type { AuthContext } from '../../middleware/auth';
 import { canAccessSite, getUserPermissions, type UserPermissions } from '../../services/permissions';
 import { siteAllowlistOf, siteScopeCondition } from '../../services/aiToolsSiteScope';
 import { CommandTypes, queueCommand } from '../../services/commandQueue';
+import { rawPasswordSetting, type PasswordPolicySetting } from '../../services/passwordPolicySettings';
+import { factorReading } from '../../services/securityFactorReading';
 import type { SecurityPostureItem } from '../../services/securityPosture';
 import {
   providerCatalog,
@@ -45,6 +47,21 @@ export function paginate<T>(items: T[], page: number, limit: number) {
     data: items.slice(offset, offset + limit),
     pagination: { page, limit, total, totalPages }
   };
+}
+
+/**
+ * Whether a list search matches a device by either name its table shows.
+ * `term` is lowercased by the caller. It only narrows rows that were already
+ * read inside the caller's organization and site scope.
+ */
+export function deviceNameMatches(
+  row: { deviceName: string; deviceDisplayName: string | null },
+  term: string,
+): boolean {
+  return (
+    row.deviceName.toLowerCase().includes(term) ||
+    (row.deviceDisplayName?.toLowerCase().includes(term) ?? false)
+  );
 }
 
 export function parseDateRange(startDate?: string, endDate?: string) {
@@ -109,8 +126,15 @@ export function mapThreatFilterToDb(status: ThreatStatus): string[] {
   return ['removed', 'allowed'];
 }
 
-export function normalizeEncryption(encryptionStatus: string): 'encrypted' | 'partial' | 'unencrypted' {
-  const value = encryptionStatus.toLowerCase();
+/**
+ * The encryption state of a report. `unknown` is a state the agent could not
+ * read (it sends the word, or nothing): neither encrypted nor unencrypted. Any
+ * other word it sends is a reading; `unsupported` (a Windows without BitLocker)
+ * is one, and the disk is not encrypted.
+ */
+export function normalizeEncryption(encryptionStatus: string): 'encrypted' | 'partial' | 'unencrypted' | 'unknown' {
+  const value = encryptionStatus.trim().toLowerCase();
+  if (value === '' || value === 'unknown') return 'unknown';
   if (value.includes('partial')) return 'partial';
   // 'unencrypted' must be checked before 'encrypted' -- 'encrypted' is a
   // substring of 'unencrypted', so the original order classified every
@@ -118,6 +142,26 @@ export function normalizeEncryption(encryptionStatus: string): 'encrypted' | 'pa
   if (value.includes('unencrypted')) return 'unencrypted';
   if (value.includes('encrypted')) return 'encrypted';
   return 'unencrypted';
+}
+
+/**
+ * The encryption state the security pages show. Windows reads the state and the
+ * volumes with separate probes, so a report can carry an `unknown` state beside
+ * BitLocker volumes that were read; those then decide. A volume read as
+ * unprotected is a measured gap: with a protected one beside it the device is
+ * `partial`, else `unencrypted`. It is `encrypted` only when every volume was
+ * read as protected.
+ *
+ * BitLocker only. FileVault's `false` is also what an answer the agent did not
+ * understand leaves behind, and on Linux the state is that of the root volume,
+ * which the other volumes do not tell.
+ */
+export function readEncryptionState(encryptionStatus: string, details: unknown): ReturnType<typeof normalizeEncryption> {
+  const state = normalizeEncryption(encryptionStatus);
+  if (state !== 'unknown' || toStringValue(toObject(details)?.source)?.toLowerCase() !== 'bitlocker') return state;
+  const volumes = (parseEncryptionVolumes(details) ?? []).map((volume) => volume.encrypted);
+  if (volumes.includes(false)) return volumes.includes(true) ? 'partial' : 'unencrypted';
+  return volumes.length > 0 && volumes.every((encrypted) => encrypted === true) ? 'encrypted' : 'unknown';
 }
 
 // ── Posture / Risk ──────────────────────────────────────────────────────────
@@ -133,7 +177,11 @@ export function computePosture(row: StatusRow): { status: SecurityState; riskLev
   // no penalty, but it cannot confirm protection either.
   if (row.realTimeProtection === false) riskScore += 2;
   if (row.firewallEnabled === false) riskScore += 1;
-  if (normalizeEncryption(row.encryptionStatus) === 'unencrypted') riskScore += 1;
+  // Encryption is the exception: an unknown state still adds its point, as it
+  // did when it read as unencrypted. This decision is not changed here, so it
+  // reads the state word alone, not the volumes (`readEncryptionState`).
+  const encryption = normalizeEncryption(row.encryptionStatus);
+  if (encryption === 'unencrypted' || encryption === 'unknown') riskScore += 1;
   riskScore += Math.min(3, row.threatCount);
 
   if (riskScore === 0) {
@@ -154,6 +202,22 @@ export function computePosture(row: StatusRow): { status: SecurityState; riskLev
   return { status: 'at_risk', riskLevel: 'medium' };
 }
 
+/**
+ * The antivirus-only status (#14548): real-time protection and active threats,
+ * nothing else. Firewall, encryption and device state do not feed it, so a
+ * device keeps its last antivirus status while offline or updating. A null
+ * real-time reading is unknown, never unprotected (#8252).
+ *
+ * The one definition: the Antivirus page, the overview Antivirus card and the
+ * SQL mirror `antivirusStatus` (`securityStatusValues.ts`) all follow it.
+ */
+export type AntivirusStatus = 'protected' | 'unprotected' | 'unknown';
+
+export function computeAntivirusStatus(row: Pick<StatusRow, 'realTimeProtection' | 'threatCount'>): AntivirusStatus {
+  if (row.realTimeProtection === false || row.threatCount > 0) return 'unprotected';
+  return row.realTimeProtection === true ? 'protected' : 'unknown';
+}
+
 export function toStatusResponse(row: StatusRow) {
   const posture = computePosture(row);
   const providerInfo = providerCatalog[row.provider];
@@ -161,8 +225,11 @@ export function toStatusResponse(row: StatusRow) {
   return {
     deviceId: row.deviceId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName,
     orgId: row.orgId,
     os: row.os,
+    /** The device has a security report; without one every value below is a default, not a reading. */
+    reported: row.hasStatusRow,
     providerId: row.provider,
     provider: {
       id: providerInfo.id,
@@ -173,13 +240,14 @@ export function toStatusResponse(row: StatusRow) {
     definitionsVersion: row.definitionsVersion,
     definitionsUpdatedAt: row.definitionsDate?.toISOString() ?? null,
     status: posture.status,
+    antivirusStatus: computeAntivirusStatus(row),
     riskLevel: posture.riskLevel,
     lastScanAt: row.lastScan?.toISOString() ?? null,
     lastScanType: row.lastScanType,
     threatsDetected: row.threatCount,
     realTimeProtection: row.realTimeProtection,
     firewallEnabled: row.firewallEnabled,
-    encryptionStatus: normalizeEncryption(row.encryptionStatus),
+    encryptionStatus: readEncryptionState(row.encryptionStatus, row.encryptionDetails),
     gatekeeperEnabled: row.gatekeeperEnabled
   };
 }
@@ -189,7 +257,7 @@ export function computeSecurityScore(statuses: ReturnType<typeof toStatusRespons
 
   const protectedPct = (statuses.filter((s) => s.status === 'protected').length / statuses.length) * 100;
   const firewallPct = (statuses.filter((s) => s.firewallEnabled === true).length / statuses.length) * 100;
-  const encryptionPct = (statuses.filter((s) => s.encryptionStatus !== 'unencrypted').length / statuses.length) * 100;
+  const encryptionPct = (statuses.filter((s) => s.encryptionStatus === 'encrypted' || s.encryptionStatus === 'partial').length / statuses.length) * 100;
   const activeThreatPenalty = Math.min(25, threatRows.filter((t) => t.status === 'active').length * 4);
 
   const rawScore = (protectedPct * 0.45) + (firewallPct * 0.25) + (encryptionPct * 0.30) - activeThreatPenalty;
@@ -222,6 +290,7 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
       deviceId: devices.id,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       os: devices.osType,
       deviceState: devices.status,
       provider: securityStatus.provider,
@@ -248,6 +317,7 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
     deviceId: row.deviceId,
     orgId: row.orgId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName ?? null,
     os: row.os,
     deviceState: row.deviceState,
     provider: normalizeProvider(row.provider),
@@ -271,12 +341,13 @@ export async function listStatusRows(auth: AuthContext, orgId?: string): Promise
 
 /**
  * The password policy failures summary (`commonFailures`): per rule, the
- * devices whose check failed, most first. A device with no security report
- * (#13852) adds nothing: its checks are unknown, not failed. Shared by
+ * devices whose check failed, most first. A check nobody read is unknown, not
+ * failed, so it adds nothing, nor does a device with no security report
+ * (#13852). Shared by
  * `GET /security/password-policy` and the AI tool's password_policy view.
  */
 export function commonPasswordPolicyFailures(
-  devices: ReadonlyArray<{ deviceId: string; checks: ReadonlyArray<{ rule: string; pass: boolean }> }>,
+  devices: ReadonlyArray<{ deviceId: string; checks: ReadonlyArray<Pick<PolicyCheckResponse, 'rule' | 'result'>> }>,
   rows: ReadonlyArray<Pick<StatusRow, 'deviceId' | 'hasStatusRow'>>,
 ): Array<{ rule: string; count: number }> {
   const unreported = new Set(rows.filter((row) => !row.hasStatusRow).map((row) => row.deviceId));
@@ -284,7 +355,7 @@ export function commonPasswordPolicyFailures(
   for (const device of devices) {
     if (unreported.has(device.deviceId)) continue;
     for (const check of device.checks) {
-      if (!check.pass) failures[check.rule] = (failures[check.rule] ?? 0) + 1;
+      if (check.result === 'fail') failures[check.rule] = (failures[check.rule] ?? 0) + 1;
     }
   }
   return Object.entries(failures)
@@ -319,6 +390,7 @@ export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId
       deviceId: securityThreats.deviceId,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       provider: securityThreats.provider,
       threatName: securityThreats.threatName,
       threatType: securityThreats.threatType,
@@ -338,6 +410,7 @@ export async function listThreatRows(auth: AuthContext, deviceId?: string, orgId
     deviceId: row.deviceId,
     orgId: row.orgId,
     deviceName: row.deviceName,
+    deviceDisplayName: row.deviceDisplayName ?? null,
     provider: normalizeProvider(row.provider),
     threatName: row.threatName,
     threatType: row.threatType ?? 'malware',
@@ -545,7 +618,8 @@ export function toStringValue(value: unknown): string | null {
 
 export type EncryptionVolume = {
   drive: string;
-  encrypted: boolean;
+  /** `null`: the report does not say whether the volume is protected. */
+  encrypted: boolean | null;
   method: string;
   status: string | null;
   percentEncrypted: number | null;
@@ -605,7 +679,7 @@ export function parseEncryptionVolumes(details: unknown): EncryptionVolume[] | n
     }
     volumes.push({
       drive: toStringValue(vol.mount) ?? '-',
-      encrypted: toBoolean(vol.protected) ?? false,
+      encrypted: toBoolean(vol.protected),
       method: method ?? 'unknown',
       status,
       percentEncrypted: toNumber(vol.percentEncrypted)
@@ -616,11 +690,13 @@ export function parseEncryptionVolumes(details: unknown): EncryptionVolume[] | n
 
 // Device-level encryption method from what the agent reported (#9607) — never
 // guessed from the OS. 'none' when the device reports unencrypted; 'unknown'
-// when it reports encryption but no recognisable encryption_details source.
+// when its state is unknown, or it reports encryption but no recognisable
+// encryption_details source.
 // Linux (lsblk) reports carry the method per volume (luks, zfs), so the first
 // protected volume's method is used.
 export function deriveEncryptionMethod(details: unknown, encryptionStatus: string): string {
   if (encryptionStatus === 'unencrypted') return 'none';
+  if (encryptionStatus === 'unknown') return 'unknown';
   const obj = toObject(details);
   if (!obj) return 'unknown';
   const source = toStringValue(obj.source)?.toLowerCase();
@@ -661,20 +737,28 @@ export function normalizeIssueName(raw: string): 'default_account' | 'weak_passw
 
 // ── Data parsers ────────────────────────────────────────────────────────────
 
-export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
-  const summary = toObject(raw);
-  if (!summary) {
-    return {
-      checks: [
-        { rule: 'Minimum length (12+)', key: 'min_length', pass: false, current: 'Unknown', required: '12 chars' },
-        { rule: 'Complexity required', key: 'complexity', pass: false, current: 'Unknown', required: 'Enabled' },
-        { rule: 'Maximum age (90 days)', key: 'max_age', pass: false, current: 'Unknown', required: '90 days' },
-        { rule: 'Account lockout (5 attempts)', key: 'lockout', pass: false, current: 'Unknown', required: '1-5 attempts' },
-        { rule: 'Password history (5)', key: 'history', pass: false, current: 'Unknown', required: '5+' }
-      ],
-      compliant: false
-    };
-  }
+type PolicyCheckInput = Omit<PolicyCheckResponse, 'pass' | 'result'>;
+
+/** A check from its reading: `null`, a setting nobody read, is `unknown`. `pass` stays "it passed". */
+const policyCheck = ({ rule, key, ...texts }: PolicyCheckInput, reading: boolean | null): PolicyCheckResponse => ({
+  rule,
+  key,
+  pass: reading === true,
+  result: reading === null ? 'unknown' : reading ? 'pass' : 'fail',
+  ...texts
+});
+
+/** One failed check makes the policy non-compliant; without one, a check nobody read leaves it unknown. */
+function policyOf(checks: PolicyCheckResponse[]): ParsedPasswordPolicy {
+  const compliance = checks.some((check) => check.result === 'fail')
+    ? 'non_compliant'
+    : checks.every((check) => check.result === 'pass') ? 'compliant' : 'unknown';
+  return { checks, compliant: compliance === 'compliant', compliance };
+}
+
+/** `os`: the device's, which decides what a setting missing from the summary means (`passwordPolicySettings.ts`). */
+export function parsePasswordPolicySummary(raw: unknown, os: StatusRow['os']): ParsedPasswordPolicy {
+  const summary = toObject(raw) ?? {};
 
   const checksRaw = Array.isArray(summary.checks) ? summary.checks : null;
   if (checksRaw && checksRaw.length > 0) {
@@ -682,82 +766,97 @@ export function parsePasswordPolicySummary(raw: unknown): ParsedPasswordPolicy {
       .map((entry, index) => {
         const item = toObject(entry);
         if (!item) return null;
-        const pass = toBoolean(item.pass) ?? false;
         const key = toStringValue(item.key) ?? `check_${index + 1}`;
-        const rule = toStringValue(item.rule) ?? key;
-        const current = toStringValue(item.current) ?? undefined;
-        const required = toStringValue(item.required) ?? undefined;
-        const check: PolicyCheckResponse = { rule, key, pass };
-        if (current !== undefined) check.current = current;
-        if (required !== undefined) check.required = required;
-        return check;
+        const check: PolicyCheckInput = { rule: toStringValue(item.rule) ?? key, key };
+        const current = toStringValue(item.current);
+        const required = toStringValue(item.required);
+        if (current !== null) check.current = current;
+        if (required !== null) check.required = required;
+        return policyCheck(check, toBoolean(item.pass));
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-    if (checks.length > 0) {
-      return {
-        checks,
-        compliant: checks.every((check) => check.pass)
-      };
-    }
+    if (checks.length > 0) return policyOf(checks);
   }
 
-  const minLength = toNumber(summary.minLength ?? summary.minimumLength ?? summary.passwordMinLength);
-  const complexityEnabled = toBoolean(summary.complexityEnabled ?? summary.complexity ?? summary.passwordComplexity);
-  const maxAgeDays = toNumber(summary.maxAgeDays ?? summary.maxPasswordAgeDays ?? summary.passwordMaxAgeDays);
-  const lockoutThreshold = toNumber(summary.lockoutThreshold ?? summary.accountLockoutThreshold ?? summary.maxFailedAttempts);
-  const historyCount = toNumber(summary.historyCount ?? summary.passwordHistoryCount ?? summary.passwordHistory);
+  const setting = (name: PasswordPolicySetting) => rawPasswordSetting(raw, name, os);
+  const minLength = toNumber(setting('minLength'));
+  const complexityEnabled = toBoolean(setting('complexity'));
+  const maxAgeDays = toNumber(setting('maxAge'));
+  const lockoutThreshold = toNumber(setting('lockout'));
+  const historyCount = toNumber(setting('history'));
 
-  const checks: PolicyCheckResponse[] = [
-    {
+  return policyOf([
+    policyCheck({
       rule: 'Minimum length (12+)',
       key: 'min_length',
-      pass: minLength !== null ? minLength >= 12 : false,
       current: minLength !== null ? `${Math.round(minLength)} chars` : 'Unknown',
       required: '12 chars'
-    },
-    {
+    }, minLength !== null ? minLength >= 12 : null),
+    policyCheck({
       rule: 'Complexity required',
       key: 'complexity',
-      pass: complexityEnabled !== null ? complexityEnabled : false,
       current: complexityEnabled !== null ? (complexityEnabled ? 'Enabled' : 'Disabled') : 'Unknown',
       required: 'Enabled'
-    },
-    {
+    }, complexityEnabled),
+    policyCheck({
       rule: 'Maximum age (90 days)',
       key: 'max_age',
-      // 0 means passwords never expire (the Windows agent reports it that way).
-      pass: maxAgeDays !== null ? maxAgeDays > 0 && maxAgeDays <= 90 : false,
       current:
         maxAgeDays === null ? 'Unknown' : maxAgeDays <= 0 ? 'Never expires' : `${Math.round(maxAgeDays)} days`,
       required: '90 days'
-    },
-    {
+      // 0 means passwords never expire (the Windows agent reports it that way).
+    }, maxAgeDays !== null ? maxAgeDays > 0 && maxAgeDays <= 90 : null),
+    policyCheck({
       rule: 'Account lockout (5 attempts)',
       key: 'lockout',
-      pass: lockoutThreshold !== null ? lockoutThreshold > 0 && lockoutThreshold <= 5 : false,
       current: lockoutThreshold !== null ? `${Math.round(lockoutThreshold)} attempts` : 'Unknown',
       required: '1-5 attempts'
-    },
-    {
+    }, lockoutThreshold !== null ? lockoutThreshold > 0 && lockoutThreshold <= 5 : null),
+    policyCheck({
       rule: 'Password history (5)',
       key: 'history',
-      pass: historyCount !== null ? historyCount >= 5 : false,
       current: historyCount !== null ? `${Math.round(historyCount)}` : 'Unknown',
       required: '5+'
-    }
-  ];
+    }, historyCount !== null ? historyCount >= 5 : null)
+  ]);
+}
 
+export type PasswordCompliance = ParsedPasswordPolicy['compliance'] | 'not_reported';
+
+/** The device's compliance: a device with no security report is `not_reported`, whatever its checks default to. */
+export function passwordComplianceOf(row: Pick<StatusRow, 'hasStatusRow' | 'os' | 'passwordPolicySummary'>): PasswordCompliance {
+  return row.hasStatusRow ? parsePasswordPolicySummary(row.passwordPolicySummary, row.os).compliance : 'not_reported';
+}
+
+/** The counts of the password policy summary. The percentage is of the devices that were measured, null when none was. */
+export function passwordComplianceCounts(devices: ReadonlyArray<{ compliance: PasswordCompliance }>) {
+  const count = (compliance: PasswordCompliance) => devices.filter((device) => device.compliance === compliance).length;
+  const compliant = count('compliant');
+  const nonCompliant = count('non_compliant');
+  const measured = compliant + nonCompliant;
   return {
-    checks,
-    compliant: checks.every((check) => check.pass)
+    total: devices.length,
+    compliant,
+    nonCompliant,
+    unknown: count('unknown'),
+    notReported: count('not_reported'),
+    compliancePercent: measured ? Math.round((compliant / measured) * 100) : null
   };
 }
+
+const ADMIN_LIST_KEYS = ['accounts', 'adminAccounts', 'members', 'users'];
+const ADMIN_COUNT_KEYS = [
+  'adminCount', 'totalAdmins', 'count', 'localAccountCount', 'localAccounts', 'accountCount',
+  'defaultAccountCount', 'defaultAccounts', 'defaultCount', 'weakPasswordCount', 'weakPasswords', 'weakCount',
+  'staleAccountCount', 'staleAccounts', 'staleCount'
+];
 
 export function parseLocalAdminSummary(raw: unknown): ParsedAdminSummary {
   const summary = toObject(raw);
   if (!summary) {
     return {
+      reported: false,
       accounts: [],
       totalAdmins: 0,
       localAccounts: 0,
@@ -845,6 +944,9 @@ export function parseLocalAdminSummary(raw: unknown): ParsedAdminSummary {
     Math.round(toNumber(summary.adminCount ?? summary.totalAdmins ?? summary.count) ?? accounts.length)
   );
 
+  const reported = ADMIN_LIST_KEYS.some((key) => Array.isArray(summary[key]))
+    || ADMIN_COUNT_KEYS.some((key) => toNumber(summary[key]) !== null);
+
   const localAccounts = Math.max(
     totalAdmins,
     Math.round(toNumber(summary.localAccountCount ?? summary.localAccounts ?? summary.accountCount) ?? totalAdmins)
@@ -861,6 +963,7 @@ export function parseLocalAdminSummary(raw: unknown): ParsedAdminSummary {
   }
 
   return {
+    reported,
     accounts,
     totalAdmins,
     localAccounts,
@@ -941,6 +1044,7 @@ export async function loadThreatForCaller(c: any, id: string): Promise<
       deviceSiteId: devices.siteId,
       orgId: devices.orgId,
       deviceName: devices.hostname,
+      deviceDisplayName: devices.displayName,
       provider: securityThreats.provider,
       threatName: securityThreats.threatName,
       threatType: securityThreats.threatType,
@@ -977,6 +1081,7 @@ export type ThreatRowWithDetails = {
   deviceSiteId: string | null;
   orgId: string;
   deviceName: string;
+  deviceDisplayName: string | null;
   provider: string;
   threatName: string;
   threatType: string | null;
@@ -995,6 +1100,7 @@ export function toThreatRow(t: ThreatRowWithDetails): ThreatRow {
     deviceId: t.deviceId,
     orgId: t.orgId,
     deviceName: t.deviceName,
+    deviceDisplayName: t.deviceDisplayName ?? null,
     provider: normalizeProvider(t.provider),
     threatName: t.threatName,
     threatType: t.threatType ?? 'malware',
@@ -1012,6 +1118,7 @@ export function toThreatListItem(threat: ThreatRow) {
     id: threat.id,
     deviceId: threat.deviceId,
     deviceName: threat.deviceName,
+    deviceDisplayName: threat.deviceDisplayName,
     orgId: threat.orgId,
     providerId: threat.provider,
     provider: providerCatalog[threat.provider],
@@ -1078,10 +1185,26 @@ export async function queueThreatAction(c: any, action: 'quarantine' | 'remove' 
 
 // ── Recommendations engine ──────────────────────────────────────────────────
 
+type RecommendationCategory =
+  | 'antivirus' | 'firewall' | 'encryption' | 'password_policy' | 'admin_accounts' | 'patch_compliance' | 'vulnerability_management';
+
+/** Per category made from one posture factor: the factor, and the score below which a device is affected. */
+const RECOMMENDATION_LIMITS: ReadonlyArray<readonly [RecommendationCategory, PostureFactorKey, number]> = [
+  ['antivirus', 'av_health', 80],
+  ['firewall', 'firewall', 90],
+  ['encryption', 'encryption', 90],
+  ['password_policy', 'password_policy', 85],
+  ['admin_accounts', 'admin_exposure', 85],
+  ['patch_compliance', 'patch_compliance', 90]
+];
+
+/** What was not measured: the devices missing at least one reading, and per category how many miss it. */
+export type RecommendationNoData = { devices: number; categories: Array<{ category: string; devices: number }> };
+
 export async function buildBe9Recommendations(
   auth: AuthContext,
   orgId?: string
-): Promise<{ recommendations: Be9Recommendation[]; affectedByOrg?: Map<string, AffectedOrgBreakdown>; error?: { status: 400 | 403; message: string } }> {
+): Promise<{ recommendations: Be9Recommendation[]; affectedByOrg?: Map<string, AffectedOrgBreakdown>; noData?: RecommendationNoData; error?: { status: 400 | 403; message: string } }> {
   const scope = resolveScopedOrgIds(auth, orgId);
   if (scope.error) {
     return { recommendations: [], error: scope.error };
@@ -1101,7 +1224,7 @@ export async function buildBe9Recommendations(
     return { recommendations: [] };
   }
 
-  const affectedCounts = {
+  const affectedCounts: Record<RecommendationCategory, number> = {
     antivirus: 0,
     firewall: 0,
     encryption: 0,
@@ -1114,8 +1237,8 @@ export async function buildBe9Recommendations(
   // Per category, per org: affected device count + the newest time the problem
   // was observed (posture snapshot / active threat). Drives per-org status and
   // completion auto-reopen (#9641).
-  const breakdowns = new Map<keyof typeof affectedCounts, AffectedOrgBreakdown>();
-  const noteAffected = (category: keyof typeof affectedCounts, org: string, observedAt: string | Date | null | undefined) => {
+  const breakdowns = new Map<RecommendationCategory, AffectedOrgBreakdown>();
+  const noteAffected = (category: RecommendationCategory, org: string, observedAt: string | Date | null | undefined) => {
     let byOrg = breakdowns.get(category);
     if (!byOrg) {
       byOrg = new Map();
@@ -1133,20 +1256,33 @@ export async function buildBe9Recommendations(
     if (threat.status !== 'active') continue;
     vulnerabilityDevices.set(threat.deviceId, { orgId: threat.orgId, observedAt: threat.detectedAt });
   }
+  const noDataByCategory = new Map<RecommendationCategory, number>();
+  const noDataDevices = new Set<string>();
+  const noteNoData = (category: RecommendationCategory, deviceId: string) => {
+    noDataByCategory.set(category, (noDataByCategory.get(category) ?? 0) + 1);
+    noDataDevices.add(deviceId);
+  };
   for (const item of posture) {
-    if (item.factors.av_health.score < 80) { affectedCounts.antivirus++; noteAffected('antivirus', item.orgId, item.capturedAt); }
-    if (item.factors.firewall.score < 90) { affectedCounts.firewall++; noteAffected('firewall', item.orgId, item.capturedAt); }
-    if (item.factors.encryption.score < 90) { affectedCounts.encryption++; noteAffected('encryption', item.orgId, item.capturedAt); }
-    if (item.factors.password_policy.score < 85) { affectedCounts.password_policy++; noteAffected('password_policy', item.orgId, item.capturedAt); }
-    if (item.factors.admin_exposure.score < 85) { affectedCounts.admin_accounts++; noteAffected('admin_accounts', item.orgId, item.capturedAt); }
-    if (item.factors.patch_compliance.score < 90) { affectedCounts.patch_compliance++; noteAffected('patch_compliance', item.orgId, item.capturedAt); }
+    for (const [category, factor, limit] of RECOMMENDATION_LIMITS) {
+      // Only a measured value below the limit is a problem: the score's stand-in
+      // for a value nobody sent is counted apart.
+      const reading = factorReading(factor, item.factors[factor], limit);
+      if (reading === 'below') { affectedCounts[category]++; noteAffected(category, item.orgId, item.capturedAt); }
+      else if (reading === 'no_data') noteNoData(category, item.deviceId);
+    }
 
-    if (item.factors.open_ports.score < 70 || item.factors.os_currency.score < 70) {
-      const existing = vulnerabilityDevices.get(item.deviceId);
+    const exposure = [
+      factorReading('open_ports', item.factors.open_ports, 70),
+      factorReading('os_currency', item.factors.os_currency, 70)
+    ];
+    const existing = vulnerabilityDevices.get(item.deviceId);
+    if (exposure.includes('below')) {
       const existingMs = existing?.observedAt ? new Date(existing.observedAt).getTime() : 0;
       if (!existing || new Date(item.capturedAt).getTime() > existingMs) {
         vulnerabilityDevices.set(item.deviceId, { orgId: item.orgId, observedAt: item.capturedAt });
       }
+    } else if (!existing && exposure.includes('no_data')) {
+      noteNoData('vulnerability_management', item.deviceId);
     }
   }
   for (const device of vulnerabilityDevices.values()) {
@@ -1156,7 +1292,7 @@ export async function buildBe9Recommendations(
 
   const definitions: Array<{
     id: string;
-    category: keyof typeof affectedCounts;
+    category: RecommendationCategory;
     title: string;
     description: string;
     effort: 'low' | 'medium' | 'high';
@@ -1269,6 +1405,7 @@ export async function buildBe9Recommendations(
         impact: impactFromAffected(affectedDevices, totalDevices),
         effort: definition.effort,
         affectedDevices,
+        noDataDevices: noDataByCategory.get(definition.category) ?? 0,
         steps: definition.steps
       } as Be9Recommendation;
     })
@@ -1281,11 +1418,16 @@ export async function buildBe9Recommendations(
 
   const affectedByOrg = new Map<string, AffectedOrgBreakdown>();
   for (const rec of recommendations) {
-    const breakdown = breakdowns.get(rec.category as keyof typeof affectedCounts);
+    const breakdown = breakdowns.get(rec.category as RecommendationCategory);
     if (breakdown) affectedByOrg.set(rec.id, breakdown);
   }
 
-  return { recommendations, affectedByOrg };
+  // In the order of the limits, with a category that has nothing to recommend too.
+  const categories = [...RECOMMENDATION_LIMITS.map(([category]) => category), 'vulnerability_management' as const]
+    .map((category) => ({ category, devices: noDataByCategory.get(category) ?? 0 }))
+    .filter(({ devices }) => devices > 0);
+
+  return { recommendations, affectedByOrg, noData: { devices: noDataDevices.size, categories } };
 }
 
 // ── Security policy access ──────────────────────────────────────────────────

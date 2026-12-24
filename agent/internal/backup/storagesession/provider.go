@@ -255,6 +255,7 @@ func (p *Provider) Delete(string) error {
 func (p *Provider) PrepareDownloads(keys []string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	previous := p.plan
 	p.plan = make([]string, 0, len(keys))
 	for _, k := range keys {
 		if k != "" {
@@ -265,6 +266,14 @@ func (p *Provider) PrepareDownloads(keys []string) {
 	for i, k := range p.plan {
 		if _, seen := p.planIndex[k]; !seen {
 			p.planIndex[k] = i
+		}
+	}
+	// Restore and verify replace their plan after draining each batch.
+	// Preserve overlapping grants, and release completed keys and headers.
+	for _, k := range previous {
+		if _, keep := p.planIndex[k]; !keep {
+			delete(p.cache, k)
+			delete(p.denied, k)
 		}
 	}
 }

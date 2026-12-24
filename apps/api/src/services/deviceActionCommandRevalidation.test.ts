@@ -16,7 +16,7 @@ const orgId = '00000000-0000-4000-8000-000000000003';
 const siteId = '00000000-0000-4000-8000-000000000004';
 const otherSiteId = '00000000-0000-4000-8000-000000000005';
 
-/** Same reader shape the claim passes: a device read and the savepointed authority resolver. */
+/** Same reader shape the claim passes: a device read and the savepointed read of both authority resolvers. */
 function readerFor(device: { orgId: string; siteId: string } | undefined, authority: Record<string, unknown> | null) {
   return {
     select: () => ({ from: () => ({ where: () => ({ limit: async () => (device ? [device] : []) }) }) }),
@@ -24,7 +24,12 @@ function readerFor(device: { orgId: string; siteId: string } | undefined, author
       throw new Error('the resolver must run inside a savepoint');
     },
     transaction: async (fn: (sp: unknown) => Promise<unknown>) =>
-      fn({ execute: async () => [{ authority }] }),
+      fn({
+        execute: async () => [{
+          authority,
+          requesters: { [userId]: { platformAdmin: false, memberships: authority ? [authority] : [] } },
+        }],
+      }),
   } as never;
 }
 
@@ -48,8 +53,8 @@ describe('claim-time authority for device actions and software installs', () => 
   it('covers reboot, shutdown, safe-mode reboot, forced reboot, containment, software install, uninstall and update, and service restart', () => {
     expect([...DEVICE_ACTION_REVALIDATED_TYPES].sort()).toEqual(
       [
-        'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'restart_service', 'shutdown',
-        'software_install', 'software_uninstall', 'software_update',
+        'execute_containment', 'force_reboot', 'lock', 'reboot', 'reboot_safe_mode', 'repair_package', 'restart_service',
+        'shutdown', 'software_install', 'software_uninstall', 'software_update', 'verify_packages',
       ],
     );
     for (const type of DEVICE_ACTION_REVALIDATED_TYPES) {
@@ -67,6 +72,8 @@ describe('claim-time authority for device actions and software installs', () => 
   it.each([
     'shutdown', 'reboot_safe_mode', 'force_reboot', 'execute_containment', 'software_install', 'restart_service',
     'software_uninstall', 'software_update',
+    // #14129: the broken-install Repair and Re-check routes queue these on devices:execute.
+    'repair_package', 'verify_packages',
   ])(
     'refuses %s for a requester without devices:execute',
     async (type) => {
@@ -74,6 +81,16 @@ describe('claim-time authority for device actions and software installs', () => 
       await expect(revalidateCommandForDelivery(reader, rowOf(type))).resolves.toBe('scope_changed');
     },
   );
+
+  it.each(['repair_package', 'verify_packages'])('delivers %s whose requester still holds devices:execute (#14129)', async (type) => {
+    const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));
+    await expect(revalidateCommandForDelivery(reader, rowOf(type))).resolves.toBeNull();
+  });
+
+  it('delivers a verify_packages with no requester (the broken-install sweep) unchecked (#14129)', async () => {
+    const reader = readerFor({ orgId, siteId }, authority(DEVICES_READ));
+    await expect(revalidateCommandForDelivery(reader, rowOf('verify_packages', null))).resolves.toBeNull();
+  });
 
   it('delivers a reboot whose requester still holds devices:execute for the device', async () => {
     const reader = readerFor({ orgId, siteId }, authority(DEVICES_EXECUTE));

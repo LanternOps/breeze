@@ -1,4 +1,47 @@
 {
+  "parts": {
+    "verifying": "O Breeze está verificando o backup",
+    "noDecrease": "Três execuções seguidas não avançaram. O volume de dados restantes não diminuiu ou não foi possível ler alguns arquivos.",
+    "noProgress": "O Breeze não verificou nenhuma parte nova em 72 horas de tempo disponível para backup.",
+    "title": "Backup grande em partes",
+    "restoreAt": "Há mais alterações do que cabem em uma execução, então o Breeze as salva em partes e usa o backup completo de {{time}} para restaurações até terminar.",
+    "restore": "Há mais alterações do que cabem em uma execução, então o Breeze as salva em partes e usa o backup completo anterior para restaurações até terminar.",
+    "waiting": "Aguardando a próxima execução",
+    "saved": "{{size}} salvos até agora, incluindo arquivos sem alterações",
+    "last": "Última parte salva em {{time}}",
+    "paused": "Backup em partes em pausa. Os backups normais continuam.",
+    "disabled": "Os backups em partes estão desativados. Os backups normais continuam.",
+    "stalled": "Este backup em partes parou de avançar. Os backups normais continuam. Revise o backup e retome quando estiver pronto.",
+    "unsupported": "O Breeze não pode salvar este backup em partes neste destino. Os backups normais continuam.",
+    "window": "Aguardando a próxima janela de backup.",
+    "helper": "O auxiliar de backup instalado não pode salvar este backup em partes. Os backups normais continuam.",
+    "pause": "Pausar backup em partes",
+    "resume": "Retomar backup em partes",
+    "resumed": "Backup em partes retomado.",
+    "warning": "O backup em partes está em pausa, mas o Breeze não conseguiu interromper a execução atual. Os backups normais continuam.",
+    "mfa": "Entre novamente com a autenticação de dois fatores para alterar este backup.",
+    "failed": "O Breeze não conseguiu alterar este backup. Atualize a página e tente novamente.",
+    "conflict": "O status do backup mudou. Atualize a página e tente novamente.",
+    "partSaved": "Parte salva, o backup continua na próxima execução",
+    "partUnused": "Parte que não é mais necessária",
+    "protected": "Mantido após o vencimento desde {{date}}. O Breeze remove este ponto de restauração após verificar um backup completo mais recente.",
+    "private": "Esta é apenas uma parte de um backup e não pode ser restaurada. Escolha um backup completo."
+  },
+  "autoRefusal": {
+    "dispatch_unconfirmed": "O Breeze não conseguiu confirmar qual comando iniciou este backup. Execute o backup novamente para criar um ponto de restauração.",
+    "stamp_mismatch": "O trabalho de backup não corresponde mais à solicitação original. Execute o backup novamente para criar um ponto de restauração.",
+    "echo_mismatch": "O resultado do backup indica outro trabalho ou outra parte. Execute o backup novamente para criar um ponto de restauração.",
+    "parent_mismatch": "O backup usou outro ponto de restauração anterior. Execute o backup novamente para criar um ponto de restauração.",
+    "unexpected_coverage": "Os relatórios do backup divergem sobre quais arquivos foram salvos. Execute o backup novamente para criar um ponto de restauração.",
+    "incomplete_result": "Faltam dados obrigatórios no resultado do backup. Execute o backup novamente para criar um ponto de restauração.",
+    "reservation_mismatch": "O backup não pôde usar o ponto de restauração reservado. Execute o backup novamente para criar um ponto de restauração.",
+    "device_changed": "O dispositivo não está mais selecionado para este backup. Execute o backup novamente para criar um ponto de restauração.",
+    "attestation_mismatch": "Os dados de verificação não correspondem a este backup. Execute o backup novamente para criar um ponto de restauração.",
+    "base_unavailable": "O Breeze não conseguiu confirmar se o backup anterior ainda pode ser usado. Execute o backup novamente para criar um ponto de restauração.",
+    "series_changed": "O backup mudou antes do fim desta execução. Execute o backup novamente para criar um ponto de restauração.",
+    "entry_mismatch": "A contagem de arquivos não corresponde à do ponto de restauração anterior. Execute o backup novamente para criar um ponto de restauração.",
+    "newer_backup": "Um backup mais recente terminou primeiro. O Breeze manteve o resultado mais recente. Nenhuma ação é necessária."
+  },
   "seedJobs": {
     "checkpointed": "Ponto de controle enviado",
     "uploading": "Enviando arquivos",
@@ -29,6 +72,12 @@
   },
   "seedSeries": {
     "title": "Backup inicial",
+    "waiting_for_previous_writer": "Aguardando o fim da sessão de backup anterior",
+    "preparing": "Baixando a lista de arquivos do backup anterior",
+    "checking": "Verificando arquivos",
+    "publishing": "Publicando o backup",
+    "recalculating": "{{size}} em backup (recalculando)",
+    "waitRemaining": "faltam no máximo {{minutes}} min",
     "inventorying": "Inventariando arquivos",
     "seeding": "Fazendo backup dos arquivos",
     "reconciling": "Verificando alterações",
@@ -71,7 +120,8 @@
     "loadingBackupOverview": "Carregando visão geral de backup...",
     "tryAgain": "Tentar novamente",
     "activeInstantBoots": "Instant boots ativos",
-    "monitorInstantBootSessionsThatAreStillPending": "Monitore sessões de instant boot que ainda estão pendentes ou em execução."
+    "monitorInstantBootSessionsThatAreStillPending": "Monitore sessões de instant boot que ainda estão pendentes ou em execução.",
+    "tabsNeedOrganization": "A tabela acima abrange todas as organizações. Snapshots, restaurações, SQL Server, Hyper-V, vaults, SLA e as outras guias de backup funcionam para uma organização por vez. Escolha uma para abri-las."
   },
   "backupJobList": {
     "loadingBackupJobs": "Carregando jobs de backup...",
@@ -103,6 +153,19 @@
     "noBackupJobsMatchYourFilters": "Nenhum job de backup corresponde aos seus filtros.",
     "cancel": "Cancelar",
     "stop": "Parar",
+    "failedToCancelJob": "Falha ao cancelar o trabalho",
+    "notStoppable": "Somente trabalhos na fila e em execução podem ser interrompidos",
+    "viewDetails": "Ver detalhes",
+    "stopManyTitle": "Interromper {{count}} trabalhos de backup?",
+    "stopManyMessage": "{{count}} trabalhos de backup na fila ou em execução serão interrompidos. Os trabalhos já concluídos permanecem como estão.",
+    "jobDetailsTitle": "Trabalho de backup em {{device}}",
+    "bulkCode": {
+      "notFound": "Trabalho não encontrado",
+      "siteDenied": "Sem acesso ao site do dispositivo",
+      "notCancelable": "Já concluído",
+      "stopSignalNotSent": "A interrupção não foi enviada ao dispositivo",
+      "stopSignalNotSentCount": "{{count}} interrompidos sem alcançar o dispositivo, que ainda pode estar enviando dados"
+    },
     "stalled": "Travado",
     "stalledTooltip": "Nenhum dado recebido há {{minutes}} min",
     "filesProgress": "{{done}} / {{total}} arquivos",
@@ -171,16 +234,51 @@
     "offlineSkipped_one": "{{count}} dispositivo offline será ignorado.",
     "offlineSkipped_other": "{{count}} dispositivos offline serão ignorados.",
     "cancel": "Cancelar",
-    "runBackups": "Executar backups"
+    "runBackups": "Executar backups",
+    "overdueShown": "Mostrando {{shown}} de {{total}} dispositivos atrasados.",
+    "attentionShown": "Mostrando {{shown}} de {{total}} alertas.",
+    "attentionShownAtLeast": "Mostrando {{shown}} de pelo menos {{total}} alertas.",
+    "runOverdueTitle": "Executar os backups atrasados?",
+    "runOverdueMessage": "O Breeze tenta iniciar um backup agora em {{count}} dispositivos. Os que estão offline ou já executam um backup são ignorados.",
+    "runOverdueMessage_one": "O Breeze tenta iniciar um backup agora em {{count}} dispositivo. Ele é ignorado se estiver offline ou já executar um backup.",
+    "runOverdueMessage_other": "O Breeze tenta iniciar um backup agora em {{count}} dispositivos. Os que estão offline ou já executam um backup são ignorados.",
+    "runOverdueCut": "{{total}} dispositivos estão atrasados. Só os listados nesta página são iniciados.",
+    "overdueUnknown": "O Breeze não conseguiu verificar quais dispositivos estão atrasados. Isso não significa que não haja nenhum.",
+    "attentionUnknown": "O Breeze não conseguiu verificar se há problemas de backup. Isso não significa que não existam.",
+    "attentionPartial": "Algumas verificações não puderam ser feitas. Pode haver mais problemas do que esta lista mostra.",
+    "run": {
+      "startFailed": "Não foi possível iniciar os backups. Tente novamente.",
+      "started": "{{count}} tarefas de backup iniciadas.",
+      "started_one": "{{count}} tarefa de backup iniciada.",
+      "started_other": "{{count}} tarefas de backup iniciadas.",
+      "noneStarted": "Nenhuma tarefa de backup foi iniciada.",
+      "notStartedHeading": "Não iniciados:",
+      "group": "{{reason}}: {{count}}",
+      "more": "e mais {{count}}",
+      "reason": {
+        "offline": "Dispositivo offline",
+        "already_running": "Já há um backup em andamento",
+        "broken_profile": "O perfil de backup não tem uma fonte de dados utilizável",
+        "no_config": "Nenhum destino de backup definido",
+        "create_failed": "O Breeze não conseguiu criar a tarefa",
+        "dispatch_failed": "A tarefa não pôde ser enviada ao dispositivo",
+        "request_failed": "A solicitação falhou",
+        "seed_not_due": "A próxima parte do primeiro backup ainda não está prevista"
+      },
+      "leftOutHeading": "Ficam de fora:",
+      "overdueNotStarted": "{{count}} dispositivos atrasados não foram iniciados.",
+      "overdueNotStarted_one": "{{count}} dispositivo atrasado não foi iniciado.",
+      "overdueNotStarted_other": "{{count}} dispositivos atrasados não foram iniciados.",
+      "overdueNotListed": "{{count}} deles não estão na lista desta página. Você pode iniciar o backup deles na página do dispositivo."
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Carregando visão geral de verificação...",
-    "tryAgain": "Tentar novamente",
     "avgReadiness": "Prontidão média",
     "highReadiness": "Alta prontidão",
     "lowReadiness": "Baixa prontidão",
     "recentFailures": "Falhas recentes",
-    "failedVerificationChecksAcrossAllDevices": "Verificações com falha em todos os dispositivos.",
+    "failedVerificationChecksAcrossAllDevices": "Verificações com falha que nenhuma verificação posterior aprovada do mesmo backup, ou de um backup mais recente dos mesmos dados, substituiu.",
     "noFailedVerificationsAllChecksPassing": "Nenhuma verificação com falha. Todas as verificações passaram.",
     "device": "Dispositivo",
     "type": "Tipo",
@@ -195,11 +293,13 @@
     "estRpo": "Est. RPO",
     "riskFactors": "Fatores de risco",
     "reason": "Motivo",
-    "noDevicesScoredYet": "Nenhum dispositivo tem uma pontuação de prontidão ainda."
+    "noDevicesScoredYet": "Nenhum dispositivo tem uma pontuação de prontidão ainda.",
+    "neverVerified": "Nenhum backup foi verificado ainda, então não se sabe se estes backups podem ser restaurados.",
+    "healthUnknown": "O Breeze não conseguiu determinar o estado da verificação. Os números aqui podem ser menores que os reais.",
+    "failuresShown": "Mostrando {{shown}} de {{total}} verificações com falha, as mais recentes primeiro."
   },
   "backupVerificationTab": {
     "loadingVerificationData": "Carregando dados de verificação...",
-    "tryAgain": "Tentar novamente",
     "recoveryReadiness": "Prontidão para recuperação",
     "score0100": "Pontuação (0-100)",
     "estRtoMin": "RTO estimado (min)",
@@ -221,7 +321,9 @@
     "filesOk": "Arquivos OK",
     "filesFailed": "Arquivos com falha",
     "size": "Tamanho",
-    "simulated": "simulado"
+    "simulated": "simulado",
+    "historyNotRead": "Não foi possível ler o histórico de verificações",
+    "readinessNotRead": "Não foi possível ler a prontidão para recuperação"
   },
   "deviceBackupTab": {
     "loadingBackupData": "Carregando dados de backup...",
@@ -300,6 +402,8 @@
     "standard": "Padrão",
     "restorePointCount_one": "{{count}} ponto de restauração",
     "restorePointCount_other": "{{count}} pontos de restauração",
+    "filesScanned": "Arquivos examinados: {{files}}",
+    "filesChecked": "Arquivos verificados: {{files}}",
     "activePhase": {
       "waiting_for_device": "Enviado ao dispositivo, aguardando o início",
       "queued_on_device": "Aguardando outro backup neste dispositivo terminar",
@@ -396,7 +500,15 @@
     "passThrough": "Pass-through",
     "manage": "Gerenciar",
     "checkpoints": "Checkpoints",
-    "noCheckpointsForThisVm": "Nenhum checkpoint para esta VM."
+    "noCheckpointsForThisVm": "Nenhum checkpoint para esta VM.",
+    "stateIsFromDiscovery": "Os estados e os pontos de verificação são da última descoberta de cada host. Não são em tempo real, e uma máquina removida do host continua na lista com o último estado.",
+    "stateFrom": "Situação em {{time}}",
+    "stateTimeUnknown": "Horário desconhecido",
+    "refreshingState": "Consultando o novo estado no host...",
+    "stateNotRefreshed": "Após uma ação, não foi possível ler o novo estado no host. A tabela ainda mostra o estado do horário indicado ao lado. Execute uma descoberta para atualizá-lo.",
+    "discoveryUnreadable": "O host respondeu, mas não foi possível ler a lista de máquinas virtuais. A tabela não foi atualizada.",
+    "discoveryFailed": "A descoberta falhou. Tente novamente.",
+    "discoveryNoAnswer": "O host não respondeu a tempo. A tabela não foi atualizada."
   },
   "hypervVMActions": {
     "powerControls": "Controles de energia",
@@ -407,9 +519,40 @@
     "create": "Criar",
     "apply": "Aplicar",
     "delete": "Excluir",
-    "confirmAction": "Confirmar ação",
-    "cancel": "Cancelar",
-    "confirm": "Confirmar"
+    "stopTitle": "Parar {{vm}}?",
+    "stopMessage": "Isso desliga a máquina virtual {{vm}}. Seus serviços ficam indisponíveis até que ela seja iniciada de novo.",
+    "stopConfirm": "Parar máquina virtual",
+    "forceStopTitle": "Forçar a parada de {{vm}}?",
+    "forceStopMessage": "Isso desliga {{vm}} sem encerrar o sistema. Dados não salvos podem ser perdidos.",
+    "forceStopConfirm": "Desligar agora",
+    "applyTitle": "Voltar {{vm}} a um checkpoint?",
+    "applyMessage": "Isso volta {{vm}} ao checkpoint \"{{checkpoint}}\" de {{time}}. Tudo o que mudou desde então é perdido.",
+    "applyMessageTimeUnknown": "Isso volta {{vm}} ao checkpoint \"{{checkpoint}}\". Tudo o que mudou desde então é perdido. O horário deste checkpoint não é conhecido: a última descoberta não lista nenhum com este nome, ou lista mais de um.",
+    "applyConfirm": "Aplicar checkpoint",
+    "deleteTitle": "Excluir um checkpoint de {{vm}}?",
+    "deleteMessage": "Isso exclui o checkpoint \"{{checkpoint}}\". Depois, {{vm}} não pode mais voltar a ele.",
+    "deleteConfirm": "Excluir checkpoint",
+    "actionDone": "A ação em {{vm}} foi realizada.",
+    "actionFailed": "A ação em {{vm}} falhou. Tente novamente.",
+    "actionNoAnswer": "Nenhuma resposta chegou, portanto não se sabe se a ação em {{vm}} foi executada. Ela pode ainda estar em andamento ou já ter terminado.",
+    "outcomeUnknown": "Nenhuma resposta chegou para \"{{action}}\" em {{vm}}, portanto não se sabe se a ação foi executada. Ela fica desativada até que uma nova descoberta mostre o efeito dela ou você a execute novamente.",
+    "askHostAgain": "Executar descoberta",
+    "waitingFor": "Aguardando \"{{action}}\"...",
+    "runAgain": "Executar \"{{action}}\" novamente",
+    "runAgainTitle": "Executar \"{{action}}\" em {{vm}} novamente?",
+    "runAgainMessage": "Na última vez, nenhuma resposta chegou. A ação pode já ter sido executada ou ainda estar em andamento.",
+    "createConfirm": "Criar checkpoint",
+    "outcomeUnknownApply": "Nenhuma resposta chegou para \"{{action}}\" em {{vm}}, portanto não se sabe se a ação foi executada. Uma descoberta não consegue mostrar isso: verifique na própria máquina virtual. A ação fica desativada até que você a execute novamente.",
+    "runAgainStart": "Se a máquina virtual foi desligada desde então, ela será iniciada outra vez.",
+    "runAgainStop": "Se a máquina virtual foi iniciada de novo desde então, ela será desligada outra vez.",
+    "runAgainForceStop": "Se a máquina virtual foi iniciada de novo desde então, a energia dela será cortada outra vez.",
+    "runAgainPause": "Se a máquina virtual foi retomada desde então, ela será pausada outra vez.",
+    "runAgainResume": "Se a máquina virtual foi pausada desde então, ela voltará a ser executada.",
+    "runAgainSave": "Se a máquina virtual foi iniciada de novo desde então, ela será salva e deixará de ser executada outra vez.",
+    "runAgainCreate": "Se ela foi executada, a máquina virtual terá depois dois checkpoints com o nome \"{{checkpoint}}\".",
+    "runAgainDelete": "Se ela foi executada, um checkpoint criado desde então com o mesmo nome também será excluído.",
+    "runAgainApply": "Se ela foi executada, uma segunda vez fará a máquina virtual voltar de novo a esse ponto, e tudo o que foi gravado nela desde então será perdido.",
+    "forceStopStillStopping": "Nenhuma resposta chegou para \"{{action}}\", portanto o sistema convidado pode ainda estar desligando. A parada forçada interrompe isso."
   },
   "instantBootStatus": {
     "loadingInstantBootStatus": "Carregando status de instant boot...",
@@ -425,6 +568,10 @@
     "protectedWindowsDevice": "Dispositivo Windows protegido",
     "selectAProtectedWindowsDevice": "Selecione um dispositivo Windows protegido",
     "runDiscovery": "Executar descoberta",
+    "discoverInstances": "Descobrir instâncias",
+    "deviceToDiscover": "Dispositivo para descoberta",
+    "offlineOption": "{{name}} — desconectado",
+    "noProtectedDevices": "Nenhum dispositivo tem uma política de backup do SQL Server",
     "aProtectedTargetExistsButDiscoveryRequiresThe": "Existe um destino protegido, mas a descoberta exige que o dispositivo esteja online.",
     "sqlServerBackup": "Backup do SQL Server",
     "manageMssqlInstancesDatabasesAndBackupChains": "Gerencie instâncias MSSQL, bancos de dados e cadeias de backup.",
@@ -440,6 +587,28 @@
     "actions": "Ações",
     "noInstancesMatchYourSearch": "Nenhuma instância corresponde à sua pesquisa.",
     "backupChains": "Cadeias de backup",
+    "chains": {
+      "noneYet": "Ainda não há cadeia de backup. O primeiro backup completo de um banco de dados inicia uma.",
+      "unknownDatabase": "Banco de dados desconhecido",
+      "health": {
+        "active": "Nenhuma interrupção registrada",
+        "broken": "Interrompida"
+      },
+      "continuity": {
+        "missing_full_backup": "Não há um backup completo no qual os backups posteriores se baseiem. Execute um backup completo para recomeçar.",
+        "database_backup_lsn_mismatch": "Este backup não corresponde ao backup completo da cadeia. Execute um backup completo para recomeçar."
+      },
+      "activeMeaning": "“Nenhuma interrupção registrada” significa apenas que o Breeze não registrou nenhuma interrupção. Ele não verifica se cada backup posterior ao completo ainda está armazenado.",
+      "inUse": "Ativa",
+      "notInUse": "Não ativa",
+      "lastBackup": "Último backup",
+      "lastFullBackup": "Último backup completo",
+      "noFullBackup": "Nenhum backup completo armazenado",
+      "notKnown": "Não se sabe",
+      "latestBackups": "Backups mais recentes",
+      "latestBackupsLimit": "Backups mais recentes, no máximo {{limit}}",
+      "noBackups": "Nenhum backup armazenado foi encontrado para esta cadeia."
+    },
     "discover": "Descobrir",
     "database": "Banco de dados",
     "recoveryModel": "Modelo de recuperação",
@@ -447,7 +616,26 @@
     "tde": "TDE",
     "enabled": "Ativado",
     "off": "Desligado",
-    "backupNow": "Fazer backup agora"
+    "backupNow": "Fazer backup agora",
+    "backupName": "{{database}} ({{instance}}, {{device}})",
+    "backupStarted": "Backup iniciado para {{name}}.",
+    "backupFailed": "Não foi possível iniciar o backup.",
+    "backupRefused": "{{name}}: {{reason}}",
+    "backupUnknown": "Nenhuma resposta chegou para {{name}}, portanto não se sabe se o backup foi iniciado. A lista foi lida novamente.",
+    "backupUnknownUnread": "Nenhuma resposta chegou para {{name}}, portanto não se sabe se o backup foi iniciado. Não foi possível ler a lista novamente.",
+    "backupNotSent": "O backup nunca foi enviado ao dispositivo, portanto não foi executado.",
+    "backupJobNamed": "O job de backup é {{job}}.",
+    "viewBackupJobs": "Ver jobs de backup",
+    "discoveryFailed": "A descoberta do SQL Server falhou. Tente novamente.",
+    "discoveryUnreadable": "A descoberta foi executada, mas o Breeze não conseguiu ler o resultado do dispositivo. A lista não foi atualizada.",
+    "discoveryNotStored": "A descoberta foi executada, mas o Breeze não conseguiu salvar o resultado. A lista não foi atualizada.",
+    "discoveryNothingFound": "A descoberta terminou e não encontrou instâncias do SQL Server neste dispositivo.",
+    "discoveryFound": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
+    "discoveryFound_one": "Descoberta concluída: {{count}} instância do SQL Server encontrada.",
+    "discoveryFound_other": "Descoberta concluída: {{count}} instâncias do SQL Server encontradas.",
+    "discoveryNoAnswer": "O dispositivo não respondeu a tempo. A lista não foi atualizada.",
+    "discoveryUnknown": "Não houve resposta, portanto o resultado não é conhecido. A lista foi lida novamente.",
+    "discoveryUnknownUnread": "Não houve resposta, portanto o resultado não é conhecido. Não foi possível ler a lista novamente."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Carregando ferramentas de bootstrap de recuperação...",
@@ -552,7 +740,6 @@
     "failedToLoadBootableRecoveryMedia": "Falha ao carregar mídia de recuperação inicializável",
     "failedToLoadSnapshots": "Falha ao carregar snapshots",
     "failedToLoadRecoveryTokens": "Falha ao carregar tokens de recuperação",
-    "failedToRefreshRecoveryArtifacts": "Falha ao atualizar os artefatos de recuperação",
     "failedToCreateRecoveryToken": "Falha ao criar token de recuperação",
     "failedToLoadToken": "Falha ao carregar token",
     "failedToRefreshToken": "Falha ao atualizar token",
@@ -569,7 +756,11 @@
     "copyCommand": "Copiar comando",
     "noRecoveryTokensFound": "Nenhum token de recuperação encontrado",
     "tokensLoadedCount_one": "{{count}} token carregado",
-    "tokensLoadedCount_other": "{{count}} tokens carregados"
+    "tokensLoadedCount_other": "{{count}} tokens carregados",
+    "tokensShownOfTotal": "{{shown}} de {{total}} tokens carregados",
+    "listIsCut": "Esta lista não está completa. A pesquisa e os filtros abrangem apenas os tokens já carregados.",
+    "loadMoreTokens": "Carregar mais tokens",
+    "failedToLoadMoreTokens": "Falha ao carregar mais tokens de recuperação"
   },
   "restoreWizard": {
     "loadingRestoreOptions": "Carregando opções de restauração...",
@@ -667,7 +858,12 @@
     "cancelRestore": "Cancelar restauração",
     "cancellingRestore": "Cancelando...",
     "restoreCancelled": "Restauração cancelada.",
-    "cancelRestoreFailed": "Não foi possível cancelar a restauração."
+    "cancelRestoreFailed": "Não foi possível cancelar a restauração.",
+    "cancelRestoreTitle": "Cancelar a restauração em {{device}}?",
+    "cancelRestoreMessage": "A restauração é interrompida. Os arquivos já gravados permanecem no dispositivo, portanto o que foi restaurado pode estar incompleto.",
+    "keepRestoreRunning": "Deixar continuar",
+    "historyLoadFailed": "Não foi possível ler o histórico de restaurações, então o Breeze não sabe dizer quais foram executadas.",
+    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta."
   },
   "sLAConfigDialog": {
     "seedGrace": "Período de carência do backup inicial (dias)",
@@ -688,7 +884,9 @@
     "active": "Ativo",
     "enableSlaMonitoring": "Ativar monitoramento de SLA",
     "cancel": "Cancelar",
-    "scopeRequired": "Escolha pelo menos um dispositivo ou grupo de dispositivos."
+    "scopeRequired": "Escolha pelo menos um dispositivo ou grupo de dispositivos.",
+    "deviceGroupsFailed": "Não foi possível carregar os grupos de dispositivos.",
+    "deviceGroupsLoading": "Carregando grupos de dispositivos..."
   },
   "sLADashboard": {
     "rpoBreach": "Violação do RPO",
@@ -722,7 +920,11 @@
     "noSlaConfiguredPrompt": "Nenhum SLA configurado. Adicione uma configuração de SLA para começar a medir a conformidade dos backups.",
     "noTargetedConfigsPrompt": "Nenhuma configuração de SLA ativa tem como alvo um dispositivo ou grupo, portanto nada está sendo medido.",
     "unscopedConfigsWarning": "{{count}} configuração(ões) de SLA não têm nenhum dispositivo ou grupo como alvo. Elas não são medidas e não contam para a conformidade. Edite-as para escolher um escopo.",
-    "noTargets": "Sem alvos"
+    "noTargets": "Sem alvos",
+    "figuresFailed": "Não foi possível carregar os números do SLA.",
+    "configsFailed": "Não foi possível carregar as configurações de SLA.",
+    "eventsFailed": "Não foi possível carregar os eventos de violação.",
+    "updateFailed": "Não foi possível alterar a configuração de SLA. Tente novamente."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Carregando snapshots...",
@@ -783,7 +985,16 @@
     "name": "Nome",
     "size2": "Tamanho",
     "modified": "Modificado",
-    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído."
+    "noSnapshotsYetFilesAppearHere": "Ainda não há snapshots. Os arquivos aparecem aqui depois que o primeiro backup for concluído.",
+    "applyImmutabilityTitle": "Tornar este snapshot imutável?",
+    "applyImmutabilityMessage": "{{snapshot}} não pode ser excluído antes de {{date}}.",
+    "applyImmutabilityConfirm": "Tornar imutável",
+    "releaseHoldTitle": "Liberar a retenção legal?",
+    "releaseImmutabilityTitle": "Liberar a imutabilidade?",
+    "releaseProtectionMessage": "{{snapshot}} perde esta proteção agora. Se nada mais o proteger, a retenção pode excluí-lo.",
+    "protectionChangeFailed": "Não foi possível alterar a proteção do snapshot. Tente novamente.",
+    "applyImmutabilityReleasableMessage": "{{snapshot}} não pode ser excluído antes de {{date}}, a menos que a imutabilidade seja liberada aqui antes.",
+    "filesLoadFailed": "Não foi possível ler os arquivos desta pasta."
   },
   "vMRestoreConfirmStep": {
     "reviewConfirm": "Revisar e confirmar",
@@ -807,7 +1018,10 @@
     "configureResourcesForTheVirtualMachinePreFilled": "Configure recursos para a máquina virtual. Pré-preenchido a partir do perfil de hardware do backup.",
     "memoryMb": "Memória (MB)",
     "cpuCount": "Contagem de CPU",
-    "diskGb": "Disco (GB)"
+    "diskGb": "Disco (GB)",
+    "configureResourcesForTheVirtualMachine": "Configure os recursos da máquina virtual.",
+    "readingHardware": "Lendo o hardware da máquina do backup…",
+    "suggestedNotMeasured": "Memória, CPU e disco são apenas uma sugestão, não os valores medidos da máquina do backup. Confira-os antes de iniciar."
   },
   "vMRestoreWizard": {
     "loadingVmRestoreOptions": "Carregando opções de restauração de VM...",
@@ -864,7 +1078,9 @@
     "rebuildErrorHostNotFound": "O host de reconstrução selecionado não existe mais. Escolha outro host.",
     "enterAVmNameToContinue": "Insira um nome de VM para continuar.",
     "enterAVmNameOnTheVmNameStep": "Insira um nome de VM na etapa «Nome da VM» para iniciar a restauração.",
-    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots."
+    "noRestoreModeAvailable": "Este snapshot não pode ser restaurado como VM. Só o mecanismo de reconstrução está disponível, e ele exige um snapshot da máquina inteira marcado como restaurável em bare metal. Escolha um desses snapshots.",
+    "snapshotsLoadFailed": "Não foi possível carregar os snapshots.",
+    "waitingForEstimate": "A restauração pode começar assim que o tamanho da máquina do backup for lido."
   },
   "vaultConfigDialog": {
     "device": "Dispositivo",
@@ -893,7 +1109,6 @@
     "type": "Tipo",
     "status": "Status",
     "lastSync": "Última sincronização",
-    "snapshots": "Instantâneos",
     "size": "Tamanho",
     "actions": "Ações",
     "sync": "Sincronizar",
@@ -903,7 +1118,14 @@
     "syncStarted": "Sincronização do cofre iniciada",
     "failedToSync": "Não foi possível iniciar a sincronização do cofre. Tente novamente.",
     "failedToDeactivate": "Não foi possível desativar o cofre. Tente novamente.",
-    "deviceConfigNotSent": "Cofre salvo, mas a configuração não pôde ser enviada ao dispositivo: {{error}}"
+    "deviceConfigNotSent": "Cofre salvo, mas a configuração não pôde ser enviada ao dispositivo: {{error}}",
+    "deactivateTitle": "Desativar o vault em {{device}}?",
+    "deactivateMessage": "O Breeze instrui o dispositivo a parar de copiar backups para {{path}}. As cópias que já estão lá não são excluídas. Se o dispositivo tiver outro cofre ativo, ele copia para esse. Você pode ativar o cofre novamente nesta página.",
+    "deactivateConfirm": "Desativar vault",
+    "deactivated": "Cofre desativado. O dispositivo para de copiar para ele quando recebe a alteração.",
+    "activate": "Ativar",
+    "activated": "Cofre ativado. Um dispositivo usa um cofre por vez: o ativo adicionado mais recentemente.",
+    "failedToActivate": "Não foi possível ativar o vault. Tente novamente."
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Carregando recuperação de desastre...",
@@ -1162,6 +1384,17 @@
     "codeInstructions": "Digite este código quando solicitado pela mídia de recuperação da Breeze. Ele expira em 15 minutos e só pode ser usado uma vez.",
     "codeExpires": "Expira às {{time}}",
     "overdueNotice": "Ainda sem confirmação — verifique o console de recuperação.",
+    "subject": {
+      "title": "Última recuperação",
+      "device": "Dispositivo",
+      "snapshot": "Snapshot criado",
+      "unnamedDevice": "Dispositivo {{id}}",
+      "deviceUnknown": "Dispositivo desconhecido",
+      "timeUnknown": "Horário desconhecido",
+      "notListed": "Desconhecido: o snapshot {{id}} não está na lista de snapshots lida",
+      "listUnread": "Desconhecido: não foi possível ler a lista de snapshots",
+      "noSnapshot": "Desconhecido: a recuperação não informa o seu snapshot"
+    },
     "fileIndexPreparing": "Preparando o índice de arquivos para referências entre snapshots…",
     "snapshotsLoadFailed": "Não foi possível carregar os snapshots. Recarregue a página para tentar novamente.",
     "noSnapshots": "Ainda não há snapshots restauráveis em bare-metal. É necessário um backup completo da máquina marcado como restaurável em bare-metal.",
@@ -1176,7 +1409,9 @@
       "rebooted": "Reiniciada",
       "checked_in": "Confirmada",
       "completed": "Concluído"
-    }
+    },
+    "fileIndexFailed": "Não foi possível criar o índice de arquivos deste snapshot. Sem ele, os arquivos guardados em backups anteriores não podem ser restaurados.",
+    "fileIndexNotMade": "Ainda não foi criado um índice de arquivos verificado para este snapshot. O Breeze o solicita quando a máquina inicia pela mídia de recuperação."
   },
   "backupHealth": {
     "title": "Integridade dos backups",
@@ -1407,7 +1642,7 @@
       "hint": "A sessão de envio terminou antes de a execução ser concluída. A próxima execução continua de onde esta parou."
     },
     "helper_stopped": {
-      "hint": "O processo de backup no dispositivo foi interrompido durante a execução, geralmente porque o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup."
+      "hint": "A sessão com o assistente de backup terminou antes do esperado. Verifique se o dispositivo entrou em suspensão, reiniciou ou foi desligado. Mantenha-o ativo e ligado durante a janela de backup e execute o backup novamente."
     },
     "agent_restarted": {
       "label": "Interrompido por uma reinicialização do agente",
@@ -1464,5 +1699,17 @@
     "immutable": "A limpeza de retenção está bloqueada pela janela de imutabilidade deste snapshot.",
     "lastRestorePoint": "A retenção mantém este snapshot após o vencimento porque ele é o último ponto de restauração deste dispositivo e configuração.",
     "unknown": "A limpeza de retenção está bloqueada no momento para este snapshot."
+  },
+  "restoreStartUnknown": {
+    "files": "Nenhuma resposta chegou para a restauração de {{device}} iniciada em {{time}}, portanto não se sabe se ela começou. Consulte o histórico de restaurações abaixo antes de iniciar outra.",
+    "vm": "Nenhuma resposta chegou para a restauração de {{device}} iniciada em {{time}}, portanto não se sabe se ela começou. Consulte o histórico de restaurações na guia Restore antes de iniciar outra.",
+    "toast": "Nenhuma resposta chegou, portanto não se sabe se a restauração começou.",
+    "showHistory": "Mostrar histórico de restaurações",
+    "allow": "Iniciar novamente...",
+    "confirmTitle": "Permitir outra restauração?",
+    "confirmFiles": "A primeira restauração pode já ter sido executada ou ainda estar em andamento. Uma segunda no local original sobrescreve o que foi alterado desde a primeira.",
+    "confirmVm": "A primeira restauração pode já ter sido executada ou ainda estar em andamento. Uma segunda cria outra vez a máquina virtual ou o arquivo de disco dela e pode sobrescrever o que a primeira gravou.",
+    "confirm": "Permitir outra restauração",
+    "waiting": "Aguardando a resposta da restauração de {{device}} iniciada em {{time}}. Até lá, não é possível iniciar outra restauração aqui."
   }
 }

@@ -9,6 +9,7 @@ import { useUiStore } from '../../../stores/uiStore';
 const saveMock = vi.fn();
 const removeMock = vi.fn();
 const clearErrorMock = vi.fn();
+const hookState: { error?: string; errorDetail?: { status: number; code?: string } } = {};
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -19,7 +20,8 @@ vi.mock('./useFeatureLink', () => ({
     save: saveMock,
     remove: removeMock,
     saving: false,
-    error: undefined,
+    error: hookState.error,
+    errorDetail: hookState.errorDetail,
     clearError: clearErrorMock,
   }),
 }));
@@ -37,6 +39,8 @@ const baseProps = {
 describe('PatchTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    hookState.error = undefined;
+    hookState.errorDetail = undefined;
     fetchMock.mockResolvedValue({
       ok: true,
       status: 200,
@@ -232,6 +236,39 @@ describe('PatchTab', () => {
     expect(screen.getByTestId('patch-ring-owns-approval-hint')).toHaveTextContent(
       'Auto-approval and application rules are set on the linked Update Ring.',
     );
+  });
+
+  it('shows an error with Retry, never "No ring", when the rings cannot be read, and keeps the stored ring', async () => {
+    const reporter = vi.fn();
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503, json: vi.fn() } as unknown as Response);
+    render(
+      <FeatureDirtyReporterContext.Provider value={reporter}>
+        <PatchTab
+          {...baseProps}
+          existingLink={{ id: 'link-1', featureType: 'patch', featurePolicyId: 'ring-1', inlineSettings: STORED_LEGACY_INLINE }}
+        />
+      </FeatureDirtyReporterContext.Provider>,
+    );
+    const alert = await screen.findByTestId('patch-rings-error');
+    expect(alert).toHaveTextContent('Failed to load update rings');
+    expect(alert).toHaveTextContent('The ring linked to this policy is kept.');
+    expect(screen.queryByTestId('approval-ring-select')).toBeNull();
+    expect(screen.queryByText('No ring (manual approvals only)')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
+    await waitFor(() => expect(saveMock).toHaveBeenCalled());
+    expect(saveMock.mock.calls[0][1].featurePolicyId).toBe('ring-1');
+
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({ data: [{ id: 'ring-1', name: 'Pilot', ringOrder: 1, deferralDays: 0, gracePeriodHours: 4 }] }),
+    } as unknown as Response);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('approval-ring-select')).toHaveValue('ring-1');
+    expect(screen.queryByTestId('patch-rings-error')).toBeNull();
+    // Reading again is not an unsaved edit.
+    expect(reporter).not.toHaveBeenCalledWith(true);
   });
 
   it('shows a repair prompt for a link whose ring is no longer available, and lets a ring be chosen', async () => {
@@ -902,6 +939,130 @@ describe('PatchTab', () => {
         expect(screen.getByTestId('approval-ring-select')).toHaveValue('ring-9');
         expect(reporter).toHaveBeenCalledWith(true);
       });
+    });
+  });
+  describe('Suspend BitLocker before restart (#13204)', () => {
+    const TOGGLE = 'patch-reboot-suspend-bitlocker-toggle';
+    const ALERT = 'patch-bitlocker-execute-required';
+    const stored = (extra: Record<string, unknown> = {}) => ({
+      id: 'link-1',
+      featureType: 'patch',
+      featurePolicyId: null,
+      inlineSettings: { sources: ['os'], ...extra },
+    });
+    const clickSave = async () => fireEvent.click(await screen.findByRole('button', { name: /^Save$/i }));
+
+    it('is off by default and explains itself', async () => {
+      render(<PatchTab {...baseProps} />);
+      const toggle = await screen.findByTestId(TOGGLE);
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByText('Suspend BitLocker before restart')).toBeInTheDocument();
+      expect(screen.getByText(/Windows only\. For PCs with a BitLocker startup PIN or startup key/)).toBeInTheDocument();
+      expect(screen.getByText('Turning this on needs the devices.execute permission and MFA.')).toBeInTheDocument();
+    });
+
+    it('saves rebootSuspendBitLocker: true once switched on', async () => {
+      render(<PatchTab {...baseProps} />);
+      fireEvent.click(await screen.findByTestId(TOGGLE));
+      expect(screen.getByTestId(TOGGLE)).toHaveAttribute('aria-checked', 'true');
+      await clickSave();
+      await waitFor(() => expect(saveMock).toHaveBeenCalled());
+      expect(saveMock.mock.calls[0][1].inlineSettings.rebootSuspendBitLocker).toBe(true);
+    });
+
+    it('shows on for a loaded policy that has it on', async () => {
+      render(<PatchTab {...baseProps} existingLink={stored({ rebootSuspendBitLocker: true })} />);
+      expect(await screen.findByTestId(TOGGLE)).toHaveAttribute('aria-checked', 'true');
+    });
+
+    it('stays visible when the reboot policy is "never"', async () => {
+      render(<PatchTab {...baseProps} existingLink={stored({ rebootPolicy: 'never' })} />);
+      expect(await screen.findByTestId(TOGGLE)).toBeInTheDocument();
+    });
+
+    it('shows the alert, not the generic banner, for patch_bitlocker_execute_required', async () => {
+      hookState.error = 'generic failure';
+      hookState.errorDetail = { status: 403, code: 'patch_bitlocker_execute_required' };
+      render(<PatchTab {...baseProps} />);
+      fireEvent.click(await screen.findByTestId(TOGGLE));
+      await clickSave();
+      expect(await screen.findByTestId(ALERT)).toHaveTextContent(
+        'Only a user with the devices.execute permission and MFA can turn on BitLocker suspension before restarts.',
+      );
+      expect(screen.queryByTestId('feature-tab-error')).not.toBeInTheDocument();
+    });
+
+    it('a refused save keeps the form dirty, reveals the alert and echoes it by Save (#13204)', async () => {
+      hookState.error = 'generic failure';
+      hookState.errorDetail = { status: 403, code: 'patch_bitlocker_execute_required' };
+      const reporter = vi.fn();
+      render(
+        <FeatureDirtyReporterContext.Provider value={reporter}>
+          <PatchTab {...baseProps} />
+        </FeatureDirtyReporterContext.Provider>,
+      );
+      fireEvent.click(await screen.findByTestId(TOGGLE));
+      await clickSave();
+      const alert = await screen.findByTestId(ALERT);
+      expect(alert).toHaveAttribute('data-field-error');
+      await waitFor(() => expect(screen.getByTestId('save-blocked-hint')).toHaveTextContent(/devices\.execute/));
+      // The shell moves focus to the field control just before the alert.
+      expect(document.activeElement).not.toBe(document.body);
+      expect(
+        document.activeElement!.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(reporter).toHaveBeenLastCalledWith(true);
+    });
+
+    it('toggling the switch clears the refusal', async () => {
+      hookState.error = 'generic failure';
+      hookState.errorDetail = { status: 403, code: 'patch_bitlocker_execute_required' };
+      render(<PatchTab {...baseProps} />);
+      const toggle = await screen.findByTestId(TOGGLE);
+      clearErrorMock.mockClear();
+      fireEvent.click(toggle);
+      expect(clearErrorMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the generic banner for MFA_REQUIRED even when the save turns the switch on', async () => {
+      hookState.error = 'MFA needed';
+      hookState.errorDetail = { status: 403, code: 'MFA_REQUIRED' };
+      render(<PatchTab {...baseProps} />);
+      fireEvent.click(await screen.findByTestId(TOGGLE));
+      await clickSave();
+      expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('MFA needed');
+      expect(screen.queryByTestId(ALERT)).not.toBeInTheDocument();
+    });
+
+    it('keeps the generic banner for MFA_REQUIRED when the save does not turn the switch on', async () => {
+      hookState.error = 'MFA needed';
+      hookState.errorDetail = { status: 403, code: 'MFA_REQUIRED' };
+      render(<PatchTab {...baseProps} />);
+      await clickSave();
+      expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('MFA needed');
+      expect(screen.queryByTestId(ALERT)).not.toBeInTheDocument();
+    });
+
+    it('shows the alert when a Remove is refused with patch_bitlocker_execute_required', async () => {
+      hookState.error = 'generic failure';
+      hookState.errorDetail = { status: 403, code: 'patch_bitlocker_execute_required' };
+      removeMock.mockResolvedValue(false);
+      render(<PatchTab {...baseProps} existingLink={stored()} />);
+      fireEvent.click(await screen.findByRole('button', { name: /^Remove$/i }));
+      fireEvent.click(await screen.findByTestId('feature-tab-remove-confirm'));
+      await waitFor(() => expect(removeMock).toHaveBeenCalled());
+      expect(await screen.findByTestId(ALERT)).toBeInTheDocument();
+      expect(screen.queryByTestId('feature-tab-error')).not.toBeInTheDocument();
+    });
+
+    it('keeps the generic banner for any other refusal', async () => {
+      hookState.error = 'boom';
+      hookState.errorDetail = { status: 500, code: 'SOMETHING_ELSE' };
+      render(<PatchTab {...baseProps} />);
+      fireEvent.click(await screen.findByTestId(TOGGLE));
+      await clickSave();
+      expect(await screen.findByTestId('feature-tab-error')).toHaveTextContent('boom');
+      expect(screen.queryByTestId(ALERT)).not.toBeInTheDocument();
     });
   });
 });

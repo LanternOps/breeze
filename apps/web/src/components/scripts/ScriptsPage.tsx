@@ -15,6 +15,8 @@ import { useJwtClaims } from '@/lib/authScope';
 import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { readBody, ReadRegion, useRead } from '../shared/states';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
@@ -50,6 +52,14 @@ type SystemScript = {
   osTypes: OSType[];
 };
 
+const NO_SCRIPTS: SystemScript[] = [];
+
+async function loadLibrary(url: string): Promise<SystemScript[]> {
+  const { data } = await readBody<{ data?: SystemScript[] }>(await fetchWithAuth(url));
+  if (!Array.isArray(data)) throw new Error('The script library came without a list');
+  return data;
+}
+
 export default function ScriptsPage() {
   const { t } = useTranslation('scripts');
   const { can } = usePermissions();
@@ -62,9 +72,8 @@ export default function ScriptsPage() {
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [systemScripts, setSystemScripts] = useState<SystemScript[]>([]);
-  const [loadingLibrary, setLoadingLibrary] = useState(false);
+  const library = useRead(modalMode === 'import-library' ? '/scripts/system-library' : null, loadLibrary);
+  const systemScripts = library.data ?? NO_SCRIPTS;
   const [importingId, setImportingId] = useState<string | null>(null);
   const [duplicatingId, setDuplicatingId] = useState<string | null>(null);
   const [libraryQuery, setLibraryQuery] = useState('');
@@ -240,39 +249,24 @@ export default function ScriptsPage() {
     setTimeout(async () => {
       if (cancelled) return;
       try {
-        const response = await fetchWithAuth(`/scripts/${scriptToDelete.id}`, {
-          method: 'DELETE'
+        await runAction({
+          request: () => fetchWithAuth(`/scripts/${scriptToDelete.id}`, { method: 'DELETE' }),
+          errorFallback: t('scriptsPage.errors.delete'),
+          successMessage: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }),
+          onUnauthorized: () => void navigateTo('/login', { replace: true }),
         });
-
-        if (!response.ok) {
-          throw new Error(t('scriptsPage.errors.delete'));
-        }
-
-        showToast({ type: 'success', message: t('scriptsPage.toast.deleted', { name: scriptToDelete.name }) });
-        await fetchScripts();
+        await fetchScripts({ silent: true });
       } catch (err) {
-        showToast({ type: 'error', message: err instanceof Error ? err.message : t('scriptsPage.errors.deleteTryAgain') });
+        handleActionError(err, t('scriptsPage.errors.deleteTryAgain'));
       }
     }, 5000);
   };
 
-  const handleOpenLibrary = async () => {
+  const handleOpenLibrary = () => {
     setImportTarget(currentOrgId ?? (isPartner && canManagePartnerWide ? 'partner' : organizations.length === 1 ? organizations[0].id : ''));
     setModalMode('import-library');
     setLibraryQuery('');
     setLibraryCategoryFilter('all');
-    setLoadingLibrary(true);
-    try {
-      const response = await fetchWithAuth('/scripts/system-library');
-      if (response.ok) {
-        const data = await response.json();
-        setSystemScripts(data.data ?? []);
-      }
-    } catch {
-      // handled inline
-    } finally {
-      setLoadingLibrary(false);
-    }
   };
 
   const handleImport = async (systemScript: SystemScript) => {
@@ -432,6 +426,7 @@ export default function ScriptsPage() {
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
           onOpenLibrary={() => void handleOpenLibrary()}
+          onChanged={() => void fetchScripts({ silent: true })}
           organizations={organizations}
         />
       )}
@@ -456,36 +451,17 @@ export default function ScriptsPage() {
         />
       )}
 
-      {/* Delete Confirmation Modal */}
-      {modalMode === 'delete' && selectedScript && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('scriptsPage.deleteDialog.title')}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              {t('scriptsPage.deleteDialog.confirmPrefix')}{' '}
-              <span className="font-medium">{selectedScript.name}</span>?{' '}
-              {t('scriptsPage.deleteDialog.confirmSuffix')}
-            </p>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={handleCloseModal}
-                className="h-10 rounded-md border px-4 text-sm font-medium text-muted-foreground transition hover:text-foreground"
-              >
-                {t('common:actions.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDelete}
-                disabled={submitting}
-                className="inline-flex h-10 items-center justify-center rounded-md bg-destructive px-4 text-sm font-medium text-destructive-foreground transition hover:bg-destructive/90 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitting ? t('scriptsPage.actions.deleting') : t('common:actions.delete')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Delete confirmation (the delete itself waits out an undo window) */}
+      <ConfirmDialog
+        open={modalMode === 'delete' && selectedScript !== null}
+        onClose={handleCloseModal}
+        onConfirm={handleConfirmDelete}
+        title={t('scriptsPage.deleteDialog.title')}
+        message={`${t('scriptsPage.deleteDialog.confirmPrefix')} ${selectedScript?.name ?? ''}? ${t('scriptsPage.deleteDialog.confirmSuffix')}`}
+        confirmLabel={t('common:actions.delete')}
+        confirmTestId="script-delete-confirm"
+        dialogTestId="script-delete-dialog"
+      />
 
       {/* Bundle export/import (#3245) */}
       {modalMode === 'bundle-export' && (
@@ -572,11 +548,14 @@ export default function ScriptsPage() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-4">
-              {loadingLibrary ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                </div>
-              ) : filteredSystemScripts.length === 0 ? (
+              <ReadRegion
+                read={library}
+                label={t('scriptsPage.library.title')}
+                errorTitle={t('scriptsPage.library.loadFailed')}
+                layout="block"
+                testId="scripts-library"
+              >
+              {() => (filteredSystemScripts.length === 0 ? (
                 <div className="py-12 text-center text-sm text-muted-foreground">
                   {systemScripts.length === 0 ? t('scriptsPage.library.empty') : t('scriptsPage.library.noMatches')}
                 </div>
@@ -638,12 +617,13 @@ export default function ScriptsPage() {
                     );
                   })}
                 </div>
-              )}
+              ))}
+              </ReadRegion>
             </div>
 
             <div className="flex items-center justify-between border-t px-6 py-4">
               <p className="text-sm text-muted-foreground">
-                {t('scriptsPage.library.availableCount', { count: filteredSystemScripts.length })}
+                {library.data && t('scriptsPage.library.availableCount', { count: filteredSystemScripts.length })}
               </p>
               <button
                 type="button"

@@ -6,7 +6,7 @@
  */
 import type { DeviceRole } from '@/lib/deviceRoles';
 import type { DeviceRow } from '../../../lib/deviceList/types';
-import type { Device, DeviceStatus, OSType } from '../DeviceList';
+import type { Device, DeviceStatus, OSType } from '../deviceTypes';
 
 const linkRole = (role: string | null): Device['linkGroupRole'] =>
   role === 'host' || role === 'guest' ? role : null;

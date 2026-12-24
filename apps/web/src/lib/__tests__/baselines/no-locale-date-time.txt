@@ -13,13 +13,10 @@ components/callerVerification/TicketVerificationBadge.tsx
 components/callerVerification/VerificationStatus.tsx
 components/clientAi/TemplatesTab.tsx
 components/configurationPolicies/ConfigPolicyList.tsx
-components/configurationPolicies/featureTabs/SoftwareCatalogPicker.tsx
 components/devices/CustomFieldImportPreviewTable.tsx
 components/devices/DeviceActivityFeed.tsx
 components/devices/DeviceBootPerformanceTab.tsx
-components/devices/DeviceDetails.tsx
 components/devices/DeviceInfoTab.tsx
-components/devices/DeviceList.tsx
 components/devices/DevicePatchStatusTab.tsx
 components/devices/DeviceSoftwareInventory.tsx
 components/devices/DeviceWarrantyCard.tsx
@@ -28,12 +25,7 @@ components/patches/UpdateRingList.tsx
 components/patches/patchHelpers.ts
 components/peripherals/PeripheralPoliciesList.tsx
 components/psa/PsaTicketList.tsx
-components/remote/EventViewer.tsx
-components/remote/FileManager.tsx
-components/remote/ProcessManager.tsx
-components/remote/TrashView.tsx
 components/restorePoints/RestorePointBadge.tsx
-components/scripts/ScriptList.tsx
 components/scripts/ScriptVersionHistory.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/ApiKeyList.tsx
@@ -49,9 +41,7 @@ components/settings/partnerSettings/PartnerSettingsStatus.tsx
 components/settings/portalAccess/EntraTenantPanel.tsx
 components/settings/portalAccess/PortalAccessRequestsList.tsx
 components/software/DeploymentList.tsx
-components/software/SoftwareInventoryView.tsx
 components/software/SoftwareVersionManager.tsx
-components/time/TimesheetPage.tsx
 components/topology/TopologyTemplateApply.tsx
 components/vulnerabilities/CveDrawer.tsx
 components/vulnerabilities/FindingStatus.tsx

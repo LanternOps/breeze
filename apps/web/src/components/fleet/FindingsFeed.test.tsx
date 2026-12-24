@@ -119,6 +119,37 @@ describe('FindingsFeed rendering', () => {
     expect(screen.getByTestId('findings-empty').textContent).toMatch(/clean/i);
   });
 
+  it('says this organization has no findings (not "fleet is clean") when one organization is picked and no filter is set', async () => {
+    listFindingsMock.mockResolvedValue({ findings: [], total: 0 });
+    useOrgStore.setState({
+      organizations: [{ id: ORG_A, name: 'Acme Corp' }],
+      organizationsLoaded: true,
+    } as never);
+    setSwitcher(ORG_A);
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId('findings-empty')).toBeTruthy());
+    const text = screen.getByTestId('findings-empty').textContent ?? '';
+    expect(text).toContain('Acme Corp has no findings');
+    expect(text).not.toMatch(/clean/i);
+    expect(text).not.toMatch(/these filters/i);
+  });
+
+  it('uses a nameless sentence when the picked organization is not in the store', async () => {
+    listFindingsMock.mockResolvedValue({ findings: [], total: 0 });
+    useOrgStore.setState({ organizations: [], organizationsLoaded: true } as never);
+    setSwitcher(ORG_A);
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId('findings-empty')).toBeTruthy());
+    expect(screen.getByTestId('findings-empty').textContent).toContain('This organization has no findings');
+  });
+
+  it('does not tell the user to look at filters when none is set (all organizations)', async () => {
+    listFindingsMock.mockResolvedValue({ findings: [], total: 0 });
+    render(<FindingsFeed />);
+    await waitFor(() => expect(screen.getByTestId('findings-empty')).toBeTruthy());
+    expect(screen.getByTestId('findings-empty').textContent).not.toMatch(/these filters/i);
+  });
+
   it('shows a neutral "no matches" empty state (not "fleet is clean") when a filter excludes everything', async () => {
     listFindingsMock.mockResolvedValue({ findings: [], total: 0 });
     render(<FindingsFeed />);
@@ -131,6 +162,7 @@ describe('FindingsFeed rendering', () => {
     await waitFor(() => expect(listFindingsMock).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId('findings-empty')).toBeTruthy());
     expect(screen.getByTestId('findings-empty').textContent).not.toMatch(/clean/i);
+    expect(screen.getByTestId('findings-empty').textContent).toMatch(/these filters/i);
   });
 
   it('shows an error banner with friendly copy (not the raw error) when the fetch fails, and keeps the filter bar usable', async () => {

@@ -4,6 +4,8 @@
  * statement at confirm time, so the counts are the ones the ids came from.
  *
  * - Included: the eligible count. Skipped: one line per reason the server gave.
+ * - Lock also says an offline device is locked only if it reconnects within
+ *   the wait, as the per-page Lock confirm does (#14375).
  * - Over the action's cap, blocked (`mixedOrg`, `belowMin`) or with nothing
  *   eligible, the dialog says why and Confirm stays disabled (no ids came back).
  * - When fields devices report about themselves chose the set, it says which
@@ -14,9 +16,9 @@
  *   proposal by, since the device reports none of them) and the start of its
  *   id, which tells apart devices that look the same (#14079).
  */
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LOCK_MIN_AGENT_VERSION } from '@breeze/shared';
+import { LOCK_MIN_AGENT_VERSION, LOCK_OFFLINE_WAIT_MINUTES } from '@breeze/shared';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
@@ -37,6 +39,7 @@ const PROJECTION_FIELD_LABEL_KEYS: Readonly<Record<string, string>> = {
 const SKIP_ORDER: readonly MatchingSkipReason[] = [
   'excluded', 'notAgent', 'notManual', 'decommissioned', 'status', 'admissionState',
   'lockMacos', 'lockOsNotSupported', 'lockAgentUpgrade',
+  'noApprovedPatches',
 ];
 
 export interface MatchingConfirmDialogProps {
@@ -49,6 +52,8 @@ export interface MatchingConfirmDialogProps {
   onClose(): void;
   onConfirm(): void;
   testId: string;
+  /** A question the action asks before it runs, e.g. a restart's BitLocker box (#13204). */
+  children?: ReactNode;
 }
 
 /** Why the resolved selection cannot run, or null when it can. */
@@ -72,7 +77,7 @@ function blockedReason(
   return null;
 }
 
-export function MatchingConfirmDialog({ action, resolution, title, effect, onClose, onConfirm, testId }: MatchingConfirmDialogProps): JSX.Element {
+export function MatchingConfirmDialog({ action, resolution, title, effect, onClose, onConfirm, testId, children }: MatchingConfirmDialogProps): JSX.Element {
   const { t } = useTranslation('devices');
   const fieldLookup = useFilterFieldLookup();
   const blocked = blockedReason(action, resolution, t);
@@ -91,6 +96,11 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
     <span data-testid={`${testId}-eligible`}>
       {t('deviceListV2.matching.included', { formatted: formatNumber(resolution.eligibleCount) })}
     </span>
+    {action.id === 'lock' && (
+      <span className="mt-1 block" data-testid={`${testId}-lock-offline`}>
+        {t('deviceListV2.matching.lockOfflineExpiry', { minutes: LOCK_OFFLINE_WAIT_MINUTES })}
+      </span>
+    )}
     </>
   );
 
@@ -144,6 +154,7 @@ export function MatchingConfirmDialog({ action, resolution, title, effect, onClo
           {groupHidden && t('deviceListV2.matching.groupHidden')}
         </p>
       )}
+      {children}
       {blocked && (
         <p className="font-medium text-destructive" role="alert" data-testid={`${testId}-blocked`}>
           {blocked}

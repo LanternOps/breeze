@@ -10,7 +10,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import DeviceDetails from './DeviceDetails';
 import { fetchWithAuth } from '../../stores/auth';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../stores/auth')>();
@@ -36,6 +36,7 @@ vi.mock('./DevicePerformanceGraphs', () => ({ default: () => <div data-testid="b
 vi.mock('../shared/ContactResponsibilitiesCard', () => ({ default: () => <div data-testid="block-contacts" /> }));
 vi.mock('./DeviceWarrantyCard', () => ({ default: () => <div data-testid="block-warranty" /> }));
 vi.mock('./DeviceBillingCard', () => ({ default: () => <div data-testid="block-billing" /> }));
+vi.mock('./DeviceGroupsCard', () => ({ default: ({ workingOrgId }: { workingOrgId?: string | null }) => <div data-testid="block-groups" data-working-org={workingOrgId ?? ''} /> }));
 vi.mock('./PhysicalPlacementCard', () => ({ default: () => <div data-testid="block-placement" /> }));
 vi.mock('./AssetCircuitCard', () => ({ default: () => <div data-testid="block-circuit" /> }));
 vi.mock('./DeviceQueuedActions', () => ({ default: () => <div data-testid="block-queued" /> }));
@@ -92,13 +93,15 @@ describe('DeviceDetails Overview (#9029)', () => {
     expect(before(screen.getByTestId('block-header-facts'), screen.getByTestId('device-overview-main'))).toBe(true);
   });
 
-  it('puts contacts, placement and billing in the Details tab Asset record, and WAN/circuit on Hardware', async () => {
+  it('puts contacts, device groups, placement and billing in the Details tab Asset record, and WAN/circuit on Hardware', async () => {
     window.location.hash = '#details';
-    const { unmount } = render(<DeviceDetails device={device} />);
+    const { unmount } = render(<DeviceDetails device={device} workingOrgId="org-working" />);
     const record = screen.getByTestId('device-asset-record');
-    for (const id of ['block-contacts', 'block-placement', 'block-billing']) {
-      expect(record.contains(screen.getByTestId(id)), id).toBe(true);
-    }
+    // The card's links depend on the organization selected in the switcher.
+    expect(screen.getByTestId('block-groups')).toHaveAttribute('data-working-org', 'org-working');
+    const order = ['block-contacts', 'block-groups', 'block-placement', 'block-billing'].map((id) => screen.getByTestId(id));
+    for (const block of order) expect(record.contains(block), block.dataset.testid).toBe(true);
+    for (let i = 1; i < order.length; i++) expect(before(order[i - 1]!, order[i]!), order[i]!.dataset.testid).toBe(true);
     unmount();
     // The Hardware tab only renders its sections once inventory loads.
     vi.mocked(fetchWithAuth).mockResolvedValue({ ok: true, status: 200, statusText: 'OK', json: async () => ({}) } as Response);

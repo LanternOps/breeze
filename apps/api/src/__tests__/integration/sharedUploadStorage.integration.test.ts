@@ -8,7 +8,7 @@
 import './setup';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, readFile, rm, truncate, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Hono } from 'hono';
@@ -228,8 +228,13 @@ describe('chunked uploads across two API processes (#14253)', () => {
       expect(res.status).toBe(409);
       expect(((await res.json()) as { error: string }).error).toBe('upload_instance_mismatch');
     }
+    // A session started in the other mode is refused, retryably (#14327 item 2).
     configure('shared');
-    expect((await put(B, id, 0)).status).toBe(200);
+    const crossMode = await put(B, id, 0);
+    expect(crossMode.status).toBe(503);
+    expect(((await crossMode.json()) as { error: string }).error).toBe('upload_mode_mismatch');
+    const sharedId = await create(A);
+    expect((await put(B, sharedId, 0)).status).toBe(200);
   });
 
   runDb('two processes appending the same chunk offset at once write it once and the file verifies', async () => {
@@ -301,6 +306,8 @@ describe('chunked uploads across two API processes (#14253)', () => {
           mode === 'default' ? path.join(tmpdir(), 'breeze-uploads') : path.join(root, 'uploads'),
           `session-${id}.part`,
         ));
+        // The creating process's id, as on main (#14327 marks only shared sessions).
+        expect((await session(id))!.ownerInstanceId).toBe(A.uploads.PROCESS_INSTANCE_ID);
         for (const offset of [0, CHUNK, CHUNK * 2]) expect((await put(A, id, offset)).status).toBe(200);
         expect((await call(A, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
       });
@@ -726,5 +733,190 @@ describe('files written by one process, used by another (#14253)', () => {
     })));
     expect([one!.failed, two!.failed]).toEqual([0, 0]);
     expect(one!.deleted + two!.deleted).toBeGreaterThanOrEqual(25);
+  });
+});
+
+describe('follow-ups before the shared directory ships (#14327)', () => {
+  const OFFSETS = [0, CHUNK, CHUNK * 2];
+
+  // Item 1: the completion transaction rejects when its connection dies, while
+  // its callback is still hashing or uploading the assembled file.
+  runDb('a connection killed mid-completion does not remove the file the completion is still uploading', async () => {
+    const { create, put, call } = await seed();
+    const id = await create(A);
+    for (const offset of OFFSETS) expect((await put(A, id, offset)).status).toBe(200);
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let reached!: (at: { file: string; pid: number }) => void;
+    const inUpload = new Promise<{ file: string; pid: number }>((resolve) => { reached = resolve; });
+    vi.mocked(uploadBinary).mockImplementationOnce(async (file: string, _key: string, checksum?: string) => {
+      // Inside the completion's transaction: its connection is the one to kill.
+      const [row] = await A.database.db.execute(sql`SELECT pg_backend_pid() AS pid`) as unknown as Array<{ pid: number }>;
+      reached({ file, pid: Number(row!.pid) });
+      await gate;
+      uploaded.push({ checksum: checksum!, bytes: await readFile(file) });
+    });
+    const completing = Promise.resolve(call(A, `/${id}/complete`, { method: 'POST' }));
+    const { file: assembled, pid } = await inUpload;
+    expect(path.basename(assembled)).toMatch(/^assembled-/);
+
+    const [killed] = await getTestDb().execute(sql`SELECT pg_terminate_backend(${pid}) AS killed`) as unknown as Array<{ killed: boolean }>;
+    expect(killed!.killed).toBe(true);
+    await until(async () => ((await getTestDb().execute(sql`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE pid = ${pid}`)) as unknown as Array<{ n: number }>)[0]!.n === 0);
+    // Room for the transaction's rejection to reach the route.
+    await pause(300);
+    expect(existsSync(assembled), 'the file must stay while the completion uses it').toBe(true);
+    release();
+    const res = await completing;
+    expect(res.status, await res.clone().text()).toBe(500);
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0]!.bytes.equals(FILE)).toBe(true);
+    // Removed once the completion has settled.
+    await until(() => !existsSync(assembled));
+  });
+
+  // #14465 review: once the lease is lost, a completion goes on to object
+  // storage only while its transaction, and with it the row lock, is alive.
+  runDb('a completion that lost both its lease and its transaction stops before the storage upload', async () => {
+    const { create, put, call, session } = await seed();
+    const id = await create(A);
+    for (const offset of OFFSETS) expect((await put(A, id, offset)).status).toBe(200);
+    vi.mocked(uploadBinary).mockClear();
+
+    fsHooks.stat = async () => {
+      fsHooks.stat = undefined;
+      // Inside the completion's transaction, before it hashes and uploads.
+      const [row] = await A.database.db.execute(sql`SELECT pg_backend_pid() AS pid`) as unknown as Array<{ pid: number }>;
+      await A.redis.getRedis()!.set(A.lock.uploadLockKey(id), 'the-next-holder');
+      await getTestDb().execute(sql`SELECT pg_terminate_backend(${Number(row!.pid)})`);
+      // One renewal tick (10 s) finds the key taken.
+      await pause(10_500);
+    };
+    const res = await call(A, `/${id}/complete`, { method: 'POST' });
+
+    expect(res.status, await res.clone().text()).toBe(503);
+    expect(res.headers.get('Retry-After')).toBe('2');
+    expect(((await res.json()) as { error: string }).error).toBe('upload_lock_unavailable');
+    expect(vi.mocked(uploadBinary)).not.toHaveBeenCalled();
+    expect(uploaded).toHaveLength(0);
+    // The claim rolled back with the transaction: a retry can still complete it.
+    expect((await session(id))?.bytesReceived).toBe(FILE.length);
+    await A.redis.getRedis()!.del(A.lock.uploadLockKey(id));
+    const retried = await call(B, `/${id}/complete`, { method: 'POST' });
+    expect(retried.status, await retried.clone().text()).toBe(201);
+  }, 30_000);
+
+  // Item 2: a session records the mode it was started in.
+  runDb('a session started in the shared mode is refused retryably by a process in the default mode', async () => {
+    const { create, put, call, session } = await seed();
+    const id = await create(A);
+    expect((await put(A, id, 0)).status).toBe(200);
+    configure('configured');
+    for (const res of [await put(A, id, CHUNK), await call(A, `/${id}/complete`, { method: 'POST' })]) {
+      expect(res.status, await res.clone().text()).toBe(503);
+      expect(res.headers.get('Retry-After')).toBeTruthy();
+      expect(((await res.json()) as { error: string }).error).toBe('upload_mode_mismatch');
+    }
+    expect((await session(id))!.bytesReceived).toBe(CHUNK);
+    configure('shared');
+    for (const offset of [CHUNK, CHUNK * 2]) expect((await put(B, id, offset)).status).toBe(200);
+    expect((await call(B, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
+    expect(uploaded[0]!.checksum).toBe(SHA);
+  });
+
+  runDb('a session started in the default mode keeps its bytes when a shared process is asked to continue or complete it', async () => {
+    const { create, put, call, session } = await seed();
+    configure('configured');
+    const id = await create(A);
+    expect((await put(A, id, 0)).status).toBe(200);
+    configure('shared');
+    for (const res of [await put(B, id, CHUNK), await call(B, `/${id}/complete`, { method: 'POST' })]) {
+      expect(res.status, await res.clone().text()).toBe(503);
+      expect(((await res.json()) as { error: string }).error).toBe('upload_mode_mismatch');
+    }
+    const row = (await session(id))!;
+    expect(row.bytesReceived).toBe(CHUNK);
+    expect(row.tempPath).toBe(path.join(root, 'uploads', `session-${id}.part`));
+    expect((await readFile(row.tempPath)).length).toBe(CHUNK);
+    // The process that started it finishes it.
+    configure('configured');
+    for (const offset of [CHUNK, CHUNK * 2]) expect((await put(A, id, offset)).status).toBe(200);
+    expect((await call(A, `/${id}/complete`, { method: 'POST' })).status).toBe(201);
+    expect(uploaded[0]!.checksum).toBe(SHA);
+  });
+
+  // Item 3: the legacy multipart route stages `<uuid>.upload` files; a killed
+  // process leaves them behind, in either mode. No row names them, so a file is
+  // removed only once neither its modification nor its status-change time is
+  // within the session age limit. `utimes` sets the status-change time to now,
+  // so the removal runs on a clock moved 25 hours on.
+  const hoursFromNow = (h: number) => new Date(Date.now() + h * 3_600_000);
+  async function cleanupAt(instance: Instance, now: Date) {
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    try {
+      return await instance.cleanup.runSoftwareUploadSessionCleanup();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  for (const mode of ['configured', 'shared'] as const) {
+    runDb(`the cleanup removes legacy staging files past the session age limit, mode ${mode}`, async () => {
+      configure(mode);
+      vi.stubEnv('SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS', '24');
+      const dir = path.join(root, 'uploads');
+      await mkdir(dir, { recursive: true });
+      const stale = path.join(dir, `${randomUUID()}.upload`);
+      const backdated = path.join(dir, `${randomUUID()}.upload`);
+      const recent = path.join(dir, `${randomUUID()}.upload`);
+      const other = path.join(dir, 'notes.upload.txt');
+      const notAFile = path.join(dir, `${randomUUID()}.upload`);
+      try {
+        for (const file of [stale, backdated, recent, other]) await writeFile(file, 'x');
+        await mkdir(notAFile);
+        await utimes(backdated, hoursFromNow(-48), hoursFromNow(-48));
+        await utimes(recent, hoursFromNow(2), hoursFromNow(2));
+
+        // Now: an old modification time alone is not enough.
+        await A.cleanup.runSoftwareUploadSessionCleanup();
+        expect(existsSync(backdated)).toBe(true);
+        expect(existsSync(stale)).toBe(true);
+
+        const result = await cleanupAt(A, hoursFromNow(25));
+
+        expect(existsSync(stale)).toBe(false);
+        expect(existsSync(backdated)).toBe(false);
+        expect(existsSync(recent)).toBe(true);
+        expect(existsSync(other)).toBe(true);
+        expect(existsSync(notAFile)).toBe(true);
+        expect(result.orphanFilesRemoved).toBeGreaterThanOrEqual(2);
+      } finally {
+        vi.unstubAllEnvs();
+        for (const entry of [stale, backdated, recent, other, notAFile]) await rm(entry, { recursive: true, force: true });
+      }
+    });
+  }
+
+  runDb('the legacy sweep never follows an upload directory that is a symbolic link', async () => {
+    const target = path.join(root, 'elsewhere');
+    const link = path.join(root, 'linked-uploads');
+    await mkdir(target, { recursive: true });
+    await symlink(target, link);
+    process.env.SOFTWARE_UPLOAD_DIR = link;
+    vi.stubEnv('SOFTWARE_UPLOAD_SESSION_MAX_AGE_HOURS', '24');
+    const file = path.join(target, `${randomUUID()}.upload`);
+    try {
+      await writeFile(file, 'x');
+
+      await cleanupAt(A, hoursFromNow(25));
+
+      expect(existsSync(file)).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      await rm(link, { force: true });
+      await rm(target, { recursive: true, force: true });
+    }
   });
 });

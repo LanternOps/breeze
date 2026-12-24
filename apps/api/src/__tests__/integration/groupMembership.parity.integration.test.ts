@@ -30,7 +30,7 @@ vi.mock('../../services/filterEngine', async (importOriginal) => {
 
 import { groupIncludesDevice, resolveEffectiveGroupMembers } from '../../services/groupMembership';
 import {
-  DEVICE_FILTER_CHUNK_SIZE, FILTER_FIELDS, FILTER_QUERY_TIMEOUT_MS, FilterQueryTimeoutError, buildGroupSQL, deviceFiltersChunkSQL,
+  DEVICE_FILTER_CHUNK_SIZE, FILTER_FIELDS, FILTER_QUERY_TIMEOUT_MS, FilterQueryTimeoutError, FilterValueError, buildGroupSQL, deviceFiltersChunkSQL,
   deviceMatchesFilter, deviceMatchesFilters,
 } from '../../services/filterEngine';
 import { planDeviceMembershipChanges, readEvaluationDevice, type DeviceMembershipPlan } from '../../services/deviceMembershipDiff';
@@ -225,7 +225,7 @@ describe('deviceMatchesFilters parity with deviceMatchesFilter (real DB) #13870'
     if (def.key === 'software.version') return [{ name: 'Firefox', version: '120.0' }, { name: 'Chrome', version: '200' }, { name: 'x', version: 'abc' }];
     if (def.key === 'groupId') return operator === 'in' || operator === 'notIn' ? [ctx.groups, ['not-a-uuid'], []] : [ctx.groups[0], ctx.groups[1]];
     if (def.key === 'orgId') return operator === 'in' ? [[ctx.orgId], []] : [ctx.orgId, 'not-a-uuid'];
-    if (def.key === 'siteId') return operator === 'in' ? [[ctx.siteA], []] : [ctx.siteA, 'not-a-uuid'];
+    if (def.key === 'siteId') return operator === 'in' || operator === 'notIn' ? [[ctx.siteA], []] : [ctx.siteA, 'not-a-uuid'];
     if (def.key.startsWith('software.')) return operator === 'hasAll' || operator === 'hasAny' || operator === 'in'
       ? [['Firefox', 'Chrome'], ['Firefox', 'Nope'], []] : ['Firefox', 'fire', 'Nope'];
     if (operator === 'between') return def.type === 'number' ? [{ from: 1, to: 8000 }, { from: 9000, to: 9999 }]
@@ -358,17 +358,43 @@ describe('deviceMatchesFilters parity with deviceMatchesFilter (real DB) #13870'
       { key: 'host', filter: ok('hostname', 'srv-a') },
       { key: 'badRegex', filter: { operator: 'AND', conditions: [{ field: 'hostname', operator: 'matches', value: 'srv(' } as FilterCondition] } as FilterConditionGroup },
       { key: 'role', filter: ok('deviceRole', 'workstation') },
-      { key: 'badUuid', filter: ok('siteId', 'not-a-uuid') },
+      // A number the engine reads that the real column cannot hold: Postgres
+      // refuses it only once the statement runs (#14387).
+      { key: 'badReal', filter: { operator: 'AND', conditions: [{ field: 'metrics.cpuPercent', operator: 'greaterThan', value: '1e39' } as FilterCondition] } as FilterConditionGroup },
       { key: 'os', filter: ok('osType', 'linux') },
     ];
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const { matched, failed } = await withSystemDbAccessContext(() => deviceMatchesFilters(f.srvA.id, filters, { excludeDecommissioned: true }));
       expect([...matched].sort()).toEqual(['host', 'os']);
-      expect([...failed.keys()].sort()).toEqual(['badRegex', 'badUuid']);
+      expect([...failed.keys()].sort()).toEqual(['badReal', 'badRegex']);
       expect(pgErrorCode(failed.get('badRegex'))).toBe('2201B');
-      expect(pgErrorCode(failed.get('badUuid'))).toBe('22P02');
+      expect(pgErrorCode(failed.get('badReal'))).toBe('22003');
       expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  runDb('a value its column cannot read is refused before any statement; the others in its chunk run as one', async () => {
+    const f = await seedParity();
+    const ok = (field: string, value: string): FilterConditionGroup => ({ operator: 'AND', conditions: [{ field, operator: 'equals', value } as FilterCondition] });
+    const filters = [
+      { key: 'host', filter: ok('hostname', 'srv-a') },
+      { key: 'badUuid', filter: ok('siteId', 'not-a-uuid') },
+      { key: 'role', filter: ok('deviceRole', 'workstation') },
+      { key: 'os', filter: ok('osType', 'linux') },
+    ];
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { matched, failed } = await withSystemDbAccessContext(() => deviceMatchesFilters(f.srvA.id, filters, { excludeDecommissioned: true }));
+      expect([...matched].sort()).toEqual(['host', 'os']);
+      expect([...failed.keys()]).toEqual(['badUuid']);
+      // Refused by the engine, with no Postgres error: no statement carried it.
+      expect(failed.get('badUuid')).toBeInstanceOf(FilterValueError);
+      expect(pgErrorCode(failed.get('badUuid'))).toBeUndefined();
+      // The chunk of the other three ran as one statement and did not fail.
+      expect(warn).not.toHaveBeenCalled();
     } finally {
       warn.mockRestore();
     }

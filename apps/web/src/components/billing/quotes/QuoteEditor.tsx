@@ -33,8 +33,10 @@ import {
 import type { QuoteBlockInput, CoverPage, QuoteDeviceSetType } from '@breeze/shared';
 import { computeQuoteTotals, computeQuoteProfit, priceFromMarkup, toQuoteDepositConfig, type QuoteLineForMath, type QuoteProfit, type QuoteTotals, type QuoteDepositType, type QuoteDepositConfig } from '@breeze/shared';
 import { listCatalog, createCatalogItem, type CatalogItem } from '../../../lib/api/catalog';
+import { usePartnerDefaultMarkup } from '../../../lib/usePartnerDefaultMarkup';
 import { ecExpressStatus, ecExpressImport, type EcProduct, type EcStatus, pax8Status, pax8Import, type Pax8Product, type Pax8PriceOption } from '../../../lib/api/distributors';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
+import ReadFailed from '../../shared/ReadFailed';
 import { showToast } from '../../shared/Toast';
 import type { DeviceRole } from '@/lib/deviceRoles';
 import { useToastRailOffset } from '../../shared/toastRailOffset';
@@ -335,7 +337,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   // Distinguishes "catalog genuinely empty" from "catalog failed to load" so the
   // picker's empty state never tells a tech to re-create items they already have.
-  const [catalogLoadFailed, setCatalogLoadFailed] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [ecActive, setEcActive] = useState(false);
   const [pax8Active, setPax8Active] = useState(false);
   // Drafts re-seed from the server during render and keep text typed while a
@@ -446,7 +448,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // `contractVarErrors` holds inline "required"/send-blocked errors keyed by
   // variable name.
   const [contractTemplates, setContractTemplates] = useState<ContractTemplateWithLatest[]>([]);
-  const [contractTemplatesLoaded, setContractTemplatesLoaded] = useState(false);
+  const [contractTemplatesStatus, setContractTemplatesStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [contractTemplateId, setContractTemplateId] = useState('');
   const [contractVersion, setContractVersion] = useState<TemplateVersionSummary | null>(null);
   const [contractNoPublished, setContractNoPublished] = useState(false);
@@ -694,35 +696,25 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   }, [depositType, depositPercentDraft, parseDepositPercent, quote.depositType, quote.depositPercent, saveDeposit, revertDepositMirrors]);
 
   const loadCatalog = useCallback(async () => {
-    const res = await listCatalog({ isActive: true, limit: 200 });
-    if (res.status === 401) return UNAUTHORIZED();
-    if (!res.ok) { setCatalogLoadFailed(true); return; } // don't block the editor, but remember it failed
-    const body = (await res.json().catch(() => null)) as { data?: CatalogItem[] } | null;
-    if (!body) { setCatalogLoadFailed(true); return; }
-    setCatalogLoadFailed(false);
-    setCatalog((body.data ?? []).filter((i) => !i.isBundle));
+    try {
+      const res = await listCatalog({ isActive: true, isBundle: false, limit: 200 });
+      if (res.status === 401) return UNAUTHORIZED();
+      const body = res.ok ? ((await res.json()) as { data?: CatalogItem[] } | null) : null;
+      if (!Array.isArray(body?.data)) throw new Error('catalog read failed');
+      setCatalog(body.data.filter((i) => !i.isBundle));
+      setCatalogStatus('ready');
+    } catch {
+      setCatalogStatus('error'); // don't block the editor, but remember it failed
+    }
   }, []);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
   // Partner default markup % (billing settings) — lets "Auto-fill from web"
-  // pre-price a manual line at cost × (1 + default markup). Optional context:
-  // org-scoped tokens or a failed fetch leave it null, and auto-fill then fills
-  // the cost but leaves pricing to the user.
-  const [defaultMarkupPct, setDefaultMarkupPct] = useState<number | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetchWithAuth('/orgs/partners/me');
-        if (!res.ok) return; // optional context; never block the editor
-        const body = (await res.json().catch(() => null)) as { defaultMarkupPercent?: string | number | null } | null;
-        const n = body?.defaultMarkupPercent == null ? NaN : Number(body.defaultMarkupPercent);
-        if (!cancelled && Number.isFinite(n) && n >= 0) setDefaultMarkupPct(n);
-      } catch { /* optional context — auto-fill simply won't pre-price */ }
-    })();
-    return () => { cancelled = true; };
-  }, []);
+  // pre-price a manual line, and the distributor lookups their results, at
+  // cost × (1 + default markup). Without it auto-fill leaves the price to the
+  // user, and the lookups start from the list price and say so if it failed.
+  const { markupPct: defaultMarkupPct, failed: markupFailed } = usePartnerDefaultMarkup(true);
 
   const loadEcStatus = useCallback(async () => {
     if (!canCatalogWrite) { setEcActive(false); return; }
@@ -1197,20 +1189,30 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   // ---- add contract block --------------------------------------------------
   // Lazy-load the template library the first time the Contract add type opens,
   // so the picker never fires a request for quotes the tech never attaches a
-  // contract to. Failure surfaces via runAction's toast; the picker then just
-  // shows "no templates".
-  useEffect(() => {
-    if (addType !== 'contract' || contractTemplatesLoaded) return;
-    setContractTemplatesLoaded(true);
+  // contract to. A failed read is said at the picker, with Retry, and opening the
+  // type again reads again; it never counts as "no templates".
+  const loadContractTemplates = useCallback(() => {
+    setContractTemplatesStatus('loading');
     void runAction<ContractTemplateWithLatest[]>({
       request: () => listContractTemplates(),
       errorFallback: stableT('quotes.editor.errors.loadContractTemplates'),
       onUnauthorized: UNAUTHORIZED,
       parseSuccess: (d) => (d as { data: ContractTemplateWithLatest[] }).data,
     })
-      .then((list) => setContractTemplates(list))
-      .catch(() => { /* toast already shown; keep the empty picker */ });
-  }, [addType, contractTemplatesLoaded, stableT]);
+      .then((list) => {
+        if (!Array.isArray(list)) throw new Error('malformed contract template response');
+        setContractTemplates(list);
+        setContractTemplatesStatus('ready');
+      })
+      .catch(() => setContractTemplatesStatus('error'));
+  }, [stableT]);
+  useEffect(() => {
+    if (addType !== 'contract') return;
+    setContractTemplatesStatus((cur) => (cur === 'error' ? 'idle' : cur));
+  }, [addType]);
+  useEffect(() => {
+    if (addType === 'contract' && contractTemplatesStatus === 'idle') loadContractTemplates();
+  }, [addType, contractTemplatesStatus, loadContractTemplates]);
 
   // Pick a template → resolve its latest PUBLISHED version (fetch the detail so a
   // newer unpublished draft never gets pinned) and seed the manual variable form.
@@ -1632,7 +1634,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
   const resolveCatalogBySku = useCallback(async (sku: string): Promise<CatalogItem | null> => {
     const fromState = catalog.find((i) => i.sku === sku);
     if (fromState) return fromState;
-    const res = await listCatalog({ search: sku, isActive: true, limit: 200 });
+    const res = await listCatalog({ search: sku, order: 'relevance', isActive: true, limit: 200 });
     // A failed lookup must NOT be treated as "not in catalog" — that would
     // re-import and could strand the line. Throw a plain Error so the caller's
     // handleActionError surfaces it (a manual ActionError would be assumed
@@ -2420,6 +2422,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                     id="quote-block-contract-template"
                     value={contractTemplateId}
                     onChange={(e) => pickContractTemplate(e.target.value)}
+                    disabled={contractTemplatesStatus !== 'ready'}
                     data-testid="quote-block-contract-template"
                     className="h-9 w-full rounded-md border bg-background px-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                   >
@@ -2428,7 +2431,14 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                       <option key={tpl.id} value={tpl.id}>{tpl.name}</option>
                     ))}
                   </select>
-                  {contractTemplatesLoaded && contractTemplates.length === 0 && (
+                  {contractTemplatesStatus === 'error' && (
+                    <ReadFailed
+                      testId="quote-block-contract-templates-error"
+                      message={t('quotes.editor.contract.templatesUnread')}
+                      onRetry={loadContractTemplates}
+                    />
+                  )}
+                  {contractTemplatesStatus === 'ready' && contractTemplates.length === 0 && (
                     <p className="mt-1 text-xs text-muted-foreground" data-testid="quote-block-contract-no-templates">
                       {/* The href is a literal, never a locale value: a translated
                           route breaks the feature in one language only, at runtime,
@@ -2879,7 +2889,8 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 currency={currency}
                 taxRate={quote.taxRate}
                 catalog={catalog}
-                catalogLoadFailed={catalogLoadFailed}
+                catalogStatus={catalogStatus}
+                onRetryCatalog={() => void loadCatalog()}
                 isPending={isPending}
                 canWrite={canWrite}
                 showInternal={showInternal}
@@ -2888,6 +2899,7 @@ export default function QuoteEditor({ detail, onChanged, onPendingEditsChange, o
                 ecActive={ecActive}
                 pax8Active={pax8Active}
                 defaultMarkupPct={defaultMarkupPct}
+                markupFailed={markupFailed}
                 onAddCatalog={addCatalog}
                 onImportAddDistributor={importAndAddDistributor}
                 onImportAddPax8={importAndAddPax8}

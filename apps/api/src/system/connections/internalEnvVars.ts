@@ -49,6 +49,10 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   AGENT_WS_MESSAGE_BUDGET_CAPACITY: 'agent WS message budget knob',
   AGENT_WS_MESSAGE_BUDGET_CLOSE_THRESHOLD: 'agent WS message budget knob',
   AGENT_WS_MESSAGE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_BYTE_BUDGET_CAPACITY: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_BYTE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_MESSAGE_BUDGET_CAPACITY: 'agent WS message budget knob',
+  AGENT_WS_TUNNEL_MESSAGE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
   AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_CAPACITY: 'agent WS message budget knob',
   AGENT_WS_UPDATE_STATUS_MESSAGE_BUDGET_REFILL_PER_SECOND: 'agent WS message budget knob',
   // AI_*
@@ -127,6 +131,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_RECONCILE_TIME_BUDGET_MS: 'storage reconciliation request time budget, including previews',
   BACKUP_GC_MANIFESTLESS_PREFIX_MAX_AGE_MS: 'timing knob',
   BACKUP_GC_MAX_DELETES_PER_RUN: 'worker throughput knob',
+  BACKUP_GC_DRAIN_RETIRED: 'worker throughput knob',
   BACKUP_GC_ORPHAN_MANIFEST_MAX_AGE_MS: 'timing knob',
   BACKUP_INDEX_DELTA_PUBLISH: 'snapshot file index format rollout switch: off (default) | canary | on',
   BACKUP_INDEX_DELTA_PUBLISH_ORG_IDS: 'comma-separated org UUIDs that publish the delta index format when BACKUP_INDEX_DELTA_PUBLISH=canary',
@@ -140,6 +145,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BACKUP_PROGRESSIVE_SEEDING_ORG_IDS: 'comma-separated org UUIDs allowed to seed backups when BACKUP_PROGRESSIVE_SEEDING=canary',
   BACKUP_PUBLISH_MARGIN_MS: 'timing knob',
   BACKUP_RESTORE_PIN_LINGER_MS: 'timing knob',
+  BACKUP_STORAGE_SESSION_MAX_OBJECTS_PER_SECOND: 'storage session object refill ceiling',
   BACKUP_SNAPSHOT_CLEANUP_CRON: 'job schedule override',
   BACKUP_SNAPSHOT_CLEANUP_TIME_BUDGET_MS: 'worker run budget knob',
   // BINARY_*
@@ -159,6 +165,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BREEZE_ADMISSION_WS_BURST: 'agent admission control tuning',
   BREEZE_ADMISSION_WS_MAX_SETUPS: 'agent admission control tuning',
   BREEZE_ADMISSION_WS_RATE_PER_SEC: 'agent admission control tuning',
+  BREEZE_AI_ACTION_REVIEW_SHADOW_PARTNER_IDS: 'partner list of the background AI approval quality check (#11990, empty = off)',
   BREEZE_ALLOW_UNSAFE_DB_ROLE: 'non-production safety opt-out',
   BREEZE_BOOTSTRAP_ADMIN_EMAIL: 'one-time first-boot seed',
   BREEZE_BOOTSTRAP_ADMIN_NAME: 'one-time first-boot seed',
@@ -204,6 +211,9 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // CLAUDE_*
   CLAUDE_CONFIG_DIR: 'SDK transcript directory (filesystem path)',
   CLAUDE_AGENT_SDK_CLIENT_APP: 'SDK child-process label',
+  // COMMAND_*
+  COMMAND_RECONCILE: 'Command reconcile rollout switch: off (default) | canary | on',
+  COMMAND_RECONCILE_ORG_IDS: 'comma-separated org UUIDs allowed command reconcile when COMMAND_RECONCILE=canary',
   // COOKIE_*
   COOKIE_FORCE_SECURE: 'cookie policy override',
   COOKIE_SAME_SITE: 'cookie policy override',
@@ -493,6 +503,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   // PATH
   PATH: 'OS env passed to the Agent SDK CLI by a dev spike script',
   // PATCH_*
+  PATCH_ADVISORY_EXPORT_TOKEN: 'inbound bearer for the feed publisher export (names only)',
   PATCH_CATALOG_NEW_ROWS_PER_DEVICE_DAY: 'agent ingest quota knob',
   PATCH_CATALOG_NEW_ROWS_PER_REQUEST: 'agent ingest quota knob',
   PATCH_REPORT_ORPHAN_MIN_AGE_MS: 'timing knob',
@@ -585,6 +596,11 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SECURITY_POSTURE_SNAPSHOT_RETENTION_ENFORCE: 'retention enforcement switch',
   CIS_BASELINE_RESULT_RETENTION_DAYS: 'data retention window',
   CIS_BASELINE_RESULT_RETENTION_ENFORCE: 'retention enforcement switch',
+  PATCH_INSTALL_OUTCOME_RETENTION_DAYS: 'data retention window',
+  PATCH_INSTALL_OUTCOME_RETENTION_ENFORCE: 'retention enforcement switch',
+  PATCH_ADVISORY_AGGREGATION_ENABLED: 'job kill switch',
+  PATCH_ADVISORY_AUTO_ACTIVATE: 'rollout flag',
+  PATCH_ADVISORY_THRESHOLDS: 'advisory threshold overrides',
   AUTOMATION_RUN_RETENTION_DAYS: 'data retention window',
   AUTOMATION_RUN_RETENTION_ENFORCE: 'retention enforcement switch',
   REPORT_RUN_RETENTION_DAYS: 'data retention window',
@@ -708,6 +724,7 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   SOFTWARE_UPLOAD_DIR_SHARED: 'multi-process test topology: upload directory is mounted by every API process',
   SOFTWARE_INSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit',
   SOFTWARE_INSTALL_REMEDIATION_MAX_PER_PASS: 'worker throughput knob',
+  SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS: 'remediation retry limit (uninstall)',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_BATCH_SIZE: 'retention sweep batch knob',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_DAYS: 'data retention window',
   SOFTWARE_INVENTORY_OBSERVATION_RETENTION_ENFORCE: 'retention enforcement switch',
@@ -787,4 +804,5 @@ export const INTERNAL_ENV_VARS: Readonly<Record<string, string>> = {
   BREEZE_API_SLOTS: 'slots the proxy routes to, when there are several API processes (unset with one)',
   BREEZE_AI_SLOT: 'the slot whose API process serves every AI session, when there are several (unset: the first slot)',
   BREEZE_REMOTE_TICKET_V3: 'rollout switch: bind viewer tickets to the API process that owns the agent socket',
+  BREEZE_API_DRAIN_TOKEN: 'deploy secret of the operator drain of one API process, used on loopback inside its container (#14262)',
 };

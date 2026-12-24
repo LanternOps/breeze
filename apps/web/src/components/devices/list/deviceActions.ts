@@ -25,6 +25,9 @@
  *   `deviceMenuEntries` (`record` surface). Those hosts dispatch through their
  *   own dialogs, so they pass `DEVICE_MENU_HANDLERS`, placeholders whose only
  *   job is to switch every action on; the permission check still applies.
+ * - Actions only the device record has (remote tools, isolation, a forced
+ *   reboot, ...) are specified in `deviceRecordActions.ts` (#14902). They are on
+ *   the `record` surface alone and not in `DEVICE_ACTION_IDS`.
  */
 import {
   DEVICE_BULK_ACTIONS,
@@ -52,10 +55,10 @@ import { showToast } from '../../shared/Toast';
 import type { ActionTargets, BlockReason, ObjectAction, RowFacts } from '../../shared/list/types';
 import {
   Columns2, Eye, FileCode, FolderMinus, FolderPlus, Link, Lock, MapPin, MessageSquarePlus,
-  Monitor, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
+  Monitor, MonitorCog, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
   Trash2, Zap, type LucideIcon,
 } from 'lucide-react';
-import type { Device, DeviceStatus } from '../DeviceList';
+import type { Device, DeviceStatus } from '../deviceTypes';
 import {
   CONFIRM_REQUIRED_BULK_COMMANDS,
   DECOMMISSION_BLOCKED_BULK_ACTIONS,
@@ -67,14 +70,26 @@ import {
   notQueueableTitle,
 } from '../bulkActionGating';
 
+import {
+  DEVICE_RECORD_ONLY_ACTION_IDS,
+  DEVICE_RECORD_ONLY_ICONS,
+  DEVICE_RECORD_ONLY_PERMISSIONS,
+  SHOWN_WITHOUT_PERMISSION,
+  deviceRecordOnlySpecs,
+  type DeviceRecordFacts,
+  type DeviceRecordOnlyActionId,
+} from './deviceRecordActions';
+
 export const START_CHAT_ACTION_ID = 'start-chat';
-const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', START_CHAT_ACTION_ID, 'edit-details'] as const;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', 'connect-with', START_CHAT_ACTION_ID, 'edit-details'] as const;
 export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
 // The page-only bulk actions (patch scan and install, group admit and dismiss,
 // `DEVICE_PAGE_BULK_ACTION_IDS`)
 // are not in this registry: the page that offers them passes them to
 // `DeviceListView` as `pageActions`.
 export type DeviceActionId = DeviceStandardBulkActionId | RowOnlyDeviceActionId;
+/** Every action the registry can build: the list's, and the record page's own. */
+export type DeviceRegistryActionId = DeviceActionId | DeviceRecordOnlyActionId;
 export type DeviceAction = ObjectAction<DeviceRow, DeviceListQuery>;
 export type DeviceActionHandler = (targets: ActionTargets<DeviceListQuery>) => Promise<void>;
 
@@ -91,14 +106,14 @@ export interface DeviceActionOptions {
    * One handler per action the page supports; an action without one is left out.
    * Leave out the handler of an action whose feature is off (Compare: `device_compare`).
    */
-  handlers: Partial<Record<DeviceActionId, DeviceActionHandler>>;
+  handlers: Partial<Record<DeviceRegistryActionId, DeviceActionHandler>>;
   /** `ENABLE_ENDPOINT_MESSAGING`: Send message is left out when the build does not enable it. */
   messagingEnabled: boolean;
 }
 
 const BULK_ACTION_IDS = DEVICE_STANDARD_BULK_ACTION_IDS;
 
-/** The actions the device record page reads from this registry (the `record` surface). */
+/** The list's actions that the device record page offers too (its own are `DEVICE_RECORD_ONLY_ACTION_IDS`). */
 export const DEVICE_RECORD_ACTION_IDS: readonly DeviceActionId[] = [
   'edit-details',
   START_CHAT_ACTION_ID,
@@ -143,7 +158,7 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   'reboot-safe-mode': { resource: 'devices', action: 'execute' },
   shutdown: { resource: 'devices', action: 'execute' },
   lock: { resource: 'devices', action: 'execute' },
-  // The API also requires tickets:write. DeviceListView checks it and the dialog shows a server refusal.
+  // The API also requires tickets:write: useCanStartChat checks it, and the dialog states any server refusal.
   [START_CHAT_ACTION_ID]: { resource: 'endpoint_messages', action: 'send' },
   'send-message': { resource: 'endpoint_messages', action: 'send' },
   'run-script': { resource: 'scripts', action: 'execute' }, // POST /scripts/:id/execute
@@ -163,6 +178,7 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   terminal: { resource: 'remote', action: 'access' },
   'edit-details': { resource: 'devices', action: 'write' },
   connect: { resource: 'remote', action: 'access' },
+  'connect-with': { resource: 'remote', action: 'access' },
   view: { resource: 'devices', action: 'read' },
   edit: { resource: 'devices', action: 'write' },
 };
@@ -171,7 +187,8 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
  * The permission each page-only bulk action's API route requires (UX gate; the
  * API re-checks): POST /patches/scan, POST /patches/install and
  * POST /groups/:id/admissions, which needs `devices:write` too
- * (`useDeviceListReview` offers a decision only with both).
+ * (`useDeviceListReview` offers a decision only with both), and
+ * POST /software-inventory/remove.
  */
 export const DEVICE_PAGE_ACTION_PERMISSIONS: Record<
   DevicePageBulkActionId,
@@ -181,6 +198,7 @@ export const DEVICE_PAGE_ACTION_PERMISSIONS: Record<
   'patch-install': { resource: 'devices', action: 'execute' },
   'group-admit': { resource: 'devices', action: 'execute' },
   'group-dismiss': { resource: 'devices', action: 'execute' },
+  'software-remove': { resource: 'devices', action: 'execute' },
 };
 
 /** `resource:action` of a page-only bulk action, as `ObjectAction.permission` names it. */
@@ -230,13 +248,13 @@ export const DEVICE_ACTION_ICONS: Record<DeviceActionId, LucideIcon> = {
   terminal: Terminal, 'run-script': FileCode, 'start-chat': MessageSquarePlus, reboot: RotateCcw,
   wake: Zap, 'edit-details': Pencil, 'move-site': MapPin, 'maintenance-on': Shield,
   'maintenance-off': Shield, decommission: Trash2, restore: RotateCcw, 'permanent-delete': Trash2,
-  'delete-manual': Trash2, connect: Monitor, view: Eye, edit: Pencil, compare: Columns2,
+  'delete-manual': Trash2, connect: Monitor, 'connect-with': MonitorCog, view: Eye, edit: Pencil, compare: Columns2,
   'reboot-safe-mode': ShieldCheck, shutdown: Power, lock: Lock, 'send-message': Send,
   'deploy-software': Package, 'add-to-group': FolderPlus, 'remove-from-group': FolderMinus,
   'link-multiboot': Link, 'link-vm-host': Server,
 };
 
-export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status'> & { wakeAvailability?: { show: boolean }; maintenanceUntil?: string | null };
+export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status'> & { wakeAvailability?: { show: boolean }; maintenanceUntil?: string | null; record?: DeviceRecordFacts };
 
 export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'>): RowFacts & DeviceMenuFacts {
   return {
@@ -251,7 +269,7 @@ export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 
 }
 
 const MENU_ORDER: DeviceActionId[] = [
-  'terminal', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site',
+  'terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site',
   'maintenance-on', 'maintenance-off',
 ];
 const REMOVAL: DeviceActionId[] = ['decommission', 'restore', 'permanent-delete', 'delete-manual'];
@@ -264,8 +282,10 @@ export const DEVICE_MENU_HANDLERS: Record<DeviceActionId, DeviceActionHandler> =
 
 /** One item of a per-device menu, as `deviceMenuEntries` gives it. */
 export interface DeviceMenuEntry {
-  id: DeviceActionId;
+  id: DeviceRegistryActionId;
   label: string;
+  /** What it does or when it runs, one line; the record page shows it while the action can run. */
+  hint?: string;
   icon: LucideIcon;
   surfaces: DeviceAction['surfaces'];
   /** Why the action cannot run on this device now; the item is shown disabled with it. */
@@ -275,9 +295,10 @@ export interface DeviceMenuEntry {
 }
 
 type RegistryAction = Omit<DeviceAction, 'visibleFor'> & {
-  id: DeviceActionId;
+  id: DeviceRegistryActionId;
   visibleFor?: (facts: DeviceMenuFacts) => boolean;
   recordLabel?: Spec['recordLabel'];
+  recordHint?: Spec['recordHint'];
   appliesToFacts: (facts: RowFacts) => Verdict;
 };
 
@@ -290,26 +311,30 @@ export function deviceMenuEntries(
   const visibility = surface === 'record' && !facts.wakeAvailability
     ? { ...facts, wakeAvailability: { show: true } }
     : facts;
-  const rank = ({ id }: RegistryAction) => {
+  const rank = (action: RegistryAction) => {
+    const id = action.id as DeviceActionId;
     if (REMOVAL.includes(id)) return MENU_ORDER.length + 1 + REMOVAL.indexOf(id);
     return MENU_ORDER.includes(id) ? MENU_ORDER.indexOf(id) : MENU_ORDER.length;
   };
   return actions
     .filter(a => (surface === 'record' || !a.primary) && a.surfaces.includes(surface) && (a.visibleFor?.(visibility) ?? true))
     .sort((a, b) => rank(a) - rank(b))
-    .map(({ id, label, recordLabel, appliesToFacts, surfaces }) => {
+    .map(({ id, label, recordLabel, recordHint, appliesToFacts, surfaces }) => {
       // An active maintenance window can precede the next reported status.
       const verdict = appliesToFacts(id === 'maintenance-off' && isInMaintenance(facts)
         ? { ...facts, status: 'maintenance' } : facts);
-      const removal = REMOVAL.includes(id);
+      const removal = REMOVAL.includes(id as DeviceActionId);
+      const hint = surface === 'record' ? recordHint?.(facts) : undefined;
       return {
         id,
         label: surface === 'record' ? recordLabel?.(facts) ?? label : label,
-        icon: DEVICE_ACTION_ICONS[id],
+        ...(hint ? { hint } : {}),
+        icon: { ...DEVICE_ACTION_ICONS, ...DEVICE_RECORD_ONLY_ICONS }[id],
         surfaces,
         disabledReason: verdict === true ? undefined : verdict.reason,
         group: removal ? 'removal' : 'standard',
-        tone: id === 'restore' ? 'success' : removal ? 'destructive' : 'default',
+        tone: id === 'restore' ? 'success'
+          : removal || id === 'shutdown' || id === 'force-reboot' ? 'destructive' : 'default',
       };
     });
 }
@@ -319,6 +344,7 @@ type Verdict = true | { reason: string };
 interface Spec {
   label: string;
   recordLabel?: (facts: DeviceMenuFacts) => string | undefined;
+  recordHint?: (facts: DeviceMenuFacts) => string | undefined;
   surfaces: DeviceAction['surfaces'];
   /** Row menus leave the action out where this is false. */
   visibleFor?: (row: DeviceMenuFacts) => boolean;
@@ -374,6 +400,8 @@ function bulkSpecs(t: DeviceTranslation): Record<DeviceStandardBulkActionId, Spe
       label: t('devices:deviceListV2.actions.runScript'),
       recordLabel: ({ status }) => status !== 'online' && isCommandQueueable(status)
         ? t('devices:deviceActions.runScriptQueuedLabel') : undefined,
+      recordHint: ({ status }) => status !== 'online' && isCommandQueueable(status)
+        ? t('devices:deviceActions.runScriptQueuedHint', { reason: deviceLiveSessionReason(status, t) }) : undefined,
       surfaces: rowAndBulk,
       visibleFor: isAgent,
     },
@@ -444,10 +472,11 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       visibleFor: isAgent,
       appliesTo: () => true,
     },
+    // The server refuses Start chat on a removed or quarantined device (#14316).
     [START_CHAT_ACTION_ID]: {
       label: t('devices:startChat.menuLabel'),
       surfaces: ['row', 'record'],
-      visibleFor: (row) => isAgent(row) && !isRemoved(row),
+      visibleFor: (row) => isAgent(row) && !isRemoved(row) && row.status !== 'quarantined',
       appliesTo: () => true,
     },
     // A live session needs a connected agent.
@@ -455,6 +484,13 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       label: t('devices:deviceListV2.actions.connect'),
       surfaces: ['row'],
       primary: true,
+      visibleFor: isAgent,
+      appliesTo: liveSession,
+    },
+    // The same launcher, waiting for a choice of tool.
+    'connect-with': {
+      label: t('devices:deviceListV2.actions.connectWith'),
+      surfaces: ['row'],
       visibleFor: isAgent,
       appliesTo: liveSession,
     },
@@ -571,6 +607,7 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
       ...(limits.sameOrg ? { sameOrg: true } : {}),
       matching: limits.matching,
       ...(spec.recordLabel ? { recordLabel: spec.recordLabel } : {}),
+      ...(spec.recordHint ? { recordHint: spec.recordHint } : {}),
       ...(spec.visibleFor ? { visibleFor: spec.visibleFor } : {}),
       confirm: confirmFor(id),
       run: id === 'deploy-software' ? deploySoftwareHandoff(t) : handler,
@@ -605,7 +642,12 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
     // per-device items sit around Run script, ahead of the power commands and
     // removals that the bulk placement puts last.
     const at = (anchor: string) => actions.findIndex(a => a.id === anchor);
-    if (id === 'terminal') {
+    if (id === 'connect') {
+      // Beside a page's own primary action it is a menu item, and the first one.
+      actions.unshift(action);
+    } else if (id === 'connect-with') {
+      actions.splice(Math.max(at('terminal'), at('connect')) + 1, 0, action);
+    } else if (id === 'terminal') {
       actions.splice(Math.max(at('run-script'), 0), 0, action);
     } else if (id === START_CHAT_ACTION_ID) {
       actions.splice(at('run-script') + 1, 0, action);
@@ -614,6 +656,31 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
     } else {
       actions.push(action);
     }
+  }
+
+  const recordOnly = deviceRecordOnlySpecs(t);
+  for (const id of DEVICE_RECORD_ONLY_ACTION_IDS) {
+    const handler = handlers[id];
+    const permissions = DEVICE_RECORD_ONLY_PERMISSIONS[id];
+    if (!handler) continue;
+    if (!SHOWN_WITHOUT_PERMISSION.has(id) && !permissions.every((p) => can(p.resource, p.action))) continue;
+    const spec = recordOnly[id];
+    const applies = (facts: DeviceMenuFacts) => spec.appliesTo(facts, deviceLiveSessionReason(facts.status, t));
+    actions.push({
+      id,
+      label: spec.label,
+      permission: `${permissions[0].resource}:${permissions[0].action}`,
+      appliesTo: applies,
+      appliesToFacts: applies,
+      minTargets: 1,
+      maxTargets: 1,
+      matching: false,
+      visibleFor: (facts) => isAgent(facts) && (spec.visibleFor?.(facts) ?? true),
+      ...(spec.hint ? { recordHint: () => spec.hint } : {}),
+      confirm: id === 'force-reboot' ? 'destructive' : 'none',
+      run: handler,
+      surfaces: ['record'],
+    });
   }
   return actions;
 }

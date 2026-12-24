@@ -8,7 +8,9 @@ import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { useDefaultOwnerScope } from '@/hooks/useDefaultOwnerScope';
+import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import CisListCap, { listTotal } from './CisListCap';
 import CisBaselineForm from './CisBaselineForm';
 import type { Baseline } from './types';
 
@@ -44,6 +46,8 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
   // user to "select an organization" is advice they cannot act on.
   const needsOrgChoice = scope.scope === 'all' && orgCount > 1 && !isPartnerScope;
   const [baselines, setBaselines] = useState<Baseline[]>([]);
+  // Rows on the server for this read; set with the rows, so the two always match.
+  const [total, setTotal] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [editBaseline, setEditBaseline] = useState<Baseline | null | undefined>(undefined);
@@ -72,6 +76,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
 
       const payload = await response.json();
       setBaselines(Array.isArray(payload.data) ? payload.data : []);
+      setTotal(listTotal(payload));
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return;
       setError(friendlyFetchError(err));
@@ -104,8 +109,9 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
       // The scan is queued for the agents to pick up: nothing on this row
       // changes, and the results land minutes later on the Compliance tab. The
       // spinner stopping is therefore indistinguishable from a no-op, so the
-      // success toast is the only confirmation the tech ever gets.
-      await runAction({
+      // toast is the only confirmation the tech ever gets. The server answers 202
+      // also when no device was eligible; a job exists only when `jobId` is set.
+      const answer = await runAction<{ jobId?: string | null; deviceCount?: unknown } | null>({
         request: () => fetchWithAuth('/cis/scan', {
           method: 'POST',
           // With an org selected the server narrows even a partner-wide
@@ -113,8 +119,21 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
           body: JSON.stringify({ baselineId: baseline.id, ...(currentOrgId ? { orgId: currentOrgId } : {}) }),
         }),
         errorFallback: t('cisHardeningCisBaselinesTab.messages.triggerScanFailed'),
-        successMessage: t('cisHardeningCisBaselinesTab.messages.triggerScanQueued', { name: baseline.name }),
       });
+      if (answer?.jobId) {
+        showToast({
+          type: 'success',
+          // An older API does not send the number of devices.
+          message: typeof answer.deviceCount === 'number'
+            ? t('cisHardeningCisBaselinesTab.messages.triggerScanQueuedDevices', { name: baseline.name, count: answer.deviceCount })
+            : t('cisHardeningCisBaselinesTab.messages.triggerScanQueued', { name: baseline.name }),
+        });
+      } else if (answer?.jobId !== null) {
+        showToast({ type: 'warning', message: t('cisHardeningCisBaselinesTab.messages.scanUnknown', { name: baseline.name }) });
+      } else {
+        // The API has one reason for this (`no_eligible_devices`); the page words it.
+        showToast({ type: 'warning', message: t('cisHardeningCisBaselinesTab.messages.scanNoneEligible', { name: baseline.name }) });
+      }
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       // runAction already toasted the failure; mirror it in the tab banner so
@@ -161,6 +180,7 @@ export default function CisBaselinesTab({ refreshKey, onMutate }: CisBaselinesTa
         </button>
       </div>
 
+      {!loading && <CisListCap shown={baselines.length} total={total} />}
       <div className="mt-4 overflow-x-auto rounded-md border">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">

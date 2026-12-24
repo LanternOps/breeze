@@ -2,6 +2,7 @@ package heartbeat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -38,6 +39,17 @@ const (
 	lockCommandTimeout = 45 * time.Second
 
 	errSessionDidNotLock = "lock was requested but the session did not lock"
+)
+
+var (
+	// errNoUserHelper is why a signed-in Windows session with no Breeze user
+	// helper was not locked: nothing could ask it to, and it read neither as
+	// locked nor as disconnected.
+	errNoUserHelper = errors.New("no Breeze user helper is connected in this session")
+
+	// errNobodySignedIn: no user session to lock. On Windows this is said only
+	// when the session listing was read in full and names nobody signed in.
+	errNobodySignedIn = errors.New("lock: no signed-in user session to lock")
 )
 
 // lockVerifyWindow and lockVerifyPoll bound how long the agent watches a
@@ -170,17 +182,20 @@ func (h *Heartbeat) sessionLockTargets(goos string) ([]sessionLockTarget, error)
 	}
 }
 
-// windowsSessionTargets returns a target per session with a user helper, plus
-// a failed entry for each signed-in session without one, or for the whole
-// listing when it cannot be read.
+// windowsSessionTargets returns a target per session with a user helper, a
+// target per signed-in session without one (judged on its state, see
+// helperlessSessionTarget), and a failed entry for the sessions that could not
+// be listed. It fails with errNobodySignedIn only when the listing was read in
+// full and names nobody signed in and no helper is connected.
 func windowsSessionTargets(helpers []*sessionbroker.Session) ([]sessionLockTarget, error) {
 	targets := windowsLockTargets(helpers)
-	if len(targets) == 0 {
-		return nil, errors.New("lock: no signed-in user session to lock: no Breeze user helper is connected in any session")
-	}
 	sessions, err := listWindowsSessions()
 	// An incomplete list still names the sessions it read.
-	targets = append(targets, windowsSessionsWithoutHelper(sessions, helpers)...)
+	helperless := windowsSessionsWithoutHelper(sessions, helpers)
+	if len(targets) == 0 && len(helperless) == 0 && err == nil {
+		return nil, errNobodySignedIn
+	}
+	targets = append(targets, helperless...)
 	switch {
 	case errors.Is(err, sessionbroker.ErrSessionListIncomplete):
 		targets = append(targets, failedLockTarget("other sessions",
@@ -213,7 +228,12 @@ func windowsLockTargets(sessions []*sessionbroker.Session) []sessionLockTarget {
 		if prev, ok := byKey[key]; ok && prev.session.PID >= s.PID {
 			continue
 		}
+		// A helper reports DOMAIN\user; the session listing, which labels the
+		// sessions without a helper, reports user. Label both the same way.
 		who := s.Username
+		if i := strings.LastIndex(who, `\`); i >= 0 {
+			who = who[i+1:]
+		}
 		if who == "" {
 			who = s.IdentityKey
 		}
@@ -232,9 +252,9 @@ func windowsLockTargets(sessions []*sessionbroker.Session) []sessionLockTarget {
 	return targets
 }
 
-// windowsSessionsWithoutHelper reports each signed-in interactive Windows
-// session that has no user helper to lock it, so the result says so instead
-// of reading as every session locked.
+// windowsSessionsWithoutHelper returns a target for each signed-in
+// interactive Windows session that has no user helper to lock it, so the
+// result reports it instead of reading as every session locked.
 func windowsSessionsWithoutHelper(sessions []sessionbroker.DetectedSession, helpers []*sessionbroker.Session) []sessionLockTarget {
 	covered := make(map[string]bool)
 	for _, s := range helpers {
@@ -256,13 +276,40 @@ func windowsSessionsWithoutHelper(sessions []sessionbroker.DetectedSession, help
 		if who == "" {
 			who = "unknown user"
 		}
-		targets = append(targets, failedLockTarget(
-			fmt.Sprintf("session %s (%s)", s.Session, who),
-			errors.New("no Breeze user helper is connected in this session"),
-		))
+		targets = append(targets, helperlessSessionTarget(fmt.Sprintf("session %s (%s)", s.Session, who), s.Session))
 	}
 	sort.Slice(targets, func(i, j int) bool { return targets[i].label < targets[j].label })
 	return targets
+}
+
+// helperlessSessionTarget judges a signed-in session that has no user helper.
+// Nothing can ask it to lock, but the agent reads its state as SYSTEM: the
+// helper lifecycle stops a session's user helper when the session
+// disconnects (sessionbroker lifecycle), so a remote desktop closed before
+// the Lock never has one, and Windows has usually locked it already.
+func helperlessSessionTarget(label, winSessionID string) sessionLockTarget {
+	return sessionLockTarget{label: label, lock: func(context.Context) lockOutcome {
+		return judgeSessionWithoutHelper(querySessionLockState(winSessionID))
+	}}
+}
+
+// judgeSessionWithoutHelper judges one read of a helper-less session:
+//   - disconnected (whatever its lock flag): lockDisconnected. This does
+//     not establish whether the session is locked.
+//   - connected (or connection unreadable) and locked: lockLocked;
+//   - connected and unlocked, or unreadable: lockFailed with errNoUserHelper.
+//
+// Disconnected is checked first so a session Windows locked on disconnect
+// reads the same as one it did not: secured because it is disconnected.
+func judgeSessionWithoutHelper(r sessionbroker.SessionLockReading) lockOutcome {
+	switch {
+	case r.ConnectKnown && r.Disconnected:
+		return lockOutcome{status: lockDisconnected}
+	case r.LockKnown && r.Locked:
+		return lockOutcome{status: lockLocked}
+	default:
+		return lockOutcome{status: lockFailed, err: errNoUserHelper}
+	}
 }
 
 // windowsLockCommand is what a Windows helper runs, as the session's user, to
@@ -300,8 +347,7 @@ func helperLockTarget(label, winSessionID string, sender commandSender) sessionL
 // and judges it on the latest read:
 //   - reads locked: lockLocked;
 //   - read unlocked, and the latest read shows the session disconnected (a
-//     remote desktop closed without signing out: nothing shows it and
-//     reconnecting asks for the password): lockDisconnected;
+//     remote desktop closed without signing out): lockDisconnected;
 //   - read unlocked for the whole window: lockFailed;
 //   - never readable, or the command ran out of time before the window
 //     ended: lockRequested, since nothing can say whether the lock took.
@@ -429,13 +475,16 @@ func runLockTargets(ctx context.Context, targets []sessionLockTarget) []lockOutc
 func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.CommandResult {
 	start := time.Now()
 	if len(targets) == 0 {
-		return tools.NewErrorResult(errors.New("lock: no signed-in user session to lock"), time.Since(start).Milliseconds())
+		return tools.NewErrorResult(errNobodySignedIn, time.Since(start).Milliseconds())
 	}
 
 	locked := []string{}
 	requested := []string{}
 	disconnected := []string{}
 	var failed []map[string]string
+	// Every failure is a signed-in session with no helper (Windows): the
+	// failure gets its own message rather than reading like a lock refused.
+	onlyNoHelper := true
 	for i, outcome := range runLockTargets(ctx, targets) {
 		label := targets[i].label
 		switch outcome.status {
@@ -450,19 +499,11 @@ func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.Co
 			if outcome.err != nil {
 				msg = outcome.err.Error()
 			}
+			if !errors.Is(outcome.err, errNoUserHelper) {
+				onlyNoHelper = false
+			}
 			failed = append(failed, map[string]string{"session": label, "error": msg})
 		}
-	}
-
-	if len(locked) == 0 && len(requested) == 0 && len(disconnected) == 0 {
-		reasons := make([]string, 0, len(failed))
-		for _, f := range failed {
-			reasons = append(reasons, f["session"]+": "+f["error"])
-		}
-		return tools.NewErrorResult(
-			fmt.Errorf("lock: no session was locked (%s)", strings.Join(reasons, "; ")),
-			time.Since(start).Milliseconds(),
-		)
 	}
 
 	result := map[string]any{
@@ -472,13 +513,36 @@ func lockUserSessions(ctx context.Context, targets []sessionLockTarget) tools.Co
 		// Asked to lock; the session's state could not be read, or the
 		// platform cannot read it (Linux).
 		"lockRequestedSessions": requested,
-		// Windows: read unlocked but disconnected. Nothing shows the
-		// session, and reconnecting asks for the user's password, so it
-		// counts as secured.
+		// A disconnect counts toward success but does not verify a lock.
+		// A client may supply credentials automatically on reconnect.
 		"disconnectedSessions": disconnected,
 	}
 	if len(failed) > 0 {
 		result["failedSessions"] = failed
 	}
+
+	if len(locked) == 0 && len(requested) == 0 && len(disconnected) == 0 {
+		reasons := make([]string, 0, len(failed))
+		for _, f := range failed {
+			reasons = append(reasons, f["session"]+": "+f["error"])
+		}
+		what := "lock: no session was locked"
+		if onlyNoHelper {
+			what += ": a user is signed in, but no Breeze user helper is connected in any signed-in session"
+		}
+		return lockFailureResult(fmt.Errorf("%s (%s)", what, strings.Join(reasons, "; ")), result, time.Since(start).Milliseconds())
+	}
 	return tools.NewSuccessResult(result, time.Since(start).Milliseconds())
+}
+
+// lockFailureResult is a failed result that keeps the per-session lists as
+// its JSON output, so the stored result says which session failed and why and
+// not only the joined error. Result stays unset: an errored command's output
+// is never presented as a successful structured result (toWSCommandResult).
+func lockFailureResult(err error, sessions map[string]any, durationMs int64) tools.CommandResult {
+	r := tools.NewErrorResult(err, durationMs)
+	if out, mErr := json.Marshal(sessions); mErr == nil {
+		r.Stdout = string(out)
+	}
+	return r
 }

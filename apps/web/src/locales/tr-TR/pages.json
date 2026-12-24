@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Ağ Proxy'si",
     "remoteQuickSupport": "Hızlı Destek",
     "remoteSessions": "Oturum Geçmişi",
+    "remoteDesktopDevice": "Uzak Masaüstü",
     "remoteTerminalDevice": "Uzak Terminal",
     "remoteTerminal": "Terminal Oturumu Başlat",
     "remoteTools": "Uzaktan Araçlar",
@@ -191,7 +192,8 @@
     "aiTask": "Yapay zekâ görevi",
     "settingsAi": "Yapay zeka ayarları",
     "settingsFlowLimits": "Akış sınırları",
-    "ticketsImport": "Biletleri İçe Aktar"
+    "ticketsImport": "Biletleri İçe Aktar",
+    "adminPatchAdvisories": "Yama bildirimleri"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Uzaktan İzleme ve Yönetim",
@@ -362,6 +364,9 @@
   "remoteToolsPage": {
     "loading": "Uzaktan araçlar yükleniyor...",
     "loadingHint": "Uzaktan yönetim araçlarına erişmek için bir cihaz seçin"
+  },
+  "remoteDesktopPage": {
+    "loading": "Uzak Masaüstü yükleniyor..."
   },
   "remoteTerminalPage": {
     "loading": "Uzak terminal yükleniyor...",

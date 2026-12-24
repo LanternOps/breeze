@@ -177,7 +177,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Checklists are partner/system-scope only, so this flag alone is the gate.
   const canSavePartnerWideChecklist = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
 
-  // null = picker hidden (no USERS_READ etc.); degrade to a label + unassign-only button.
+  // null = picker hidden (no USERS_READ etc.); degrade to a label, with Unassign in More.
   const [fetchedAssignees, setFetchedAssignees] = useState<UserOption[] | null>(null);
   const assigneesProvided = assigneesProp !== undefined;
   const assignees = assigneesProvided ? assigneesProp : fetchedAssignees;
@@ -334,7 +334,14 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
   // Dropping the ticket also brings back the first-load skeleton for the new
   // ticket, unmounting the composer so its mode can't leak across tickets
   // (its unsent text is kept per ticket, see TicketComposer draftKey).
+  // The status select shows the picked status while the form is open, so
+  // leaving the form unsaved says so instead of silently reverting.
+  const formOpenWhenLeavingRef = useRef(false);
+  formOpenWhenLeavingRef.current = resolveOpen || pendingOpen !== null;
   useEffect(() => {
+    if (formOpenWhenLeavingRef.current) {
+      showToast({ type: 'warning', message: t('ticketWorkbench.toast.statusChangeNotSaved') });
+    }
     setTicket(null);
     setResolveOpen(false);
     setResolutionNote('');
@@ -416,7 +423,7 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
         if (Array.isArray(rows))
           setFetchedAssignees((rows as UserOption[]).filter((u) => u.id));
       })
-      .catch(() => { /* degraded mode keeps the unassign-only affordance */ });
+      .catch(() => { /* degraded mode keeps the label and Unassign in More */ });
     return () => { cancelled = true; };
   }, [assigneesProvided]);
 
@@ -555,6 +562,12 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
     if (onMerged) onMerged(survivor.id, survivor.internalNumber);
     else void navigateTo(`/tickets/${survivor.id}`);
   }, [onMerged]);
+
+  // The queue row carries the counts too: closing several tickets asks by them.
+  const onChecklistCounts = useCallback((counts: { done: number; total: number; known: boolean }) => {
+    setChecklistCounts(counts);
+    if (counts.known) onTicketPatched?.(ticketId, { checklist: counts.total > 0 ? { done: counts.done, total: counts.total } : null });
+  }, [ticketId, onTicketPatched]);
 
   // Checklist soft-confirm (#5808 W01 Task 12): a client-side NUDGE only — no
   // server-side refusal, and completion never triggers anything on its own.
@@ -933,11 +946,15 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             onFieldSave={handleFieldSave}
             onTypeChange={onTypeChange}
             onCategoryChange={onCategoryChange}
-            onChecklistCounts={setChecklistCounts}
+            onChecklistCounts={onChecklistCounts}
             canSavePartnerWideChecklist={canSavePartnerWideChecklist}
             endpoint={endpoint}
             onConfirmDevice={onConfirmDevice}
             onContactConfirmed={() => void load({ background: true })}
+            onAlertLinksChange={(alertLinks) => {
+              // The answer can come when the next ticket is on screen: these are not its alerts.
+              if (currentTicketIdRef.current === ticket.id) afterMutation(alertLinks && { alertLinks });
+            }}
           />
           <TicketWorkPanel ticketId={ticket.id} canEdit={canEdit} canDiagnose={canEdit && canReadDevice} />
         </aside>

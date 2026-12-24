@@ -491,7 +491,7 @@ func measureSeedScale(t *testing.T, count, baseCount, percent int) seedScaleResu
 			runtime.KeepAlive(loaded)
 			return
 		}
-		loaded, resumed, err := openSpoolingJournal(name, seedScaleIdentity, 24*time.Hour, reload.workspace, 0)
+		loaded, resumed, err := openSpoolingJournal(testJournalPath(t, name), seedScaleIdentity, 24*time.Hour, reload.workspace, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -606,16 +606,16 @@ func seedScaleSnapshot(t *testing.T, root string, att *BaseAttestation, r *seedS
 		var j *snapshotJournal
 		switch {
 		case r.Variant != "resumed":
-			j, _, err = createFreshJournalWithID("seed.journal", seedScaleIdentity, p.SnapshotID())
+			j, _, err = createFreshJournalWithID(testJournalPath(t, "seed.journal"), seedScaleIdentity, p.SnapshotID())
 			if j != nil {
 				// A fresh brokered journal is already bound to the issued
 				// ID. As in openSpoolingJournal, suppress in-memory indexes.
 				j.appendOnly = r.Pass == "streaming"
 			}
 		case r.Pass == "legacy":
-			j, _, err = openSnapshotJournalAt("seed.journal", seedScaleIdentity, 24*time.Hour)
+			j, _, err = openSnapshotJournalAt(testJournalPath(t, "seed.journal"), seedScaleIdentity, 24*time.Hour)
 		default:
-			j, _, err = openSpoolingJournal("seed.journal", seedScaleIdentity, 24*time.Hour, stream.workspace, 0)
+			j, _, err = openSpoolingJournal(testJournalPath(t, "seed.journal"), seedScaleIdentity, 24*time.Hour, stream.workspace, 0)
 		}
 		if err != nil {
 			t.Fatal(err)

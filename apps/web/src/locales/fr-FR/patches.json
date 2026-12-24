@@ -1,6 +1,8 @@
 {
   "patchApprovalModal": {
     "title": "Examiner le correctif",
+    "unapproveTitle": "Retirer l'approbation du correctif",
+    "unapproveSummary": "Cette action retire l'approbation de ce correctif. Il ne sera plus déployé tant qu'il n'est pas de nouveau approuvé.",
     "close": "Fermer",
     "cancel": "Annuler",
     "deferUntil": "Reporter jusqu’au",
@@ -162,7 +164,8 @@
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
       "messageMany": "{{action}} sur {{count}} appareils dans {{org}} ?",
-      "messageMultiOrg": "{{action}} sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?"
+      "messageMultiOrg": "{{action}} sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
+      "chosen": "Sélection de l’onglet Correctifs : {{patches}}"
     },
     "pager": {
       "range": "{{from}}–{{to}} sur {{total}}",
@@ -387,6 +390,19 @@
       "version": "Version du paquet {{version}}",
       "id": "ID de catalogue {{id}}",
       "title": "Une autre entrée du catalogue porte le même titre. Chacune est approuvée séparément."
+    },
+    "bulkDecline": {
+      "titleOne": "Refuser {{count}} correctif ?",
+      "titleMany": "Refuser {{count}} correctifs ?",
+      "allRingsMessage": "Leurs approbations pour tout le partenaire et dans chaque anneau de mise à jour sont effacées. Ils ne seront installés qu’après une nouvelle approbation.",
+      "ringMessage": "Refus dans l’anneau {{ring}}. Les approbations des autres anneaux ne sont pas effacées, mais l’installation manuelle reste bloquée dans tous les anneaux tant qu’une nouvelle approbation n’est pas donnée.",
+      "partnerMessage": "Refus pour le partenaire dans son ensemble. Les approbations antérieures dans des anneaux individuels ne sont pas effacées, mais cette décision plus récente prévaut jusqu’à une nouvelle approbation dans un anneau."
+    },
+    "bulkApprove": {
+      "title_one": "Approuver {{count}} correctif ?",
+      "title_other": "Approuver {{count}} correctifs ?",
+      "ringMessage": "L’approbation vaut pour les appareils de l’anneau {{ring}}, dans toutes les organisations. Elle permet aussi l’installation manuelle sur tous les appareils de votre partenaire, même si un autre anneau a refusé le correctif.",
+      "partnerMessage": "L’approbation vaut pour toutes les organisations de votre partenaire. Elle remplace aussi un refus antérieur dans un anneau individuel."
     }
   },
   "patchesPage": {
@@ -404,7 +420,9 @@
       "patches": "Correctifs",
       "vendorUpdates": "Mises à jour des fabricants",
       "jobs": "Tâches",
-      "updateRings": "Anneaux de mise à jour"
+      "updateRings": "Anneaux de mise à jour",
+      "missingApps": "Applications manquantes",
+      "heldVersions": "Versions suspendues"
     },
     "actions": {
       "runScan": "Lancer Scan",
@@ -426,7 +444,6 @@
       "approvePatches": "Impossible d’approuver les correctifs",
       "approveCountOne": "Impossible d’approuver {{count}} correctif",
       "approveCountMany": "Impossible d’approuver {{count}} correctifs",
-      "declineCount": "Impossible de refuser {{count}} correctifs",
       "loadDevicesForScan": "Impossible de charger les appareils pour le scan",
       "noDevicesForScan": "Aucun appareil disponible pour la balayage",
       "updateRing": "Impossible de mettre à jour l’anneau",
@@ -434,13 +451,20 @@
       "deleteRing": "Impossible de supprimer l’anneau",
       "approveUnknown": "État d'approbation inconnu — la réponse du serveur n'a pas pu être lue. Actualisez pour confirmer quels correctifs ont été approuvés.",
       "approveAbortedWithFailures": "{{message}} ({{count}} correctifs avaient également été refusés par le serveur auparavant.)",
-      "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau ; rien n’a été supprimé"
+      "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau ; rien n’a été supprimé",
+      "declineResult": "Correctifs refusés : {{declined}}. Échecs : {{failed}}.",
+      "declineStopped": "Non envoyés : {{notSent}}. Arrêt, car le serveur n’a pas répondu plusieurs fois de suite.",
+      "declineNotKnown": "Sans réponse, donc résultat inconnu : {{unknown}}."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",
       "ringCreated": "Anneau de mise à jour créé",
       "ringDeleted": "Anneau de mise à jour supprimé",
-      "chooseDevicesForInstall": "Choisissez les appareils sur lesquels installer ce correctif depuis l’onglet Conformité."
+      "chooseDevicesForInstall": "Choisissez les appareils pour cette installation.",
+      "bulkApproved_one": "{{count}} correctif approuvé",
+      "bulkApproved_other": "{{count}} correctifs approuvés",
+      "bulkDeclined_one": "{{count}} correctif refusé",
+      "bulkDeclined_other": "{{count}} correctifs refusés"
     },
     "scan": {
       "confirmTitle": "Confirmez le scan du patch",
@@ -472,6 +496,15 @@
       "messageOne": "1 politique cessera d’appliquer les correctifs planifiés jusqu’à ce que vous choisissiez un autre anneau.",
       "messageMany": "{{count}} politiques cesseront d’appliquer les correctifs planifiés jusqu’à ce que vous choisissiez un autre anneau.",
       "confirm": "Supprimer l’anneau"
+    },
+    "installChoice": {
+      "headingOne": "Installer {{patch}} sur…",
+      "headingMany": "Installer {{count}} correctifs sur…",
+      "neededBy": "Encore nécessaire pour",
+      "howTo": "Sélectionnez les appareils dans la liste ci-dessous, puis cliquez sur « {{action}} ».",
+      "installsAllApproved": "Chaque appareil reçoit tous les correctifs approuvés prévus pour lui, et pas uniquement cette sélection.",
+      "listNotNarrowed": "La liste ne peut pas être filtrée par correctif : elle affiche donc aussi des appareils qui n’ont pas besoin de cette sélection.",
+      "dismiss": "Oublier les correctifs sélectionnés"
     }
   },
   "patchJobsList": {
@@ -540,7 +573,16 @@
       "all_managed_by_vendor_updates": "Ignoré : toutes les mises à jour en attente sur cet appareil sont gérées par les mises à jour du fabricant ; aucune approbation n’est nécessaire.",
       "requested_patches_not_eligible": "Ignoré : aucune des mises à jour sélectionnées pour cette tâche ne peut être installée sur cet appareil selon sa politique de mise à jour actuelle.",
       "invalid_patch_ids": "Ignoré : la liste des mises à jour sélectionnées pour cette tâche n'était pas valide ; rien n'a été installé.",
-      "requested_patches_no_longer_eligible": "Annulé avant la livraison : au moins une des mises à jour sélectionnées pour cette tâche n’est plus éligible sur cet appareil. Relancez l’installation pour installer celles qui le sont encore."
+      "requested_patches_no_longer_eligible": "Annulé avant la livraison : au moins une des mises à jour sélectionnées pour cette tâche n’est plus éligible sur cet appareil. Relancez l’installation pour installer celles qui le sont encore.",
+      "held_version": "Ignoré : la version proposée à cet appareil est retenue, elle n'a donc pas été installée.",
+      "agent_too_old_for_held_package": "Ignoré : ce paquet a une version retenue et l'agent de l'appareil est trop ancien pour vérifier quelle version serait installée. Mettez l'agent à jour pour l'installer.",
+      "all_patches_held": "Ignoré : toutes les mises à jour approuvées pour cet appareil sont retenues ou nécessitent un agent plus récent pour vérifier les versions retenues.",
+      "held_versions_changed": "Annulé avant la livraison : une version d'un paquet de cette installation a été retenue après sa mise en file d'attente. Relancez l'installation pour envoyer les versions retenues actuelles."
+    },
+    "restartHold": {
+      "bitlocker_agent_too_old": "Redémarrage retenu : l’agent est trop ancien pour suspendre BitLocker. Mettez l’agent à jour ou redémarrez l’appareil sans suspendre BitLocker.",
+      "bitlocker_suspend_failed": "Redémarrage retenu : BitLocker n’a pas pu être suspendu, l’appareil n’a donc pas été redémarré.",
+      "unknown": "Redémarrage retenu."
     },
     "errors": {
       "load": "Échec du chargement de la tâche de correctif"
@@ -658,6 +700,16 @@
       "cancel": "Annuler",
       "saving": "Enregistrement...",
       "saveRing": "Enregistrer l’anneau"
+    },
+    "outcomeSwitches": {
+      "holdFailing": {
+        "label": "Suspendre les versions défaillantes",
+        "description": "Lorsqu'une version supprime une application ou échoue à s'installer sur plusieurs appareils, Breeze cesse de l'installer partout."
+      },
+      "restorePrevious": {
+        "label": "Remettre la version précédente quand une mise à jour supprime l'application",
+        "description": "Si une mise à jour laisse l'application manquante, l'agent réinstalle la version que l'appareil avait auparavant."
+      }
     }
   },
   "updateRingList": {
@@ -763,5 +815,103 @@
     },
     "pickOrganizationToRefresh": "Sélectionnez une organisation pour déterminer la stratégie de mises à jour des fabricants des appareils affichés En cours d’évaluation.",
     "refreshError": "Impossible d’actualiser les états des mises à jour des fabricants. Les décomptes ne sont pas disponibles."
+  },
+  "missingApps": {
+    "presetLabel": "Application manquante après une mise à jour",
+    "empty": "Aucun appareil n'a d'application manquante après une mise à jour.",
+    "columns": {
+      "missingApp": "Application manquante"
+    },
+    "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
+    "appNoPrevious": "{{name}} → {{failedVersion}}",
+    "appCount_one": "{{count}} application",
+    "appCount_other": "{{count}} applications"
+  },
+  "brokenInstall": {
+    "title": "{{name}} est manquante après une mise à jour vers {{failedVersion}} (c'était {{fromVersion}}).",
+    "titleNoPrevious": "{{name}} est manquante après une mise à jour vers {{failedVersion}}.",
+    "restoreFailed": "Breeze a essayé de rétablir {{fromVersion}} sans y parvenir.",
+    "loadFailed": "Impossible de vérifier les applications manquantes sur cet appareil.",
+    "actions": {
+      "reinstall": "Réinstaller {{fromVersion}}",
+      "latest": "Installer la dernière version",
+      "recheck": "Revérifier",
+      "dismiss": "Ignorer"
+    },
+    "dismissConfirm": {
+      "title": "Ignorer cette alerte ?",
+      "message": "L'application devait être supprimée."
+    },
+    "toasts": {
+      "repairQueued": "Réinstallation mise en file d'attente. L'appareil signalera le résultat.",
+      "latestQueued": "Dernière version mise en file d'attente. L'appareil signalera le résultat.",
+      "recheckQueued": "Revérification mise en file d'attente. L'appareil signalera le résultat.",
+      "dismissed": "Ignorée."
+    },
+    "errors": {
+      "agentTooOld": "Mettez à jour l'agent Breeze sur cet appareil pour réparer depuis ici.",
+      "mfaRequired": "Réinstaller ou revérifier nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "notOpen": "Cette alerte est déjà fermée.",
+      "previousVersionUnknown": "La version qu'avait l'appareil avant la mise à jour est inconnue. Installez plutôt la dernière version.",
+      "failed": "L'action a échoué. Réessayez."
+    },
+    "refreshFailed": "Impossible d'actualiser cette liste. L'affichage peut être obsolète."
+  },
+  "heldVersions": {
+    "loading": "Chargement des versions suspendues",
+    "loadFailed": "Impossible de charger les versions suspendues.",
+    "refreshFailed": "Impossible d'actualiser la liste. Le dernier résultat est affiché.",
+    "description": "Versions que Breeze n'installera sur aucun appareil de votre compte partenaire.",
+    "holdButton": "Suspendre une version",
+    "empty": "Aucune version suspendue.",
+    "release": "Lever",
+    "untilReleased": "Jusqu'à la levée",
+    "fixesCves": "Corrige {{cves}}",
+    "columns": {
+      "package": "Paquet",
+      "version": "Version",
+      "why": "Motif",
+      "until": "Jusqu'au",
+      "actions": "Actions"
+    },
+    "why": {
+      "removesApp_one": "A supprimé l'application sur {{count}} de vos appareils",
+      "removesApp_other": "A supprimé l'application sur {{count}} de vos appareils",
+      "failsToInstall_one": "Échec de l'installation sur {{count}} de vos appareils",
+      "failsToInstall_other": "Échec de l'installation sur {{count}} de vos appareils",
+      "removesAppNoCount": "A supprimé l'application après une mise à jour",
+      "failsToInstallNoCount": "Échec de l'installation",
+      "heldBy": "Suspendue par {{name}}",
+      "heldManually": "Suspendue manuellement",
+      "advisoryRemovesApp": "Avis Breeze : supprime l'application",
+      "advisoryFailsToInstall": "Avis Breeze : échec de l'installation"
+    },
+    "releaseConfirm": {
+      "title": "Lever la suspension de cette version ?",
+      "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous les appareils de votre compte partenaire."
+    },
+    "toasts": {
+      "released": "Suspension levée pour {{packageId}} {{version}}",
+      "held": "Suspension de {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Suspendre ou lever la suspension d'une version nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
+      "releaseFailed": "Impossible de lever la suspension de la version",
+      "holdFailed": "Impossible de suspendre la version"
+    },
+    "dialog": {
+      "title": "Suspendre une version",
+      "explain": "Cette suspension s'applique à toutes les organisations de votre compte partenaire. Breeze n'installera pas la version tant que vous ne l'aurez pas levée.",
+      "packageLabel": "ID du paquet",
+      "packagePlaceholder": "p. ex. Zoom.Zoom",
+      "packageInvalid": "Saisissez un ID de paquet winget tel que Zoom.Zoom.",
+      "versionLabel": "Version",
+      "versionPlaceholder": "p. ex. 6.4.1.1234",
+      "versionInvalid": "Saisissez une seule version, sans espace.",
+      "noteLabel": "Note (facultatif)",
+      "notePlaceholder": "Pourquoi cette version est suspendue",
+      "submit": "Suspendre la version"
+    },
+    "releaseRow": "Lever la suspension de {{packageId}} {{version}}"
   }
 }

@@ -7,11 +7,12 @@ import '@/lib/i18n';
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import i18n from 'i18next';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilterFieldDefinition } from '@breeze/shared';
 
+import { alertFilterFields } from '../alerts/alertFilterCatalog';
 import { encryptionFilterFields } from '../security/EncryptionPage';
 import { firewallFilterFields } from '../security/FirewallPage';
 import { passwordPolicyFilterFields } from '../security/PasswordPolicyPage';
@@ -21,10 +22,21 @@ import { onedriveFilterFields } from '../onedrive/onedriveDeviceList';
 import { vendorUpdatesFilterFields } from '../patches/vendorUpdatesList';
 import { patchFilterFields } from '../patches/patchDeviceList';
 import { postureFilterFields } from './fleetPostureList';
-import { FilterAddDropdown } from './FilterAddDropdown';
-import { Chip } from './FilterChipBar';
+import { softwareRemovalFilterFields } from '../software/removal/removalColumn';
+import { ticketFilterFields } from '../tickets/ticketFilterCatalog';
+import { DeviceFilterToolbar, type DeviceFilterToolbarProps } from './DeviceFilterToolbar';
 import { summarizeCondition } from './FilterValueEditor';
 import { PageFilterFieldsContext } from './pageFilterFields';
+import { useDeviceFilterFields } from './useDeviceFilterFields';
+
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
+  fetchWithAuth: vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: [] }) })),
+}));
+
+const bar = (props: Partial<DeviceFilterToolbarProps>) => (
+  <DeviceFilterToolbar value={null} onChange={vi.fn()} listFilters={{ search: '' }} onListFiltersChange={vi.fn()} {...props} />
+);
 
 type Factory = (t: never) => FilterFieldDefinition[];
 
@@ -33,7 +45,9 @@ type Factory = (t: never) => FilterFieldDefinition[];
  * A new page's factory is added here (the scan below fails until it is).
  */
 const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
+  alertFilterFields: { factory: alertFilterFields, ns: 'alerts' },
   encryptionFilterFields: { factory: encryptionFilterFields, ns: 'security' },
+  ticketFilterFields: { factory: ticketFilterFields, ns: 'tickets' },
   firewallFilterFields: { factory: firewallFilterFields, ns: 'security' },
   passwordPolicyFilterFields: { factory: passwordPolicyFilterFields, ns: 'security' },
   antivirusFilterFields: { factory: antivirusFilterFields, ns: 'security' },
@@ -41,7 +55,26 @@ const FACTORIES: Record<string, { factory: Factory; ns: string }> = {
   vendorUpdatesFilterFields: { factory: vendorUpdatesFilterFields, ns: 'patches' },
   patchFilterFields: { factory: patchFilterFields, ns: 'patches' },
   postureFilterFields: { factory: postureFilterFields, ns: 'devices' },
+  softwareRemovalFilterFields: { factory: softwareRemovalFilterFields, ns: 'policies' },
 };
+
+/** Hooks that give a filter bar its fields, as a preset's does; each is checked by its own test below. */
+const FIELD_HOOKS: Record<string, unknown> = { useDeviceFilterFields };
+
+/**
+ * What a `<FilterBar>` in this source is given that cannot be checked here: its
+ * fields must be a name, set from a listed factory (`useMemo(() => xFilterFields(t), …)`)
+ * or a listed hook.
+ */
+function uncheckedBarFields(source: string): string[] {
+  return [...source.matchAll(/<FilterBar(?=\s)/g)].flatMap((m) => {
+    const name = /\sfields=\{([^}]*)\}/.exec(source.slice(m.index))?.[1]!.trim() ?? 'no fields';
+    if (!/^\w+$/.test(name)) return [name];
+    const set = new RegExp(`const ${name}(?::[^=]+)? = (?:useMemo(?:<[^(]*>)?\\(\\s*\\(\\)\\s*=>\\s*(\\w+)\\(t\\)|(\\w+)\\(\\))`).exec(source);
+    const known = set && ((set[1] && set[1] in FACTORIES) || (set[2] && set[2] in FIELD_HOOKS));
+    return known ? [] : [name];
+  });
+}
 
 /** Calls the factory with English, recording each key it names that has no English text. */
 function build({ factory, ns }: { factory: Factory; ns: string }): { fields: FilterFieldDefinition[]; missing: string[] } {
@@ -89,14 +122,32 @@ describe('every page builds its filter fields from a listed factory', () => {
     expect(exported.filter((name) => !(name in FACTORIES))).toEqual([]);
   });
 
+  /**
+   * Shared parts that hand on the fields their caller gave them; they are no
+   * page and name no field themselves. One exact expression per file, so any
+   * other inline use there still fails, and no page belongs here.
+   */
+  const HANDED_ON: Record<string, string> = {
+    // The shared filter bar's Advanced editor: the page's `fields` that its source supports, copied from a readonly list.
+    'components/shared/filter/AdvancedFilter.tsx': '[...lookup.offered]',
+    // The rule editor: the fields its caller offers at one row, or all of the caller's.
+    'components/filters/ConditionGroup.tsx': 'fieldsAt?.([...path, index], condition) ?? filterFields',
+  };
+
   it('each list is handed its filter fields by name, never inline', () => {
     const offenders: string[] = [];
+    const handedOn: string[] = [];
     for (const path of sources) {
+      const file = relative(root, path);
       for (const m of readFileSync(path, 'utf8').matchAll(/filterFields=\{([^}]*)\}/g)) {
-        if (!/^\s*\w+\s*$/.test(m[1]!)) offenders.push(`${relative(root, path)}: ${m[1]}`);
+        if (/^\s*\w+\s*$/.test(m[1]!)) continue;
+        if (HANDED_ON[file] === m[1]!.trim()) handedOn.push(file);
+        else offenders.push(`${file}: ${m[1]}`);
       }
     }
     expect(offenders).toEqual([]);
+    // Each exception is still in use, once.
+    expect(handedOn.sort()).toEqual(Object.keys(HANDED_ON).sort());
   });
 
   it('each page computes its filterFields from a listed factory, not inline', () => {
@@ -108,6 +159,61 @@ describe('every page builds its filter fields from a listed factory', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('each filter bar is given its fields by a listed factory or hook', () => {
+    let bars = 0;
+    const offenders: string[] = [];
+    for (const path of sources) {
+      // The bar's own test helper is no page.
+      if (relative(root, path) === 'components/shared/filter/testHost.tsx') continue;
+      const source = readFileSync(path, 'utf8');
+      bars += [...source.matchAll(/<FilterBar\s/g)].length;
+      offenders.push(...uncheckedBarFields(source).map((name) => `${relative(root, path)}: ${name}`));
+    }
+    expect(bars).toBeGreaterThan(0);
+    expect(offenders).toEqual([]);
+  });
+
+  it.each([
+    ['fields it does not name', '<FilterBar state={s} {...rest} />'],
+    ['inline fields', '<FilterBar state={s} fields={[{ key: "x", label: "x" }]} testId="b" />'],
+    ['a list made on the page', 'const fields = [{ key: "x", label: "x" }];\n<FilterBar state={s}\n  fields={fields} />'],
+    ['a factory that is not listed', 'const fields = useMemo(() => unlistedFilterFields(t), [t]);\n<FilterBar fields={fields} />'],
+    ['a hook that is not listed', 'const fields = useTicketFilterFields();\n<FilterBar fields={fields} />'],
+  ])('refuses a bar with %s', (_case, source) => {
+    expect(uncheckedBarFields(source)).toHaveLength(1);
+  });
+
+  it('takes a bar with a listed factory or hook', () => {
+    expect(uncheckedBarFields('const fields = useMemo(() => patchFilterFields(t), [t]);\n<FilterBar state={s} fields={fields} />')).toEqual([]);
+    expect(uncheckedBarFields('const fields = useDeviceFilterFields();\n<FilterBar state={s} fields={fields} />')).toEqual([]);
+  });
+
+  it('a listed factory that names a field without a label is found', () => {
+    const factory = ((t: (key: string) => string) => [
+      { key: 'ticket.stage', label: t('patchComplianceView.fields.noSuchField'), category: 'ticket', type: 'string', operators: ['equals'] },
+    ]) as unknown as Factory;
+    expect(build({ factory, ns: 'patches' }).missing).toEqual(['patchComplianceView.fields.noSuchField']);
+  });
+});
+
+describe('useDeviceFilterFields', () => {
+  it('gives every field of the catalog, and the page’s, a label and a category in words', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const pageFields = build(FACTORIES.patchFilterFields!).fields;
+    const { result } = renderHook(() => useDeviceFilterFields(), {
+      wrapper: ({ children }) => <PageFilterFieldsContext.Provider value={pageFields}>{children}</PageFilterFieldsContext.Provider>,
+    });
+    expect(result.current.length).toBeGreaterThan(pageFields.length);
+    for (const field of result.current) {
+      expect(field.label.trim(), field.key).not.toBe('');
+      expect(field.label, field.key).not.toBe(field.key);
+      expect(field.categoryLabel, field.key).toBeTruthy();
+      expect(field.categoryLabel, field.key).not.toBe(field.category);
+    }
+    expect(warn.mock.calls.filter(([msg]) => String(msg).startsWith('[i18n] missing key'))).toEqual([]);
+    warn.mockRestore();
   });
 });
 
@@ -124,10 +230,10 @@ describe('the filter controls show a page field by its own label', () => {
   it('the Add filter menu names the field without a missing key', () => {
     render(
       <PageFilterFieldsContext.Provider value={[firewall!]}>
-        <FilterAddDropdown onSelect={vi.fn()} />
+        {bar({})}
       </PageFilterFieldsContext.Provider>,
     );
-    fireEvent.click(screen.getByTestId('filter-add-button'));
+    fireEvent.click(screen.getByTestId('filter-more-button'));
     expect(screen.getByTestId('filter-add-field-securityStatus.firewallEnabled')).toHaveTextContent('Firewall');
     expect(missingKeyWarnings()).toEqual([]);
   });
@@ -135,10 +241,11 @@ describe('the filter controls show a page field by its own label', () => {
   it('the chip and its editor name the field and the value by their labels', () => {
     render(
       <PageFilterFieldsContext.Provider value={[method]}>
-        <Chip condition={{ field: method.key, operator: 'equals', value: 'bitlocker' }} onChange={vi.fn()} onRemove={vi.fn()} defaultOpen />
+        {bar({ value: { operator: 'AND', conditions: [{ field: method.key, operator: 'equals', value: 'bitlocker' }] } })}
       </PageFilterFieldsContext.Provider>,
     );
     expect(screen.getByTestId(`filter-chip-${method.key}`)).toHaveTextContent('Method is BitLocker');
+    fireEvent.click(screen.getByTestId(`filter-chip-${method.key}`));
     expect(screen.getByRole('dialog')).toHaveTextContent(/^Method/);
     expect(missingKeyWarnings()).toEqual([]);
   });
@@ -167,7 +274,7 @@ describe('the Not reported filter reads as labels on every security page', () =>
     const field = build(FACTORIES.firewallFilterFields!).fields.find((f) => f.key === NOT_REPORTED_CONDITION.field)!;
     render(
       <PageFilterFieldsContext.Provider value={[field]}>
-        <Chip condition={NOT_REPORTED_CONDITION} onChange={vi.fn()} onRemove={vi.fn()} />
+        {bar({ value: { operator: 'AND', conditions: [NOT_REPORTED_CONDITION] } })}
       </PageFilterFieldsContext.Provider>,
     );
     expect(screen.getByTestId(`filter-chip-${field.key}`)).toHaveTextContent('Security report received is No');

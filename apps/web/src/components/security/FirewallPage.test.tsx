@@ -102,6 +102,22 @@ describe('FirewallPage on the shared device list', () => {
     await waitFor(() => expect(lastQuery(server).filter).toEqual({ operator: 'AND', conditions: [condition] }));
   });
 
+  // The active chip names the reading, not the operator ("Firewall is null") (#14388).
+  it('the active Unknown filter chip reads "Firewall is Unknown"', async () => {
+    const server = serve();
+    render(<FirewallPage />);
+    await table();
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Unknown' }));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions).toHaveLength(1));
+    const chip = within(screen.getByTestId('active-filter-chips')).getByTestId('filter-chip-securityStatus.firewallEnabled');
+    expect(chip).toHaveTextContent(/^Firewall is Unknown$/);
+    // Another reading keeps the field's own summary.
+    fireEvent.click(within(screen.getByTestId('quick-add-chips')).getByRole('button', { name: 'Disabled' }));
+    await waitFor(() => expect(lastQuery(server).filter?.conditions?.[0]).toMatchObject({ operator: 'equals', value: false }));
+    expect(within(screen.getByTestId('active-filter-chips')).getByTestId('filter-chip-securityStatus.firewallEnabled'))
+      .toHaveTextContent(/^Firewall is No$/);
+  });
+
   // Enabled, Disabled and Unknown are one choice: lighting two would AND to no
   // device (#14388).
   it('Enabled, Disabled and Unknown replace each other', async () => {

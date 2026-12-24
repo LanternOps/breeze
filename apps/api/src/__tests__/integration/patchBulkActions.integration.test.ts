@@ -11,10 +11,10 @@ import { getTestDb } from './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { DEVICE_BULK_ACTIONS } from '@breeze/shared';
 import {
-  deviceCommands, deviceGroupMemberships, deviceGroups, devicePatches, organizationUsers, patchApprovals, patchJobs, patches,
+  deviceCommands, deviceGroupMemberships, deviceGroups, devicePatches, devices, organizationUsers, patchApprovals, patchJobs, patches, patchPolicies,
 } from '../../db/schema';
 import { createAccessToken } from '../../services/jwt';
 import { assignUserToOrganization, assignUserToPartner, createRole, createUser, grantRolePermissions } from './db-utils';
@@ -346,6 +346,150 @@ describe('POST /patches/install', () => {
   });
 });
 
+/**
+ * #14586: "Included: N" on the all-matching Install, the ticked-row gate (the
+ * patch projection's `installable`) and the install itself must take the same
+ * devices. The install's rule is the truth: a machine-wide `pending` row whose
+ * latest manual decision by the device's partner, in any ring, is an approval.
+ * The list is read under an update ring on purpose: the install ignores rings.
+ */
+describe('one rule decides which devices an install takes (#14586)', () => {
+  async function decide(partnerId: string, patchId: string, status: 'approved' | 'rejected' | 'pending', ringId: string | null, at: string) {
+    await getTestDb().insert(patchApprovals).values({
+      partnerId, patchId, ringId, status, approvedAt: new Date(), updatedAt: sql`${at}::timestamp`,
+    });
+  }
+
+  async function ring(partnerId: string): Promise<string> {
+    const [row] = await getTestDb().insert(patchPolicies).values({ partnerId, kind: 'ring', name: `Ring ${randomUUID().slice(0, 6)}` })
+      .returning({ id: patchPolicies.id });
+    return row!.id;
+  }
+
+  async function resolveInstall(caller: Caller, query: Record<string, unknown>) {
+    const res = await caller.post({ query, excluded: [], action: 'patch-install' }, '/query/targets');
+    if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    return res.json() as Promise<{ eligibleIds: string[]; eligibleCount: number; skipped: Record<string, number> }>;
+  }
+
+  async function preflightInstall(caller: Caller, query: Record<string, unknown>): Promise<number> {
+    const res = await caller.post({ query, excluded: [], countOnly: true, actions: ['patch-install'] }, '/query/targets');
+    if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    return ((await res.json()) as { counts: Record<string, { eligible: number }> }).counts['patch-install']!.eligible;
+  }
+
+  async function installableRows(caller: Caller, query: Record<string, unknown>): Promise<Set<string>> {
+    const res = await caller.post(query);
+    if (res.status !== 200) throw new Error(`expected 200, got ${res.status}: ${await res.text()}`);
+    const body = await res.json() as { data: Array<{ id: string; projections?: { patch?: { installable?: boolean } } }> };
+    return new Set(body.data.filter((row) => row.projections?.patch?.installable === true).map((row) => row.id));
+  }
+
+  runDb('the all-matching count, the ticked-row flag and the install name the same devices', async () => {
+    const f = await seedTwoPartners();
+    const [ringA, ringB] = [await ring(f.p1.id), await ring(f.p1.id)];
+    const at = { site: f.p1.siteA1, orgId: f.p1.orgA };
+    const [
+      approvedMachine, approvedNullScope, onlyUnapproved, onlyRejected, approvedThenRejected, rejectedThenApproved,
+      otherRingOnly, onlyUserScoped, notPending, sameMillisecond, nothing, removed,
+      laterUndecided, rowOfSiblingOrg, oneOfTwoApproved, userApprovedMachineNot,
+    ] = await insertDevices(Array.from({ length: 16 }, (_, i) => ({
+      orgId: at.orgId, siteId: at.site, status: i === 11 ? 'decommissioned' as const : 'online' as const,
+    })));
+    const [ok, none, rej, ar, ra, otherRing, tie, undecided] = await Promise.all(Array.from({ length: 8 }, () => catalogPatch()));
+    await decide(f.p1.id, ok!, 'approved', null, '2026-12-01 10:00:00');
+    // A newer row that is neither an approval nor a decline is not a decision.
+    await decide(f.p1.id, undecided!, 'approved', null, '2026-12-01 10:00:00');
+    await decide(f.p1.id, undecided!, 'pending', ringA, '2026-12-03 10:00:00');
+    await decide(f.p1.id, rej!, 'rejected', null, '2026-12-01 10:00:00');
+    // Approved in a ring, then declined partner-wide: the decline is newer.
+    await decide(f.p1.id, ar!, 'approved', ringA, '2026-12-01 10:00:00');
+    await decide(f.p1.id, ar!, 'rejected', null, '2026-12-02 10:00:00');
+    // Declined partner-wide, then approved in another ring: the approval is newer.
+    await decide(f.p1.id, ra!, 'rejected', null, '2026-12-01 10:00:00');
+    await decide(f.p1.id, ra!, 'approved', ringB, '2026-12-02 10:00:00');
+    // Approved only in a ring the list does not show.
+    await decide(f.p1.id, otherRing!, 'approved', ringB, '2026-12-01 10:00:00');
+    // The same millisecond: the install reads it as a tie, and a tie is a decline.
+    await decide(f.p1.id, tie!, 'rejected', null, '2026-12-01 10:00:00.000100');
+    await decide(f.p1.id, tie!, 'approved', ringA, '2026-12-01 10:00:00.000900');
+    // Another partner's approval approves nothing here.
+    await decide(f.p2.id, none!, 'approved', null, '2026-12-01 10:00:00');
+
+    await pending(approvedMachine!, at.orgId, ok!);
+    await pending(approvedNullScope!, at.orgId, ok!, null);
+    await pending(onlyUnapproved!, at.orgId, none!);
+    await pending(onlyRejected!, at.orgId, rej!);
+    await pending(approvedThenRejected!, at.orgId, ar!);
+    await pending(rejectedThenApproved!, at.orgId, ra!);
+    await pending(otherRingOnly!, at.orgId, otherRing!);
+    await pending(onlyUserScoped!, at.orgId, ok!, 'user');
+    await getTestDb().insert(devicePatches).values({ deviceId: notPending!, orgId: at.orgId, patchId: ok!, status: 'installed', scope: 'machine' });
+    await pending(sameMillisecond!, at.orgId, tie!);
+    await pending(removed!, at.orgId, ok!);
+    await pending(laterUndecided!, at.orgId, undecided!);
+    // The install reads the device's pending rows whatever organization a row names.
+    await pending(rowOfSiblingOrg!, f.p1.orgB, ok!);
+    // One approved pending patch is enough; a per-user approval never is.
+    await pending(oneOfTwoApproved!, at.orgId, none!);
+    await pending(oneOfTwoApproved!, at.orgId, ok!);
+    await pending(userApprovedMachineNot!, at.orgId, ok!, 'user');
+    await pending(userApprovedMachineNot!, at.orgId, none!);
+
+    const takes = new Set([approvedMachine, approvedNullScope, rejectedThenApproved, otherRingOnly, laterUndecided, rowOfSiblingOrg, oneOfTwoApproved]);
+    const live = [approvedMachine, approvedNullScope, onlyUnapproved, onlyRejected, approvedThenRejected, rejectedThenApproved,
+      otherRingOnly, onlyUserScoped, notPending, sameMillisecond, nothing, laterUndecided, rowOfSiblingOrg, oneOfTwoApproved,
+      userApprovedMachineNot];
+    const query = listQuery({ includeDecommissioned: true, include: [{ name: 'patch', args: { ringId: ringA } }] });
+
+    const partner = await partnerCaller(f.p1.id);
+    const matching = await resolveInstall(partner, query);
+    expect(new Set(matching.eligibleIds)).toEqual(takes);
+    expect(matching.eligibleCount).toBe(takes.size);
+    expect(matching.skipped).toEqual({ noApprovedPatches: live.length - takes.size, decommissioned: 1 });
+    expect(await preflightInstall(partner, query)).toBe(takes.size);
+
+    expect(await installableRows(partner, query)).toEqual(takes);
+
+    const installed = await install(await patchCaller({ partnerId: f.p1.id }), [...live, removed].map((id) => id!));
+    expect(new Set(installed.results.filter((r) => r.outcome === 'queued').map((r) => r.deviceId))).toEqual(takes);
+  });
+
+  runDb('a caller limited to some sites counts only the devices of those sites, which its install then takes', async () => {
+    const f = await seedTwoPartners();
+    // The second device, in the caller's site, has nothing to install.
+    const [inSiteYes, , otherSiteYes] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA2 },
+    ]);
+    const patchId = await catalogPatch();
+    await approve(f.p1.id, patchId);
+    await pending(inSiteYes!, f.p1.orgA, patchId);
+    await pending(otherSiteYes!, f.p1.orgA, patchId);
+
+    const siteUser = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    const query = listQuery({ include: [{ name: 'patch', args: {} }] });
+    const matching = await resolveInstall(siteUser, query);
+    expect(matching).toMatchObject({ eligibleIds: [inSiteYes], eligibleCount: 1, skipped: { noApprovedPatches: 1 } });
+    expect(await preflightInstall(siteUser, query)).toBe(1);
+    expect(await installableRows(siteUser, query)).toEqual(new Set([inSiteYes]));
+    const siteInstaller = await patchCaller({ partnerId: f.p1.id, orgId: f.p1.orgA, siteIds: [f.p1.siteA1] });
+    const queued = (await install(siteInstaller, [inSiteYes!, otherSiteYes!])).results.filter((r) => r.outcome === 'queued');
+    expect(queued.map((r) => r.deviceId)).toEqual([inSiteYes]);
+
+    // A caller of the whole organization counts and installs both.
+    const orgUser = await orgCaller(f.p1.id, f.p1.orgA);
+    const both = new Set([inSiteYes, otherSiteYes]);
+    expect(new Set((await resolveInstall(orgUser, query)).eligibleIds)).toEqual(both);
+    expect(await installableRows(orgUser, query)).toEqual(both);
+    const orgInstalled = await install(await patchCaller({ partnerId: f.p1.id, orgId: f.p1.orgA }), [...both].map((id) => id!));
+    expect(new Set(orgInstalled.results.filter((r) => r.outcome === 'queued').map((r) => r.deviceId))).toEqual(both);
+
+    // Moved into the caller's site, the device counts from its current site.
+    await getTestDb().update(devices).set({ siteId: f.p1.siteA1 }).where(eq(devices.id, otherSiteYes!));
+    expect(new Set((await resolveInstall(siteUser, query)).eligibleIds)).toEqual(new Set([inSiteYes, otherSiteYes]));
+  });
+});
+
 describe('POST /devices/query/targets resolves patch scan and patch install', () => {
   async function resolve(caller: Caller, body: Record<string, unknown>) {
     const res = await caller.post(body, '/query/targets');
@@ -361,6 +505,12 @@ describe('POST /devices/query/targets resolves patch scan and patch install', ()
     ]);
     const [b1] = await insertDevices([{ orgId: f.p1.orgB, siteId: f.p1.siteB1 }]);
     await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1 }]);
+    // Each has something to install, so only scope and status decide (#14586).
+    const patchId = await catalogPatch();
+    await approve(f.p1.id, patchId);
+    for (const [deviceId, orgId] of [[a1!, f.p1.orgA], [a2!, f.p1.orgA], [removed!, f.p1.orgA], [b1!, f.p1.orgB]] as const) {
+      await pending(deviceId, orgId, patchId);
+    }
 
     for (const action of ['patch-scan', 'patch-install'] as const) {
       const partner = await partnerCaller(f.p1.id);
@@ -384,7 +534,10 @@ describe('POST /devices/query/targets resolves patch scan and patch install', ()
 
   runDb('a matching set above 100 is over the cap for install and within it for scan', async () => {
     const f = await seedTwoPartners();
-    await insertDevices(Array.from({ length: 101 }, () => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1 })));
+    const ids = await insertDevices(Array.from({ length: 101 }, () => ({ orgId: f.p1.orgA, siteId: f.p1.siteA1 })));
+    const patchId = await catalogPatch();
+    await approve(f.p1.id, patchId);
+    await getTestDb().insert(devicePatches).values(ids.map((deviceId) => ({ deviceId, orgId: f.p1.orgA, patchId, status: 'pending' as const })));
     const partner = await partnerCaller(f.p1.id);
     expect(await resolve(partner, { query: listQuery(), excluded: [], action: 'patch-install' }))
       .toMatchObject({ eligibleIds: [], eligibleCount: 101, maxTargets: 100, overCap: true });
@@ -396,7 +549,9 @@ describe('POST /devices/query/targets resolves patch scan and patch install', ()
   runDb('a set chosen by a device-reported patch filter names that field for the confirmation', async () => {
     const f = await seedTwoPartners();
     const [withPending, clean] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }, { orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
-    await pending(withPending!, f.p1.orgA, await catalogPatch());
+    const patchId = await catalogPatch();
+    await approve(f.p1.id, patchId);
+    await pending(withPending!, f.p1.orgA, patchId);
     const partner = await partnerCaller(f.p1.id);
     const query = listQuery({
       include: [{ name: 'patch', args: {} }],

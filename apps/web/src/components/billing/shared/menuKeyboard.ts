@@ -6,9 +6,11 @@ import { useCallback, useEffect, useRef, type KeyboardEvent as ReactKeyboardEven
  * opens, ArrowUp/ArrowDown cycle through items, Home/End jump to the ends, and
  * Tab closes the menu (focus then moves on naturally). Escape stays with the
  * caller's existing document-level handler, which should also refocus the
- * trigger. Menu items must carry `role="menuitem"` and `tabIndex={-1}` so Tab
- * can never land mid-menu.
+ * trigger. Menu items must carry `role="menuitem"` (or `"menuitemcheckbox"`)
+ * and `tabIndex={-1}` so Tab can never land mid-menu.
  */
+const MENU_ITEMS = '[role="menuitem"]:not([disabled]), [role="menuitemcheckbox"]:not([disabled])';
+
 export function useMenuKeyboard(open: boolean, onClose: () => void) {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -16,11 +18,11 @@ export function useMenuKeyboard(open: boolean, onClose: () => void) {
     if (!open) return;
     // Focus the first enabled item on open — without this, focus stays on the
     // trigger and the arrow keys have nothing to operate on.
-    listRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+    listRef.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
   }, [open]);
 
   const onKeyDown = useCallback((e: ReactKeyboardEvent) => {
-    const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])];
+    const items = [...(listRef.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? [])];
     if (items.length === 0) return;
     const idx = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length]?.focus(); }

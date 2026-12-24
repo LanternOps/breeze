@@ -1,6 +1,7 @@
 import { and, eq, inArray, type SQL } from 'drizzle-orm';
 import { db, getCurrentDbAccessContext, runAfterDbContextExit, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import { deploymentResults, deviceCommands, deviceFilesystemCleanupRuns, securityScans } from '../db/schema';
+import { failSensitiveDataScanWithoutResult } from './sensitiveDataScanClose';
 import { terminalPayloadErasureSet } from './sensitiveCommandPayload';
 import { applyAutomationActionTerminal } from './automationActionResults';
 import { captureException } from './sentry';
@@ -31,7 +32,7 @@ import { batchIdFromPayload, finalizeScriptExecutionTerminal } from './scriptExe
  * Anything that can run the propagation UPDATEs: the ambient `db`, or a caller's
  * open transaction handle.
  */
-type DbExecutor = Pick<typeof db, 'update' | 'select' | 'insert' | 'transaction'>;
+type DbExecutor = Pick<typeof db, 'update' | 'select' | 'insert' | 'transaction' | 'execute'>;
 
 export type DeviceCommandCancelSubject = {
   id: string;
@@ -40,8 +41,8 @@ export type DeviceCommandCancelSubject = {
   /** Reason for the owning `patch_job_results` rows; default `cancelled` (#12493). */
   patchCancelReason?: ClaimCancelReason;
   /**
-   * The claim-time re-check's reason, for a type whose claim cancel is
-   * audited: named in the message the deployment result and the automation
+   * The claim-time re-check's reason, for a cancel that is audited (the type
+   * registered for it, or `authorization_revoked`): named in the message the deployment result and the automation
    * action show (see {@link cancelledMessage}).
    */
   claimCancelReason?: ClaimCancelReason;
@@ -53,6 +54,7 @@ const CANCELLED_BEFORE_DELIVERY = 'Cancelled before the device received it';
 const CLAIM_CANCEL_REASON_TEXT: Partial<Record<ClaimCancelReason, string>> = {
   scope_changed: 'the person it runs as no longer holds devices:execute for this device, its organization or its site',
   requester_inactive: 'the person it runs as is no longer an active member of this tenant',
+  authorization_revoked: 'the person who requested it no longer has the permission it needs for this device, its organization or its site',
 };
 
 /**
@@ -372,6 +374,30 @@ export async function propagateCancelledDeviceCommand(params: {
       .where(and(eq(securityScans.commandId, commandId), inArray(securityScans.status, ['queued', 'running'])));
   }
 
+  // #5137 — a cancelled sensitive_data_scan leaves its scan row `running`
+  // otherwise, holding a scan slot. In the caller's transaction, like every
+  // branch above.
+  if (type === 'sensitive_data_scan') {
+    await failSensitiveDataScanWithoutResult(executor, { payload, error: errorMessage, completedAt });
+  }
+
+  // #5137 — a cancelled filesystem_analysis stays registered as its volume's
+  // newest scan otherwise, and an earlier scan's good result is dropped as
+  // superseded. Released only while this command still owns the registration.
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'filesystem_analysis') {
+    const [row] = await executor
+      .select({ deviceId: deviceCommands.deviceId })
+      .from(deviceCommands)
+      .where(eq(deviceCommands.id, commandId))
+      .limit(1);
+    if (row) {
+      const { releaseFilesystemScanGenerationForCommand } = await import('./filesystemScanGenerationRelease');
+      await releaseFilesystemScanGenerationForCommand({ id: commandId, deviceId: row.deviceId, payload }, 'cancelled', executor);
+    }
+  }
+
   // #11905 — a cancelled vault_sync leaves its vault `pending` forever
   // otherwise: the Sync route marked it pending, and no result will come.
   // DYNAMIC import to keep this module a leaf; in the caller's transaction and
@@ -379,6 +405,43 @@ export async function propagateCancelledDeviceCommand(params: {
   if (type === 'vault_sync') {
     const { failVaultSyncWithoutResult } = await import('./vaultSyncPersistence');
     await failVaultSyncWithoutResult({ commandId, payload, reason: errorMessage, completedAt, executor });
+  }
+
+  // #14640 W1: a cancelled policy uninstall leaves its compliance row
+  // `pending` forever otherwise, and the compliance pass reads `pending` as in
+  // progress, so the title is never queued again. Only a command that carries
+  // a policyId is the policy's (a device-tab or removal-run uninstall is not).
+  // DYNAMIC import to keep this module a leaf; in the caller's transaction and
+  // not try/caught, like every branch above.
+  if (type === 'software_uninstall' && typeof payload?.policyId === 'string' && payload.policyId.length > 0) {
+    const { settleSoftwareUninstallWithoutResult } = await import('../routes/agents/helpers');
+    await settleSoftwareUninstallWithoutResult(executor, {
+      commandId,
+      payload,
+      status: 'cancelled',
+      message: errorMessage,
+    });
+  }
+
+  // #8959 W3b: a cancelled removal-run uninstall (a stop, a claim-time
+  // cancel, a decommission) settles its run target from the run's commands
+  // and recounts the run; a target whose other version is still running stays
+  // open. DYNAMIC import to keep this module a leaf. Unlike the branches above
+  // it is caught, in a savepoint of the caller's transaction: it takes the
+  // run's lock, shared by every device of a large run, and a lock failure must
+  // not cost a heartbeat claim or a stop. The reaper's removalTargets pass
+  // repairs a target this leaves open.
+  if (type === 'software_uninstall' && typeof payload?.removalRunId === 'string' && payload.removalRunId.length > 0) {
+    const { settleRemovalTargetForCommand } = await import('./softwareRemoval/outcomes');
+    try {
+      await executor.transaction((sp) => settleRemovalTargetForCommand(sp, { commandId, payload }));
+    } catch (err) {
+      console.error('[commandCancelPropagation] could not settle a removal run target', {
+        commandId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      captureException(err instanceof Error ? err : new Error(String(err)), undefined, { area: 'softwareRemoval.cancelSettle' });
+    }
   }
 
   await executor

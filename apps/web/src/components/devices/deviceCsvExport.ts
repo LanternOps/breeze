@@ -19,7 +19,7 @@ import type { DeviceAttention } from './deviceAttentionCounts';
 import { ATTENTION_SEVERITIES } from './deviceAttentionCounts';
 import type { ColumnId } from './columnVisibility';
 import { formatDeviceOsVersion } from './osDisplay';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { displayedDiskPercent, displayedDisks, type DiskUsageScope } from './diskUsage';
 
 export type ExportCustomFieldDef = {

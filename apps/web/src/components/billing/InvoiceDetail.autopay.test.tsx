@@ -20,6 +20,16 @@ it('translates pending controls without treating their colon as an i18n namespac
  expect(screen.getByTestId('autopay-invoice-panel')).toHaveTextContent('Skip requested; stopping the pending payment');
 });
 
+it('Charge now names the old balance when the page is old, and only then',()=>{
+ h.fetch.mockResolvedValue({ok:true,json:async()=>({data:[]})});
+ const props={detail:{...detail,autopay:{...autopay,canChargeNow:true}},onChanged:()=>{}};
+ const {rerender}=render(<InvoiceDetail {...props}/>);
+ fireEvent.click(screen.getByTestId('autopay-charge-now'));
+ expect(screen.queryByTestId('autopay-charge-stale')).toBeNull();
+ rerender(<InvoiceDetail {...props} stale/>);
+ expect(screen.getByTestId('autopay-charge-stale')).toHaveTextContent('$10.00');
+});
+
 it('Charge now reports a conflict without refreshing or claiming payment',async()=>{
  h.fetch.mockImplementation(async (_url:string,opts?:RequestInit)=>({ok:opts?.method!=='POST',status:opts?.method==='POST'?409:200,json:async()=>opts?.method==='POST'?{error:'notice_lead'}:{data:[]}}));
  const changed=vi.fn();render(<InvoiceDetail detail={{...detail,autopay:{...autopay,canChargeNow:true}}} onChanged={changed}/>);
@@ -193,4 +203,26 @@ it('Charge now cancelled at the confirmation charges nothing and reports nothing
  expect(h.mint).not.toHaveBeenCalled();expect(changed).not.toHaveBeenCalled();
  expect(h.toast).not.toHaveBeenCalled();
  expect(screen.getByTestId('autopay-charge-now')).not.toBeDisabled();
+});
+
+it.each([
+  ['a paid invoice',{invoice:{status:'paid'},autopay:{canExclude:false}},/no longer open/i],
+  ['a payment under way',{autopay:{canExclude:false,processing:true}},/payment is being processed/i],
+  ['a payment that is not applied yet',{autopay:{canExclude:false,unapplied:true}},/not applied/i],
+  ['a change that is still pending',{autopay:{canExclude:false,reason:'control_pending:skip'}},/earlier change/i],
+  ['anything else',{autopay:{canExclude:false}},/cannot be changed now/i],
+])('says why the autopay box is off for %s',(_name,over:any,text)=>{
+ h.fetch.mockResolvedValue({ok:true,json:async()=>({data:[]})});
+ render(<InvoiceDetail detail={{...detail,invoice:{...detail.invoice,...over.invoice},autopay:{...autopay,...over.autopay}}} onChanged={()=>{}}/>);
+ const reason=screen.getByTestId('autopay-invoice-excluded-reason');
+ expect(reason).toHaveTextContent(text);
+ expect(screen.getByTestId('autopay-invoice-excluded')).toHaveAttribute('aria-describedby',reason.id);
+});
+it('says that the permission is missing, and nothing while the box is on',()=>{
+ h.fetch.mockResolvedValue({ok:true,json:async()=>({data:[]})});
+ const {rerender}=render(<InvoiceDetail detail={detail} onChanged={()=>{}}/>);
+ expect(screen.queryByTestId('autopay-invoice-excluded-reason')).toBeNull();
+ h.can.mockReturnValue(false);
+ rerender(<InvoiceDetail detail={{...detail}} onChanged={()=>{}}/>);
+ expect(screen.getByTestId('autopay-invoice-excluded-reason')).toHaveTextContent(/permission/i);
 });

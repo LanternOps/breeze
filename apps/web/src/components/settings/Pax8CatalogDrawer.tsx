@@ -11,6 +11,7 @@ import type { CatalogItem } from '../../lib/api/catalog';
 import Pax8ProductLookup from '../billing/quotes/Pax8ProductLookup';
 import { feedCurrencyCode } from './marginMath';
 import { usePartnerCurrency } from '../../lib/usePartnerCurrency';
+import { usePartnerDefaultMarkup } from '../../lib/usePartnerDefaultMarkup';
 
 const UNAUTHORIZED = () => void navigateTo(loginPathWithNext(), { replace: true });
 
@@ -29,6 +30,7 @@ export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) 
   // currency gate must be the partner currency (#3775 review #3). No 'USD'
   // fallback: while it is unresolved the lookup is not rendered at all.
   const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open);
+  const { markupPct, failed: markupFailed } = usePartnerDefaultMarkup(open);
 
   useEffect(() => {
     if (!open) return;
@@ -135,7 +137,13 @@ export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) 
                 {t('catalogItemEditorDrawer.loadingPartnerCurrency')}</p>
             )
           ) : (
-            <Pax8ProductLookup blockId="pax8-catalog" busy={busy} currencyCode={partnerCurrency} onImportAdd={importAdd} />
+            <>
+              {markupFailed && (
+                <p className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs" data-testid="pax8-catalog-markup-error">
+                  {t('catalogDistributorDrawer.markupNotRead')}</p>
+              )}
+              <Pax8ProductLookup blockId="pax8-catalog" busy={busy} currencyCode={partnerCurrency} defaultMarkupPct={markupPct} onImportAdd={importAdd} />
+            </>
           )}
         </div>
       </div>

@@ -32,7 +32,7 @@ func TestSendPatchInventoryDataSendsPendingThenInstalled(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 
 	installed := make([]map[string]any, 251)
@@ -45,6 +45,7 @@ func TestSendPatchInventoryDataSendsPendingThenInstalled(t *testing.T) {
 		installed,
 		"microsoft",
 		false,
+		nil,
 		nil,
 	)
 	if pendingErr != nil {
@@ -98,7 +99,7 @@ func TestSendPatchInventoryDataSkipsLinuxInstalledPackageInventory(t *testing.T)
 	}))
 	defer ts.Close()
 
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 
 	pendingErr, installedErr := h.sendPatchInventoryData(
@@ -106,6 +107,7 @@ func TestSendPatchInventoryDataSkipsLinuxInstalledPackageInventory(t *testing.T)
 		[]map[string]any{{"name": "openssl", "source": "linux"}},
 		"linux",
 		false,
+		nil,
 		nil,
 	)
 	if pendingErr != nil {
@@ -134,7 +136,7 @@ func TestSendPatchInventoryDataStopsWhenPendingUploadFails(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 
 	pendingErr, installedErr := h.sendPatchInventoryData(
@@ -142,6 +144,7 @@ func TestSendPatchInventoryDataStopsWhenPendingUploadFails(t *testing.T) {
 		[]map[string]any{{"name": "pkg", "source": "linux"}},
 		"linux",
 		false,
+		nil,
 		nil,
 	)
 	if pendingErr == nil {
@@ -170,7 +173,7 @@ func TestSendPatchInventoryDataFullIncludesCoveredSources(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 
 	pendingErr, installedErr := h.sendPatchInventoryData(
@@ -179,6 +182,7 @@ func TestSendPatchInventoryDataFullIncludesCoveredSources(t *testing.T) {
 		"",
 		true,
 		[]string{"microsoft"},
+		nil,
 	)
 	if pendingErr != nil {
 		t.Fatalf("pendingErr = %v", pendingErr)
@@ -220,7 +224,7 @@ func TestSendPatchInventoryDataFullOmitsNilCoveredSources(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 
 	pendingErr, installedErr := h.sendPatchInventoryData(
@@ -228,6 +232,7 @@ func TestSendPatchInventoryDataFullOmitsNilCoveredSources(t *testing.T) {
 		nil,
 		"",
 		true,
+		nil,
 		nil,
 	)
 	if pendingErr != nil {
@@ -269,7 +274,7 @@ func TestSendPatchInventoryDataFullIncludesEmptyCoveredSources(t *testing.T) {
 	}))
 	defer ts.Close()
 
-	h := New(&config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"})
+	h := newFullHeartbeat(t, &config.Config{AgentID: "agent-1", ServerURL: ts.URL, AuthToken: "token"}, "0.1.0", nil, nil)
 	h.retryCfg = httputil.RetryConfig{MaxRetries: 0}
 
 	pendingErr, installedErr := h.sendPatchInventoryData(
@@ -278,6 +283,7 @@ func TestSendPatchInventoryDataFullIncludesEmptyCoveredSources(t *testing.T) {
 		"",
 		true,
 		[]string{}, // non-nil, empty: every provider skipped
+		nil,
 	)
 	if pendingErr != nil {
 		t.Fatalf("pendingErr = %v", pendingErr)

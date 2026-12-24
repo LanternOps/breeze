@@ -9,6 +9,8 @@ export type FileOpResult = {
   status: 'success' | 'failure';
   error?: string;
   unverified?: boolean;
+  /** Links that a folder copy left out. */
+  skippedLinks?: number;
 };
 
 export type TrashItem = {
@@ -20,89 +22,124 @@ export type TrashItem = {
   sizeBytes: number;
 };
 
-export async function copyFiles(
-  deviceId: string,
-  items: { sourcePath: string; destPath: string }[]
-): Promise<{ results: FileOpResult[] }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/copy`, {
-    method: 'POST',
-    body: JSON.stringify({ items }),
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Copy failed' }));
-    throw new Error(json.error || 'Copy failed');
-  }
-  return response.json();
-}
+export type TrashList = {
+  items: TrashItem[];
+  /** The trash holds more than the device listed. */
+  truncated: boolean;
+};
 
-export async function moveFiles(
-  deviceId: string,
-  items: { sourcePath: string; destPath: string }[]
-): Promise<{ results: FileOpResult[] }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/move`, {
-    method: 'POST',
-    body: JSON.stringify({ items }),
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Move failed' }));
-    throw new Error(json.error || 'Move failed');
-  }
-  return response.json();
-}
-
-export async function deleteFiles(
-  deviceId: string,
-  paths: string[],
-  permanent = false
-): Promise<{ results: FileOpResult[] }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/delete`, {
-    method: 'POST',
-    body: JSON.stringify({ paths, permanent }),
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Delete failed' }));
-    throw new Error(json.error || 'Delete failed');
-  }
-  return response.json();
-}
-
-export async function listTrash(deviceId: string): Promise<TrashItem[]> {
+export async function listTrash(deviceId: string, failed = 'Failed to list trash'): Promise<TrashList> {
   const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/trash`);
   if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Failed to list trash' }));
-    throw new Error(json.error || 'Failed to list trash');
+    const json = await response.json().catch(() => ({ error: failed }));
+    throw new Error(json.error || failed);
   }
   const json = await response.json();
-  return json.data || [];
+  return { items: json.data || [], truncated: json.truncated === true };
+}
+
+/**
+ * Whether nobody can say if the device made a change: no answer (status 0), an
+ * answer that says so, or a server error without a code of ours. The command may
+ * have been on its way when something between the page and the API gave up.
+ */
+export function isUnverifiedWrite(status: number, body: unknown): boolean {
+  const answer = typeof body === 'object' && body !== null ? (body as { unverified?: unknown; code?: unknown }) : {};
+  return status === 0 || answer.unverified === true
+    || (status >= 500 && (typeof answer.code !== 'string' || answer.code === ''));
+}
+
+/** The error for a write that was not answered with success. `unknown` is what is said when its outcome is not known. */
+async function writeError(response: Response, fallback: string, unknown: string): Promise<Error> {
+  const json = await response.json().catch(() => null);
+  const told: unknown = json?.error;
+  const message = typeof told === 'string' && told ? told : fallback;
+  if (!isUnverifiedWrite(response.status, json)) return new Error(message);
+  return new UnverifiedOperationError(unknown);
+}
+
+/** Sends a write. A request that ends without an answer is an unverified one, but for a cancel. */
+async function sendWrite(url: string, init: RequestInit, unknown: string): Promise<Response> {
+  try {
+    return await fetchWithAuth(url, init);
+  } catch (error) {
+    if ((error as { name?: unknown } | null)?.name === 'AbortError') throw error;
+    throw new UnverifiedOperationError(unknown);
+  }
 }
 
 export async function restoreFromTrash(
   deviceId: string,
-  trashIds: string[]
+  trashIds: string[],
+  unknown: string,
+  failed = 'Restore failed',
 ): Promise<{ results: FileOpResult[] }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/trash/restore`, {
+  const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/restore`, {
     method: 'POST',
     body: JSON.stringify({ trashIds }),
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Restore failed' }));
-    throw new Error(json.error || 'Restore failed');
-  }
+  }, unknown);
+  if (!response.ok) throw await writeError(response, failed, unknown);
   return response.json();
+}
+
+export type PurgeAnswer = {
+  success: boolean;
+  purged?: number;
+  /** The device did not say how many it removed. */
+  warning?: string;
+  /** "<trash id>: <reason>" for items the device could not remove; it names only the first ones. */
+  errors?: string[];
+};
+
+/** The agent names no more items than this in one answer (`maxTrashPurgeErrors` in `agent/internal/remote/tools/fileops.go`). */
+export const PURGE_NAMES_MAX = 32;
+
+/**
+ * What a purge left behind: each item by the path it was deleted from, and how many the device did not name.
+ * `remaining` is how many items the trash still holds, read after everything was to go.
+ * `atLeast`: the device named as many as it can, so there may be more than `count`.
+ */
+export function purgeLeftovers(
+  answer: PurgeAnswer,
+  asked: string[] | 'all',
+  items: TrashItem[],
+  remaining: number | null,
+): { count: number; atLeast: boolean; named: string[]; unnamed: number; ids: string[]; paths: string[] } {
+  // An id can hold ": " itself, so the longest one that fits is meant.
+  const byLength = [...items].sort((a, b) => b.trashId.length - a.trashId.length);
+  const entries = (answer.errors ?? []).map((entry) => {
+    const item = byLength.find(({ trashId }) => entry.startsWith(`${trashId}: `));
+    return item
+      ? { id: item.trashId, path: item.originalPath, text: `${item.originalPath}${entry.slice(item.trashId.length)}` }
+      : { id: entry.split(': ')[0]!, path: entry.split(': ')[0]!, text: entry };
+  });
+  const named = entries.map(({ text }) => text);
+  // Something put into the trash meanwhile is no leftover: the list counts only when the device named one.
+  const missing = asked === 'all'
+    ? (named.length > 0 ? remaining ?? 0 : 0)
+    : asked.length - (answer.purged ?? asked.length);
+  const count = Math.max(named.length, missing);
+  return {
+    count,
+    atLeast: named.length >= PURGE_NAMES_MAX,
+    named,
+    unnamed: count - named.length,
+    ids: entries.map(({ id }) => id),
+    paths: entries.map(({ path }) => path),
+  };
 }
 
 export async function purgeTrash(
   deviceId: string,
-  trashIds?: string[]
-): Promise<{ success: boolean; purged?: number }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/trash/purge`, {
+  trashIds: string[] | 'all',
+  unknown: string,
+  failed = 'Purge failed',
+): Promise<PurgeAnswer> {
+  const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/purge`, {
     method: 'POST',
-    body: JSON.stringify({ trashIds }),
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Purge failed' }));
-    throw new Error(json.error || 'Purge failed');
-  }
+    body: JSON.stringify(trashIds === 'all' ? { purgeAll: true } : { trashIds }),
+  }, unknown);
+  if (!response.ok) throw await writeError(response, failed, unknown);
   return response.json();
 }
 
@@ -120,41 +157,34 @@ export class UnverifiedOperationError extends Error {
 export async function uploadFile(
   deviceId: string,
   body: { path: string; content: string; encoding?: string },
-  opts?: { signal?: AbortSignal },
+  opts?: { signal?: AbortSignal; unknown?: string },
 ): Promise<{ path: string; size?: number }> {
-  const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files/upload`, {
+  const unknown = opts?.unknown ?? 'Upload unverified';
+  const response = await sendWrite(`/system-tools/devices/${deviceId}/files/upload`, {
     method: 'POST',
     body: JSON.stringify(body),
     signal: opts?.signal,
-  });
-  if (!response.ok) {
-    const json = await response.json().catch(() => ({ error: 'Upload failed' }));
-    if (json?.unverified) {
-      throw new UnverifiedOperationError(json.error || 'Upload unverified');
-    }
-    throw new Error(json?.error || 'Upload failed');
-  }
+  }, unknown);
+  if (!response.ok) throw await writeError(response, 'Upload failed', unknown);
   const json = await response.json();
   return json.data ?? { path: body.path };
 }
 
 export type BulkOutcome = {
   result: 'success' | 'failure' | 'unverified';
-  summary?: string;
+  failed: number;
+  unverified: number;
 };
 
 export function summarizeBulkResults(results: FileOpResult[]): BulkOutcome {
-  const failures = results.filter((r) => r.status === 'failure' && !r.unverified);
-  const unverified = results.filter((r) => r.unverified);
-  if (failures.length === 0 && unverified.length === 0) {
-    return { result: 'success' };
-  }
-  const parts: string[] = [];
-  if (failures.length > 0) parts.push(`${failures.length} failed`);
-  if (unverified.length > 0) parts.push(`${unverified.length} unverified`);
-  const summary = unverified.length > 0
-    ? `${parts.join(', ')} — refresh to verify`
-    : parts.join(', ');
-  const result: BulkOutcome['result'] = failures.length > 0 ? 'failure' : 'unverified';
-  return { result, summary };
+  const failed = results.filter((r) => r.status === 'failure' && !r.unverified).length;
+  const unverified = results.filter((r) => r.unverified).length;
+  return { result: failed > 0 ? 'failure' : unverified > 0 ? 'unverified' : 'success', failed, unverified };
+}
+
+/** "name: reason" for each item that failed or whose outcome is not known. */
+export function bulkReasons(results: FileOpResult[], nameOf: (result: FileOpResult) => string, fallback: string): string[] {
+  return results
+    .filter((r) => r.status === 'failure' || r.unverified)
+    .map((r) => `${nameOf(r)}: ${r.error ?? fallback}`);
 }

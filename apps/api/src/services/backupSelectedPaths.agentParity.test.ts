@@ -64,15 +64,26 @@ describe('pathSelectionMatches mirrors the agent', () => {
     // The restore builds that predicate from its selection and decodes the
     // verified manifest with it; the originals guard (#12638) only observes
     // each entry and passes the predicate's verdict through unchanged.
-    const restoreFn = goFunc(source, 'func RestoreFromSnapshotContext(');
+    expect(goFunc(source, 'func RestoreFromSnapshotContext(')).toContain(
+      'return restoreFromSnapshot(ctx, provider, cfg, progressFn, securefs.StatFile)',
+    );
+    const restoreFn = goFunc(source, 'func restoreFromSnapshot(');
     expect(restoreFn).toContain('keep := restoreSelection(cfg.SelectedPaths)');
     expect(restoreFn).toContain('keep = guard.observing(keep)');
+    // The collector spools only matching entries and retains none in memory.
+    const collector = restoreFn.match(/collect := func\(f \*SnapshotFile\) bool \{([\s\S]*?)\n\t\}/)?.[1];
+    expect(collector).toMatch(/if keep != nil && !keep\(f\) \{\s*return false\s*\}\s*switch f\.Kind \{/);
+    expect(collector?.match(/\w+\.add\(f\)/g)).toEqual(['links.add(f)', 'dirs.add(f)', 'contentFiles.add(f)']);
     expect(restoreFn).toContain(
-      'downloadVerifiedManifestRetained(ctx, provider, cfg.SnapshotID, workRoot, cfg.Integrity, keep)',
+      'downloadVerifiedManifestRetained(ctx, provider, cfg.SnapshotID, workRoot, cfg.Integrity, collect, func() {',
     );
     expect(goFunc(source, 'func downloadVerifiedManifestRetained(')).toContain(
-      'snapshot, err := decodeSnapshotManifest(f, keep)',
+      'snapshot, err := decodeManifestWithReset(f, keep, reset)',
     );
+    const decoder = readFileSync(path.join(AGENT_DIR, 'manifest_decode.go'), 'utf8');
+    expect(goFunc(decoder, 'func decodeManifestWithReset(')).toContain('decodeManifestObject(dec, &snapshot, keep, reset)');
+    expect(goFunc(decoder, 'func decodeManifestObject(')).toContain('decodeManifestFiles(dec, snapshot, keep)');
+    expect(goFunc(decoder, 'func decodeManifestFiles(')).toContain('if keep == nil || keep(&entry) {');
     const guardSource = readFileSync(path.join(AGENT_DIR, 'restore_overwrite_guard.go'), 'utf8');
     const observing = goFunc(guardSource, 'func (g *originalsGuard) observing(');
     expect(observing).toContain('return keep == nil || keep(f)');

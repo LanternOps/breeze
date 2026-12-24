@@ -320,22 +320,30 @@ Each reviewed group has a review list with four states:
 
 | State | Meaning |
 |---|---|
-| **Proposed** | The rule matches the device and nobody has decided yet. |
+| **Proposal** | The rule matches the device and nobody has decided yet. |
 | **Admitted** | A person admitted the device. Jobs on the group run on it. |
 | **Dismissed** | A person dismissed the proposal. |
-| **Removal proposed** | The device is admitted but the rule no longer matches it. |
+| **Proposed for removal** | The device is admitted but the rule no longer matches it. |
 
 The list also shows pinned or hand-added members the rule does not match and nobody has decided yet (`pinned_unmatched`).
 
 A person can admit, dismiss or remove devices from the review list, return a dismissed device to the proposals (`undismiss`), or keep an admitted device the rule no longer matches (`keep`), so it is no longer offered for removal. Decisions need a signed-in person's session (not an API key), multi-factor authentication, and the `devices:write` and `devices:execute` permissions. Every request checks the group's and each device's organization and site, and a device the caller may not act on is refused, not skipped. A batch is decided in one transaction, and the answer gives each device an outcome (`ok`, `not_member`, `no_access`, `not_admitted` or `not_dismissed`). Admit, dismiss and remove are audited with the actor and the counts.
 
-An admitted device keeps running when a rule change stops matching it. It is shown as **Removal proposed** until a person removes it.
+An admitted device keeps running when a rule change stops matching it. It is shown as **Proposed for removal** until a person removes it.
 
 The AI assistant uses `manage_groups` `review_state` to read review lists for organization-owned groups only. It cannot admit, dismiss, remove, undismiss or keep a device.
 
 **Partner-wide groups.** A partner-wide reviewed group is reviewed by the partner, for every organization at once. Its review list shows the devices of each organization the partner user can access, with each device's organization, and the counts cover the same organizations. Only a partner user with access to **all** organizations (or a system user) can admit, dismiss, remove, undismiss or keep; a partner user with access to selected organizations can read the list but gets `403` on a decision. Users who sign in to one organization get `403` on both. One request can decide devices of several organizations: each organization gets its own audit row. A device that is not in one of the partner's organizations answers `not_member`, as an unknown id does.
 
 In the web console, select **All organizations** and choose the group on the **Devices** page to review it: the list gains the **Admission** column, the review actions and a count for each organization. With one organization selected, the page asks you to select all organizations.
+
+### On the device record
+
+A device's **Details** tab lists its groups in the **Device groups** card. Each row names the group, says whether it is static or dynamic, and says whether jobs on the group run on this device. A group that needs review also shows the device's admission state, and rows that need a decision come first. A partner-wide group carries the **All orgs** badge. An organization user sees that such a group is managed by the service provider, without the job effect or the state.
+
+Select a group's name to open the **Devices** page filtered to that group. For a group that needs review, it opens the review list at the device's state, where you admit or dismiss it. For a partner-wide group, open the group from the card and then select **All organizations**.
+
+If your access is limited to sites, the card shows only the groups for your sites. A dismissed device that the rule no longer matches is on the review list but not on the card, because the group no longer affects it.
 
 ### Execution summary
 
@@ -446,7 +454,7 @@ Fields are organized by category. Each field supports a specific set of operator
 | Field | Label | Type | Example operators |
 |---|---|---|---|
 | `orgId` | Organization | string | `equals`, `in` |
-| `siteId` | Site | string | `equals`, `in` |
+| `siteId` | Site | string | `equals`, `notEquals`, `in`, `notIn` |
 | `groupId` | Device Group | string | `equals`, `notEquals`, `in`, `notIn` |
 | `custom.*` | Custom Fields | string | `equals`, `contains`, `startsWith` |
 
@@ -477,6 +485,8 @@ The rule builder lists your organization's and partner's custom fields under **C
 | `before` / `after` | date, datetime | Date comparison |
 | `between` | number, date | Range check (value: `{ "from": ..., "to": ... }`) |
 | `withinLast` / `notWithinLast` | date, datetime | Relative time (value: `{ "amount": 7, "unit": "days" }`) |
+
+**Site exclusion.** **Site** accepts `notEquals` and `notIn` as well as `equals` and `in`. In the rule editor the operators read **is**, **is not**, **is any of** and **is none of** (the Devices list filter offers include and exclude, as it does for Device Group). A `notIn` rule with no site is refused with `400` and the message **Choose at least one site to exclude**, because an empty exclusion would match every device. The same check applies when you save a group, preview a rule and filter the Devices list. In the group form of an organization group, a Site condition lists the organization's sites by name; in a partner-wide group form and in the Devices list filter you still enter site ids.
 
 **Software versions** take a value such as `{ "name": "Example App", "version": "10.0.5" }`. The name matches exactly, ignoring case. Versions compare numeric segments, so `10.0.10` is newer than `10.0.5`, and `1.2` equals `1.2.0`. Surrounding whitespace and an optional leading `v` are removed; suffixes after the leading numeric version are ignored (`1.2.3-beta`, `1.2.3 (x64)` and `1.2.3+meta` all equal `1.2.3`). Missing versions and strings with no numeric prefix never match. Any matching install is enough, even if another install on the same device has a different version; devices missing the software never match `below`. Both `name` and `version` must be non-empty after trimming (maximum 500 and 100 characters respectively).
 
@@ -677,6 +687,16 @@ curl -X POST /api/v1/configuration-policies/:policyId/assignments \
 
 All devices in the group inherit the policy settings. More specific assignments (at the individual device level) override group-level settings.
 
+You can also pick or create the group from the policy's **Applies to** editor. See [Assigning a policy to a dynamic device group](/features/configuration-policies/#assigning-a-policy-to-a-dynamic-device-group).
+
+### Using a group to target part of an organization
+
+A dynamic group is the way to aim a policy at a slice of one organization, such as "Windows workstations in every site except the warehouse". Write the slice as a rule, save it as an organization group, and assign the policy to that group. Each slice is its own group and its own assignment, so one policy can reach several slices of the same organization.
+
+### Using a partner-wide group to target by tag
+
+A partner-wide group can filter on **Tags**, which an organization-owned policy cannot do on its own. To apply a partner-owned policy to every device with a tag across all of your organizations, create a partner-wide group with a tags rule and assign the policy to it. The group follows the tag as devices gain or lose it. A partner-wide group's rule cannot name an organization or another group, so an exclusion by group works only in an organization group.
+
 ## Bulk operations on groups
 
 Groups integrate with the deployment system as a target type. When creating a deployment (script execution, patch rollout, software install, or policy push), you can target one or more groups instead of listing individual devices.
@@ -765,6 +785,12 @@ All group endpoints require authentication and one of the following scopes: `org
 | `GET` | `/:id/membership-log` | Query the membership change audit log |
 | `GET` | `/:id/admissions` | The [review list](#the-review-list) of a reviewed group. Query: `state` (`admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched`), `cursor`, `limit`; needs `devices:read`. Returns `{ data, nextCursor, counts, groupRevision }`, and for a partner-wide group `orgCounts` (the counts of each organization the caller can access); each row is a device with `admission: { state, decidedBy, decidedAt, ruleMatches }`. |
 | `POST` | `/:id/admissions` | Decide devices of a reviewed group. Body `{ action: 'admit' \| 'dismiss' \| 'remove' \| 'undismiss' \| 'keep', deviceIds (1 to 1000), groupRevision }`. Returns `{ results: [{ deviceId, outcome }] }`, where `outcome` is `ok`, `not_member`, `no_access`, `not_admitted` or `not_dismissed`. A stale `groupRevision` answers `409` `GROUP_REVISION_CHANGED`; a group that is not reviewed answers `409` `GROUP_NOT_REVIEWED`. |
+
+### Groups of one device
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/v1/devices/:id/groups` | The groups the device is in and their effect on it. Needs `devices:read`. Returns `{ data, siteLimited }`. Each item is `{ id, name, type, ownerScope, jobs, admissionState }`. `jobs` is `run`, `not_admitted`, `refused` (no job runs on the group because of how it is set up) or `null` (not told to this caller). `admissionState` is `admitted`, `proposed`, `removal_proposed`, `dismissed`, `pinned_unmatched` or `null` (the group is not reviewed, its rule ran into the time limit, or not told to this caller). `siteLimited` is `true` when the caller's access is limited to sites. A removed device has no items. |
 
 ### Partner ownership and visibility
 

@@ -217,3 +217,74 @@ describe('PamOverviewTab device cell', () => {
     expect(screen.getByRole('link', { name: 'dev-2' })).toHaveAttribute('href', '/devices/dev-2');
   });
 });
+
+describe('PamOverviewTab display name (#14589)', () => {
+  it('names the device by its display name, keeping the hostname when there is none', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) =>
+      makeJsonResponse({
+        success: true,
+        active: url === '/pam/active'
+          ? [
+              { ...activeElevation, deviceDisplayName: 'Front Desk PC' },
+              { ...activeElevation, id: 'act-2', deviceId: 'dev-2', deviceHostname: 'SNAPSHOT-HOST', deviceDisplayName: null },
+            ]
+          : [],
+        requests: [],
+        pagination: { page: 1, limit: 10, total: 0 },
+      }),
+    );
+    render(<PamOverviewTab liveTick={0} />);
+
+    expect(await screen.findByRole('link', { name: 'Front Desk PC' })).toHaveAttribute('href', '/devices/dev-1');
+    expect(screen.getByRole('link', { name: 'SNAPSHOT-HOST' })).toHaveAttribute('href', '/devices/dev-2');
+    expect(screen.getByText('SRV-BRAVO')).toHaveAttribute('title', 'SRV-BRAVO');
+    expect(screen.getAllByText('SNAPSHOT-HOST')).toHaveLength(1);
+    expect(screen.queryByRole('link', { name: 'SRV-BRAVO' })).toBeNull();
+  });
+});
+
+describe('PamOverviewTab recent decisions say what they looked at (F4)', () => {
+  const pending = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ ...activeElevation, id: `p-${i}`, status: 'pending' as const }));
+  const deniedRow = { ...activeElevation, id: 'dec-1', status: 'denied' as const };
+  function serve(requests: unknown[], total?: number) {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === '/pam/active') return makeJsonResponse({ active: [] });
+      if (url.includes('status=pending')) return makeJsonResponse({ requests: [], pagination: { page: 1, limit: 1, total: 5 } });
+      return makeJsonResponse({ requests, ...(total === undefined ? {} : { pagination: { page: 1, limit: 10, total } }) });
+    });
+  }
+  const section = () => screen.findByTestId('pam-recent-decisions');
+
+  it('names the requests the count is taken from, at the tile and at the list', async () => {
+    serve([...pending(9), deniedRow], 40);
+    render(<PamOverviewTab liveTick={0} />);
+    expect(await section()).toHaveTextContent('Among the 10 newest requests');
+    expect(screen.getByTestId('pam-stat-recent')).toHaveTextContent('Among the 10 newest requests');
+    expect(screen.getByTestId('pam-stat-recent')).toHaveTextContent('1');
+  });
+
+  it('does not say "none yet" when only the newest requests were looked at', async () => {
+    serve(pending(10), 40);
+    render(<PamOverviewTab liveTick={0} />);
+    expect(await section()).toHaveTextContent('None of the 10 newest requests is decided yet.');
+    expect(screen.queryByText('No decided requests yet.')).toBeNull();
+  });
+
+  it('says "none yet" when every request was looked at', async () => {
+    serve(pending(3), 3);
+    render(<PamOverviewTab liveTick={0} />);
+    expect(await section()).toHaveTextContent('No decided requests yet.');
+  });
+
+  it('claims nothing after a failed read', async () => {
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse({}, false, 500));
+    render(<PamOverviewTab liveTick={0} />);
+    await screen.findByRole('alert');
+    expect(screen.queryByText('No decided requests yet.')).toBeNull();
+    expect(screen.queryByText('No active elevations')).toBeNull();
+    for (const id of ['pam-stat-active', 'pam-stat-pending', 'pam-stat-recent']) {
+      expect(screen.getByTestId(id)).not.toHaveTextContent('0');
+    }
+  });
+});

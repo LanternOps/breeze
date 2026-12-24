@@ -8,8 +8,11 @@ import {
   OEM_UPDATES_POLICY_DEFAULTS,
   OEM_WEEKS_OF_MONTH,
   oemLaneHonoursBlockedUpdateIds,
+  oemLaneNeedsRestartControlForEveryCategory,
+  oemMinWindowHours,
   oemUpdatesInlineSettingsSchema,
   oemUpdatesInlineSettingsWriteSchema,
+  oemWindowTooShort,
   type OemCategory,
   type OemLane,
   type OemUpdatesGateSnapshot,
@@ -381,6 +384,26 @@ export default function VendorUpdatesTab({
           {form.reboot === 'never' && (
             <p data-testid="vendor-updates-reboot-never-note" className="mt-1 text-xs text-muted-foreground">{k('rebootNeverHelp')}</p>
           )}
+          {/* #14673: a vendor tool that restarts the device by itself (Dell) runs only with a restart Breeze controls. */}
+          {OEM_LANES.filter((lane) => form.vendors[lane].enabled && oemLaneNeedsRestartControlForEveryCategory(lane)).map((lane) => {
+            const vendor = VENDOR_NAMES[lane];
+            // #14713: no run of this vendor fits. A warning only: other vendors in the policy still run.
+            if (form.reboot !== 'never' && oemWindowTooShort(lane, toNumber(form.windowHours))) {
+              return (
+                <div key={lane} role="alert" data-testid={`vendor-updates-${lane}-window-too-short`} className="mt-2 flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2 text-xs text-warning-ink">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <p>{t('configurationPolicies.featureTabs.vendorUpdatesTab.windowTooShortForVendor', { vendor, hours: oemMinWindowHours(lane) })}</p>
+                </div>
+              );
+            }
+            return (
+              <p key={lane} data-testid={`vendor-updates-${lane}-restart-note`} className="mt-1 text-xs text-foreground">
+                {form.reboot === 'never'
+                  ? t('configurationPolicies.featureTabs.vendorUpdatesTab.restartNeverVendorRestartsItself', { vendor })
+                  : t('configurationPolicies.featureTabs.vendorUpdatesTab.restartOvernightVendorRestartsItself', { vendor })}
+              </p>
+            );
+          })}
         </section>
 
         <section className="space-y-3">

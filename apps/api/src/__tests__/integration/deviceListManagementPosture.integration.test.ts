@@ -250,6 +250,45 @@ describe('POST /devices/query: managementPosture projection', () => {
     expect(withDecom.value[d.decom]).toMatchObject({ detected: true, status: 'active' });
   });
 
+  runDb('the report\'s never-scanned and stale counts are the devices its two lists show', async () => {
+    const { f, d } = await seed();
+    const day = 24 * 60 * 60 * 1000;
+    const recent = new Date(Date.now() - 2 * day).toISOString();
+    const [fresh, untimed] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'p-fresh', managementPosture: posture(recent, { rmm: [] }) },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'p-untimed', managementPosture: posture('not a time', { rmm: [] }) },
+    ]) as [string, string];
+    const NEVER = { field: 'managementPosture.scannedAt', operator: 'isNull' };
+    const STALE = { field: 'managementPosture.scannedAt', operator: 'notWithinLast', value: { amount: 7, unit: 'days' } };
+    const noProduct = [{ name: 'managementPosture', args: { category: 'rmm' } }];
+    const callers: Array<[Caller, string | undefined]> = [
+      [await partnerCaller(f.p1.id), undefined],
+      [await partnerCaller(f.p1.id), f.p1.orgA],
+      [await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]), f.p1.orgA],
+    ];
+    for (const [caller, orgId] of callers) {
+      const res = await caller.get(`/management-posture/summary?category=rmm&stalenessDays=7${orgId ? `&orgId=${orgId}` : ''}`);
+      expect(res.status).toBe(200);
+      const { totals } = (await res.json() as { data: { totals: { neverScanned: number; stale: number } } }).data;
+      const scope = orgId ? { scope: { orgIds: [orgId] } } : {};
+      const never = await list(caller, { ...scope, include: noProduct, filter: where(NEVER) });
+      const stale = await list(caller, { ...scope, include: noProduct, filter: where(STALE) });
+      expect({ never: totals.neverScanned, stale: totals.stale }).toEqual({ never: never.total, stale: stale.total });
+      expect([...never.ids].sort()).toEqual([d.never, untimed].sort());
+      expect(stale.ids).toContain(d.both);
+      expect(stale.ids).not.toContain(fresh);
+      expect(stale.ids).not.toContain(d.decom);
+    }
+  });
+
+  runDb('without a product, the detection shown is any product of the category', async () => {
+    const { f, d } = await seed();
+    const partner = await partnerCaller(f.p1.id);
+    const all = await list(partner, { scope: { orgIds: [f.p1.orgA] }, include: [{ name: 'managementPosture', args: { category: 'rmm' } }], filter: where(detectedTrue) });
+    expect([...all.ids].sort()).toEqual([d.both, d.installed, d.unknown, d.other].sort());
+    expect(all.value[d.other]).toMatchObject({ detected: true, status: 'active' });
+  });
+
   runDb('sort keys order by status, version and scan time, blanks last in both directions', async () => {
     const { f, d } = await seed();
     const partner = await partnerCaller(f.p1.id);

@@ -1,6 +1,7 @@
 import type { FilterConditionGroup } from './filters';
 import type { GroupAdmissionState } from './deviceGroupExecution';
 import type { DeviceListSortKey } from '../constants/deviceListColumns';
+import type { SoftwareRemovalAutomaticState, SoftwareRemovalDeviceState } from '../constants/softwareRemoval';
 import type { OemDisplayState, OemLane, OemOutcome } from '../utils/oemUpdates';
 
 export type DeviceListClass = 'agent' | 'network' | 'manual' | 'all';
@@ -35,6 +36,30 @@ export interface DeviceListSoftwareProjection {
   lastSeen: string | null;
 }
 
+/**
+ * Args of the `softwareRemoval` projection. `vendor` absent matches a run of
+ * any vendor; name and vendor compare case-insensitively.
+ */
+export interface DeviceListSoftwareRemovalProjectionArgs {
+  name: string;
+  vendor?: string;
+}
+
+/** `projections.softwareRemoval` of a row: the latest removal-run target state of the title on the device (all null when no run targeted it), and its automatic uninstall. */
+export interface DeviceListSoftwareRemovalProjection {
+  /** `found_again`: the latest target is removed, and the device reports the title now. */
+  status: SoftwareRemovalDeviceState | null;
+  runId: string | null;
+  /** The target's redacted result summary. */
+  reason: string | null;
+  /** When the target finished (ISO 8601, UTC). */
+  completedAt: string | null;
+  /** An uninstall a software policy queued by itself, outside any run; `failed` covers the last 24 hours. */
+  automatic: SoftwareRemovalAutomaticState | null;
+  /** With `automatic: 'waiting'`: when the maintenance window that holds it ends (ISO 8601, UTC). */
+  automaticUntil: string | null;
+}
+
 /** Args of the `patch` projection. `ringId` absent: every patch the device reports counts; present: only patches with an approved approval for exactly that update ring (container images then count 0). */
 export interface DeviceListPatchProjectionArgs {
   ringId?: string;
@@ -62,6 +87,12 @@ export interface DeviceListPatchProjection {
   staleImages: number;
   /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
   compliant: boolean;
+  /**
+   * A patch install would take the device: it has a machine-wide pending patch
+   * its partner's latest manual decision approves, in any ring. The rule of
+   * `POST /patches/install`, whatever the ring the counts are for (#14586).
+   */
+  installable: boolean;
   /** Latest patch install (ISO 8601, UTC). */
   lastInstalledAt: string | null;
   /** Latest patch scan (ISO 8601, UTC). */
@@ -82,6 +113,26 @@ export interface DeviceListQuarantineProjection {
   reason: string | null;
   /** The device's agent id, whatever its status; null on a row with no agent. */
   agentId: string | null;
+}
+
+/**
+ * `projections.brokenInstall` of a row (#14618): the apps a winget update left
+ * missing on the device, from its open `device_broken_installs` records, for the
+ * Patches page's Missing apps list. The projection takes no args. A device with
+ * no open record, and every network or manual row, has `count: 0` and every
+ * other field null.
+ */
+export interface DeviceListBrokenInstallProjection {
+  /** Open records of the device: one per missing package. */
+  count: number;
+  /** Every open record's package id, sorted case-insensitively and joined with ", ". */
+  packages: string | null;
+  /** The newest open record's package id (for example `Zoom.Zoom`). */
+  packageId: string | null;
+  /** The version the newest open record's app had before the update; null when unknown. */
+  fromVersion: string | null;
+  /** The version the update to the newest open record's app was meant to install. */
+  failedVersion: string | null;
 }
 
 /**
@@ -256,6 +307,12 @@ export interface DeviceSummary {
   hardwareHealth: string | null;
   linkGroupId: string | null;
   linkGroupRole: string | null;
+  /**
+   * Agent rows only. For a VM host (`linkGroupRole` 'host'): how many of its
+   * guest VMs the caller may read, on this page or not and whatever the
+   * request filters; 0 when none. Null for any other agent row.
+   */
+  vmGuestTotal?: number | null;
   /** Only with `fields: ['disks']`. */
   disks?: Array<{
     id: string;
@@ -271,6 +328,37 @@ export interface DeviceSummary {
   warrantyStatus?: string | null;
   /** Only with `fields: ['customFields']`: the device's custom-field values by field key (agent rows; asset rows get `{}`). */
   customFields?: Record<string, unknown>;
+  // Row badges of the device list (#13863), through `reliabilityProvisional`:
+  // agent rows always carry them (null when there is nothing to show), read from
+  // the device's own row and its reliability row. Network and manual rows leave
+  // them out, as agent rows leave out `assetType`.
+  /** Agent rows only. Why the server withholds agent update offers (#6449): the "update withheld" badge. */
+  updateOfferWithheldReason?: string | null;
+  /** Agent rows only. The agent self-update being attempted (#4073): the "update stuck" badge. */
+  updateAttemptTargetVersion?: string | null;
+  /** Agent rows only. When the attempt at `updateAttemptTargetVersion` started (ISO 8601). */
+  updateAttemptStartedAt?: string | null;
+  /** Agent rows only. When the agent last retried it (ISO 8601). */
+  updateAttemptLastAt?: string | null;
+  /** The Assist install problem the agent reports (#6925): the Assist badge. */
+  helperInstallIssue?: string | null;
+  /**
+   * The kind of an active control-plane block (#8868); null when there is none
+   * or it is too old to show (`deriveControlPlaneBlockListView`).
+   */
+  controlPlaneBlockKind?: string | null;
+  /** Set when the block is shown as last known: the device stopped reporting it. */
+  controlPlaneBlockLastKnownAt?: string | null;
+  /** The device this enrollment may be replacing (#2764): the "possible duplicate" badge. */
+  possibleReplacementOfDeviceId?: string | null;
+  /** Since when the main agent is silent (#851); the badge needs the watchdog not offline. */
+  mainAgentSilentSince?: string | null;
+  /** The watchdog's own state (`connected`, `failover`, `offline`). */
+  watchdogStatus?: string | null;
+  /** The reliability trend (`improving`, `stable`, `degrading`). */
+  reliabilityTrend?: string | null;
+  /** The reliability score is provisional (a recent fix or reimage, #5876). */
+  reliabilityProvisional?: boolean;
   /** Network and manual rows only (W3a1): the asset's type (the discovered asset type enum). */
   assetType?: string;
   /** Network and manual rows only: what the scan or the person recorded. */

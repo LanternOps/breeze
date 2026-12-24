@@ -431,6 +431,7 @@ tests. Read endpoints remain available for alert history:
 |---|---|---|
 | `GET` | `/alerts/channels` | List notification channels |
 | `POST` | `/alerts/channels` | Create channel (email, Slack, Teams, webhook, PagerDuty, SMS) |
+| `GET` | `/alerts/channels/:id` | Get one notification channel |
 | `PATCH` | `/alerts/channels/:id` | Update channel |
 | `DELETE` | `/alerts/channels/:id` | Delete channel |
 | `POST` | `/alerts/channels/:id/test` | Test channel |
@@ -1633,7 +1634,7 @@ A few mounted route groups are documented on their feature pages rather than rep
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/search` | Global search across devices, users, orgs, scripts, alerts |
+| `GET` | `/search` | Global search across devices, organizations, sites, scripts, alerts, tickets |
 
 ---
 

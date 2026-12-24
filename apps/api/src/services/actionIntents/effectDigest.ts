@@ -558,6 +558,36 @@ const EFFECT_DIGEST_RESOLVERS: Record<
     return material(canonicalJson({ v: 1, orgId, requested: Object.fromEntries(requested), current }));
   },
 
+  // manage_software_inventory:remove (#8959 W7; supervised, one approver, OD-6). Pins what the approver read: the
+  // organization, the title (name and vendor), keepRemoving and the device ids the AI proposed from the preview,
+  // deduplicated and sorted. Nothing live is hashed: the run reads only these ids at release and never widens
+  // them, and a device that left the organization or the caller's sites since is dropped or refused by the
+  // removal service, never added. Mandatory per action, so an intent without this pin never runs. An
+  // organization other than the intent's, or a deleted one, pins nothing.
+  'manage_software_inventory:remove': async (args, database, { intentOrgId }) => {
+    const orgId = typeof args.orgId === 'string' ? args.orgId.toLowerCase() : null;
+    const name = typeof args.softwareName === 'string' && args.softwareName.length > 0 ? args.softwareName : null;
+    const rawIds = Array.isArray(args.deviceIds) ? args.deviceIds : [];
+    if (!orgId || !name || rawIds.length === 0) return MISSING_ARG;
+    if (!UUID_RE.test(orgId) || rawIds.some((id) => typeof id !== 'string' || !UUID_RE.test(id))) return TARGET_ABSENT;
+    if (!intentOrgId || intentOrgId.toLowerCase() !== orgId) return TARGET_ABSENT;
+    const [org] = await database
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(and(eq(organizations.id, orgId), isNull(organizations.deletedAt)))
+      .limit(1);
+    if (!org) return TARGET_ABSENT;
+    const deviceIds = [...new Set((rawIds as string[]).map((id) => id.toLowerCase()))].sort(cmp);
+    return material(canonicalJson({
+      v: 1,
+      orgId,
+      softwareName: name,
+      vendor: typeof args.vendor === 'string' && args.vendor.length > 0 ? args.vendor : null,
+      keepRemoving: args.keepRemoving === true,
+      deviceIds,
+    }));
+  },
+
   // manage_ai_agent_schedules:delete (full-control W16 PR B, #6786; four-eyes). Pins the row and every override's
   // contents: a baseline delete cascades them and cannot be undone (scheduleDeleteDigest.ts). Mandatory per action.
   'manage_ai_agent_schedules:delete': async (args, database) => {

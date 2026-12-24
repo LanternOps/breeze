@@ -63,8 +63,14 @@ AI replies, taken from the glossary in section 2. Dates, durations, numbers and
 sizes go through the shared formatters (`lib/dateTimeFormat.ts`,
 `lib/i18n/format.ts`), never a local `toLocaleString` or a `formatDate` written
 inside the component.
+A device is named by its display name, else its hostname; where a display name
+is set, the hostname is the second line or the next column, and the search of a
+table matches both. Tables draw the name with `DeviceCell` or `deviceNameCell`;
+every other place uses `deviceDisplayLabel`, or `deviceLabelWithHostname` where
+one line has room for both names (`lib/deviceDisplayLabel.ts`).
 *Test:* does the page use a term or a format that another page spells
-differently?
+differently? Does a device with a display name show it here, with its hostname
+beside it, and does the search find it by either?
 
 ### Working with sets
 
@@ -74,7 +80,9 @@ has bulk actions on its home list. A number that counts objects ("10 devices")
 is a link that opens that set as a list, where it can be selected and acted on.
 The user never leaves the page to act on the rows in front of them.
 *Test:* can the rows be selected, and is the bulk bar the home list's bar? Does
-every count open its set? (#13115)
+every count open its set? (#13115) A list that has no bulk action to offer has no
+row selection: `DeviceListView` draws no checkboxes and no bar when the page passes
+no bulk action, so a mount cannot ship an empty bar.
 
 **6. One filter language.** Every list filters with the same controls, built on
 the shared filter catalog (`components/filters/`).
@@ -171,13 +179,25 @@ type has one layout.
 | Type | What it is | Skeleton |
 |---|---|---|
 | List | many of one object | `PageHeader` with the primary action on the right; filter bar; table with `SortableTh` headers; paging |
-| Record | one object | header with name, status and actions; `OverflowTabs`; Overview first |
+| Record | one object | `RecordPage` (`components/shared/record/`): header with name, status, whose it is and actions; tabs with Overview first; its own loading, no access, not found and error states |
 | Editor | create or change one object | form, one Save (settings rule 7) |
 | Overview | a dashboard or report | tiles that click through to the list they count (#6721) |
 
 - **Lists** sort and page on the server whenever the list can exceed one page.
   Lists people select from (devices, alerts, tickets, patches) use numbered
   pages with a page-size choice and a total. Logs and histories use "load more".
+- **A record page describes its record and draws none of the layout itself.** It
+  gives `RecordPage` a header, tabs and breadcrumbs. A record that keeps its own
+  body (the ticket's panes, the policy's feature rail) passes `body` in place of
+  `tabs` and is marked as a variant. A new `[param]` route goes into
+  `recordRoots.ts`, as a record or with the reason it is not one; the guard
+  `record-pages-use-record-layout` checks it.
+- **What a record page asks the layout for, in place of a workaround:** its old
+  tab ids and test ids (`tabIdPrefix`, `tabStripTestId`, `testIds`), a long title
+  (`heading.clamp`), a line under a menu action (`hint`), a primary action that the
+  scope line describes (`describedByScopeLine`), and a click on the open tab that
+  clears its selection (`clearSelectionOnReselect`). Focus after an action, the
+  space between banners, and Back and Forward are the layout's own.
 - **A record is the complete home for its object.** Everything attached to the
   object is a tab on its record or a link from it. Nothing about a device, a
   site or an organization is reachable only from the sidebar.
@@ -208,6 +228,9 @@ draft, and see only one editor for the same thing?
 **15. Every state is designed.** A page has five states and all five are built:
 loading, empty, error with a retry, no permission, and organization required.
 Empty uses `shared/EmptyState.tsx` and says what to do next.
+The parts for the other states are in `shared/states/`.
+Draw a read's states and its content inside one `StateRegion`, so that Retry shows
+the loading state at once and keyboard focus stays there.
 *Test:* with no data, with the API failing, and with a read-only role, what does
 the page show?
 
@@ -241,12 +264,17 @@ this table decides the English noun it translates.
 | **Knowledge connector** | the extension that indexes files and email for Wisp | Wisp knowledge connector | "Wisp" names the engine only. Its flag names (`BREEZE_WORKSPACE_ENABLED`, `BREEZE_WISP_CONNECTOR_ENABLED`) are unchanged. |
 | **Admitted** | a device a person accepted into a reviewed device group: jobs on the group run on it | approved, allowed, trusted | A reviewed group's rule uses a value the device reports itself, so its matches run nothing until admitted. The review list is the Devices list filtered to the group. |
 | **Proposal** | a device a reviewed group's rule matches that no person has decided on yet | candidate, pending member | "Proposed for removal" is an admitted device the rule no longer matches; it keeps running until removed. |
+| **Keep removing** | a blocklist rule's flag (`autoRemove`) that uninstalls the application from every device the list governs whenever it is found, while enforcement is on; the removal dialog's checkbox and the inventory action | auto-remove, auto-uninstall for one application | In the policy editor the same flag is the rule's **Uninstall when found** toggle. **Auto-uninstall** is the policy-level option that covers every rule. **Stop removing** turns the flag off. |
+| **Found again** | a device where a removal cleared the application and the inventory reports it again | Removed, reinstalled | Read from the current inventory, never stored. "Reinstalled" claims a cause Breeze does not know. |
+| **Waiting for a maintenance window** | an automatic uninstall that is queued and that a maintenance window holds until the window ends | Held, Suppressed, plain Queued | Decided on the server by the claim path's own rule. A person's removal never waits for a window. **Remove from devices** on a title (Software Inventory) replaces the waiting uninstall. |
+| **Not reported** | a value that could exist and that the device or service has not sent | N/A, -, Unknown, blank | Drawn by `MissingValue` (`components/shared/states/`): the words in a column with a "Not reported" filter, a dash elsewhere, always the words for screen readers. **Unknown** is a value that arrived and that Breeze cannot read; **None** is a known empty value. |
+| **Not applicable** | a value this kind of object does not have, such as the agent version of a network asset | N/A, Not reported | Always a dash, with the words for screen readers. |
 | **Custom field** (51) | a field the MSP defines | UDF, attribute | |
 | **Preview feature** | a feature that is not finished and is hidden until a platform administrator switches it on for one partner (Administration → Preview features) or the server lists it in `BREEZE_PREVIEW_FEATURES` | beta feature, experimental, early access, hidden feature in UI copy | **Beta** is a different state: a finished feature that may still change. Previews are unsupported. |
 
 **Words people bring from other tools.** The palette finds the page on the left
-when the user types a word on the right. The palette has no synonym support
-today; this list is what it needs to cover.
+when the user types a word on the right. The words the palette knows are
+`NAV_KEYWORDS` in `apps/web/src/lib/paletteIndex.ts`; this list is what they need to cover.
 
 | Page | Also found by |
 |---|---|
@@ -259,6 +287,7 @@ today; this list is what it needs to cover.
 | AI governance | AI risk, governance, shadow AI |
 | Security Response | incident response, security incidents |
 | Action approvals | approvals |
+| Network | network monitoring, SNMP |
 
 Add a row whenever a second name for the same thing shows up in feedback.
 
@@ -297,8 +326,8 @@ reading `main` at 607be48c40, not from a browser, unless it says otherwise.
 | | The technician can… | Rules | Today |
 |---|---|---|---|
 | S1 | reach another customer's device from any page in one search, without touching the organization switcher | 10, 11 | Passes since v0.130.0 (#11803) |
-| S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Policies and devices only (#13114) |
-| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Partly: the application drawer is the shared device list (selection, bulk bar, row menu, Open in Devices; Deploy software on the selection). Running a script or removing the application from the drawer is not there yet (script runs need the Devices page's dialogs; removal ships with #8959). Not rerun in a browser yet (O3). |
+| S2 | from a site, open its policies, networks, software, alerts and custom fields without using the sidebar | 10, 13 | Partly. Run in a browser on 2026-12-19 on a local stack (#14514): from the site record, devices, policies, network map, network assets, network changes, baselines, printers, software inventory, alerts and tickets on the site's devices each open on that site, with counts that match the lists. Custom fields: not yet, site values wait for #3843. Network monitoring opens on one site since #14512; not yet run in a browser. Monitor definitions cannot open on one site (#14512). The network map fault found in that run (#14564) is fixed; the fix was not rerun in a browser. |
+| S3 | see ten devices with an unwanted application in Software Inventory, select them, and remove it or run a script, on that page | 1, 3, 5 | Partly. Removing passes, rerun in a browser on 2026-12-21 at `968fe77e63` (final walk of #14640) and corrected by #14796: the application drawer is the shared device list (selection, bulk bar, row menu, Open in Devices; Deploy software and Remove from devices on the selection, and the dialog removes exactly the ticked devices). From the titles list a row's Remove from devices, or one ticked title's, opens the same dialog, one line per organization with all organizations selected. The status line counts the removal by state, keeps a stopped removal's devices until they settle, and counts automatic uninstalls on a line of their own; Stop removal works from the line and the drawer; Keep removing and Stop removing work on a row and on ticked titles. Each count opens the drawer filtered to that state except "removed", which is plain text: a device that the removal cleared leaves the drawer (it no longer has the title), and one that reports the title again reads **Found again**. Running a script on the selection is not there yet (script runs need the Devices page's dialogs). |
 | S4 | filter devices to "has application X at version Y, on Windows", run a script on the result, and save the filter as a group from that page | 5, 6, 8 | Partly. The bulk run exists on the Devices list. Saving gives a "saved view" that nothing can target; the link to create a group does not carry the filter (#13117). |
 | S5 | apply a configuration policy to that group, then edit the rule and have the policy follow | 6 | Partly. An assignment takes a dynamic group, also a partner-wide one. Because the rule uses installed software, the group is accepted for patching, monitors and backup and refused for software policy, automation, remote access and maintenance (#9900). |
 | S6 | pin that group to the dashboard as a count that opens the list | 5, 6, 13 | Fails: the dashboard is a fixed layout (#13117, #6721) |
@@ -366,13 +395,13 @@ upper bounds, not an audit. Existing code is debt, not precedent.
 | 3 | `ActionMenu` | 2 lists | 11 hand-written row menus |
 | 4 | `lib/dateTimeFormat.ts` (240 files), `lib/i18n/format.ts` (114) | | 69 files call `toLocaleDateString` or `toLocaleTimeString`; about 104 local date formatters; 14 local `formatBytes`; two `formatNumber` |
 | 5 | none app-wide | billing shares one bar | ten lists have selection, most with a bar of their own |
-| 6 | `DeviceFilterBar`; device groups | filter bar on Devices and Alerts only; groups are taken by id by about twenty features | 71 files have their own search box; a second saved object (`saved_filters`) that nothing references; no way to save a list filter as a group; alert rules, reports and the dashboard take no group |
+| 6 | `FilterBar` (`components/shared/filter/`); device groups | the device lists and Alerts; groups are taken by id by about twenty features | 71 files have their own search box; a second saved object (`saved_filters`) that nothing references; no way to save a list filter as a group; alert rules, reports and the dashboard take no group |
 | 8 | `ScriptPickerModal` | device record and Devices list | no shared dialog for the other actions; no timing choice |
 | 9 | `runAction` | 499 files, enforced by test | the device record disables queued commands that the list allows |
 | 10 | `useOrgScope` | 19 files | 102 files read the selected organization directly; the Organization column is per-page logic |
 | 11 | nav registry test for settings | | no equivalent test for pages outside settings; no synonyms in the palette |
 | 12 | `useHashState` | 104 files | 24 files use the query string; several core lists keep filters in memory |
-| 13 | `PageHeader`, `OverflowTabs`, `SortableTh` | 12, 10 and 4 files | no record page uses `PageHeader`; 24 hand-written tab strips; three paging patterns (in-browser slice in about 15 files, offset or page in about 60, "load more" in 35) |
+| 13 | `RecordPage`, `PageHeader`, `OverflowTabs`, `SortableTh` | the site record; 12, 10 and 4 files | 18 record pages still draw a layout of their own (the guard's baseline); 24 hand-written tab strips; three paging patterns (in-browser slice in about 15 files, offset or page in about 60, "load more" in 35) |
 | 14 | `Dialog`, `Drawer`, `ConfirmDialog`, `DockShell` | 114, 20 and 129 files | up to 84 hand-written overlays; `window.confirm` in 22 files |
 | 15 | `EmptyState` | 17 files, none of the core lists | no shared loading or error state; 399 files draw their own spinner |
 
@@ -401,6 +430,8 @@ baseline and fails only on new ones:
 - no new component that renders its own table of devices (rule 1): every device
   list mounts `DeviceListView` (`apps/web/src/components/devices/list/DeviceListView.tsx`);
   enforced by `no-new-device-tables.test.ts` (and `no-new-fetch-all-devices.test.ts`);
+- no new local dash for a missing value (rule 15): use `MissingValue`; enforced by
+  `no-local-missing-value.test.ts`;
 - every page is in the nav registry or redirects (rule 11).
 
 Rules 3, 5 to 10 and 15 need a person or a browser run. They belong in the
@@ -428,7 +459,7 @@ Settled on 2026-12-04. The owner delegated these to the recommendations.
    `apps/web/src/lib/__tests__/`, sharing `uiCoherenceGuard.ts`, each with a
    shrink-only baseline in `baselines/<name>.txt` (one path per line, sorted;
    a new offender or a stale entry fails): `no-window-confirm`,
-   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`,
+   `no-fixed-inset-overlay`, `no-locale-date-time`, `no-handwritten-tablist`, `no-handwritten-list-search`,
    and `no-orphan-pages` (rule 11, against the `Sidebar.tsx` nav; record pages
    with a `[param]` segment are exempt). Not built: the table-of-devices guard
    (waits for the list component), the retired-noun guard, and the local date

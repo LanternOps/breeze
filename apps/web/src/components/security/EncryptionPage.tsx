@@ -3,7 +3,7 @@ import "@/lib/i18n";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import type { FilterFieldDefinition } from "@breeze/shared";
-import { CircleDashed, HardDrive, Lock } from "lucide-react";
+import { CircleDashed, CircleHelp, HardDrive, Lock } from "lucide-react";
 import { formatNumber } from "@/lib/utils";
 import type { DeviceRow } from "../../lib/deviceList/types";
 import type { DeviceAction } from "../devices/list/deviceActions";
@@ -16,6 +16,7 @@ import EncryptionDetailsDrawer from "./EncryptionDetailsDrawer";
 import { encryptionMethodLabel, encryptionStatusLabel } from "./encryptionLabels";
 import {
   Blank,
+  NotReported,
   Pill,
   SecurityDeviceList,
   osQuickFilters,
@@ -29,6 +30,7 @@ import {
 import { NOT_REPORTED_CONDITION, useSecurityTiles, type TileConditions } from "./securityTiles";
 
 type T = TFunction<"security">;
+type MethodTile = "bitlocker" | "filevault" | "luks" | "none" | "unknown" | "other";
 
 /** Preference key of the list. */
 export const ENCRYPTION_LIST_ID = "security.encryption";
@@ -38,15 +40,18 @@ const isState = (value: string) => ({ field: "securityStatus.encryptionStatus", 
 const isMethod = (value: string) => ({ field: "securityStatus.encryptionMethod", operator: "equals", value }) as const;
 
 /**
- * The tiles (#13852), one counts request: the three states and "Not reported"
- * are the status quick filters' conditions and partition the list, so their
- * sum is the total; the methods are the method filter's. A method is `none`
- * exactly when the device is unencrypted, so that tile is the unencrypted count.
+ * The tiles (#13852): the four states and "Not reported" are the status quick
+ * filters' conditions and partition the list, so their sum is the total; the
+ * methods are the method filter's. `stateUnknown` is a report whose state could
+ * not be read; its method is `unknown` too, so `unknown` counts it as well. A
+ * method is `none` exactly when the device is unencrypted, so that tile is the
+ * unencrypted count.
  */
 export const ENCRYPTION_TILES = {
   encrypted: isState("encrypted"),
   partial: isState("partial"),
   unencrypted: isState("unencrypted"),
+  stateUnknown: isState("unknown"),
   notReported: NOT_REPORTED_CONDITION,
   bitlocker: isMethod("bitlocker"),
   filevault: isMethod("filevault"),
@@ -58,6 +63,7 @@ const STATUS_TONE: Record<string, PillTone> = {
   encrypted: "green",
   partial: "amber",
   unencrypted: "red",
+  unknown: "slate",
 };
 
 export const ENCRYPTION_DEFAULT_COLUMNS: readonly string[] = [
@@ -99,9 +105,10 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
       exportProjection: { projection: 'securityStatus', field: 'encryptionStatus' },
       exportValue: (row) => securityStatusOf(row)?.encryptionStatus ?? null,
       cell: (row) => {
-        const state = securityStatusOf(row)?.encryptionStatus;
-        // A device with no security report is blank, never "Unencrypted" (#13852).
-        if (!state) return <Blank testId={`encryption-status-${row.id}`} />;
+        const status = securityStatusOf(row);
+        const state = status?.encryptionStatus;
+        // A device with no security report is "Not reported", never "Unencrypted" (#13852).
+        if (!state) return status ? <NotReported testId={`encryption-status-${row.id}`} t={t} /> : <Blank testId={`encryption-status-${row.id}`} />;
         return (
           <Pill tone={STATUS_TONE[state] ?? "slate"} testId={`encryption-status-${row.id}`}>
             {encryptionStatusLabel(state, t)}
@@ -128,7 +135,7 @@ export function encryptionColumns(t: T): ListColumn<DeviceRow>[] {
           return <Pill tone="green" testId={testId}>{t("security:securityEncryptionPage.escrowed")}</Pill>;
         }
         // A key is expected where something is encrypted, except on Linux; a
-        // device with no security report is not known to be encrypted.
+        // device with no security report, or an unknown state, is not known to be.
         const encrypted = status.encryptionStatus === "encrypted" || status.encryptionStatus === "partial";
         if (encrypted && row.os !== "linux") {
           return <Pill tone="red" testId={testId}>{t("security:securityEncryptionPage.missing")}</Pill>;
@@ -151,11 +158,12 @@ const ENCRYPTION_METHODS = ["bitlocker", "filevault", "luks", "zfs", "none", "un
 export function encryptionFilterFields(t: T): FilterFieldDefinition[] {
   return [
     securityFilterField("encryptionStatus", t("security:securityEncryptionPage.status"), {
-      values: ["encrypted", "partial", "unencrypted"],
+      values: ["encrypted", "partial", "unencrypted", "unknown"],
       labels: {
         encrypted: t("security:securityEncryptionPage.encrypted"),
         partial: t("security:securityEncryptionPage.partial"),
         unencrypted: t("security:securityEncryptionPage.unencrypted"),
+        unknown: t("security:securityEncryptionPage.unknown"),
       },
     }),
     securityFilterField("encryptionMethod", t("security:securityEncryptionPage.method"), {
@@ -189,7 +197,7 @@ export default function EncryptionPage() {
   const filterFields = useMemo(() => encryptionFilterFields(t), [t]);
   const quickFilters = useMemo(
     () => [
-      ...(["encrypted", "partial", "unencrypted"] as const).map((state) =>
+      ...(["encrypted", "partial", "unencrypted", "unknown"] as const).map((state) =>
         quickFilter(`status-${state}`, t(/* i18n-dynamic */ `securityEncryptionPage.${state}`), {
           field: "securityStatus.encryptionStatus",
           operator: "equals",
@@ -208,15 +216,16 @@ export default function EncryptionPage() {
       }),
       // The rows whose Recovery Key cell reads Missing: no escrowed key where
       // one is expected, which is on an encrypted or partial device that is
-      // not Linux (the column's rule). "Not unencrypted" is encrypted or
-      // partial (the projection has no other state). Both are notEquals, so
-      // the status and OS chips' own choices stay theirs.
+      // not Linux (the column's rule). Neither unencrypted nor unknown is
+      // encrypted or partial (the projection has no other state). All are
+      // notEquals, so the status and OS chips' own choices stay theirs.
       quickFilter(
         "escrow-missing",
         t("securityEncryptionPage.keyMissing"),
         { field: "securityStatus.recoveryKeyEscrowed", operator: "equals", value: false },
         [
           { field: "securityStatus.encryptionStatus", operator: "notEquals", value: "unencrypted" },
+          { field: "securityStatus.encryptionStatus", operator: "notEquals", value: "unknown" },
           { field: "osType", operator: "notEquals", value: "linux" },
         ],
       ),
@@ -273,10 +282,19 @@ export default function EncryptionPage() {
   // never a fabricated 0 (#2485).
   const stat = (value: number | undefined) => (summary && value !== undefined ? formatNumber(value) : "—");
   // The states and "Not reported" are the whole list.
-  const total = summary ? summary.encrypted + summary.partial + summary.unencrypted + summary.notReported : undefined;
-  const methodCount = (id: "bitlocker" | "filevault" | "luks" | "none" | "unknown") =>
-    summary ? (id === "none" ? summary.unencrypted : summary[id]) : undefined;
-  const methodTile = (id: "bitlocker" | "filevault" | "luks" | "none" | "unknown", label: string) => (
+  const total = summary
+    ? summary.encrypted + summary.partial + summary.unencrypted + summary.stateUnknown + summary.notReported
+    : undefined;
+  // Other has no count of its own. A method is none exactly when the device is
+  // unencrypted, so every device in another state has one of the named methods,
+  // Unknown or another, and Other is what those leave. A device with no report
+  // is in no state.
+  const otherCount = summary
+    ? Math.max(0, summary.encrypted + summary.partial + summary.stateUnknown - summary.bitlocker - summary.filevault - summary.luks - summary.unknown)
+    : undefined;
+  const methodCount = (id: MethodTile) =>
+    summary ? (id === "none" ? summary.unencrypted : id === "other" ? otherCount : summary[id]) : undefined;
+  const methodTile = (id: MethodTile, label: string) => (
     <div className="rounded-md border bg-muted/30 p-3 text-center" data-testid={`encryption-method-${id}`}>
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-lg font-semibold">{stat(methodCount(id))}</p>
@@ -287,7 +305,7 @@ export default function EncryptionPage() {
     <div className="space-y-6" data-testid="encryption-page">
       {header(true)}
 
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={Lock}
           label={t("securityEncryptionPage.totalDevices")}
@@ -316,6 +334,12 @@ export default function EncryptionPage() {
           variant={summary ? "danger" : "default"}
         />
         <SecurityStatCard
+          icon={CircleHelp}
+          label={t("securityEncryptionPage.unknown")}
+          testId="encryption-state-unknown"
+          value={stat(summary?.stateUnknown)}
+        />
+        <SecurityStatCard
           icon={CircleDashed}
           label={t("security:securityDeviceList.notReported")}
           testId="encryption-state-not-reported"
@@ -323,12 +347,13 @@ export default function EncryptionPage() {
         />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
         {methodTile("bitlocker", t("securityEncryptionPage.bitlocker"))}
         {methodTile("filevault", t("securityEncryptionPage.filevault"))}
         {methodTile("luks", t("securityEncryptionPage.luks"))}
         {methodTile("none", t("securityEncryptionPage.none"))}
         {methodTile("unknown", t("securityEncryptionPage.unknown"))}
+        {methodTile("other", t("securityEncryptionPage.other"))}
       </div>
 
       {error && (

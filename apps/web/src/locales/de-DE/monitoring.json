@@ -36,6 +36,15 @@
       "toggle": "Monitor konnte nicht aktualisiert werden"
     },
     "deleteConfirm": "Monitor {{name}} löschen? Die zugehörige Alarmregel und die Reaktionsautomatisierung werden ebenfalls entfernt.",
+    "bulk": {
+      "codeNotFound": "Nicht mehr vorhanden oder nicht zugänglich",
+      "codeOwnershipForbidden": "Mit Ihren Zugriffsrechten nicht erlaubt",
+      "codeHasDependents": "Wird noch verwendet",
+      "codeValidationFailed": "Die gespeicherten Einstellungen sind nicht mehr gültig",
+      "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
+      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt."
+    },
     "builtIn": "Integriert",
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
@@ -157,7 +166,8 @@
       "generic": "Ein Fehler ist aufgetreten",
       "invalidCondition": "Einige Bedingungswerte fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
       "invalidResponses": "Einige Reaktionseinstellungen fehlen oder liegen außerhalb des zulässigen Bereichs. Es wurde nichts gespeichert.",
-      "restartServiceRequiresName": "Der Dienstneustart erfordert einen Dienstnamen."
+      "restartServiceRequiresName": "Der Dienstneustart erfordert einen Dienstnamen.",
+      "attachments": "Die Liste der Richtlinien konnte nicht aktualisiert werden."
     },
     "saved": "Monitor gespeichert",
     "deleted": "Monitor gelöscht",
@@ -237,6 +247,18 @@
       "replaceCustom": "Ersetzen",
       "invalid": "Einer der Werte der Wiederherstellungsbedingung ist ungültig.",
       "customUnusable": "Diese Bedingung kann nicht ausgewertet werden, daher werden die Alarme dieses Monitors nicht automatisch aufgehoben. Ersetzen Sie sie, um das zu beheben."
+    },
+    "load": {
+      "notFound": "Dieser Monitor wurde nicht gefunden. Möglicherweise wurde er gelöscht.",
+      "noAccess": "Sie haben keinen Zugriff auf diesen Monitor.",
+      "reloadFailed": "Der Monitor konnte nicht erneut geladen werden. Ihre Änderungen sind weiterhin im Formular."
+    },
+    "pickers": {
+      "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
+      "softwareFailed": "Die Softwaretitel konnten nicht geladen werden.",
+      "aiAgentsFailed": "Die KI-Agenten konnten nicht geladen werden.",
+      "truncated": "Nur die ersten {{shown}} Einträge werden aufgeführt.",
+      "unknownPolicy": "Unbekannte Eskalationsrichtlinie ({{id}})"
     }
   },
   "kinds": {
@@ -272,6 +294,9 @@
     "level": "Ebene",
     "sourcePattern": "Quelle entspricht",
     "messagePattern": "Nachricht entspricht",
+    "eventIds": "Windows-Ereignis-IDs",
+    "eventIdsHint": "Optional. Durch Kommas getrennt, zum Beispiel 4625, 4740. Es werden nur Windows-Ereignisse mit diesen IDs gezählt; leer lassen, um jedes Ereignis zu zählen.",
+    "eventIdsInvalid": "Geben Sie ganze Zahlen von 0 bis 65535 ein, durch Kommas getrennt.",
     "countThreshold": "Vorkommen",
     "windowMinutes": "Innerhalb (Minuten)",
     "serviceName": "Dienstname",
@@ -410,7 +435,8 @@
       "attach": "Monitor konnte nicht angehängt werden",
       "detach": "Monitor konnte nicht gelöst werden",
       "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
-      "loadMonitors": "Monitore konnten nicht geladen werden."
+      "loadMonitors": "Monitore konnten nicht geladen werden.",
+      "loadPolicies": "Konfigurationsrichtlinien konnten nicht geladen werden."
     },
     "partnerWideGroups": "Alle Org. (partnerweit)",
     "organizationGroups": "Organisationsgruppen"
@@ -456,7 +482,8 @@
     "errors": {
       "fetch": "Alarmregeln konnten nicht geladen werden",
       "convert": "Regel konnte nicht umgewandelt werden"
-    }
+    },
+    "truncated": "Nicht alle Regeln werden aufgeführt. Konvertieren Sie die hier angezeigten Regeln und öffnen Sie diese Liste dann erneut, um die übrigen zu sehen."
   },
   "builtInRules": {
     "title": "Integrierte Alarme",
@@ -816,7 +843,8 @@
       "days_many": "~{{count}} Tage",
       "capped": "180+ Tage",
       "basis": "{{from}} % auf {{to}} % in {{days}} Tagen",
-      "learning": "Benötigt Messwerte aus mindestens 7 Tagen"
+      "learning": "Benötigt Messwerte aus mindestens 7 Tagen",
+      "historyTooLong": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen"
     },
     "actions": {
       "setUp": "Überwachung einrichten",
@@ -826,7 +854,8 @@
     "empty": {
       "noPrinters": "Noch keine Drucker gefunden",
       "noPrintersHint": "Führen Sie eine Netzwerkerkennung aus, um Drucker zu finden",
-      "noMatch": "Keine Drucker entsprechen diesen Filtern"
+      "noMatch": "Keine Drucker entsprechen diesen Filtern",
+      "runsOutUnknown": "Es ist nicht bekannt, bei welchen Druckern in 14 Tagen etwas aufgebraucht ist"
     },
     "truncated": "Die ersten {{count}} Drucker werden angezeigt. Wählen Sie eine Organisation, um den Rest zu sehen.",
     "error": "Drucker konnten nicht geladen werden",
@@ -834,7 +863,8 @@
       "forbidden": "Sie haben in diesem Bereich keinen Zugriff auf Drucker."
     },
     "export": {
-      "truncated": "Dieser Export enthält nur die ersten {{count}} Drucker. Schränken Sie Organisation oder Standort ein, um den Rest zu exportieren."
+      "truncated": "Dieser Export enthält nur die ersten {{count}} Drucker. Schränken Sie Organisation oder Standort ein, um den Rest zu exportieren.",
+      "noEstimates": "Dieser Export enthält keine Schätzungen zum Aufbrauchen: Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen."
     },
     "usage": {
       "period": {
@@ -900,6 +930,7 @@
       "partial": "Teilzeitraum",
       "replaced": "Ersetztes Material",
       "notes": "Zählerhinweise"
-    }
+    },
+    "estimatesMissing": "Der Verlauf der Verbrauchsmaterialien ist zu lang zum Lesen, daher wird keine Schätzung zum Aufbrauchen angezeigt. Niedrige Bestände werden nur nach ihrem Füllstand gezählt. Wählen Sie eine Organisation oder einen Standort, um die Schätzungen zu sehen."
   }
 }

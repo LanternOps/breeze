@@ -66,6 +66,20 @@ describe('DeviceOneDriveTab', () => {
     expect(drift).toHaveTextContent('entitled but not mounted');
   });
 
+  it.each([
+    ['not_mounted', 'Not mounted'],
+    ['not_mounted_ambiguous', 'Not mounted (more than one library has this name)'],
+  ])('shows the agent drift code %s as words', async (code, words) => {
+    vi.mocked(api.fetchDeviceOneDriveState).mockResolvedValue({
+      ...STATE,
+      driftEntries: [{ libraryId: 'lib-1', displayName: 'Finance Library', reason: code }],
+    });
+    render(<DeviceOneDriveTab deviceId="d1" />);
+    const drift = await screen.findByTestId('onedrive-drift-0');
+    expect(drift).toHaveTextContent(words);
+    expect(drift).not.toHaveTextContent(code);
+  });
+
   it('reads a folder map or list the server stored as unknown (null) as unknown, not empty', async () => {
     vi.mocked(api.fetchDeviceOneDriveState).mockResolvedValue({
       ...STATE,

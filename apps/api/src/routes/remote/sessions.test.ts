@@ -122,6 +122,7 @@ vi.mock('../../db/schema', () => ({
     siteId: 'devices.siteId',
     agentId: 'devices.agentId',
     hostname: 'devices.hostname',
+    displayName: 'devices.displayName',
     osType: 'devices.osType',
   },
   deviceHardware: { deviceId: 'deviceHardware.deviceId', gpuModel: 'deviceHardware.gpuModel' },
@@ -736,6 +737,29 @@ describe('remote sessions — site-scope enforcement', () => {
       expect(await res.json()).toEqual({ error: 'Device not found or access denied', code: ERROR_CODES.ACCESS_DENIED });
     });
 
+    it('returns the device display name next to the hostname (#14589)', async () => {
+      const row = { ...makeRemoteSessionRow(DEVICE_IN_ALLOWED), status: 'disconnected', deviceDisplayName: 'Front Desk PC' };
+      rigSessionHistoryUnrestricted([row]);
+
+      const res = await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } });
+
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.data[0].device).toMatchObject({ hostname: 'host-1', displayName: 'Front Desk PC' });
+      const projection = vi.mocked(db.select).mock.calls.at(-1)![0] as Record<string, unknown>;
+      expect(projection).toHaveProperty('deviceDisplayName');
+    });
+
+    it('returns a null display name for a device that has none (#14589)', async () => {
+      const row = { ...makeRemoteSessionRow(DEVICE_IN_ALLOWED), status: 'disconnected', deviceDisplayName: null };
+      rigSessionHistoryUnrestricted([row]);
+
+      const res = await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } });
+
+      const body = await res.json();
+      expect(body.data[0].device).toMatchObject({ hostname: 'host-1', displayName: null });
+    });
+
     it('narrows session history and stats to the caller allowed sites', async () => {
       const row = { ...makeRemoteSessionRow(DEVICE_IN_ALLOWED), status: 'disconnected' };
       const { statsWhere, listWhere } = rigSessionHistory(
@@ -776,6 +800,52 @@ describe('remote sessions — site-scope enforcement', () => {
       expect(db.select).toHaveBeenCalledTimes(2);
       expect(statsWhere).toHaveBeenCalledTimes(1);
       expect(listWhere).toHaveBeenCalledTimes(1);
+    });
+
+    const reads = (condition: unknown, needle: string): boolean => {
+      const seen = new Set<unknown>();
+      const walk = (node: unknown): boolean => {
+        if (typeof node === 'string') return node === needle;
+        if (!node || typeof node !== 'object' || seen.has(node)) return false;
+        seen.add(node);
+        return Object.values(node).some(walk);
+      };
+      return walk(condition);
+    };
+
+    it('searches the device name in the rows and in the totals, with the wildcards of the caller taken as text', async () => {
+      const { statsWhere, listWhere } = rigSessionHistoryUnrestricted([]);
+
+      const res = await app.request(`/remote/sessions/history?search=${encodeURIComponent(' desk_1 ')}`, {
+        headers: { Authorization: 'Bearer t' },
+      });
+
+      expect(res.status).toBe(200);
+      expect(reads(statsWhere.mock.calls[0]![0], '%desk\\_1%')).toBe(true);
+      expect(reads(listWhere.mock.calls[0]![0], '%desk\\_1%')).toBe(true);
+    });
+
+    it('sends the bytes of all sessions that match, and null when no session reported any', async () => {
+      const { statsWhere } = rigSessionHistoryUnrestricted([]);
+      statsWhere.mockResolvedValue([{ count: 250, totalDuration: 90, avgDuration: 45, totalBytes: '9007199' }]);
+      const get = async () => (await app.request('/remote/sessions/history', { headers: { Authorization: 'Bearer t' } })).json();
+      expect((await get()).stats).toEqual({
+        totalSessions: 250, totalDurationSeconds: 90, avgDurationSeconds: 45, totalBytesTransferred: 9007199,
+      });
+
+      rigSessionHistoryUnrestricted([]);
+      expect((await get()).stats.totalBytesTransferred).toBeNull();
+    });
+
+    it.each(['startDate', 'endDate'])('refuses a %s it cannot read with 400', async (name) => {
+      const res = await app.request(`/remote/sessions/history?${name}=soon`, { headers: { Authorization: 'Bearer t' } });
+      expect(res.status).toBe(400);
+    });
+
+    it('reads an empty date as no date', async () => {
+      rigSessionHistoryUnrestricted([]);
+      const res = await app.request('/remote/sessions/history?startDate=&endDate=', { headers: { Authorization: 'Bearer t' } });
+      expect(res.status).toBe(200);
     });
 
     // #5537 — this is the endpoint SessionHistory.tsx renders, so

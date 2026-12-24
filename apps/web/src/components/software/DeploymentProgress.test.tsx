@@ -195,6 +195,26 @@ describe("DeploymentProgress", () => {
     expect(screen.getByTestId("deployment-tile-failed")).toHaveTextContent("1");
   });
 
+  it("shows the device display name, falling back to the hostname (#14316)", async () => {
+    routeFetch({
+      detail: detailPayload("completed", { pending: 0, inProgress: 0, completed: 2, failed: 0, total: 2 }),
+      results: {
+        data: [
+          { ...RESULT_COMPLETED, id: "res-named", deviceDisplayName: "Front Desk PC" },
+          { ...RESULT_COMPLETED, id: "res-plain", deviceId: "device-2", hostname: "WS-02", deviceDisplayName: null },
+        ],
+        total: 2,
+      },
+    });
+
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+
+    expect(await screen.findByText("Front Desk PC")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "WS-01" })).toBeNull();
+    expect(screen.getByText("WS-01")).toHaveAttribute("title", "WS-01");
+    expect(screen.getByText("WS-02")).toBeInTheDocument();
+  });
+
   it("polls every 5s while in_progress", async () => {
     vi.useFakeTimers();
     let detailCalls = 0;
@@ -367,7 +387,7 @@ describe("DeploymentProgress", () => {
       detail: detailPayload("pending", { pending: 2, total: 2 }),
       onMutation: (url) => {
         mutations.push(url);
-        return { data: {}, cancelledQueuedCommands: 2 };
+        return { ...detailPayload("cancelled", { cancelled: 2, total: 2 }), cancelledQueuedCommands: 2 };
       },
     });
 
@@ -375,6 +395,12 @@ describe("DeploymentProgress", () => {
     await screen.findByText("Chrome Rollout");
 
     fireEvent.click(screen.getByTestId("deployment-cancel"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Cancel Chrome Rollout?");
+    expect(dialog).toHaveTextContent("2 devices have no result yet");
+    expect(dialog).toHaveTextContent(/already sent to a device .* is not stopped/i);
+    expect(mutations).toEqual([]);
+    fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
     await waitFor(() =>
       expect(mutations).toContain(`/software/deployments/${DEP_ID}/cancel?orgId=org-1`),
     );
@@ -385,6 +411,50 @@ describe("DeploymentProgress", () => {
     await waitFor(() =>
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
     );
+  });
+
+  it.each<[string, unknown, Record<string, string>]>([
+    ["the deployment had ended", detailPayload("completed", { completed: 2, total: 2 }),
+      { type: "info", message: "Nothing was cancelled: the deployment had already ended." }],
+    ["there was no answer", null,
+      { type: "warning", message: "The server did not answer, so it is not known whether the deployment was cancelled. Its status is read again." }],
+  ])("does not say that it was cancelled when %s", async (_name, answer, toast) => {
+    routeFetch({
+      detail: detailPayload("pending", { pending: 2, total: 2 }),
+      onMutation: () => { if (!answer) throw new Error("offline"); return answer; },
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel"));
+    const reads = fetchMock.mock.calls.length;
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(toast));
+    expect(showToast).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(reads + 1));
+  });
+
+  it("does not ask again by itself after the deployment ended under the open question", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let status = "pending";
+    routeFetch({
+      get detail() {
+        return status === "failed"
+          ? detailPayload("failed", { failed: 2, total: 2 })
+          : detailPayload("pending", { pending: 2, total: 2 });
+      },
+      onMutation: () => {
+        status = "pending";
+        return { data: {} };
+      },
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel"));
+    await screen.findByRole("dialog");
+    status = "failed";
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEPLOYMENT_POLL_INTERVAL_MS); });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByTestId("deployment-retry-failed"));
+    expect(await screen.findByTestId("deployment-cancel")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("hides Cancel once the deployment is terminal", async () => {
@@ -698,5 +768,214 @@ describe("DeploymentProgress — vendor output beside the exit code (#10307)", (
 
     expect(screen.queryByTestId(`deployment-result-output-${RESULT_COMPLETED.id}`)).toBeNull();
     expect(screen.queryByTestId(`deployment-result-output-${RESULT_FAILED_NO_HOSTNAME.id}`)).toBeNull();
+  });
+});
+
+describe("DeploymentProgress — more devices than one page (#14905)", () => {
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToast.mockReset();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  type Device = { id: string; status: string; errorMessage?: string };
+  /** 450 devices in the order of the server; every hundredth one failed. */
+  const fleet = (): Device[] => Array.from({ length: 450 }, (_, i) => ({ id: `r${i}`, status: i % 100 === 99 ? "failed" : "completed" }));
+
+  /** Answers as the route does: status, limit, offset and the total of that filter. */
+  function serve(devices: () => Device[], status = "in_progress", intercept?: (params: URLSearchParams) => Promise<Response> | undefined, counts: Parameters<typeof detailPayload>[1] = { completed: 446, failed: 4, total: 450 }) {
+    fetchMock.mockImplementation((url: string) => {
+      const [path, search] = url.split("?");
+      if (!path!.endsWith("/results")) return Promise.resolve(jsonResponse(detailPayload(status, counts)));
+      const params = new URLSearchParams(search);
+      const caught = intercept?.(params);
+      if (caught) return caught;
+      const rows = devices().filter((device) => !params.has("status") || device.status === params.get("status"));
+      const offset = Number(params.get("offset") ?? 0);
+      return Promise.resolve(jsonResponse({
+        data: rows.slice(offset, offset + Number(params.get("limit"))).map((device) => ({
+          ...RESULT_COMPLETED, ...device, deviceId: `device-${device.id}`, hostname: `HOST-${device.id}`,
+        })),
+        total: rows.length,
+      }));
+    });
+  }
+  const rowIds = () => screen.queryAllByTestId(/^deployment-result-row-/).map((row) => row.dataset.testid!.replace("deployment-result-row-", ""));
+  const resultReads = () => fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("/results"));
+  const ids = (from: number, to: number) => fleet().slice(from, to).map((device) => device.id);
+  const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(DEPLOYMENT_POLL_INTERVAL_MS); });
+
+  it("says which of how many it shows, and pages through all of them", async () => {
+    serve(fleet, "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    expect(await screen.findByTestId("deployment-results-pager-range")).toHaveTextContent("1–200 of 450");
+    expect(rowIds()).toEqual(ids(0, 200));
+    expect(resultReads()).toEqual([`/software/deployments/${DEP_ID}/results?limit=200`]);
+
+    fireEvent.click(screen.getByTestId("deployment-results-pager-page-3"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(400, 450)));
+    expect(screen.getByTestId("deployment-results-pager-range")).toHaveTextContent("401–450 of 450");
+    expect(resultReads().at(-1)).toBe(`/software/deployments/${DEP_ID}/results?limit=200&offset=400`);
+  });
+
+  it("has no pager when everything is on screen", async () => {
+    serve(() => fleet().slice(0, 200));
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    expect(screen.queryByTestId("deployment-results-pager-range")).not.toBeInTheDocument();
+  });
+
+  it("stays on the page when the timer reads again, and shows no device twice", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let devices = fleet();
+    serve(() => devices);
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-results-pager-page-2"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(200, 400)));
+    const row = screen.getByTestId("deployment-result-row-r250");
+
+    devices = devices.map((device) => (device.id === "r250" ? { ...device, status: "failed" } : device));
+    await poll();
+    expect(resultReads().at(-1)).toContain("offset=200");
+    expect(rowIds()).toEqual(ids(200, 400));
+    // The same row, brought up to date in its place.
+    expect(screen.getByTestId("deployment-result-row-r250")).toBe(row);
+    expect(within(row).getByText("Failed")).toBeInTheDocument();
+  });
+
+  it("reaches the failed devices through the status, from page 1", async () => {
+    serve(fleet, "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-results-pager-page-2"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(200, 400)));
+    fireEvent.change(screen.getByTestId("deployment-results-status-filter"), { target: { value: "failed" } });
+    await waitFor(() => expect(rowIds()).toEqual(["r99", "r199", "r299", "r399"]));
+    expect(resultReads().at(-1)).toBe(`/software/deployments/${DEP_ID}/results?limit=200&status=failed`);
+    expect(resultReads().filter((url) => url.includes("status=failed"))).toHaveLength(1);
+  });
+
+  it("offers the statuses the server stores: a device at work is not finished", async () => {
+    serve(fleet, "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    const filter = await screen.findByTestId("deployment-results-status-filter");
+    expect(within(filter).getAllByRole("option").map((option) => [option.getAttribute("value"), option.textContent])).toEqual([
+      ["all", "All statuses"],
+      ["pending", "Not finished"],
+      ["completed", "Completed"],
+      ["failed", "Failed"],
+      ["cancelled", "Cancelled"],
+    ]);
+  });
+
+  it("says that no device has the status, and clears it", async () => {
+    serve(fleet, "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.change(await screen.findByTestId("deployment-results-status-filter"), { target: { value: "cancelled" } });
+    fireEvent.click(await screen.findByTestId("deployment-results-no-match-clear-filters"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(0, 200)));
+  });
+
+  it("drops an answer for the view that was left", async () => {
+    let answerPage2: (() => void) | undefined;
+    serve(fleet, "completed_with_errors", (params) => {
+      if (params.get("offset") !== "200") return undefined;
+      return new Promise((resolve) => {
+        answerPage2 = () => resolve(jsonResponse({ data: [{ ...RESULT_COMPLETED, id: "late" }], total: 450 }));
+      });
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-results-pager-page-2"));
+    // Page 1 is not shown as page 2 while that is read.
+    expect(rowIds()).toEqual([]);
+    fireEvent.click(screen.getByTestId("deployment-results-pager-page-3"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(400, 450)));
+    await act(async () => { answerPage2!(); });
+    expect(rowIds()).toEqual(ids(400, 450));
+  });
+
+  it("does not start a read on the timer while the last one has no answer", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let hold = false;
+    let release: (() => void) | undefined;
+    serve(fleet, "in_progress", () => hold
+      ? new Promise((resolve) => { release = () => resolve(jsonResponse({ data: [{ ...RESULT_COMPLETED, id: "slow" }], total: 450 })); })
+      : undefined);
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    hold = true;
+    await poll();
+    await poll();
+    expect(resultReads()).toHaveLength(2);
+    await act(async () => { release!(); });
+    expect(rowIds()).toEqual(["slow"]);
+  });
+
+  it("keeps the rows and says so when reading again fails; an unread page shows an error instead", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let fail = false;
+    serve(fleet, "in_progress", () => (fail ? Promise.resolve(jsonResponse({}, false)) : undefined));
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    fail = true;
+    await poll();
+    expect(await screen.findByTestId("deployment-results-stale")).toBeInTheDocument();
+    expect(rowIds()).toHaveLength(200);
+
+    fireEvent.click(screen.getByTestId("deployment-results-pager-page-2"));
+    expect(await screen.findByTestId("deployment-results-error")).toBeInTheDocument();
+    expect(rowIds()).toEqual([]);
+    fail = false;
+    fireEvent.click(screen.getByTestId("deployment-results-error-retry"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(200, 400)));
+    expect(screen.queryByTestId("deployment-results-stale")).not.toBeInTheDocument();
+  });
+
+  it("goes to the last page when the filtered list became shorter", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let devices: Device[] = fleet().map((device) => ({ ...device, status: "pending" }));
+    serve(() => devices);
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.change(await screen.findByTestId("deployment-results-status-filter"), { target: { value: "pending" } });
+    fireEvent.click(await screen.findByTestId("deployment-results-pager-page-3"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(400, 450)));
+    devices = devices.map((device, i) => (i < 300 ? { ...device, status: "completed" } : device));
+    await poll();
+    await waitFor(() => expect(rowIds()).toEqual(ids(300, 450)));
+  });
+
+  it("does not present the devices without a package manager on one page as those of the deployment", async () => {
+    serve(() => fleet().map((device) => ({ ...device, errorMessage: device.id === "r1" ? RESULT_MANAGER_UNAVAILABLE.errorMessage : undefined })), "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    expect(await screen.findByTestId("deployment-manager-unavailable-summary")).toHaveTextContent("Counted on this page only.");
+  });
+
+  it("says what it looked at when no device of this page lacks a package manager but others can", async () => {
+    serve(() => fleet().map((device) => ({ ...device, errorMessage: device.id === "r399" ? RESULT_MANAGER_UNAVAILABLE.errorMessage : undefined })), "completed_with_errors");
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    expect(await screen.findByTestId("deployment-manager-unavailable-summary"))
+      .toHaveTextContent("No device on this page is missing its package manager. The other pages are not counted.");
+    // One page with every failed device: nothing is left out, so nothing is said.
+    serve(() => fleet(), "completed_with_errors");
+    fireEvent.change(screen.getByTestId("deployment-results-status-filter"), { target: { value: "failed" } });
+    await waitFor(() => expect(rowIds()).toHaveLength(4));
+    expect(screen.queryByTestId("deployment-manager-unavailable-summary")).not.toBeInTheDocument();
+  });
+
+  it("says nothing of package managers while the server has no failed device", async () => {
+    serve(fleet, "in_progress", undefined, { completed: 450, failed: 0, total: 450 });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    await waitFor(() => expect(rowIds()).toHaveLength(200));
+    expect(screen.queryByTestId("deployment-manager-unavailable-summary")).not.toBeInTheDocument();
+  });
+
+  it("starts another deployment at its first page without a status", async () => {
+    serve(fleet, "completed_with_errors");
+    const { rerender } = render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-results-pager-page-2"));
+    await waitFor(() => expect(rowIds()).toEqual(ids(200, 400)));
+    rerender(<DeploymentProgress deploymentId="dep-2" />);
+    await waitFor(() => expect(resultReads().at(-1)).toBe("/software/deployments/dep-2/results?limit=200"));
   });
 });

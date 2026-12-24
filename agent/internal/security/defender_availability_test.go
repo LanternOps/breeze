@@ -415,6 +415,11 @@ func TestParseDefenderStatusFields(t *testing.T) {
 			want: DefenderStatus{Enabled: true, DefinitionsUpdatedAt: "2026-01-02T03:04:05Z"},
 		},
 		{
+			name: "passive Defender beside a third-party antivirus (#14481)",
+			json: `{"AMRunningMode":" EDR Block Mode ","AMServiceEnabled":true,"AntispywareEnabled":true,"AntivirusEnabled":true,"RealTimeProtectionEnabled":false}`,
+			want: DefenderStatus{Enabled: true, RunningMode: "EDR Block Mode"},
+		},
+		{
 			name: "everything off",
 			json: `{"AMServiceEnabled":false,"AntispywareEnabled":false,"AntivirusEnabled":false,"QuickScanEndTime":"not a date"}`,
 			want: DefenderStatus{LastQuickScan: "not a date"},

@@ -125,13 +125,29 @@ function presignClient(cfg: StorageProviderConfig) {
   return buildS3StorageClient(cfg, { requestChecksumCalculation: 'WHEN_REQUIRED', responseChecksumValidation: 'WHEN_REQUIRED' });
 }
 
+// One authorized destination per request. Mixed GET/upload batches use the
+// upload checksum options even when the first signed URL is a GET.
+export function createPresignBatch(cfg: StorageProviderConfig, uploads = true) {
+  let storage: ReturnType<typeof presignClient> | undefined;
+  return {
+    forConfig(config: StorageProviderConfig, getClient?: typeof presignClient) {
+      if (config !== cfg) throw new Error('Signing stopped because the storage configuration changed. Retry the batch.');
+      return storage ??= uploads || !getClient ? presignClient(cfg) : getClient(cfg);
+    },
+    destroy() {
+      storage?.client.destroy();
+    },
+  };
+}
+
+export type PresignBatch = ReturnType<typeof createPresignBatch>;
+
 async function presign(
-  cfg: StorageProviderConfig,
+  s3: ReturnType<typeof presignClient>['client'],
   command: PutObjectCommand | UploadPartCommand,
   headers: Record<string, string>,
   expiresInSeconds: number,
 ): Promise<PresignedWrite> {
-  const { client: s3 } = presignClient(cfg);
   const expiresIn = ttlSeconds(expiresInSeconds);
   const names = new Set(Object.keys(headers));
   const url = await (getSignedUrl as (...args: unknown[]) => Promise<string>)(s3, command, {
@@ -153,9 +169,10 @@ export async function presignPutObject(
   size: number,
   sse: WriteSse,
   opts: { expiresInSeconds: number; ifNoneMatch: boolean } & PutDigest,
+  batch?: PresignBatch,
 ): Promise<PresignedWrite> {
   assertSize(size, MAX_SINGLE_PUT_BYTES);
-  const { bucket } = client(cfg);
+  const { bucket, client: s3 } = batch?.forConfig(cfg) ?? presignClient(cfg);
   const headers: Record<string, string> = { 'content-length': String(size), ...sseHeaders(sse) };
   if (opts.ifNoneMatch) headers['if-none-match'] = '*';
   if (opts.sha256) headers['x-amz-checksum-sha256'] = opts.sha256;
@@ -169,7 +186,7 @@ export async function presignPutObject(
     ...sseInput(sse),
     ...(opts.ifNoneMatch ? { IfNoneMatch: '*' } : {}),
   });
-  return presign(cfg, command, headers, opts.expiresInSeconds);
+  return presign(s3, command, headers, opts.expiresInSeconds);
 }
 
 export async function presignUploadPart(
@@ -180,12 +197,13 @@ export async function presignUploadPart(
   size: number,
   expiresInSeconds: number,
   sha256?: string,
+  batch?: PresignBatch,
 ): Promise<PresignedWrite> {
   if (!Number.isInteger(partNumber) || partNumber < 1 || partNumber > MAX_PARTS) {
     throw new Error(`part number ${partNumber} is outside the allowed range`);
   }
   assertSize(size, MAX_SINGLE_PUT_BYTES);
-  const { bucket } = client(cfg);
+  const { bucket, client: s3 } = batch?.forConfig(cfg) ?? presignClient(cfg);
   const command = new UploadPartCommand({
     Bucket: bucket,
     Key: key,
@@ -196,7 +214,7 @@ export async function presignUploadPart(
   });
   const headers: Record<string, string> = { 'content-length': String(size) };
   if (sha256) headers['x-amz-checksum-sha256'] = sha256;
-  return presign(cfg, command, headers, expiresInSeconds);
+  return presign(s3, command, headers, expiresInSeconds);
 }
 
 /** Server-side encryption as storage reported it for a new object or upload (null: not reported). */
@@ -303,16 +321,18 @@ export function isHeadForbidden(err: unknown): boolean {
   return httpStatusOf(err) === 403;
 }
 
+export type HeadReader = ((key: string, signal?: AbortSignal) => Promise<HeadMetadata | null>) & { destroy?: () => void };
+
 export type HeadMetadata = { size: number; etag: string | null; sha256: string | null };
 
 /** Reuse one client across the batch. Preserve the provider's ETag and composite suffix verbatim. */
-export function createHeadReader(cfg: StorageProviderConfig) {
+export function createHeadReader(cfg: StorageProviderConfig): HeadReader {
   const { bucket, client: s3 } = client(cfg);
-  return async (key: string): Promise<HeadMetadata | null> => {
+  const read = async (key: string, signal?: AbortSignal): Promise<HeadMetadata | null> => {
     try {
       const out = await s3.send(new HeadObjectCommand({
         Bucket: bucket, Key: key, ChecksumMode: 'ENABLED',
-      }), bounded());
+      }), signal ? { abortSignal: signal } : bounded());
       const size = out.ContentLength;
       if (size === undefined || !Number.isSafeInteger(size) || size < 0) throw new Error('Invalid HEAD content length');
       return { size, etag: out.ETag ?? null, sha256: out.ChecksumSHA256 ?? null };
@@ -321,6 +341,7 @@ export function createHeadReader(cfg: StorageProviderConfig) {
       throw err;
     }
   };
+  return Object.assign(read, { destroy: () => s3.destroy() });
 }
 
 export async function listMultipartUploads(

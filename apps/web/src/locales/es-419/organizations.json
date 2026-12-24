@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Organización",
     "header": {
       "type": {
         "customer": "Cliente",
@@ -27,7 +26,6 @@
       "workHere": "Trabajar en esta organización",
       "workHereToast": "Cambiado a {{orgName}}",
       "settings": "Configuración",
-      "more": "Más acciones",
       "archive": "Archivar",
       "merge": "Fusionar",
       "restore": "Restaurar",
@@ -46,33 +44,9 @@
       "trust": "Centro de confianza",
       "activity": "Actividad"
     },
-    "comingSoon": {
-      "title": "Disponible pronto",
-      "description": "Esta pestaña llegará en la próxima actualización del registro de la organización."
-    },
     "devices": {
-      "loadError": "No se pudieron cargar los dispositivos de esta organización.",
-      "searchPlaceholder": "Buscar dispositivos",
-      "searchLabel": "Buscar dispositivos por nombre de host",
-      "statusFilterLabel": "Filtrar por estado",
-      "siteFilterLabel": "Filtrar por sitio",
       "noneEnrolled": "Aún no hay dispositivos inscritos en {{orgName}}",
-      "addDevice": "Agregar dispositivo",
-      "noMatches": "Ningún dispositivo coincide",
-      "clearFilters": "Borrar filtros",
-      "capNotice": "Se muestran los primeros {{limit}} dispositivos",
-      "openInDevices": "Abrir en Dispositivos",
-      "allStatuses": "Todos los estados",
-      "allSites": "Todos los sitios",
-      "status": {
-        "online": "En línea",
-        "offline": "Desconectado",
-        "maintenance": "Mantenimiento",
-        "decommissioned": "Quitado",
-        "quarantined": "En cuarentena",
-        "updating": "Actualizando",
-        "pending": "Pendiente"
-      }
+      "addDevice": "Agregar dispositivo"
     },
     "overview": {
       "tiles": {
@@ -87,9 +61,7 @@
         "invoicesOverdue_other": "{{count}} vencidas",
         "invoicesNothingDue": "Nada pendiente",
         "contacts": "Contactos",
-        "portalUsers": "Usuarios del portal",
-        "sites": "Sitios",
-        "lastActivity": "Última actividad"
+        "portalUsers": "Usuarios del portal"
       },
       "activity": {
         "title": "Actividad reciente",
@@ -100,8 +72,12 @@
       "criticalAlerts": {
         "title": "Alertas críticas abiertas",
         "empty": "No hay alertas críticas abiertas.",
+        "mismatch_one": "El resumen cuenta {{count}} alerta crítica abierta, pero la lista llegó vacía. Las alertas cambiaron mientras tanto.",
+        "mismatch_other": "El resumen cuenta {{count}} alertas críticas abiertas, pero la lista llegó vacía. Las alertas cambiaron mientras tanto.",
+        "more_one": "Se muestran {{shown}} de {{count}} alerta.",
+        "more_other": "Se muestran {{shown}} de {{count}} alertas.",
         "failed": "No se pudieron verificar las alertas críticas abiertas.",
-        "viewAll": "Ver todas las alertas"
+        "viewAll": "Ver todas las alertas críticas"
       },
       "lastActivity": "Última actividad {{date}}",
       "noSummary": "Los totales de resumen no están disponibles en este momento.",
@@ -125,6 +101,8 @@
     },
     "archived": {
       "banner": "Esta organización está archivada y es de solo lectura. Restáurela para realizar cambios.",
+      "restored": "Se restauró {{orgName}}.",
+      "restoreNotKnown": "No llegó ninguna respuesta, así que no se sabe si se restauró {{orgName}}. El registro se está leyendo de nuevo.",
       "restoreError": "No se pudo restaurar esta organización."
     },
     "lifecycle": {
@@ -143,8 +121,12 @@
       "empty": "No se encontraron informes ni ejecuciones de informes.",
       "definitionsTitle": "Definiciones de informes",
       "definitionsEmpty": "No hay definiciones de informes.",
+      "definitionsMore_one": "Se muestran {{shown}} de {{count}} definición de informe.",
+      "definitionsMore_other": "Se muestran {{shown}} de {{count}} definiciones de informes.",
       "runsTitle": "Ejecuciones recientes",
       "runsEmpty": "No hay ejecuciones de informes.",
+      "runsMore_one": "Ejecuciones más recientes: {{shown}} de {{count}}.",
+      "runsMore_other": "Ejecuciones más recientes: {{shown}} de {{count}}.",
       "lastGenerated": "Generado por última vez el {{date}}",
       "neverGenerated": "Nunca generado",
       "rowCount_one": "{{count}} fila",
@@ -155,16 +137,9 @@
       "description": "Los registros de organización son una vista a nivel de partner. Su inicio de sesión está limitado a una sola organización, por lo que no hay nada para cambiar aquí.",
       "action": "Ir al panel"
     },
-    "notFound": {
-      "title": "Organización no encontrada",
-      "description": "Esta organización no existe o ya no tiene acceso a ella.",
-      "action": "Volver a organizaciones"
-    },
     "error": {
-      "title": "No se pudo cargar esta organización",
-      "description": "Ocurrió un error al obtener el registro. Verifique su conexión e intente de nuevo."
+      "title": "No se pudo cargar esta organización"
     },
-    "loading": "Cargando organización…",
     "tickets": {
       "tabs": {
         "open": "Abiertos",
@@ -602,7 +577,35 @@
       "replace": "Reemplazar",
       "download": "Descargar",
       "delete": "Eliminar",
+      "deleteTitle": "¿Eliminar el documento?",
       "deleteConfirm": "¿Eliminar \"{{title}}\"? Esto quita el archivo y todas sus versiones anteriores. Esta acción no se puede deshacer.",
+      "portal": {
+        "showTitle": "¿Mostrar este documento en el portal?",
+        "showMessage": "“{{title}}” será visible para {{orgName}}: las personas con acceso al portal pueden abrirlo mientras los documentos estén activados en el portal.",
+        "showConfirm": "Mostrar en el portal",
+        "shown": "“{{title}}” ahora es visible para {{orgName}} en el portal.",
+        "hideTitle": "¿Ocultar este documento del portal?",
+        "hideMessage": "“{{title}}” dejará de ser visible para {{orgName}} en el portal. Se conserva en esta biblioteca.",
+        "hideNewestMessage": "Esta versión de “{{title}}” se ocultará del portal. {{orgName}} verá allí una versión anterior: {{files}}.",
+        "hideConfirm": "Ocultar del portal",
+        "hidden": "“{{title}}” ya no es visible para {{orgName}} en el portal.",
+        "hiddenOne": "Esta versión de “{{title}}” ahora está oculta en el portal.",
+        "hideStopped": "No se ocultaron todas las versiones: {{reason}}. Siguen marcadas como visibles en el portal: {{files}}.",
+        "hideNotKnown": "No llegó ninguna respuesta, así que no se sabe si {{file}} está oculto, y no se envió nada más. Siguen marcados como visibles en el portal: {{files}}. La lista se está leyendo de nuevo."
+      },
+      "earlier": {
+        "loading": "Leyendo las versiones anteriores…",
+        "visible": "Versiones anteriores marcadas como visibles en el portal:",
+        "hideToo": "Ocultar también las versiones anteriores",
+        "visibleDelete": "Versiones anteriores marcadas como visibles en el portal que se eliminan con él:",
+        "failedHide": "No se pudieron leer las versiones anteriores. Si una de ellas está marcada como visible, {{orgName}} la verá en el portal cuando se oculte esta.",
+        "failedDelete": "No se pudieron leer las versiones anteriores. Se eliminan con esta."
+      },
+      "notKnown": {
+        "show": "No llegó ninguna respuesta, así que no se sabe si “{{title}}” ya es visible en el portal. La lista se está leyendo de nuevo.",
+        "hide": "No llegó ninguna respuesta, así que no se sabe si “{{title}}” está oculto en el portal. La lista se está leyendo de nuevo.",
+        "delete": "No llegó ninguna respuesta, así que no se sabe si se eliminó “{{title}}”. La lista se está leyendo de nuevo."
+      },
       "edit": "Editar",
       "save": "Guardar",
       "cancel": "Cancelar",
@@ -613,6 +616,9 @@
         "description": "Descripción",
         "category": "Categoría",
         "portalVisible": "Visible en el portal del cliente",
+        "portalNowVisible": "Este documento pasó a ser visible en el portal mientras este formulario estaba abierto. Todavía no se cargó nada. Revise la casilla de arriba y presione Reemplazar otra vez.",
+        "portalNowHidden": "Este documento se ocultó del portal mientras este formulario estaba abierto. Todavía no se cargó nada. Revise la casilla de arriba y presione Reemplazar otra vez.",
+        "portalNotRead": "No se pudo comprobar si este documento es visible ahora en el portal. No se cargó nada. Inténtelo de nuevo.",
         "file": "Archivo",
         "fileHint": "PDF, JPEG, PNG o WebP, hasta 10 MB.",
         "replaceHint": "La versión actual se conserva como historial y el archivo nuevo pasa a ser la versión vigente."
@@ -655,10 +661,14 @@
       "toast": {
         "uploaded": "Documento subido",
         "replaced": "Nueva versión subida",
-        "updated": "Documento actualizado",
         "deleted": "Documento eliminado"
       }
     }
+  },
+  "orgRecordPage": {
+    "object": "organización",
+    "breadcrumb": "Organizaciones",
+    "forbidden": "No tiene acceso a esta organización."
   },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} organizaciones)",
@@ -706,7 +716,8 @@
       "openTicketsSub": "{{count}} SLA incumplidos",
       "pending": "Verificando organizaciones…",
       "partial": "No se pudieron verificar algunas organizaciones.",
-      "unlinked": "Sin vincular"
+      "unlinked": "Sin vincular",
+      "partialMark": "Los números con + no los incluyen."
     },
     "chips": {
       "noSite": "Sin sitio",
@@ -735,7 +746,7 @@
     "repair": {
       "sites": "Abrir la pestaña Sitios de {{orgName}}",
       "devices": "Abrir la pestaña Dispositivos de {{orgName}}",
-      "policies": "Abrir las políticas de configuración",
+      "policies": "Abrir las políticas de configuración de {{orgName}}",
       "contacts": "Abrir la pestaña Contactos de {{orgName}}",
       "settings": "Abrir la configuración de {{orgName}}",
       "billing": "Abrir la pestaña Facturación de {{orgName}}",
@@ -800,7 +811,8 @@
     "empty": {
       "title": "Aún no hay organizaciones",
       "description": "Agregue su primer cliente para empezar a seguir la configuración y los datos de la cuenta.",
-      "noMatches": "Ninguna organización coincide con tu búsqueda o filtro."
+      "noMatches": "Ninguna organización coincide con tu búsqueda o filtro.",
+      "noCheckedMatches": "Ninguna de las organizaciones verificadas coincide."
     },
     "archived": {
       "loading": "Cargando organizaciones archivadas…",
@@ -831,6 +843,20 @@
       "saveOrder": "No se pudo guardar el orden de la organización",
       "saveOrganization": "No se pudo guardar la organización",
       "readiness": "No se pudo verificar la preparación de algunas organizaciones."
+    },
+    "unchecked": {
+      "title_one": "No se pudo verificar {{count}} organización",
+      "title_other": "No se pudieron verificar {{count}} organizaciones",
+      "hint": "No aparecen en esta lista, aunque podrían corresponder a ella."
+    },
+    "mergeNotice": {
+      "dismiss": "Descartar",
+      "unknown": "No se pudo leer el progreso de la fusión de {{loser}} con {{survivor}}. La fusión continúa; vuelva a comprobar para ver cuándo termina.",
+      "running": "{{loser}} todavía se está fusionando con {{survivor}}.",
+      "done": "{{loser}} se fusionó con {{survivor}}.",
+      "failed": "{{loser}} no se fusionó con {{survivor}}.",
+      "check": "Volver a comprobar",
+      "notFound": "No se conoce el resultado de la fusión de {{loser}} con {{survivor}}: el servidor ya no tiene ningún registro de ella. Revise la lista de organizaciones a continuación."
     }
   },
   "shared": {

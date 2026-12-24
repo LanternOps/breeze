@@ -19,7 +19,7 @@ import {
   lineWorkedVsBilledNote,
   computeInvoiceProfit,
 } from './invoiceTypes';
-import { toCents, roundToCurrency } from '@breeze/shared';
+import { invoiceTotalsAtRate } from './invoiceTotals';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
 import PolishButton from '../catalog/PolishButton';
 import { listCatalog, type CatalogItem } from '../../lib/api/catalog';
@@ -126,43 +126,11 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   // flushed but not yet dropped by the refetch) — the server totals still
   // include those lines, so for that window Subtotal/Tax/Total would
   // contradict the table the user is looking at (the quote editor's
-  // optimisticTotals pattern). The math mirrors the API's
-  // computeInvoiceTotals (services/invoiceMath.ts) EXACTLY: sum the persisted
-  // lineTotal over customer-visible lines — bundle children persist
-  // lineTotal '0.00', so recomputing qty×price here would double-count them —
-  // then tax = taxable basis × the invoice's committed rate, one
-  // round-half-up at the cent boundary — and then each of subtotal/tax/total
-  // is rounded at the CURRENCY's minor unit (`roundToCurrency`), the total
-  // built from the already-rounded subtotal + tax. That last step is not
-  // decoration: dropping back to a 2-decimal-only `fromCents` is exactly the
-  // zero-decimal bug of #6441. Same inputs, same rounding: the optimistic
-  // figures can never settle different from the next GET.
+  // optimisticTotals pattern). Same function as the coming total below, at the
+  // invoice's committed rate, so the figures settle to exactly the next GET.
   const optimisticTotals = useMemo(() => {
     if (pendingDeletedLineIds.size === 0 && flushedDeletedLineIds.size === 0) return null;
-    let subtotalCents = 0;
-    let taxableCents = 0;
-    for (const l of lines) {
-      if (!l.customerVisible) continue;
-      const c = toCents(l.lineTotal);
-      subtotalCents += c;
-      if (l.taxable) taxableCents += c;
-    }
-    const rate = invoice.taxRate ? Number(invoice.taxRate) : 0;
-    // Tax rounds half-up at the classic cent boundary FIRST (rounding the
-    // major-unit float instead loses ties to FP noise), then the CURRENCY
-    // decides each figure's final boundary — and the total is built from the
-    // already-rounded subtotal + tax, exactly as computeInvoiceTotals does.
-    // `fromCents` alone never rounds at the currency's minor unit at all, so on
-    // a zero-decimal currency (JPY) it summed unrounded cents and landed the
-    // total a whole yen away from the next GET (#6441).
-    const taxCents = Math.floor(taxableCents * rate + 0.5);
-    const subtotal = roundToCurrency(subtotalCents / 100, currency);
-    const taxTotal = roundToCurrency(taxCents / 100, currency);
-    return {
-      subtotal,
-      taxTotal,
-      total: roundToCurrency(Number(subtotal) + Number(taxTotal), currency),
-    };
+    return invoiceTotalsAtRate(lines, invoice.taxRate, currency);
   }, [pendingDeletedLineIds, flushedDeletedLineIds, lines, invoice.taxRate, currency]);
   const railSubtotal = optimisticTotals?.subtotal ?? invoice.subtotal;
   const railTax = optimisticTotals?.taxTotal ?? invoice.taxTotal;
@@ -316,6 +284,8 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const [manualTaxable, setManualTaxable] = useState(false);
   const [catalog, setCatalog] = useState<CatalogItem[]>([]);
   const [catalogFailed, setCatalogFailed] = useState(false);
+  // An empty list is an answer only once the catalog was read.
+  const [catalogRead, setCatalogRead] = useState(false);
   const [picked, setPicked] = useState<CatalogItem | null>(null);
   const [pickQty, setPickQty] = useState('1');
 
@@ -336,6 +306,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
       if (!body || !Array.isArray(body.data)) throw new Error('malformed catalog response');
       setCatalog(body.data);
       setCatalogFailed(false);
+      setCatalogRead(true);
     } catch (err) {
       handleActionError(err, stableT('invoiceEditor.errors.loadCatalog'));
       setCatalogFailed(true);
@@ -675,21 +646,9 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
   const inheritedTaxPreview = useMemo(() => {
     const rate = effectiveTaxRate ? Number(effectiveTaxRate) : 0;
     if (!(rate > 0) || !noTaxRate || !hasTaxableLine) return null;
-    let taxableCents = 0;
-    for (const l of lines) {
-      if (!l.customerVisible || !l.taxable) continue;
-      taxableCents += toCents(l.lineTotal);
-    }
-    // Mirrors computeInvoiceTotals step for step, so the preview settles to
-    // exactly what issuing produces: round half-up at the classic cent boundary
-    // FIRST (rounding the major-unit float instead loses ties to FP noise), then
-    // let the CURRENCY decide each figure's final boundary — JPY rounds to whole
-    // units, so a preview built on 2-decimal `fromCents` alone would promise a
-    // fractional yen that issueInvoice will never produce.
-    const taxCents = Math.floor(taxableCents * rate + 0.5);
-    const tax = roundToCurrency(taxCents / 100, currency);
-    return { rate, tax, total: roundToCurrency(Number(railSubtotal) + Number(tax), currency) };
-  }, [effectiveTaxRate, noTaxRate, hasTaxableLine, lines, railSubtotal, currency]);
+    const { taxTotal, total } = invoiceTotalsAtRate(lines, effectiveTaxRate, currency);
+    return { rate, tax: taxTotal, total };
+  }, [effectiveTaxRate, noTaxRate, hasTaxableLine, lines, currency]);
 
   return (
     <div className="space-y-6" data-testid="invoice-editor">
@@ -877,7 +836,7 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
                   {t('invoiceEditor.addLine.retry')}
                 </button>
               </p>
-            ) : catalog.length === 0 ? (
+            ) : catalogRead && catalog.length === 0 ? (
               <p className="text-sm text-muted-foreground" data-testid="invoice-catalog-empty">
                 {t('invoiceEditor.addLine.noCatalogItems')}{' '}
                 <a href="/settings/catalog" className="underline hover:text-foreground">{t('invoiceEditor.addLine.addInCatalog')}</a>.

@@ -44,6 +44,11 @@ vi.mock('../../db', () => ({
 vi.mock('../../db/schema', () => ({
   patchPolicies: {},
   backupJobs: {
+    seedResult: 'backup_jobs.seed_result',
+    configId: 'backupJobs.configId',
+    featureLinkId: 'backupJobs.featureLinkId',
+    backupMode: 'backupJobs.backupMode',
+    catchUpUntil: 'backupJobs.catchUpUntil',
     id: 'backupJobs.id',
     orgId: 'backupJobs.orgId',
     deviceId: 'backupJobs.deviceId',
@@ -81,6 +86,7 @@ vi.mock('../../db/schema', () => ({
 }));
 
 vi.mock('drizzle-orm', () => ({
+  getTableColumns: (table: unknown) => table,
   and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   desc: (value: unknown) => ({ op: 'desc', value }),
@@ -117,10 +123,14 @@ vi.mock('../../services/auditEvents', () => ({
   writeRouteAudit: vi.fn(),
 }));
 
-vi.mock('../../services/backupJobCreation', () => ({
+vi.mock('../../services/backupJobCreation', async (importActual) => ({
+  ...(await importActual<typeof import('../../services/backupJobCreation')>()),
   createManualBackupJobIfIdle: vi.fn(),
   deviceHelperQueues: vi.fn().mockResolvedValue(true),
 }));
+
+const { readOpenSeedSelectionsMock } = vi.hoisted(() => ({ readOpenSeedSelectionsMock: vi.fn() }));
+vi.mock('../../services/backupSeedContinuation', () => ({ readOpenSeedSelections: readOpenSeedSelectionsMock }));
 
 vi.mock('../../services/featureConfigResolver', () => ({
   resolveBackupConfigForDevice: vi.fn(),
@@ -152,10 +162,30 @@ vi.mock('../../services/backupMetrics', () => ({
 import { createManualBackupJobIfIdle } from '../../services/backupJobCreation';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice } from '../../services/featureConfigResolver';
 import { jobsRoutes } from './jobs';
+import { writeRouteAudit } from '../../services/auditEvents';
 import { tenantReads, tenantStateByDevice } from '../../__tests__/tenantWorkFixture';
+
+const JOB_ID = '33333333-3333-4333-8333-333333333333';
+const SEED_JOB_ID = '44444444-4444-4444-8444-444444444444';
+const RUNNING_JOB_ID = '55555555-5555-4555-8555-555555555555';
+const OUTSIDE_JOB_ID = '66666666-6666-4666-8666-666666666666';
+const DEVICE_ID = '77777777-7777-4777-8777-777777777777';
 
 describe('backup jobs routes', () => {
   let app: Hono;
+
+  it.each([
+    ['GET', '/jobs/0c1fc9b7-', 'id'],
+    ['POST', '/jobs/0c1fc9b7-/cancel', 'id'],
+    ['POST', '/jobs/run/0c1fc9b7-', 'deviceId'],
+  ])('rejects a malformed path ID on %s %s', async (method, path, field) => {
+    const res = await app.request(path, { method, headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { [field]: [expect.any(String)] } },
+    });
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -189,8 +219,94 @@ describe('backup jobs routes', () => {
     app.route('/', jobsRoutes);
   });
 
+  // #7947 W8a moved the cancel body into services/backupJobCancel.ts; the row
+  // route keeps its responses.
+  describe('POST /jobs/:id/cancel responses', () => {
+    const job = (status: string) => ({
+      id: JOB_ID,
+      orgId: 'org-a',
+      deviceId: 'device-1',
+      status,
+      catchUpUntil: null,
+      createdAt: new Date('2026-11-04T05:00:00Z'),
+      updatedAt: new Date('2026-11-04T05:00:00Z'),
+    });
+    const wireUpdate = (rows: unknown[]) => {
+      updateMock.mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue(rows) }),
+        }),
+      } as any);
+    };
+
+    it('404 for a job not in the organization', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([]));
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: 'Job not found' });
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('403 when the device is in a site the user cannot reach', async () => {
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock
+        .mockReturnValueOnce(makeSelectChain([job('running')]))
+        .mockReturnValueOnce(makeSelectChain([{ siteId: SITE_B }]));
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ error: 'Access to this site denied' });
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['completed', 'cancelled'])('409 for a %s job', async (status) => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job(status)]));
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Job is not cancelable' });
+      expect(updateMock).not.toHaveBeenCalled();
+    });
+
+    it('409 when the job finished between the read and the update', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job('running')]));
+      wireUpdate([]);
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'Job is not cancelable' });
+    });
+
+    it('200 with the warning when a running job\'s stop signal was not delivered, and audits the cancel', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job('running')]));
+      wireUpdate([{ ...job('cancelled') }]);
+      removeQueuedBackupDispatchMock.mockResolvedValue(false);
+      queueBackupStopCommandMock.mockResolvedValue({ error: 'Backup stop could not be dispatched immediately' });
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        id: JOB_ID,
+        status: 'cancelled',
+        warning: 'Job marked as cancelled but the stop signal could not be delivered to the agent. The backup may still be running on the device.',
+      });
+      expect(writeRouteAudit).toHaveBeenCalledWith(expect.anything(), {
+        orgId: 'org-a',
+        action: 'backup.job.cancel',
+        resourceType: 'backup_job',
+        resourceId: JOB_ID,
+        details: { deviceId: 'device-1', dispatchRemoved: false, stopQueued: false },
+      });
+    });
+
+    it('200 with no warning when the stop signal was delivered', async () => {
+      selectMock.mockReturnValueOnce(makeSelectChain([job('running')]));
+      wireUpdate([{ ...job('cancelled') }]);
+      removeQueuedBackupDispatchMock.mockResolvedValue(false);
+      queueBackupStopCommandMock.mockResolvedValue({});
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      expect(await res.json()).not.toHaveProperty('warning');
+    });
+  });
+
   describe('POST /jobs/:id/cancel of a job waiting for its device (#11013)', () => {
-    const JOB_ID = '33333333-3333-4333-8333-333333333333';
     const pendingJob = (catchUpUntil: Date | null) => ({
       id: JOB_ID,
       orgId: 'org-a',
@@ -212,6 +328,14 @@ describe('backup jobs routes', () => {
       removeQueuedBackupDispatchMock.mockResolvedValue(false);
       queueBackupStopCommandMock.mockResolvedValue({});
     };
+
+    it('clears the writer phase when cancelling a running backup', async () => {
+      wireCancel({ ...pendingJob(null), status: 'running' });
+      const res = await app.request(`/jobs/${JOB_ID}/cancel`, { method: 'POST' });
+      expect(res.status).toBe(200);
+      const set = updateMock.mock.results[0]!.value.set.mock.calls[0][0];
+      expect(set.seedResult.strings.join('')).toContain("- 'seedPhase'");
+    });
 
     it('queues no stop: nothing was sent, and a pre-queue helper would stop the whole device', async () => {
       wireCancel(pendingJob(new Date(Date.now() + 3_600_000)));
@@ -284,6 +408,19 @@ describe('backup jobs routes', () => {
     }));
   });
 
+  it.each([
+    {status: 'checkpointed', laterSeries: true},
+    {status: 'failed', autoRefusal: 'parent_mismatch', errorLog: 'Server explanation'},
+  ])('passes $status details through both job reads', async fields => {
+    permissionsState = undefined;
+    const rows = [{job: makeJob(fields), siteId: null}];
+    selectMock.mockReturnValueOnce(makeSelectChain(rows)).mockReturnValueOnce(makeSelectChain(rows));
+    expect((await (await app.request('/jobs')).json()).data[0]).toMatchObject(fields);
+    expect(selectMock).toHaveBeenCalledTimes(1);
+    expect(await (await app.request(`/jobs/${JOB_ID}`)).json()).toMatchObject(fields);
+    expect(selectMock.mock.calls[0]![0].job).toMatchObject({laterSeries: expect.anything(), autoRefusal: expect.anything()});
+  });
+
   it('keeps unrestricted job list behavior unchanged', async () => {
     permissionsState = undefined;
     const jobsChain = makeSelectChain([
@@ -314,6 +451,47 @@ describe('backup jobs routes', () => {
     }));
   });
 
+  it('gives the hostname of its own beside the merged device name, in the list and the detail (#14760)', async () => {
+    permissionsState = undefined;
+    const named = { job: makeJob({ id: 'job-1' }), deviceName: 'Front Desk', deviceHostname: 'fd-01', siteId: null, configName: 'Primary Backup' };
+    const gone = { job: makeJob({ id: 'job-2' }), deviceName: null, deviceHostname: null, siteId: null, configName: 'Primary Backup' };
+    selectMock.mockReturnValueOnce(makeSelectChain([named, gone]));
+    const list = await app.request('/jobs');
+    expect((await list.json()).data).toEqual([
+      expect.objectContaining({ deviceName: 'Front Desk', deviceHostname: 'fd-01' }),
+      expect.objectContaining({ deviceName: null, deviceHostname: null }),
+    ]);
+
+    selectMock.mockReturnValueOnce(makeSelectChain([named]));
+    const detail = await app.request('/jobs/11111111-1111-4111-8111-111111111111');
+    expect(await detail.json()).toMatchObject({ deviceName: 'Front Desk', deviceHostname: 'fd-01' });
+  });
+
+  it('presents real file failures as errors even when a snapshot was saved', async () => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{
+      job: makeJob({
+        status: 'completed_with_errors', errorLog: 'Three files failed',
+        warning: 'Check the file list',
+      }),
+    }]));
+    const res = await app.request('/jobs');
+    const { data } = await res.json();
+    expect(data[0].errorLog).toBe('Three files failed');
+    expect(data[0]).not.toHaveProperty('warning');
+  });
+
+  it('GET /jobs shows an interrupted backup without exposing the marker', async () => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{
+      job: makeJob({ status: 'failed', errorLog: 'Run interrupted', agentRestarted: true }),
+    }]));
+    const {data} = await (await app.request('/jobs')).json();
+    expect(data[0]).toMatchObject({failureCategory: 'cancelled', failureCause: 'agent_restarted'});
+    expect(data[0]).not.toHaveProperty('agentRestarted');
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({agentRestarted: expect.anything()}),
+    }));
+  });
+
   it('GET /jobs returns failureCategory per row', async () => {
     selectMock.mockReturnValueOnce(makeSelectChain([
       {
@@ -323,7 +501,7 @@ describe('backup jobs routes', () => {
         configName: 'Primary Backup',
       },
       {
-        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+        job: makeJob({ id: 'job-ok', status: 'completed', errorLog: null, warning: 'Check the file list' }),
         deviceName: 'Device',
         deviceHostname: 'host',
         configName: 'Primary Backup',
@@ -337,14 +515,21 @@ describe('backup jobs routes', () => {
     expect(data[0].failureCategory).toBe('device_offline');
     // Explicit null, not a dropped key: "nothing failed" is an answer.
     expect(data[1]).toHaveProperty('failureCategory', null);
+    expect(data[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ warning: expect.objectContaining({ values: ['backup_jobs.seed_result'] }) }),
+    }));
+    expect(selectMock).not.toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ seedResult: expect.anything() }),
+    }));
     expect(data[0]).toHaveProperty('failureCause', null);
     expect(data[1]).toHaveProperty('failureCause', null);
   });
 
-  it('GET /jobs/:id returns failureCategory', async () => {
+  it.each(['agent closed the backup helper session (keepalive timeout)', 'backup helper exited unexpectedly', 'backup command failed: session closed while waiting for response'])('GET /jobs/:id returns failureCategory (%s)', async errorLog => {
     selectMock.mockReturnValueOnce(makeSelectChain([
       {
-        job: makeJob({ status: 'failed', errorLog: 'backup helper exited unexpectedly' }),
+        job: makeJob({ status: 'failed', errorLog }),
         deviceName: 'Device',
         deviceHostname: 'host',
         siteId: null,
@@ -352,26 +537,28 @@ describe('backup jobs routes', () => {
       },
     ]));
 
-    const res = await app.request('/jobs/job-1');
+    const res = await app.request(`/jobs/${JOB_ID}`);
 
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.failureCategory).toBe('agent');
     expect(body.failureCause).toBe('helper_stopped');
+    expect(body.errorLog).toBe(errorLog);
+    expect(body.failureSummary).toBe('The session with the backup helper ended early. Run the backup again.');
   });
 
   it('returns the series id only for jobs belonging to a seed series, even in the same mode', async () => {
-    const seeded = makeJob({ id: 'seed-job', backupMode: 'file', seedSeriesId: 'series-1' });
+    const seeded = makeJob({ id: SEED_JOB_ID, backupMode: 'file', seedSeriesId: 'series-1' });
     const ordinary = makeJob({ id: 'ordinary-job', backupMode: 'file' });
     selectMock.mockReturnValueOnce(makeSelectChain([{ job: seeded }, { job: ordinary }]));
     const list = await (await app.request('/jobs')).json();
     expect(list.data).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'seed-job', seedSeriesId: 'series-1' }),
+      expect.objectContaining({ id: SEED_JOB_ID, seedSeriesId: 'series-1' }),
       expect.objectContaining({ id: 'ordinary-job', seedSeriesId: null }),
     ]));
 
     selectMock.mockReturnValueOnce(makeSelectChain([{ job: seeded, siteId: null }]));
-    const one = await (await app.request('/jobs/seed-job')).json();
+    const one = await (await app.request(`/jobs/${SEED_JOB_ID}`)).json();
     expect(one.seedSeriesId).toBe('series-1');
   });
 
@@ -424,13 +611,13 @@ describe('backup jobs routes', () => {
         },
       ]));
 
-      const body = await (await app.request('/jobs/job-1')).json();
+      const body = await (await app.request(`/jobs/${JOB_ID}`)).json();
       expect(body.failureSummary).toBe('file upload failed: storage session: renew rejected with status 410');
     });
 
     it('GET /jobs and GET /jobs/:id return verifiedSize and verifiedFiles for a running job', async () => {
       const running = makeJob({
-        id: 'job-running',
+        id: RUNNING_JOB_ID,
         status: 'running',
         startedAt: new Date('2026-04-01T00:00:00Z'),
         transferredSize: 0,
@@ -446,7 +633,7 @@ describe('backup jobs routes', () => {
       selectMock.mockReturnValueOnce(makeSelectChain([
         { job: running, deviceName: 'Device', deviceHostname: 'host', siteId: null, configName: 'Primary Backup' },
       ]));
-      const one = await (await app.request('/jobs/job-running')).json();
+      const one = await (await app.request(`/jobs/${RUNNING_JOB_ID}`)).json();
       expect(one).toMatchObject({ verifiedSize: 128_849_018_880, verifiedFiles: 48_210 });
     });
 
@@ -454,7 +641,7 @@ describe('backup jobs routes', () => {
       selectMock.mockReturnValueOnce(makeSelectChain([
         { job: makeJob({ status: 'running' }), deviceName: 'Device', deviceHostname: 'host', siteId: null, configName: 'Primary Backup' },
       ]));
-      const one = await (await app.request('/jobs/job-1')).json();
+      const one = await (await app.request(`/jobs/${JOB_ID}`)).json();
       expect(one).toHaveProperty('verifiedSize', null);
       expect(one).toHaveProperty('verifiedFiles', null);
     });
@@ -473,7 +660,7 @@ describe('backup jobs routes', () => {
       },
     ]));
 
-    const res = await app.request('/jobs/job-1');
+    const res = await app.request(`/jobs/${JOB_ID}`);
 
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -501,10 +688,10 @@ describe('backup jobs routes', () => {
         },
       ]))
       .mockReturnValueOnce(makeSelectChain([
-        { jobId: 'job-1', resumedAt: new Date('2026-11-05T10:02:00.000Z') },
+        { jobId: JOB_ID, resumedAt: new Date('2026-11-05T10:02:00.000Z') },
       ]));
 
-    const res = await app.request('/jobs/job-1');
+    const res = await app.request(`/jobs/${JOB_ID}`);
 
     expect(res.status).toBe(200);
     const body = await res.json();
@@ -530,19 +717,36 @@ describe('backup jobs routes', () => {
       },
     ]));
 
-    const res = await app.request('/jobs/job-1');
+    const res = await app.request(`/jobs/${JOB_ID}`);
 
     expect(res.status).toBe(200);
     expect((await res.json()).resumedAt).toBeNull();
   });
 
   describe('writerWaitUntil (#12693)', () => {
+    it('shows the writer phase without a projected wait time', async () => {
+      const running = row('running');
+      selectMock.mockReturnValueOnce(makeSelectChain([{ ...running, job: { ...running.job, writerPhase: 'waiting_for_previous_writer' } }]))
+        .mockReturnValueOnce(makeSelectChain([])).mockReturnValueOnce(makeSelectChain([]));
+      const res = await app.request(`/jobs/${JOB_ID}`);
+      expect((await res.json()).writerPhase).toBe('waiting_for_previous_writer');
+    });
+
     const horizon = () => new Date(Date.now() + 3 * 60_000);
     const sess = (id: string, over: Record<string, unknown> = {}) => ({
-      id, jobId: 'job-1', reservationSnapshotId: 'snap-1', revokedAt: null, createdAt: new Date(), urlHorizonAt: null, deletingSince: null, ...over,
+      id, jobId: JOB_ID, reservationSnapshotId: 'snap-1', revokedAt: null, createdAt: new Date(), urlHorizonAt: null, deletingSince: null, ...over,
     });
     const row = (status: string) => ({
       job: makeJob({ status }), deviceName: 'Device', deviceHostname: 'host', siteId: null, configName: 'Primary Backup',
+    });
+
+    it.each(['/jobs', `/jobs/${JOB_ID}`])('returns the helper phase and deadline on %s without session rows', async path => {
+      const running = row('running');
+      const fields = {phase: 'waiting_for_previous_writer', writerWaitUntil: horizon().toISOString()};
+      selectMock.mockReturnValueOnce(makeSelectChain([{ ...running, job: {...running.job, ...fields} }]))
+        .mockReturnValueOnce(makeSelectChain([])).mockReturnValueOnce(makeSelectChain([]));
+      const body = await (await app.request(path)).json();
+      expect(body.data?.[0] ?? body).toMatchObject(fields);
     });
 
     it('GET /jobs/:id says when a running job held back by an interrupted writer may start', async () => {
@@ -556,7 +760,7 @@ describe('backup jobs routes', () => {
           sess('s-old', { jobId: 'job-0', revokedAt: new Date(), createdAt: new Date(Date.now() - 600_000), urlHorizonAt: h }),
         ]));
 
-      const res = await app.request('/jobs/job-1');
+      const res = await app.request(`/jobs/${JOB_ID}`);
 
       expect((await res.json()).writerWaitUntil).toBe(new Date(h.getTime() + 15 * 60_000).toISOString());
     });
@@ -566,7 +770,7 @@ describe('backup jobs routes', () => {
         .mockReturnValueOnce(makeSelectChain([row('completed')]))
         .mockReturnValueOnce(makeSelectChain([]));
 
-      const res = await app.request('/jobs/job-1');
+      const res = await app.request(`/jobs/${JOB_ID}`);
 
       expect((await res.json()).writerWaitUntil).toBeNull();
       expect(selectMock).toHaveBeenCalledTimes(2);
@@ -725,7 +929,7 @@ describe('backup jobs routes', () => {
     permissionsState = { allowedSiteIds: [SITE_A] };
     selectMock.mockReturnValueOnce(makeSelectChain([
       {
-        job: makeJob({ id: 'job-out', deviceId: 'device-out' }),
+        job: makeJob({ id: OUTSIDE_JOB_ID, deviceId: 'device-out' }),
         deviceName: 'Other Device',
         deviceHostname: 'other-host',
         configName: 'Primary Backup',
@@ -733,7 +937,7 @@ describe('backup jobs routes', () => {
       },
     ]));
 
-    const res = await app.request('/jobs/job-out');
+    const res = await app.request(`/jobs/${OUTSIDE_JOB_ID}`);
 
     expect(res.status).toBe(403);
   });
@@ -751,12 +955,89 @@ describe('backup jobs routes', () => {
 
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.data).toEqual({
+    expect(body.data).toMatchObject({
       deviceCount: 1,
       deviceIds: ['device-online'],
       alreadyRunning: 0,
       offline: 1,
     });
+  });
+
+  it('run-all preview names every device that would be left out, with the reason', async () => {
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'ok', configId: 'config-1' }, { deviceId: 'broken', configId: 'config-1', selectionError: 'profile gone' },
+      { deviceId: 'busy', configId: 'config-1' }, { deviceId: 'off', configId: 'config-1' },
+      { deviceId: 'no-dest', configId: null },
+    ] as any);
+    selectMock
+      .mockReturnValueOnce(makeSelectChain([
+        { id: 'ok', status: 'online', displayName: 'Ok' }, { id: 'broken', status: 'online', displayName: 'Broken' },
+        { id: 'busy', status: 'online', displayName: 'Busy' }, { id: 'off', status: 'offline', hostname: 'off-host' },
+        { id: 'no-dest', status: 'online', displayName: 'No destination' },
+      ]))
+      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'busy', configId: 'config-1', featureLinkId: null, backupMode: null }]));
+    const { data } = await (await app.request('/jobs/run-all/preview')).json();
+    expect(data).toMatchObject({ deviceCount: 1, deviceIds: ['ok'], alreadyRunning: 1, offline: 1 });
+    expect(data.leftOut).toEqual([
+      { deviceId: 'broken', deviceName: 'Broken', reason: 'broken_profile' },
+      { deviceId: 'busy', deviceName: 'Busy', reason: 'already_running' },
+      { deviceId: 'off', deviceName: 'off-host', reason: 'offline' },
+      { deviceId: 'no-dest', deviceName: 'No destination', reason: 'no_config' },
+    ]);
+  });
+
+  describe('run-all preview compares per selection, as the run does', () => {
+    const twoKinds = [{ backupMode: 'file', targets: {} }, { backupMode: 'mssql', targets: {} }];
+    const job = (over: object = {}) => ({ deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', backupMode: 'file', catchUpUntil: null, ...over });
+    const preview = async (selectionSpecs: unknown, active: unknown[], backupVersion: string | null = '9.9.9') => {
+      vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+        { deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', selectionSpecs },
+      ] as any);
+      selectMock
+        .mockReturnValueOnce(makeSelectChain([{ id: 'srv', status: 'online', displayName: 'Srv', backupVersion }]))
+        .mockReturnValueOnce(makeSelectChain(active));
+      const { data } = await (await app.request('/jobs/run-all/preview')).json();
+      return data.deviceIds.length === 1 ? 'starts' : data.leftOut[0].reason;
+    };
+
+    it.each<[string, string, unknown, unknown[], (string | null)?]>([
+      ['only one of two kinds runs', 'starts', twoKinds, [job()]],
+      ['both kinds run', 'already_running', twoKinds, [job(), job({ backupMode: 'mssql' })]],
+      ['the only kind runs', 'already_running', [twoKinds[0]], [job()]],
+      ['an on demand job of no kind runs', 'starts', twoKinds, [job({ backupMode: null })]],
+      ['a job of a policy without kinds runs', 'already_running', null, [job({ backupMode: null })]],
+      ['the same kind runs for another policy', 'starts', [twoKinds[0]], [job({ featureLinkId: 'feature-2' })]],
+      ['the same kind runs to another destination', 'starts', [twoKinds[0]], [job({ configId: 'config-2' })]],
+      ['an old helper runs the same kind for another policy', 'already_running', [twoKinds[0]], [job({ featureLinkId: 'feature-2' })], '0.1.0'],
+      ['a scheduled job still waits for the device', 'starts', [twoKinds[0]], [job({ catchUpUntil: new Date() })]],
+      ['a scheduled job still waits and the helper is old', 'already_running', [twoKinds[0]], [job({ catchUpUntil: new Date() })], null],
+    ])('when %s: %s', async (_name, expected, specs, active, version = '9.9.9') => {
+      expect(await preview(specs, active, version)).toBe(expected);
+    });
+
+    it('counts a waiting job while its first backup in parts is open', async () => {
+      vi.stubEnv('BACKUP_PROGRESSIVE_SEEDING', 'on');
+      const waiting = [job({ catchUpUntil: new Date() })];
+      readOpenSeedSelectionsMock.mockResolvedValueOnce([{ deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', backupMode: 'file' }]);
+      expect(await preview([twoKinds[0]], waiting)).toBe('already_running');
+      readOpenSeedSelectionsMock.mockResolvedValueOnce([{ deviceId: 'srv', configId: 'config-1', featureLinkId: 'feature-1', backupMode: 'system_image' }]);
+      expect(await preview([twoKinds[0]], waiting)).toBe('starts');
+      vi.unstubAllEnvs();
+    });
+  });
+
+  it('run-all preview says why when no policy has a destination, only for the caller\'s sites', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'in', configId: null }, { deviceId: 'out', configId: null },
+    ] as any);
+    selectMock.mockReturnValueOnce(makeSelectChain([
+      { id: 'in', siteId: SITE_A, status: 'online', displayName: 'In' },
+      { id: 'out', siteId: SITE_B, status: 'online', displayName: 'Out' },
+    ])).mockReturnValueOnce(makeSelectChain([]));
+    const { data } = await (await app.request('/jobs/run-all/preview')).json();
+    expect(data.deviceCount).toBe(0);
+    expect(data.leftOut).toEqual([{ deviceId: 'in', deviceName: 'In', reason: 'no_config' }]);
   });
 
   // Strix on #13630: every preview count, not just the online subset, stays
@@ -780,13 +1061,14 @@ describe('backup jobs routes', () => {
         { id: 'out-running', siteId: SITE_B, status: 'online' },
         { id: 'out-offline', siteId: SITE_B, status: 'offline' },
       ]))
-      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'in-running' }, { deviceId: 'out-running' }]));
+      .mockReturnValueOnce(makeSelectChain(['in-running', 'out-running'].map((deviceId) => ({ deviceId, configId: 'config-1', featureLinkId: 'feature-1', backupMode: null }))));
 
     const res = await app.request('/jobs/run-all/preview');
 
     expect(res.status).toBe(200);
     const { data } = await res.json();
-    expect(data).toEqual({ deviceCount: 1, deviceIds: ['in-idle'], alreadyRunning: 1, offline: 1 });
+    expect(data).toMatchObject({ deviceCount: 1, deviceIds: ['in-idle'], alreadyRunning: 1, offline: 1 });
+    expect(data.leftOut.map((d: { deviceId: string }) => d.deviceId)).toEqual(['in-running', 'in-offline']);
     // The three buckets add up to the in-site assigned devices, never the org's.
     expect(data.deviceCount + data.alreadyRunning + data.offline).toBe(3);
   });
@@ -803,12 +1085,12 @@ describe('backup jobs routes', () => {
         { id: 'b-running', siteId: SITE_B, status: 'online' },
         { id: 'b-offline', siteId: SITE_B, status: 'offline' },
       ]))
-      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'b-running' }]));
+      .mockReturnValueOnce(makeSelectChain([{ deviceId: 'b-running', configId: 'config-1', featureLinkId: 'feature-1', backupMode: null }]));
 
     const res = await app.request('/jobs/run-all/preview');
 
     expect(res.status).toBe(200);
-    expect((await res.json()).data).toEqual({ deviceCount: 1, deviceIds: ['a-idle'], alreadyRunning: 1, offline: 1 });
+    expect((await res.json()).data).toMatchObject({ deviceCount: 1, deviceIds: ['a-idle'], alreadyRunning: 1, offline: 1 });
   });
 
   it('run-all neither runs nor counts devices outside a site-restricted caller\'s sites', async () => {
@@ -843,6 +1125,41 @@ describe('backup jobs routes', () => {
     expect(JSON.stringify(data)).not.toMatch(/out-/);
   });
 
+  it('run-all names a device that has no backup destination and starts nothing on it', async () => {
+    permissionsState = { allowedSiteIds: [SITE_A] };
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'no-dest', configId: null, featureLinkId: 'feature-1' } as any,
+      { deviceId: 'out-no-dest', configId: null, featureLinkId: 'feature-1' } as any,
+    ]);
+    selectMock.mockReturnValueOnce(makeSelectChain([
+      { id: 'no-dest', displayName: 'Front desk', siteId: SITE_A, status: 'online' },
+      { id: 'out-no-dest', displayName: 'Elsewhere', siteId: SITE_B, status: 'online' },
+    ]));
+
+    const res = await app.request('/jobs/run-all', { method: 'POST' });
+
+    expect(res.status).toBe(201);
+    const { data } = await res.json();
+    expect(data).toMatchObject({ created: 0, skippedBrokenProfile: 1 });
+    expect(data.notStarted).toEqual([{ deviceId: 'no-dest', deviceName: 'Front desk', reason: 'no_config' }]);
+    expect(createManualBackupJobIfIdle).not.toHaveBeenCalled();
+  });
+
+  it('run-all says that a seed series is not due, not that a backup is running', async () => {
+    vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
+      { deviceId: 'device-seed', configId: 'config-1', featureLinkId: 'feature-1' } as any,
+    ]);
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-seed', displayName: 'Seed', status: 'online' }]));
+    vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce(null as any);
+    vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: false, job: null, reason: 'seed_not_due' });
+
+    const res = await app.request('/jobs/run-all', { method: 'POST' });
+
+    const { data } = await res.json();
+    expect(data).toMatchObject({ created: 0, skipped: 1, skippedRunning: 0, failedToCreate: 0 });
+    expect(data.notStarted).toEqual([{ deviceId: 'device-seed', deviceName: 'Seed', reason: 'seed_not_due' }]);
+  });
+
   it('run-all reports no backup devices when none of the assigned devices is in the caller\'s sites', async () => {
     permissionsState = { allowedSiteIds: [SITE_A] };
     vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
@@ -857,16 +1174,16 @@ describe('backup jobs routes', () => {
   });
 
   it('returns 409 without creating a job when the target device is offline', async () => {
-    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'offline' }]));
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status: 'offline' }]));
 
-    const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
 
     expect(res.status).toBe(409);
     expect(createManualBackupJobIfIdle).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('reports a seed not due without failing a created sibling (sibling %s)', async sibling => {
-    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'online' }]));
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status: 'online' }]));
     vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({
       configId: 'config-1', featureLinkId: 'feature-1',
       selectionSpecs: [
@@ -877,34 +1194,48 @@ describe('backup jobs routes', () => {
     if (sibling) {
       vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({
         created: true, job: {
-          id: 'sibling', configId: 'config-1', deviceId: 'device-1', createdAt: new Date(), updatedAt: new Date(),
+          id: 'sibling', configId: 'config-1', deviceId: DEVICE_ID, createdAt: new Date(), updatedAt: new Date(),
           status: 'pending', type: 'manual', backupMode: 'system_image',
         } as never,
       });
     }
     vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: false, job: null, reason: 'seed_not_due' });
 
-    const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({ code: 'seed_not_due', error: expect.stringMatching(/not due/i) });
     expect(createManualBackupJobIfIdle).toHaveBeenCalledWith(expect.objectContaining({ reportSeedNotDue: true }));
     expect(updateMock).not.toHaveBeenCalled();
     expect(enqueueBackupDispatchMock).toHaveBeenCalledTimes(sibling ? 1 : 0);
-    if (sibling) expect(enqueueBackupDispatchMock).toHaveBeenCalledWith('sibling', 'config-1', 'org-a', 'device-1');
+    if (sibling) expect(enqueueBackupDispatchMock).toHaveBeenCalledWith('sibling', 'config-1', 'org-a', DEVICE_ID);
+  });
+
+  it.each([
+    ['already_running', 'online'],
+    ['offline', 'offline'],
+  ])('gives a refused run the code %s, so that a page can say it in its own words', async (code, status) => {
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status }]));
+    if (status === 'online') {
+      vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' } as never);
+      vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({ created: false, job: { id: 'running' } } as never);
+    }
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code, error: expect.any(String) });
   });
 
   it('marks the job failed and returns 502 when dispatch enqueue fails', async () => {
     vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce(null);
     selectMock
-      .mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'online' }]))
+      .mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status: 'online' }]))
       .mockReturnValueOnce(makeSelectChain([{ id: 'config-1' }]));
     vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({
       created: true,
       job: {
-        id: 'job-1',
+        id: JOB_ID,
         orgId: 'org-a',
         configId: 'config-1',
-        deviceId: 'device-1',
+        deviceId: DEVICE_ID,
         featureLinkId: null,
         policyId: null,
         snapshotId: null,
@@ -922,7 +1253,7 @@ describe('backup jobs routes', () => {
     } as any);
     enqueueBackupDispatchMock.mockRejectedValueOnce(new Error('Redis unavailable'));
 
-    const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
 
     expect(res.status).toBe(502);
     expect(updateMock).toHaveBeenCalled();
@@ -931,28 +1262,28 @@ describe('backup jobs routes', () => {
   it('accepts a manual run without reading the tenant status; delivery is left to the worker', async () => {
     vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce(null);
     selectMock
-      .mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'online' }]))
+      .mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status: 'online' }]))
       .mockReturnValueOnce(makeSelectChain([{ id: 'config-1' }]));
     vi.mocked(createManualBackupJobIfIdle).mockResolvedValueOnce({
       created: true,
       job: {
-        id: 'job-1', orgId: 'org-a', configId: 'config-1', deviceId: 'device-1', featureLinkId: null, policyId: null,
+        id: JOB_ID, orgId: 'org-a', configId: 'config-1', deviceId: DEVICE_ID, featureLinkId: null, policyId: null,
         snapshotId: null, status: 'pending', type: 'manual', startedAt: null, completedAt: null,
         createdAt: new Date('2026-04-01T00:00:00Z'), updatedAt: new Date('2026-04-01T00:00:00Z'),
         totalSize: null, fileCount: null, errorCount: null, errorLog: null,
       } as any,
     } as any);
     enqueueBackupDispatchMock.mockResolvedValueOnce(undefined as never);
-    tenantStateByDevice.set('device-1', null);
+    tenantStateByDevice.set(DEVICE_ID, null);
     tenantReads.length = 0;
     try {
-      const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+      const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
 
       expect(res.status).toBe(201);
-      expect(enqueueBackupDispatchMock).toHaveBeenCalledWith('job-1', 'config-1', expect.any(String), 'device-1');
+      expect(enqueueBackupDispatchMock).toHaveBeenCalledWith(JOB_ID, 'config-1', expect.any(String), DEVICE_ID);
       expect(tenantReads).toEqual([]);
     } finally {
-      tenantStateByDevice.delete('device-1');
+      tenantStateByDevice.delete(DEVICE_ID);
     }
   });
 
@@ -963,7 +1294,11 @@ describe('backup jobs routes', () => {
       { deviceId: 'device-offline', configId: 'config-1', featureLinkId: 'feature-1' } as any,
     ]);
     selectMock.mockReturnValueOnce(
-      makeSelectChain([{ id: 'device-online', status: 'online' }, { id: 'device-failing', status: 'online' }, { id: 'device-offline', status: 'offline' }])
+      makeSelectChain([
+        { id: 'device-online', status: 'online', displayName: 'Alpha' },
+        { id: 'device-failing', status: 'online', displayName: 'Beta' },
+        { id: 'device-offline', status: 'offline', displayName: null, hostname: 'gamma-host' },
+      ])
     );
     vi.mocked(createManualBackupJobIfIdle)
       .mockResolvedValueOnce({
@@ -1012,6 +1347,11 @@ describe('backup jobs routes', () => {
       failedJobIds: ['job-failing'],
       failedToCreateDevices: [],
       skippedBrokenProfileDevices: [],
+      // Every device that got no job, by name and with the reason.
+      notStarted: [
+        { deviceId: 'device-offline', deviceName: 'gamma-host', reason: 'offline' },
+        { deviceId: 'device-failing', deviceName: 'Beta', reason: 'dispatch_failed' },
+      ],
     });
   });
 
@@ -1077,6 +1417,7 @@ describe('backup jobs routes', () => {
       failedJobIds: [],
       failedToCreateDevices: [],
       skippedBrokenProfileDevices: [],
+      notStarted: [],
     });
   });
 
@@ -1084,7 +1425,7 @@ describe('backup jobs routes', () => {
     vi.mocked(resolveAllBackupAssignedDevices).mockResolvedValueOnce([
       { deviceId: 'device-broken', configId: 'config-legacy', featureLinkId: 'feature-legacy' } as any,
     ]);
-    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-broken', status: 'online' }]));
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-broken', status: 'online', displayName: 'Broken' }]));
     vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({
       settings: null,
       featureLinkId: 'feature-legacy',
@@ -1112,6 +1453,7 @@ describe('backup jobs routes', () => {
       failedJobIds: [],
       failedToCreateDevices: [],
       skippedBrokenProfileDevices: [{ deviceId: 'device-broken', reason: 'broken_profile' }],
+      notStarted: [{ deviceId: 'device-broken', deviceName: 'Broken', reason: 'broken_profile' }],
     });
   });
 
@@ -1146,6 +1488,7 @@ describe('backup jobs routes', () => {
       failedJobIds: [],
       failedToCreateDevices: [{ deviceId: 'device-null', modes: ['legacy'] }],
       skippedBrokenProfileDevices: [],
+      notStarted: [{ deviceId: 'device-null', deviceName: null, reason: 'create_failed' }],
     });
   });
 
@@ -1267,7 +1610,7 @@ describe('backup jobs routes', () => {
 
   it('single-device run commits every job row before enqueueing its dispatch (#6597)', async () => {
     const { createdIn, committedAtEnqueue, openContextsAtEnqueue } = trackCreateAndEnqueueContexts();
-    selectMock.mockReturnValueOnce(makeSelectChain([{ id: 'device-1', status: 'online' }]));
+    selectMock.mockReturnValueOnce(makeSelectChain([{ id: DEVICE_ID, status: 'online' }]));
     vi.mocked(resolveBackupConfigForDevice).mockResolvedValueOnce({
       settings: null,
       featureLinkId: 'feature-1',
@@ -1281,7 +1624,7 @@ describe('backup jobs routes', () => {
       resolvedTimezone: 'UTC',
     } as any);
 
-    const res = await app.request('/jobs/run/device-1', { method: 'POST' });
+    const res = await app.request(`/jobs/run/${DEVICE_ID}`, { method: 'POST' });
 
     expect(res.status).toBe(201);
     expect(enqueueBackupDispatchMock).toHaveBeenCalledTimes(2);
@@ -1296,10 +1639,10 @@ describe('backup jobs routes', () => {
 
 function makeJob(overrides: Record<string, unknown> = {}) {
   return {
-    id: 'job-1',
+    id: JOB_ID,
     orgId: 'org-a',
     configId: 'config-1',
-    deviceId: 'device-1',
+    deviceId: DEVICE_ID,
     featureLinkId: null,
     policyId: null,
     snapshotId: null,

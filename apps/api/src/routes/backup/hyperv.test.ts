@@ -353,6 +353,111 @@ describe('hyperv routes', () => {
     expect(body.total).toBe(0);
   });
 
+  it.each([
+    ['discovery', `/backup/hyperv/discover/${DEVICE_ID}`, undefined],
+    ['checkpoint action', `/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'apply', checkpointName: 'Base' }],
+    ['power action', `/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' }],
+  ])('answers 503, not success, when the host does not answer a %s in time', async (_name, path, body) => {
+    selectMock.mockReturnValueOnce(chainMock([{ id: VM_ID, orgId: ORG_ID, deviceId: DEVICE_ID, vmId: 'vm-guid-1', vmName: 'App VM' }]));
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+    const res = await app.request(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    expect(executeCommandMock).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+  });
+
+  it('answers 503 with the job when the host does not answer a backup in time, and leaves the job alone', async () => {
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    queueDestinationConfigSelect();
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'Command timed out after 600000ms' });
+
+    const res = await app.request('/backup/hyperv/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, vmName: 'App VM' }),
+    });
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: 'The host did not answer in time', code: 'command_timeout', backupJobId: 'job-1',
+    });
+    expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    expect(markBackupJobFailedIfInFlightMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
+    expect(writeRouteAuditMock.mock.calls[0]?.[1]).toEqual({
+      orgId: ORG_ID,
+      action: 'hyperv.backup',
+      resourceType: 'device',
+      resourceId: DEVICE_ID,
+      result: 'dispatched',
+      details: {
+        vmName: 'App VM', consistencyType: 'application', backupJobId: 'job-1', code: 'command_timeout',
+      },
+    });
+  });
+
+  it('fails the job at once when the backup was never sent, and says so', async () => {
+    resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    queueDestinationConfigSelect();
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'Command timed out after 600000ms', neverSent: true });
+
+    const res = await app.request('/backup/hyperv/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, vmName: 'App VM' }),
+    });
+
+    const error = 'The backup was never sent to the host, so it did not run';
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error, code: 'command_not_sent', backupJobId: 'job-1' });
+    expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith('job-1', error);
+    expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock.mock.calls.map(([, entry]) => entry)).toEqual([expect.objectContaining({
+      action: 'hyperv.backup', result: 'failure', details: expect.objectContaining({ backupJobId: 'job-1', code: 'command_not_sent' }),
+    })]);
+  });
+
+  it.each([
+    ['checkpoint action', `/backup/hyperv/checkpoints/${DEVICE_ID}/${VM_ID}`, { action: 'apply', checkpointName: 'Base' }],
+    ['power action', `/backup/hyperv/vm-state/${DEVICE_ID}/${VM_ID}`, { state: 'stop' }],
+  ])('does not call a %s failed when the agent lost its helper while it ran', async (_name, path, body) => {
+    const send = async (error: string) => {
+      selectMock.mockReturnValueOnce(chainMock([{ id: VM_ID, orgId: ORG_ID, deviceId: DEVICE_ID, vmId: 'vm-guid-1', vmName: 'App VM' }]));
+      executeCommandMock.mockResolvedValueOnce({ status: 'failed', error });
+      return app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify(body),
+      });
+    };
+    for (const lost of ['session closed while waiting for response', 'sessionbroker: command timed out']) {
+      const res = await send(`backup command failed: ${lost}`);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+    }
+    const failed = await send('hyperv: checkpoint operation failed');
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: 'hyperv: checkpoint operation failed' });
+  });
+
+  it.each([
+    ['a list', JSON.stringify([{ id: 'vm-1', name: 'A' }]), { outcome: 'stored', found: 1 }],
+    ['an empty list', 'null', { outcome: 'stored', found: 0 }],
+    ['no list', JSON.stringify({ message: 'x' }), { outcome: 'unreadable' }],
+    ['no JSON', 'oops', { outcome: 'unreadable' }],
+    ['nothing', '', { outcome: 'unreadable' }],
+  ])('says what became of a discovery that answered with %s', async (_name, stdout, discovery) => {
+    executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout });
+    const res = await app.request(`/backup/hyperv/discover/${DEVICE_ID}`, { method: 'POST', headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).discovery).toEqual(discovery);
+  });
+
   // D20-F: with the stdout double-encoded (any agent still on a pre-D20-B
   // build), this route's existing double-unwrap (`typeof parsed === 'string'
   // ? JSON.parse(parsed) : parsed`) already tolerated it — this pins that it

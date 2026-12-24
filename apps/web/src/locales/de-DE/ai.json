@@ -16,6 +16,26 @@
     "pendingApproverTitle": "Warten auf eine genehmigende Person",
     "selfApproveTitle": "Ihre Genehmigung ist erforderlich",
     "pendingApproverDescription": "Diese Aktion muss im Bereich „Genehmigungen“ oder in der Breeze-Mobile-App genehmigt werden.",
+    "askReason": {
+      "standing_instruction": "Nachfrage, weil eine dauerhafte Anweisung für ein Gerät in dieser Anfrage gilt",
+      "chat_paused": "Nachfrage, weil dieser Chat pausiert ist",
+      "pause_unknown": "Nachfrage, weil Breeze nicht prüfen konnte, ob dieser Chat pausiert ist",
+      "outside_plan": "Nachfrage, weil dies nicht der nächste Schritt des genehmigten Plans ist",
+      "many_devices": "Nachfrage, weil {{count}} Geräte betroffen sind",
+      "all_customers": "Nachfrage, weil alle Organisationen des Partners betroffen sein können",
+      "runs_as_admin": "Nachfrage, weil es auf dem Gerät mit Administratorrechten ausgeführt wird",
+      "remote_control": "Nachfrage, weil die Fernsteuerung eines Geräts übernommen wird",
+      "customer_sees": "Nachfrage, weil es Kunden oder Endbenutzer erreichen kann",
+      "changes_access": "Nachfrage, weil Konten oder Zugriffsrechte geändert werden",
+      "affects_billing": "Nachfrage, weil es die Abrechnung betrifft",
+      "reads_private": "Nachfrage, weil private Daten auf dem Gerät gelesen werden können",
+      "lowers_protection": "Nachfrage, weil ein Sicherheitsschutz aufgehoben wird",
+      "cannot_undo": "Nachfrage, weil es nicht rückgängig gemacht werden kann",
+      "changes_policy": "Nachfrage, weil dies eine Richtlinie ändert",
+      "runs_on_its_own": "Nachfrage, weil dies ändert, was automatisch ausgeführt wird",
+      "changes_alerting": "Nachfrage, weil dies Warnungen oder die Überwachung ändert",
+      "needs_approver": "Nachfrage, weil diese Art von Aktion eine genehmigende Person erfordert"
+    },
     "timeRemaining": "Verbleibend: {{minutes}} Min., {{seconds}} Sek.",
     "urgentWarning": "Weniger als 30 Sekunden verbleiben. Diese Anfrage wird automatisch abgelehnt.",
     "progressLabel": "Verbleibende Zeit, bevor dies automatisch abgelehnt wird",
@@ -86,7 +106,8 @@
     "waiting": "Antwort wird erwartet…",
     "placeholder": "Fragen zu Ihren Geräten stellen…",
     "stopResponse": "Antwort stoppen",
-    "send": "Nachricht senden"
+    "send": "Nachricht senden",
+    "armed": "Wird gesendet, sobald diese Antwort fertig ist. Esc zum Zurückhalten."
   },
   "aiChatMessages": {
     "title": "Breeze AI",
@@ -97,6 +118,8 @@
     "unattendedRelease": "Vom KI-Skriptprüfer geprüft und ohne Genehmigungskarte freigegeben.",
     "openScriptProposal": "Vorschlag öffnen, um die Ausführungen zu sehen oder ihn in der Bibliothek zu speichern",
     "pauseAi": "KI pausieren",
+    "paused": "Dieser Chat ist pausiert. Jede Änderung fragt zuerst nach.",
+    "resumeAi": "Fortsetzen",
     "quickActions": {
       "serverHealth": {
         "label": "Serverzustand prüfen",
@@ -312,7 +335,11 @@
       "ruleNameRequired": "Jede benutzerdefinierte DLP-Regel benötigt einen Namen",
       "invalidPattern": "Die DLP-Regel „{{ruleName}}“ enthält ein ungültiges Muster – vor dem Speichern korrigieren",
       "save": "Richtlinie konnte nicht gespeichert werden",
-      "load": "Organisationsrichtlinie konnte nicht geladen werden."
+      "load": "Organisationsrichtlinie konnte nicht geladen werden.",
+      "loadUsers": "Die Benutzer dieser Organisation konnten nicht geladen werden.",
+      "limitRange": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} ein.",
+      "wholeOrBlank": "Geben Sie eine ganze Zahl von {{min}} bis {{max}} ein oder lassen Sie das Feld leer.",
+      "amountOrBlank": "Geben Sie einen Betrag von {{min}} bis {{max}} mit höchstens zwei Nachkommastellen ein oder lassen Sie das Feld für kein Limit leer."
     },
     "messages": {
       "saved": "Richtlinie gespeichert"
@@ -385,7 +412,12 @@
     "matchCount_other": "{{count}} Treffer im Beispiel",
     "patternCompiles": "Muster ist gültig – oben ein Testbeispiel hinzufügen, um Treffer anzuzeigen",
     "patternError": "Musterfehler: {{error}}",
-    "savePolicy": "Richtlinie speichern"
+    "savePolicy": "Richtlinie speichern",
+    "titleFor": "Richtlinie für {{organization}}",
+    "unsavedConfirm": "Diese Richtlinie enthält nicht gespeicherte Änderungen. Verlassen und verwerfen?",
+    "discardTitle": "Änderungen an dieser Richtlinie verwerfen?",
+    "discardMessage": "Ihre Änderungen wurden nicht gespeichert. Beim Verlassen der Richtlinie gehen sie verloren.",
+    "discardConfirm": "Änderungen verwerfen"
   },
   "sessionsTab": {
     "toolStatus": {
@@ -514,10 +546,13 @@
   "workspaceChatPanel": {
     "errors": {
       "autoDraft": "Aus dieser Unterhaltung konnte kein automatischer Entwurf erstellt werden – das Ticket kann manuell ausgefüllt werden.",
-      "createTicket": "Ticket konnte nicht erstellt werden."
+      "createTicket": "Ticket konnte nicht erstellt werden.",
+      "restore": "Diese Unterhaltung konnte nicht geladen werden.",
+      "restoreHint": "Ihre Nachrichten sind weiterhin gespeichert. Versuchen Sie es erneut, um sie zu lesen."
     },
     "createTicket": "Ticket erstellen",
-    "dismiss": "Schließen"
+    "dismiss": "Schließen",
+    "conversation": "Unterhaltung"
   },
   "workspaceEmptyState": {
     "title": "Breeze AI",
@@ -727,6 +762,7 @@
       "opening": "Wird geöffnet…",
       "grantEnded": "Wisp ist für diesen Bereich nicht mehr aktiviert. Bestätigen Sie Ihre Identität, um Wisp wieder zu aktivieren.",
       "unattendedReadsTitle": "Unbeaufsichtigte Lesezugriffe aktivieren",
+      "eventLogsTitle": "Wisp weitere Ereignisprotokolle lesen lassen",
       "actingTitle": "Wisp im Rahmen der Richtlinie handeln lassen",
       "actingExplain": "Damit darf Wisp einen angehaltenen Dienst ohne Rückfrage neu starten, aber nur dort, wo Ihre KI-Agent-Richtlinie es erlaubt und zwei Personen diese Art von Neustart freigegeben haben. Sie können dies jederzeit herabsetzen.",
       "actingNeedsFactor": "Zum Aktivieren benötigen Sie einen Passkey oder eine Authenticator-App. Richten Sie zuerst einen in Ihrem Profil ein.",
@@ -770,6 +806,10 @@
         "registryKey": "Registrierungsschlüssel lesen",
         "registryValue": "Registrierungswert lesen",
         "securityLog": "Sicherheitsereignisprotokoll durchsuchen",
+        "eventLogs": "Diese Ereignisprotokolle durchsuchen: Anwendung, WMI, Windows Hello, Microsoft Entra-Anmeldung, Hyper-V, Druck und geplante Aufgaben sowie gefilterte Suchen in System und Setup",
+        "eventLogsNote": "Programme schreiben eigenen Text in diese Protokolle, daher können sie personenbezogene Daten oder ein Kennwort enthalten. Bei PowerShell-Protokollen wird immer nachgefragt.",
+        "eventLogsNew": "Neu: Dieser Schalter kann auch weitere Ereignisprotokolle abdecken, zum Beispiel Anwendung, Hyper-V und Anmeldeprotokolle. Wisp fragt weiterhin nach, bevor es sie liest, bis Sie dies bestätigen.",
+        "eventLogsConfirm": "Prüfen und bestätigen",
         "deviceNote": "Notiz zu einem Gerät speichern",
         "applies": "Gilt für neue Unterhaltungen und neue Hintergrundläufe."
       },
@@ -832,6 +872,8 @@
       "resumeFailed": "Wisp konnte nicht fortgesetzt werden",
       "unattendedReadsOn": "Unbeaufsichtigte Lesezugriffe aktiviert",
       "unattendedReadsOnFailed": "Unbeaufsichtigte Lesezugriffe konnten nicht aktiviert werden",
+      "eventLogsOn": "Wisp kann diese Ereignisprotokolle jetzt ohne Rückfrage lesen",
+      "eventLogsOnFailed": "Diese Ereignisprotokolle konnten nicht hinzugefügt werden",
       "unattendedReadsOff": "Unbeaufsichtigte Lesezugriffe deaktiviert",
       "unattendedReadsOffFailed": "Unbeaufsichtigte Lesezugriffe konnten nicht deaktiviert werden",
       "summaryRefineOn": "Sitzungsnotizen aktiviert",
@@ -1014,7 +1056,8 @@
       },
       "cancel": "Nachkontrolle abbrechen",
       "cancelled": "Nachkontrolle abgebrochen",
-      "cancelFailed": "Die Nachkontrolle konnte nicht abgebrochen werden."
+      "cancelFailed": "Die Nachkontrolle konnte nicht abgebrochen werden.",
+      "labelledUntil": "{{label}} · bis {{time}}"
     },
     "welcome": {
       "title": "Ich sehe mich in {{scope}} um.",
@@ -1100,6 +1143,13 @@
         "patch_install": "Patches zu installieren",
         "any_change": "irgendeine Änderung vorzunehmen"
       }
+    },
+    "nextMoves": {
+      "label": "Schnellantworten",
+      "accept": "Ja, bitte",
+      "acceptPrompt": "Ja, mach das bitte.",
+      "about": "Mehr zu {{name}}",
+      "aboutPrompt": "Erzähl mir mehr über {{name}}."
     }
   },
   "wispConcerns": {

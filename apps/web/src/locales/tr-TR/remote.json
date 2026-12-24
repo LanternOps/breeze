@@ -53,6 +53,7 @@
       "providerUnavailable": "Bu uzaktan erişim aracı artık bu cihaz için kullanılamıyor. Sayfayı yenileyip tekrar deneyin."
     },
     "fallback": {
+      "openInBrowser": "Tarayıcıda aç",
       "linuxLimitation": "Linux görüntüleyici henüz aracısı hizmet olarak çalışan bir cihazda uzak masaüstü açamaz; tüm Windows cihazları bu kapsamdadır.",
       "linuxFirstRun": "Linux'ta indirmeyi yürütülebilir hale getirin (chmod +x) ve bir kez çalıştırın. Bu, izleyiciyi kaydeder, böylece oturumlar bundan sonra otomatik olarak açılır.",
       "linuxFuse": "Pencere açmadan kapanırsa FUSE 2 gerekir: Debian 13 / Ubuntu 24.04+ için libfuse2t64, eski sürümler için libfuse2 yükleyin ya da --appimage-extract-and-run ile çalıştırın.",
@@ -115,6 +116,9 @@
     },
     "opensNewWindow": "(yeni bir pencerede açılır)",
     "split": {
+      "connectInBrowser": "Tarayıcıda bağlan",
+      "openInBrowser": "Tarayıcıda aç",
+      "openInBrowserUnsupported": "Bu tarayıcı uzak masaüstünü gösteremiyor.",
       "builtInViewer": "Yerleşik görüntüleyici",
       "connectWith": "{{name}} ile bağlan",
       "connectWithBuiltIn": "Yerleşik görüntüleyici ile bağlan",
@@ -161,7 +165,7 @@
     "clearAll": "Tümünü Temizle",
     "copyMessage": "Mesajı Kopyala",
     "dateRange": "Tarih Aralığı",
-    "detailsTitle": "Ayrıntılar Başlığı",
+    "detailsTitle": "Olay ayrıntıları",
     "eventCount": "Etkinlik Sayısı",
     "eventIdPlaceholder": "ör. 7036",
     "eventLogs": "Olay Günlükleri",
@@ -187,6 +191,8 @@
       "critical": "Kritik",
       "error": "Hata",
       "information": "Bilgi",
+      "unknown": "Bilinmiyor",
+      "verbose": "Ayrıntılı",
       "warning": "Uyarı"
     },
     "logTitle": "{{name}} Günlük",
@@ -212,7 +218,22 @@
       "minutesAgo": "{{count}}m önce"
     },
     "eventCount_one": "{{count}} etkinliği",
-    "eventCount_other": "{{count}} etkinlikler"
+    "eventCount_other": "{{count}} etkinlikler",
+    "detailsFailed": "Bu olayın ayrıntıları okunamadı",
+    "detailsFromList": "Aşağıda listede zaten bulunanlar gösteriliyor.",
+    "coverage": {
+      "all": "Cihazda eşleşen daha eski olay yok.",
+      "filterIgnored": "Bu cihazdaki aracı filtreyi kullanmadı. Eşleşen başka olaylar olabilir. Görmek için aracıyı güncelleyin.",
+      "loaded_one": "{{count}} olay yüklendi.",
+      "loaded_other": "{{count}} olay yüklendi.",
+      "loadedSince_one": "{{count}} olay yüklendi, başlangıç: {{date}}.",
+      "loadedSince_other": "{{count}} olay yüklendi, başlangıç: {{date}}.",
+      "loadOlder": "Daha eski olayları yükle",
+      "more": "Cihazda daha eski olaylar var.",
+      "olderFailed": "Daha eski olaylar yüklenemedi",
+      "search_one": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme.",
+      "search_other": "Arama yalnızca yüklenen olaylara bakar. {{count}} eşleşme."
+    }
   },
   "fileActivityPanel": {
     "actions": {
@@ -266,11 +287,19 @@
       "delete": "Silinemedi",
       "download": "İndirilemedi",
       "downloadTooLarge": "İndirilemeyecek kadar büyük ({{size}}). Dosya tarayıcısı en fazla {{max}} boyutunda dosya aktarır.",
+      "folderExists": "Taşınmadı: hedef klasörde aynı adlı bir klasör zaten var.",
+      "intoItself": "Bir klasör kendi içine kopyalanamaz veya taşınamaz.",
       "loadDirectory": "Dizin yüklenemedi",
       "move": "Taşınamadı",
       "readFile": "Dosya okunamadı",
+      "readTarget": "Hedef klasör okunamadı. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
+      "replacesParent": "Bu işlem, seçilen bir öğenin bulunduğu klasörün yerini alır.",
+      "sameFolder": "Seçilen öğeler zaten bu klasörde.",
+      "targetTooLarge": "Hedef klasör, cihazın listeleyebileceğinden fazla öğe içeriyor; bu nedenle orada hangi adların bulunduğu bilinmiyor. Hiçbir şey kopyalanmadı, taşınmadı veya yüklenmedi.",
       "upload": "Yükleme başarısız oldu",
-      "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin."
+      "uploadNotNow": "Bu klasör hazır değil. Hiçbir şey yüklenmedi. İçeriği gösterildiğinde yeniden deneyin.",
+      "uploadTimeout": "Yükleme 2 dakika sonra zaman aşımına uğradı. Dosya hâlâ cihazda yazılı olabilir; doğrulamak için yenileyin.",
+      "uploadUnknown": "Dosyanın yazılıp yazılmadığı bilinmiyor; dosya hâlâ yazılabilir. Yeniden denemeden önce klasörü kontrol edin."
     },
     "folderPath": "Klasör yolu",
     "freeOf": "{{free}} ücretsiz {{total}}",
@@ -294,7 +323,18 @@
     "transfers": "Transferler",
     "trash": "Çöp Kutusu",
     "selectedCount_one": "{{count}} seçildi",
-    "selectedCount_other": "{{count}} seçildi"
+    "selectedCount_other": "{{count}} seçildi",
+    "outcome": {
+      "copyFailed": "{{total}} öğeden {{failed}} tanesi kopyalanamadı.",
+      "moveFailed": "{{total}} öğeden {{failed}} tanesi taşınamadı.",
+      "deleteFailed": "{{total}} öğeden {{failed}} tanesi silinemedi.",
+      "unverified": "İşlemin {{total}} öğeden {{unverified}} tanesinde yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce klasörü kontrol edin.",
+      "linksLeftOut": "Bağlantılar kopyalanmaz. Atlanan: {{links}}."
+    },
+    "truncated_one": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. Burada görünmeyen bir dosya yine de var olabilir.",
+    "truncated_other": "Bu klasörde cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor ve belirli bir seçim sırası yok. Burada görünmeyen bir dosya yine de var olabilir.",
+    "selectAll": "Tümünü seç",
+    "selectItem": "{{name}} öğesini seç"
   },
   "folderPickerDialog": {
     "errors": {
@@ -302,8 +342,9 @@
     },
     "goUp": "Yukarı Çık",
     "noSubdirectories": "Alt Dizin Yok",
+    "selectedFolder": "Seçilen Klasör",
     "selectFolder": "Klasör Seçin",
-    "selectedFolder": "Seçilen Klasör"
+    "truncated": "Bu klasörde cihazın listelediğinden fazlası var; bu yüzden burada bazı alt klasörler eksik olabilir."
   },
   "processManager": {
     "autoRefresh": "Otomatik Yenileme",
@@ -332,18 +373,15 @@
     "processes": "Süreçler",
     "searchPlaceholder": "Ada veya PID'ye göre ara...",
     "showing": "{{total}} işlemlerden {{shown}} gösteriliyor",
-    "status": {
-      "idle": "Boşta",
-      "running": "Koşuyor",
-      "sleeping": "Uyuyor",
-      "stopped": "Durduruldu",
-      "zombie": "Zombi"
-    },
     "title": "Süreç Yöneticisi",
     "totalCpu": "Toplam CPU",
     "pid": "PID",
     "cpu": "CPU",
-    "monitorThis": "Bunu izle"
+    "monitorThis": "Bunu izle",
+    "listedOf": "{{listed}} / {{total}}",
+    "listedCpu": "Listelenenlerin CPU kullanımı",
+    "listedMemory": "Listelenenlerin bellek kullanımı",
+    "listCut": "{{shown}} gösteriliyor. Cihaz {{listed}} / {{total}} işlemi listeledi; arama, sıralama ve toplamlar yalnızca bunları kapsar."
   },
   "proxyTunnelPage": {
     "errors": {
@@ -374,7 +412,8 @@
       "connected": "Bağlandı",
       "connecting": "Bağlanılıyor...",
       "disconnected": "Bağlantı Kesildi",
-      "failed": "Başarısız"
+      "failed": "Başarısız",
+      "unread": "Durum okunamadı"
     },
     "target": "Hedef",
     "title": "Ağ Proxy'si",
@@ -383,6 +422,10 @@
     "agentMoved": {
       "title": "Bağlantı kesildi",
       "body": "Sayfa yeniden açılıyor..."
+    },
+    "closedByUser": {
+      "title": "Bu oturumu kapattınız",
+      "body": "Cihaz sayfasıyla bağlantı sona erdi. “Yeniden bağlan” yeni bir oturum açar."
     }
   },
   "registryEditor": {
@@ -410,17 +453,19 @@
       "deleteValue": "Kayıt defteri değeri silinemedi",
       "deleteValueDetail": "Kayıt değeri silinemedi: {{message}}",
       "invalidFormat": "Geçersiz değer biçimi",
-      "invalidNumber": "Geçersiz sayı değeri",
       "keyNameBackslash": "Anahtar adı ters eğik çizgi içeremez",
       "keyNameRequired": "Anahtar adı gereklidir",
       "keyProvider": "Kayıt defteri anahtar sağlayıcısı yapılandırılmamış",
+      "listEntries": "Her satıra bir girdi yazın; boş satır ve girdinin başında ya da sonunda boşluk olmasın.",
       "loadKeys": "Kayıt defteri anahtarları yüklenemedi",
       "loadKeysDetail": "Kayıt defteri anahtarları yüklenemedi: {{message}}",
       "loadValues": "Kayıt defteri değerleri yüklenemedi",
       "loadValuesDetail": "Kayıt defteri değerleri yüklenemedi: {{message}}",
+      "numberRange": "{{bits}} bite sığan, işaretsiz bir tam sayı girin.",
       "saveValue": "Kayıt defteri değeri kaydedilemedi",
       "saveValueDetail": "Kayıt değeri kaydedilemedi: {{message}}",
       "valueNameRequired": "Değer adı gereklidir",
+      "valueNameTaken": "Bu anahtarda \"{{name}}\" adlı bir değer zaten var.",
       "valueProvider": "Kayıt defteri değer sağlayıcısı yapılandırılmamış"
     },
     "hexadecimal": "Onaltılı",
@@ -440,7 +485,15 @@
     "valueName": "Değer Adı",
     "valueNotSet": "Değer Ayarlanmadı",
     "valueCount_one": "{{count}} değeri",
-    "valueCount_other": "{{count}} değerleri"
+    "valueCount_other": "{{count}} değerleri",
+    "notExact": "Tam olarak okunamadı",
+    "notExactReason": "Bu değer tam olarak okunamadı, bu yüzden burada düzenlenemez. Kaydedilmesi değeri değiştirir.",
+    "lineBreaksReason": "Bu değer, bu iletişim kutusunun koruyamadığı satır sonları veya boş satırlar içeriyor; bu yüzden burada düzenlenemez. Kaydetmek değeri değiştirir.",
+    "keysTruncated_one": "Cihaz yalnızca {{count}} anahtar listeledi. Daha fazlası var.",
+    "keysTruncated_other": "Cihaz yalnızca ilk {{count}} anahtarı listeledi. Daha fazlası var.",
+    "valuesTruncated_one": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
+    "valuesTruncated_other": "Cihaz yalnızca {{count}} değer listeledi. Bu anahtarda daha fazlası var.",
+    "listNotExactReason": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı; bu nedenle liste burada düzenlenemez. Kaydetmek girdileri silebilir. Ajan güncellemesi gerekebilir."
   },
   "remoteDeviceLauncherPage": {
     "action": "Eylem",
@@ -476,7 +529,7 @@
     "deviceNotFoundTitle": "Cihaz bulunamadı",
     "deviceOfflineDescription": "Cihaz şu anda {{status}}. Uzaktan dosya erişimi yalnızca cihaz çevrimiçi olduğunda kullanılabilir.",
     "deviceOfflineTitle": "Cihaz çevrimdışı",
-    "errorTitle": "Hata Başlığı",
+    "errorTitle": "Dosya yöneticisi açılamadı",
     "errors": {
       "deviceNotFound": "Cihaz bulunamadı",
       "fetchDevice": "Cihaz getirilemedi",
@@ -514,12 +567,17 @@
       "failed": "Başarısız",
       "reconnecting": "Yeniden bağlanılıyor"
     },
-    "welcome": "Hoş geldiniz"
+    "welcome": "Hoş geldiniz",
+    "copy": {
+      "copied": "Kopyalandı",
+      "nothingSelected": "Terminalde hiçbir şey seçili değil",
+      "failed": "Seçim kopyalanamadı. Bu tarayıcının panoyu kullanma izni olduğunu kontrol edip yeniden deneyin."
+    }
   },
   "remoteTerminalPage": {
     "deviceNotFoundDescription": "Aradığınız cihaz mevcut değil veya erişiminiz yok.",
     "deviceNotFoundTitle": "Cihaz bulunamadı",
-    "errorTitle": "Hata Başlığı",
+    "errorTitle": "Terminal açılamadı",
     "errors": {
       "deviceNotFound": "Cihaz bulunamadı",
       "fetchDevice": "Cihaz getirilemedi",
@@ -531,10 +589,13 @@
   "remoteToolsPage": {
     "agentRestartingDescription": "Breeze aracısı yeniden başlatılıyor. Cihaz otomatik olarak yeniden bağlanacaktır...",
     "agentRestartingTitle": "Temsilci Yeniden Başlatılıyor",
+    "deviceRegion": "Cihaz",
     "errors": {
+      "actionUnverified": "İşlemin yapılıp yapılmadığı bilinmiyor; işlem hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
       "createRegistryKey": "Kayıt defteri anahtarı oluşturulamadı",
       "deleteRegistryKey": "Kayıt defteri anahtarı silinemedi",
       "deleteRegistryValue": "Kayıt defteri değeri silinemedi",
+      "device": "Bu cihaz okunamadı",
       "disableTask": "Görev devre dışı bırakılamadı",
       "enableTask": "Görev etkinleştirilemedi",
       "eventDetails": "Olay ayrıntıları alınamadı",
@@ -543,9 +604,16 @@
       "fetchServices": "Hizmetler getirilemedi",
       "fetchTasks": "Görevler getirilemedi",
       "killProcess": "İşlem sonlandırılamadı",
+      "otherTask": "Cihaz başka bir görev için yanıt verdi. Listeyi yenileyip yeniden deneyin.",
       "processDetails": "İşlem ayrıntıları alınamadı",
       "queryEvents": "Etkinlikler sorgulanamadı",
+      "registryKeyExists": "Burada bu adla bir anahtar zaten var. Hiçbir şey değiştirilmedi.",
       "registryKeys": "Kayıt defteri anahtarları yüklenemedi",
+      "registryListNotExact": "Bu cihazdaki ajan, bu listenin her girdisini okuyabildiğini doğrulamadı. Hiçbir girdi kaybolmasın diye hiçbir şey kaydedilmedi.",
+      "registryUnverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin.",
+      "registryValueChanged": "Cihazdaki değer, siz açtıktan sonra değişti. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
+      "registryValueChangedDelete": "Cihazdaki değer artık gördüğünüz değer değil. Hiçbir şey silinmedi ve anahtar yeniden okundu.",
+      "registryValueExists": "Cihazda bu anahtarda bu adla bir değer zaten var. Hiçbir şey kaydedilmedi ve anahtar yeniden okundu.",
       "registryValues": "Kayıt defteri değerleri yüklenemedi",
       "restartService": "Hizmet yeniden başlatılamadı",
       "runTask": "Görev çalıştırılamadı",
@@ -567,7 +635,12 @@
       "tasks": "Zamanlanmış Görevler",
       "terminal": "Terminal"
     },
-    "title": "Uzaktan Araçlar"
+    "title": "Uzaktan Araçlar",
+    "restartGaveUp": {
+      "title": "Sayfa aracıyı beklemeyi bıraktı",
+      "body": "Breeze aracısı yeniden başlatmadan sonraki bir dakika içinde yanıt vermedi. Cihazın açık ve ağa bağlı olduğunu, Breeze aracı hizmetinin çalıştığını kontrol edin, ardından listeyi yenileyin.",
+      "statusUnread": "Yeniden başlatmadan sonraki bir dakika içinde cihazın durumu okunamadı; bu nedenle Breeze aracısının geri gelip gelmediği bilinmiyor. Cihazın yanıt verip vermediğini görmek için listeyi yenileyin."
+    }
   },
   "scheduledTasks": {
     "action": {
@@ -585,7 +658,6 @@
     "matching": "eşleşen \"{{query}}\"",
     "nextRun": "Sonraki Çalıştırma",
     "noActions": "Yapılandırılan eylem yok",
-    "noConditions": "Hiçbir koşul yapılandırılmadı",
     "noDescription": "Açıklama yok",
     "noHistory": "Geçmiş mevcut değil",
     "noTasksAvailable": "Zamanlanmış görev yok",
@@ -593,10 +665,8 @@
     "noneInFolder": "Bu klasörde zamanlanmış görev yok",
     "notLoaded": "Bu cihaz için hiçbir zamanlanmış görev yüklenmedi",
     "programScript": "Program/komut dosyası",
-    "runAs": "Farklı Çalıştır",
     "runNow": "Şimdi Çalıştır",
     "searchPlaceholder": "Görevleri arayın...",
-    "startIn": "Başla",
     "startProgram": "Program başlat",
     "status": {
       "disabled": "Devre Dışı",
@@ -607,34 +677,43 @@
     },
     "tabs": {
       "actions": "Eylemler",
-      "conditions": "Koşullar",
       "general": "Genel",
       "history": "Geçmiş",
-      "settings": "Ayarlar",
       "triggers": "Tetikleyiciler"
     },
     "taskCount": "Görev Sayısı",
     "title": "Zamanlanmış Görevler",
-    "idleConditions": "Boşta Kalma Koşulları",
-    "powerConditions": "Güç Koşulları",
-    "networkConditions": "Ağ Koşulları",
-    "generalSettings": "Genel Ayarlar",
-    "restartOnFailure": "Arıza Durumunda Yeniden Başlatma",
-    "waitForIdle": "Boşta kalmayı bekleyin: {{value}}",
-    "waitTimeout": "Bekleme zaman aşımı: {{value}}",
-    "stopOnIdleEnd": "Boşta uçta dur: {{value}}",
-    "restartOnIdle": "Boştayken yeniden başlat: {{value}}",
-    "startOnAcOnly": "Yalnızca AC'de başlatın: {{value}}",
-    "stopOnBattery": "Pil varsa dur: {{value}}",
-    "requiredNetwork": "Gerekli: {{name}}",
-    "allowOnDemand": "Görevin talep üzerine çalıştırılmasına izin ver",
-    "runOnlyIfNetwork": "Yalnızca ağ mevcutsa çalıştır",
-    "executionTimeLimit": "Yürütme süresi sınırı: {{value}}",
-    "multipleInstances": "Birden fazla örnek varsa: {{value}}",
-    "restartCount": "Yeniden başlatma sayısı: {{count}}",
-    "restartInterval": "Yeniden başlatma aralığı: {{value}}",
     "taskCount_one": "{{count}} görev",
-    "taskCount_other": "{{count}} görevler"
+    "taskCount_other": "{{count}} görevler",
+    "result": {
+      "success": "Başarılı",
+      "incorrectFunction": "Hatalı işlev (0x1)",
+      "running": "Şu anda çalışıyor",
+      "disabled": "Görev devre dışı",
+      "notRunYet": "Henüz çalışmadı",
+      "neverRun": "Hiç çalışmadı",
+      "endedByUser": "Bir kullanıcı tarafından sonlandırıldı",
+      "error": "Hata ({{code}})"
+    },
+    "notScheduled": "Zamanlanmadı",
+    "detailsFailed": "Bu görev okunamadı",
+    "historyFailed": "Geçmiş okunamadı",
+    "listCut": "Cihaz yalnızca ilk {{limit}} görevini listeler. Klasörler ve arama yalnızca listelenen {{count}} görevi kapsar.",
+    "rootFolder": "Görev Zamanlayıcı Kitaplığı",
+    "triggerFrom": "{{trigger}}, başlangıç: {{when}}",
+    "trigger": {
+      "registration": "Görev oluşturulduğunda",
+      "boot": "Başlangıçta",
+      "logon": "Oturum açıldığında",
+      "idle": "Boştayken",
+      "time": "Bir kez",
+      "daily": "Günlük",
+      "weekly": "Haftalık",
+      "monthly": "Aylık",
+      "event": "Bir olay gerçekleştiğinde",
+      "sessionChange": "Bir kullanıcı oturumu değiştiğinde",
+      "schedule": "Zamanlamaya göre"
+    }
   },
   "servicesManager": {
     "account": "Hesap",
@@ -650,11 +729,10 @@
     "allStatus": "Tüm Durumlar",
     "cannotStartMasked": "Maskelenmiş birimler başlatılamaz. Önce cihazda birimin maskesini kaldırın.",
     "cannotStopAgent": "Temsilci Durdurulamıyor",
-    "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine Yeniden Başlat'ı kullanın.",
+    "cannotStopWatchdog": "Breeze watchdog durdurulamaz. Bunun yerine “Hizmeti Yeniden Başlatın” düğmesini kullanın.",
     "changeStartupType": "Başlangıç Türünü Değiştir",
     "confirmAction": "Eylemi Onayla",
     "dependencies": "Bağımlılıklar",
-    "dependentServices": "Bağımlı Hizmetler",
     "displayName": "Görünen Ad",
     "executablePath": "Yürütülebilir Yol",
     "loading": "Yükleniyor",
@@ -672,12 +750,27 @@
     "startup": "Başlatma",
     "status": {
       "running": "Çalışıyor",
-      "stopped": "Durduruldu"
+      "stopped": "Durduruldu",
+      "paused": "Duraklatıldı",
+      "starting": "Başlatılıyor",
+      "stopping": "Durduruluyor",
+      "failed": "Başarısız",
+      "unknown": "Bilinmiyor"
     },
-    "stopService": "Hizmeti Durdur\n__BREEZE_TOKEN_2__ üzerindeki __BREEZE_TOKEN_1__ hizmetlerinden ",
+    "stopService": "Hizmeti Durdur",
     "summary": "{{device}} üzerindeki {{total}} hizmetten {{shown}} tanesi",
     "title": "Hizmetler",
-    "monitorThis": "Bunu izle"
+    "monitorThis": "Bunu izle",
+    "startupTypes": {
+      "automatic": "Otomatik",
+      "automaticDelayed": "Otomatik (gecikmeli)",
+      "disabled": "Devre dışı",
+      "manual": "El ile",
+      "masked": "Maskelenmiş",
+      "unknown": "Bilinmiyor"
+    },
+    "summaryCut": "{{device}} üzerinde {{shown}} gösteriliyor",
+    "listCut": "Cihazda burada listelenen {{listed}} hizmetten fazlası var. Arama ve filtre yalnızca bunları kapsar."
   },
   "sessionHistory": {
     "columns": {
@@ -698,9 +791,7 @@
       "dateFilterLabel": "Tarih aralığı"
     },
     "noSessions": "Oturum Yok",
-    "page": "Sayfa {{current}} / {{total}}",
-    "searchPlaceholder": "Cihaza veya kullanıcıya göre ara...",
-    "showing": "{{start}} ila {{end}} / {{total}} gösteriliyor",
+    "searchPlaceholder": "Cihaz adına göre ara...",
     "stats": {
       "averageDuration": "Ortalama Süre",
       "dataTransferred": "Aktarılan Veriler",
@@ -715,7 +806,7 @@
       "pending": "Beklemede",
       "teardownPending": "Sonlandırılıyor (cihaz bekleniyor)"
     },
-    "subtitle": "Uzaktan erişim denetim günlüğü",
+    "subtitle": "Sona ermiş kendi uzak oturumlarınız",
     "title": "Oturum Geçmişi",
     "todayAt": "Bugün {{time}}",
     "types": {
@@ -739,10 +830,27 @@
       "accessRevoked": "Erişim iptal edildi",
       "maxDuration": "Maksimum oturum süresine ulaşıldı",
       "deviceRemoved": "Cihaz kaldırıldı veya yeniden yüklendi"
+    },
+    "subtitleAllUsers": "Tüm kullanıcıların sona ermiş uzak oturumları",
+    "errors": {
+      "load": "Oturumlar yüklenemedi"
+    },
+    "openDevice": "Cihazı aç",
+    "connectAgain": {
+      "title": "Yeniden bağlan",
+      "readFailed": "{{device}} cihazının güncel durumu okunamadı",
+      "openTerminal": "Terminali aç",
+      "openFiles": "Dosya yöneticisini aç",
+      "preparing": "Bağlantı hazırlanıyor ve artık iptal edilemez. Bu pencereyi birazdan kapatabilirsiniz."
     }
   },
+  "connectDevice": {
+    "title": "Bağlan",
+    "chooseTitle": "Şununla bağlan…",
+    "tabHint": "Araç yeni bir sekmede açılır. Sekme açılmadıysa tarayıcınız engellemiştir: bağlanma düğmesine yeniden basın."
+  },
   "sessionHistoryPage": {
-    "detailsTitle": "Ayrıntılar Başlığı",
+    "detailsTitle": "Oturum ayrıntıları",
     "errors": {
       "exportFetch": "Dışa aktarma için oturumlar alınamadı"
     },
@@ -764,11 +872,12 @@
       "sessionInformation": "Oturum Bilgileri",
       "timeline": "Zaman Çizelgesi"
     },
-    "subtitle": "Uzaktan erişim oturumlarını görüntüleyin ve denetleyin",
+    "subtitle": "Sona ermiş uzak oturumlara göz atın",
     "teardownPending": "Cihaz onayı bekleniyor",
     "title": "Oturum Geçmişi",
     "viewDevice": "Cihazı Görüntüle",
-    "viewRecording": "Kaydı Görüntüle"
+    "viewRecording": "Kaydı Görüntüle",
+    "exportPartial": "Dosya {{total}} oturumdan yalnızca {{shown}} tanesini içeriyor. Tümünü almak için yeniden dışa aktarın."
   },
   "trashView": {
     "columns": {
@@ -788,14 +897,27 @@
       "load": "yüklenemedi",
       "purge": "Temizlenemedi",
       "restore": "Geri yüklenemedi",
-      "unverified": "Doğrulanamadı"
+      "unverified": "Değişikliğin yapılıp yapılmadığı bilinmiyor; değişiklik hâlâ yapılabilir. Yeniden denemeden önce listeyi kontrol edin."
     },
     "itemCount": "Öğe Sayısı",
     "loading": "Yükleniyor",
     "permanentlyDelete": "Kalıcı Olarak Sil",
     "restoreSelected": "Seçileni Geri Yükle ({{count}})",
     "itemCount_one": "{{count}} öğe çöp kutusunda",
-    "itemCount_other": "{{count}} öğe çöp kutusunda"
+    "itemCount_other": "{{count}} öğe çöp kutusunda",
+    "truncated_one": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. “Çöp Kutusunu Boşalt” hepsini siler.",
+    "truncated_other": "Çöp kutusunda cihazın listelediğinden fazlası var. Yalnızca {{count}} öğe gösteriliyor. “Çöp Kutusunu Boşalt” hepsini siler.",
+    "purgeLeft_one": "{{count}} öğe kalıcı olarak silinemedi.",
+    "purgeLeft_other": "{{count}} öğe kalıcı olarak silinemedi.",
+    "purgeLeftAtLeast_one": "En az {{count}} öğe kalıcı olarak silinemedi.",
+    "purgeLeftAtLeast_other": "En az {{count}} öğe kalıcı olarak silinemedi.",
+    "purgeLeftHint": "Silinemeyen öğeler, çöp kutusu artık listelemese de cihazda kalmış olabilir.",
+    "purgeNamesAtMost": "Cihaz en fazla {{count}} öğenin adını bildirir.",
+    "purgeUnnamed": "Cihaz bunlardan {{count}} tanesinin adını bildirmiyor.",
+    "restoreFailed_one": "{{count}} öğe geri yüklenemedi.",
+    "restoreFailed_other": "{{count}} öğe geri yüklenemedi.",
+    "restoreUnconfirmed_one": "Cihaz {{count}} öğeyi doğrulamadı.",
+    "restoreUnconfirmed_other": "Cihaz {{count}} öğeyi doğrulamadı."
   },
   "vncViewer": {
     "connect": "Bağlan",
@@ -829,7 +951,13 @@
       "passwordRequired": "Şifre gerekli"
     },
     "syncClipboard": "Panoyu uzak cihazla eşitle",
-    "tunnel": "Tünel {{id}}"
+    "tunnel": "Tünel {{id}}",
+    "clipboard": {
+      "sent": "Pano metni uzak cihaza gönderildi",
+      "empty": "Panoda gönderilecek metin yok",
+      "failed": "Pano metni gönderilemedi. Bu tarayıcının panoyu okuma izni olduğunu kontrol edip yeniden deneyin.",
+      "partlySent": "Pano metni gönderildi ancak bu bağlantı metindeki bazı karakterleri taşıyamıyor. Bunların her biri “?” olarak ulaşır."
+    }
   },
   "vncViewerPage": {
     "agentMoved": "Cihazla bağlantı kesildi. Yeni bir oturum açılıyor...",
@@ -840,7 +968,14 @@
       "invalidTicket": "Geçersiz tünel bileti yanıtı",
       "obtainTicket": "VNC tünel bileti alınamadı"
     },
-    "sessionTitle": "Oturum Başlığı"
+    "sessionTitle": "VNC oturumu",
+    "ended": {
+      "password": "Cihaz parolayı reddetti",
+      "refused": "Cihaz bağlantıyı reddetti",
+      "lost": "Cihazla bağlantı koptu",
+      "passwordHint": "Yeniden denemek, parolayı tekrar yazabileceğiniz yeni bir oturum açar.",
+      "hint": "Yeniden denemek yeni bir oturum açar."
+    }
   },
   "quickSupport": {
     "title": "Hızlı Destek",
@@ -848,8 +983,8 @@
     "newSession": "Yeni destek oturumu",
     "form": {
       "title": "Bir destek oturumu başlatın",
-      "attributionOrg": "Müşteriye atıf (isteğe bağlı)",
-      "attributionOrgHint": "Yalnızca raporlama — bu, söz konusu müşterinin verilerine erişim izni vermez veya bu erişimi değiştirmez.",
+      "attributionOrg": "Organizasyon (isteğe bağlı)",
+      "attributionOrgHint": "Yalnızca raporlama içindir; bu organizasyonun verilerine erişim vermez veya erişimi değiştirmez.",
       "attributionOrgNone": "İlişkilendirilmemiş",
       "attributionLabel": "Referans etiketi (isteğe bağlı)",
       "attributionLabelPlaceholder": "Bu oturum kim veya ne için?",
@@ -877,7 +1012,11 @@
       "heading": "Oturum ayrıntısı",
       "noCode": "Bu oturum için kod gösterilmiyor. Kişinin hâlâ koda ihtiyacı varsa yeni bir kod oluşturun.",
       "attribution": "Referans",
-      "close": "Oturum ayrıntısını kapat"
+      "close": "Oturum ayrıntısını kapat",
+      "startedBy": "Başlatan",
+      "you": "Siz",
+      "anotherUser": "Başka bir kullanıcı",
+      "endReason": "Bitiş nedeni"
     },
     "status": {
       "heading": "Oturum ilerlemesi",
@@ -886,7 +1025,8 @@
       "ready": "Bağlanmaya hazır",
       "active": "Oturum devam ediyor",
       "ended": "Oturum sona erdi",
-      "expired": "Oturumun süresi doldu"
+      "expired": "Oturumun süresi doldu",
+      "stale": "Durum yenilenemedi. Bu, bilinen son durumdur; Breeze denemeye devam ediyor."
     },
     "connect": {
       "waitingForDevice": "Cihaz kaydediliyor. Çevrimiçi olduğu anda bağlan düğmesi görünür."
@@ -895,10 +1035,15 @@
       "button": "Oturumu sonlandır",
       "success": "Destek oturumu sona erdi",
       "error": "Destek oturumu sonlandırılamadı",
-      "alreadyEnded": "Bu destek oturumu zaten sona ermişti"
+      "alreadyEnded": "Bu destek oturumu zaten sona ermişti",
+      "confirmTitle": "Bu canlı oturum sonlandırılsın mı?",
+      "confirmMessage": "Yardım ettiğiniz kişinin bağlantısı hemen kesilir. Devam etmek için yeni bir oturum ve yeni bir kod gerekir.",
+      "confirmUnknownTitle": "Bu oturum sonlandırılsın mı?",
+      "confirmUnknownMessage": "Durumu okunamadı; bu nedenle yardım ettiğiniz kişinin katılıp katılmadığı bilinmiyor. Katıldıysa oturumu sonlandırmak bağlantısını keser. Devam etmek için yeni bir oturum ve yeni bir kod gerekir."
     },
     "errors": {
       "create": "Destek oturumu oluşturulamadı",
+      "detail": "Bu destek oturumu yüklenemedi",
       "list": "En son destek oturumları yüklenemedi",
       "notFound": "Bu destek oturumu artık mevcut değil."
     },
@@ -908,7 +1053,14 @@
       "columnCreated": "Başlatıldı",
       "columnEnded": "Bitti",
       "unlabeled": "Etiketlenmemiş oturum",
-      "openSession": "Oturum ayrıntısını aç"
+      "openSession": "Oturum ayrıntısını aç",
+      "cut": "Yalnızca en yeni {{shown}} oturum listeleniyor.",
+      "more": "Daha fazla göster"
+    },
+    "endReasons": {
+      "expired": "Süre doldu",
+      "error": "İstemci bağlantıyı hiç tamamlamadı",
+      "endUser": "Kullanıcı istemciyi kapattı veya cihaz çevrimdışı oldu"
     }
   },
   "activeSessionsBanner": {
@@ -928,5 +1080,87 @@
     "announcement_one": "{{names}} bu cihazda bir oturuma sahip",
     "announcement_other": "{{names}} bu cihazda oturumlara sahip",
     "announcementNone": "Bu cihazda başka kimsenin oturumu yok"
+  },
+  "browserDesktop": {
+    "checking": {
+      "title": "Bu tarayıcı denetleniyor",
+      "body": "Breeze, bu tarayıcının uzak masaüstünü gösterip gösteremeyeceğini denetliyor."
+    },
+    "disabled": {
+      "title": "Tarayıcıda uzak masaüstü kapalı",
+      "body": "Bu özellik bu Breeze sunucusunda açık değil veya Breeze ayarı okuyamadı. Yeniden denetlemek için sayfayı yenileyin ya da Breeze Viewer'ı kullanın."
+    },
+    "unsupported": {
+      "title": "Bu tarayıcı uzak masaüstünü gösteremiyor",
+      "noH264": "Tarayıcıda uzak masaüstü, bu tarayıcının sunmadığı H.264 videosunu gerektirir. Chrome, Edge veya Chromium tabanlı başka bir tarayıcı ya da Breeze Viewer'ı kullanın.",
+      "noWebrtc": "Tarayıcıda uzak masaüstü, bu tarayıcıda bulunmayan veya engellenen WebRTC'yi gerektirir. Tarayıcının ayarlarında ve uzantılarında izin verin ya da başka bir tarayıcı veya Breeze Viewer'ı kullanın.",
+      "decodeTitle": "Bağlandı, ancak bu tarayıcı videonun kodunu çözmüyor",
+      "presentTitle": "Bağlandı, ancak video görüntülenemiyor",
+      "afterSession": "Oturum sona erdi. Chrome, Edge veya Chromium tabanlı başka bir tarayıcı ya da Breeze Viewer'ı kullanın.",
+      "pluginLoading": "Tarayıcı, video eklentisini hâlâ indiriyor olabilir. Bir dakika bekleyip yeniden deneyin veya Chrome ya da Edge kullanın."
+    },
+    "ready": {
+      "title": "Uzak masaüstü",
+      "body": "Bu cihazı bu sekmede görüntüleyin ve denetleyin. Oturum, Bağlan'ı seçtiğinizde başlar.",
+      "unofficial": "Bu tarayıcı uzak masaüstü için resmi olarak desteklenmiyor. Görüntüde veya girişte sorun olursa Chrome ya da Edge kullanın."
+    },
+    "connecting": {
+      "title": "Cihaza bağlanılıyor",
+      "body": "Breeze uzak masaüstü oturumunu başlatıyor."
+    },
+    "connected": {
+      "title": "Uzak masaüstü: {{name}}",
+      "titleUnnamed": "Uzak masaüstü oturumu",
+      "problem": "Uzak masaüstü bir sorun bildirdi. Ayrıntılar ekranda."
+    },
+    "ended": {
+      "operatorTitle": "Oturum sona erdi",
+      "operator": "Bu cihazdaki uzak masaüstü oturumu kapatıldı.",
+      "replacedTitle": "Başka bir sekmede açıldı",
+      "replaced": "Bu cihazın uzak masaüstü başka bir sekmede açıldığı için buradaki oturum sona erdi. Orada devam edin veya bu sekmeyi kullanmak için yeniden bağlanın.",
+      "signedOutTitle": "Breeze oturumunuz kapatıldı",
+      "signedOut": "Breeze oturumunuz sona erdiği için uzak oturum da sona erdi. Yeniden bağlanmak için oturum açın.",
+      "stallTitle": "Uzak video durdu",
+      "stall": "Video gelmediği için oturum sona erdi. Kendi bağlantınızı ve cihazın bağlantısını denetleyip yeniden bağlanın.",
+      "lostTitle": "Bağlantı sona erdi",
+      "lost": "Oturum sona erdi veya bağlantı kesildi. Bunu beklemiyorsanız cihazın çevrimiçi olduğunu denetleyin.",
+      "crashedTitle": "Uzak masaüstü çalışmayı durdurdu",
+      "crashed": "Bu sayfadaki bir hata nedeniyle oturum sona erdi. Yeniden bağlanın. Tekrar olursa Breeze Viewer'ı kullanın."
+    },
+    "failed": {
+      "title": "Bağlanılamadı",
+      "deviceStatus": "Bu cihaz şu anda oturum başlatamıyor. Çevrimdışı, güncelleniyor veya bakımda olabilir. Durumunu cihaz sayfasından denetleyin.",
+      "permission": "Uzak masaüstü, rolünüzde bulunmayan Uzaktan Erişim (remote:access) iznini gerektirir. Bir yöneticiden bu izni rolünüze eklemesini isteyin.",
+      "policy": "Bu cihaza uzaktan erişime şu anda izin verilmiyor. Biraz sonra yeniden deneyin. Böyle kalırsa bir yöneticiden uzaktan erişim politikasını denetlemesini isteyin.",
+      "noAccess": "Bu cihaz yok veya cihaza erişiminiz bulunmuyor. Bir yöneticiden erişim isteyin.",
+      "refused": "Breeze bu oturumu güvenlik nedeniyle reddetti. Bir yöneticiden hesabınızı ve erişiminizi denetlemesini isteyin.",
+      "unassigned": "Bu cihaz henüz bir kuruluşa atanmadı. Cihazı atayıp yeniden bağlanın.",
+      "mfa": "Uzak masaüstü çok faktörlü kimlik doğrulama gerektirir. Profilinizde ayarlayın, yeniden oturum açın ve ardından bağlanın.",
+      "agentUpdate": "Bu cihazdaki aracının güncellenmesi gerekiyor. Aracı genellikle bir dakika içinde kendini günceller. Ardından yeniden bağlanın.",
+      "tooMany": "Çok fazla oturum veya istek var. Biraz bekleyin ya da hâlâ açık olan bir oturumu sonlandırın.",
+      "server": "Breeze şu anda oturum başlatamıyor. Biraz bekleyip yeniden bağlanın.",
+      "tooLate": "Breeze zamanında yanıt vermedi. İnternet bağlantınızı denetleyip yeniden bağlanın.",
+      "general": "Oturum başlatılamadı. Yeniden bağlanın. Sorun sürerse bir yöneticiye danışın."
+    },
+    "actions": {
+      "connect": "Bağlan",
+      "connectAgain": "Yeniden bağlan",
+      "endSession": "Oturumu sonlandır",
+      "signIn": "Oturum aç",
+      "downloadViewer": "Breeze Viewer'ı indir",
+      "copyLink": "Bağlantıyı kopyala",
+      "linkCopied": "Bağlantı kopyalandı",
+      "copyFailed": "Bağlantı kopyalanamadı. Adres çubuğundan kopyalayın.",
+      "backToDevice": "Cihaza dön"
+    }
+  },
+  "replaceNamesDialog": {
+    "heading_one": "Hedef klasörde {{count}} ad zaten var",
+    "heading_other": "Hedef klasörde {{count}} ad zaten var",
+    "explanationCopy": "Değiştirilen dosyalar geri getirilemez. Klasörler birleştirilebilir; bu durumda içlerindeki aynı adlı dosyalar da değiştirilir.",
+    "explanationMove": "Değiştirilen dosyalar geri getirilemez. Bir klasör, aynı adlı mevcut bir klasörün üzerine taşınmaz.",
+    "explanationUpload": "Değiştirilen dosyalar geri getirilemez.",
+    "replace": "Değiştir",
+    "skip": "Bunları Atla"
   }
 }

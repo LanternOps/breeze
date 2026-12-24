@@ -113,7 +113,7 @@
       "noReasonGiven": "Sebep belirtilmedi",
       "review": "İncele",
       "pagination": {
-        "showing": "Gösterilen {{from}}–{{to}}",
+        "showing": "{{from}}–{{to}} / {{total}} gösteriliyor",
         "previous": "Önceki",
         "next": "Sonraki"
       }
@@ -198,6 +198,12 @@
       "loading": "Karantinaya alınmış cihazlar yükleniyor...",
       "refresh": "Yenile",
       "retry": "Tekrar deneyin",
+      "success": {
+        "approve": "{{hostname}} onaylandı.",
+        "approveNoName": "Cihaz onaylandı.",
+        "deny": "{{hostname}} reddedildi.",
+        "denyNoName": "Cihaz reddedildi."
+      },
       "errors": {
         "fetch": "Karantinaya alınan cihazlar getirilemedi",
         "generic": "Bir hata oluştu",
@@ -247,7 +253,6 @@
       "confirmDelete": "\"{{name}}\" katalogdan silinsin mi?",
       "errors": {
         "load": "Katalog yüklenemedi",
-        "generic": "Bir hata oluştu",
         "queueTestStatus": "Test sıraya alınamadı ({{status}})",
         "queueTest": "Test sıraya alınamadı",
         "deleteEntry": "Giriş silinemedi",
@@ -411,12 +416,12 @@
       },
       "errors": {
         "load": "Katalog yüklenemedi",
-        "generic": "Bir hata oluştu",
         "createEntry": "Sağlayıcı oluşturulamadı",
         "createRevision": "Revizyon oluşturulamadı",
         "activate": "Revizyon etkinleştirilemedi",
         "setStatus": "Durum güncellenemedi",
-        "verify": "Doğrulama isteği başarısız oldu"
+        "verify": "Doğrulama isteği başarısız oldu",
+        "loadModels": "Eşlenebilecek modeller yüklenemedi"
       },
       "notice": {
         "entryCreated": "\"{{name}}\" sağlayıcısı oluşturuldu.",
@@ -500,7 +505,8 @@
         "submit": "Revizyon oluştur",
         "cancel": "Vazgeç",
         "errors": {
-          "noModelsMapped": "Bir revizyon oluşturmadan önce en az bir modeli eşleyin."
+          "noModelsMapped": "Bir revizyon oluşturmadan önce en az bir modeli eşleyin.",
+          "priceMissing": "Her fiyatı tam sayı olarak sent cinsinden girin. Yalnızca model ücretsizse 0 yazın."
         }
       },
       "verifyForm": {
@@ -888,6 +894,24 @@
         "empty": "Kayıtlı istem varyantı yok.",
         "error": "İstem varyantı raporu yüklenemedi."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Daha fazla iş ortağı yüklenemedi"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} askıya alındı",
+      "unsuspended": "{{domain}} için askıya alma kaldırıldı",
+      "forceReleased": "{{domain}} zorla serbest bırakıldı",
+      "suspendConfirm": {
+        "title": "{{domain}} askıya alınsın mı?",
+        "message": "{{partner}} tarafından {{domain}} üzerinden gönderilen e-postalar şu andan itibaren bekletilir ve gönderilmez. Alan adının askıya alınmasını kaldırdığınızda yeniden gönderilebilir.",
+        "confirm": "Askıya al"
+      },
+      "releaseConfirm": {
+        "title": "{{domain}} zorla serbest bırakılsın mı?",
+        "message": "Breeze, {{domain}} üzerindeki hakkından vazgeçer ve {{partner}} satırı kaldırılır. Bu işlem geri alınamaz.",
+        "confirm": "Zorla serbest bırak"
+      }
     }
   },
   "audit": {
@@ -1016,6 +1040,7 @@
       "analytics_query": "Analiz sorgusu",
       "analytics_widget": "Analiz parçacığı",
       "api_key": "API anahtarı",
+      "api_process": "API işlemi",
       "approval_request": "Onay isteği",
       "asset_checkout": "Varlık teslimi",
       "audit_baseline": "Denetim temel çizgisi",
@@ -1156,6 +1181,8 @@
       "patch": "Yama",
       "patch_job": "Yama işi",
       "patch_compliance_report": "Yama uyumluluk raporu",
+      "patch_version_hold": "Tutulan yama sürümü",
+      "patch_advisory": "Yama uyarısı",
       "pax8_company_mapping": "Pax8 şirket eşlemesi",
       "pax8_integration": "Pax8 entegrasyonu",
       "pax8_order": "Pax8 siparişi",
@@ -1209,8 +1236,10 @@
       "software_catalog": "Yazılım kataloğu",
       "software_catalog_item": "Yazılım katalog öğesi",
       "software_deployment": "Yazılım dağıtımı",
+      "software_deployment_request": "Yazılım dağıtım isteği",
       "software_install_method": "Yazılım yükleme yöntemi",
       "software_policy": "Yazılım ilkesi",
+      "software_removal_run": "Yazılım kaldırma",
       "software_version": "Yazılım sürümü",
       "sso_provider": "SSO sağlayıcısı",
       "sso_verified_domain": "SSO doğrulanmış alan adı",
@@ -1324,7 +1353,8 @@
         "today": "Bugün",
         "last7Days": "Son 7 gün",
         "last30Days": "Son 30 gün",
-        "custom": "Özel"
+        "custom": "Özel",
+        "any": "Tüm zamanlar"
       },
       "actions": {
         "login": "giriş yap",
@@ -1361,13 +1391,13 @@
         "details": "Ayrıntılar:",
         "ip": "IP:",
         "userAgent": "Kullanıcı Aracısı:",
-        "session": "Oturum:"
+        "session": "Oturum:",
+        "result": "Sonuç:"
       }
     },
     "auditLogViewer": {
       "title": "Denetim İzi",
       "description": "Kullanıcı eylemlerini, hassas işlemleri ve sistem değişikliklerini izleyin.",
-      "retry": "Tekrar deneyin",
       "filters": "Filtreler",
       "clear": "Temizle",
       "exportLogs": "Günlükleri Dışa Aktar",
@@ -1375,8 +1405,7 @@
       "viewDetails": "Ayrıntıları görüntüle",
       "errors": {
         "export": "Denetim günlükleri dışa aktarılamadı",
-        "fetch": "Denetim günlükleri getirilemedi",
-        "load": "Denetim günlükleri yüklenemedi"
+        "fetch": "Denetim günlükleri getirilemedi"
       },
       "columns": {
         "timestamp": "Zaman Damgası",
@@ -1384,7 +1413,8 @@
         "action": "Eylem",
         "resource": "Kaynak",
         "details": "Ayrıntılar",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Sonuç"
       },
       "expanded": {
         "fullDetails": "Tüm Ayrıntılar",
@@ -1401,6 +1431,19 @@
         "previous": "Önceki",
         "page": "Sayfa {{page}}",
         "next": "Sonraki"
+      },
+      "results": {
+        "success": "Başarılı",
+        "failure": "Başarısız",
+        "denied": "Reddedildi"
+      },
+      "object": "denetim günlükleri",
+      "exportCut": "{{total}} satır eşleşiyor. Dışa aktarma yalnızca en yeni {{limit}} satırı yazar ve bunu dosyada belirtir. Kalanları almak için daha kısa bir tarih aralığına göre filtreleyin.",
+      "exportLimit": "Bir dışa aktarma en fazla en yeni {{limit}} satırı yazar. Daha fazlası eşleşirse dosya bunu belirtir.",
+      "timeout": {
+        "addDates": "Bir tarih aralığı seçmek aramayı hızlandırır.",
+        "lastSevenDays": "Son 7 günü göster",
+        "shortenDates": "Aramayı hızlandırmak için daha kısa bir tarih aralığı seçin."
       }
     },
     "userActivityReport": {
@@ -1532,11 +1575,75 @@
       "hp_warranty_collection": {
         "name": "HP garanti toplama",
         "description": "HP garanti ayrıntılarını cihazdan toplayın."
-      },
-      "remote_multi_monitor": {
-        "name": "Ekran seçici (görüntüleyici)",
-        "description": "Uzak masaüstü görüntüleyicisinde hangi ekranın görüntüleneceğini seçin."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Yama bildirimleri",
+    "description": "Birden çok iş ortağının cihazlarında başarısız olan sürümler. Adaylar incelenmek üzere burada görünür.",
+    "note": "Adaylar inceleme için hesaplanır ve etkinleştirilene kadar uygulanmaz. Etkin bir bildirim, süresi dolana veya geri çekilene kadar paketi filosunda bulunan her iş ortağına gösterilir.",
+    "loading": "Yama bildirimleri yükleniyor",
+    "loadFailed": "Yama bildirimleri yüklenemedi.",
+    "refreshFailed": "Liste yenilenemedi. Son sonuç gösteriliyor.",
+    "unauthorized": "Yama bildirimleri yalnızca platform yöneticilerine açıktır.",
+    "empty": "Henüz bildirim yok.",
+    "columns": {
+      "package": "Paket",
+      "version": "Sürüm",
+      "severity": "Önem",
+      "state": "Durum",
+      "partners": "İş ortakları",
+      "devices": "Cihazlar",
+      "expires": "Bitiş",
+      "actions": "Eylemler"
+    },
+    "severity": {
+      "removes_app": "Uygulamayı kaldırır",
+      "fails_to_install": "Yüklenemiyor"
+    },
+    "state": {
+      "candidate": "Aday",
+      "active": "Etkin",
+      "withdrawn": "Geri çekildi",
+      "expired": "Süresi doldu"
+    },
+    "activate": "Etkinleştir",
+    "withdraw": "Geri çek",
+    "activateRow": "{{packageId}} {{version}} sürümünü etkinleştir",
+    "withdrawRow": "{{packageId}} {{version}} sürümünü geri çek",
+    "activateConfirm": {
+      "title": "Bu bildirim etkinleştirilsin mi?",
+      "message": "{{packageId}} {{version}}, bu paketi filosunda bulunan her iş ortağına Breeze bildirimi olarak gösterilecek."
+    },
+    "withdrawDialog": {
+      "title": "Bu bildirimi geri çek",
+      "explain": "{{packageId}} {{version}} artık iş ortaklarına gösterilmez. Denetim kaydı için nedenini yazın.",
+      "reasonLabel": "Neden",
+      "reasonPlaceholder": "Bu bildirim neden geri çekiliyor",
+      "reasonHint": "En az {{min}} karakter.",
+      "submit": "Bildirimi geri çek"
+    },
+    "toasts": {
+      "activated": "{{packageId}} {{version}} için bildirim etkinleştirildi",
+      "withdrawn": "{{packageId}} {{version}} için bildirim geri çekildi",
+      "published": "Bildirim yayın için onaylandı: {{packageId}} {{version}}",
+      "unpublished": "{{packageId}} {{version}} için yayın onayı geri alındı"
+    },
+    "errors": {
+      "mfaRequired": "Bir bildirimi etkinleştirmek veya geri çekmek için iki adımlı doğrulamayla açılmış bir oturum gerekir. İkinci adımınızla yeniden oturum açın.",
+      "activateFailed": "Bildirim etkinleştirilemedi",
+      "withdrawFailed": "Bildirim geri çekilemedi",
+      "publishFailed": "Bildirim yayın için onaylanamadı",
+      "unpublishFailed": "Yayın onayı geri alınamadı"
+    },
+    "publish": "Yayın için onayla",
+    "unpublish": "Onayı geri al",
+    "publishRow": "{{packageId}} {{version}} sürümünü yayın için onayla",
+    "unpublishRow": "{{packageId}} {{version}} için yayın onayını geri al",
+    "publishedLabel": "Yayın için onaylandı",
+    "publishConfirm": {
+      "title": "Bu bildirim yayın için onaylansın mı?",
+      "message": "{{packageId}} {{version}}, imzalı bildirim akışı bir sonraki yayımlandığında dahil edilecek. Akışı çeken her Breeze kurulumu bu sürümü bekletecek. Yayımlamak için akış iş akışının yine de çalıştırılması gerekir."
     }
   }
 }

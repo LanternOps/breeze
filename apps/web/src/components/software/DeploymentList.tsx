@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle,
-  Loader2,
   PlayCircle,
   ShieldCheck,
   XCircle,
@@ -10,8 +9,33 @@ import {
 import { cn, widthPercentClass } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
+import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
-import { runAction, handleActionError } from "../../lib/runAction";
+import { EmptyState, ErrorState, LoadingState, NoMatchState, StateRegion, readBody, useRead } from "../shared/states";
+import {
+  listFleetRequests,
+  type FleetRequestRow,
+} from "../../lib/api/softwareDeploymentRequests";
+import { useFleetDeploymentMode } from "./fleetDeployment/useFleetDeploymentMode";
+import { useKnownTotal } from "../shared/list/useKnownTotal";
+import { cancelDeployment } from "./cancelDeployment";
+import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
+
+/** The start of a day (YYYY-MM-DD) in the reader's own time; `new Date(day)` would be its start in UTC. */
+function startOfDay(day: string, daysLater = 0): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const start = new Date(year!, month! - 1, date! + daysLater).getTime();
+  // The API reads years of four digits.
+  return new Date(Math.min(start, Date.UTC(9999, 11, 31))).toISOString();
+}
+
+/** Both chosen days whole: up to the start of the next day, however long the last day is. */
+function chosenPeriod(from: string, to: string): { createdFrom?: string; createdBefore?: string } {
+  return {
+    ...(from ? { createdFrom: startOfDay(from) } : {}),
+    ...(to ? { createdBefore: startOfDay(to, 1) } : {}),
+  };
+}
 
 /** Aggregate deployment status computed by the API over deployment_results. */
 export type SoftwareDeploymentAggregateStatus =
@@ -46,9 +70,11 @@ type DeploymentRow = {
    *  human operator (software_policy_id on software_deployments, #5505).
    *  Null/undefined for an ordinary manual deployment. */
   softwarePolicyId?: string | null;
+  /** Set when the deployment is one organization's part of a fleet request (#13183). */
+  requestId?: string | null;
 };
 
-const statusConfig: Record<
+export const statusConfig: Record<
   SoftwareDeploymentAggregateStatus,
   {
     labelKey: string;
@@ -111,59 +137,91 @@ function formatDate(dateString: string): string {
 
 const PAGE_SIZE = 20;
 
+const NO_FILTERS = { status: "all", type: "all", from: "", to: "" };
+
+/** One page of the list on screen: the rows of the view, and how many there are of this filter in all. */
+type ListAnswer = {
+  deployments: DeploymentRow[];
+  fleet: FleetRequestRow[];
+  total: number;
+};
+
 export interface DeploymentListProps {
   onSelectDeployment?: (id: string) => void;
+  /** Open one fleet request (#13183). Without it the chip and rows link to /software#fleet-request=<id>. */
+  onSelectFleetRequest?: (requestId: string) => void;
   refreshToken?: number;
 }
 
 export default function DeploymentList({
   onSelectDeployment,
+  onSelectFleetRequest,
   refreshToken,
 }: DeploymentListProps) {
   const { t } = useTranslation(["policies", "common"]);
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
-  const [deployments, setDeployments] = useState<DeploymentRow[]>([]);
-  const [total, setTotal] = useState(0);
+  const [filters, setFilters] = useState(NO_FILTERS);
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  // Fleet view (#13183): a full-access partner on "All organizations" sees fleet
+  // requests, one row each, instead of one organization's deployments.
+  const fleetView = useFleetDeploymentMode().active;
 
-  const fetchDeployments = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth(
-        `/software/deployments?page=${page}&limit=${PAGE_SIZE}`,
-      );
-      if (!response.ok) {
-        throw new Error(
-          i18n.t(
-            "policies:software.deploymentList.failedToLoadDeployments",
-          ),
-        );
-      }
-      const payload = await response.json();
-      setDeployments(Array.isArray(payload?.data) ? payload.data : []);
-      setTotal(Number(payload?.pagination?.total ?? 0));
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : i18n.t("policies:software.deploymentList.failedToLoadDeployments"),
-      );
-    } finally {
-      setLoading(false);
+  // The server filters, so a filter covers every deployment. Another filter is
+  // another list: it starts at its first page.
+  const changeFilter = (change: Partial<typeof NO_FILTERS>) => {
+    setFilters((current) => ({ ...current, ...change }));
+    setPage(1);
+  };
+  const query = {
+    ...(filters.status !== "all" ? { status: filters.status } : {}),
+    // The fleet view has no filter on the kind of schedule.
+    ...(!fleetView && filters.type !== "all" ? { scheduleType: filters.type } : {}),
+    ...chosenPeriod(filters.from, filters.to),
+  };
+  const filtered = Object.keys(query).length > 0;
+  const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), ...query });
+  // The key names the view and the whole question: rows and number of another
+  // filter, page or view are never shown as the answer to this one.
+  const list = useRead<ListAnswer>(`${fleetView ? "fleet" : "deployments"}?${params}`, async () => {
+    if (fleetView) {
+      const answer = await listFleetRequests(page, PAGE_SIZE, query);
+      return { fleet: answer.data, deployments: [], total: answer.pagination.total };
     }
-  }, [page]);
-
+    const body = await readBody<{ data?: unknown; pagination?: { total?: unknown } }>(
+      await fetchWithAuth(`/software/deployments?${params}`),
+    );
+    if (!Array.isArray(body?.data)) throw new Error("deployments: malformed response");
+    return { fleet: [], deployments: body.data, total: Number(body.pagination?.total ?? 0) };
+  });
+  const { reload } = list;
+  const rowCount = list.data ? (fleetView ? list.data.fleet : list.data.deployments).length : 0;
+  const total = list.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  // The pager stays while a page is read and after that failed: with the last total of this filter.
+  const pagerTotal = useKnownTotal(`${fleetView}:${JSON.stringify(query)}`, list.data?.total ?? null);
+  const pagerPages = Math.ceil((pagerTotal ?? 0) / PAGE_SIZE);
+  // The list became shorter than the page on screen: that is no empty list.
+  const pastEnd = list.data !== null && page > totalPages;
   useEffect(() => {
-    void fetchDeployments();
-  }, [fetchDeployments, refreshToken]);
+    if (pastEnd) setPage(totalPages);
+  }, [pastEnd, totalPages]);
 
+  const turning = (list.data === null && !list.error) || pastEnd;
+  // Not `disabled`: the pressed button would lose the focus.
+  const pagerButton = (off: boolean, next: number) => ({
+    "aria-disabled": off || turning,
+    onClick: () => { if (!off && !turning) setPage(next); },
+  });
+
+  const seenToken = useRef(refreshToken);
+  useEffect(() => {
+    if (seenToken.current === refreshToken) return;
+    seenToken.current = refreshToken;
+    reload();
+  }, [refreshToken, reload]);
+
+  // The deployment whose cancellation is being asked about.
+  const [cancelItem, setCancelItem] = useState<DeploymentRow | null>(null);
   const handleCancel = useCallback(
     async (item: DeploymentRow) => {
       const url = item.orgId
@@ -171,45 +229,15 @@ export default function DeploymentList({
         : `/software/deployments/${item.id}/cancel`;
       try {
         setCancellingId(item.id);
-        await runAction({
-          request: () =>
-            fetchWithAuth(url, { method: "POST", body: JSON.stringify({}) }),
-          errorFallback: i18n.t(
-            "policies:software.deploymentList.failedToCancelDeployment",
-          ),
-          successMessage: i18n.t(
-            "policies:software.deploymentList.deploymentCancelled",
-          ),
-        });
-        await fetchDeployments();
-      } catch (err) {
-        handleActionError(
-          err,
-          i18n.t("policies:software.deploymentList.failedToCancelDeployment"),
-        );
+        await cancelDeployment(url, item.counts?.cancelled ?? 0);
+        reload();
       } finally {
         setCancellingId(null);
+        setCancelItem(null);
       }
     },
-    [fetchDeployments],
+    [reload],
   );
-
-  const filteredDeployments = useMemo(() => {
-    return deployments.filter((item) => {
-      const matchesStatus =
-        statusFilter === "all" ? true : item.status === statusFilter;
-      const matchesType =
-        typeFilter === "all" ? true : item.scheduleType === typeFilter;
-      const itemDate = new Date(item.createdAt).getTime();
-      const fromDate = dateFrom ? new Date(dateFrom).getTime() : null;
-      const toDate = dateTo ? new Date(dateTo).getTime() : null;
-      const matchesFrom = fromDate ? itemDate >= fromDate : true;
-      const matchesTo = toDate ? itemDate <= toDate : true;
-      return matchesStatus && matchesType && matchesFrom && matchesTo;
-    });
-  }, [deployments, statusFilter, typeFilter, dateFrom, dateTo]);
-
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="space-y-6" data-testid="deployment-list">
@@ -230,8 +258,8 @@ export default function DeploymentList({
             {i18n.t("common:labels.status")}
           </label>
           <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            value={filters.status}
+            onChange={(event) => changeFilter({ status: event.target.value })}
             data-testid="deployment-status-filter"
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           >
@@ -256,38 +284,41 @@ export default function DeploymentList({
             </option>
           </select>
         </div>
-        <div className="flex-1">
-          <label className="text-xs font-semibold uppercase text-muted-foreground">
-            {i18n.t("common:labels.type")}
-          </label>
-          <select
-            value={typeFilter}
-            onChange={(event) => setTypeFilter(event.target.value)}
-            data-testid="deployment-type-filter"
-            className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-          >
-            <option value="all">
-              {i18n.t("policies:software.deploymentList.allTypes")}
-            </option>
-            <option value="immediate">
-              {i18n.t("policies:software.deploymentList.immediate")}
-            </option>
-            <option value="scheduled">
-              {i18n.t("policies:software.deploymentList.scheduled")}
-            </option>
-            <option value="maintenance">
-              {i18n.t("policies:software.deploymentList.maintenance")}
-            </option>
-          </select>
-        </div>
+        {!fleetView && (
+          <div className="flex-1">
+            <label className="text-xs font-semibold uppercase text-muted-foreground">
+              {i18n.t("common:labels.type")}
+            </label>
+            <select
+              value={filters.type}
+              onChange={(event) => changeFilter({ type: event.target.value })}
+              data-testid="deployment-type-filter"
+              className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+            >
+              <option value="all">
+                {i18n.t("policies:software.deploymentList.allTypes")}
+              </option>
+              <option value="immediate">
+                {i18n.t("policies:software.deploymentList.immediate")}
+              </option>
+              <option value="scheduled">
+                {i18n.t("policies:software.deploymentList.scheduled")}
+              </option>
+              <option value="maintenance">
+                {i18n.t("policies:software.deploymentList.maintenance")}
+              </option>
+            </select>
+          </div>
+        )}
         <div className="flex-1">
           <label className="text-xs font-semibold uppercase text-muted-foreground">
             {i18n.t("policies:software.deploymentList.from")}
           </label>
           <input
             type="date"
-            value={dateFrom}
-            onChange={(event) => setDateFrom(event.target.value)}
+            value={filters.from}
+            max="9999-12-31"
+            onChange={(event) => changeFilter({ from: event.target.value })}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -297,8 +328,9 @@ export default function DeploymentList({
           </label>
           <input
             type="date"
-            value={dateTo}
-            onChange={(event) => setDateTo(event.target.value)}
+            value={filters.to}
+            max="9999-12-31"
+            onChange={(event) => changeFilter({ to: event.target.value })}
             className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
           />
         </div>
@@ -310,73 +342,131 @@ export default function DeploymentList({
             <h2 className="text-lg font-semibold">
               {i18n.t("policies:software.deploymentList.deploymentList")}
             </h2>
-            <p className="text-sm text-muted-foreground">
-              {filteredDeployments.length}{" "}
-              {i18n.t("policies:software.deploymentList.deploymentsFound")}
+            <p className="text-sm text-muted-foreground" data-testid="deployment-list-count">
+              {/* The server's total; no number while it is not known. */}
+              {list.data && !pastEnd ? formatNumber(total) : "—"}{" "}
+              {fleetView
+                ? i18n.t("policies:software.fleetDeployment.list.requestsFound")
+                : i18n.t("policies:software.deploymentList.deploymentsFound")}
             </p>
           </div>
         </div>
 
-        {error ? (
-          <div className="mt-5 rounded-md border border-destructive/40 bg-destructive/10 p-6 text-center">
-            <p className="text-sm text-destructive">{error}</p>
-            <button
-              type="button"
-              onClick={() => void fetchDeployments()}
-              data-testid="deployment-list-retry"
-              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              {i18n.t("common:actions.retry")}
-            </button>
-          </div>
-        ) : loading && deployments.length === 0 ? (
-          <div
-            className="mt-5 flex items-center justify-center gap-2 rounded-md border p-6 text-sm text-muted-foreground"
-            data-testid="deployment-list-loading"
-          >
-            <Loader2 className="h-4 w-4 animate-spin" />
-            {i18n.t("policies:software.deploymentList.loadingDeployments")}
-          </div>
+        <StateRegion
+          label={i18n.t("policies:software.deploymentList.deploymentList")}
+          className="mt-5"
+        >
+        {list.error ? (
+          <ErrorState
+            title={i18n.t("policies:software.deploymentList.failedToLoadDeployments")}
+            message={list.error.message}
+            onRetry={list.reload}
+            testId="deployment-list-error"
+            retryTestId="deployment-list-retry"
+          />
+        ) : !list.data || pastEnd ? (
+          <LoadingState
+            layout="rows"
+            columns={fleetView ? 5 : 6}
+            label={i18n.t("policies:software.deploymentList.loadingDeployments")}
+            testId="deployment-list-loading"
+          />
+        ) : rowCount === 0 ? (
+          filtered ? (
+            <NoMatchState
+              onClearFilters={() => changeFilter(NO_FILTERS)}
+              testId="deployment-list-no-match"
+            />
+          ) : (
+            <EmptyState
+              title={
+                fleetView
+                  ? i18n.t("policies:software.fleetDeployment.list.noRequests")
+                  : i18n.t("policies:software.deploymentList.noDeploymentsYet")
+              }
+              testId="deployment-list-empty"
+            />
+          )
         ) : (
-          <div className="mt-5 overflow-x-auto rounded-md border">
+          <div className="overflow-x-auto rounded-md border">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
                 <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3">{i18n.t("common:labels.name")}</th>
-                  <th className="px-4 py-3">{i18n.t("common:labels.type")}</th>
+                  {fleetView ? (
+                    <>
+                      <th className="px-4 py-3">
+                        {i18n.t("policies:software.fleetDeployment.list.organizations")}
+                      </th>
+                      <th className="px-4 py-3">
+                        {i18n.t("policies:software.fleetDeployment.list.devices")}
+                      </th>
+                    </>
+                  ) : (
+                    <th className="px-4 py-3">{i18n.t("common:labels.type")}</th>
+                  )}
                   <th className="px-4 py-3">
                     {i18n.t("common:labels.status")}
                   </th>
-                  <th className="px-4 py-3">
-                    {i18n.t("policies:software.deploymentList.progress")}
-                  </th>
+                  {!fleetView && (
+                    <th className="px-4 py-3">
+                      {i18n.t("policies:software.deploymentList.progress")}
+                    </th>
+                  )}
                   <th className="px-4 py-3">
                     {i18n.t("common:labels.createdAt")}
                   </th>
-                  <th className="px-4 py-3 text-right">
-                    {i18n.t("common:labels.actions")}
-                  </th>
+                  {!fleetView && (
+                    <th className="px-4 py-3 text-right">
+                      {i18n.t("common:labels.actions")}
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y">
-                {filteredDeployments.length === 0 ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-6 text-center text-sm text-muted-foreground"
-                      data-testid="deployment-list-empty"
-                    >
-                      {deployments.length === 0
-                        ? i18n.t(
-                            "policies:software.deploymentList.noDeploymentsYet",
-                          )
-                        : i18n.t(
-                            "policies:software.deploymentList.noDeploymentsMatchYourFilters",
+                {fleetView ? (
+                  list.data.fleet.map((item) => {
+                      const status =
+                        statusConfig[item.status] ?? statusConfig.pending;
+                      const StatusIcon = status.icon;
+                      return (
+                        <tr
+                          key={item.requestId}
+                          data-testid={`fleet-request-row-${item.requestId}`}
+                          onClick={() => onSelectFleetRequest?.(item.requestId)}
+                          className={cn(
+                            "text-sm",
+                            onSelectFleetRequest && "cursor-pointer hover:bg-muted/40",
                           )}
-                    </td>
-                  </tr>
+                        >
+                          <td className="px-4 py-3 font-medium text-foreground">
+                            {item.name}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {item.organizationCount}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {item.deviceCount}
+                          </td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium",
+                                status.color,
+                              )}
+                            >
+                              <StatusIcon className="h-3.5 w-3.5" />
+                              {t(/* i18n-dynamic */ status.labelKey)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {formatDate(item.createdAt)}
+                          </td>
+                        </tr>
+                      );
+                    })
                 ) : (
-                  filteredDeployments.map((item) => {
+                  list.data.deployments.map((item) => {
                     const status =
                       statusConfig[item.status] ?? statusConfig.pending;
                     const StatusIcon = status.icon;
@@ -399,6 +489,22 @@ export default function DeploymentList({
                             <p className="font-medium text-foreground">
                               {item.name}
                             </p>
+                            {item.requestId && (
+                              <a
+                                href={`/software#fleet-request=${encodeURIComponent(item.requestId)}`}
+                                data-testid="deployment-fleet-chip"
+                                title={i18n.t("policies:software.fleetDeployment.list.chipTooltip")}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  if (!onSelectFleetRequest || !item.requestId) return;
+                                  event.preventDefault();
+                                  onSelectFleetRequest(item.requestId);
+                                }}
+                                className="inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground underline-offset-4 hover:underline"
+                              >
+                                {i18n.t("policies:software.fleetDeployment.list.chip")}
+                              </a>
+                            )}
                             {item.softwarePolicyId && (
                               <span
                                 className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
@@ -476,10 +582,10 @@ export default function DeploymentList({
                             <button
                               type="button"
                               data-testid={`deployment-cancel-${item.id}`}
-                              disabled={cancellingId === item.id}
+                              disabled={cancellingId === item.id || list.loading}
                               onClick={(event) => {
                                 event.stopPropagation();
-                                void handleCancel(item);
+                                setCancelItem(item);
                               }}
                               className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
                             >
@@ -499,33 +605,30 @@ export default function DeploymentList({
             </table>
           </div>
         )}
+        </StateRegion>
 
-        {!error && total > PAGE_SIZE && (
+        {pagerPages > 1 && (
           <div className="mt-4 flex items-center justify-between text-sm">
             <span className="text-muted-foreground">
               {i18n.t("policies:software.deploymentList.pageOf", {
                 page,
-                pages: totalPages,
+                pages: pagerPages,
               })}
             </span>
             <div className="flex gap-2">
               <button
                 type="button"
                 data-testid="deployment-page-prev"
-                disabled={page <= 1 || loading}
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                {...pagerButton(page <= 1, page - 1)}
+                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {i18n.t("common:actions.back")}
               </button>
               <button
                 type="button"
                 data-testid="deployment-page-next"
-                disabled={page >= totalPages || loading}
-                onClick={() =>
-                  setPage((current) => Math.min(totalPages, current + 1))
-                }
-                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                {...pagerButton(page >= pagerPages, page + 1)}
+                className="inline-flex h-8 items-center justify-center rounded-md border px-3 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
               >
                 {i18n.t("common:actions.next")}
               </button>
@@ -533,6 +636,16 @@ export default function DeploymentList({
           </div>
         )}
       </div>
+
+      {cancelItem && (
+        <CancelDeploymentDialog
+          name={cancelItem.name}
+          pendingCount={cancelItem.counts.pending}
+          isLoading={cancellingId === cancelItem.id}
+          onClose={() => setCancelItem(null)}
+          onConfirm={() => void handleCancel(cancelItem)}
+        />
+      )}
     </div>
   );
 }

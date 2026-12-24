@@ -45,6 +45,7 @@
       "everyMinute": "Jede Minute",
       "everyNMinutes": "Alle {{count}} Minuten",
       "everyHourAtMinute": "Jede Stunde zur Minute {{minute}}",
+      "timezone": "Zeitzone: {{timezone}}",
       "quickPresets": "Schnellvoreinstellungen:",
       "presets": {
         "everyFifteenMin": "Alle 15 Min",
@@ -62,7 +63,8 @@
     "validation": {
       "valueRequired": "Wert ist erforderlich",
       "nameRequired": "Automatisierungsname ist erforderlich",
-      "actionRequired": "Es ist mindestens eine Aktion erforderlich"
+      "actionRequired": "Es ist mindestens eine Aktion erforderlich",
+      "failureChannelRequired": "„Stoppen und benachrichtigen“ braucht einen Kanal. Wählen Sie einen aus oder nehmen Sie oben eine andere Option."
     },
     "triggerTypes": {
       "schedule": {
@@ -127,16 +129,20 @@
     "failure": {
       "stop": {
         "label": "Ausführung stoppen",
-        "description": "Stoppen Sie alle verbleibenden Aktionen"
+        "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät nicht."
       },
       "continue": {
         "label": "Weiter",
-        "description": "Fahren Sie mit den verbleibenden Aktionen fort"
+        "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät trotzdem."
       },
       "notify": {
-        "label": "Benachrichtigen und fortfahren",
-        "description": "Benachrichtigung senden und fortfahren"
-      }
+        "label": "Stoppen und benachrichtigen",
+        "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät nicht, und der Kanal unten wird informiert.",
+        "alsoNotified": "Ebenfalls benachrichtigt:",
+        "unknownChannel": "Unbekannter Kanal ({{id}})",
+        "removeChannel": "{{name}} nicht mehr benachrichtigen"
+      },
+      "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
     },
     "actions": {
       "saveAutomation": "Automatisierung speichern",
@@ -149,7 +155,8 @@
       "title": "Umfang",
       "allOrganizations": "Alle Organisationen",
       "partnerWide": "(Partnerweite Automatisierung)",
-      "organizationOnly": "Nur diese Organisation"
+      "organizationOnly": "Nur diese Organisation",
+      "orgUnset": "Wählen Sie vor dem Speichern die Organisation, zu der dieser Auftrag gehört."
     },
     "fields": {
       "name": "Automatisierungsname",
@@ -166,6 +173,7 @@
       "command": "Befehl",
       "whenOffline": "Wenn das Gerät offline ist",
       "software": "Software",
+      "scheduleTimezone": "Zeitzone",
       "failureNotificationChannel": "Fehlerbenachrichtigungskanal",
       "actionType": "Aktionstyp"
     },
@@ -214,7 +222,10 @@
       "noActions": "Keine Aktionen definiert. Klicken Sie auf „Aktion hinzufügen“, um eine zu erstellen."
     },
     "partnerTargetBlocked": "Diese partnerweite Automatisierung zielt auf bestimmte Geräte oder Gerätegruppen einer Organisation, was nicht unterstützt wird. Entfernen Sie diese oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte, die Gerätegruppen des Partners oder einen erweiterten Filter.",
-    "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter."
+    "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter.",
+    "channels": {
+      "loadFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
+    }
   },
   "automationList": {
     "elevated": "Erhöhte Rechte",
@@ -250,21 +261,12 @@
     "managedByAgentHint": "Diese Automatisierung wird von ihrem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
     "never": "Niemals",
     "actions": {
-      "viewHistory": "Verlauf anzeigen",
       "runNow": "Jetzt ausführen",
       "runHistory": "Ausführungsverlauf"
     },
     "pagination": {
       "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
       "page": "Seite {{page}} von {{total}}"
-    },
-    "status": {
-      "idle": "Leerlauf",
-      "running": "Wird ausgeführt",
-      "success": "Erfolg",
-      "failed": "Fehlgeschlagen",
-      "partial": "Teilweise",
-      "skipped": "Übersprungen"
     }
   },
   "automationRunHistory": {
@@ -311,7 +313,10 @@
     "title": "Ausführungsverlauf",
     "summary": "{{shown}} von {{total}} Ausführungen",
     "filters": {
-      "allStatus": "Alle Status"
+      "allStatus": "Alle Status",
+      "allTriggers": "Alle Auslöser",
+      "trigger": "Auslöser",
+      "triggerLoadedOnly": "Der Trigger-Filter gilt für die bisher geladenen Ausführungen. Lade mehr, um ältere Ausführungen zu durchsuchen."
     },
     "status": {
       "success": "Erfolg",
@@ -359,13 +364,35 @@
       "no_target_devices": "Es waren keine Geräte als Ziel vorhanden.",
       "no_admitted_members": "Die überprüfte Gruppe hat keine zugelassenen Geräte.",
       "policy_inactive": "Die Konfigurationsrichtlinie ist nicht aktiv.",
-      "all_devices_in_maintenance": "Alle Zielgeräte befanden sich in einem Wartungsfenster."
+      "all_devices_in_maintenance": "Alle Zielgeräte befanden sich in einem Wartungsfenster.",
+      "all_devices_covered": "Alle Zielgeräte haben diese Automatisierung bereits innerhalb ihrer Ruhezeit ausgeführt."
     },
     "notAdmitted_one": "{{count}} Vorschlag nicht zugelassen",
     "notAdmitted_other": "{{count}} Vorschläge nicht zugelassen",
     "summaryMore": "Angezeigte Ausführungen: {{shown}}. Ältere Ausführungen sind verfügbar.",
     "loading": "Wird geladen…",
-    "noMatch": "Keine geladene Ausführung hat diesen Status."
+    "noMatch": "Keine geladene Ausführung hat diesen Status.",
+    "trigger": {
+      "label": "Auslöser",
+      "daily": "täglich {{time}}",
+      "schedule": "Zeitplan, {{when}}",
+      "scheduleBare": "Zeitplan",
+      "event": "Ereignis",
+      "webhook": "Webhook",
+      "manual": "Manuell",
+      "unknown": "Unbekannter Auslöser",
+      "eventType": {
+        "cameOnline": "Ging online",
+        "wentOffline": "Ging offline",
+        "enrolled": "Registriert",
+        "alertTriggered": "Warnung ausgelöst",
+        "alertResolved": "Warnung behoben"
+      }
+    },
+    "counters": "{{covered}} Ereignisse abgedeckt, {{dropped}} verworfen in den letzten 7 Tagen",
+    "countersUnavailable": "Die Anzahl verworfener Ereignisse ist derzeit nicht verfügbar.",
+    "rateLimitWarning": "Ereignisse wurden im letzten Tag durch das Ratenlimit verworfen",
+    "rateLimitNote": "Ereignisauslöser unterliegen einem Ratenlimit. Ereignisse über dem Limit werden verworfen und im Ausführungsverlauf gezählt."
   },
   "automationsPage": {
     "fallback": {
@@ -398,12 +425,22 @@
       "on-demand": "Manuell",
       "webhooks": "Webhooks",
       "event-rules": "Alarmabläufe"
+    },
+    "run": {
+      "started": "Lauf von „{{name}}“ wurde gestartet.",
+      "starting": "Wird gestartet…",
+      "view": "Lauf anzeigen",
+      "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
+      "viewHistory": "Ausführungsverlauf anzeigen"
     }
   },
   "executionDetails": {
     "output": {
       "emptyMarker": "(leer)",
       "noOutput": "Keine Ausgabe",
+      "loading": "Ausgabe wird geladen…",
+      "loadFailed": "Die Ausgabe konnte nicht geladen werden.",
+      "waiting": "Diese Ausführung ist noch nicht beendet. Die Ausgabe erscheint hier, sobald sie endet.",
       "purged": "Ausgabe nach Ablauf der Aufbewahrungsfrist entfernt ({{date}})",
       "title": "Ausgabe",
       "stdout": "Standardausgabe (stdout)",
@@ -430,7 +467,10 @@
         "marker_too_large": "Marker hat das Größenlimit überschritten",
         "forbidden_key": "Schlüssel ist nicht zulässig",
         "envelope_unparseable": "Strukturiertes Ergebnis konnte nicht geparst werden",
-        "envelope_unsupported_version": "Strukturiertes Ergebnis verwendet eine nicht unterstützte Version"
+        "envelope_unsupported_version": "Strukturiertes Ergebnis verwendet eine nicht unterstützte Version",
+        "too_short": "Wert ist kürzer, als das Feld zulässt",
+        "pattern_mismatch": "Wert entspricht nicht dem Muster des Feldes",
+        "required": "Das Feld ist erforderlich und kann nicht geleert werden"
       }
     },
     "actions": {
@@ -681,6 +721,18 @@
     "status": {
       "maintenance": "Wartung"
     },
+    "advancedFilter": {
+      "incomplete": "Vervollständigen Sie jede Bedingung, um den Filter anzuwenden, oder schließen Sie „Erweiterte Filter“, um ohne ihn auszuwählen. Bis dahin können keine Geräte ausgewählt werden, und das Skript kann nicht ausgeführt werden.",
+      "outside": "Außerhalb der Filter",
+      "notLoaded": "Nicht unter den bisher geladenen Geräten",
+      "selectedOutside_one": "{{count}} ausgewähltes Gerät liegt außerhalb der Filter. Es bleibt ausgewählt, und das Skript wird darauf ausgeführt.",
+      "selectedOutside_other": "{{count}} ausgewählte Geräte liegen außerhalb der Filter. Sie bleiben ausgewählt, und das Skript wird darauf ausgeführt.",
+      "listChanged": "Die passenden Geräte haben sich während des Ladens geändert. Versuchen Sie es erneut.",
+      "tooLarge": "Dieser Filter hat zu viele Bedingungen oder verschachtelte Gruppen, um hier angewendet zu werden. Entfernen Sie einige davon.",
+      "removedOutside_one": "{{count}} ausgewähltes Gerät außerhalb der Filter wurde aus der Auswahl entfernt.",
+      "removedOutside_other": "{{count}} ausgewählte Geräte außerhalb der Filter wurden aus der Auswahl entfernt.",
+      "tooManyConditions": "„Erweiterte Filter“ kann hier höchstens {{left}} Bedingungen enthalten. Ein Filter hat höchstens {{max}}, und Suche, Status und Betriebssystem belegen die übrigen. Entfernen Sie einige Bedingungen."
+    },
     "matchCount": "{{count}} Übereinstimmung",
     "empty": {
       "noCompatibleDevices": "Keine kompatiblen Geräte gefunden. Dieses Skript erfordert {{os}}.",
@@ -782,7 +834,8 @@
         "partnerGroupNeedsAllOrgs": "Um ein Skript auf einer partnerweiten Gerätegruppe auszuführen, benötigen Sie Zugriff auf alle Organisationen des Partners.",
         "partnerGroupNotForThisRun": "Partnerweite Gerätegruppen können für diesen Lauf nicht verwendet werden."
       }
-    }
+    },
+    "overDeviceCap": "{{count}} Geräte sind ausgewählt und überschreiten das Limit von {{max}} pro Lauf. Heben Sie die Auswahl einiger Geräte auf oder teilen Sie den Lauf auf."
   },
   "secretParameters": {
     "requiresSystemContext": "Dieses Skript verwendet geheime Variablen, die nur an Ausführungen im Systemkontext ohne Sitzungsziel übergeben werden. Unter „Angemeldeter Benutzer“ oder bei einer bestimmten Zielsitzung schlagen die Geräte mit „nicht ausgeführt“ fehl."
@@ -1015,7 +1068,6 @@
       "macos": "macOS",
       "linux": "Linux"
     },
-    "summary": "{{shown}} von {{total}}",
     "headers": {
       "language": "Sprache",
       "category": "Kategorie",
@@ -1024,14 +1076,22 @@
     },
     "empty": "Keine Skripte gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
     "actions": {
-      "runTitle": "Skript ausführen",
-      "editTitle": "Skript bearbeiten",
-      "duplicateTitle": "Skript duplizieren",
-      "deleteTitle": "Skript löschen"
+      "duplicateTitle": "Skript duplizieren"
     },
-    "pagination": {
-      "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
-      "page": "Seite {{page}} von {{total}}"
+    "bulk": {
+      "changeCategory": "Kategorie ändern",
+      "deleteTitle": "Skripte löschen",
+      "deleteMessage": "Die ausgewählten Skripte ({{formatted}}) löschen? Skripte, die nicht gelöscht werden können, werden übersprungen und anschließend genannt.",
+      "categoryTitle": "Kategorie ändern",
+      "categoryMessage": "Kategorie der ausgewählten Skripte ({{formatted}}) festlegen.",
+      "categoryPlaceholder": "Kategorie wählen oder eingeben",
+      "failed": "Die Skripte konnten nicht geändert werden",
+      "codes": {
+        "NOT_FOUND": "Nicht gefunden",
+        "SYSTEM_SCRIPT_READ_ONLY": "Systemskripte sind schreibgeschützt",
+        "PARTNER_WIDE_FORBIDDEN": "Berechtigung für partnerweite Skripte erforderlich",
+        "ACTIVE_EXECUTIONS": "Hat aktive Ausführungen"
+      }
     },
     "status": {
       "active": "Aktiv",
@@ -1183,6 +1243,7 @@
       "description": "Importieren Sie Skripte in Ihre Organisation",
       "searchPlaceholder": "Systemskripte suchen...",
       "empty": "Keine Systemskripte verfügbar",
+      "loadFailed": "Die Skriptbibliothek konnte nicht geladen werden",
       "noMatches": "Keine Skripte entsprechen Ihrer Suche",
       "imported": "Importiert",
       "import": "Importieren",
@@ -1198,6 +1259,8 @@
     "clearSelection": "Auswahl aufheben",
     "exportSelected": "{{count}} ausgewählte exportieren",
     "exportEmpty": "Keine Skripte zum Exportieren verfügbar.",
+    "incomplete": "Diese Liste ist nicht vollständig: Sie zeigt {{shown}} Skripte, und es gibt weitere. „Alle auswählen“ umfasst nur die angezeigten Skripte.",
+    "loadFailed": "Die Skripte konnten nicht geladen werden",
     "exportFailed": "Skripte konnten nicht exportiert werden",
     "importTitle": "Skript-Bundle importieren",
     "importDescription": "Ein Bundle (.json) oder einzelne Skriptdateien (.ps1, .sh, .py, .bat) hochladen.",
@@ -1294,6 +1357,14 @@
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",
     "reviewSummaryLabel": "Prüfzusammenfassung",
+    "noReview": "Für dieses Skript ist keine KI-Prüfung erfasst.",
+    "dangerousPatterns": "Im Skript gefundene gefährliche Muster",
+    "scanHits": "Warum der Sicherheitsscan das Skript abgelehnt hat",
+    "runs": "Läufe",
+    "noRuns": "Dieses Skript wurde auf keinem für Sie sichtbaren Gerät ausgeführt.",
+    "noDevices": "Kein für Sie sichtbares Zielgerät.",
+    "visibleDevicesOnly": "Hier und unter „Läufe“ sind nur für Sie sichtbare Zielgeräte aufgeführt. Es kann weitere geben.",
+    "deviceUnnamed": "Gerät ohne Namen",
     "riskLow": "Niedrig",
     "riskMedium": "Mittel",
     "riskHigh": "Hoch",

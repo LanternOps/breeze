@@ -16,6 +16,8 @@
  *     partner's organizations).
  * A partner invite of an existing customer-organization member is refused for
  * the same reason, so the two memberships are not created together.
+ * An invite resets only an account that holds no membership anywhere: a
+ * disabled member without a password (an SSO member) is left unchanged.
  *
  * Controls: an org admin still manages a plain org member, and a partner admin
  * still manages their own staff who hold no organization membership.
@@ -31,7 +33,7 @@ import './setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import { randomUUID } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 type AuthCtx =
   | { scope: 'organization'; orgId: string; partnerId: string; userId: string }
@@ -93,12 +95,27 @@ vi.mock('../../middleware/auth', async (importOriginal) => {
   };
 });
 
+// Runs after the real factor sweep and before the invite transaction.
+const { afterFactorSweep } = vi.hoisted(() => ({ afterFactorSweep: { run: null as null | (() => Promise<void>) } }));
+vi.mock('../../services/mfaFactorReset', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/mfaFactorReset')>();
+  return {
+    ...actual,
+    resetAllFactorsAndInvalidate: async (...args: Parameters<typeof actual.resetAllFactorsAndInvalidate>) => {
+      const result = await actual.resetAllFactorsAndInvalidate(...args);
+      await afterFactorSweep.run?.();
+      return result;
+    },
+  };
+});
+
 import {
   accessReviewItems,
   accessReviews,
   organizationUsers,
   partnerUsers,
   refreshTokenFamilies,
+  userPasskeys,
   users,
 } from '../../db/schema';
 import {
@@ -278,6 +295,7 @@ beforeEach(() => {
 
 afterEach(() => {
   activeAuthContext = null;
+  afterFactorSweep.run = null;
   vi.clearAllMocks();
 });
 
@@ -656,5 +674,228 @@ describe('partner invite of an existing organization member', () => {
     const [created] = await getTestDb().select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
     expect(created).toBeDefined();
     expect(await partnerMembership(created!.id, s.partner.id)).toEqual({ roleId: s.partnerStaffRole.id });
+  });
+});
+
+describe('invite of a disabled account that has no password', () => {
+  /** Disabled, no password, every factor, and the flags a reset would clear. */
+  async function seedDisabled(s: Seed, label: string, orgId?: string) {
+    const account = await createUser({
+      partnerId: s.partner.id, orgId, email: `${label}-${s.suffix}@example.com`, name: 'Original name', status: 'active',
+    });
+    await getTestDb()
+      .update(users)
+      .set({
+        status: 'disabled', disabledReason: 'partner_suspended', passwordHash: null,
+        mfaEnabled: true, mfaMethod: 'totp', mfaSecret: 'enc:seeded', mfaRecoveryCodes: ['h'],
+        phoneNumber: '+15550100', phoneVerified: true,
+        pendingEmail: `next-${label}-${s.suffix}@example.com`,
+        isPlatformAdmin: true, emailVerifiedAt: new Date('2026-01-01T00:00:00Z'),
+      })
+      .where(eq(users.id, account.id));
+    await getTestDb().insert(userPasskeys).values({
+      userId: account.id, credentialId: `cred-${account.id}`, publicKey: 'dGVzdC1wdWJsaWMta2V5',
+      counter: 0, deviceType: 'singleDevice', backedUp: false, name: 'key',
+    });
+    await seedFamily(account.id);
+    return account;
+  }
+
+  /** Everything an invite could write for the account, across all tenants.
+   * `permissionsEpoch` is left out: a trigger advances it on any membership insert. */
+  async function snapshot(userId: string) {
+    const { permissionsEpoch: _permissionsEpoch, ...account } = await readUser(userId);
+    const tdb = getTestDb();
+    return {
+      account,
+      passkeys: await tdb.select().from(userPasskeys).where(eq(userPasskeys.userId, userId)),
+      families: await tdb.select().from(refreshTokenFamilies).where(eq(refreshTokenFamilies.userId, userId)),
+      orgMemberships: await tdb.select().from(organizationUsers).where(eq(organizationUsers.userId, userId)),
+      partnerMemberships: await tdb.select().from(partnerUsers).where(eq(partnerUsers.userId, userId)),
+    };
+  }
+
+  const orgInvite = async (s: Seed, email: string) => {
+    actAsOrgAdmin(s);
+    return post(await buildApp(), '/users/invite', { email, name: 'New name', roleId: s.orgMemberRole.id });
+  };
+  const partnerInvite = async (s: Seed, email: string) => {
+    actAsPartnerAdmin(s);
+    return post(await buildApp(), '/users/invite', { email, name: 'New name', roleId: s.partnerStaffRole.id, orgAccess: 'none' });
+  };
+  const body = async (res: Response) => (await res.json()) as Record<string, unknown>;
+
+  /** Insert a membership in an open transaction; it commits on `commit()`. */
+  async function openMembershipInsert(userId: string, orgId: string, roleId: string) {
+    let commit!: () => void;
+    const released = new Promise<void>((resolve) => { commit = resolve; });
+    let inserted!: () => void;
+    const ready = new Promise<void>((resolve) => { inserted = resolve; });
+    const done = getTestDb().transaction(async (tx) => {
+      await tx.insert(organizationUsers).values({ userId, orgId, roleId });
+      inserted();
+      await released;
+    });
+    await Promise.race([ready, done]);
+    return { commit: async () => { commit(); await done; } };
+  }
+
+  /** Resolves once a session waits on a lock, or once the request is over. */
+  async function blockedOrFinished(request: Promise<unknown>) {
+    let finished = false;
+    void request.finally(() => { finished = true; }).catch(() => undefined);
+    const deadline = Date.now() + 10_000;
+    while (!finished) {
+      const [row] = (await getTestDb().execute(
+        sql`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+      )) as unknown as Array<{ n: number }>;
+      if (row!.n > 0) return;
+      if (Date.now() > deadline) throw new Error('the invite neither finished nor waited on the account row');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
+  it('organization scope: an existing member gets 409 and is left unchanged', async () => {
+    const s = await seed();
+    const member = await seedDisabled(s, 'member', s.orgA.id);
+    await assignUserToOrganization(member.id, s.orgA.id, s.orgMemberRole.id);
+    const before = await snapshot(member.id);
+
+    const res = await orgInvite(s, member.email);
+
+    expect(res.status).toBe(409);
+    expect((await body(res)).error).toBe('User already exists in this scope');
+    expect(await snapshot(member.id)).toEqual(before);
+  });
+
+  it('partner scope: an existing staff member gets 409 and is left unchanged', async () => {
+    const s = await seed();
+    const staff = await seedDisabled(s, 'staff');
+    await assignUserToPartner(staff.id, s.partner.id, s.partnerStaffRole.id, 'all');
+    const before = await snapshot(staff.id);
+
+    const res = await partnerInvite(s, staff.email);
+
+    expect(res.status).toBe(409);
+    expect((await body(res)).error).toBe('User already exists in this scope');
+    expect(await snapshot(staff.id)).toEqual(before);
+  });
+
+  it('partner scope: a customer organization member is still refused and left unchanged', async () => {
+    const s = await seed();
+    const member = await seedDisabled(s, 'customer', s.orgA.id);
+    await assignUserToOrganization(member.id, s.orgA.id, s.orgMemberRole.id);
+    const before = await snapshot(member.id);
+
+    const res = await partnerInvite(s, member.email);
+
+    expect(res.status).toBe(409);
+    expect((await body(res)).error).toMatch(/customer organization/);
+    expect(await snapshot(member.id)).toEqual(before);
+  });
+
+  it('a membership the caller cannot see answers like an email held in another tenant', async () => {
+    const s = await seed();
+    const otherPartner = await createPartner();
+    const elsewhere = await createUser({ partnerId: otherPartner.id, email: `elsewhere-${s.suffix}@example.com`, status: 'active' });
+    const reference = await orgInvite(s, elsewhere.email);
+    expect(reference.status).toBe(201);
+    const referenceBody = await body(reference);
+    // Each answer carries its own invite link, as a real invite's does.
+    const link = referenceBody.inviteUrl === undefined ? undefined : expect.stringMatching(/\/accept-invite\?token=/);
+
+    // Homed in org A, so its row is visible there, but a member only elsewhere.
+    const inOrgB = await seedDisabled(s, 'in-org-b', s.orgA.id);
+    await assignUserToOrganization(inOrgB.id, s.orgB.id, s.orgBRole.id);
+    const inPartner = await seedDisabled(s, 'in-partner', s.orgA.id);
+    await assignUserToPartner(inPartner.id, s.partner.id, s.partnerStaffRole.id, 'all');
+
+    for (const account of [inOrgB, inPartner]) {
+      const before = await snapshot(account.id);
+      const res = await orgInvite(s, account.email);
+      expect(res.status).toBe(201);
+      expect(await body(res)).toEqual({ ...referenceBody, id: expect.any(String), inviteUrl: link, email: account.email });
+      expect(await snapshot(account.id)).toEqual(before);
+    }
+
+    // Partner scope: homed at P, a member only of another partner.
+    const otherRole = await createRole({ scope: 'partner', partnerId: otherPartner.id, name: `q-${s.suffix}` });
+    const inOtherPartner = await seedDisabled(s, 'in-other-partner');
+    await assignUserToPartner(inOtherPartner.id, otherPartner.id, otherRole.id, 'all');
+    const before = await snapshot(inOtherPartner.id);
+    const res = await partnerInvite(s, inOtherPartner.email);
+    expect(res.status).toBe(201);
+    expect(await body(res)).toEqual({
+      ...referenceBody, id: expect.any(String), inviteUrl: link, email: inOtherPartner.email, roleId: s.partnerStaffRole.id,
+    });
+    expect(await snapshot(inOtherPartner.id)).toEqual(before);
+  });
+
+  it('organization scope: a removed account is invited again with its factors swept', async () => {
+    const s = await seed();
+    const removed = await seedDisabled(s, 'removed', s.orgA.id);
+    const before = await snapshot(removed.id);
+
+    const res = await orgInvite(s, removed.email);
+
+    expect(res.status).toBe(201);
+    expect(await body(res)).toMatchObject({ id: removed.id, status: 'invited' });
+    const after = await snapshot(removed.id);
+    expect(after.account).toMatchObject({
+      status: 'invited', name: 'New name', disabledReason: null, passwordHash: null, pendingEmail: null,
+      mfaEnabled: false, mfaMethod: null, mfaSecret: null, mfaRecoveryCodes: null, phoneNumber: null, phoneVerified: false,
+      isPlatformAdmin: false, emailVerifiedAt: null,
+    });
+    expect(after.account.mfaEpoch).toBeGreaterThan(before.account.mfaEpoch);
+    expect(after.passkeys).toEqual([]);
+    expect(after.families.every((family) => family.revokedAt !== null)).toBe(true);
+    expect(await orgMembership(removed.id, s.orgA.id)).toEqual({ roleId: s.orgMemberRole.id });
+  });
+
+  it('a membership committed while the factor sweep waits leaves the account unchanged', async () => {
+    const s = await seed();
+    const account = await seedDisabled(s, 'race-sweep', s.orgA.id);
+    const before = await snapshot(account.id);
+    const membership = await openMembershipInsert(account.id, s.orgA.id, s.orgMemberRole.id);
+
+    const pending = orgInvite(s, account.email);
+    try {
+      await blockedOrFinished(pending);
+    } finally {
+      await membership.commit();
+    }
+
+    expect((await pending).status).toBe(409);
+    const after = await snapshot(account.id);
+    expect(after.orgMemberships).toHaveLength(1);
+    expect(after).toEqual({ ...before, orgMemberships: after.orgMemberships });
+  });
+
+  it('a membership committed between the factor sweep and the account lock keeps the account from being reset', async () => {
+    const s = await seed();
+    const account = await seedDisabled(s, 'race-reset', s.orgA.id);
+    let membership: Awaited<ReturnType<typeof openMembershipInsert>> | undefined;
+    let swept: Awaited<ReturnType<typeof snapshot>> | undefined;
+    let sweepDone!: () => void;
+    const sweepFinished = new Promise<void>((resolve) => { sweepDone = resolve; });
+    afterFactorSweep.run = async () => {
+      swept = await snapshot(account.id);
+      membership = await openMembershipInsert(account.id, s.orgA.id, s.orgMemberRole.id);
+      sweepDone();
+    };
+
+    const pending = orgInvite(s, account.email);
+    await sweepFinished;
+    try {
+      await blockedOrFinished(pending);
+    } finally {
+      await membership!.commit();
+    }
+
+    expect((await pending).status).toBe(409);
+    const after = await snapshot(account.id);
+    expect(after.account).toMatchObject({ status: 'disabled', isPlatformAdmin: true });
+    expect(after.orgMemberships).toHaveLength(1);
+    expect(after).toEqual({ ...swept!, orgMemberships: after.orgMemberships });
   });
 });

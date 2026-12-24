@@ -4,11 +4,14 @@ import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '@/lib/apiError';
 import { AGENT_MOVED, runRestartSchedule, statusError, type RestartRun } from '@/lib/agentMoved';
+import { EntityLink } from '../shared/EntityLink';
+import { RemoteDeviceHeader } from './RemoteDeviceLine';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '@/lib/runAction';
+import { ErrorState, StateRegion } from '../shared/states';
 import {
   HOST_MODE_SANDBOX,
   PATH_MODE_SANDBOX,
@@ -38,6 +41,14 @@ interface SessionFields {
   skipTlsVerify: boolean;
 }
 
+/**
+ * The reason as the agent wrote it. `errorMessage` can also hold a code (such as
+ * `agent_moved`), which says nothing to a reader.
+ */
+function readableReason(errorMessage: string | null): string | undefined {
+  return errorMessage && !/^[a-z0-9_]+$/.test(errorMessage) ? errorMessage : undefined;
+}
+
 // Cookie TTL (300s, tunnelHttp.ts sliding refresh) + throttle/lazy-expiry
 // slack (design spec A.5) — an idleSeconds reading past this means the
 // client-visible "active" state is no longer honest even if the iframe never
@@ -64,10 +75,9 @@ type CookieBlockedReason = 'cookie' | 'storage';
  * Note: unlike VNC/terminal there is no long-lived relay WebSocket, so the
  * `tunnel_sessions` status never flips to "active" from a relay's point of
  * view — `tunnelHttp.ts` sets it at ticket->cookie exchange instead. The
- * displayed status is a mix of the iframe's onLoad event and the 5s poll of
- * `GET /tunnels/:id`; the poll is authoritative for expiry (server-computed
- * `idleSeconds` + terminal status) since the iframe's onLoad only ever fires
- * once and cannot un-set a stale green "Connected" badge on its own.
+ * displayed status is the server's, from the 5s poll of `GET /tunnels/:id`
+ * (which also carries `idleSeconds` for the expiry). The iframe's onLoad fires
+ * for an error page too, so it proves nothing: it only asks the server at once.
  */
 function apiBase(): string {
   return import.meta.env.PUBLIC_API_URL || window.location.origin;
@@ -88,6 +98,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const [blockedReason, setBlockedReason] = useState<CookieBlockedReason | null>(null);
   const [closing, setClosing] = useState(false);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  // The last poll failed: the status below is no longer known.
+  const [statusUnread, setStatusUnread] = useState(false);
+  // The ticket could not be minted; the tunnel itself is still there.
   const [error, setError] = useState<string | null>(null);
   // Raw `errorMessage` code from the last poll (e.g. 'tls_cert_untrusted') —
   // distinguishes the in-place TLS retry screen from the generic expiry overlay.
@@ -124,20 +137,22 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           });
         }
         setIdleSeconds(typeof data.idleSeconds === 'number' ? data.idleSeconds : null);
+        setStatusUnread(false);
         if (data.status === 'failed' || data.status === 'disconnected') {
           setStatus(data.status);
           setErrorCode(typeof data.errorMessage === 'string' ? data.errorMessage : null);
-          if (data.status === 'failed') {
-            setError(
-              data.errorMessage === 'tls_cert_untrusted'
-                ? stableT('proxyTunnelPage.errors.tlsUntrusted')
-                : extractApiError(data, stableT('proxyTunnelPage.errors.tunnelFailed')),
-            );
-          }
+        } else {
+          // An ended tunnel stays ended: a slower answer from before must not revive it.
+          const next = data.status === 'active' ? 'active' : 'connecting';
+          setStatus((s) => (s === 'failed' || s === 'disconnected' ? s : next));
         }
+      } else if (res.status !== 401) {
+        setStatusUnread(true);
       }
-    } catch { /* ignore */ }
-  }, [tunnelId, stableT]);
+    } catch {
+      setStatusUnread(true);
+    }
+  }, [tunnelId]);
 
   useEffect(() => {
     pollStatus();
@@ -355,6 +370,8 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
 
   // "Disconnected" only once the server confirms the close (spec §4): a failed
   // DELETE leaves the session live, so the page must not claim otherwise.
+  /** The person closed the session here; it did not run out. */
+  const [closedByUser, setClosedByUser] = useState(false);
   const handleClose = useCallback(async () => {
     closeIntentRef.current = true;
     setClosing(true);
@@ -363,6 +380,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
         request: () => fetchWithAuth(`/tunnels/${tunnelId}`, { method: 'DELETE' }),
         errorFallback: t('proxyTunnelPage.errors.closeFailed'),
       });
+      setClosedByUser(true);
       setStatus('disconnected');
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
@@ -380,16 +398,19 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
   const isIdleExpired = idleSeconds !== null && idleSeconds > IDLE_EXPIRY_SECONDS;
   // The TLS-untrusted screen has its own dedicated in-place retry (item 3) —
   // it never also shows the generic expiry overlay.
-  const showExpiredOverlay = !isTlsUntrusted && (isTerminal || isIdleExpired);
+  // A tunnel that failed says why in its own panel.
+  const showExpiredOverlay = status === 'disconnected' || (status !== 'failed' && isIdleExpired);
+  const overlay = movedRestarting ? 'agentMoved' : closedByUser ? 'closedByUser' : 'sessionExpired';
+  const isUnread = statusUnread && !isTerminal;
 
-  const statusColor = {
+  const statusColor = isUnread ? 'text-amber-500' : {
     connecting: 'text-amber-500',
     active: 'text-green-500',
     disconnected: 'text-gray-500',
     failed: 'text-red-500',
   }[status];
 
-  const statusLabel = {
+  const statusLabel = isUnread ? t('proxyTunnelPage.status.unread') : {
     connecting: t('proxyTunnelPage.status.connecting'),
     active: t('proxyTunnelPage.status.connected'),
     disconnected: t('proxyTunnelPage.status.disconnected'),
@@ -413,7 +434,13 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           <Globe className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="text-sm font-medium">{t('proxyTunnelPage.title')}</span>
           <span className="text-muted-foreground">·</span>
-          <span className="truncate font-mono text-xs text-muted-foreground">{target || '—'}</span>
+          {assetId && target ? (
+            <EntityLink kind="networkDevice" id={assetId} name={target} tone="muted" className="font-mono text-xs" />
+          ) : (
+            <span className="truncate font-mono text-xs text-muted-foreground">{target || '—'}</span>
+          )}
+          {/* The device whose agent carries the connection. */}
+          <RemoteDeviceHeader deviceId={sessionFields?.deviceId ?? null} />
           {/* A badge left showing "Connected" here would be stale once the row is
               actually terminal or idle-expired — the overlay below is the source
               of truth in that case, so the badge steps aside for it. Likewise
@@ -467,7 +494,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
                 </div>
               </dl>
               <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-400">
-                {error}
+                {t('proxyTunnelPage.errors.tlsUntrusted')}
               </div>
               <button
                 type="button"
@@ -483,7 +510,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
               )}
             </div>
           </div>
-        ) : error ? (
+        ) : status === 'failed' || error ? (
           <div className="flex h-full items-start justify-center overflow-auto p-8">
             <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
               <h2 className="flex items-center gap-2 text-lg font-semibold">
@@ -500,8 +527,26 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
                   <dd className="font-mono text-xs text-muted-foreground">{tunnelId}</dd>
                 </div>
               </dl>
-              <div className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-400">
-                {error}
+              <div className="mt-4">
+                <StateRegion label={t('proxyTunnelPage.tunnelDetails')}>
+                  {status === 'failed' ? (
+                    <ErrorState
+                      testId="proxy-open-error"
+                      title={t('proxyTunnelPage.errors.tunnelFailed')}
+                      message={reconnectError ?? readableReason(errorCode)}
+                      busy={reconnecting}
+                      onRetry={sessionFields ? handleReconnectTerminal : undefined}
+                    />
+                  ) : (
+                    <ErrorState
+                      testId="proxy-open-error"
+                      title={t('proxyTunnelPage.errors.prepareConnection')}
+                      message={error ?? undefined}
+                      busy={reconnecting}
+                      onRetry={() => void handleReconnectIdle()}
+                    />
+                  )}
+                </StateRegion>
               </div>
             </div>
           </div>
@@ -522,7 +567,7 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
             // depth with the server-set sandbox CSP).
             sandbox={proxyTarget.mode === 'host' ? HOST_MODE_SANDBOX : PATH_MODE_SANDBOX}
             className="h-full w-full border-0"
-            onLoad={() => setStatus((s) => (s === 'failed' || s === 'disconnected' ? s : 'active'))}
+            onLoad={() => void pollStatus()}
           />
         ) : (
           <div className="flex h-full items-center justify-center p-8 text-sm text-muted-foreground">
@@ -559,10 +604,10 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
           >
             <div className="w-full max-w-sm rounded-lg border bg-card p-6 text-center shadow-lg">
               <h2 className="text-lg font-semibold">
-                {movedRestarting ? t('proxyTunnelPage.agentMoved.title') : t('proxyTunnelPage.sessionExpired.title')}
+                {t(/* i18n-dynamic */ `proxyTunnelPage.${overlay}.title`)}
               </h2>
               <p className="mt-2 text-sm text-muted-foreground">
-                {movedRestarting ? t('proxyTunnelPage.agentMoved.body') : t('proxyTunnelPage.sessionExpired.body')}
+                {t(/* i18n-dynamic */ `proxyTunnelPage.${overlay}.body`)}
               </p>
               <button
                 type="button"
@@ -573,8 +618,9 @@ export default function ProxyTunnelPage({ tunnelId, target, assetId }: Props) {
                 <RefreshCw className="h-4 w-4" />
                 {t('proxyTunnelPage.sessionExpired.reconnect')}
               </button>
-              {reconnectError && (
-                <p className="mt-2 text-sm text-red-600 dark:text-red-400">{reconnectError}</p>
+              {/* The panel with a failed re-mint stands behind this overlay. */}
+              {(reconnectError ?? error) && (
+                <p className="mt-2 text-sm text-red-600 dark:text-red-400">{reconnectError ?? error}</p>
               )}
             </div>
           </div>

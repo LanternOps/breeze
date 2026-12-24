@@ -1,5 +1,7 @@
+import { i18n } from '@/lib/i18n';
 import { describe, expect, it } from 'vitest';
 import {
+  translateSeedLog,
   STALL_MS,
   deriveActivePhase,
   estimateRemainingMs,
@@ -8,6 +10,18 @@ import {
   stallState,
   writerWaitRemainingMs,
 } from './backupJobProgress';
+
+it.each([
+  'dispatch_unconfirmed', 'stamp_mismatch', 'echo_mismatch', 'parent_mismatch', 'unexpected_coverage',
+  'incomplete_result', 'reservation_mismatch', 'device_changed', 'attestation_mismatch', 'base_unavailable',
+  'series_changed', 'entry_mismatch',
+])('explains %s without replacing earlier log lines', code => {
+  const t = i18n.getFixedT('en', 'backup');
+  const message = translateSeedLog('folder/file\nServer text', t, code);
+  expect(message).toMatch(/^folder\/file\n.+Retry the backup to create a restore point\.$/);
+  expect(translateSeedLog(code, t, code)).toBe(message?.split('\n')[1]);
+  if (code !== 'base_unavailable') expect(translateSeedLog(code, t)).toBe(message?.split('\n')[1]);
+});
 
 const NOW = Date.parse('2026-11-05T12:00:00.000Z');
 const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString();
@@ -184,5 +198,28 @@ describe('formatEta', () => {
     expect(formatEta(86_400_000)).toBe('1d 0h');
     expect(formatEta(90_000_000)).toBe('1d 1h');
     expect(formatEta(2 * 86_400_000 + 4 * 3_600_000)).toBe('2d 4h');
+  });
+});
+
+describe('uploaded bytes are not processed bytes', () => {
+  it('measures speed from processed bytes so the estimate uses one unit', () => {
+    const prev = { bytes: 1_000_000, at: NOW - 10_000 };
+    const { bps, sample } = nextSpeedSample(prev, { transferredSize: 5_000, bytesProcessed: 3_000_000, startedAt: null }, NOW);
+    expect(bps).toBe(200_000);
+    expect(sample?.bytes).toBe(3_000_000);
+  });
+
+  it('falls back to transferred bytes for an agent that reports no processed bytes', () => {
+    const prev = { bytes: 1_000, at: NOW - 10_000 };
+    expect(nextSpeedSample(prev, { transferredSize: 21_000, startedAt: null }, NOW).bps).toBe(2_000);
+  });
+
+  it('does not keep saying resuming once a resumed run is working through reused files', () => {
+    const job = {
+      status: 'running', lastKeepaliveAt: null, resumedAt: '2026-11-05T11:59:00.000Z', transferredSize: 0,
+      bytesProcessed: 2_000, totalSize: 4_000, writerWaitUntil: null, writerPhase: null, verifiedSize: null,
+    } as unknown as Parameters<typeof deriveActivePhase>[0];
+    expect(deriveActivePhase(job, NOW)).toBe('backing_up');
+    expect(deriveActivePhase({ ...job, bytesProcessed: 0 }, NOW)).toBe('resuming');
   });
 });

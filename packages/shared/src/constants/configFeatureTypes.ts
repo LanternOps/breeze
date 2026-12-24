@@ -204,3 +204,15 @@ export const SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES: ReadonlySet<Config
 export function isRestrictOnlyFromSelfReportedGroup(featureType: ConfigFeatureType): boolean {
   return SELF_REPORTED_GROUP_RESTRICT_ONLY_FEATURE_TYPES.has(featureType);
 }
+
+/**
+ * The configuration-policy feature whose `device_group` rows follow this
+ * module (A3d): to a stored member that does not execute in the group (a
+ * member waiting for admission or dismissed, every member of a refused group)
+ * the row applies per device class only where it is at least as strict as the
+ * rule the device has without the group. The effective-configuration and
+ * precedence views (#14069) show such a row as a restriction, not as a winner.
+ */
+export function isRestrictOnlyFromNonExecutionGroup(featureType: string): boolean {
+  return featureType === 'peripheral_control';
+}

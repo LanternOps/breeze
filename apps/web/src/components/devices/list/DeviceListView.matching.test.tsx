@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEVICE_BULK_ACTIONS, type FilterConditionGroup } from '@breeze/shared';
+import { DEVICE_BULK_ACTIONS, type DeviceSummary, type FilterConditionGroup } from '@breeze/shared';
 
 import '../../../lib/i18n';
 import { fetchWithAuth, useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { encodeListFilter } from '../../shared/list/useListHashState';
 import { showToast } from '../../shared/Toast';
 import { DeviceListView, type DeviceListViewProps } from './DeviceListView';
 import { json, serveDeviceList, summary, uuid } from './deviceListTestKit';
@@ -41,10 +42,12 @@ type TargetsBody = { query: Record<string, unknown>; excluded: string[]; countOn
 interface Answers {
   counts?: Record<string, { eligible: number; overCap: boolean; blockReason: 'mixedOrg' | 'belowMin' | null }>;
   resolution?: Record<string, unknown>;
+  /** The first page of rows; ten Windows agents by default. */
+  page?: DeviceSummary[];
 }
 
 function serve(answers: Answers) {
-  const page = Array.from({ length: 10 }, (_, i) => summary(i + 1));
+  const page = answers.page ?? Array.from({ length: 10 }, (_, i) => summary(i + 1));
   return serveDeviceList(
     fetchMock,
     () => ({ rows: page, total: TOTAL }),
@@ -135,6 +138,56 @@ describe('DeviceListView: select all matching', () => {
     expect(preflight.query.filter).toEqual(WINDOWS);
     expect(preflight.excluded).toEqual([]);
     expect(new Set(preflight.actions)).toEqual(new Set(['reboot', 'run-script', 'move-site']));
+  });
+
+  const PLAIN = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] } as const;
+  const follow = (hash: string) =>
+    act(() => {
+      window.history.replaceState(null, '', `/devices${hash}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+  it('after Back to a link that cannot be read, a new filter offers nothing with the old query', async () => {
+    let hold = false;
+    const server = serve({});
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => (hold && url === '/devices/query' ? new Promise(() => {}) : answer(url, init)));
+    renderView();
+    await selectAllMatching();
+    await screen.findByTestId(`${LIST}-bulk`);
+    follow('#filters=broken');
+    expect(screen.getByTestId(`${LIST}-state-unreadable`)).toBeInTheDocument();
+    hold = true;
+    const asked = server.queries.length;
+    follow(`#filters=${encodeListFilter(PLAIN as never)}`);
+    // The new filter's answer is still out; the rows on screen are the old filter's.
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/devices/query').length).toBeGreaterThan(asked));
+    fireEvent.click(screen.getByTestId(`${LIST}-table-select-page`));
+    expect(screen.queryByTestId(`${LIST}-select-all-matching`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
+    expect(screen.queryByTestId(`${LIST}-export`)).toBeNull();
+  });
+
+  it.each([['the answer is out', false], ['the confirmation is open', true]])('a filter changed while %s drops the action', async (_name, open) => {
+    let release = () => {};
+    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (!open && url === '/devices/query/targets' && JSON.parse(String(init?.body)).action === 'reboot') await new Promise<void>((r) => (release = r));
+      return answer(url, init);
+    });
+    renderView();
+    await selectAllMatching();
+    const reboot = await screen.findByTestId(`${LIST}-bulk-action-reboot`);
+    await waitFor(() => expect(reboot).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(reboot);
+    if (open) await screen.findByTestId(`${LIST}-matching-confirm`);
+    follow(`#filters=${encodeListFilter(PLAIN as never)}`);
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull();
   });
 
   it('compare and link actions are absent in matching mode', async () => {
@@ -360,6 +413,82 @@ describe('DeviceListView: select all matching', () => {
     fireEvent.click(within(dialog.parentElement!.parentElement!).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull());
     expect(onMatchingTargets).not.toHaveBeenCalled();
+  });
+});
+
+// #13204: the matching confirm of a restart carries the "Don't suspend
+// BitLocker this time" box when the set can reach a Windows device: a row the
+// list read as Windows, or an id on a page it never showed (OS not known).
+describe('DeviceListView: "Don\'t suspend BitLocker this time" on an "all matching" restart (#13204)', () => {
+  const box = () => screen.queryByTestId('restart-bitlocker-none') as HTMLInputElement | null;
+
+  async function openMatching(action: 'reboot' | 'run-script') {
+    await selectAllMatching();
+    const button = await screen.findByTestId(`${LIST}-bulk-action-${action}`);
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
+    fireEvent.click(button);
+    return screen.findByTestId(`${LIST}-matching-confirm`);
+  }
+
+  const nonWindowsPage = () => Array.from({ length: 10 }, (_, i) => summary(i + 1, { os: i % 2 ? 'linux' : 'macos' }));
+
+  it('shows unticked when the set has devices the list never read; ticked, the page gets bitLockerChoice none', async () => {
+    // Every row the list read is macOS or Linux; only the never-read uuid(500)
+    // (OS not known) can make the restart reach Windows.
+    serve({
+      page: nonWindowsPage(),
+      counts: { reboot: { eligible: 3, overCap: false, blockReason: null } },
+      resolution: resolution(),
+    });
+    renderView();
+    await openMatching('reboot');
+    expect(box()!.checked).toBe(false);
+    fireEvent.click(box()!);
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    const [id, targets] = onMatchingTargets.mock.calls[0]!;
+    expect(id).toBe('reboot');
+    expect(targets.bitLockerChoice).toBe('none');
+  });
+
+  it('unticked, the page gets no choice at all', async () => {
+    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    renderView();
+    await openMatching('reboot');
+    fireEvent.click(screen.getByTestId(`${LIST}-matching-confirm-button`));
+    await waitFor(() => expect(onMatchingTargets).toHaveBeenCalledTimes(1));
+    expect('bitLockerChoice' in onMatchingTargets.mock.calls[0]![1]).toBe(false);
+  });
+
+  it('hides the box when every device in the set was read as macOS or Linux', async () => {
+    serve({
+      page: nonWindowsPage(),
+      counts: { reboot: { eligible: 2, overCap: false, blockReason: null } },
+      resolution: resolution({ eligibleIds: [uuid(1), uuid(2)], eligibleCount: 2 }),
+    });
+    renderView();
+    await openMatching('reboot');
+    expect(box()).toBeNull();
+  });
+
+  it('a non-restart action has no box', async () => {
+    serve({ counts: { 'run-script': { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    renderView();
+    await openMatching('run-script');
+    expect(box()).toBeNull();
+  });
+
+  it('a ticked box that was cancelled is unticked when the dialog opens again', async () => {
+    serve({ counts: { reboot: { eligible: 3, overCap: false, blockReason: null } }, resolution: resolution() });
+    renderView();
+    const dialog = await openMatching('reboot');
+    fireEvent.click(box()!);
+    fireEvent.click(within(dialog.parentElement!.parentElement!).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId(`${LIST}-matching-confirm`)).toBeNull());
+
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-reboot`));
+    await screen.findByTestId(`${LIST}-matching-confirm`);
+    expect(box()!.checked).toBe(false);
   });
 });
 

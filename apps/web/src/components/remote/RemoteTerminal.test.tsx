@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import RemoteTerminal from './RemoteTerminal';
 import { fetchWithAuth } from '@/stores/auth';
+import { showToast } from '../shared/Toast';
+
+vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 // --- xterm.js dynamic-import mocks -----------------------------------------
 // RemoteTerminal lazy-imports xterm and its addons inside initTerminal(); the
@@ -25,7 +28,11 @@ const terminalHandlers = {
   disposeCalls: 0,
 };
 
+// Every line the terminal stub was asked to print, in order.
+const terminalLines: string[] = [];
+
 const resetTerminalHandlers = () => {
+  terminalLines.length = 0;
   terminalHandlers.data = [];
   terminalHandlers.resize = [];
   terminalHandlers.disposeCalls = 0;
@@ -45,11 +52,19 @@ const resetTerminalLifecycle = () => {
   terminalLifecycle.disposeCallCount = 0;
 };
 
+/** What is selected in the terminal. */
+let terminalSelection = '';
+
 const makeTerminalStub = () => ({
+  getSelection() {
+    return terminalSelection;
+  },
   loadAddon() {},
   open() {},
   write() {},
-  writeln() {},
+  writeln(line?: string) {
+    terminalLines.push(line ?? '');
+  },
   onData(cb: DataHandler) {
     terminalHandlers.data.push(cb);
     return {
@@ -421,6 +436,27 @@ describe('RemoteTerminal rejected handshake (error/close before open)', () => {
     expect(terminalHandlers.data).toHaveLength(0);
   });
 
+  it('prints Connected! only when the server says it is ready, never after an agent-offline error', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+    const connectedLines = () => terminalLines.filter((l) => l.includes('Connected!'));
+
+    act(() => ws.fireOpen());
+    expect(connectedLines()).toHaveLength(0);
+
+    act(() => ws.fireMessage({ type: 'error', code: 'AGENT_OFFLINE', message: 'Agent is not connected via WebSocket' }));
+    expect(terminalLines.some((l) => l.includes('Agent is not connected via WebSocket'))).toBe(true);
+    expect(connectedLines()).toHaveLength(0);
+  });
+
+  it('prints Connected! once when the connected frame arrives', async () => {
+    const ws = await renderAndAwaitFirstSocket();
+
+    act(() => ws.fireOpen());
+    act(() => ws.fireMessage({ type: 'connected' }));
+
+    expect(terminalLines.filter((l) => l.includes('Connected!'))).toHaveLength(1);
+  });
+
   it('keeps a rejected attempt inert when it later reports open/connected', async () => {
     const ws = await renderAndAwaitFirstSocket();
 
@@ -713,5 +749,44 @@ describe('RemoteTerminal ticket slot URL', () => {
       '/remote/sessions',
       '/remote/sessions/session-1/ws-ticket',
     ]);
+  });
+});
+
+describe('RemoteTerminal copy', () => {
+  const writeText = vi.fn();
+
+  const copy = async (selection: string) => {
+    terminalSelection = selection;
+    vi.mocked(showToast).mockClear();
+    writeText.mockClear();
+    const before = terminalLifecycle.constructCount;
+    renderTerminal();
+    await waitFor(() => expect(terminalLifecycle.constructCount).toBeGreaterThan(before));
+    const user = userEvent.setup();
+    // After setup(), which installs a clipboard of its own.
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await user.click(screen.getByTitle('Copy selection'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledTimes(1));
+    return vi.mocked(showToast).mock.calls[0]![0];
+  };
+
+  afterEach(() => {
+    terminalSelection = '';
+  });
+
+  it('copies what is selected in the terminal and says so', async () => {
+    writeText.mockResolvedValue(undefined);
+    expect(await copy('dir C:')).toMatchObject({ type: 'success' });
+    expect(writeText).toHaveBeenCalledWith('dir C:');
+  });
+
+  it('says that nothing is selected', async () => {
+    expect(await copy('')).toMatchObject({ type: 'warning' });
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it('says that the browser refused', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    expect(await copy('dir C:')).toMatchObject({ type: 'error' });
   });
 });

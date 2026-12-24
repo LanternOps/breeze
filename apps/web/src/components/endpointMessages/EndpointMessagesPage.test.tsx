@@ -1,4 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { LOCALE_STORAGE_KEY } from '@/lib/appearance';
+import { i18n } from '@/lib/i18n';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EndpointMessagesPage from './EndpointMessagesPage';
@@ -42,7 +44,7 @@ function item(over: Record<string, unknown> = {}) {
     id: 'm1', orgId: 'o1', batchId: 'b1', title: 'Reboot tonight', severity: 'warning', requiresAck: false,
     createdBy: 'u1', createdAt: '2026-10-10T10:00:00.000Z', expiresAt: '2026-10-11T10:00:00.000Z',
     retractedAt: null, bodyPurged: false, aiInitiated: false, resendOfId: null, deviceCount: 3,
-    statusCounts: { displayed: 1, failed: 1, expired: 1 }, ...over,
+    statusCounts: { displayed: 1, failed: 1, expired: 1 }, retractOpen: 0, ...over,
   };
 }
 
@@ -50,7 +52,7 @@ function delivery(over: Record<string, unknown> = {}) {
   return {
     id: 'd1', deviceId: 'dev1', hostname: 'host-1', siteId: 's1', status: 'displayed', surface: 'assist',
     errorCode: null, deliveredAt: '2026-10-10T10:01:00.000Z', displayedAt: '2026-10-10T10:02:00.000Z',
-    acknowledgedAt: null, dismissedAt: null, retractedAt: null,
+    acknowledgedAt: null, dismissedAt: null, retractedAt: null, retractState: null,
     receipts: [{ sessionUsername: 'alice', eventType: 'displayed', occurredAt: '2026-10-10T10:02:00.000Z' }], ...over,
   };
 }
@@ -86,13 +88,25 @@ describe('EndpointMessagesPage', () => {
     window.history.replaceState(null, '', '/endpoint-messages');
   });
 
+  it('writes the date of a message in the format of the console', async () => {
+    route({ 'GET /endpoint-messages?': () => json({ items: [item()], nextCursor: null }) });
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    await act(() => i18n.changeLanguage('de-DE'));
+    try {
+      render(<EndpointMessagesPage />);
+      expect(await screen.findByTestId('endpoint-message-row-m1')).toHaveTextContent('10.10.2026');
+    } finally {
+      window.localStorage.removeItem(LOCALE_STORAGE_KEY); await act(() => i18n.changeLanguage('en'));
+    }
+  });
+
   it('lists batches with severity, device count, status summary and badges; purged title is a placeholder', async () => {
     route({
       'GET /endpoint-messages?': () =>
         json({
           items: [
             item(),
-            item({ id: 'm2', title: null, bodyPurged: true, retractedAt: '2026-10-10T12:00:00.000Z', aiInitiated: true }),
+            item({ id: 'm2', title: null, bodyPurged: true, retractedAt: '2026-10-10T12:00:00.000Z', aiInitiated: true, statusCounts: { retracted: 3 } }),
           ],
           nextCursor: null,
         }),
@@ -226,5 +240,68 @@ describe('EndpointMessagesPage', () => {
     render(<EndpointMessagesPage />);
     expect(await screen.findByTestId('endpoint-messages-no-access')).toBeTruthy();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  describe('says "retracted" only when the device answered', () => {
+    const AT = '2026-10-10T13:00:00.000Z';
+    const show = (over: Record<string, unknown>) => {
+      window.history.replaceState(null, '', '/endpoint-messages#m1');
+      const m = { retractedAt: AT, ...over };
+      route({
+        'GET /endpoint-messages/m1': () => json(detail(m)),
+        'GET /endpoint-messages?': () => json({ items: [item(m)], nextCursor: null }),
+      });
+      render(<EndpointMessagesPage />);
+      return screen.findByTestId('endpoint-message-detail');
+    };
+    const gone = (retractState: string, over: Record<string, unknown> = {}) =>
+      delivery({ status: 'retracted', retractedAt: AT, retractState, ...over });
+
+    it.each([
+      ['confirmed', 0, 'Retracted'],
+      ['waiting', 1, 'Retract sent, no answer yet'],
+      ['failed', 1, 'Retract failed'],
+      ['unknown', 1, 'Retract sent, answer not known'],
+    ])('a %s retract', async (state, retractOpen, text) => {
+      const view = await show({ statusCounts: { retracted: 1 }, retractOpen, deliveries: [gone(state, { errorCode: state === 'failed' ? 'retract_failed' : null })] });
+      const cells = within(within(view).getByTestId('endpoint-delivery-row-d1')).getAllByRole('cell');
+      expect(cells[1]!.textContent).toBe(text);
+      expect(view).not.toHaveTextContent('retract_failed');
+      const badge = retractOpen === 0 ? 'Retracted' : 'Retract requested';
+      expect(within(view).getByTestId('endpoint-message-retract-badge').textContent).toBe(badge);
+      expect(within(screen.getByTestId('endpoint-message-row-m1')).getByTestId('endpoint-message-retract-badge').textContent).toBe(badge);
+      if (state === 'failed') expect(cells[3]).toHaveTextContent('It may still be on screen');
+    });
+
+    it('counts the confirmed and the unconfirmed apart', async () => {
+      const view = await show({ statusCounts: { retracted: 3, failed: 1 }, retractOpen: 2, deliveries: [gone('confirmed')] });
+      expect(within(view).getByText('Retracted 1 · Retract not confirmed 2 · Failed 1')).toBeInTheDocument();
+    });
+
+    it('a device that still shows the message keeps the badge from saying "Retracted"', async () => {
+      const view = await show({ statusCounts: { retracted: 1, displayed: 1 }, retractOpen: 0, deliveries: [gone('confirmed')] });
+      expect(within(view).getByTestId('endpoint-message-retract-badge').textContent).toBe('Retract requested');
+    });
+
+    it.each([
+      [[{ via: 'command' }, { via: 'cancelled' }], /^Retract sent\. Devices that have not answered yet: 1\.$/],
+      [[{ via: 'cancelled' }, { via: 'not_sent' }], /^Message retracted\.$/],
+      [[{ via: 'command' }, { status: 'failed', errorCode: 'agent_unsupported' }], /not answered yet: 1\..*could not be updated: 1\./],
+      [[{ status: 'failed', errorCode: 'agent_unsupported' }], /1/],
+    ])('the notice after %j', async (results, text) => {
+      window.history.replaceState(null, '', '/endpoint-messages#m1');
+      const answer = { id: 'm1', retractedAt: AT, alreadyRetracted: false, results: results.map((r, i) => ({ deviceId: `dev${i}`, status: 'retracted', ...r })) };
+      route({
+        'POST /endpoint-messages/m1/retract': () => json(answer),
+        'GET /endpoint-messages/m1': () => json(detail()),
+        'GET /endpoint-messages?': () => json({ items: [item()], nextCursor: null }),
+      });
+      render(<EndpointMessagesPage />);
+      await userEvent.click(await screen.findByTestId('endpoint-message-retract'));
+      await userEvent.click(await screen.findByTestId('endpoint-message-retract-confirm'));
+      await waitFor(() => expect(runActionMock).toHaveBeenCalled());
+      const { successMessage } = runActionMock.mock.calls.at(-1)![0] as unknown as { successMessage: (d: unknown) => string };
+      expect(successMessage(answer)).toMatch(text);
+    });
   });
 });

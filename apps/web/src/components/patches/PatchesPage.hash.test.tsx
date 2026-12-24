@@ -17,6 +17,9 @@ vi.mock('../devices/list/useDeviceListPreview', () => ({
 }));
 // The Vendor updates tab's shared list, as a stub: VendorUpdatesView.test.tsx covers it.
 // The list is a stub; its hash helpers are real (the Vendor updates tab reads the list's class from the hash).
+vi.mock('../devices/DevicesPage', () => ({
+  HostedDeviceList: (props: { list: { testId?: string } }) => <div data-testid={props.list.testId} />,
+}));
 vi.mock('../devices/list/DeviceListView', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../devices/list/DeviceListView')>()),
   DeviceListView: (props: { testId?: string }) => <div data-testid={props.testId} />,
@@ -113,6 +116,24 @@ describe('PatchesPage hash grammar (#9791 C)', () => {
     render(<PatchesPage />);
     await waitFor(() => expect(activeTabText().trim()).toMatch(label));
     expect(screen.queryByRole('combobox', { name: 'Compliance status filter' })).toBeNull();
+  });
+
+  it('#missing-apps selects the Missing apps tab and mounts its device list (#14132)', async () => {
+    window.history.replaceState({}, '', '/patches#missing-apps');
+    render(<PatchesPage />);
+    await waitFor(() => expect(activeTabText().trim()).toMatch(/missing apps/i));
+    await screen.findByTestId('missing-apps-list');
+    expect(window.location.hash).toBe('#missing-apps');
+  });
+
+  it('#held-versions selects the Held versions tab, after Patches (#14134)', async () => {
+    window.history.replaceState({}, '', '/patches#held-versions');
+    render(<PatchesPage />);
+    await waitFor(() => expect(activeTabText().trim()).toMatch(/held versions/i));
+    await screen.findByTestId('held-versions-tab');
+    expect(window.location.hash).toBe('#held-versions');
+    const labels = screen.getAllByRole('button').map((b) => b.textContent?.trim());
+    expect(labels.indexOf('Held versions')).toBe(labels.indexOf('Patches') + 1);
   });
 
   // #10083: a header org switch re-renders the page in place. The page keeps

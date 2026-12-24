@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import type { FocusEventHandler, JSX, KeyboardEventHandler, ReactNode, Ref } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
@@ -6,7 +6,7 @@ import { ResponsiveTable } from '../ResponsiveTable';
 import { SortableTh } from '../SortableTh';
 import type { ColumnChooserItem } from './ColumnChooser';
 import type { ListRowSelection, ListSort } from './parts';
-import type { ListColumn, ListContext } from './types';
+import type { ListColumn, ListContext, RowLayout } from './types';
 
 /** Splits the registry into what the table draws and what the chooser lists. */
 export function resolveColumns<Row>(
@@ -75,8 +75,16 @@ export interface ListTableProps<Row> {
   onBodyKeyDown?: KeyboardEventHandler<HTMLTableSectionElement>;
   onBodyFocus?: FocusEventHandler<HTMLTableSectionElement>;
   variant?: 'card' | 'flat';
+  /**
+   * A row's lead, group edge and line after it (#14460). Absent, or undefined
+   * for a row, draws the row as a plain one.
+   */
+  rowLayout?(row: Row): RowLayout | undefined;
   testId: string;
 }
+
+/** The group's left edge: on the row's first cell, so it sits at the table's edge. */
+export const GROUP_EDGE_ROW = '[&>td:first-child]:border-l-2 [&>td:first-child]:border-l-primary/40';
 
 const checkboxClass = 'h-4 w-4 rounded border-border disabled:cursor-not-allowed disabled:opacity-50';
 
@@ -103,6 +111,7 @@ export function ListTable<Row>({
   onBodyKeyDown,
   onBodyFocus,
   variant,
+  rowLayout,
   testId,
 }: ListTableProps<Row>): JSX.Element {
   const { t } = useTranslation('common');
@@ -114,6 +123,9 @@ export function ListTable<Row>({
 
   // The cell that names the row: the title column, else the first column.
   const nameColumnId = (columns.find((c) => c.card === 'title') ?? columns[0])?.id;
+  const columnCount = columns.length + (selection ? 1 : 0) + (renderRowActions ? 1 : 0);
+  // Every drawn body row takes the next index, a line after a row included.
+  let drawnRows = 0;
 
   const table = (
     <table
@@ -195,13 +207,18 @@ export function ListTable<Row>({
           const id = getRowId(row);
           const reason = selection?.selectableReason(row) ?? null;
           const selected = selection?.isSelected(id) ?? false;
+          const layout = rowLayout?.(row);
+          const lead = layout?.lead ?? null;
+          const after = layout?.after ?? null;
+          const rowIndex = offset + drawnRows++ + 2;
+          const afterIndex = after !== null ? offset + drawnRows++ + 2 : 0;
           return (
+            <Fragment key={id}>
             <tr
-              key={id}
-              aria-rowindex={offset + i + 2}
+              aria-rowindex={rowIndex}
               data-row-index={i}
               data-testid={`${testId}-row-${id}`}
-              className={cn('hover:bg-muted/40', selected && 'bg-primary/5')}
+              className={cn('hover:bg-muted/40', selected && 'bg-primary/5', layout?.grouped && GROUP_EDGE_ROW)}
             >
               {selection && (
                 <td className="w-10 px-3 py-2 text-sm align-middle">
@@ -225,7 +242,17 @@ export function ListTable<Row>({
                   data-name-cell={col.id === nameColumnId ? '' : undefined}
                   className={cn('px-3 py-2 text-sm tabular-nums align-middle', col.align === 'right' && 'text-right')}
                 >
-                  {col.cell(row)}
+                  {lead !== null && col.id === nameColumnId ? (
+                    <div className="flex items-center gap-1.5">
+                      {/* Marked so the row's keyboard focus lands on the name, not the lead. */}
+                      <span data-row-lead="" className="inline-flex shrink-0 items-center">
+                        {lead}
+                      </span>
+                      <div className="min-w-0">{col.cell(row)}</div>
+                    </div>
+                  ) : (
+                    col.cell(row)
+                  )}
                 </td>
               ))}
               {renderRowActions && (
@@ -234,6 +261,18 @@ export function ListTable<Row>({
                 </td>
               )}
             </tr>
+            {after !== null && (
+              <tr
+                aria-rowindex={afterIndex}
+                data-testid={`${testId}-after-${id}`}
+                className={cn('bg-muted/30', layout?.grouped && GROUP_EDGE_ROW)}
+              >
+                <td colSpan={columnCount} className="px-3 py-1.5 text-xs text-muted-foreground">
+                  {after}
+                </td>
+              </tr>
+            )}
+            </Fragment>
           );
         })}
       </tbody>

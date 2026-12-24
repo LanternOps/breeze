@@ -167,7 +167,9 @@ filesystemRoutes.get(
 
     const snapshot = await getLatestFilesystemSnapshot(deviceId, scanPath);
     if (!snapshot) {
-      return c.json({ success: false, error: 'No filesystem analysis available yet', scanPath }, 404);
+      // Never scanned is an empty state, not a missing resource: 404 is kept
+      // for 'Device not found' so clients can tell the two apart.
+      return c.json({ success: true, data: null, scanPath });
     }
 
     return okJson(c, {

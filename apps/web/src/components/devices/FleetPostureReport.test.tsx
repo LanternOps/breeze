@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import FleetPostureReport from './FleetPostureReport';
 import { fetchWithAuth } from '../../stores/auth';
+import { orgSwitchKeptHash } from '../../lib/orgSwitch';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
@@ -137,7 +138,7 @@ describe('FleetPostureReport', () => {
     expect(screen.getByTestId('posture-zero-caveat').textContent).toContain('12');
   });
 
-  it('calls out orphaned remote-access agents as a security finding', async () => {
+  it('says that remote-access agents were found, never that they are orphaned: no check of the parent tool is made (F2)', async () => {
     mockSummaries(
       summaryPayload(),
       {
@@ -166,6 +167,9 @@ describe('FleetPostureReport', () => {
     const callout = screen.getByTestId('posture-orphan-callout');
     expect(callout.textContent).toContain('ScreenConnect');
     expect(callout.textContent).toContain('Globex');
+    expect(callout.textContent).toContain('Remote-access agents found');
+    expect(callout.textContent).toContain('does not check whether the RMM');
+    expect(callout.textContent).not.toMatch(/orphan/i);
   });
 
   // The drill-down behind a count is the shared device list: FleetPostureReport.list.test.tsx.
@@ -205,5 +209,75 @@ describe('FleetPostureReport', () => {
     await waitFor(() => {
       expect(screen.getByText(/retry/i)).toBeTruthy();
     });
+  });
+});
+
+describe('words per category (F1)', () => {
+  const ORG = {
+    orgId: 'org-1', totalDevices: 10, neverScanned: 0, stale: 0,
+    scannedNoneDetected: 7, detectedDevices: 3, freshDetectedDevices: 3, products: [],
+  };
+  const open = async (category: string, org = ORG) => {
+    window.location.hash = `#${category}`;
+    const main = summaryPayload({ totals: org, orgs: [org] });
+    mockSummaries({ data: { ...main.data, category } }, category === 'remoteAccess' ? { data: { ...main.data, category } } : raEmpty);
+    render(<FleetPostureReport />);
+    await screen.findByTestId('posture-org-section');
+  };
+
+  it.each(['rmm', 'remoteAccess', 'patchManagement'])('%s, where Breeze does the same job, speaks of a competing product and a move', async (category) => {
+    await open(category);
+    expect(screen.getByTestId('posture-total-detected')).toHaveTextContent('Competing product detected');
+    expect(screen.getByTestId('posture-progress-both')).toHaveTextContent('3 running both');
+    expect(screen.getByTestId('posture-progress-breeze-only')).toHaveTextContent('7 Breeze-only');
+    expect(screen.getByTestId('posture-total-none-detected').className).not.toContain('amber');
+  });
+
+  it.each(['mdm', 'policyEngine', 'identityMfa', 'siem', 'dnsFiltering', 'zeroTrustVpn'])('%s speaks of detected and none detected', async (category) => {
+    await open(category);
+    const report = screen.getByTestId('fleet-posture-report');
+    expect(screen.getByTestId('posture-total-detected')).toHaveTextContent('Product detected');
+    expect(screen.getByTestId('posture-progress-both')).toHaveTextContent('3 with a product detected');
+    expect(screen.getByTestId('posture-progress-breeze-only')).toHaveTextContent('7 with none detected');
+    expect(report.textContent).not.toMatch(/compet|migration|verified clean/i);
+    expect(screen.getByTestId('posture-total-none-detected').className).not.toContain('amber');
+  });
+
+  it.each([
+    ['rmm', 'before uninstalling anything'],
+    ['backup', 'Breeze does not know yet what these devices run'],
+    ['siem', 'Breeze does not know yet what these devices run'],
+  ])('%s: never scanned speaks of uninstalling only where a move is meant', async (category, words) => {
+    await open(category, { ...ORG, neverScanned: 4 });
+    const card = screen.getByTestId('posture-total-never-scanned');
+    expect(card).toHaveTextContent(words);
+    expect(/uninstall/.test(card.textContent!)).toBe(category === 'rmm');
+  });
+
+  it.each(['endpointSecurity', 'backup'])('%s: none detected is a warning, not good news', async (category) => {
+    await open(category);
+    const report = screen.getByTestId('fleet-posture-report');
+    expect(report.textContent).not.toMatch(/compet|migration|verified clean/i);
+    expect(screen.getByTestId('posture-total-none-detected').className).toContain('amber');
+    expect(screen.getByTestId('posture-total-none-detected')).toHaveTextContent('Check that these devices are covered');
+    expect(screen.getByTestId('posture-progress-breeze-only').className).toContain('amber');
+  });
+});
+
+describe('FleetPostureReport across an organization switch (#14316)', () => {
+  it('keeps the category tab and drops the drill-down keys of the old organization', () => {
+    mockSummaries(summaryPayload());
+    window.location.hash = '#backup&posture.sort=name&posture.page=3';
+    const { unmount } = render(<FleetPostureReport />);
+    expect(orgSwitchKeptHash()).toBe('backup');
+    unmount();
+    expect(orgSwitchKeptHash()).toBeNull();
+  });
+
+  it('keeps nothing when the hash names no known category', () => {
+    mockSummaries(summaryPayload());
+    window.location.hash = '#posture.page=3';
+    render(<FleetPostureReport />);
+    expect(orgSwitchKeptHash()).toBeNull();
   });
 });

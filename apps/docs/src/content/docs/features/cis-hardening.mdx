@@ -214,13 +214,26 @@ Authorization: Bearer <token>
   If `deviceIds` is provided, every device must belong to the baseline's organization and match the baseline's `osType`. The API validates this before enqueuing the scan. The scan is dispatched through BullMQ and runs asynchronously on each target device.
 </Aside>
 
-The response includes the BullMQ job ID for tracking:
+The response includes the BullMQ job ID for tracking and the number of devices the scan was queued for:
 
 ```json
 {
   "message": "CIS scan queued",
   "jobId": "bullmq-job-id",
-  "baselineId": "baseline-uuid"
+  "baselineId": "baseline-uuid",
+  "deviceCount": 12
+}
+```
+
+When no device can be scanned, nothing is queued. The response is still `202`, with `jobId: null` and a reason:
+
+```json
+{
+  "message": "No CIS scan was queued: no device can be scanned with this baseline",
+  "reason": "no_eligible_devices",
+  "jobId": null,
+  "baselineId": "baseline-uuid",
+  "deviceCount": 0
 }
 ```
 
@@ -298,6 +311,8 @@ The response includes a summary and per-device results. Only the most recent sca
   }
 }
 ```
+
+`averageScore` leaves out a scan that evaluated no checks: such a scan is stored with score 100, but nothing was measured. It is `null` when nothing is left to average, for example before the first scan. The page then says **Nothing scanned yet** instead of a score.
 
 <Aside type="tip">
   Use the `minScore` and `maxScore` filters to focus on devices that need attention. For example, `maxScore=69` shows all devices with a D or F grade, while `minScore=90` shows only devices with an A grade.

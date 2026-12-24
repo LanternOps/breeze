@@ -3,14 +3,15 @@ import { resolveAlertTitle } from '@breeze/shared';
 import { cn } from '@/lib/utils';
 import { getErrorMessage, getErrorTitle } from '@/lib/errorMessages';
 import { formatTimeAgo } from '@/lib/formatTime';
+import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { navigateTo } from '@/lib/navigation';
-import { EntityLink } from '@/components/shared/EntityLink';
-import AlertSubjectChip, { alertSubjectHref, isDeviceAlert } from '../alerts/AlertSubjectChip';
+import { EntityLink, entityHref } from '@/components/shared/EntityLink';
+import AlertSubjectChip, { isDeviceAlert } from '../alerts/AlertSubjectChip';
 import { fleetPresence } from './fleetPresence';
 import { DashboardMetric } from './DashboardMetric';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
-import type { AlertRow, AlertsSummary, DeviceStats } from './types';
+import type { AlertsFeedData, AlertsSummary, DeviceStats } from './types';
 
 const severityConfig: Record<string, { icon: typeof Info; chipClass: string; iconClass: string }> = {
   critical: { icon: XCircle, chipClass: 'bg-destructive/10', iconClass: 'text-destructive' },
@@ -22,7 +23,7 @@ const severityConfig: Record<string, { icon: typeof Info; chipClass: string; ico
 
 /**
  * The triage feed: only active/acknowledged alerts appear (the query
- * filters server-side); rows deep-link to their owner. Hidden when the
+ * filters server-side); a row opens its alert. Hidden when the
  * caller can't read alerts — an empty success state on a 403 would be a
  * false health claim.
  *
@@ -36,7 +37,7 @@ export default function AlertsFeed({
   showOrg,
   onRetry,
 }: {
-  alerts: DashboardQueryState<AlertRow[]>;
+  alerts: DashboardQueryState<AlertsFeedData>;
   summary: DashboardQueryState<AlertsSummary>;
   devices: DashboardQueryState<DeviceStats>;
   showOrg: boolean;
@@ -46,9 +47,16 @@ export default function AlertsFeed({
 
   if (alerts.unavailable) return null;
 
-  const severity = summary.data?.bySeverity;
-  const criticalCount = severity ? severity.critical + severity.high : 0;
-  const warningCount = severity ? severity.medium : 0;
+  const open = summary.data?.openBySeverity;
+  const counts = open
+    ? ([
+        { key: 'critical', metric: 'alerts.criticalCount', count: open.critical, label: t('dashboard.stats.critical'), dot: 'bg-destructive' },
+        { key: 'high', metric: 'alerts.highCount', count: open.high, label: t('dashboard.stats.high'), dot: 'bg-warning-strong' },
+        { key: 'medium', metric: 'alerts.mediumCount', count: open.medium, label: t('dashboard.stats.medium'), dot: 'bg-warning' },
+      ] as const).filter((entry) => entry.count > 0)
+    : [];
+  const rows = alerts.data?.rows ?? [];
+  const total = alerts.data?.total ?? null;
 
   const header = (
     <div className="mb-3 flex items-center justify-between gap-3">
@@ -56,28 +64,30 @@ export default function AlertsFeed({
         <h3 data-testid="dashboard-recent-alerts-heading" className="text-sm font-semibold">
           {t('dashboard.attention.title')}
         </h3>
-        {severity && (criticalCount > 0 || warningCount > 0) && (
+        {counts.length > 0 && (
           <span className="flex items-center gap-3 text-xs tabular-nums text-muted-foreground">
-            {criticalCount > 0 && (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-destructive" aria-hidden="true" />
-                <span className="sr-only">{t('dashboard.stats.critical')}</span>
-                <DashboardMetric metric="alerts.criticalCount">{criticalCount}</DashboardMetric>
+            {counts.map((entry) => (
+              <span key={entry.key} className="inline-flex items-center gap-1.5" title={entry.label}>
+                <span className={cn('h-2 w-2 rounded-full', entry.dot)} aria-hidden="true" />
+                <span className="sr-only">{entry.label}</span>
+                <DashboardMetric metric={entry.metric}>{entry.count}</DashboardMetric>
               </span>
-            )}
-            {warningCount > 0 && (
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-warning-strong" aria-hidden="true" />
-                <span className="sr-only">{t('dashboard.stats.warnings')}</span>
-                <DashboardMetric metric="alerts.warningCount">{warningCount}</DashboardMetric>
-              </span>
-            )}
+            ))}
           </span>
         )}
       </div>
-      <a href="/alerts" className="text-xs font-medium text-primary transition-colors hover:text-primary/80">
-        {t('dashboard.alerts.viewAll')}
-      </a>
+      <div className="flex items-baseline gap-3 text-xs">
+        {total !== null && total > rows.length && (
+          <span className="tabular-nums text-muted-foreground">
+            <DashboardMetric metric="alerts.shownOfTotal">
+              {t('dashboard.alerts.shownOfTotal', { shown: formatNumber(rows.length), total: formatNumber(total) })}
+            </DashboardMetric>
+          </span>
+        )}
+        <a href="/alerts" className="font-medium text-primary transition-colors hover:text-primary/80">
+          {t('dashboard.alerts.viewAll')}
+        </a>
+      </div>
     </div>
   );
 
@@ -118,7 +128,6 @@ export default function AlertsFeed({
     );
   }
 
-  const rows = alerts.data ?? [];
   const presence = fleetPresence(devices);
 
   // An empty feed says nothing about fleet health until the device count is
@@ -200,7 +209,9 @@ export default function AlertsFeed({
                   <Icon className={cn('h-4 w-4', config.iconClass)} aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{title}</span>
+                  <span className="block truncate text-sm font-medium">
+                    <EntityLink kind="alert" id={alert.id} name={title} />
+                  </span>
                   <span className="block truncate text-xs text-muted-foreground">
                     {alert.ownerKind && alert.ownerKind !== 'device' ? (
                       <AlertSubjectChip {...alert} />
@@ -227,20 +238,17 @@ export default function AlertsFeed({
             );
             const rowClass =
               'flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors';
-            // The row is a div (not an <a>) so the hostname/org links inside it
-            // are never nested anchors; the subject link provides keyboard
-            // access. A row with no available owner destination is inert.
-            const href = alertSubjectHref(alert);
+            // The row is a div (not an <a>) so the title, subject and org links
+            // inside it are never nested anchors; the title link provides
+            // keyboard access.
             return (
               <div
                 key={alert.id}
-                className={cn(rowClass, href && 'group cursor-pointer hover:bg-muted/40')}
-                onClick={href ? () => void navigateTo(href) : undefined}
+                className={cn(rowClass, 'group cursor-pointer hover:bg-muted/40')}
+                onClick={() => void navigateTo(entityHref('alert', alert.id))}
               >
                 {inner}
-                {href && (
-                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground" aria-hidden="true" />
-                )}
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground" aria-hidden="true" />
               </div>
             );
           })}

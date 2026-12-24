@@ -46,3 +46,14 @@ export function isLabDevice(deviceId: string): boolean {
   if (process.env.NODE_ENV === 'production') return false;
   return csv('BREEZE_OEM_UPDATES_LAB_DEVICE_IDS').includes(deviceId.toLowerCase());
 }
+
+/**
+ * Whether the lab override is set at all, under the same check as `isLabDevice`:
+ * never in production. The policy write uses it (#14541): a stored policy has no
+ * device, and dispatch and the policy side still open a closed category only for
+ * the listed devices.
+ */
+export function labOverrideActive(): boolean {
+  if (process.env.NODE_ENV === 'production') return false;
+  return csv('BREEZE_OEM_UPDATES_LAB_DEVICE_IDS').length > 0;
+}

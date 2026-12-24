@@ -6,6 +6,8 @@ import DeviceGroupsPage from './DeviceGroupsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { parseListHash } from '../shared/list/useListHashState';
+import { deviceGroupDevicesHref } from './list/devicesHref';
+import { referencedGroupId } from './deviceGroupMenuData';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../stores/auth')>(),
@@ -49,11 +51,8 @@ describe('DeviceGroupsPage — view devices link', () => {
     const link = await waitFor(() => screen.getByTestId('group-view-devices-group-1'));
     expect(link.tagName).toBe('A');
     const href = link.getAttribute('href') ?? '';
-    expect(href.startsWith('/devices#filters=')).toBe(true);
-    const group = parseListHash(href.slice('/devices'.length)).filter;
-    expect(group).toEqual({
-      operator: 'AND',
-      conditions: [{ field: 'groupId', operator: 'in', value: ['group-1'] }],
-    });
+    expect(href).toBe(deviceGroupDevicesHref('group-1'));
+    const parsed = parseListHash(href.slice('/devices'.length));
+    expect(referencedGroupId(parsed.filter)).toBe('group-1');
   });
 });

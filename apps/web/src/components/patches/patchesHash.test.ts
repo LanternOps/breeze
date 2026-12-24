@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { encodeListFilter } from '../shared/list/useListHashState';
+import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import {
+  PATCHES_TABS,
   encodePatchesHash,
   mergePatchesHash,
   orgAgnosticPatchesHash,
@@ -79,9 +80,25 @@ describe('orgAgnosticPatchesHash', () => {
     expect(orgAgnosticPatchesHash('#patches/3f0c2b7e-1111-4111-8111-111111111111')).toBe('patches');
   });
 
-  it('drops keys it does not own and a status it does not know', () => {
+  it('drops keys it does not own', () => {
     expect(orgAgnosticPatchesHash('#compliance&status=failed&device=dev-1')).toBe('compliance&status=failed');
-    expect(orgAgnosticPatchesHash('#compliance&status=bogus')).toBe('compliance');
+  });
+
+  it.each([['#compliance&devices.filters=', 'devices'], ['#vendor-updates&vendor.filters=', 'vendor']])(
+    'a filter held for a condition without a value goes on holding, without what it names (%s)',
+    (start, hashPrefix) => {
+      const site = '11111111-1111-4111-8111-111111111111';
+      const held = encodeListFilter({ operator: 'AND', conditions: [{ field: 'siteId', operator: 'equals', value: site }, { field: 'hostname', operator: 'contains', value: '' }] });
+      const next = orgAgnosticPatchesHash(start + held)!;
+      expect(parseListHash(`#${next}`, { hashPrefix, knownTabs: PATCHES_TABS }).unreadableFilter).toBeTruthy();
+      expect(next).not.toContain(held);
+    },
+  );
+
+  it('keeps a status it does not know, so the list goes on holding', () => {
+    expect(orgAgnosticPatchesHash('#compliance&status=bogus')).toBe('compliance&status=bogus');
+    expect(orgAgnosticPatchesHash('#status=bogus')).toBe('compliance&status=bogus');
+    expect(orgAgnosticPatchesHash('#compliance&status=all')).toBe('compliance');
   });
 
   it('keeps the status only on the compliance tab, where it is a filter', () => {
@@ -150,6 +167,22 @@ describe('orgAgnosticPatchesHash with the compliance device list’s filter', ()
   });
 });
 
+describe('orgAgnosticPatchesHash with a filter that cannot be read', () => {
+  it.each([['compliance', 'devices'], ['vendor-updates', 'vendor']])('keeps it as it is on %s', (tab, prefix) => {
+    for (const raw of ['broken', 'old:state=bogus&lane=x', 'a b,c']) {
+      const kept = orgAgnosticPatchesHash(`#${tab}&${prefix}.filters=${encodeURIComponent(raw)}&${prefix}.page=3`)!;
+      expect(kept.startsWith(`${tab}&`)).toBe(true);
+      expect(kept).not.toContain('page');
+      expect(parseListHash(kept, { hashPrefix: prefix, knownTabs: PATCHES_TABS }).unreadableFilter).toBe(raw);
+    }
+    expect(orgAgnosticPatchesHash(`#jobs&${prefix}.filters=broken`)).toBe('jobs');
+  });
+
+  it('keeps a vendor state it does not know, for the tab to hold on', () => {
+    expect(orgAgnosticPatchesHash('#vendor-updates&state=bogus&lane=dell')).toBe('vendor-updates&state=bogus&lane=dell');
+  });
+});
+
 describe('orgAgnosticPatchesHash with the Vendor updates list’s filter', () => {
   const hashOf = (conditions: unknown[], rest = '') =>
     `#vendor-updates&vendor.filters=${encodeListFilter({ operator: 'AND', conditions } as never)}${rest}`;
@@ -171,5 +204,24 @@ describe('orgAgnosticPatchesHash with the Vendor updates list’s filter', () =>
 
   it('is not the compliance list’s filter', () => {
     expect(orgAgnosticPatchesHash(hashOf([failing]).replace('vendor-updates', 'compliance'))).toBe('compliance');
+  });
+});
+
+describe('the Missing apps tab (#14132)', () => {
+  it('reads the tab and keeps it across an org switch', () => {
+    expect(parsePatchesHash('#missing-apps')).toMatchObject({ tab: 'missing-apps' });
+    expect(orgAgnosticPatchesHash('#missing-apps')).toBe('missing-apps');
+  });
+});
+
+describe('the Held versions tab (#14134)', () => {
+  it('reads the tab and keeps it across an org switch', () => {
+    expect(parsePatchesHash('#held-versions')).toMatchObject({ tab: 'held-versions' });
+    expect(orgAgnosticPatchesHash('#held-versions')).toBe('held-versions');
+  });
+
+  it('is not mistaken for the patches tab and takes no selection', () => {
+    expect(parsePatchesHash('#patches')).toMatchObject({ tab: 'patches' });
+    expect(parsePatchesHash('#held-versions')).toMatchObject({ tab: 'held-versions', selection: null });
   });
 });

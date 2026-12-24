@@ -67,6 +67,7 @@ export function FleetPostureDrillDown({ category, product, status, orgId }: Flee
         defaultColumns={FLEET_POSTURE_DEFAULT_COLUMNS}
         filterFields={filterFields}
         handlers={{}}
+        rowSelection={false}
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         emptyState={<p className="px-6 py-8 text-center text-sm text-muted-foreground">{t('fleetPosture.drilldownEmpty')}</p>}
         testId={LIST_TEST_ID}

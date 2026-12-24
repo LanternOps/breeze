@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { Cloud, CloudOff, HardDriveDownload, Clock, AlertTriangle } from 'lucide-react';
 
 import { fetchDeviceOneDriveState, type OneDriveDeviceState } from '../../lib/api/onedrive';
@@ -34,6 +36,18 @@ function entitledLabel(composite: string): string {
   }
 }
 
+/** The agent sends two drift codes; any other text is shown as it arrives. */
+function driftReasonLabel(t: TFunction<'common'>, reason: string): string {
+  switch (reason) {
+    case 'not_mounted':
+      return t('common:longTail.onedrive.driftReasons.not_mounted');
+    case 'not_mounted_ambiguous':
+      return t('common:longTail.onedrive.driftReasons.not_mounted_ambiguous');
+    default:
+      return reason;
+  }
+}
+
 function StatusChip({
   icon,
   label,
@@ -57,6 +71,7 @@ function StatusChip({
 }
 
 export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
+  const { t } = useTranslation('common');
   const [state, setState] = useState<OneDriveDeviceState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -245,7 +260,7 @@ export function DeviceOneDriveTab({ deviceId }: DeviceOneDriveTabProps) {
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div>
                   <div className="font-medium">{entry.displayName}</div>
-                  <div className="text-xs">{entry.reason}</div>
+                  <div className="text-xs">{driftReasonLabel(t, entry.reason)}</div>
                 </div>
               </div>
             ))}

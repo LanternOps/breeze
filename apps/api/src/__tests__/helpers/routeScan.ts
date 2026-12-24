@@ -421,6 +421,12 @@ const CANONICAL_GATE_NAMES = [
   // the run's device and org), so it applies the scope rather than merely
   // resolving it.
   'runSiteScopeCondition',
+  // Discovered asset list conditions, extracted from routes/discovery.ts's
+  // GET /assets to services/discoveredAssetListConditions.ts so the site
+  // summary's asset count (#14514 W08) shares them. It APPLIES the site axis:
+  // a named site outside `allowedSiteIds` is refused, an empty allowlist
+  // matches nothing, and any other allowlist narrows `discovered_assets.site_id`.
+  'discoveredAssetListWhere',
   // NOTE: `getDeviceWithOrgCheck` (routes/remote/helpers.ts) is a cross-file
   // site-aware resolver, but it is deliberately NOT listed as a gate token.
   // It gates only the code path where a deviceId is supplied — e.g.

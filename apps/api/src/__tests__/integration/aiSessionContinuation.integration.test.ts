@@ -185,8 +185,17 @@ describe.skipIf(!RUN)('ai_sessions.continued_from_session_id (W05)', () => {
     expect(summary).toBe('The summary.');
     const [msg] = await fixtureSql`SELECT role, content FROM ai_messages WHERE id = ${created.summaryMessageId}`;
     expect(msg).toMatchObject({ role: 'assistant', content: 'The summary.' });
+    expect(row!.paused_at).toBeNull();
     // An ordinary session has no summary.
     expect(await withDbAccessContext({ ...orgContext(s.orgId, s.partnerId), userId: s.userId },
       () => loadContinuationSummary(s.chatSessionId))).toBeNull();
+
+    // #11990: continuing a paused chat does not lift the pause.
+    const pausedAt = new Date('2026-12-21T10:00:00.000Z');
+    const paused = await withDbAccessContext({ ...orgContext(s.orgId, s.partnerId), userId: s.userId }, () => insertContinuationSession({
+      source: { ...(sourceRow as object), pausedAt } as never, userId: s.userId, choice, maxTurns: 40, summary: 'x', omittedMessages: 0,
+    }));
+    const [pausedRow] = await fixtureSql`SELECT paused_at FROM ai_sessions WHERE id = ${paused.sessionId}`;
+    expect(new Date(String(pausedRow!.paused_at)).toISOString()).toBe(pausedAt.toISOString());
   });
 });

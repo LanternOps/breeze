@@ -3,6 +3,7 @@ import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '../lib/apiError';
+import { UnknownOutcomeError, isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
@@ -112,12 +113,26 @@ async function getErrorMessage(response: Response, fallback: string): Promise<st
   }
 }
 
+/**
+ * `bitLockerChoice: 'none'` (#13204) tells the server to skip the BitLocker
+ * suspend for this one restart. It is only ever sent when asked, never as a
+ * default, and 'none' is the only value the API accepts.
+ */
+export interface RestartBitLockerOptions {
+  bitLockerChoice?: 'none';
+}
+
 export function requestDeviceCommand(
   deviceId: string,
   type: string,
   payload?: Record<string, unknown>,
+  options?: RestartBitLockerOptions,
 ): Promise<Response> {
-  const body = payload ? { type, payload } : { type };
+  const body = {
+    type,
+    ...(payload ? { payload } : {}),
+    ...(options?.bitLockerChoice ? { bitLockerChoice: options.bitLockerChoice } : {}),
+  };
   return fetchWithAuth(`/devices/${deviceId}/commands`, {
     method: 'POST',
     body: JSON.stringify(body),
@@ -127,8 +142,9 @@ export async function sendDeviceCommand(
   deviceId: string,
   type: string,
   payload?: Record<string, unknown>,
+  options?: RestartBitLockerOptions,
 ): Promise<CommandResult> {
-  const response = await requestDeviceCommand(deviceId, type, payload);
+  const response = await requestDeviceCommand(deviceId, type, payload, options);
   if (!response.ok)
     throw new Error(
       await getErrorMessage(response, 'Failed to send device command'),
@@ -372,9 +388,15 @@ function bulkWakeFailureLabel(failure: BulkWakeFailed): string {
 export async function sendBulkCommand(
   deviceIds: string[],
   type: string,
-  payload?: Record<string, unknown>
+  payload?: Record<string, unknown>,
+  options?: RestartBitLockerOptions
 ): Promise<BulkCommandResponse> {
-  const body = payload ? { deviceIds, type, payload } : { deviceIds, type };
+  const body = {
+    deviceIds,
+    type,
+    ...(payload ? { payload } : {}),
+    ...(options?.bitLockerChoice ? { bitLockerChoice: options.bitLockerChoice } : {}),
+  };
   const response = await fetchWithAuth('/devices/bulk/commands', {
     method: 'POST',
     body: JSON.stringify(body)
@@ -390,6 +412,7 @@ export async function sendBulkCommand(
 
 export type ScriptRunAsOverride = 'system' | 'user';
 
+/** Rejects with `UnknownOutcomeError` when no answer says whether the script was queued. */
 export async function executeScript(
   scriptId: string,
   deviceIds: string[],
@@ -402,16 +425,26 @@ export async function executeScript(
   if (runAs) body.runAs = runAs;
   if (targetSessionId != null) body.targetSessionId = targetSessionId;
 
-  const response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
-    method: 'POST',
-    body: JSON.stringify(body)
-  });
-
-  if (!response.ok) {
-    throw new Error(await getErrorMessage(response, 'Failed to execute script'));
+  const notKnown = () => new UnknownOutcomeError(i18n.t('devices:devicesPage.toasts.scriptOutcomeNotKnown'));
+  let response: Response;
+  try {
+    response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+  } catch (err) {
+    // The session could not be renewed: the script was not asked for.
+    if (err instanceof Error && err.name.startsWith('Auth')) throw err;
+    console.warn('[deviceActions] no answer to a script run', err);
+    throw notKnown();
   }
 
-  return await response.json() as ScriptAdmissionResult;
+  const answer = await response.json().catch(() => null) as
+    (Partial<ScriptAdmissionResult> & { code?: string }) | null;
+  if (isUnknownOutcome(response.status, answer?.code, answer)) throw notKnown();
+  if (!response.ok) throw new Error(extractApiError(answer, 'Failed to execute script'));
+  if (!Array.isArray(answer?.targets)) throw notKnown();
+  return answer as ScriptAdmissionResult;
 }
 
 export interface RemoveDeviceOptions {
@@ -827,12 +860,13 @@ export async function enterMaintenanceMode(
 /**
  * "Force reboot now" (#8729): POST /devices/:id/force-reboot. The body is
  * `.strict()` on the server — only the step-up grant, when the server asked for
- * one. Errors arrive as DeviceActionError with the route's `code`
+ * one, plus `bitLockerChoice: 'none'` (#13204) when the operator ticked the
+ * box. Errors arrive as DeviceActionError with the route's `code`
  * (STEP_UP_REQUIRED, MFA_REQUIRED, DEVICE_OFFLINE, AGENT_UPGRADE_REQUIRED).
  */
 export async function forceRebootDevice(
   deviceId: string,
-  body: { stepUpGrant?: string }
+  body: { stepUpGrant?: string } & RestartBitLockerOptions
 ): Promise<any> {
   return gatedRequest(`/devices/${deviceId}/force-reboot`, body, 'Failed to force reboot the device');
 }

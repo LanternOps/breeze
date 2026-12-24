@@ -27,7 +27,22 @@
  * `api-instances` member whose key is gone is not live and is taken out of
  * that set; `agent-relay-queues` is never written here (the relay sweep owns it).
  *
- * LEAF: imports Redis, env and metrics only, so agentCommandRelay.ts and the
+ * Serving state (#14262), only with API slots configured: each process also
+ * publishes its `/health/serving` status in the hash {@link INSTANCE_SERVING_KEY}
+ * (field = instance id), on the same refresh as its owner key, so there is
+ * still one liveness clock: a field counts only while its owner key lives.
+ * The operator drain reads it to refuse draining the last serving process.
+ * With one process nothing installs a source and nothing is written.
+ *
+ * Admission level (#14773), only with API slots configured: each process also
+ * writes its admission level (the level it refuses at: 0 outside `enforce`
+ * mode) to its own key {@link instanceLoadKey}, with an
+ * expiry of {@link INSTANCE_LOAD_TTL_MS}, on the same refresh and on every
+ * level change. A drain reads its takers' levels from it
+ * (services/apiProcessDrainPacing.ts); a process that misses a refresh loses
+ * its record, and the drains of other processes that send agents to it hold.
+ *
+ * LEAF: imports Redis, env and metrics only (and a type), so agentCommandRelay.ts and the
  * shard module can both import it.
  */
 import { Gauge } from 'prom-client';
@@ -36,9 +51,22 @@ import { API_VERSION } from '../version';
 import { INSTANCE_ID } from './instanceIdentity';
 import { metricsRegistry } from './metricsRegistry';
 import { getRedis } from './redis';
+import type { PeerLoad } from './apiProcessDrainPacing';
 
 /** Set of instance ids that may be live; listings prune it. */
 export const INSTANCE_INDEX_KEY = 'api-instances';
+/** Hash: instance id -> `<generation>:<serving status>` (#14262). Listings prune it with the set. */
+export const INSTANCE_SERVING_KEY = 'api-instance-serving';
+/** Key prefix of each process's admission level record (#14773): `api-instance-load:<instanceId>`. */
+export const INSTANCE_LOAD_KEY_PREFIX = 'api-instance-load:';
+/**
+ * Lifetime of a level record: one refresh (10 s) plus margin (5 s), so a
+ * refresh more than 5 s late already expires it, and a process that misses one
+ * refresh has none: its level is unknown, and a drain sending to it holds.
+ */
+export const INSTANCE_LOAD_TTL_MS = 15_000;
+/** The serving status that counts as taking agents (routes/servingProbe.ts). */
+export const SERVING_STATUS_OK = 'ok';
 export const UNSUPPORTED_TOPOLOGY_METRIC = 'breeze_api_unsupported_topology';
 export const LIVE_INSTANCES_METRIC = 'breeze_api_live_instances';
 /** How often {@link startInstanceRegistry} re-reads the topology: the shard refresh interval. */
@@ -127,9 +155,175 @@ export function parseInstanceRecord(instanceId: string, raw: string): InstanceRe
   return { instanceId, role: null, version: null, startedAt: null, slot: null };
 }
 
-/** Add an instance to the discovery set. Called by every shard acquire and refresh. */
+export function instanceLoadKey(instanceId: string): string {
+  return `${INSTANCE_LOAD_KEY_PREFIX}${instanceId}`;
+}
+
+/**
+ * Add an instance to the discovery set, and publish this process's serving
+ * status and admission level. Called by every shard acquire and refresh.
+ */
 export async function registerInstance(instanceId: string): Promise<void> {
   await getRedis()?.sadd(INSTANCE_INDEX_KEY, instanceId);
+  if (instanceId === INSTANCE_ID) await Promise.all([publishServingState(), publishLoadState()]);
+}
+
+/** Set only with API slots configured (routes/apiProcessDrain.ts mountApiProcessDrain). `null`: no level known. */
+let loadSource: (() => number | null) | null = null;
+
+export function setLoadStateSource(source: (() => number | null) | null): void {
+  loadSource = source;
+}
+
+export function hasLoadStateSource(): boolean {
+  return loadSource !== null;
+}
+
+/**
+ * Write this process's admission level now, with its expiry. False with no
+ * source (no API slots), no level (admission not started) or no Redis client:
+ * nothing written. Rejects when the write fails. Writes go out on this
+ * process's one Redis connection, so they land in the order they were made.
+ */
+export async function publishLoadState(): Promise<boolean> {
+  const source = loadSource;
+  if (!source) return false;
+  const level = source();
+  if (level === null) return false;
+  const redis = getRedis();
+  if (!redis) return false;
+  await redis.set(instanceLoadKey(INSTANCE_ID), JSON.stringify({ v: 1, level }), 'PX', INSTANCE_LOAD_TTL_MS);
+  return true;
+}
+
+function parseLoadRecord(raw: string | null | undefined): number | null {
+  if (typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw) as { v?: unknown; level?: unknown };
+    const level = parsed?.v === 1 ? parsed.level : null;
+    return typeof level === 'number' && Number.isInteger(level) && level >= 0 && level <= 3 ? level : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ServingPublication {
+  /** Raised by every drain claim and cancel (services/apiProcessDrain.ts servingGeneration). */
+  generation: number;
+  /** `/health/serving`'s status: `ok`, `starting`, `draining` or `shutting-down`. */
+  status: string;
+}
+
+/** Set only with API slots configured (routes/apiProcessDrain.ts mountApiProcessDrain). */
+let servingSource: (() => ServingPublication) | null = null;
+
+export function setServingStateSource(source: (() => ServingPublication) | null): void {
+  servingSource = source;
+}
+
+export function hasServingStateSource(): boolean {
+  return servingSource !== null;
+}
+
+// KEYS[1] the hash; ARGV: instance id, generation, status. Writes unless the
+// stored generation is higher: a refresh read before a drain claim or a cancel
+// lands after it and must not undo it. 1 = written.
+const PUBLISH_SERVING_LUA = `
+local cur = redis.call('HGET', KEYS[1], ARGV[1])
+if cur then
+  local gen = tonumber(string.match(cur, '^(%d+):'))
+  if gen and gen > tonumber(ARGV[2]) then return 0 end
+end
+redis.call('HSET', KEYS[1], ARGV[1], ARGV[2] .. ':' .. ARGV[3])
+return 1
+`;
+
+/**
+ * Publish this process's serving status now. False with no source (no API
+ * slots) or no Redis client: nothing written. Rejects when the write fails.
+ */
+export async function publishServingState(): Promise<boolean> {
+  const source = servingSource;
+  if (!source) return false;
+  const redis = getRedis();
+  if (!redis) return false;
+  const { generation, status } = source();
+  await redis.eval(PUBLISH_SERVING_LUA, 1, INSTANCE_SERVING_KEY, INSTANCE_ID, String(generation), status);
+  return true;
+}
+
+// KEYS[1] the hash; ARGV: this instance id, its generation, force ('1'/'0'),
+// then the other live instance ids. Returns the ids whose status is `ok`; when
+// there is one, or force, publishes this instance as `draining` (unless a
+// higher generation is stored). One key, so the read and the write are atomic
+// and cluster-safe: of two processes claimed together, the second sees the
+// first draining.
+const CLAIM_DRAIN_LUA = `
+local serving = {}
+for i = 4, #ARGV do
+  local v = redis.call('HGET', KEYS[1], ARGV[i])
+  if v and string.match(v, '^%d+:(.*)$') == '${SERVING_STATUS_OK}' then serving[#serving + 1] = ARGV[i] end
+end
+if #serving > 0 or ARGV[3] == '1' then
+  local cur = redis.call('HGET', KEYS[1], ARGV[1])
+  local gen = cur and tonumber(string.match(cur, '^(%d+):'))
+  if not gen or gen <= tonumber(ARGV[2]) then
+    redis.call('HSET', KEYS[1], ARGV[1], ARGV[2] .. ':draining')
+  end
+end
+return serving
+`;
+
+/**
+ * The drain's claim (services/apiProcessDrain.ts ServingRegistry.claimDrain):
+ * the slots of the other live API processes that serve now. Peers are the
+ * live records (owner key present) of other instances in other slots: a
+ * record a dead predecessor in this slot left behind never counts. A process
+ * that publishes no status (one of the previous release) does not count.
+ * Rejects when Redis cannot answer: the caller refuses the drain.
+ */
+export async function claimDrainWhileOthersServe(opts: { generation: number; force: boolean }): Promise<{ servingPeers: string[] }> {
+  const redis = getRedis();
+  if (!redis) throw new Error('[instanceRegistry] Redis unavailable: cannot read who serves');
+  const peers = await otherSlotPeers();
+  const raw = await redis.eval(
+    CLAIM_DRAIN_LUA, 1, INSTANCE_SERVING_KEY, INSTANCE_ID, String(opts.generation), opts.force ? '1' : '0',
+    ...peers.map((peer) => peer.instanceId),
+  );
+  const servingIds = new Set(Array.isArray(raw) ? raw.map(String) : []);
+  return {
+    servingPeers: peers.filter((peer) => servingIds.has(peer.instanceId)).map((peer) => peer.slot ?? peer.instanceId),
+  };
+}
+
+/** The live records of the other API processes in other slots: what a drain sends its agents to. */
+async function otherSlotPeers(): Promise<InstanceRecord[]> {
+  const ownSlot = breezeInstanceSlot();
+  return (await listLiveInstances())
+    .filter((instance) => instance.instanceId !== INSTANCE_ID && (ownSlot === null || instance.slot !== ownSlot));
+}
+
+/**
+ * The other live API processes in other slots (as the drain claim reads them),
+ * each with its published serving status and admission level; `null` where it
+ * has none (a record that expired, or a process that predates it). Rejects
+ * when Redis cannot answer: the drain then holds (services/apiProcessDrainPacing.ts).
+ */
+export async function readPeerLoads(): Promise<PeerLoad[]> {
+  const redis = getRedis();
+  if (!redis) throw new Error('[instanceRegistry] Redis unavailable: cannot read the other processes\' load');
+  const peers = await otherSlotPeers();
+  if (peers.length === 0) return [];
+  const ids = peers.map((peer) => peer.instanceId);
+  const [statuses, loads] = await Promise.all([
+    redis.hmget(INSTANCE_SERVING_KEY, ...ids),
+    redis.mget(...ids.map(instanceLoadKey)),
+  ]);
+  return peers.map((peer, i) => {
+    const raw = statuses[i];
+    const status = typeof raw === 'string' ? (/^\d+:(.*)$/.exec(raw)?.[1] ?? null) : null;
+    return { instanceId: peer.instanceId, slot: peer.slot, status, level: parseLoadRecord(loads[i]) };
+  });
 }
 
 /**
@@ -185,7 +379,10 @@ export async function listLiveInstances(): Promise<InstanceRecord[]> {
   // A live instance pruned here by a race with its own lapse re-adds itself
   // on its next refresh. A failed prune is retried by the next listing.
   if (gone.length > 0) {
-    await redis.srem(INSTANCE_INDEX_KEY, ...gone).catch((err: unknown) => {
+    await Promise.all([
+      redis.srem(INSTANCE_INDEX_KEY, ...gone),
+      redis.hdel(INSTANCE_SERVING_KEY, ...gone),
+    ]).catch((err: unknown) => {
       console.warn('[instanceRegistry] pruning expired instances failed:', err instanceof Error ? err.message : err);
     });
   }

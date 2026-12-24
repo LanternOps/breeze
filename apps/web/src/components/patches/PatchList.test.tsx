@@ -90,6 +90,36 @@ describe('PatchList CVE chips', () => {
   });
 });
 
+describe('PatchList name column keeps a readable width (#14316)', () => {
+  it('keeps severity, release and devices as columns at laptop width and hides only source and OS', () => {
+    render(<PatchList patches={[makePatch({ outstandingDeviceCount: 3 })]} loadPatchDevices={async () => ({ devices: [], total: 0 })} />);
+    const desktop = within(screen.getByTestId('responsive-table-desktop'));
+    const headers = desktop.getAllByRole('columnheader');
+    const byLabel = (re: RegExp) => headers.find((h) => re.test(h.textContent ?? ''))!;
+
+    expect(byLabel(/patch/i).className).toMatch(/min-w-\[/);
+    // hidden only below 2xl (1536px)
+    for (const re of [/source/i, /^os/i]) {
+      expect(byLabel(re).className).toMatch(/\bhidden\b.*2xl:table-cell/);
+    }
+    // visible as columns at 1440: either never hidden, or hidden only below a breakpoint at or under 1440px
+    for (const re of [/severity/i, /release/i, /devices/i]) {
+      expect(byLabel(re).className).toMatch(/min-\[1400px\]:table-cell/);
+      expect(byLabel(re).className).not.toMatch(/2xl:table-cell|xl:table-cell/);
+    }
+  });
+
+  it('keeps the hidden fields reachable under the name', () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    render(<PatchList patches={[makePatch({ id, outstandingDeviceCount: 3 })]} loadPatchDevices={async () => ({ devices: [], total: 0 })} />);
+    const meta = screen.getAllByTestId(`patch-row-${id}-meta`)[0];
+    expect(meta).toHaveTextContent(/third_party/i);
+    expect(meta).toHaveTextContent(/windows/i);
+    expect(meta).toHaveTextContent(/3 devices/i);
+    expect(screen.getAllByTestId(`patch-row-${id}-severity-chip`)[0].className).toMatch(/min-\[1400px\]:hidden/);
+  });
+});
+
 describe('PatchList filter selects accessible name (#7156)', () => {
   it('gives the severity and status filter selects a real accessible name', () => {
     render(<PatchList patches={[]} />);
@@ -330,6 +360,8 @@ describe('PatchList select-all across pages (#3157)', () => {
     fireEvent.click(selectAllHeader());
     fireEvent.click(screen.getByTestId('patch-select-all-matching'));
     fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    expect(approved).toHaveLength(0);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await waitFor(() => expect(approved).toHaveLength(1));
     expect(approved[0]).toHaveLength(60);
@@ -403,6 +435,22 @@ describe('PatchList unapprove (#5585)', () => {
   });
 });
 
+describe('PatchList bulk questions', () => {
+  it.each([['approve', 'onBulkApprove'], ['decline', 'onBulkDecline']] as const)('closes the %s question for good when nothing under it is left (%s)', async (kind, handler) => {
+    const patch = (approvalStatus: 'pending' | 'declined') => makePatch({ id: 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', approvalStatus });
+    const props = { [handler]: async () => {} };
+    const { rerender } = render(<PatchList patches={[patch('pending')]} {...props} />);
+    fireEvent.click(within(screen.getByTestId('responsive-table-desktop')).getByRole('button', { name: `Select ${patch('pending').title}` }));
+    fireEvent.click(screen.getByTestId(`patch-bulk-${kind}`));
+    await screen.findByRole('dialog');
+    rerender(<PatchList patches={[patch('declined')]} {...props} />);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    rerender(<PatchList patches={[patch('pending')]} {...props} />);
+    expect(screen.getByTestId(`patch-bulk-${kind}`)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
 // #5585: bulk decline used to filter out approved rows (`selectedPendingIds`
 // excluded them), so there was no way to decline more than one approved
 // patch at a time. Approve must stay approvable-only.
@@ -442,6 +490,8 @@ describe('PatchList bulk decline includes approved rows (#5585)', () => {
       name: `Select ${approved.title}`,
     }));
     fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    expect(declined).toHaveLength(0);
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
     await waitFor(() => expect(declined).toHaveLength(1));
     expect(declined[0]).toEqual([approved.id]);

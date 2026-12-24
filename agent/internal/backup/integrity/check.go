@@ -28,6 +28,8 @@ type Stored struct {
 	Size     int64
 	SHA256   string
 	Volatile bool
+	// WrapReader optionally observes bytes while hashing.
+	WrapReader func(io.Reader) io.Reader `json:"-"`
 }
 
 // CheckResult is a passed check. Warning is non-empty when the bytes differ
@@ -59,7 +61,7 @@ func CheckStoredBytes(staged string, want Stored, e *Expectation) (CheckResult, 
 		if info.Size() != want.Size {
 			return CheckResult{}, fmt.Errorf("%w: size %d, attested manifest says %d", ErrIntegrityMismatch, info.Size(), want.Size)
 		}
-		got, err := fileSHA256(staged)
+		got, err := fileSHA256(staged, want.WrapReader)
 		if err != nil {
 			return CheckResult{}, err
 		}
@@ -80,7 +82,7 @@ func CheckStoredBytes(staged string, want Stored, e *Expectation) (CheckResult, 
 		res.SizeOnly = true
 		return res, nil
 	}
-	got, err := fileSHA256(staged)
+	got, err := fileSHA256(staged, want.WrapReader)
 	if err != nil {
 		return CheckResult{}, err
 	}
@@ -127,16 +129,20 @@ func DigestBytes(b []byte) string {
 }
 
 // FileSHA256 returns the lowercase-hex SHA-256 of the file at p.
-func FileSHA256(p string) (string, error) { return fileSHA256(p) }
+func FileSHA256(p string) (string, error) { return fileSHA256(p, nil) }
 
-func fileSHA256(p string) (string, error) {
+func fileSHA256(p string, wrap func(io.Reader) io.Reader) (string, error) {
 	f, err := os.Open(p)
 	if err != nil {
 		return "", fmt.Errorf("open restored object: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
+	var src io.Reader = f
+	if wrap != nil {
+		src = wrap(src)
+	}
+	if _, err := io.Copy(h, src); err != nil {
 		return "", fmt.Errorf("hash restored object: %w", err)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil

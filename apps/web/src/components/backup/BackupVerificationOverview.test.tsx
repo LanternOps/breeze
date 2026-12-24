@@ -84,7 +84,7 @@ describe('BackupVerificationOverview', () => {
               startedAt: '2026-04-01T00:00:00Z',
               filesVerified: 10,
               filesFailed: 2,
-              details: { simulated: false, reason: 'Snapshot manifest missing' },
+              details: { simulated: false, reason: 'Snapshot manifest missing', errorDetail: 'Verification detail' },
             },
             {
               id: 'verify-simulated',
@@ -111,12 +111,13 @@ describe('BackupVerificationOverview', () => {
     expect(screen.getAllByText('Low Device').length).toBeGreaterThan(0);
     expect(screen.getByText('Devices scoring below the 70-point readiness threshold.')).toBeTruthy();
     expect(screen.queryByText('High Device')).toBeNull();
-    expect(screen.getByText('Failed verification checks across all devices.')).toBeTruthy();
+    expect(screen.getByText('Failed checks that no later passed check of the same backup, or of a newer backup of the same data, has replaced.')).toBeTruthy();
   });
 
   it('shows why a verification failed (#7213)', async () => {
     render(<BackupVerificationOverview />);
     expect(await screen.findByText('Snapshot manifest missing')).toBeTruthy();
+    expect(screen.getByText('Verification detail').closest('details')).toBeTruthy();
   });
 
   it('lists only devices under the API low-readiness threshold, matching the Low Readiness tile', async () => {
@@ -169,19 +170,105 @@ describe('BackupVerificationOverview', () => {
   });
 });
 
+describe('BackupVerificationOverview verification state (F5)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const failed = { id: 'v-1', deviceId: 'device-low', deviceName: 'Low Device', verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} };
+  const passed = { ...failed, id: 'v-2', status: 'passed' };
+  const serve = (health: { verification: { total: number } } & Record<string, unknown>, failures: unknown[] = [], total = failures.length) =>
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/backup/health')) return makeJsonResponse({ data: health });
+      if (url.includes('/backup/recovery-readiness')) return makeJsonResponse({ data: { devices: [] } });
+      // The API decides which failures are current, and counts them.
+      if (url.includes('currentFailures=true')) return makeJsonResponse({ data: failures, total });
+      return makeJsonResponse({ data: url.includes('status=passed') && health.verification.total > 0 ? [passed] : [] });
+    });
+
+  it('says never verified, not "All checks passing", when no verification ever ran', async () => {
+    serve({ status: 'unknown', verification: { total: 0 }, escalations: { verificationFailures: 0 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-never')).toHaveTextContent('No backup has been verified yet');
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+  });
+
+  it('says passing only when verifications ran and none failed', async () => {
+    serve({ status: 'healthy', verification: { total: 5 }, escalations: { verificationFailures: 0 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-passing')).toHaveTextContent('All checks passing');
+  });
+
+  it('lists a partial check: files that could not be verified are not a pass', async () => {
+    serve({ status: 'healthy', verification: { total: 2 }, escalations: { verificationFailures: 0 } }, [{ ...failed, status: 'partial' }]);
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+  });
+
+  it('asks the API for the failures, so that later passing checks do not push them out', async () => {
+    serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 1 } }, [failed]);
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+  });
+
+  it('says all passing, with 0 in the tile, when a later pass replaced yesterday\'s failure', async () => {
+    // The 24-hour figure still counts it; the tile, the list and the sentence go by what is current.
+    serve({ status: 'degraded', verification: { total: 80 }, escalations: { verificationFailures: 2 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-passing')).toHaveTextContent('All checks passing');
+    expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent(/^0$/);
+  });
+
+  it('counts every current failure in the tile and says that the list is cut', async () => {
+    serve({ status: 'healthy', verification: { total: 80 }, escalations: { verificationFailures: 0 } }, [failed], 130);
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByText('Low Device')).toBeTruthy();
+    expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent(/^130$/);
+    expect(screen.getByTestId('verification-failures-shown')).toHaveTextContent('Showing 1 of 130 failed checks');
+  });
+
+  it.each(['status=passed', 'currentFailures=true', '/backup/recovery-readiness'])('claims nothing about what could not be read: %s', async (part) => {
+    serve({ status: 'healthy', verification: { total: 5 }, readiness: { averageScore: 0, lowReadinessCount: 0 }, escalations: { verificationFailures: 0 } });
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      if (!String(input).includes(part)) return base(input, init);
+      return makeJsonResponse(!part.startsWith('/') ? { data: [], readFailed: true } : { data: { devices: [], readFailed: true } });
+    });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-unknown')).toBeTruthy();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+    expect(screen.queryByTestId('verification-never')).toBeNull();
+    expect(screen.queryByText(/No devices have a readiness score yet/)).toBeNull();
+    expect(screen.queryByText(/All devices meet/)).toBeNull();
+    expect(screen.getByTestId('verification-high-readiness')).toHaveTextContent('--');
+  });
+
+  it('claims no state when the API could not work it out', async () => {
+    serve({ status: 'unknown', readFailed: true, verification: { total: 0 }, escalations: { verificationFailures: 0 } });
+    render(<BackupVerificationOverview />);
+    expect(await screen.findByTestId('verification-unknown')).toBeTruthy();
+    expect(screen.queryByTestId('verification-never')).toBeNull();
+    expect(screen.queryByText(/All checks passing/)).toBeNull();
+    expect(screen.getByTestId('verification-recent-failures')).toHaveTextContent('--');
+  });
+});
+
 describe('BackupVerificationOverview device cells', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  const serve = (deviceName: string | null) =>
+  const serve = (deviceName: string | null, deviceHostname: string | null = null) =>
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/backup/recovery-readiness')) {
         return makeJsonResponse({
           data: {
             summary: { devices: 1, averageScore: 40, lowReadiness: 1, highReadiness: 0 },
-            devices: [{ deviceId: 'abcdef1234567890', deviceName, readinessScore: 40, riskFactors: [] }],
+            devices: [{ deviceId: 'abcdef1234567890', deviceName, deviceHostname, readinessScore: 40, riskFactors: [] }],
           },
         });
       }
@@ -190,7 +277,7 @@ describe('BackupVerificationOverview device cells', () => {
       }
       if (url.includes('/backup/verifications')) {
         return makeJsonResponse({
-          data: [{ id: 'v-1', deviceId: 'abcdef1234567890', deviceName, verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} }],
+          data: [{ id: 'v-1', deviceId: 'abcdef1234567890', deviceName, deviceHostname, verificationType: 'integrity', status: 'failed', startedAt: '2026-04-01T00:00:00Z', filesVerified: 1, filesFailed: 1, details: {} }],
         });
       }
       return makeJsonResponse({});
@@ -207,5 +294,12 @@ describe('BackupVerificationOverview device cells', () => {
     const links = screen.getAllByRole('link', { name: text });
     expect(links).toHaveLength(2);
     for (const link of links) expect(link).toHaveAttribute('href', '/devices/abcdef1234567890');
+  });
+
+  it('shows the hostname under the device name in both tables (#14760)', async () => {
+    serve('Lab Device', 'lab-01');
+    render(<BackupVerificationOverview />);
+    await screen.findByTestId('low-readiness-devices');
+    expect(screen.getAllByText('lab-01')).toHaveLength(2);
   });
 });

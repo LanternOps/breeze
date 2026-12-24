@@ -83,6 +83,10 @@ vi.mock('../services/featureConfigResolver', () => ({
 
 // The execute stage's run claim is proven against Postgres
 // (configPolicyInheritanceAutomation.integration.test.ts); here it succeeds.
+vi.mock('../services/configPolicyAutomationTriggerReads', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).legacyTriggerReadsModule());
+vi.mock('../services/automationQuietPeriod', async () =>
+  (await import('../services/__testutils__/automationWorkerModules')).quietPeriodOffModule());
 vi.mock('../services/automationRunExecutionClaim', () => ({
   claimConfigPolicyRunExecution: vi.fn(async () => true),
   closeUnexecutedConfigPolicyRun: vi.fn(async () => true),
@@ -315,6 +319,8 @@ describe('automation execution DB context ownership', () => {
       occurrenceKey: '33333333-3333-4333-8333-333333333333:schedule:202609260200',
       triggeredBy: 'schedule:202609260200',
       targetDeviceIds: ['22222222-2222-4222-8222-222222222222'],
+      triggerKind: 'schedule',
+      triggerKey: '77777777-7777-4777-8777-777777777777',
     };
     const limited = (rows: unknown[]) => ({
       from: vi.fn().mockReturnValue({ where: vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue(rows) }) }),
@@ -334,7 +340,7 @@ describe('automation execution DB context ownership', () => {
       data.configPolicyId,
       row.targetDeviceIds,
       row.triggeredBy,
-      { occurrenceKey: row.occurrenceKey },
+      { occurrenceKey: row.occurrenceKey, trigger: { kind: 'schedule', key: row.triggerKey } },
     );
   });
 });

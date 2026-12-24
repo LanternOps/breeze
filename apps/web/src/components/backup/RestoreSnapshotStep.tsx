@@ -1,9 +1,11 @@
+import { ProtectedRestorePoint } from './ProtectedRestorePoint';
 import { useEffect, useId, useState } from 'react';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatNumber } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { formatSeedFiles } from './backupDashboardHelpers';
 import SnapshotIntegrityBadge, { isUnverifiedSnapshotStatus } from './SnapshotIntegrityBadge';
 import '../../lib/i18n';
 
@@ -11,6 +13,7 @@ type SeriesPoint = {
   id: string;
   baseSnapshotDbId: string | null;
   outstandingFiles: number | null;
+  filesCoveredOnly?: number | null;
   filesCovered?: number | null;
   filesInventoried?: number | null;
   inventoryComplete?: boolean;
@@ -128,12 +131,9 @@ export function SeedRestoreNotice({ snapshot, refreshing = false }: { snapshot: 
         <strong>{t('seedRestore.partial')}</strong>
         <p>{t('seedRestore.selective')}</p>
       </div>
-      {point?.filesCovered != null && (
+      {(point?.filesCoveredOnly != null || point?.filesCovered != null) && (
         <p data-testid="seed-restore-files">
-          {t('seedSeries.files', {
-            files: formatNumber(point.filesCovered)
-              + (point.inventoryComplete && point.filesInventoried != null ? ` / ${formatNumber(point.filesInventoried)}` : ''),
-          })}
+          {t('seedSeries.files', { files: formatSeedFiles(point) })}
         </p>
       )}
       {point?.outstandingFiles != null && (
@@ -147,6 +147,7 @@ export function SeedRestoreNotice({ snapshot, refreshing = false }: { snapshot: 
 }
 
 export type RestoreSnapshot = {
+  seedProtectedSince?: string | null;
   coverageKind?: string | null;
   id: string;
   label: string;
@@ -316,6 +317,7 @@ export default function RestoreSnapshotStep({
                       </span>
                     ) : null}
                   </div>
+                  {snapshot.seedProtectedSince && <ProtectedRestorePoint since={snapshot.seedProtectedSince} />}
                   {snapshot.deviceName ? (
                     <div className="mt-1 text-xs text-muted-foreground">{snapshot.deviceName}</div>
                   ) : null}

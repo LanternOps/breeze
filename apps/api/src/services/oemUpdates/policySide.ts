@@ -15,12 +15,15 @@ import {
   hasUnsupportedBlockedUpdateIds,
   OEM_CATEGORIES,
   OEM_LANES,
+  oemCategoryNeedsRestartControl,
+  oemWindowTooShort,
   type OemLane,
+  type OemNotRunReason,
   type OemOutcome,
   type OemUpdatesInlineSettings,
 } from '@breeze/shared';
 import type { OemApplicabilityState } from '../../db/schema/oemUpdates';
-import { OEM_FLASH_CATEGORIES, resolveApplicability } from './applicability';
+import { resolveApplicability } from './applicability';
 import { deriveOemDisplayState, type OemDisplayState } from './displayState';
 import { laneDisabledByKillSwitch, oemUpdatesEnabled } from './flags';
 import { computeOccurrence, type OemOccurrence } from './occurrence';
@@ -39,9 +42,19 @@ export type OemPolicySide = {
    * Reads as not managed, but the device has not left management, so an open alert stays.
    */
   paused?: boolean;
+  /**
+   * Set when the policy turns this vendor on and its own settings still send no run
+   * (#14713), whatever the gates say: opening one would change nothing. For the device
+   * page, so it does not claim that no policy schedules vendor updates.
+   */
+  notRunReason?: OemNotRunReason;
 };
 
-/** A category the link asks for, open for this device, and allowed by its reboot mode. */
+/**
+ * A category the link asks for, open for this device, and allowed by its reboot mode:
+ * under `never`, none of the lane's categories that need a reboot Breeze controls
+ * (`OEM_RESTART_CONTROLLED_CATEGORIES`; on Dell that is every category, #14673).
+ */
 export function hasSendableCategory(settings: OemUpdatesInlineSettings, lane: OemLane, deviceId: string): boolean {
   const vendor = settings.vendors[lane];
   if (!vendor?.enabled) return false;
@@ -49,7 +62,15 @@ export function hasSendableCategory(settings: OemUpdatesInlineSettings, lane: Oe
   const open = new Set(openCategoriesForLane(lane, { deviceId }));
   return OEM_CATEGORIES.some((category) => vendor.categories[category] === true
     && open.has(category)
-    && (rebootControlled || !OEM_FLASH_CATEGORIES.has(category)));
+    && (rebootControlled || !oemCategoryNeedsRestartControl(lane, category)));
+}
+
+/** Never restart first: with it, a longer window alone would still run nothing. */
+function notRunReasonFor(settings: OemUpdatesInlineSettings, lane: OemLane): OemNotRunReason | undefined {
+  const asked = OEM_CATEGORIES.filter((category) => settings.vendors[lane]?.categories[category] === true);
+  if (asked.length === 0) return undefined;
+  if (settings.reboot === 'never' && asked.every((category) => oemCategoryNeedsRestartControl(lane, category))) return 'restart_never';
+  return oemWindowTooShort(lane, settings.schedule.windowHours) ? 'window_too_short' : undefined;
 }
 
 export function oemPolicySide(input: {
@@ -69,14 +90,18 @@ export function oemPolicySide(input: {
     return { linkEnabled: false, occurrence: null };
   }
   const rebootMode = link.settings.reboot;
-  if (laneDisabledByKillSwitch(lane)) return { linkEnabled: false, rebootMode, occurrence: null, paused: true };
+  const notRunReason = notRunReasonFor(link.settings, lane);
+  const notRun = { linkEnabled: false, rebootMode, occurrence: null, ...(notRunReason ? { notRunReason } : {}) };
+  if (laneDisabledByKillSwitch(lane)) return { ...notRun, paused: true };
   // The scheduler sends nothing for it (`blocked_ids_unsupported`), so it must not turn Overdue.
-  if (hasUnsupportedBlockedUpdateIds(link.settings, lane)) return { linkEnabled: false, rebootMode, occurrence: null, paused: true };
+  if (hasUnsupportedBlockedUpdateIds(link.settings, lane)) return { ...notRun, paused: true };
   if (!hasSendableCategory(link.settings, lane, deviceId)) {
     const open = new Set(openCategoriesForLane(lane, { deviceId }));
     const gateClosed = OEM_CATEGORIES.some((category) => link.settings.vendors[lane]?.categories[category] === true && !open.has(category));
-    return { linkEnabled: false, rebootMode, occurrence: null, paused: gateClosed };
+    return { ...notRun, paused: gateClosed };
   }
+  // The scheduler refuses it too (`window_too_short`), so it must not turn Overdue.
+  if (oemWindowTooShort(lane, link.settings.schedule.windowHours)) return { ...notRun, paused: false };
 
   const { schedule, catchUpNights } = link.settings;
   const occurrence = occurrenceOf

@@ -18,6 +18,7 @@
  * - registry_operations (Tier 1): Read or modify Windows registry keys/values
  */
 
+import { LIST_SERVICES_COMMAND, serviceListForAi } from './aiServiceList';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../db';
 import {
@@ -869,7 +870,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'execute_command',
-      description: "Run a system command on a device. list_processes/file_list/event_logs_list, and in chat event_logs_query on System/Setup without query, run without approval (audited). Others, incl. file_read, need approval. list_processes cpuPercent is per-core (100%=1 core).",
+      description: "Run a system command on a device. list_processes/list_services/file_list/event_logs_list, and in chat event_logs_query on System/Setup without query, run without approval (audited). Others, incl. file_read, need approval. list_processes cpuPercent is per-core (100%=1 core).",
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -962,7 +963,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         timeoutMs: 30000
       });
 
-      return JSON.stringify(result);
+      return JSON.stringify(commandType === LIST_SERVICES_COMMAND ? serviceListForAi(result) : result);
     }
   });
 
@@ -1171,7 +1172,7 @@ export function registerScriptTools(aiTools: Map<string, AiTool>): void {
         status: result.agentStatus ?? result.status,
         ...(result.commandId ? { commandId: result.commandId } : {}),
       });
-      return JSON.stringify(result);
+      return JSON.stringify(commandType === LIST_SERVICES_COMMAND ? serviceListForAi(result) : result);
     }
   });
 

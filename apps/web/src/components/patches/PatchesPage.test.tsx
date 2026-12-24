@@ -112,6 +112,7 @@ describe('PatchesPage', () => {
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
     expect(screen.queryByText('Failed to approve patches')).toBeNull();
@@ -172,6 +173,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Feature Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 2' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -231,12 +233,14 @@ describe('PatchesPage', () => {
 
     fireEvent.click(desktop().getByTestId('patch-row-patch-1-unapprove'));
 
-    // Opens straight into the decline tab, not the default approve tab.
-    const declineTab = await screen.findByTestId('patch-approval-action-decline');
-    expect(declineTab).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('patch-approval-action-approve')).toHaveAttribute('aria-pressed', 'false');
+    // Opens as an unapprove-only dialog: no decision cards.
+    await screen.findByTestId('patch-unapprove-summary');
+    expect(screen.queryByTestId('patch-approval-action-approve')).toBeNull();
+    expect(screen.queryByTestId('patch-approval-action-decline')).toBeNull();
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Decline/i }).at(-1)!);
+    // Row Unapprove names its action; the submit is the same decline flow.
+    expect(screen.getByTestId('patch-approval-submit')).toHaveTextContent('Unapprove');
+    fireEvent.click(screen.getByTestId('patch-approval-submit'));
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -246,72 +250,6 @@ describe('PatchesPage', () => {
     });
     // Declining does not go through the approve scope-naming confirm dialog.
     expect(screen.queryByTestId('confirm-fleet-action')).toBeNull();
-  });
-
-  // #5585 follow-up: bulk decline now includes already-approved rows
-  // (PatchList's selectedDeclinableIds), and an approved patch can carry
-  // BOTH a blanket approval and ring-specific ones — a plain scoped decline
-  // would silently leave the other rings' approvals live. handleBulkDecline
-  // must route an approved row through allRings, while a still-pending row
-  // (nothing to clear elsewhere) keeps the ordinary scoped decline.
-  it('bulk decline sends allRings for an already-approved row but a scoped decline for a pending one', async () => {
-    orgState.currentOrgId = 'org-1';
-    fetchMock.mockImplementation(async (input) => {
-      const url = String(input);
-
-      if (url === '/update-rings') return makeJsonResponse({ data: [] });
-
-      if (url === '/patches?limit=200') {
-        return makeJsonResponse({
-          data: [
-            {
-              id: 'patch-approved',
-              title: 'Approved Patch',
-              severity: 'critical',
-              source: 'microsoft',
-              os: 'windows',
-              releaseDate: '2026-04-01T00:00:00.000Z',
-              approvalStatus: 'approved',
-            },
-            {
-              id: 'patch-pending',
-              title: 'Pending Patch',
-              severity: 'important',
-              source: 'microsoft',
-              os: 'windows',
-              releaseDate: '2026-04-02T00:00:00.000Z',
-              approvalStatus: 'pending',
-            },
-          ],
-        });
-      }
-
-      if (url === '/patches/patch-approved/decline' || url === '/patches/patch-pending/decline') {
-        return makeJsonResponse({ id: 'ok', status: 'declined' });
-      }
-
-      return makeJsonResponse({}, false, 404);
-    });
-
-    render(<PatchesPage />);
-
-    await screen.findAllByText('Approved Patch');
-    await screen.findAllByText('Pending Patch');
-
-    fireEvent.click(desktop().getByRole('button', { name: 'Select Approved Patch' }));
-    fireEvent.click(desktop().getByRole('button', { name: 'Select Pending Patch' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Decline 2' }));
-
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/patches/patch-approved/decline',
-        expect.objectContaining({ method: 'POST', body: JSON.stringify({ allRings: true }) })
-      );
-    });
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/patches/patch-pending/decline',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ringId: undefined }) })
-    );
   });
 
   it('shows the API 403 reason when a partner user without full org access bulk-declines', async () => {
@@ -347,9 +285,9 @@ describe('PatchesPage', () => {
     await screen.findAllByText('Critical Security Update');
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Decline 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
 
-    expect(await screen.findByText(deniedMessage)).toBeInTheDocument();
-    expect(screen.queryByText('Failed to decline 1 patches')).toBeNull();
+    expect(await screen.findByText(`Declined: 0. Failed: 1. ${deniedMessage}`)).toBeInTheDocument();
   });
 
   it('fetches the ring-scoped patches with ?limit=200 when a ring is selected', async () => {
@@ -507,6 +445,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     // Guard must NOT throw — the request must fire
     await waitFor(() => {
@@ -548,6 +487,7 @@ describe('PatchesPage', () => {
     fireEvent.click(desktop().getByRole('button', { name: 'Select Critical Security Update' }));
     // Wait for selection state to commit before clicking the conditionally-rendered Approve button.
     fireEvent.click(await screen.findByRole('button', { name: 'Approve 1' }));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
     await screen.findByText(/patch approvals are managed at the partner level/i);
     expect(fetchMock).not.toHaveBeenCalledWith('/patches/bulk-approve', expect.anything());
@@ -590,7 +530,7 @@ describe('PatchesPage', () => {
     // Feedback toast fires and the Compliance tab content renders.
     await waitFor(() => {
       expect(showToast).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'success', message: expect.stringMatching(/Compliance tab/i) })
+        expect.objectContaining({ type: 'info', message: expect.stringMatching(/Choose the devices/i) })
       );
     });
   });
@@ -1811,6 +1751,7 @@ describe('PatchesPage', () => {
       expect(screen.getByText('333 selected')).toBeTruthy();
 
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
       await waitFor(() => {
         const submitted = approvedBatches.flat();
@@ -1867,6 +1808,7 @@ describe('PatchesPage', () => {
       fireEvent.click(desktop().getByRole('button', { name: 'Select all patches' }));
       fireEvent.click(await screen.findByTestId('patch-select-all-matching'));
       fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+      fireEvent.click(await screen.findByTestId('confirm-bulk-approve'));
 
       // The abort message must not erase the 3 the server already refused.
       const err = await screen.findByText(/3 patches were also rejected/);

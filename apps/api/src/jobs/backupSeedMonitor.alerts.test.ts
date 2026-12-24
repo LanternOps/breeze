@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { backupSeedSeries } from '../db/schema';
 
 const mocks = vi.hoisted(() => ({
+  execute: vi.fn(async () => [] as { protectedAt: Date }[]),
   publish: vi.fn(),
   release: vi.fn(),
   grace: vi.fn(),
   set: vi.fn(() => ({ where: vi.fn() })),
   markers: new Set<string>(),
 }));
-vi.mock('../db', () => ({ withSystemDbAccessContext: (run: () => unknown) => run(), db: { update: () => ({ set: mocks.set }) } }));
+vi.mock('../db', () => ({ withSystemDbAccessContext: (run: () => unknown) => run(), db: { execute: mocks.execute, update: () => ({ set: mocks.set }) } }));
 vi.mock('../services/redis', () => ({
   getRedisConnection: () => ({
     eval: vi.fn(),
@@ -47,6 +48,13 @@ describe('monitor seed alerts under the series lock', () => {
     vi.clearAllMocks();
     mocks.markers.clear();
     mocks.grace.mockResolvedValue(30);
+  });
+
+  it('says since when the complete backup has been kept during a stall', async () => {
+    mocks.execute.mockResolvedValueOnce([{ protectedAt: new Date(+now - 7 * day) }]);
+    await checkSeedAlerts(series, now, true);
+    expect(mocks.publish.mock.calls[0]![2].message).toContain('complete backup');
+    expect(mocks.publish.mock.calls[0]![2].message).toContain(series.openedAt.toISOString());
   });
 
   it('counts only open, online intervals and stalls at 72 hours', async () => {
@@ -126,4 +134,14 @@ it('does not rewind the last counted time when an older pass gets the lock last'
   mocks.set.mockClear();
   await checkSeedAlerts({...series, updatedAt: now, windowSecondsSinceAdvance: 300}, new Date(+now - 10_000), true);
   expect(mocks.set).not.toHaveBeenCalled();
+});
+
+it('explains that ordinary backups continue when a later series stalls', async () => {
+  mocks.markers.clear();
+  mocks.publish.mockClear();
+  mocks.grace.mockResolvedValue(30);
+  await checkSeedAlerts({...series, laterSeries: true}, now, true);
+  expect(mocks.publish).toHaveBeenCalledWith('backup.seed_stalled', series.orgId,
+    expect.objectContaining({message: expect.stringMatching(/ordinary backups continue/i)}),
+    'backup-seed-monitor', expect.anything());
 });

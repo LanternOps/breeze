@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Layers,
   AlertTriangle,
+  Loader2,
   Pencil,
   Plus,
+  Power,
   ShieldCheck,
   Trash2,
   Wrench,
   X,} from "lucide-react";
+import {
+  SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS,
+  SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS,
+} from "@breeze/shared";
 import { fetchWithAuth } from "../../stores/auth";
 import { useOrgStore } from "../../stores/orgStore";
 import { useDefaultOwnerScope } from "@/hooks/useDefaultOwnerScope";
@@ -19,7 +25,8 @@ import PolicyForm, {
 } from "./PolicyForm";
 import { useHashState } from "@/lib/useHashState";
 import { asList } from "@/lib/asList";
-import { runAction, ActionError } from "@/lib/runAction";
+import { runAction, ActionError, handleActionError } from "@/lib/runAction";
+import { usePermissions } from "@/lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/lib/i18n";
@@ -27,6 +34,12 @@ import { replaceUrl, seedRouterHistoryState } from '../../lib/replaceUrl';
 import SecurityAgentCoverageStateBadge from "../security/SecurityAgentCoverageStateBadge";
 import SecurityAgentCoverageSetupLink from "../security/SecurityAgentCoverageSetupLink";
 import SoftwarePolicyCoverageBadge from "./SoftwarePolicyCoverageBadge";
+import { SwitchOnPolicyDialog } from "./SwitchOnPolicyDialog";
+import { FilterSelect } from "../shared/FilterSelect";
+import { EntityLink } from "../shared/EntityLink";
+import { ErrorState, LoadingState, loadErrorFromThrown, readBody, useRead } from "../shared/states";
+import { writeHashKeys } from "@/lib/hashParams";
+import { scrollWithinNearest } from "@/lib/scrollWithin";
 import {
   COVERAGE_STATES,
   coverageReasonLabel,
@@ -40,6 +53,7 @@ import {
   type CoverageVendorSummary,
 } from "../../lib/securityAgentCoverage";
 import { DeviceCell } from "../shared/list";
+import RecentViolations, { useRecentViolations } from "./RecentViolations";
 type Policy = {
   id: string;
   name: string;
@@ -60,8 +74,13 @@ type Policy = {
       maxVersion?: string;
       reason?: string;
       catalogId?: string;
+      permittedOnly?: boolean;
+      literalName?: boolean;
+      autoRemove?: boolean;
     }>;
     allowUnknown?: boolean;
+    // Not shown in the editor: programs whose administrator requests the policy answers.
+    executable?: unknown[];
   };
   isActive: boolean;
   enforceMode: boolean;
@@ -69,6 +88,8 @@ type Policy = {
     autoUninstall?: boolean;
     autoInstall?: boolean;
     gracePeriod?: number;
+    // Not shown in the editor; a save sends it back as stored.
+    cooldownMinutes?: number;
   } | null;
   createdAt?: string;
   updatedAt?: string;
@@ -79,107 +100,6 @@ type ComplianceOverview = {
   violations: number;
   unknown: number;
 };
-type ViolationRow = {
-  device: {
-    id: string;
-    hostname: string;
-  };
-  compliance: {
-    policyId: string;
-    violations?: Array<{
-      type: string;
-      rule?: {
-        catalogId?: string;
-      };
-      // #6958: the observed service behind a not_running / service_unverified violation.
-      service?: {
-        name: string;
-        observedStatus: string | null;
-        observedAt: string | null;
-      };
-    }>;
-    remediationStatus?: string;
-    // Desired-state install remediation, projected by GET /violations (#5509).
-    // Absent on a policy that was never armed.
-    installRemediationStatus?: string;
-    lastInstallRemediationAttempt?: string;
-    installRemediationAttempts?: number;
-    lastChecked: string;
-  };
-};
-
-const installStatusLabelKeys: Record<string, string> = {
-  pending: "policies:software.complianceDashboard.installStatusPending",
-  in_progress: "policies:software.complianceDashboard.installStatusInProgress",
-  completed: "policies:software.complianceDashboard.installStatusCompleted",
-  failed: "policies:software.complianceDashboard.installStatusFailed",
-  gave_up: "policies:software.complianceDashboard.installStatusGaveUp",
-  skipped: "policies:software.complianceDashboard.installStatusSkipped",
-};
-
-const installStatusBadgeStyles: Record<string, string> = {
-  pending: "bg-blue-100 text-blue-700",
-  in_progress: "bg-blue-100 text-blue-700",
-  completed: "bg-emerald-100 text-emerald-700",
-  failed: "bg-amber-100 text-amber-700",
-  // 'gave_up' is a distinct TERMINAL state, not another shade of "failed":
-  // the install loop has stopped retrying this device entirely. Destructive
-  // red so it reads as "Breeze stopped trying", not "one attempt failed".
-  gave_up: "bg-destructive/10 text-destructive",
-  skipped: "bg-slate-100 text-slate-600",
-};
-
-// #6958: per-type labels for the recent-violations breakdown. Unknown types
-// render their raw value.
-const violationTypeLabelKeys: Record<string, string> = {
-  unauthorized: "policies:software.complianceDashboard.violationTypes.unauthorized",
-  missing: "policies:software.complianceDashboard.violationTypes.missing",
-  outdated: "policies:software.complianceDashboard.violationTypes.outdated",
-  not_running: "policies:software.complianceDashboard.violationTypes.not_running",
-  service_unverified:
-    "policies:software.complianceDashboard.violationTypes.service_unverified",
-};
-
-const violationTypeBadgeStyles: Record<string, string> = {
-  not_running: "bg-red-100 text-red-700",
-  service_unverified: "bg-muted text-muted-foreground",
-};
-
-type ViolationTypeGroup = { type: string; count: number; serviceName?: string };
-
-function groupViolationsByType(
-  violations: ViolationRow["compliance"]["violations"],
-): ViolationTypeGroup[] {
-  if (!Array.isArray(violations)) return [];
-  const groups = new Map<string, ViolationTypeGroup>();
-  for (const violation of violations) {
-    const type = typeof violation?.type === "string" ? violation.type : "unknown";
-    const group = groups.get(type) ?? { type, count: 0 };
-    group.count += 1;
-    if (!group.serviceName && violation.service?.name) {
-      group.serviceName = violation.service.name;
-    }
-    groups.set(type, group);
-  }
-  return Array.from(groups.values());
-}
-
-function installStatusBadgeClass(status: string): string {
-  return installStatusBadgeStyles[status] ?? installStatusBadgeStyles.failed;
-}
-
-// A 'skipped' status collapses three causes the worker does not persist
-// separately: no catalogId on the rule, the per-pass install cap, or no
-// install method for the device's platform. Only the first is reconstructable
-// from data this route already returns (the violation's own rule carries
-// catalogId), so only that case gets a specific, actionable explanation; the
-// other two share one honest, hedged sentence rather than a false claim of
-// precision the data cannot support.
-function installSkipHasMissingCatalogLink(row: ViolationRow): boolean {
-  return (row.compliance.violations ?? []).some(
-    (violation) => violation.type === "missing" && !violation.rule?.catalogId,
-  );
-}
 type ModalMode = "closed" | "create" | "edit" | "delete";
 type ComplianceDashboardProps = {
   prefill?: {
@@ -203,12 +123,57 @@ function parseCoverageHash(hash: string): CoverageState | null {
   return isCoverageState(value) ? value : null;
 }
 
-function writeCoverageHash(state: CoverageState | null): void {
-  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-  if (state) params.set(COVERAGE_HASH_KEY, state);
-  else params.delete(COVERAGE_HASH_KEY);
+/** Which policies the table lists. */
+type PolicyStatusChoice = "active" | "inactive" | "all";
+const POLICY_STATUS_HASH_KEY = "policyStatus";
+
+/** `#policyStatus=inactive|all`; the active ones need no entry. */
+function parsePolicyStatusHash(hash: string): PolicyStatusChoice {
+  const value = new URLSearchParams(hash).get(POLICY_STATUS_HASH_KEY);
+  return value === "inactive" || value === "all" ? value : "active";
+}
+
+/** The tabs of SoftwarePage: the leading word of the hash, which stays as it is. */
+const SOFTWARE_PAGE_TABS = ["inventory", "policies"];
+
+function writeDashboardHash(key: string, value: string | null): void {
   seedRouterHistoryState();
-  window.location.hash = params.toString();
+  window.location.hash = writeHashKeys(
+    window.location.hash,
+    { [key]: value ? [value] : null },
+    SOFTWARE_PAGE_TABS,
+  );
+}
+
+type PolicyPage = { rows: Policy[]; total: number };
+
+/** One page of policies with the server's total; an older answer without one counts its rows. */
+function toPolicyPage(body: { data?: unknown; pagination?: { total?: unknown } } | null): PolicyPage {
+  const rows = Array.isArray(body?.data) ? (body.data as Policy[]) : [];
+  return { rows, total: Math.max(Number(body?.pagination?.total) || 0, rows.length) };
+}
+
+/**
+ * For the names in the violations that the lists on screen do not have. The
+ * route lists active or inactive policies, at most 200, so the active ones are
+ * read again only when the table does not hold them all.
+ */
+const INACTIVE_NAMES_URL = "/software-policies?limit=200&isActive=false";
+const ACTIVE_NAMES_URL = "/software-policies?limit=200&isActive=true";
+const INACTIVE_POLICIES_URL = "/software-policies?limit=100&isActive=false";
+async function readPolicyPage(url: string, signal: AbortSignal): Promise<PolicyPage> {
+  const body = await readBody<{ data?: unknown }>(await fetchWithAuth(url, { signal }));
+  if (!Array.isArray(body?.data)) throw new Error("software policies: malformed response");
+  return toPolicyPage(body);
+}
+
+type PolicyNames = { rows: Policy[]; complete: boolean };
+async function readPolicyNames(urls: string, signal: AbortSignal): Promise<PolicyNames> {
+  const pages = await Promise.all(urls.split(" ").map((url) => readPolicyPage(url, signal)));
+  return {
+    rows: pages.flatMap((page) => page.rows),
+    complete: pages.every((page) => page.total <= page.rows.length),
+  };
 }
 
 export default function ComplianceDashboard({
@@ -216,16 +181,70 @@ export default function ComplianceDashboard({
 }: ComplianceDashboardProps = {}) {
   useTranslation("policies");
   const { t: tSecurity } = useTranslation("security");
-  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [activePolicies, setActivePolicies] = useState<PolicyPage>({ rows: [], total: 0 });
+  // False until the active ones were read: an empty list then says nothing.
+  const [activeRead, setActiveRead] = useState(false);
+  const [policyStatus, setPolicyStatus] = useHashState<PolicyStatusChoice>(
+    "active",
+    parsePolicyStatusHash,
+  );
+  const inactivePolicies = useRead(
+    policyStatus === "active" ? null : INACTIVE_POLICIES_URL,
+    readPolicyPage,
+  );
+  const reloadInactive = inactivePolicies.reload;
+  const readingInactive = inactivePolicies.loading && inactivePolicies.data === null;
+  // The two reads answer at different times: a policy that was just switched on
+  // can still be in the older answer, and is listed once, as active.
+  const activeIds = new Set(activePolicies.rows.map((policy) => policy.id));
+  const inactiveRows = (inactivePolicies.data?.rows ?? []).filter((policy) => !activeIds.has(policy.id));
+  const listedPages = [
+    policyStatus === "inactive" ? null : activePolicies,
+    inactivePolicies.data && {
+      rows: inactiveRows,
+      total: inactivePolicies.data.total - (inactivePolicies.data.rows.length - inactiveRows.length),
+    },
+  ].filter((page): page is PolicyPage => page !== null);
+  const policies = listedPages.flatMap((page) => page.rows);
+  const listedTotal = listedPages.reduce((sum, page) => sum + page.total, 0);
   const [overview, setOverview] = useState<ComplianceOverview>({
     total: 0,
     compliant: 0,
     violations: 0,
     unknown: 0,
   });
-  const [violations, setViolations] = useState<ViolationRow[]>([]);
+  const violations = useRecentViolations();
+  const { read: readViolations } = violations;
+  const violationsHeading = useRef<HTMLHeadingElement>(null);
+  const policiesHeading = useRef<HTMLHeadingElement>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The policies of the violations. Most names are in the lists above; for the
+  // others all policies are read once.
+  const knownPolicies = [...(inactivePolicies.data?.rows ?? []), ...activePolicies.rows];
+  const knownIds = new Set(knownPolicies.map((policy) => policy.id));
+  const namesMissing = !loading && (violations.rows ?? []).some((row) => !knownIds.has(row.compliance.policyId));
+  const activeListed = activeRead && activePolicies.total === activePolicies.rows.length;
+  const morePolicies = useRead(
+    namesMissing ? [INACTIVE_NAMES_URL, ...(activeListed ? [] : [ACTIVE_NAMES_URL])].join(" ") : null,
+    readPolicyNames,
+  );
+  // Policies that were read by their id; null for one the server does not show this person.
+  const [readById, setReadById] = useState<ReadonlyMap<string, Policy | null>>(new Map());
+  const namedPolicies = new Map(
+    [...[...readById.values()].filter((policy) => policy !== null), ...(morePolicies.data?.rows ?? []), ...knownPolicies]
+      .map((policy) => [policy.id, policy]),
+  );
+  // A number opens a list only when that list shows exactly what it counts.
+  const violatingDevices = new Set((violations.rows ?? []).map((row) => row.device.id)).size;
+  const canShowViolations =
+    violations.complete && !violations.loading && !violations.failed && overview.violations > 0 && violatingDevices === overview.violations;
+  const canShowActivePolicies = activePolicies.total > 0 && activeListed;
+  const goTo = (heading: HTMLHeadingElement | null) => {
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    scrollWithinNearest(heading, { block: "start", behavior: "smooth" });
+  };
   const [modalMode, setModalMode] = useState<ModalMode>("closed");
   const [selectedPolicy, setSelectedPolicy] = useState<Policy | null>(null);
   // Bumped for every prefilled create so a second prefill re-mounts the form.
@@ -279,7 +298,11 @@ export default function ComplianceDashboard({
   // Ownership axis (#2126, mirrors ConfigPolicyCreatePage #1724): partner-scope
   // creators may own a policy partner-wide.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  const organizationName = (orgId: string | null | undefined) =>
+    orgId ? organizations.find((org) => org.id === orgId)?.name : undefined;
   const { isPartnerScope, defaultOwnerScope } = useDefaultOwnerScope();
+  const { can } = usePermissions();
   // Security agent coverage (read-only). Own fetch: a failure only omits the strip.
   const [coverageSummary, setCoverageSummary] = useState<
     CoverageVendorSummary[]
@@ -329,39 +352,43 @@ export default function ComplianceDashboard({
   const toggleCoverageFilter = (state: CoverageState) => {
     const next = coverageFilter === state ? null : state;
     setCoverageFilter(next);
-    writeCoverageHash(next);
+    writeDashboardHash(COVERAGE_HASH_KEY, next);
+  };
+  const choosePolicyStatus = (next: PolicyStatusChoice) => {
+    setPolicyStatus(next);
+    writeDashboardHash(POLICY_STATUS_HASH_KEY, next === "active" ? null : next);
   };
   const refresh = useCallback(async () => {
     setLoading(true);
+    // One that could not be shown is asked for again.
+    setReadById((earlier) => new Map([...earlier].filter(([, policy]) => policy !== null)));
+    reloadInactive();
     setError(null);
+    void readViolations();
     try {
-      const [policiesRes, overviewRes, violationsRes] = await Promise.all([
+      const [policiesRes, overviewRes] = await Promise.all([
         fetchWithAuth("/software-policies?limit=100&isActive=true"),
         fetchWithAuth("/software-policies/compliance/overview"),
-        fetchWithAuth("/software-policies/violations?limit=25"),
       ]);
-      if (!policiesRes.ok || !overviewRes.ok || !violationsRes.ok) {
+      if (!policiesRes.ok || !overviewRes.ok) {
         throw new Error(
           i18n.t(
             "policies:software.complianceDashboard.failedToLoadSoftwarePolicyData",
           ),
         );
       }
-      const [policiesData, overviewData, violationsData] = await Promise.all([
+      const [policiesData, overviewData] = await Promise.all([
         policiesRes.json(),
         overviewRes.json(),
-        violationsRes.json(),
       ]);
-      setPolicies(Array.isArray(policiesData.data) ? policiesData.data : []);
+      setActivePolicies(toPolicyPage(policiesData));
+      setActiveRead(true);
       setOverview({
         total: Number(overviewData.total ?? 0),
         compliant: Number(overviewData.compliant ?? 0),
         violations: Number(overviewData.violations ?? 0),
         unknown: Number(overviewData.unknown ?? 0),
       });
-      setViolations(
-        Array.isArray(violationsData.data) ? violationsData.data : [],
-      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -371,7 +398,7 @@ export default function ComplianceDashboard({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [reloadInactive, readViolations]);
   useEffect(() => {
     refresh();
   }, [refresh]);
@@ -415,42 +442,83 @@ export default function ComplianceDashboard({
     setSelectedPolicy(null);
     setModalMode("create");
   };
-  const handleEdit = async (policy: Policy) => {
+  // Only the newest press opens something: an answer that comes after another
+  // press, or after a form or question was opened or closed, opens nothing.
+  const newestPress = useRef(0);
+  // The button whose policy is being read.
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
+  const remember = (id: string, policy: Policy | null) =>
+    setReadById((earlier) => new Map(earlier).set(id, policy));
+
+  const handleEdit = async (policy: Policy, key: string) => {
+    if (modalModeRef.current !== "closed") return;
+    const press = ++newestPress.current;
+    setOpeningKey(key);
+    let latest = policy;
+    let failure: string | null = null;
     try {
       const res = await fetchWithAuth(`/software-policies/${policy.id}`);
       if (res.ok) {
         const data = await res.json();
-        setSelectedPolicy(data.data ?? policy);
+        latest = data.data ?? policy;
       } else {
         console.warn(
           `[ComplianceDashboard] Failed to load policy ${policy.id}: ${res.status}`,
         );
-        showToast({
-          type: "error",
-          message: i18n.t(
-            "policies:software.complianceDashboard.couldNotLoadLatestPolicyDetailsShowing",
-          ),
-        });
-        setSelectedPolicy(policy);
+        failure = i18n.t(
+          "policies:software.complianceDashboard.couldNotLoadLatestPolicyDetailsShowing",
+        );
       }
     } catch (err) {
       console.warn(
         "[ComplianceDashboard] Error fetching policy for edit:",
         err,
       );
-      showToast({
-        type: "error",
-        message: i18n.t(
-          "policies:software.complianceDashboard.couldNotLoadPolicyDetailsShowingCached",
-        ),
-      });
-      setSelectedPolicy(policy);
+      failure = i18n.t(
+        "policies:software.complianceDashboard.couldNotLoadPolicyDetailsShowingCached",
+      );
     }
+    if (press !== newestPress.current) return;
+    setOpeningKey(null);
+    if (failure) showToast({ type: "error", message: failure });
+    else remember(policy.id, latest);
+    setSelectedPolicy(latest);
     setModalMode("edit");
   };
-  // Both arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
+  // A policy of a violation whose name no read reached: only its id is known,
+  // so nothing opens until the server has answered.
+  const handleOpenUnread = async (id: string, key: string) => {
+    if (modalModeRef.current !== "closed") return;
+    const press = ++newestPress.current;
+    setOpeningKey(key);
+    try {
+      const res = await fetchWithAuth(`/software-policies/${id}`);
+      const policy = res.status === 404 ? null : (await readBody<{ data?: Policy | null } | null>(res))?.data;
+      if (policy === undefined) throw new Error("software policy: malformed response");
+      remember(id, policy);
+      if (press !== newestPress.current || policy === null) return;
+      if (policy.managedByLinkId) {
+        showToast({
+          type: "info",
+          message: i18n.t("policies:software.complianceDashboard.managedByConfigPolicyHint"),
+        });
+        return;
+      }
+      setSelectedPolicy(policy);
+      setModalMode("edit");
+    } catch (err) {
+      // Null: the session ended, and the redirect to the login page takes over.
+      if (loadErrorFromThrown(err) === null || press !== newestPress.current) return;
+      showToast({ type: "error", message: i18n.t("policies:software.complianceDashboard.policyReadFailed") });
+    } finally {
+      if (press === newestPress.current) setOpeningKey(null);
+    }
+  };
+  // Arming refusals are coded 403s: MFA_REQUIRED from requireMfa(), and
   // DEVICES_EXECUTE_REQUIRED from the server's assertMayArmInstall permission
-  // check. Neither may be swallowed (CLAUDE.md runAction contract, #5509).
+  // check, plus ARM_REMOVE_EXECUTE_DENIED (Uninstall when found needs
+  // devices.execute) and the 409 SOFTWARE_POLICY_CHANGED (raced edit). None may
+  // be swallowed (CLAUDE.md runAction contract, #5509).
   const armInstallFriendly = (code: string) => {
     if (code === "MFA_REQUIRED") {
       return i18n.t(
@@ -462,12 +530,28 @@ export default function ComplianceDashboard({
         "policies:software.complianceDashboard.armInstallRequiresPermission",
       );
     }
+    if (code === "ARM_REMOVE_EXECUTE_DENIED") {
+      return i18n.t("errors:ARM_REMOVE_EXECUTE_DENIED");
+    }
+    if (code === "SOFTWARE_POLICY_CHANGED") {
+      return i18n.t("errors:SOFTWARE_POLICY_CHANGED");
+    }
     return undefined;
   };
 
   const handleFormSubmit = async (values: PolicyFormValues) => {
     setSubmitting(true);
+    const shown = newestPress.current;
     const isEdit = modalMode === "edit" && selectedPolicy;
+    const storedOptions = isEdit ? selectedPolicy.remediationOptions : null;
+    // An edit of an enforced policy with no grace period writes one only when
+    // the person changed what the field showed (#14840). A new policy, and one
+    // whose enforcement is turned on here, gets it explicitly.
+    const graceStaysUnset =
+      isEdit &&
+      selectedPolicy.enforceMode &&
+      storedOptions?.gracePeriod == null &&
+      values.gracePeriod === SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS;
     const body = {
       name: values.name,
       description: values.description || undefined,
@@ -483,13 +567,23 @@ export default function ComplianceDashboard({
           maxVersion: s.maxVersion || undefined,
           reason: s.reason || undefined,
           catalogId: s.catalogId || undefined,
+          // Only meaningful (and only accepted) on an allowlist policy.
+          permittedOnly:
+            values.mode === "allowlist" && s.permittedOnly ? true : undefined,
+          literalName: s.literalName ? true : undefined,
+          // Blocklist only; the server refuses it on allowlist and audit.
+          autoRemove:
+            values.mode === "blocklist" && s.autoRemove ? true : undefined,
         })),
         allowUnknown:
           values.mode === "allowlist" ? values.allowUnknown : undefined,
       },
       enforceMode: values.enforceMode,
+      // The API replaces the stored object with this one, so the options the
+      // editor does not show (cooldownMinutes) go back as they were (#14840).
       remediationOptions: values.enforceMode
         ? {
+            ...storedOptions,
             autoUninstall: values.autoUninstall,
             // Arming is meaningless outside allowlist mode — only allowlist
             // rules ever produce a 'missing' violation. The checkbox unmounts
@@ -497,9 +591,12 @@ export default function ComplianceDashboard({
             // its last value, so guard here (same shape as allowUnknown).
             autoInstall:
               values.mode === "allowlist" ? values.autoInstall : undefined,
-            gracePeriod: values.gracePeriod,
+            gracePeriod: graceStaysUnset ? undefined : values.gracePeriod,
           }
-        : undefined,
+        : isEdit
+          ? undefined
+          : // Kept for when enforcement is turned on: unset would be no wait at all.
+            { gracePeriod: values.gracePeriod },
     };
     const url = isEdit
       ? `/software-policies/${selectedPolicy.id}`
@@ -532,8 +629,9 @@ export default function ComplianceDashboard({
       return;
     }
     setSubmitting(false);
-    setModalMode("closed");
-    setSelectedPolicy(null);
+    // The lists can lack the policy: its name in the violations comes from here.
+    if (isEdit && readById.has(selectedPolicy.id)) remember(selectedPolicy.id, { ...selectedPolicy, name: values.name });
+    if (shown === newestPress.current) closeModal();
     // refresh() surfaces its own failures via setError()'s banner and does not
     // rethrow, so this catch is belt-and-braces rather than the operative error
     // path — it exists only so that if refresh() ever starts throwing, the save
@@ -554,6 +652,8 @@ export default function ComplianceDashboard({
   const handleConfirmDelete = async () => {
     if (!selectedPolicy) return;
     setSubmitting(true);
+    // Closed meanwhile, or another form opened: the answer closes nothing.
+    const shown = newestPress.current;
     try {
       const res = await fetchWithAuth(
         `/software-policies/${selectedPolicy.id}`,
@@ -572,8 +672,7 @@ export default function ComplianceDashboard({
         type: "success",
         message: `Policy "${selectedPolicy.name}" deactivated`,
       });
-      setModalMode("closed");
-      setSelectedPolicy(null);
+      if (shown === newestPress.current) closeModal();
       await refresh();
     } catch (err) {
       showToast({
@@ -584,6 +683,91 @@ export default function ComplianceDashboard({
     } finally {
       setSubmitting(false);
     }
+  };
+  // An inactive policy takes effect again. The server can refuse it as it
+  // refuses arming: with a code that says what is missing.
+  const [switchOnPolicy, setSwitchOnPolicy] = useState<Policy | null>(null);
+  const [switchingOn, setSwitchingOn] = useState(false);
+  const [readingToSwitchOn, setReadingToSwitchOn] = useState<string | null>(null);
+  const modalModeRef = useRef(modalMode);
+  modalModeRef.current = modalMode;
+  // The question says what the policy does, so the policy is read first: the
+  // row can be older than what would take effect.
+  const askToSwitchOn = async (policy: Policy) => {
+    if (readingToSwitchOn !== null) return;
+    const press = ++newestPress.current;
+    setOpeningKey(null);
+    setReadingToSwitchOn(policy.id);
+    try {
+      const body = await readBody<{ data?: Policy | null } | null>(
+        await fetchWithAuth(`/software-policies/${policy.id}`),
+      );
+      const latest = body?.data;
+      if (!latest) throw new Error("software policy: malformed response");
+      if (latest.isActive) {
+        showToast({
+          type: "info",
+          message: i18n.t("policies:software.switchOnPolicy.alreadyActive", { name: latest.name }),
+        });
+        await refresh();
+        return;
+      }
+      // A form or question that was opened during the read stays the only one.
+      if (press === newestPress.current && modalModeRef.current === "closed") setSwitchOnPolicy(latest);
+    } catch (err) {
+      // Null: the session ended, and the redirect to the login page takes over.
+      if (loadErrorFromThrown(err) === null) return;
+      showToast({
+        type: "error",
+        message: i18n.t("policies:software.switchOnPolicy.couldNotRead", { name: policy.name }),
+      });
+    } finally {
+      setReadingToSwitchOn(null);
+    }
+  };
+  const handleSwitchOn = async (policy: Policy) => {
+    const failed = i18n.t(
+      "policies:software.complianceDashboard.failedToSwitchOnPolicy",
+    );
+    setSwitchingOn(true);
+    try {
+      const answer = await runAction<{ warning?: string | null } | null>({
+        request: () =>
+          fetchWithAuth(`/software-policies/${policy.id}`, {
+            method: "PATCH",
+            body: JSON.stringify({ isActive: true }),
+          }),
+        errorFallback: failed,
+        // Here the second factor is asked for the change itself, not for arming.
+        friendly: (code) =>
+          code === "MFA_REQUIRED" ? i18n.t("errors:MFA_REQUIRED") : armInstallFriendly(code),
+      });
+      // The policy is active either way; `warning` means its check was not scheduled.
+      showToast(
+        answer?.warning
+          ? {
+              type: "warning",
+              message: i18n.t(
+                "policies:software.complianceDashboard.policySwitchedOnNoCheck",
+                { name: policy.name },
+              ),
+            }
+          : {
+              type: "success",
+              message: i18n.t(
+                "policies:software.complianceDashboard.policySwitchedOn",
+                { name: policy.name },
+              ),
+            },
+      );
+    } catch (err) {
+      handleActionError(err, failed);
+      return;
+    } finally {
+      setSwitchingOn(false);
+      setSwitchOnPolicy((shown) => (shown === policy ? null : shown));
+    }
+    await refresh();
   };
   const handleCheckCompliance = async (policy: Policy) => {
     try {
@@ -616,6 +800,11 @@ export default function ComplianceDashboard({
   // preview + confirmation (#3616, incident #3381) rather than POSTing
   // directly; the dialog confirms with exactly the previewed device ids.
   const [remediatePolicy, setRemediatePolicy] = useState<Policy | null>(null);
+  // Whatever opens or closes, a policy that is still being read stays closed.
+  useEffect(() => {
+    newestPress.current += 1;
+    setOpeningKey(null);
+  }, [modalMode, remediatePolicy, switchOnPolicy]);
   const closeModal = () => {
     setModalMode("closed");
     setSelectedPolicy(null);
@@ -631,6 +820,9 @@ export default function ComplianceDashboard({
       maxVersion: s.maxVersion ?? "",
       reason: s.reason ?? "",
       catalogId: s.catalogId ?? "",
+      ...(s.permittedOnly ? { permittedOnly: true } : {}),
+      ...(s.literalName ? { literalName: true } : {}),
+      ...(s.autoRemove ? { autoRemove: true } : {}),
     })) ?? [
       {
         name: "",
@@ -645,9 +837,9 @@ export default function ComplianceDashboard({
     enforceMode: policy.enforceMode,
     autoUninstall: policy.remediationOptions?.autoUninstall ?? false,
     autoInstall: policy.remediationOptions?.autoInstall ?? false,
-    gracePeriod: policy.remediationOptions?.gracePeriod ?? 24,
   });
-  if (loading) {
+  // Not over an open form: what was typed would be gone.
+  if (loading && modalMode === "closed") {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="text-center">
@@ -690,29 +882,55 @@ export default function ComplianceDashboard({
       <div className="grid gap-4 sm:grid-cols-4">
         <div className="rounded-lg border bg-card p-4">
           <p className="text-sm text-muted-foreground">
-            {i18n.t("policies:software.complianceDashboard.policies")}
+            {i18n.t("policies:software.complianceDashboard.activePolicies")}
           </p>
-          <p className="mt-2 text-2xl font-bold">{policies.length}</p>
+          <p className="mt-2 text-2xl font-bold" data-testid="software-policy-count">
+            {canShowActivePolicies ? (
+              <button
+                type="button"
+                aria-label={i18n.t("policies:software.complianceDashboard.showActivePolicies", { count: activePolicies.total })}
+                onClick={() => { choosePolicyStatus("active"); goTo(policiesHeading.current); }}
+                className="text-primary hover:underline"
+              >
+                {activePolicies.total}
+              </button>
+            ) : (
+              activePolicies.total
+            )}
+          </p>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <p className="text-sm text-muted-foreground">
             {i18n.t("policies:software.complianceDashboard.devicesChecked")}
           </p>
-          <p className="mt-2 text-2xl font-bold">{overview.total}</p>
+          <p className="mt-2 text-2xl font-bold" data-testid="software-devices-checked">{overview.total}</p>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <ShieldCheck className="h-4 w-4 text-emerald-600" />
             {i18n.t("policies:software.complianceDashboard.compliant")}
           </div>
-          <p className="mt-2 text-2xl font-bold">{overview.compliant}</p>
+          <p className="mt-2 text-2xl font-bold" data-testid="software-devices-compliant">{overview.compliant}</p>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <AlertTriangle className="h-4 w-4 text-amber-600" />
             {i18n.t("policies:software.complianceDashboard.violations")}
           </div>
-          <p className="mt-2 text-2xl font-bold">{overview.violations}</p>
+          <p className="mt-2 text-2xl font-bold" data-testid="software-devices-violating">
+            {canShowViolations ? (
+              <button
+                type="button"
+                aria-label={i18n.t("policies:software.complianceDashboard.showViolatingDevices", { count: overview.violations })}
+                onClick={() => goTo(violationsHeading.current)}
+                className="text-primary hover:underline"
+              >
+                {overview.violations}
+              </button>
+            ) : (
+              overview.violations
+            )}
+          </p>
         </div>
       </div>
 
@@ -779,7 +997,7 @@ export default function ComplianceDashboard({
                       <td className="px-4 py-2">
                         {row.deviceId && row.deviceName ? (
                           <DeviceCell
-                            device={{ id: row.deviceId, name: row.deviceName }}
+                            device={{ id: row.deviceId, name: row.deviceName, hostname: row.deviceHostname }}
                             showOrg={false}
                           />
                         ) : (
@@ -807,11 +1025,51 @@ export default function ComplianceDashboard({
       )}
 
       <div className="rounded-lg border bg-card">
-        <div className="border-b px-4 py-3">
-          <h2 className="font-semibold">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+          <h2 ref={policiesHeading} tabIndex={-1} data-testid="policy-definitions" className="font-semibold">
             {i18n.t("policies:software.complianceDashboard.policyDefinitions")}
           </h2>
+          <FilterSelect
+            label={i18n.t("policies:software.complianceDashboard.policyStatusLabel")}
+            value={policyStatus}
+            data-testid="software-policy-status-filter"
+            onChange={(event) => {
+              choosePolicyStatus(event.target.value as PolicyStatusChoice);
+            }}
+          >
+            <option value="active">
+              {i18n.t("policies:software.complianceDashboard.statusActive")}
+            </option>
+            <option value="inactive">
+              {i18n.t("policies:software.complianceDashboard.statusInactive")}
+            </option>
+            <option value="all">
+              {i18n.t("policies:software.complianceDashboard.statusAll")}
+            </option>
+          </FilterSelect>
         </div>
+        {inactivePolicies.error && (
+          <div className="border-b p-4">
+            <ErrorState
+              size="sm"
+              title={i18n.t("policies:software.complianceDashboard.inactiveFailed")}
+              message={inactivePolicies.error.message}
+              onRetry={reloadInactive}
+              testId="software-policy-inactive-error"
+            />
+          </div>
+        )}
+        {listedTotal > policies.length && (
+          <p
+            className="border-b px-4 py-2 text-xs text-muted-foreground"
+            data-testid="software-policy-rows-note"
+          >
+            {i18n.t("policies:software.complianceDashboard.policyRowsNote", {
+              shown: policies.length,
+              total: listedTotal,
+            })}
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="min-w-full text-sm">
             <thead className="bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -832,8 +1090,8 @@ export default function ComplianceDashboard({
                   <td className="px-4 py-3 font-medium">
                     <div className="flex flex-wrap items-center gap-2">
                       <span>{policy.name}</span>
-                      <SoftwarePolicyCoverageBadge policyId={policy.id} />
-                      {policy.enforceMode && policy.remediationOptions?.autoInstall && (
+                      {policy.isActive && <SoftwarePolicyCoverageBadge policyId={policy.id} />}
+                      {policy.isActive && policy.enforceMode && policy.remediationOptions?.autoInstall && (
                         <span
                           data-testid="policy-autoinstall-badge"
                           className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300"
@@ -871,6 +1129,15 @@ export default function ComplianceDashboard({
                         </span>
                       )}
                     </div>
+                    {organizations.length > 1 && policy.orgId && organizationName(policy.orgId) && (
+                      <EntityLink
+                        kind="org"
+                        id={policy.orgId}
+                        name={organizationName(policy.orgId)!}
+                        tone="muted"
+                        className="text-xs font-normal"
+                      />
+                    )}
                   </td>
                   <td className="px-4 py-3 capitalize">{policy.mode}</td>
                   <td className="px-4 py-3">
@@ -888,6 +1155,21 @@ export default function ComplianceDashboard({
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-1">
+                      {!policy.isActive && !policy.managedByLinkId && (
+                        <button
+                          type="button"
+                          data-testid={`policy-switch-on-${policy.id}`}
+                          onClick={() => void askToSwitchOn(policy)}
+                          // Not `disabled`: the button would lose the focus the question returns to it.
+                          aria-disabled={readingToSwitchOn !== null}
+                          aria-busy={readingToSwitchOn === policy.id}
+                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border px-2.5 text-sm font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
+                        >
+                          <Power className="h-4 w-4" aria-hidden="true" />
+                          {i18n.t("policies:software.complianceDashboard.switchOn")}
+                        </button>
+                      )}
+                      {policy.isActive && (
                       <button
                         type="button"
                         data-testid={`policy-check-compliance-${policy.id}`}
@@ -899,6 +1181,7 @@ export default function ComplianceDashboard({
                       >
                         <ShieldCheck className="h-4 w-4" />
                       </button>
+                      )}
                       {/*
                         `mode` is the softwarePolicies enum
                         ("allowlist" | "blocklist" | "audit"), so it must be
@@ -908,7 +1191,7 @@ export default function ComplianceDashboard({
                         de: "Prüfung", es: "auditoría") — audit mode means
                         report, never change.
                       */}
-                      {policy.mode !== "audit" && !policy.managedByLinkId && (
+                      {policy.isActive && policy.mode !== "audit" && !policy.managedByLinkId && (
                         <button
                           type="button"
                           data-testid={`policy-remediate-${policy.id}`}
@@ -925,12 +1208,18 @@ export default function ComplianceDashboard({
                         <>
                       <button
                         type="button"
-                        onClick={() => handleEdit(policy)}
+                        onClick={() => void handleEdit(policy, `table:${policy.id}`)}
+                        aria-busy={openingKey === `table:${policy.id}`}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
                         title={i18n.t("common:actions.edit")}
                       >
-                        <Pencil className="h-4 w-4" />
+                        {openingKey === `table:${policy.id}` ? (
+                          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Pencil className="h-4 w-4" />
+                        )}
                       </button>
+                      {policy.isActive && (
                       <button
                         type="button"
                         onClick={() => handleDelete(policy)}
@@ -941,21 +1230,31 @@ export default function ComplianceDashboard({
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
+                      )}
                         </>
                       )}
                     </div>
                   </td>
                 </tr>
               ))}
-              {policies.length === 0 && (
+              {readingInactive && (
+                <tr>
+                  <td colSpan={4}>
+                    <LoadingState layout="rows" columns={4} rows={3} testId="software-policy-inactive-loading" />
+                  </td>
+                </tr>
+              )}
+              {policies.length === 0 && !readingInactive && !inactivePolicies.error && (
                 <tr>
                   <td
                     colSpan={4}
                     className="px-4 py-6 text-center text-muted-foreground"
                   >
-                    {i18n.t(
-                      "policies:software.complianceDashboard.noSoftwarePoliciesFoundCreateOneTo",
-                    )}
+                    {policyStatus === "inactive"
+                      ? i18n.t("policies:software.complianceDashboard.noInactivePolicies")
+                      : i18n.t(
+                          "policies:software.complianceDashboard.noSoftwarePoliciesFoundCreateOneTo",
+                        )}
                   </td>
                 </tr>
               )}
@@ -964,137 +1263,23 @@ export default function ComplianceDashboard({
         </div>
       </div>
 
-      <div className="rounded-lg border bg-card">
-        <div className="border-b px-4 py-3">
-          <h2 className="font-semibold">
-            {i18n.t("policies:software.complianceDashboard.recentViolations")}
-          </h2>
-        </div>
-        <div className="divide-y">
-          {violations.length === 0 && (
-            <p className="px-4 py-6 text-sm text-muted-foreground">
-              {i18n.t(
-                "policies:software.complianceDashboard.noCurrentSoftwareViolations",
-              )}
-            </p>
-          )}
-          {violations.map((row) => (
-            <div
-              key={`${row.compliance.policyId}:${row.device.id}`}
-              className="flex flex-col gap-2 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div>
-                <DeviceCell
-                  device={{ id: row.device.id, name: row.device.hostname }}
-                  showOrg={false}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {i18n.t("policies:software.complianceDashboard.violationCount", {
-                    count: Array.isArray(row.compliance.violations)
-                      ? row.compliance.violations.length
-                      : 0,
-                  })}
-                </p>
-                {groupViolationsByType(row.compliance.violations).length > 0 && (
-                  <div
-                    className="mt-1 flex flex-wrap gap-1"
-                    data-testid={`violation-types-${row.device.id}`}
-                  >
-                    {groupViolationsByType(row.compliance.violations).map((group) => {
-                      const labelKey = violationTypeLabelKeys[group.type];
-                      const label = labelKey
-                        ? i18n.t(/* i18n-dynamic */ labelKey)
-                        : group.type;
-                      return (
-                        <span
-                          key={group.type}
-                          data-testid={`violation-type-${group.type}`}
-                          title={
-                            group.serviceName
-                              ? i18n.t(
-                                  "policies:software.complianceDashboard.violationTypes.serviceTitle",
-                                  { name: group.serviceName },
-                                )
-                              : undefined
-                          }
-                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                            violationTypeBadgeStyles[group.type] ??
-                            "bg-amber-100 text-amber-700"
-                          }`}
-                        >
-                          {group.count > 1 ? `${label} ×${group.count}` : label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-              <div className="text-xs text-muted-foreground">
-                {i18n.t("policies:software.complianceDashboard.remediation", {
-                  value:
-                    row.compliance.remediationStatus ??
-                    i18n.t("policies:software.complianceDashboard.none"),
-                })}
-              </div>
-              {row.compliance.installRemediationStatus &&
-                row.compliance.installRemediationStatus !== "none" && (
-                  <div
-                    className="flex flex-col items-start gap-1 text-xs text-muted-foreground sm:items-end"
-                    data-testid={`install-remediation-${row.device.id}`}
-                  >
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${installStatusBadgeClass(
-                        row.compliance.installRemediationStatus,
-                      )}`}
-                    >
-                      {i18n.t(
-                        /* i18n-dynamic */ installStatusLabelKeys[
-                          row.compliance.installRemediationStatus
-                        ] ?? installStatusLabelKeys.failed,
-                      )}
-                    </span>
-                    {row.compliance.installRemediationStatus === "skipped" && (
-                      <span>
-                        {installSkipHasMissingCatalogLink(row)
-                          ? i18n.t(
-                              "policies:software.complianceDashboard.installSkippedNoCatalog",
-                            )
-                          : i18n.t(
-                              "policies:software.complianceDashboard.installSkippedCapOrPlatform",
-                            )}
-                      </span>
-                    )}
-                    {!!row.compliance.installRemediationAttempts && (
-                      <span>
-                        {i18n.t(
-                          "policies:software.complianceDashboard.installAttempts",
-                          {
-                            count: row.compliance.installRemediationAttempts,
-                          },
-                        )}
-                      </span>
-                    )}
-                    {row.compliance.lastInstallRemediationAttempt && (
-                      <span>
-                        {i18n.t(
-                          "policies:software.complianceDashboard.installLastAttempt",
-                        )}
-                        {formatDateTime(
-                          row.compliance.lastInstallRemediationAttempt,
-                        )}
-                      </span>
-                    )}
-                  </div>
-                )}
-              <div className="text-xs text-muted-foreground">
-                {i18n.t("policies:software.complianceDashboard.checked", {
-                  date: formatDateTime(row.compliance.lastChecked),
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      <RecentViolations
+        headingRef={violationsHeading}
+        violations={violations}
+        policyOf={(id) => namedPolicies.get(id)}
+        policiesRead={!loading && (!namesMissing || morePolicies.data !== null)}
+        onRetryPolicies={morePolicies.error ? morePolicies.reload : undefined}
+        notShown={(id) => readById.get(id) === null || morePolicies.data?.complete === true}
+        openingKey={openingKey}
+        onOpenPolicy={
+          can("devices", "read")
+            ? (id, key) => {
+                const policy = namedPolicies.get(id);
+                void (policy ? handleEdit(policy, key) : handleOpenUnread(id, key));
+              }
+            : undefined
+        }
+      />
 
       {/* Create/Edit Modal */}
       {(modalMode === "create" || modalMode === "edit") && (
@@ -1120,6 +1305,7 @@ export default function ComplianceDashboard({
             </div>
             <div className="overflow-y-auto px-6 py-4">
               <PolicyForm
+                canArmRemoval={can("devices", "execute")}
                 key={
                   modalMode === "create"
                     ? `create-${prefillNonce}`
@@ -1129,7 +1315,16 @@ export default function ComplianceDashboard({
                 onCancel={closeModal}
                 defaultValues={
                   modalMode === "edit" && selectedPolicy
-                    ? policyToFormDefaults(selectedPolicy)
+                    ? {
+                        ...policyToFormDefaults(selectedPolicy),
+                        // What the compliance worker applies, unset included;
+                        // before enforcement, a new policy's default (#14840).
+                        gracePeriod:
+                          selectedPolicy.remediationOptions?.gracePeriod ??
+                          (selectedPolicy.enforceMode
+                            ? SOFTWARE_POLICY_UNSET_GRACE_PERIOD_HOURS
+                            : SOFTWARE_POLICY_NEW_GRACE_PERIOD_HOURS),
+                      }
                     : modalMode === "create" && selectedPolicy
                       ? {
                           ...policyToFormDefaults(selectedPolicy),
@@ -1174,6 +1369,16 @@ export default function ComplianceDashboard({
           );
         }}
       />
+
+      {switchOnPolicy && (
+        <SwitchOnPolicyDialog
+          policy={switchOnPolicy}
+          organizationName={organizationName(switchOnPolicy.orgId)}
+          isLoading={switchingOn}
+          onClose={() => setSwitchOnPolicy(null)}
+          onConfirm={() => void handleSwitchOn(switchOnPolicy)}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       {modalMode === "delete" && selectedPolicy && (

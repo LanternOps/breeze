@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
 import { showToast } from '@/components/shared/Toast';
 import { usePermissions } from '@/lib/permissions';
@@ -15,7 +16,7 @@ import {
   type EndpointMessageListItem,
 } from '@/lib/endpointMessages';
 import EndpointMessageDetailView from './EndpointMessageDetailView';
-import { SeverityBadge, StatusSummary } from './messageBadges';
+import { RetractBadge, SeverityBadge, StatusSummary } from './messageBadges';
 import { randomUuid } from '@/lib/randomUuid';
 import MaturityBadge from '../shared/MaturityBadge';
 
@@ -126,6 +127,13 @@ export default function EndpointMessagesPage() {
         errorFallback: t('endpointMessages.history.messages.retractFailed'),
         successMessage: (data) => {
           const failed = data.results.filter((r) => r.status === 'failed').length;
+          // Queued for the device: it is retracted once the device answers.
+          const waiting = data.results.filter((r) => r.status === 'retracted' && r.via === 'command').length;
+          if (waiting > 0) {
+            return failed > 0
+              ? t('endpointMessages.history.messages.retractWaitingPartial', { waiting, failed })
+              : t('endpointMessages.history.messages.retractWaiting', { waiting });
+          }
           return failed > 0
             ? t('endpointMessages.history.messages.retractPartial', { count: failed })
             : t('endpointMessages.history.messages.retractSuccess');
@@ -201,13 +209,13 @@ export default function EndpointMessagesPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{m.title ?? t('endpointMessages.history.purgedListTitle')}</span>
                     <SeverityBadge severity={m.severity} />
-                    {m.retractedAt && <span className="rounded bg-muted px-1.5 py-0.5 text-xs font-medium">{t('endpointMessages.history.badgeRetracted')}</span>}
+                    <RetractBadge message={m} />
                     {m.aiInitiated && <span className="rounded bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 dark:text-violet-300">{t('endpointMessages.history.badgeAi')}</span>}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {new Date(m.createdAt).toLocaleString()} · {t('endpointMessages.history.devicesLabel', { count: m.deviceCount })}
+                    {formatDateTime(m.createdAt)} · {t('endpointMessages.history.devicesLabel', { count: m.deviceCount })}
                   </p>
-                  <StatusSummary counts={m.statusCounts} />
+                  <StatusSummary message={m} />
                 </button>
               </li>
             ))}

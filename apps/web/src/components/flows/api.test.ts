@@ -49,6 +49,7 @@ import {
   updateFlowDraft,
   validateFlowDraftDocument,
 } from './api';
+import { loadErrorFromThrown } from '../shared/states/loadError';
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -85,6 +86,13 @@ describe('flow run reads', () => {
   it('a failed read throws an ActionError carrying the status', async () => {
     mocks.fetchWithAuth.mockResolvedValue(json(404, { error: 'not found' }));
     await expect(getFlowRun('missing')).rejects.toMatchObject({ name: 'ActionError', status: 404 });
+  });
+
+  it('a failed read keeps the answer, so the page can show its message and tell a timeout from a fault', async () => {
+    const body = { error: 'The query took too long', code: 'DB_STATEMENT_TIMEOUT' };
+    mocks.fetchWithAuth.mockResolvedValue(json(503, body));
+    const failed = await getFlowRun('r1').catch((err: unknown) => err);
+    expect(loadErrorFromThrown(failed)).toEqual({ kind: 'timeout', message: 'The query took too long', retryable: true });
   });
 });
 
@@ -420,7 +428,9 @@ describe('flows completion W01e: draft create, update, delete and validate clien
     mocks.fetchWithAuth.mockResolvedValueOnce(json(409, { error: 'flow_not_draft' }));
     await expect(deleteFlowDraft('f1', 1)).rejects.toBeInstanceOf(ActionError);
     expect(mocks.showToast.mock.calls.map(([arg]) => arg.type)).toEqual(['error', 'error']);
-    expect(mocks.showToast.mock.calls[0][0].message).toBe(lookup('enable.versionConflict'));
+    // Its own words: "before enabling" is no advice for a delete.
+    expect(lookup('detail.deleteVersionConflict')).toEqual(expect.any(String));
+    expect(mocks.showToast.mock.calls[0][0].message).toBe(lookup('detail.deleteVersionConflict'));
   });
 
   it('an unmapped save failure is toasted', async () => {

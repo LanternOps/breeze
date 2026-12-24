@@ -35,6 +35,8 @@ const FIXTURE_ROOT = resolve(__dirname, 'fixtures/no-silent-mutations/src');
 // To guard a file, add its line here; there is no total to bump (#10030).
 // MIN_GUARDED_FILES below is a floor that additions never touch.
 const TARGET_GLOBS = [
+  // Saved reports: generate and delete.
+  'src/components/reports/ReportsList.tsx',
   // Reviewed group membership A3b (#13833): admission decisions go through runAction.
   'src/components/devices/admissions/admissionApi.ts',
   // Conversation phase 1 W06 (#13969): start chat through runAction.
@@ -79,6 +81,9 @@ const TARGET_GLOBS = [
   'src/components/settings/BusinessHoursApplyDialog.tsx',
   // #13184 W3b: the Devices toolbar Groups menu (Make partner-wide, Update group) goes through runAction.
   'src/components/devices/DeviceGroupMenu.tsx',
+  'src/components/devices/DeviceGroupsPage.tsx',
+  'src/components/devices/GroupScriptRun.tsx',
+  'src/components/devices/moveGroupDevice.ts',
   'src/components/devices/DeviceGroupMenuConfirm.tsx',
   // Endpoint messaging W1 (#8741): the send POST goes through runAction from birth.
   'src/lib/endpointMessages.ts',
@@ -409,7 +414,8 @@ const TARGET_GLOBS = [
   'src/components/monitors/NetworkCheckConversionBanner.tsx',
   'src/components/monitors/NetworkMonitorList.tsx',
   'src/components/monitors/MonitorDetailModal.tsx',
-  'src/components/settings/SiteDetailPage.tsx',
+  'src/components/sites/record/SiteDetailsTab.tsx',
+  'src/components/sites/record/SitePoliciesTab.tsx',
   // #3531 sweep: the same hidden-failure pattern (destructive action behind an
   // open overlay, or console-only failure) found outside the original four.
   'src/components/auditBaselines/BaselineList.tsx',
@@ -454,6 +460,8 @@ const TARGET_GLOBS = [
   // Contact CRUD (#3258 W04): create/update/delete write customer PII, and a
   // silent failure would leave a tech believing a contact was filed.
   'src/components/settings/ContactsCard.tsx',
+  'src/components/organizations/record/OrgDocumentsTab.tsx',
+  'src/components/organizations/record/OrganizationRecordPage.tsx',
   // Fleet findings: the lifecycle PATCH (acknowledge/dismiss/reopen) lives in
   // the service, and the two components must not grow their own bare mutations
   // alongside it.
@@ -701,6 +709,8 @@ const TARGET_GLOBS = [
   'src/components/devices/GroupEvaluationStatus.tsx',
   // #13856: the shared list writes per-list preferences (PATCH /users/me/preferences/lists/:listId) through runAction.
   'src/lib/listPreferences.ts',
+  // #13139 W2b: showing a device group on the dashboard (PUT|DELETE /users/me/preferences/dashboard-groups/:groupId) goes through runAction.
+  'src/lib/dashboardGroups.ts',
 ];
 
 // Ratchet floor, not a total: adding an entry above never touches this line.

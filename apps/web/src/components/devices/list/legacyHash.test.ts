@@ -5,9 +5,9 @@ const replaceUrlMock = vi.fn();
 vi.mock('../../../lib/replaceUrl', () => ({ replaceUrl: (url: string) => replaceUrlMock(url) }));
 
 import { encodeFilterToHash } from '../filterUrl';
+import { parseListHash } from '../../shared/list/useListHashState';
 import {
   adoptLegacyDeviceHash,
-  mirrorLegacyDeviceHash,
   readDeviceListHashState,
   rewriteLegacyDeviceHash,
 } from './legacyHash';
@@ -29,13 +29,20 @@ describe('rewriteLegacyDeviceHash without a prefix', () => {
     expect(rewriteLegacyDeviceHash(`#filtersV2=${ENC}`)).toBe(`#filters=${ENC}`);
   });
 
-  it('removes an undecodable filtersV2 value', () => {
-    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&add-device')).toBe('#add-device');
+  it('hands an undecodable filtersV2 value on as a filter that cannot be read', () => {
+    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&add-device')).toBe('#filters=!!!&add-device');
+    for (const raw of ['!!!', ',', 'a,b', '%E0%A4%A']) {
+      expect(parseListHash(rewriteLegacyDeviceHash(`#filtersV2=${raw}`)!).unreadableFilter).toBeTruthy();
+    }
+    // One value that can be read is enough, wherever it stands.
+    expect(rewriteLegacyDeviceHash(`#filtersV2=!!!&filtersV2=${ENC}`)).toBe(`#filters=${ENC}`);
+    expect(rewriteLegacyDeviceHash(`#filters=${ENC}&filtersV2=!!!`)).toBe(`#filters=${ENC}`);
   });
 
-  it('removes a filtersV2 value that decodes to something that is not a filter group', () => {
+  it('hands on a filtersV2 value that decodes to something that is not a filter group', () => {
     const notAGroup = btoa(JSON.stringify({ foo: 1 })).replace(/=+$/, '');
-    expect(rewriteLegacyDeviceHash(`#filtersV2=${notAGroup}`)).toBe('');
+    expect(rewriteLegacyDeviceHash(`#filtersV2=${notAGroup}`)).toBe(`#filters=${notAGroup}`);
+    expect(parseListHash(`#filters=${notAGroup}`).unreadableFilter).toBe(notAGroup);
   });
 
   it('removes an empty filtersV2', () => {
@@ -117,7 +124,7 @@ describe('rewriteLegacyDeviceHash with prefix "devices"', () => {
   });
 
   it('removes invalid legacy values', () => {
-    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&deviceClass=x&sort=vpn.asc&add-device', opts)).toBe('#add-device');
+    expect(rewriteLegacyDeviceHash('#filtersV2=!!!&deviceClass=x&sort=vpn.asc&add-device', opts)).toBe('#devices.filters=!!!&add-device');
   });
 
   it('prefixed C8 keys win over legacy keys', () => {
@@ -220,38 +227,17 @@ describe('adoptLegacyDeviceHash', () => {
   });
 });
 
-describe('mirrorLegacyDeviceHash: the new keys written to the old ones too (C8)', () => {
-  it('adds filtersV2 with the same value as filters', () => {
-    expect(mirrorLegacyDeviceHash(`#filters=${ENC}&q=web`)).toBe(`#filters=${ENC}&q=web&filtersV2=${ENC}`);
+describe('the old keys are read, never written (#13863)', () => {
+  it('an old-key link opens the same view as the new keys', () => {
+    const old = readDeviceListHashState(`#filtersV2=${ENC}&deviceClass=network&sort=cpu.desc`);
+    const next = readDeviceListHashState(`#filters=${ENC}&class=network&sort=cpu.desc`);
+    expect(old).toEqual(next);
+    expect(old).toMatchObject({ filter: GROUP, cls: 'network', sort: { key: 'cpu', dir: 'desc' } });
   });
 
-  it('replaces a filtersV2 that differs from filters, in place', () => {
-    expect(mirrorLegacyDeviceHash(`#filtersV2=old&filters=${ENC}`)).toBe(`#filtersV2=${ENC}&filters=${ENC}`);
-  });
-
-  it('removes filtersV2 and deviceClass when the new keys are gone', () => {
-    expect(mirrorLegacyDeviceHash(`#filtersV2=${ENC}&deviceClass=agent&add-device`)).toBe('#add-device');
-    expect(mirrorLegacyDeviceHash(`#filtersV2=${ENC}`)).toBe('');
-  });
-
-  it('mirrors class into deviceClass', () => {
-    expect(mirrorLegacyDeviceHash('#class=network')).toBe('#class=network&deviceClass=network');
-  });
-
-  it('reads the prefixed keys when a prefix is set and leaves bare sort alone', () => {
-    expect(mirrorLegacyDeviceHash(`#devices.filters=${ENC}&sort=hostname.asc`, { prefix: 'devices' })).toBe(
-      `#devices.filters=${ENC}&sort=hostname.asc&filtersV2=${ENC}`,
-    );
-  });
-
-  it('returns null when the hash already carries both', () => {
-    expect(mirrorLegacyDeviceHash(`#filters=${ENC}&filtersV2=${ENC}`)).toBeNull();
-    expect(mirrorLegacyDeviceHash('#add-device')).toBeNull();
-    expect(mirrorLegacyDeviceHash('')).toBeNull();
-  });
-
-  it('a mirrored hash adopts back to the same state', () => {
-    const mirrored = mirrorLegacyDeviceHash(`#filters=${ENC}&class=agent`)!;
-    expect(readDeviceListHashState(mirrored)).toMatchObject({ filter: GROUP, cls: 'agent' });
+  it('adopting an old-key hash rewrites it to the new keys only', () => {
+    window.history.replaceState(null, '', `/devices#filtersV2=${ENC}&deviceClass=agent`);
+    adoptLegacyDeviceHash();
+    expect(replaceUrlMock).toHaveBeenCalledWith(`/devices#filters=${ENC}&class=agent`);
   });
 });

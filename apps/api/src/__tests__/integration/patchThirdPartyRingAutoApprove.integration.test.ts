@@ -129,6 +129,8 @@ function ringConfig(
     autoApprove,
     deferralDays: 0,
     sources,
+    holdFailingVersions: true,
+    restorePreviousOnMissing: true,
   };
 }
 

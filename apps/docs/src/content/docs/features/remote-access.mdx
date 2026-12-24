@@ -12,7 +12,7 @@ Remote desktop sessions use WebRTC as the primary transport. The Breeze server a
 
 The Breeze stack includes a **coturn TURN server** that relays WebRTC traffic when a direct peer-to-peer connection is not possible (symmetric NAT, restrictive firewalls). The API generates short-lived TURN credentials via a shared secret and distributes them to both the viewer and agent during ICE negotiation. See [Environment Variables](/deploy/environment/#webrtc--turn) for configuration.
 
-If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, and no low-latency cursor streaming.
+If WebRTC negotiation fails even with TURN (e.g., TURN is misconfigured or unreachable), the viewer automatically falls back to a WebSocket transport that relays JPEG frames through the Breeze server. The WebSocket fallback has reduced capabilities compared to WebRTC — no audio, no clipboard sync, no multi-monitor switching, and no low-latency cursor streaming.
 
 <Aside>
   Multi-factor authentication (MFA) is required for all remote access sessions. Your role must also include the `remote:access` permission — see **Settings → Roles** if session creation returns "Access denied."
@@ -136,9 +136,13 @@ In headless mode, all desktop and screenshot commands are routed through IPC to 
   If no Helper process is connected when a remote desktop session is requested in headless mode, the agent returns an error immediately rather than streaming zero frames.
 </Aside>
 
-### Displays
+### Multi-Display Support
 
-The viewer shows one display of the target device per session.
+The viewer shows one display of the target device at a time. When a Windows or Linux device reports two or more displays over WebRTC, the viewer toolbar has one numbered button per display. Point at a button to see the display's name and resolution, and select it to switch to that display.
+
+- **Windows:** the list holds the displays of the default graphics adapter. A display connected to a second graphics adapter is not listed.
+- **macOS:** the picker is not offered, because the agent reports a single display.
+- **WebSocket fallback:** the picker is not offered.
 
 ### Adaptive Bitrate
 
@@ -287,7 +291,7 @@ From v0.122.1, Ctrl/Cmd+Shift+V and Ctrl/Cmd+Shift+F are no longer viewer shortc
 
 The **Keyboard mode** control in the Breeze Viewer toolbar (v0.123.0+) sets how your keystrokes reach the remote:
 
-- **Type what I see** (default). The remote resolves each key through its own keyboard layout, so the characters you see on your keys are what gets typed. IME composition (Chinese, Japanese, Korean input) and dead keys (for example ´ then E for É) are sent as finished text once you commit them. The remote sees nothing until the composition is committed.
+- **Type what I see** (default). The remote resolves each key through its own keyboard layout, so the characters you see on your keys are what gets typed. IME composition (Chinese, Japanese, Korean input) and dead keys (for example ´ then E for É) are sent as finished text once you commit them. The remote sees nothing until the composition is committed. From a Mac to a Windows device, on a session that supports this, **Option** with a character key types the character your Mac shows (Option+S is ß). Option with any other key, a click or a drag is still Alt. For an Alt+letter menu shortcut, use **Physical keys**.
 - **Physical keys**. The viewer sends the physical key position and the remote's own layout decides what it types, which keeps distinctions such as the numpad and the right-hand modifier keys. Use it when your keyboard and the remote machine share a non-US layout (French or Belgian AZERTY, Spanish, German): punctuation keys such as `ù`, `^`, `$`, `)`, `;`, `:`, `!` and `<>` then type exactly what is printed on them. It needs a WebRTC session and an agent from v0.123.0 or later (v0.127.0 or later for the punctuation and letter keys on Windows); on an older agent or a WebSocket session the option is disabled and its tooltip says why.
 
 The mode is remembered for each device, and the last mode you chose becomes the default for devices that have no choice of their own. Keyboard mode does not apply to VNC sessions.
@@ -481,7 +485,7 @@ Each device then needs that custom field populated with its identifier for the t
 
 **Per-technician preference.** Each technician can pick their own remote tool from the tenant's enabled providers under **Settings → Profile → Preferred remote tool**. The preference only selects among providers the partner has already configured — it can never add one — and only affects that user's own **Connect → Desktop** clicks. If the chosen provider is later disabled or deleted, launches fall back to the tenant default. The chooser is hidden from users without remote-access permission.
 
-**Choosing a tool per click.** When a device can be opened with more than one tool, the **Connect Desktop** button on the device page and on Remote Tools becomes a split button. The main part does what it always did: it launches your preferred tool, or the tenant default, or the built-in viewer when neither applies (hover it to see which). The arrow next to it lists the other tools this device can use plus **Built-in viewer**, so you can pick AnyDesk for one session and the built-in viewer for the next without changing any setting. A tool appears in the list only when it is enabled and the device has its identifier custom field filled in. As with the preference, a pick only selects among the tools the partner has configured. If the tool was disabled after the page loaded, Breeze tells you it is no longer available and does not launch a different tool instead. The list appears only for users with remote-access permission, and only on the full-size button, not in the compact device-menu entries.
+**Choosing a tool per click.** When a device can be opened with more than one tool, the **Connect Desktop** button on the device page and on Remote Tools becomes a split button. The main part does what it always did: it launches your preferred tool, or the tenant default, or the built-in viewer when neither applies (hover it to see which). The arrow next to it lists the other tools this device can use plus **Built-in viewer**, so you can pick AnyDesk for one session and the built-in viewer for the next without changing any setting. A tool appears in the list only when it is enabled and the device has its identifier custom field filled in. As with the preference, a pick only selects among the tools the partner has configured. If the tool was disabled after the page loaded, Breeze tells you it is no longer available and does not launch a different tool instead. The list appears only for users with remote-access permission, and only on the full-size button. On a phone, **Connect Desktop** is in the device page's **More actions** menu, whose button reads **Actions** there, and opens the preferred tool.
 
 ---
 
@@ -667,7 +671,7 @@ To free session capacity, close active sessions from the Active Sessions list on
 | POST | `/remote/sessions` | Create a session (body: `deviceId`, `type`) |
 | GET | `/remote/sessions` | List sessions (`?deviceId=&status=&type=&includeEnded=`) |
 | GET | `/remote/sessions/:id` | Get session details |
-| GET | `/remote/sessions/history` | Session statistics (total sessions, total duration, average duration) |
+| GET | `/remote/sessions/history` | Your ended sessions (`?page=&limit=&deviceId=&userId=&type=&startDate=&endDate=&search=`; `search` is part of a device name), with the totals of every session that matches: count, total and average duration, bytes transferred |
 | DELETE | `/remote/sessions/stale` | Terminate all pending, connecting, and active sessions |
 | GET | `/remote/devices/:deviceId/active-sessions` | Live sessions on a device (all users), for the [Who's Connected](#whos-connected) banner |
 | GET | `/remote/ice-servers` | Get ICE/TURN server configuration for WebRTC |
@@ -723,12 +727,20 @@ The Linux build of the Breeze Viewer ships as a single AppImage, `breeze-viewer-
    ~/Downloads/breeze-viewer-linux.AppImage
    ```
 
-3. Confirm the scheme is claimed:
+3. Confirm that the viewer is the default for the scheme:
 
    ```bash
-   xdg-mime query default x-scheme-handler/breeze
-   # → breeze-viewer.desktop
+   gio mime x-scheme-handler/breeze
+   # → Default application for “x-scheme-handler/breeze”: breeze-viewer.desktop
    ```
+
+   If it answers *No default applications*, set it yourself and check again:
+
+   ```bash
+   xdg-mime default breeze-viewer.desktop x-scheme-handler/breeze
+   ```
+
+   Do not check with `xdg-mime query default`. It also names an entry that is only present and not registered, which GNOME and Firefox do not open.
 
 </Steps>
 
@@ -739,6 +751,8 @@ The Linux build of the Breeze Viewer ships as a single AppImage, `breeze-viewer-
 Keep the AppImage at a stable path. The registration records the absolute path it was run from, so moving or deleting the file after the first run leaves `breeze://` pointing at a file that no longer exists — run it again from the new location to refresh the entry.
 
 The entry is `~/.local/share/applications/breeze-viewer.desktop`. Each launch checks it and rewrites it only when it is missing, when it is an unedited entry the viewer wrote for a different path, or when it cannot work: its `Exec=` program is gone, it starts an extracted AppImage's `usr/bin/breeze-viewer` directly without a `Path=` key, or it no longer lists `x-scheme-handler/breeze`. Only the first word of `Exec=` is checked, so a script or `env` wrapper counts as working. An entry you edited, for example to run your own launcher script, is otherwise left as it is. Run from a terminal, the viewer prints a line saying when it rewrote or kept the entry. Delete the file to have the viewer write its own again.
+
+Each launch also checks that your `mimeapps.list` names this entry as the default for `breeze://`, and registers it if not. If you set another program for `breeze://`, the viewer takes the links back the next time it starts.
 
 If you extracted the AppImage (`--appimage-extract`) and run it from the resulting `squashfs-root` folder, the entry points at `squashfs-root/AppRun`, not at `squashfs-root/usr/bin/breeze-viewer`. `AppRun` sets the working directory the bundled WebKit needs to find its helper processes. Started directly, the binary fails with `Unable to spawn a new child process: ... WebKitNetworkProcess` and the window shows *Connection Error: Load failed*. Viewers older than this fix wrote the `usr/bin` path. Run the new viewer from the extracted folder once and it rewrites that entry.
 
@@ -790,8 +804,9 @@ The viewer handles both. The first is detected before connecting, so WebRTC is s
 |---|---|
 | Screen view, keyboard, mouse | Remote audio |
 | Paste as keystrokes | Clipboard sync |
-| Quality, scale and FPS limit | Bitrate control |
-| Reconnect, session end | Secure attention sequence (Ctrl+Alt+Del) |
+| Quality, scale and FPS limit | Multi-monitor switching |
+| Reconnect, session end | Bitrate control |
+| | Secure attention sequence (Ctrl+Alt+Del) |
 | | Switching between user sessions |
 | | Low-latency cursor streaming |
 

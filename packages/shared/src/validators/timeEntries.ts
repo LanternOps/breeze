@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { optionalQueryBoolean } from './queryParams';
+import {
+  timeEntryLengthProblem, timeEntryStartProblem, type TimeEntryLimitProblem,
+} from '../constants/timeEntryLimits';
 
 // 'awaiting_approval' (#4617): held from billing until the customer approves.
 // Readable (list filter, responses) but never client-writable: only the
@@ -12,37 +15,21 @@ export type BillingStatus = z.infer<typeof billingStatusSchema>;
 // `awaiting_approval` is excluded for the same reason (the approval gate owns it).
 const routineBillingStatusSchema = z.enum(['not_billed', 'no_charge', 'contract']);
 
-const CLOCK_SKEW_MS = 5 * 60_000;
-const notFarFuture = (d: Date) => d.getTime() <= Date.now() + CLOCK_SKEW_MS;
-
 /**
- * A `z.coerce.date()` field that reports a plain "<field> is required" when
- * the value is missing, instead of zod v4's self-contradictory "Expected
- * date, received Date" (paper cut G2-4, #6497 — `new Date(undefined)` coerces
- * to an Invalid Date rather than throwing, so bare `z.coerce.date()` never
- * gets the chance to say the field is absent). A single custom issue, not a
- * union, so it survives error formatters that unwrap `invalid_union` issues
- * into their per-branch messages (see `apps/api/src/lib/validation.ts`
- * `collectIssues`).
+ * A real date, or a plain message that names the field.
+ *
+ * `z.coerce.date()` runs `new Date(val)`, and `new Date(null)`,
+ * `new Date(false)` and `new Date(0)` are all a "valid" 1970-01-01: a sentinel
+ * for "not set" would silently make a time entry more than 50 years long. Only
+ * strings, finite numbers other than 0 and Date instances reach coercion. A
+ * single custom issue, not a union, so it survives error formatters that unwrap
+ * `invalid_union` issues into their per-branch messages (see
+ * `apps/api/src/lib/validation.ts` `collectIssues`).
  */
-function requiredDate(fieldName: string) {
+function realDate(fieldName: string, notADate: string) {
   return z.any().transform((val, ctx) => {
-    // `z.coerce.date()` runs `new Date(val)`, and `new Date(null)`,
-    // `new Date(false)`, and `new Date(0)` all evaluate to a "valid"
-    // 1970-01-01 epoch Date rather than throwing — so a `null`/boolean/`0`
-    // sentinel for "not set" would otherwise sail through coercion and
-    // silently create a ~56-year-long time entry instead of being rejected
-    // the same way an omitted field is. Reject every non-date-like input
-    // shape up front; only strings, finite numbers, and Date instances are
-    // allowed to reach coercion.
-    if (
-      val === undefined ||
-      val === null ||
-      typeof val === 'boolean' ||
-      val === 0 ||
-      !(typeof val === 'string' || (typeof val === 'number' && Number.isFinite(val)) || val instanceof Date)
-    ) {
-      ctx.addIssue({ code: 'custom', message: `${fieldName} is required` });
+    if (val === 0 || !(typeof val === 'string' || (typeof val === 'number' && Number.isFinite(val)) || val instanceof Date)) {
+      ctx.addIssue({ code: 'custom', message: notADate });
       return z.NEVER;
     }
     const parsed = z.coerce.date().safeParse(val);
@@ -52,6 +39,30 @@ function requiredDate(fieldName: string) {
     }
     return parsed.data;
   });
+}
+
+/** Says "<field> is required" when the value is missing, where bare
+ *  `z.coerce.date()` answers "Expected date, received Date" (paper cut G2-4, #6497). */
+const requiredDate = (fieldName: string) => realDate(fieldName, `${fieldName} is required`);
+/** A date that may be left out. What is sent must be a date: `null` does not clear it. */
+const optionalDate = (fieldName: string) => realDate(fieldName, `${fieldName} must be a valid date`);
+
+function addLimitIssue(ctx: z.RefinementCtx, problem: TimeEntryLimitProblem | null, path: string[] = []): void {
+  if (problem) ctx.addIssue({ code: 'custom', message: problem.message, path, params: { code: problem.code } });
+}
+const checkStart = (startedAt: Date, ctx: z.RefinementCtx) => addLimitIssue(ctx, timeEntryStartProblem(startedAt));
+
+/** Start and end of a new time entry, with `checkNewTimeEntryRange` on the object. */
+export const newTimeEntryStartSchema = requiredDate('startedAt').superRefine(checkStart);
+export const newTimeEntryEndSchema = requiredDate('endedAt');
+
+/** The end is after the start and at most 24 hours later. */
+export function checkNewTimeEntryRange(v: { startedAt: Date; endedAt: Date }, ctx: z.RefinementCtx): void {
+  if (v.endedAt.getTime() <= v.startedAt.getTime()) {
+    ctx.addIssue({ code: 'custom', message: 'endedAt must be after startedAt', path: ['endedAt'] });
+    return;
+  }
+  addLimitIssue(ctx, timeEntryLengthProblem(v.startedAt, v.endedAt), ['endedAt']);
 }
 
 // Currency is never accepted from the client on entries or parts: the server
@@ -75,24 +86,23 @@ export const createTimeEntrySchema = z.object({
   orgId: z.string().guid().optional(),
   siteId: z.string().guid().optional(),
   source: z.literal('location').optional(),
-  startedAt: requiredDate('startedAt').refine(notFarFuture, { message: 'startedAt cannot be in the future' }),
-  endedAt: requiredDate('endedAt'),
+  startedAt: newTimeEntryStartSchema,
+  endedAt: newTimeEntryEndSchema,
   description: z.string().max(10_000).optional(),
   isBillable: z.boolean().optional(),
   hourlyRate: z.number().nonnegative().multipleOf(0.01).nullable().optional(),
   minimumMinutes: z.number().int().min(0).max(2147483647).nullable().optional(),
   billingStatus: routineBillingStatusSchema.optional()
-}).refine((v) => v.endedAt.getTime() > v.startedAt.getTime(), {
-  message: 'endedAt must be after startedAt',
-  path: ['endedAt']
-}).refine(siteRequiresOrgOrTicket.check, siteRequiresOrgOrTicket.params);
+}).superRefine(checkNewTimeEntryRange).refine(siteRequiresOrgOrTicket.check, siteRequiresOrgOrTicket.params);
 
+// The length is not checked here. It depends on the entry: a timer that ran for
+// more than 24 hours is stopped with this body too (services/timeEntryService.ts).
 export const updateTimeEntrySchema = z.object({
   resetBilling: z.boolean().optional(),
   workTypeId: z.string().uuid().nullable().optional(),
   ticketId: z.string().guid().nullable().optional(),
-  startedAt: z.coerce.date().refine(notFarFuture, { message: 'startedAt cannot be in the future' }).optional(),
-  endedAt: z.coerce.date().optional(),
+  startedAt: optionalDate('startedAt').superRefine(checkStart).optional(),
+  endedAt: optionalDate('endedAt').optional(),
   description: z.string().max(10_000).nullable().optional(),
   isBillable: z.boolean().optional(),
   hourlyRate: z.number().nonnegative().multipleOf(0.01).nullable().optional(),
@@ -230,10 +240,10 @@ export const suggestionsQuerySchema = z.object({
 export const confirmSuggestionSchema = z.object({
   signals: signalsField,
   ticketId: z.string().guid().nullable().optional(),
-  startedAt: z.coerce.date(),
+  startedAt: requiredDate('startedAt'),
   // Optional: the server fills the signal envelope end. Mandatory when any
   // member signal is 'unreliable' (400 ENDED_AT_REQUIRED).
-  endedAt: z.coerce.date().optional(),
+  endedAt: optionalDate('endedAt').optional(),
   description: z.string().max(10_000).optional(),
   isBillable: z.boolean().optional(),
   hourlyRate: z.number().nonnegative().multipleOf(0.01).nullable().optional()

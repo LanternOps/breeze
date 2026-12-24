@@ -14,7 +14,7 @@
  * in the device's org, read fresh: a device moved mid-run reports against its
  * current org.
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
   oemUpdateReleaseResultSchema,
   oemUpdateRunResultSchema,
@@ -31,7 +31,11 @@ import {
   resolveProtectionRestoredAlerts,
   resolveReturnedDeviceAlerts,
 } from './alerts';
+import { biosUnchanged, biosUnchangedErrorCode, failBiosItems } from './biosUnchanged';
+import { oemRunStartedAt, powerReportedAtField, restartedSince } from './bootReading';
 import { consumesAttempt } from './occurrence';
+import { decideRebootAfterHeartbeat, scheduleRebootWhenFinished, techChoseRebootWhenFinished } from './rebootWhenFinished';
+import { parseStoredOemResult } from './storedResult';
 import { getLaneManifest } from './toolManifest';
 
 export const RESULT_UNPARSEABLE = 'result_unparseable';
@@ -51,6 +55,9 @@ async function loadDevice(deviceId: string) {
       orgId: devices.orgId,
       hardwareModel: deviceHardware.model,
       hardwareBiosVersion: deviceHardware.biosVersion,
+      lastSeenAt: devices.lastSeenAt,
+      uptimeSeconds: devices.uptimeSeconds,
+      powerReportedAt: powerReportedAtField,
     })
     .from(devices)
     .leftJoin(deviceHardware, eq(deviceHardware.deviceId, devices.id))
@@ -69,6 +76,7 @@ async function loadStatus(deviceId: string) {
       returnDeadlineAt: deviceOemUpdateStatus.returnDeadlineAt,
       occurrenceKey: deviceOemUpdateStatus.occurrenceKey,
       lastOutcome: deviceOemUpdateStatus.lastOutcome,
+      biosVersionBefore: deviceOemUpdateStatus.biosVersionBefore,
     })
     .from(deviceOemUpdateStatus)
     .where(eq(deviceOemUpdateStatus.deviceId, deviceId))
@@ -133,19 +141,45 @@ function disarmsMonitor(
   return !result.rebootRequired && !result.shutdownRequired;
 }
 
+/** Heartbeats come every minute. After two missed ones, the device may have restarted since the last. */
+const HEARTBEAT_CURRENT_MS = 2 * 60_000;
+
+/**
+ * What the device's last heartbeat says about a restart since the run started (#14713).
+ * The Dell tool restarts a device by itself, and the run's result can arrive after that
+ * restart: then the restart it asks for has happened.
+ */
+type RestartSinceRun = { restarted: 'yes' | 'no' | 'unknown'; startedAt: Date | null };
+
+function restartSinceRun(
+  device: NonNullable<Awaited<ReturnType<typeof loadDevice>>>,
+  command: { createdAt: Date | null; executedAt: Date | null },
+  now: Date,
+): RestartSinceRun {
+  const startedAt = oemRunStartedAt(command);
+  if (!startedAt) return { restarted: 'no', startedAt };
+  return { restarted: restartedSince(device, startedAt, new Date(now.getTime() - HEARTBEAT_CURRENT_MS)), startedAt };
+}
+
 function outcomeFields(
   parsed: OemUpdateRunResult | null,
   status: Awaited<ReturnType<typeof loadStatus>>,
   commandPayload: unknown,
   model: string | null,
   now: Date,
+  { restarted, startedAt }: RestartSinceRun,
 ) {
   if (!parsed) {
     return { lastOutcome: 'failed' as const, lastErrorCode: RESULT_UNPARSEABLE, installedCount: 0, failedCount: 0, updatedAt: now };
   }
   const { outcome, rebootRequired, items } = parsed;
-  const rebootOwed = rebootOwedBy(parsed);
-  const speaks = rebootOwed || speaksForRebootState(parsed);
+  const rebootAsked = rebootOwedBy(parsed);
+  const speaks = rebootAsked || speaksForRebootState(parsed);
+  // A restart after the run started is the one it asks for, and any owed from before.
+  const rebootOwed = rebootAsked && restarted !== 'yes';
+  // Not yet known: the clock starts with the run, so that a restart since then, once a
+  // heartbeat shows it, reads as later than the clock and ends the wait.
+  const owedSince = restarted === 'unknown' && startedAt ? startedAt : now;
   return {
     lastOutcome: outcome,
     lastErrorCode: parsed.errorCode,
@@ -153,7 +187,7 @@ function outcomeFields(
     installedCount: items.filter((item) => item.result === 'installed').length,
     failedCount: items.filter((item) => item.result === 'failed').length,
     // A run that applied nothing leaves an owed reboot exactly as it was.
-    ...(speaks ? { rebootRequired } : {}),
+    ...(speaks ? { rebootRequired: rebootRequired && restarted !== 'yes' } : {}),
     updatedAt: now,
     ...(outcome === 'not_supported'
       ? {
@@ -168,7 +202,7 @@ function outcomeFields(
     ...(SUCCESS_OUTCOMES.has(outcome) ? { lastSuccessAt: now } : {}),
     ...(COMPLETED_OUTCOMES.has(outcome) && !status?.firstCompletedAt ? { firstCompletedAt: now } : {}),
     ...(rebootOwed
-      ? (status?.rebootPendingSince ? {} : { rebootPendingSince: now })
+      ? (status?.rebootPendingSince ? {} : { rebootPendingSince: owedSince })
       : speaks ? { rebootPendingSince: null } : {}),
     ...(disarmsMonitor(parsed, status, commandPayload) ? { returnDeadlineAt: null, notReturnedAlertedAt: null } : {}),
   };
@@ -207,48 +241,6 @@ function takeoverFields(parsed: OemUpdateRunResult | null) {
   return {};
 }
 
-/**
- * Did the tech choose "reboot when finished" on this run? Run Now only: the
- * scheduler plans its own reboots (W06, W07). An unreadable payload is not consent.
- */
-function techChoseRebootWhenFinished(payload: unknown): boolean {
-  const { trigger, rebootControlled } = (payload ?? {}) as { trigger?: unknown; rebootControlled?: unknown };
-  return trigger === 'on_demand' && rebootControlled === true;
-}
-
-/**
- * Hands the reboot the run needs to the existing path, with the patch policy's
- * delay, deferral and prompt text, so it warns the user like any other. Runs with
- * no context held. A refusal leaves `reboot_pending_since` set, so the device reads
- * as waiting for a reboot rather than done.
- *
- * The reboot handler loads lazily so the agents router, which mounts the
- * verification route from this module, does not pull the command queue in at import.
- */
-async function scheduleRebootWhenFinished(deviceId: string, orgId: string): Promise<void> {
-  try {
-    const { executeReboot, resolveRebootPlan } = await import('../patchRebootHandler');
-    const plan = await withSystemDbAccessContext(() => resolveRebootPlan(deviceId));
-    const queued = await executeReboot(deviceId, 'Vendor updates finished and need a restart', {
-      delayMinutes: plan.delayMinutes,
-      deferral: plan.deferral,
-      promptText: plan.promptText,
-      expectedOrgId: orgId,
-      source: 'oem_updates',
-      commitBeforeDelivery: true,
-    });
-    if (!queued.success && queued.refusal === 'bitlocker_agent_too_old') {
-      // #13202: the device's patch policy suspends BitLocker before restarts
-      // and its agent is too old to. Expected, not a fault: no tracker event.
-      console.log(`[oemUpdates/results] reboot not sent (device=${deviceId}): ${queued.error}`);
-    } else if (!queued.success) {
-      report(new Error(queued.error ?? 'schedule_reboot was refused'), 'oem-updates-reboot-dispatch-refused', deviceId);
-    }
-  } catch (error) {
-    report(error, 'oem-updates-reboot-dispatch-failed', deviceId);
-  }
-}
-
 /** Never throws: a bad result must not break the transport that delivered it. */
 export async function applyOemUpdateResult(input: {
   commandId: string;
@@ -265,6 +257,8 @@ export async function applyOemUpdateResult(input: {
           type: deviceCommands.type,
           payload: deviceCommands.payload,
           submittedOrgId: deviceCommands.submittedOrgId,
+          createdAt: deviceCommands.createdAt,
+          executedAt: deviceCommands.executedAt,
         })
         .from(deviceCommands)
         .where(eq(deviceCommands.id, commandId))
@@ -309,21 +303,24 @@ export async function applyOemUpdateResult(input: {
       }
 
       const now = new Date();
+      const restart = restartSinceRun(device, command, now);
       await db
         .update(deviceOemUpdateStatus)
         .set({
-          ...outcomeFields(parsed, status, command.payload, device.hardwareModel ?? null, now),
+          ...outcomeFields(parsed, status, command.payload, device.hardwareModel ?? null, now, restart),
           ...attemptFields(parsed, status, command.payload),
           ...takeoverFields(parsed),
         })
         .where(and(eq(deviceOemUpdateStatus.deviceId, deviceId), eq(deviceOemUpdateStatus.lastCommandId, commandId)));
 
-      if (parsed?.rebootRequired && techChoseRebootWhenFinished(command.payload)) {
+      if (parsed?.rebootRequired && restart.restarted !== 'yes' && techChoseRebootWhenFinished(command.payload)) {
         // The tech agreed to restart a device in the org that asked. A device moved
         // mid-run keeps its pending clock instead, for its new owner to act on, and
         // that owner's history does not show the run, so the skip is logged here.
         if (command.submittedOrgId === device.orgId) {
-          runAfterDbContextCommit('oemUpdates.rebootWhenFinished', () => scheduleRebootWhenFinished(deviceId, device.orgId));
+          runAfterDbContextCommit('oemUpdates.rebootWhenFinished', () => (restart.restarted === 'unknown'
+            ? decideRebootAfterHeartbeat({ commandId, deviceId, orgId: device.orgId })
+            : scheduleRebootWhenFinished(deviceId, device.orgId)));
         } else {
           console.warn('[oemUpdates/results] no reboot: the device moved org during the run, or the run has no org stamp', {
             commandId,
@@ -388,9 +385,100 @@ export async function applyOemUpdateRelease(input: {
 }
 
 /**
+ * The run a non-current report may still be for (#14541): this device's vendor run
+ * that asked for BIOS or firmware, with no newer such run since. That run armed the
+ * not-returned monitor and recorded the BIOS version before; a later driver-only
+ * run, or one refused before the restart, did neither. Null otherwise.
+ */
+async function loadStagingRun(deviceId: string, commandId: string) {
+  const command = await loadRunCommand(commandId);
+  if (!command || command.deviceId !== deviceId || command.type !== CommandTypes.OEM_UPDATE_RUN) return null;
+  if (!askedForFlash(command.payload)) return null;
+  const [newer] = await db
+    .select({ newerFlashRunId: deviceCommands.id })
+    .from(deviceCommands)
+    .where(and(
+      eq(deviceCommands.deviceId, deviceId),
+      eq(deviceCommands.type, CommandTypes.OEM_UPDATE_RUN),
+      ne(deviceCommands.id, command.id),
+      // Compared in SQL: created_at keeps microseconds a JavaScript Date drops, so
+      // the run itself would read as newer than its own millisecond copy.
+      sql`${deviceCommands.createdAt} > (SELECT dc.created_at FROM device_commands dc WHERE dc.id = ${command.id})`,
+      sql`jsonb_exists_any(${deviceCommands.payload}->'categories', array['bios','firmware'])`,
+    ))
+    .limit(1);
+  return newer ? null : command;
+}
+
+async function loadRunCommand(commandId: string) {
+  const [command] = await db
+    .select({
+      id: deviceCommands.id,
+      deviceId: deviceCommands.deviceId,
+      type: deviceCommands.type,
+      payload: deviceCommands.payload,
+      result: deviceCommands.result,
+    })
+    .from(deviceCommands)
+    .where(eq(deviceCommands.id, commandId))
+    .limit(1);
+  return command;
+}
+
+/**
+ * The BIOS version the agent read after the restart is the one from before the run
+ * (#14541): the run's installed BIOS items become failed, with a reason that names
+ * the display on the models that need one. Written to the run's stored result, which
+ * the history reads, and to the status row when the run is still the current one.
+ * Only the agent's own reading counts: the inventory version may predate the restart.
+ */
+async function failUnchangedBios(input: {
+  commandId: string;
+  current: boolean;
+  deviceId: string;
+  lane: string | null;
+  model: string | null;
+  storedResult: unknown;
+}): Promise<void> {
+  const parsed = parseStoredOemResult(input.storedResult);
+  if (!parsed) {
+    // The run's result is not stored, or not readable: the report stands, the
+    // unchanged BIOS is not recorded on the run.
+    console.warn('[oemUpdates/results] BIOS unchanged after the restart, but the run result is unreadable', {
+      commandId: input.commandId,
+      deviceId: input.deviceId,
+    });
+    return;
+  }
+  const next = failBiosItems(parsed, biosUnchangedErrorCode(input.lane ?? parsed.lane, input.model));
+  if (!next) return;
+  const stored = (input.storedResult ?? {}) as Record<string, unknown>;
+  await db
+    .update(deviceCommands)
+    .set({ result: { ...stored, stdout: JSON.stringify(next) } })
+    .where(eq(deviceCommands.id, input.commandId));
+  if (!input.current) return;
+  await db
+    .update(deviceOemUpdateStatus)
+    .set({
+      lastOutcome: next.outcome,
+      lastErrorCode: next.errorCode,
+      installedCount: next.items.filter((item) => item.result === 'installed').length,
+      failedCount: next.items.filter((item) => item.result === 'failed').length,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(deviceOemUpdateStatus.deviceId, input.deviceId), eq(deviceOemUpdateStatus.lastCommandId, input.commandId)));
+}
+
+/**
  * The agent's post-reboot report. Records BitLocker's state and the BIOS version
  * next to the one from before the run. No write of protection state: Decision 8
- * is report and alert in v1. False when the report is not for the current run.
+ * is report and alert in v1. False when the report is for no run it can speak for.
+ *
+ * The report for the run that staged a BIOS or firmware update is kept even when a
+ * later run has become current (#14541): it gets version-after, BitLocker-after and
+ * the return deadline cleared, and the later run keeps its own outcome and reboot
+ * clock.
  *
  * An alert failure throws. The write is idempotent and createAlert dedupes, so the
  * route's 5xx makes the agent resend, and that is the only retry a report gets.
@@ -402,34 +490,43 @@ export async function applyOemUpdateVerification(input: {
   const { deviceId, verification } = input;
   const orgId = await withSystemDbAccessContext(async () => {
     const status = await loadStatus(deviceId);
-    if (!status || status.lastCommandId !== verification.commandId) {
-      console.warn('[oemUpdates/results] ignoring a verification for a run that is not current', {
-        commandId: verification.commandId,
-        deviceId,
-      });
-      return null;
-    }
+    if (!status) return ignoreVerification(verification.commandId, deviceId);
+    const current = status.lastCommandId === verification.commandId;
+    const stagingRun = current ? null : await loadStagingRun(deviceId, verification.commandId);
+    if (!current && !stagingRun) return ignoreVerification(verification.commandId, deviceId);
     const device = await loadDevice(deviceId);
     if (!device) return null;
 
     const now = new Date();
+    const verified = {
+      bitlockerAfter: verification.bitlockerAfter,
+      biosVersionAfter: verification.biosVersionAfter ?? device.hardwareBiosVersion ?? null,
+      verifiedAt: now,
+      // The device rebooted and checked in: the monitor is done.
+      returnDeadlineAt: null,
+      notReturnedAlertedAt: null,
+      updatedAt: now,
+    };
     await db
       .update(deviceOemUpdateStatus)
-      .set({
-        bitlockerAfter: verification.bitlockerAfter,
-        biosVersionAfter: verification.biosVersionAfter ?? device.hardwareBiosVersion ?? null,
-        verifiedAt: now,
-        // The device rebooted and checked in: the monitor and the reboot clock are done.
-        returnDeadlineAt: null,
-        notReturnedAlertedAt: null,
-        rebootRequired: false,
-        rebootPendingSince: null,
-        updatedAt: now,
-      })
+      // The current run's reboot clock is done too. A later run's is its own.
+      .set(current ? { ...verified, rebootRequired: false, rebootPendingSince: null } : verified)
       .where(and(
         eq(deviceOemUpdateStatus.deviceId, deviceId),
-        eq(deviceOemUpdateStatus.lastCommandId, verification.commandId),
+        // Unchanged since the read: a run dispatched meanwhile is not overwritten.
+        eq(deviceOemUpdateStatus.lastCommandId, status.lastCommandId ?? verification.commandId),
       ));
+
+    if (biosUnchanged(status.biosVersionBefore, verification.biosVersionAfter)) {
+      await failUnchangedBios({
+        commandId: verification.commandId,
+        current,
+        deviceId,
+        lane: status.lane,
+        model: device.hardwareModel ?? null,
+        storedResult: (stagingRun ?? (await loadRunCommand(verification.commandId)))?.result ?? null,
+      });
+    }
     return device.orgId;
   });
   if (!orgId) return false;
@@ -441,4 +538,9 @@ export async function applyOemUpdateVerification(input: {
     await resolveProtectionRestoredAlerts(deviceId);
   }
   return true;
+}
+
+function ignoreVerification(commandId: string, deviceId: string): null {
+  console.warn('[oemUpdates/results] ignoring a verification for a run that is not current', { commandId, deviceId });
+  return null;
 }

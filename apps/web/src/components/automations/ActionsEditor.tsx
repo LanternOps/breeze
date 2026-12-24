@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { useFormContext, useFieldArray, type FieldValues } from 'react-hook-form';
+import { useMemo, type ReactNode } from 'react';
+import { Controller, useFormContext, useFieldArray, type FieldValues } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useChannelTypeLabel } from './channelTypeLabel';
 import type { TFunction } from 'i18next';
@@ -12,9 +12,9 @@ type ScriptsT = TFunction<'scripts'>;
 // module for its default export) — a back-edge there would recreate the
 // circular-init hazard `automationActions.ts` documents for the shared
 // validators. Trivial one-line shapes; duplication is cheaper than the risk.
-export type Script = { id: string; name: string; runAs?: 'system' | 'user' | 'elevated' };
-export type NotificationChannel = { id: string; name: string; type: string };
-export type SoftwareCatalogItem = { id: string; name: string; vendor?: string };
+export type Script = { id: string; name: string; orgId?: string | null; runAs?: 'system' | 'user' | 'elevated' };
+export type NotificationChannel = { id: string; name: string; type: string; orgId?: string | null };
+export type SoftwareCatalogItem = { id: string; name: string; vendor?: string; orgId?: string | null };
 
 const getActionTypeOptions = (t: ScriptsT, allowAiTriage: boolean) => [
   { value: 'run_script', label: t('automationForm.actionTypes.runScript') },
@@ -45,6 +45,22 @@ export interface ActionsEditorProps {
   scripts?: Script[];
   notificationChannels?: NotificationChannel[];
   softwareCatalog?: SoftwareCatalogItem[];
+  /** The channel list was read, so a stored channel it lacks is called unknown. */
+  channelsLoaded?: boolean;
+  /** Shown under the script / software / channel select, e.g. that its list could not be read. */
+  scriptsNotice?: ReactNode;
+  softwareNotice?: ReactNode;
+  channelsNotice?: ReactNode;
+}
+
+/**
+ * The stored value when the list does not hold it (still loading, failed, or
+ * the entry is not listed). Without an option of its own the select would look
+ * empty while the form still held the value.
+ */
+export function UnlistedOption({ value, items, label }: { value: unknown; items: Array<{ id: string }>; label?: string }) {
+  if (typeof value !== 'string' || !value || items.some((item) => item.id === value)) return null;
+  return <option value={value}>{label ?? value}</option>;
 }
 
 /**
@@ -61,6 +77,10 @@ export default function ActionsEditor({
   scripts = [],
   notificationChannels = [],
   softwareCatalog = [],
+  channelsLoaded = false,
+  scriptsNotice,
+  softwareNotice,
+  channelsNotice,
 }: ActionsEditorProps) {
   const { t } = useTranslation('scripts');
   const channelTypeLabel = useChannelTypeLabel();
@@ -135,14 +155,17 @@ export default function ActionsEditor({
                         id={`action-${index}-script`}
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`${name}.${index}.scriptId`)}
+                        value={(watchActions?.[index]?.scriptId as string | undefined) ?? ''}
                       >
                         <option value="">{t('automationForm.placeholders.selectScript')}</option>
+                        <UnlistedOption value={watchActions?.[index]?.scriptId} items={scripts} />
                         {scripts.map((script) => (
                           <option key={script.id} value={script.id}>
                             {script.name}
                           </option>
                         ))}
                       </select>
+                      {scriptsNotice}
                       <label
                         htmlFor={`action-${index}-run-as`}
                         className="text-xs font-medium text-muted-foreground"
@@ -199,18 +222,31 @@ export default function ActionsEditor({
                       >
                         {t('automationForm.fields.notificationChannel')}
                       </label>
-                      <select
-                        id={`action-${index}-notification-channel`}
-                        className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                        {...register(`${name}.${index}.notificationChannelId`)}
-                      >
-                        <option value="">{t('automationForm.placeholders.selectChannel')}</option>
-                        {notificationChannels.map((channel) => (
-                          <option key={channel.id} value={channel.id}>
-                            {channel.name} ({channelTypeLabel(channel.type)})
-                          </option>
-                        ))}
-                      </select>
+                      <Controller
+                        control={control}
+                        name={`${name}.${index}.notificationChannelId`}
+                        render={({ field: channelField }) => (
+                          <select
+                            {...channelField}
+                            id={`action-${index}-notification-channel`}
+                            className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                            value={channelField.value ?? ''}
+                          >
+                            <option value="">{t('automationForm.placeholders.selectChannel')}</option>
+                            <UnlistedOption
+                              value={channelField.value}
+                              items={notificationChannels}
+                              label={channelsLoaded ? t('automationForm.failure.notify.unknownChannel', { id: channelField.value }) : undefined}
+                            />
+                            {notificationChannels.map((channel) => (
+                              <option key={channel.id} value={channel.id}>
+                                {channel.name} ({channelTypeLabel(channel.type)})
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      />
+                      {channelsNotice}
                     </div>
                   )}
 
@@ -296,14 +332,17 @@ export default function ActionsEditor({
                         id={`action-${index}-catalog`}
                         className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
                         {...register(`${name}.${index}.catalogId`)}
+                        value={(watchActions?.[index]?.catalogId as string | undefined) ?? ''}
                       >
                         <option value="">{t('automationForm.placeholders.selectSoftware')}</option>
+                        <UnlistedOption value={watchActions?.[index]?.catalogId} items={softwareCatalog} />
                         {softwareCatalog.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.vendor ? `${item.name} (${item.vendor})` : item.name}
                           </option>
                         ))}
                       </select>
+                      {softwareNotice}
                       <p className="text-xs text-muted-foreground">{t('automationForm.software.installLatestHint')}</p>
                     </div>
                   )}

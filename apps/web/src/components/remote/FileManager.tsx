@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   Folder,
   FolderPlus,
@@ -33,21 +33,25 @@ import { cn, leftPxClass, topPxClass, widthPercentClass } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
-import { buildBreadcrumbs, getParentPath, getPathRoot, isPathRoot, isWindowsPath, joinRemotePath } from './filePathUtils';
+import { showToast } from '../shared/Toast';
+import { buildBreadcrumbs, getParentPath, getPathBaseName, getPathRoot, isPathRoot, isInsideRemoteFolder, wouldReplaceParent,
+  isSameRemoteFolder, isWindowsPath, joinRemotePath, nameComparer, surelyOneName } from './filePathUtils';
 import {
-  copyFiles,
-  moveFiles,
-  deleteFiles,
+  isUnverifiedWrite,
   uploadFile,
   summarizeBulkResults,
+  bulkReasons,
   UnverifiedOperationError,
+  type FileOpResult,
 } from './fileOperations';
 import FolderPickerDialog from './FolderPickerDialog';
 import DeleteConfirmDialog from './DeleteConfirmDialog';
 import NewFolderDialog from './NewFolderDialog';
-import TrashView from './TrashView';
+import ReplaceNamesDialog from './ReplaceNamesDialog';
+import TrashView, { type PurgeNote } from './TrashView';
 import FileActivityPanel from './FileActivityPanel';
 import type { FileActivity } from './FileActivityPanel';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useTranslation } from 'react-i18next';
 import { AGENT_MAX_FILE_READ_BYTES, ERROR_CODES } from '@breeze/shared';
 import { i18n } from '@/lib/i18n';
@@ -117,6 +121,16 @@ const AGENT_REASON_CODES: ReadonlySet<string> = new Set([
   ERROR_CODES.AGENT_EXECUTION_FAILED,
 ]);
 
+/** The device may have done the work, and nobody can say: see `isUnverifiedWrite`. */
+const outcomeUnknown = (err: unknown): err is ActionError =>
+  err instanceof ActionError && isUnverifiedWrite(err.status, err.body);
+
+/** The most entries the agent lists. A copy or a move needs all names of its target. */
+const FULL_LISTING_LIMIT = 5000;
+
+/** A Finder alias that leads to a folder is listed as one, and is a file. */
+const isRealFolder = (entry: FileEntry) => entry.type === 'directory' && !entry.isAlias;
+
 function isUnverifiedBody(body: unknown): boolean {
   return typeof body === 'object' && body !== null
     && (body as { unverified?: unknown }).unverified === true;
@@ -170,10 +184,7 @@ function formatSize(bytes?: number): string {
 // Format date
 function formatDate(dateString?: string): string {
   if (!dateString) return '-';
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-
-  return date.toLocaleDateString(undefined, {
+  return formatDateTime(dateString, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -197,6 +208,8 @@ export default function FileManager({
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [directoryLoad, setDirectoryLoad] = useState<'navigate' | 'refresh' | null>(null);
   const loading = directoryLoad !== null;
+  // The folder holds more than the device listed.
+  const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState<{ message: string; path: string } | null>(null);
   const canWriteToCurrentFolder = !loading && error === null && pathInputValue === currentPath;
   const isWindows = osType ? osType.toLowerCase() === 'windows' : isWindowsPath(initialPath);
@@ -205,18 +218,30 @@ export default function FileManager({
   const [isDragging, setIsDragging] = useState(false);
   const [sortBy, setSortBy] = useState<'name' | 'size' | 'modified'>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  /** A copy or a move that waits for an answer: `taken` are the items whose name exists in the folder. */
+  const [replaceQuestion, setReplaceQuestion] = useState<{
+    action: 'copy' | 'move' | 'upload'; folder: string; names: string[]; answer: (choice: 'replace' | 'skip') => void;
+  } | null>(null);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const [folderPickerMode, setFolderPickerMode] = useState<'copy' | 'move'>('copy');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showNewFolder, setShowNewFolder] = useState(false);
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
+  const [purgeNotes, setPurgeNotes] = useState<PurgeNote[]>([]);
   const [showActivity, setShowActivity] = useState(false);
   const [operationLoading, setOperationLoading] = useState(false);
+  // One target is read, and one question asked, at a time.
+  const canUpload = canWriteToCurrentFolder && !operationLoading;
   const [activities, setActivities] = useState<FileActivity[]>([]);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; entry: FileEntry } | null>(null);
   const [drives, setDrives] = useState<DriveInfo[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Where a Shift-click starts its range: the item clicked before in this folder.
+  const selectionAnchor = useRef<string | null>(null);
+  // What the open dialog names, and so what is sent. Taken when it opens: the
+  // list behind it can be read again while the question is being answered.
+  const [dialogItems, setDialogItems] = useState<FileEntry[]>([]);
   const directoryRequestId = useRef(0);
   const displayedDirectory = useRef({ path: initialPath, navigating: false });
 
@@ -228,7 +253,40 @@ export default function FileManager({
   // the same controller but is NOT a user cancel).
   const cancelledTransfersRef = useRef<Set<string>>(new Set());
 
+  const clearSelection = useCallback(() => {
+    selectionAnchor.current = null;
+    setSelectedItems(new Set());
+    setContextMenu(null);
+  }, []);
+
+  const toggleSelected = useCallback((path: string) => {
+    selectionAnchor.current = path;
+    setSelectedItems(prev => {
+      const next = new Set(prev);
+      if (!next.delete(path)) next.add(path);
+      return next;
+    });
+  }, []);
+
   // Fetch directory contents
+  // Why the device did not list a folder.
+  const listingError = async (response: Response): Promise<Error> => {
+    const json = await response.json().catch(() => ({ error: t('fileManager.errors.loadDirectory') }));
+    // The API rides a stable `code` (e.g. DEVICE_OFFLINE, DEVICE_UNREACHABLE
+    // — shared ERROR_CODES, #6317) alongside an English `error` string.
+    // Prefer the localized copy for the code when one exists; fall back to
+    // the server's English string, then the generic fallback.
+    // An agent-side failure keeps the agent's own reason (a folder that
+    // does not exist, a denied path) the same way the mutations do: the
+    // code's translation says the agent could not be reached (#12800).
+    const code: unknown = json?.code;
+    const reason = typeof code === 'string' ? agentReason(code, '', json) : undefined;
+    const translated = typeof code === 'string' && i18n.exists(`errors:${code}`)
+      ? i18n.t(/* i18n-dynamic */ `errors:${code}`)
+      : undefined;
+    return new Error(reason || translated || json.error || t('fileManager.errors.loadDirectory'));
+  };
+
   const fetchDirectory = useCallback(async (path: string, mode: 'navigate' | 'refresh' = 'navigate') => {
     const directory = displayedDirectory.current;
     // A completed write may have started in a folder the user has since left.
@@ -236,31 +294,17 @@ export default function FileManager({
     const requestId = ++directoryRequestId.current;
     directory.navigating = mode === 'navigate';
     setDirectoryLoad(mode);
-    setSelectedItems(new Set());
+    clearSelection();
 
     try {
-      const params = new URLSearchParams({ path });
-      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
-      if (!response.ok) {
-        const json = await response.json().catch(() => ({ error: t('fileManager.errors.loadDirectory') }));
-        // The API rides a stable `code` (e.g. DEVICE_OFFLINE, DEVICE_UNREACHABLE
-        // — shared ERROR_CODES, #6317) alongside an English `error` string.
-        // Prefer the localized copy for the code when one exists; fall back to
-        // the server's English string, then the generic fallback.
-        // An agent-side failure keeps the agent's own reason (a folder that
-        // does not exist, a denied path) the same way the mutations do: the
-        // code's translation says the agent could not be reached (#12800).
-        const code: unknown = json?.code;
-        const reason = typeof code === 'string' ? agentReason(code, '', json) : undefined;
-        const translated = typeof code === 'string' && i18n.exists(`errors:${code}`)
-          ? i18n.t(/* i18n-dynamic */ `errors:${code}`)
-          : undefined;
-        throw new Error(reason || translated || json.error || t('fileManager.errors.loadDirectory'));
-      }
+      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${new URLSearchParams({ path })}`);
+      if (!response.ok) throw await listingError(response);
       const json = await response.json();
       if (requestId !== directoryRequestId.current) return;
       const entriesData = Array.isArray(json.data) ? json.data : [];
       setEntries(entriesData);
+      setTruncated(json.truncated === true);
+      clearSelection();
       // Prefer the path the agent actually listed: navigating into a macOS
       // Finder alias lands on the alias's target, and uploads/breadcrumbs must
       // follow it there rather than stay on the alias file.
@@ -276,13 +320,15 @@ export default function FileManager({
       onError?.(message);
       setError({ message, path });
       setEntries([]);
+      setTruncated(false);
+      clearSelection();
     } finally {
       if (requestId === directoryRequestId.current) {
         directory.navigating = false;
         setDirectoryLoad(null);
       }
     }
-  }, [deviceId, onError]);
+  }, [deviceId, onError, clearSelection]);
 
   // Navigate to directory
   const navigateTo = useCallback((path: string) => {
@@ -304,6 +350,36 @@ export default function FileManager({
     navigateTo(initialPath);
   }, [initialPath, navigateTo]);
 
+  // The entries of the open folder, in the order shown.
+  const shownEntries = useMemo(() => [...entries].sort((a, b) => {
+    // Directories first
+    if (a.type !== b.type) {
+      return a.type === 'directory' ? -1 : 1;
+    }
+
+    let comparison = 0;
+    switch (sortBy) {
+      case 'name':
+        comparison = a.name.localeCompare(b.name);
+        break;
+      case 'size':
+        comparison = (a.size || 0) - (b.size || 0);
+        break;
+      case 'modified':
+        comparison = new Date(a.modified || 0).getTime() - new Date(b.modified || 0).getTime();
+        break;
+    }
+
+    return sortOrder === 'asc' ? comparison : -comparison;
+  }), [entries, sortBy, sortOrder]);
+
+  // What an action acts on: entries that are shown as selected, nothing else.
+  // Never read `selectedItems` for that, it can hold paths that are not shown.
+  const selectedEntries = useMemo(
+    () => (loading ? [] : shownEntries.filter(e => selectedItems.has(e.path))),
+    [loading, shownEntries, selectedItems],
+  );
+
   // Handle item click
   const handleItemClick = useCallback((entry: FileEntry, event: React.MouseEvent) => {
     if (entry.type === 'directory') {
@@ -311,39 +387,23 @@ export default function FileManager({
     } else {
       // Toggle selection
       if (event.ctrlKey || event.metaKey) {
-        setSelectedItems(prev => {
-          const newSet = new Set(prev);
-          if (newSet.has(entry.path)) {
-            newSet.delete(entry.path);
-          } else {
-            newSet.add(entry.path);
-          }
-          return newSet;
-        });
+        toggleSelected(entry.path);
       } else if (event.shiftKey) {
-        // Range selection
-        const sortedEntries = getSortedEntries();
-        const fileEntries = sortedEntries.filter(e => e.type === 'file');
+        // Range selection, from the item clicked before in this folder
+        const fileEntries = shownEntries.filter(e => e.type === 'file');
         const currentIndex = fileEntries.findIndex(e => e.path === entry.path);
-        const lastSelected = Array.from(selectedItems).pop();
-        const lastIndex = lastSelected ? fileEntries.findIndex(e => e.path === lastSelected) : 0;
-
-        const start = Math.min(currentIndex, lastIndex);
-        const end = Math.max(currentIndex, lastIndex);
-
-        const newSelection = new Set<string>();
-        for (let i = start; i <= end; i++) {
-          const entry = fileEntries[i];
-          if (entry) {
-            newSelection.add(entry.path);
-          }
-        }
-        setSelectedItems(newSelection);
+        const anchorIndex = fileEntries.findIndex(e => e.path === selectionAnchor.current);
+        const from = anchorIndex === -1 ? currentIndex : anchorIndex;
+        setSelectedItems(new Set(
+          fileEntries.slice(Math.min(currentIndex, from), Math.max(currentIndex, from) + 1).map(e => e.path),
+        ));
+        if (anchorIndex === -1) selectionAnchor.current = entry.path;
       } else {
+        selectionAnchor.current = entry.path;
         setSelectedItems(new Set([entry.path]));
       }
     }
-  }, [navigateTo, selectedItems]);
+  }, [navigateTo, shownEntries, toggleSelected]);
 
   // Initiate file download
   const initiateDownload = useCallback(async (entry: FileEntry) => {
@@ -448,12 +508,14 @@ export default function FileManager({
     }
   }, [initiateDownload]);
 
-  // Handle file upload
-  const handleUpload = useCallback(async (files: FileList) => {
-    if (!canWriteToCurrentFolder) return;
+  // Files on their way, or waiting for it: the device does not list them yet.
+  const pendingUploads = useRef(new Map<string, { folder: string; name: string }>());
 
-    for (const file of Array.from(files)) {
-      const transferId = randomUuid();
+  // Writes files to the device. What exists under their names is replaced, so `sendTo` asks first.
+  const uploadFiles = useCallback(async (files: File[], folder: string) => {
+    const queue = files.map((file) => ({ file, transferId: randomUuid() }));
+    for (const { file, transferId } of queue) pendingUploads.current.set(transferId, { folder, name: file.name });
+    for (const { file, transferId } of queue) {
       const controller = new AbortController();
       transferControllersRef.current.set(transferId, controller);
 
@@ -495,7 +557,7 @@ export default function FileManager({
         ));
 
         // Upload file content to agent via system tools API
-        const remotePath = joinRemotePath(currentPath, file.name);
+        const remotePath = joinRemotePath(folder, file.name);
 
         // Large files transit API → DB → WS → agent → disk; allow up to 2 minutes.
         // The watchdog shares the transfer's controller so user cancel and
@@ -505,7 +567,7 @@ export default function FileManager({
           await uploadFile(
             deviceId,
             { path: remotePath, content, encoding: 'base64' },
-            { signal: controller.signal },
+            { signal: controller.signal, unknown: t('fileManager.errors.uploadUnknown') },
           );
         } finally {
           clearTimeout(uploadTimeout);
@@ -539,6 +601,7 @@ export default function FileManager({
               ? { ...item, status: 'unverified', error: timeoutMessage }
               : item
           ));
+          refreshDirectory(currentPath);
           continue;
         }
         const message = error instanceof Error ? error.message : t('fileManager.errors.upload');
@@ -547,32 +610,26 @@ export default function FileManager({
         setTransfers(prev => prev.map(t =>
           t.id === transferId ? { ...t, status, error: message } : t
         ));
+        // The device may have written it: show what is there now.
+        if (status === 'unverified') refreshDirectory(currentPath);
       } finally {
+        pendingUploads.current.delete(transferId);
         transferControllersRef.current.delete(transferId);
         cancelledTransfersRef.current.delete(transferId);
       }
     }
-  }, [deviceId, currentPath, refreshDirectory, canWriteToCurrentFolder]);
+  }, [deviceId, currentPath, refreshDirectory]);
 
   // Handle drag and drop
   const handleDragOver = useCallback((event: React.DragEvent) => {
     event.preventDefault();
-    if (canWriteToCurrentFolder) setIsDragging(true);
-  }, [canWriteToCurrentFolder]);
+    if (canUpload) setIsDragging(true);
+  }, [canUpload]);
 
   const handleDragLeave = useCallback((event: React.DragEvent) => {
     event.preventDefault();
     setIsDragging(false);
   }, []);
-
-  const handleDrop = useCallback((event: React.DragEvent) => {
-    event.preventDefault();
-    setIsDragging(false);
-
-    if (event.dataTransfer.files.length > 0) {
-      handleUpload(event.dataTransfer.files);
-    }
-  }, [handleUpload]);
 
   // Cancel an in-flight transfer. This aborts the browser-side request only:
   // there is no device-side cancellation on the single-shot file_read /
@@ -605,33 +662,6 @@ export default function FileManager({
     setTransfers(prev => prev.filter(t => t.id !== transferId));
   }, []);
 
-  // Sort entries
-  const getSortedEntries = useCallback(() => {
-    const sorted = [...entries].sort((a, b) => {
-      // Directories first
-      if (a.type !== b.type) {
-        return a.type === 'directory' ? -1 : 1;
-      }
-
-      let comparison = 0;
-      switch (sortBy) {
-        case 'name':
-          comparison = a.name.localeCompare(b.name);
-          break;
-        case 'size':
-          comparison = (a.size || 0) - (b.size || 0);
-          break;
-        case 'modified':
-          comparison = new Date(a.modified || 0).getTime() - new Date(b.modified || 0).getTime();
-          break;
-      }
-
-      return sortOrder === 'asc' ? comparison : -comparison;
-    });
-
-    return sorted;
-  }, [entries, sortBy, sortOrder]);
-
   // Toggle sort
   const toggleSort = useCallback((column: 'name' | 'size' | 'modified') => {
     if (sortBy === column) {
@@ -644,14 +674,13 @@ export default function FileManager({
 
   // Download selected files
   const downloadSelected = useCallback(() => {
-    const selectedEntries = entries.filter(e => selectedItems.has(e.path) && e.type === 'file');
     for (const entry of selectedEntries) {
-      initiateDownload(entry);
+      if (entry.type === 'file') initiateDownload(entry);
     }
-  }, [entries, selectedItems, initiateDownload]);
+  }, [selectedEntries, initiateDownload]);
 
   // Add activity log entry
-  const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string) => {
+  const addActivity = useCallback((action: FileActivity['action'], paths: string[], result: FileActivity['result'], error?: string, note?: string) => {
     setActivities(prev => [{
       id: randomUuid(),
       timestamp: new Date().toISOString(),
@@ -659,70 +688,230 @@ export default function FileManager({
       paths,
       result,
       error,
+      note,
     }, ...prev]);
   }, []);
 
-  // Handle copy to destination
-  const handleCopyTo = useCallback(async (destPath: string) => {
-    setShowFolderPicker(false);
+  // Copy, move and delete answer 200 with one result per item: a refused item is
+  // in the results, not in the status. What did not work is said in a toast and,
+  // item by item, in the Activity list, which opens for it.
+  const runBulk = useCallback(async (action: 'copy' | 'move' | 'delete', paths: string[], body: unknown) => {
+    const fallback = {
+      copy: t('fileManager.errors.copy'),
+      move: t('fileManager.errors.move'),
+      delete: t('fileManager.errors.delete'),
+    }[action];
     setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
     try {
-      const items = selectedPaths.map(sourcePath => ({
-        sourcePath,
-        destPath: joinRemotePath(destPath, sourcePath.split('/').pop() || sourcePath.split('\\').pop() || 'file'),
-      }));
-      const response = await copyFiles(deviceId, items);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('copy', selectedPaths, result, summary);
+      const { results } = await runAction<{ results: FileOpResult[] }>({
+        request: () => fetchWithAuth(`/system-tools/devices/${deviceId}/files/${action}`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        errorFallback: fallback,
+        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
+        friendly: agentReason,
+        parseSuccess: (data) => {
+          const parsed = data as { results?: unknown };
+          if (!Array.isArray(parsed?.results)) throw new Error('no results');
+          return { results: parsed.results as FileOpResult[] };
+        },
+      });
+      const { result } = summarizeBulkResults(results);
+      const withLinks = results.filter((item) => (item.skippedLinks ?? 0) > 0);
+      const linksLeftOut = (count: number) => t('fileManager.outcome.linksLeftOut', { links: formatNumber(count) });
+      const note = withLinks.map((item) =>
+        `${getPathBaseName(item.sourcePath ?? '')}: ${linksLeftOut(item.skippedLinks!)}`).join('\n') || undefined;
+      if (note) {
+        showToast({ type: 'warning', message: linksLeftOut(withLinks.reduce((sum, item) => sum + item.skippedLinks!, 0)) });
+        setShowActivity(true);
+      }
+      if (result === 'success') {
+        addActivity(action, paths, result, undefined, note);
+      } else {
+        const problems = results.filter((item) => item.status === 'failure' || item.unverified);
+        const counts = {
+          failed: formatNumber(problems.filter((item) => !item.unverified).length),
+          unverified: formatNumber(problems.filter((item) => item.unverified).length),
+          total: formatNumber(results.length),
+        };
+        const failed = {
+          copy: t('fileManager.outcome.copyFailed', counts),
+          move: t('fileManager.outcome.moveFailed', counts),
+          delete: t('fileManager.outcome.deleteFailed', counts),
+        }[action];
+        const unconfirmed = t('fileManager.outcome.unverified', counts);
+        const message = result === 'unverified'
+          ? unconfirmed
+          : problems.some((item) => item.unverified) ? `${failed} ${unconfirmed}` : failed;
+        const reasons = bulkReasons(results, (item) => getPathBaseName(item.sourcePath ?? item.path ?? ''), fallback);
+        showToast({ type: 'error', message, detail: reasons[0] });
+        addActivity(action, paths, result, reasons.join('\n'), note);
+        setShowActivity(true);
+      }
       refreshDirectory(currentPath);
-      setSelectedItems(new Set());
     } catch (err) {
-      addActivity('copy', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.copy'));
+      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
+      if (outcomeUnknown(err)) {
+        const count = formatNumber(paths.length);
+        const message = t('fileManager.outcome.unverified', { unverified: count, total: count });
+        showToast({ type: 'error', message });
+        addActivity(action, paths, 'unverified', message);
+        setShowActivity(true);
+        refreshDirectory(currentPath);
+        return;
+      }
+      handleActionError(err, fallback);
+      addActivity(action, paths, 'failure', err instanceof ActionError ? err.message : fallback);
+      setShowActivity(true);
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+  }, [deviceId, currentPath, refreshDirectory, addActivity, t]);
 
-  // Handle move to destination
-  const handleMoveTo = useCallback(async (destPath: string) => {
-    setShowFolderPicker(false);
+  const intoFolder = (paths: string[], folder: string) => ({
+    items: paths.map((sourcePath) => ({ sourcePath, destPath: joinRemotePath(folder, getPathBaseName(sourcePath)) })),
+  });
+
+  /** Why the items cannot go to `folder`, or null: they are there already, or it lies in one of them. */
+  const targetProblem = (folder: string, paths: string[]): string | null => {
+    if (paths.some((path) => isInsideRemoteFolder(folder, path, osType))) return t('fileManager.errors.intoItself');
+    if (paths.some((path) => isSameRemoteFolder(getParentPath(path), folder, osType))) return t('fileManager.errors.sameFolder');
+    if (paths.some((path) => wouldReplaceParent(path, folder, osType))) return t('fileManager.errors.replacesParent');
+    return null;
+  };
+
+  /**
+   * Sends items to a folder of the device. The device replaces what it finds
+   * under the same name without a word, so the folder is read first and the
+   * names that exist there are asked about. What cannot be known is not sent.
+   */
+  const sendTo = async <T,>(
+    action: 'copy' | 'move' | 'upload',
+    chosenFolder: string,
+    chosen: T[],
+    { nameOf, labelOf = nameOf, problem, isFolder, send }: {
+      /** The name the item gets in the folder. */
+      nameOf: (item: T) => string;
+      /** What the Activity list calls it. */
+      labelOf?: (item: T) => string;
+      problem?: (folder: string) => string | null;
+      /** For a move: the device does not move a folder onto a folder, so those are left out. */
+      isFolder?: (item: T) => boolean;
+      send: (items: T[], folder: string) => void;
+    },
+  ) => {
+    const refuse = (message: string, detail?: string, items = chosen) => {
+      showToast({ type: 'error', message, detail });
+      addActivity(action, items.map(labelOf), 'failure', detail ? `${message}\n${detail}` : message);
+      setShowActivity(true);
+    };
     setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
+    // An upload that ends while the folder is read may be in neither the answer
+    // nor the uploads that are left afterwards.
+    const uploadsBefore = [...pendingUploads.current.values()];
+    let folder = chosenFolder;
+    let present: FileEntry[];
     try {
-      const items = selectedPaths.map(sourcePath => ({
-        sourcePath,
-        destPath: joinRemotePath(destPath, sourcePath.split('/').pop() || sourcePath.split('\\').pop() || 'file'),
-      }));
-      const response = await moveFiles(deviceId, items);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('move', selectedPaths, result, summary);
-      refreshDirectory(currentPath);
-      setSelectedItems(new Set());
+      const params = new URLSearchParams({ path: chosenFolder, limit: String(FULL_LISTING_LIMIT) });
+      const response = await fetchWithAuth(`/system-tools/devices/${deviceId}/files?${params}`);
+      if (!response.ok) throw await listingError(response);
+      const json = await response.json();
+      if (!Array.isArray(json.data)) throw new Error(t('fileManager.errors.loadDirectory'));
+      if (json.truncated === true) {
+        refuse(t('fileManager.errors.targetTooLarge'));
+        return;
+      }
+      // The device may have followed an alias to the real folder.
+      if (typeof json.path === 'string' && json.path) folder = json.path;
+      present = json.data as FileEntry[];
     } catch (err) {
-      addActivity('move', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.move'));
+      console.error('[FileManager] Failed to read the target folder:', err);
+      refuse(t('fileManager.errors.readTarget'), err instanceof Error ? err.message : undefined);
+      return;
     } finally {
       setOperationLoading(false);
     }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+    const found = problem?.(folder);
+    if (found) {
+      refuse(found);
+      return;
+    }
+    const surely = surelyOneName(folder, osType);
+    const folders = new Set(present.filter(isRealFolder).map((entry) => surely(entry.name)));
+    const stays = (item: T) => isFolder?.(item) === true && folders.has(surely(nameOf(item)));
+    const left = chosen.filter(stays);
+    const items = chosen.filter((item) => !stays(item));
+    if (left.length > 0) refuse(t('fileManager.errors.folderExists'), left.map(nameOf).join('\n'), left);
+    if (items.length === 0) return;
+    const comparable = nameComparer(folder, osType);
+    const onTheirWay = [...uploadsBefore, ...pendingUploads.current.values()]
+      .filter((upload) => isSameRemoteFolder(upload.folder, folder, osType))
+      .map((upload) => upload.name);
+    const names = new Set([...present.map((entry) => entry.name), ...onTheirWay].map(comparable));
+    const free: T[] = [];
+    const taken: T[] = [];
+    for (const item of items) {
+      const name = comparable(nameOf(item));
+      (names.has(name) ? taken : free).push(item);
+      // Of two items that get one name, the second would replace the first.
+      names.add(name);
+    }
+    if (taken.length === 0) {
+      send(items, folder);
+      return;
+    }
+    setReplaceQuestion({
+      action,
+      folder,
+      names: taken.map(nameOf),
+      answer: (choice) => {
+        setReplaceQuestion(null);
+        const wanted = choice === 'replace' ? items : free;
+        if (wanted.length > 0) send(wanted, folder);
+      },
+    });
+  };
 
-  // Handle delete confirmation
-  const handleDelete = useCallback(async (permanent: boolean) => {
+  const sendInto = (action: 'copy' | 'move', chosenFolder: string) => {
+    setShowFolderPicker(false);
+    const paths = dialogItems.map((item) => item.path);
+    const folders = new Set(dialogItems.filter(isRealFolder).map((item) => item.path));
+    void sendTo(action, chosenFolder, paths, {
+      nameOf: getPathBaseName,
+      labelOf: (path) => path,
+      problem: (folder) => targetProblem(folder, paths),
+      isFolder: action === 'move' ? (path) => folders.has(path) : undefined,
+      send: (wanted, folder) => void runBulk(action, wanted, intoFolder(wanted, folder)),
+    });
+  };
+
+  const handleUpload = (files: File[]) => {
+    if (files.length === 0) return;
+    if (!canUpload) {
+      showToast({ type: 'error', message: t('fileManager.errors.uploadNotNow') });
+      return;
+    }
+    void sendTo('upload', currentPath, files, {
+      nameOf: (file) => file.name,
+      send: (wanted, folder) => void uploadFiles(wanted, folder),
+    });
+  };
+
+  const handleDrop = (event: React.DragEvent) => {
+    event.preventDefault();
+    setIsDragging(false);
+    handleUpload(Array.from(event.dataTransfer.files));
+  };
+
+  const handleCopyTo = (folder: string) => sendInto('copy', folder);
+  const handleMoveTo = (folder: string) => sendInto('move', folder);
+
+  const handleDelete = (permanent: boolean) => {
     setShowDeleteConfirm(false);
-    setOperationLoading(true);
-    const selectedPaths = Array.from(selectedItems);
-    try {
-      const response = await deleteFiles(deviceId, selectedPaths, permanent);
-      const { result, summary } = summarizeBulkResults(response.results);
-      addActivity('delete', selectedPaths, result, summary);
-      refreshDirectory(currentPath);
-      setSelectedItems(new Set());
-    } catch (err) {
-      addActivity('delete', selectedPaths, 'failure', err instanceof Error ? err.message : t('fileManager.errors.delete'));
-    } finally {
-      setOperationLoading(false);
-    }
-  }, [deviceId, selectedItems, currentPath, refreshDirectory, addActivity]);
+    const paths = dialogItems.map((item) => item.path);
+    void runBulk('delete', paths, { paths, permanent });
+  };
 
   // Create a folder in the current directory
   const handleCreateFolder = useCallback(async (name: string) => {
@@ -737,6 +926,8 @@ export default function FileManager({
         }),
         errorFallback: fallback,
         successMessage: t('fileManager.newFolder.created', { name }),
+        // Told below, in words that say it is not known.
+        suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
         friendly: agentReason,
       });
       addActivity('mkdir', [path], 'success');
@@ -744,9 +935,13 @@ export default function FileManager({
       refreshDirectory(currentPath);
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      handleActionError(err, fallback);
-      const message = err instanceof Error ? err.message : fallback;
-      if (err instanceof ActionError && isUnverifiedBody(err.body)) {
+      const unknown = outcomeUnknown(err);
+      const message = unknown
+        ? t('fileManager.outcome.unverified', { unverified: formatNumber(1), total: formatNumber(1) })
+        : err instanceof Error ? err.message : fallback;
+      if (unknown) showToast({ type: 'error', message });
+      else handleActionError(err, fallback);
+      if (unknown) {
         // The folder may exist by now, so the listing is the way to find out.
         addActivity('mkdir', [path], 'unverified', message);
         setShowNewFolder(false);
@@ -773,32 +968,41 @@ export default function FileManager({
     return () => document.removeEventListener('click', handleClick);
   }, []);
 
+  const openFolderPicker = useCallback((mode: 'copy' | 'move', items: FileEntry[]) => {
+    setDialogItems(items);
+    setFolderPickerMode(mode);
+    setShowFolderPicker(true);
+  }, []);
+
+  const openDeleteConfirm = useCallback((items: FileEntry[]) => {
+    setDialogItems(items);
+    setShowDeleteConfirm(true);
+  }, []);
+
   // Context menu actions
   const contextCopyTo = useCallback(() => {
     if (contextMenu) {
       setSelectedItems(new Set([contextMenu.entry.path]));
-      setFolderPickerMode('copy');
-      setShowFolderPicker(true);
+      openFolderPicker('copy', [contextMenu.entry]);
       setContextMenu(null);
     }
-  }, [contextMenu]);
+  }, [contextMenu, openFolderPicker]);
 
   const contextMoveTo = useCallback(() => {
     if (contextMenu) {
       setSelectedItems(new Set([contextMenu.entry.path]));
-      setFolderPickerMode('move');
-      setShowFolderPicker(true);
+      openFolderPicker('move', [contextMenu.entry]);
       setContextMenu(null);
     }
-  }, [contextMenu]);
+  }, [contextMenu, openFolderPicker]);
 
   const contextDelete = useCallback(() => {
     if (contextMenu) {
       setSelectedItems(new Set([contextMenu.entry.path]));
-      setShowDeleteConfirm(true);
+      openDeleteConfirm([contextMenu.entry]);
       setContextMenu(null);
     }
-  }, [contextMenu]);
+  }, [contextMenu, openDeleteConfirm]);
 
   // Initial load
   useEffect(() => {
@@ -842,17 +1046,21 @@ export default function FileManager({
             ref={fileInputRef}
             type="file"
             multiple
-            disabled={!canWriteToCurrentFolder}
+            disabled={!canUpload}
             className="hidden"
-            onChange={(e) => e.target.files && handleUpload(e.target.files)}
+            onChange={(e) => {
+              handleUpload(Array.from(e.target.files ?? []));
+              // Choosing the same file again, after Cancel say, is a new choice.
+              e.target.value = '';
+            }}
           />
 
-          {selectedItems.size > 0 && (
+          {selectedEntries.length > 0 && (
             <>
-              <span className="text-xs text-muted-foreground">{t('fileManager.selectedCount', { count: selectedItems.size })}</span>
+              <span className="text-xs text-muted-foreground">{t('fileManager.selectedCount', { count: selectedEntries.length })}</span>
               <button
                 type="button"
-                onClick={() => { setFolderPickerMode('copy'); setShowFolderPicker(true); }}
+                onClick={() => openFolderPicker('copy', selectedEntries)}
                 disabled={operationLoading}
                 className="flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
               >
@@ -861,7 +1069,7 @@ export default function FileManager({
               </button>
               <button
                 type="button"
-                onClick={() => { setFolderPickerMode('move'); setShowFolderPicker(true); }}
+                onClick={() => openFolderPicker('move', selectedEntries)}
                 disabled={operationLoading}
                 className="flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
               >
@@ -870,7 +1078,7 @@ export default function FileManager({
               </button>
               <button
                 type="button"
-                onClick={() => setShowDeleteConfirm(true)}
+                onClick={() => openDeleteConfirm(selectedEntries)}
                 disabled={operationLoading}
                 className="flex h-8 items-center gap-1.5 rounded-md border border-red-600/30 px-3 text-sm font-medium text-red-400 hover:bg-red-600/10 disabled:opacity-50"
               >
@@ -927,7 +1135,7 @@ export default function FileManager({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            disabled={!canWriteToCurrentFolder}
+            disabled={!canUpload}
             className="flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
             <Upload className="h-4 w-4" />
@@ -1080,18 +1288,25 @@ export default function FileManager({
       {/* File List + Activity sidebar */}
       <div className="flex flex-1 min-h-0">
       {showTrash ? (
-        <TrashView deviceId={deviceId} onRestore={() => { refreshDirectory(currentPath); addActivity('restore', [], 'success'); }} />
+        <TrashView deviceId={deviceId} purgeNotes={purgeNotes} onPurgeNotes={setPurgeNotes} onRestore={({ paths, result, error: reason }) => {
+          refreshDirectory(currentPath);
+          addActivity('restore', paths, result, reason);
+          if (result !== 'success') setShowActivity(true);
+        }} onPurgeLeft={({ paths, error: reason }) => {
+          addActivity('purge', paths, 'failure', reason);
+          setShowActivity(true);
+        }} />
       ) : (
         <div
           className={cn(
             'flex-1 overflow-auto',
-            isDragging && canWriteToCurrentFolder && 'ring-2 ring-primary ring-inset'
+            isDragging && canUpload && 'ring-2 ring-primary ring-inset'
           )}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
-          {isDragging && canWriteToCurrentFolder && (
+          {isDragging && canUpload && (
             <div className="absolute inset-0 flex items-center justify-center bg-primary/10 z-10">
               <div className="flex flex-col items-center gap-2 text-primary">
                 <Upload className="h-12 w-12" />
@@ -1100,29 +1315,37 @@ export default function FileManager({
             </div>
           )}
 
+          {truncated && !loading && !error && (
+            <p className="border-b bg-warning/10 px-4 py-2 text-sm text-warning" data-testid="folder-truncated">
+              {t('fileManager.truncated', { count: entries.length })}
+            </p>
+          )}
+
           <table className="min-w-full divide-y">
             <thead className="bg-muted/40 sticky top-0">
               <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3 w-8">
-                  {entries.length > 0 && (
-                    <div
-                      className="cursor-pointer"
+                  {!loading && entries.length > 0 && (
+                    <button
+                      type="button"
+                      role="checkbox"
+                      aria-checked={
+                        selectedEntries.length === 0 ? false : selectedEntries.length === shownEntries.length || 'mixed'
+                      }
+                      aria-label={t('fileManager.selectAll')}
+                      className="block cursor-pointer rounded-sm focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => {
-                        const allPaths = getSortedEntries().map(e => e.path);
-                        setSelectedItems(prev => {
-                          if (prev.size === allPaths.length) {
-                            return new Set();
-                          }
-                          return new Set(allPaths);
-                        });
+                        const allSelected = selectedEntries.length === shownEntries.length;
+                        selectionAnchor.current = null;
+                        setSelectedItems(new Set(allSelected ? [] : shownEntries.map(e => e.path)));
                       }}
                     >
-                      {selectedItems.size > 0 && selectedItems.size === entries.length ? (
+                      {selectedEntries.length === shownEntries.length ? (
                         <CheckSquare className="w-4 h-4 text-blue-400" />
                       ) : (
                         <Square className="w-4 h-4 text-gray-500" />
                       )}
-                    </div>
+                    </button>
                   )}
                 </th>
                 <th
@@ -1178,14 +1401,14 @@ export default function FileManager({
                     </div>
                   </td>
                 </tr>
-              ) : getSortedEntries().length === 0 ? (
+              ) : shownEntries.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-sm text-muted-foreground">
                     {t('fileManager.emptyDirectory')}
                   </td>
                 </tr>
               ) : (
-                getSortedEntries().map((entry) => {
+                shownEntries.map((entry) => {
                   const FileIcon = entry.type === 'directory' ? Folder : getFileIcon(entry.name);
                   const isSelected = selectedItems.has(entry.path);
 
@@ -1197,32 +1420,31 @@ export default function FileManager({
                         isSelected && 'bg-primary/10'
                       )}
                       onClick={(e) => handleItemClick(entry, e)}
-                      onDoubleClick={() => handleDoubleClick(entry)}
+                      onDoubleClick={(e) => {
+                        // Two quick clicks on the box or on Download are that button's.
+                        if (!(e.target as Element).closest('button')) handleDoubleClick(entry);
+                      }}
                       onContextMenu={(e) => handleContextMenu(e, entry)}
                     >
                       <td className="px-4 py-2">
                         <div className="flex items-center gap-2">
-                          <div
-                            className="cursor-pointer"
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            aria-label={t('fileManager.selectItem', { name: entry.name })}
+                            className="cursor-pointer rounded-sm opacity-0 focus:outline-hidden focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring group-hover:opacity-100 aria-checked:opacity-100"
                             onClick={(e) => {
                               e.stopPropagation();
-                              setSelectedItems(prev => {
-                                const newSet = new Set(prev);
-                                if (newSet.has(entry.path)) {
-                                  newSet.delete(entry.path);
-                                } else {
-                                  newSet.add(entry.path);
-                                }
-                                return newSet;
-                              });
+                              toggleSelected(entry.path);
                             }}
                           >
                             {isSelected ? (
                               <CheckSquare className="w-4 h-4 text-blue-400" />
                             ) : (
-                              <Square className="w-4 h-4 text-gray-500 opacity-0 group-hover:opacity-100" />
+                              <Square className="w-4 h-4 text-gray-500" />
                             )}
-                          </div>
+                          </button>
                           <FileIcon
                             className={cn(
                               'h-5 w-5',
@@ -1411,12 +1633,24 @@ export default function FileManager({
         title={folderPickerMode === 'copy' ? t('fileManager.copyTo') : t('fileManager.moveTo')}
         deviceId={deviceId}
         initialPath={currentPath}
+        refuse={(path) => targetProblem(path, dialogItems.map((item) => item.path))}
+        itemNames={dialogItems.map(item => item.name)}
         onSelect={folderPickerMode === 'copy' ? handleCopyTo : handleMoveTo}
         onClose={() => setShowFolderPicker(false)}
       />
+      {replaceQuestion && (
+        <ReplaceNamesDialog
+          action={replaceQuestion.action}
+          names={replaceQuestion.names}
+          folder={replaceQuestion.folder}
+          onReplace={() => replaceQuestion.answer('replace')}
+          onSkip={() => replaceQuestion.answer('skip')}
+          onClose={() => setReplaceQuestion(null)}
+        />
+      )}
       <DeleteConfirmDialog
         open={showDeleteConfirm}
-        items={entries.filter(e => selectedItems.has(e.path)).map(e => ({ name: e.name, path: e.path, size: e.size, type: e.type }))}
+        items={dialogItems.map(e => ({ name: e.name, path: e.path, size: e.size, type: e.type }))}
         onConfirm={handleDelete}
         onClose={() => setShowDeleteConfirm(false)}
       />

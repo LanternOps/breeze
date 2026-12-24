@@ -3,7 +3,7 @@
  * Acknowledge / Resolve / Suppress (permission-gated, via the shared
  * useAlertActions hook) and link each row to /alerts/<id>.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../lib/i18n';
 import DeviceAlertHistory from './DeviceAlertHistory';
@@ -137,12 +137,35 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
 
-  it('resolve asks for a note, POSTs it, and refetches', async () => {
+  it('resolve asks first and names the alert', async () => {
     h.granted.add('alerts:write');
     await renderIt();
     fireEvent.click(btn('resolve', 'a1')!);
-    fireEvent.change(screen.getByTestId('device-alert-resolve-note-a1'), { target: { value: 'rebooted' } });
-    fireEvent.click(screen.getByTestId('device-alert-resolve-confirm-a1'));
+    expect(await screen.findByRole('dialog', { name: 'Resolve this alert?' })).toHaveTextContent('Alert a1');
+    expect(h.fetch).not.toHaveBeenCalledWith('/alerts/a1/resolve', expect.anything());
+    fireEvent.click(screen.getByTestId('alert-resolve-confirm'));
+    await waitFor(() =>
+      expect(h.fetch).toHaveBeenCalledWith('/alerts/a1/resolve', expect.objectContaining({ method: 'POST', body: '{"note":""}' })),
+    );
+  });
+
+  it('ends a suppression without sending a status', async () => {
+    h.granted.add('alerts:write');
+    actionResponse = () => json({ status: 'active', suppressedUntil: null });
+    await renderIt();
+    fireEvent.click(btn('unsuppress', 'a4')!);
+    await waitFor(() =>
+      expect(h.fetch).toHaveBeenCalledWith('/alerts/a4/unsuppress', expect.objectContaining({ method: 'POST', body: '{}' })),
+    );
+    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
+  });
+
+  it('resolve with a note POSTs the note and refetches', async () => {
+    h.granted.add('alerts:write');
+    await renderIt();
+    fireEvent.click(btn('resolve', 'a1')!);
+    fireEvent.change(await screen.findByTestId('alert-resolve-note'), { target: { value: 'rebooted' } });
+    fireEvent.click(screen.getByTestId('alert-resolve-confirm'));
     await waitFor(() =>
       expect(h.fetch).toHaveBeenCalledWith(
         '/alerts/a1/resolve',
@@ -157,7 +180,7 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     actionResponse = () => json({ error: 'already resolved' }, false, 409);
     await renderIt();
     fireEvent.click(btn('resolve', 'a1')!);
-    fireEvent.click(screen.getByTestId('device-alert-resolve-confirm-a1'));
+    fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
   });
@@ -167,7 +190,7 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     actionResponse = () => json({ error: 'boom' }, false, 500);
     await renderIt();
     fireEvent.click(btn('resolve', 'a1')!);
-    fireEvent.click(screen.getByTestId('device-alert-resolve-confirm-a1'));
+    fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
     expect(listCalls).toBe(1);
   });
@@ -196,7 +219,7 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     expect(screen.getByTestId('device-alert-status-a1')).toHaveTextContent('Active');
   });
 
-  it('suppress failure reverts the optimistic badge and shows the server reason', async () => {
+  it('suppress failure never shows the new badge and shows the server reason', async () => {
     h.granted.add('alerts:write');
     actionResponse = () => json({ error: 'Cannot suppress a resolved alert' }, false, 409);
     await renderIt();
@@ -212,7 +235,7 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2)); // 409 re-syncs from the server
   });
 
-  it('undo reverts an optimistic suppress and the request carries an `until`', async () => {
+  it('undo lifts the suppression and the request carries an `until`', async () => {
     h.granted.add('alerts:write');
     await renderIt();
     fireEvent.click(btn('suppress', 'a1')!);
@@ -231,12 +254,81 @@ describe('DeviceAlertHistory — actions refetch the device list', () => {
     await renderIt();
     fireEvent.click(btn('suppress', 'a1')!);
     const dialog = await screen.findByRole('dialog');
-    const confirm = within(dialog).getAllByRole('button').find((b) => /suppress|mute/i.test(b.textContent ?? '') && !/cancel/i.test(b.textContent ?? ''));
+    const confirm = within(dialog).getAllByRole('button').find((b) => /suppress/i.test(b.textContent ?? '') && !/cancel/i.test(b.textContent ?? ''));
     fireEvent.click(confirm!);
     await waitFor(() =>
       expect(h.fetch).toHaveBeenCalledWith('/alerts/a1/suppress', expect.objectContaining({ method: 'POST' })),
     );
     await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
     expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo' }));
+  });
+});
+
+describe('DeviceAlertHistory — reads that answer out of order', () => {
+  it('an older read that answers last does not bring an old status back', async () => {
+    h.granted.add('alerts:acknowledge');
+    h.granted.add('alerts:write');
+    rows = [row('a1', 'active'), row('a2', 'active')];
+    await renderIt();
+    const reads: Array<(r: Response) => void> = [];
+    const base = h.fetch.getMockImplementation()!;
+    h.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'GET' ? new Promise<Response>((r) => { reads.push(r); }) : base(url, init));
+    fireEvent.click(btn('ack', 'a1')!);
+    await waitFor(() => expect(reads).toHaveLength(1));
+    fireEvent.click(btn('ack', 'a2')!);
+    await waitFor(() => expect(reads).toHaveLength(2));
+    await act(async () => { reads[1]!(json({ data: [row('a1', 'acknowledged'), row('a2', 'acknowledged')] })); });
+    await act(async () => { reads[0]!(json({ data: [row('a1', 'acknowledged'), row('a2', 'active')] })); });
+    expect(screen.getByTestId('device-alert-status-a2')).toHaveTextContent('Acknowledged');
+  });
+});
+
+describe('DeviceAlertHistory — suppressed until, and Dismiss', () => {
+  const withEnd = (suppressedUntil: string | null | undefined) => {
+    rows = rows.map((r) => (r.id === 'a4' ? { ...r, suppressedUntil } : { ...r, suppressedUntil: null }));
+  };
+
+  it.each([
+    ['a time', '2030-05-06T07:08:00Z', /^Suppressed until .*2030/],
+    ['no end', null, /^Suppressed with no end date$/],
+  ])('says until when an alert is suppressed: %s', async (_name, until, text) => {
+    withEnd(until);
+    await renderIt();
+    expect(within(screen.getByTestId('device-alert-row-a4')).getByTestId('alert-suppressed-until')).toHaveTextContent(text);
+    // Only the suppressed alert says so, and the rows need no second read.
+    expect(screen.getAllByTestId('alert-suppressed-until')).toHaveLength(1);
+    expect(h.fetch.mock.calls.filter(([u]) => String(u).startsWith('/alerts?'))).toHaveLength(0);
+  });
+
+  it('claims nothing when the answer does not carry the end, and does not read it elsewhere', async () => {
+    h.granted.add('alerts:read');
+    withEnd(undefined);
+    await renderIt();
+    expect(screen.queryByTestId('alert-suppressed-until')).toBeNull();
+    expect(h.fetch.mock.calls.filter(([u]) => String(u).startsWith('/alerts?'))).toHaveLength(0);
+  });
+
+  it('shows what the action answered until the rows are read again', async () => {
+    h.granted.add('alerts:write');
+    withEnd('2030-05-06T07:08:00Z');
+    actionResponse = () => json({ status: 'suppressed', suppressedUntil: null });
+    await renderIt();
+    const base = h.fetch.getMockImplementation()!;
+    // The later reads never answer: what is on screen then is what the page kept.
+    h.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'GET' ? new Promise<Response>(() => {}) : base(url, init));
+    fireEvent.click(btn('unsuppress', 'a4')!);
+    await waitFor(() => expect(within(screen.getByTestId('device-alert-row-a4')).getByTestId('alert-suppressed-until')).toHaveTextContent('Suppressed with no end date'));
+  });
+
+  it('Dismiss asks with the shared question, then sends', async () => {
+    h.granted.add('alerts:write');
+    await renderIt();
+    fireEvent.click(btn('dismiss', 'a3')!);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Alert a3');
+    expect(h.fetch).not.toHaveBeenCalledWith('/alerts/a3/dismiss', expect.anything());
+    fireEvent.click(screen.getByTestId('alert-dismiss-confirm'));
+    await waitFor(() => expect(h.fetch).toHaveBeenCalledWith('/alerts/a3/dismiss', expect.objectContaining({ method: 'POST' })));
   });
 });

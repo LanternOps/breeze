@@ -1,0 +1,8 @@
+Found an existing package already installed. Trying to upgrade the installed package...
+Found 7-Zip [7zip.7zip] Version 26.06
+This application is licensed to you by its owner.
+Microsoft is not responsible for, nor does it grant any licenses to, third-party packages.
+Downloading https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe
+Successfully verified installer hash
+Starting package install...
+Successfully installed

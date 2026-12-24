@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 const {
@@ -39,6 +39,18 @@ vi.mock('./partnerTrust.commands', () => ({
     }
   },
 }));
+// The claim-time hold runs on its savepoint through `runOnDbTransaction`, which
+// asserts a held context. These unit tests hold none, so it runs `fn` and
+// records the handle it was given; the real binding is proven on Postgres in
+// `__tests__/integration/commandClaimHoldFault.integration.test.ts`.
+const { runOnDbTransactionMock } = vi.hoisted(() => ({
+  runOnDbTransactionMock: vi.fn(async (_sp: unknown, fn: () => Promise<unknown>) => fn()),
+}));
+vi.mock('../db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../db')>()),
+  runOnDbTransaction: (sp: unknown, fn: () => Promise<unknown>) => runOnDbTransactionMock(sp, fn),
+}));
+
 vi.mock('../db/schema', () => ({
   deviceCommands: {
     id: 'dc.id',
@@ -72,6 +84,12 @@ vi.mock('./agentOsFloorCommands', async (importOriginal) => ({
 // The isolation upgrade floor (its own suite) reads tables this file does not
 // mock; the update_agent cases below are about the OS floor only.
 vi.mock('./networkIsolation/upgradeFloor', () => ({ isolationUpgradeFloorRefusal: async () => null }));
+// A caller verification's own state is read in callerVerification/commandEligibility.ts
+// (proven on Postgres in callerVerificationWorkstation.integration.test.ts).
+const { withLiveVerificationMock } = vi.hoisted(() => ({ withLiveVerificationMock: vi.fn() }));
+vi.mock('./callerVerification/commandEligibility', () => ({
+  commandsWithLiveVerification: (...a: unknown[]) => withLiveVerificationMock(...(a as [])),
+}));
 // #13202 — these cases set their own BitLocker-suspend minimum, so they do not
 // move with the shipped one.
 const bitlockerMin = vi.hoisted(() => ({ value: '0.140.0' as string | null }));
@@ -116,6 +134,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   deliverBy: null,
   payload: null,
   bitlockerSuspend: false,
+  authorizationSubject: null,
   ...over,
 });
 
@@ -710,13 +729,45 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       expect(off.held).toEqual([{ id: 'c1', reason: 'held_feature_disabled' }]);
       expect(off.claimable.map((x) => x.id)).toEqual(['c2']);
       expect(off.cancelled).toEqual([]);
+      expect(withLiveVerificationMock).not.toHaveBeenCalled();
       process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED = 'true';
+      withLiveVerificationMock.mockResolvedValue(new Set(['c1']));
       const on = await partitionClaimable(tx(), device, [row({ type: 'caller_verify' })]);
       expect(on.claimable.map((x) => x.id)).toEqual(['c1']);
       expect(on.held).toEqual([]);
     } finally {
       delete process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED;
     }
+  });
+
+  describe('a caller_verify row and its verification', () => {
+    beforeEach(() => { process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED = 'true'; });
+    afterEach(() => { delete process.env.CALLER_VERIFICATION_WORKSTATION_ENABLED; });
+    const batch = () => [row({ id: 'v1', type: 'caller_verify' }), row({ id: 'c2' }), row({ id: 'v3', type: 'caller_verify' })];
+
+    it('asks once for all of the batch, and cancels the one whose verification has ended', async () => {
+      withLiveVerificationMock.mockResolvedValue(new Set(['v3']));
+      const r = await partitionClaimable(tx(), device, batch());
+      expect(withLiveVerificationMock.mock.calls.map(([, ids]) => ids)).toEqual([['v1', 'v3']]);
+      expect(r.claimable.map((x) => x.id)).toEqual(['c2', 'v3']);
+      expect(r.cancelled).toEqual([{ id: 'v1', reason: 'caller_verification_ended' }]);
+    });
+
+    it('asks nothing for a batch without one', async () => {
+      await partitionClaimable(tx(), device, [row({ id: 'c2' })]);
+      expect(withLiveVerificationMock).not.toHaveBeenCalled();
+    });
+
+    it('holds them, and delivers the rest, when it cannot be read', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+      withLiveVerificationMock.mockRejectedValue(new Error('read failed'));
+      const r = await partitionClaimable(tx(), device, batch());
+      expect(withLiveVerificationMock).toHaveBeenCalledTimes(1);
+      expect(r.claimable.map((x) => x.id)).toEqual(['c2']);
+      expect(r.held).toEqual(['v1', 'v3'].map((id) => ({ id, reason: 'eligibility_check_failed' })));
+      expect(r.cancelled).toEqual([]);
+      error.mockRestore();
+    });
   });
 
   it('#12493: an object-form cancel without recordReasonOnOwner keeps the generic owner reason', async () => {
@@ -743,6 +794,65 @@ describe('partitionClaimable (#5128 W1 §G)', () => {
       typeHolds.install_patches = async () => false;
       const r = await partitionClaimable(tx(), device, [row({ type: 'install_patches' })]);
       expect(r.claimable).toHaveLength(1);
+    } finally {
+      __resetCommandRevalidationsForTests();
+    }
+  });
+
+  it('passes the row (id, type, deviceId, payload, createdBy) to the hold', async () => {
+    // #8959 W2: the software_uninstall hold decides on the payload source and
+    // the requester, so a hold sees the row, not only the device id.
+    __resetCommandRevalidationsForTests();
+    registerCommandRevalidation('install_patches', async () => null);
+    try {
+      const seen: unknown[] = [];
+      typeHolds.install_patches = async (r) => {
+        seen.push(r);
+        return false;
+      };
+      const payload = { patchJobId: 'job-1' };
+      await partitionClaimable(tx(), device, [
+        row({ id: 'inst', type: 'install_patches', payload, createdBy: USER }),
+      ]);
+      expect(seen).toEqual([
+        { id: 'inst', type: 'install_patches', deviceId: 'd1', payload, createdBy: USER },
+      ]);
+    } finally {
+      __resetCommandRevalidationsForTests();
+    }
+  });
+
+  it('a hold that throws holds only its row (fail-closed, in a savepoint) and the rest of the batch still goes out', async () => {
+    // #8959 W2: the software_uninstall hold reads the maintenance window from
+    // the database inside the heartbeat claim. A fault there must not 500 the
+    // heartbeat (re-selected every heartbeat, the device never checks in), and
+    // must never deliver the row unchecked: hold it, like the trust and
+    // requester checks.
+    __resetCommandRevalidationsForTests();
+    registerCommandRevalidation('install_patches', async () => null);
+    try {
+      let savepoints = 0;
+      const t = tx() as unknown as { transaction: (fn: (sp: unknown) => Promise<unknown>) => Promise<unknown> };
+      const savepoint = { savepoint: true };
+      t.transaction = async (fn) => {
+        savepoints += 1;
+        return fn(savepoint);
+      };
+      typeHolds.install_patches = async () => {
+        throw new Error('maintenance window lookup failed');
+      };
+      const r = await partitionClaimable(t as never, device, [
+        row({ id: 'inst', type: 'install_patches' }),
+        row({ id: 'ok' }),
+        row({ id: 'moved', submittedOrgId: OTHER_ORG }),
+      ]);
+      expect(r.held).toEqual([{ id: 'inst', reason: 'eligibility_check_failed' }]);
+      expect(r.claimable.map((x) => x.id)).toEqual(['ok']);
+      expect(r.cancelled).toEqual([{ id: 'moved', reason: 'device_moved_org' }]);
+      expect(savepoints).toBeGreaterThanOrEqual(1);
+      // The hold's statements run on the savepoint handle, not the outer scope.
+      expect(runOnDbTransactionMock).toHaveBeenCalledWith(savepoint, expect.any(Function));
+      expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     } finally {
       __resetCommandRevalidationsForTests();
     }

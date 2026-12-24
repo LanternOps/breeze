@@ -41,7 +41,7 @@ import { probeAgentPresence, readAgentPresence } from './agentPresence';
 import { captureException } from './sentry';
 import { INSTANCE_ID } from './instanceIdentity';
 import { instanceOwnerKey, provenPeerInstances, readInstanceLiveness } from './instanceRegistry';
-import type { AgentCommand, AgentWsDisconnectResult, LocalCommandWrite } from '../routes/agentWs';
+import type { AgentCommand, AgentWsDisconnectResult, LocalCommandWrite, LocalWriteOptions } from '../routes/agentWs';
 import { recordAgentRelayOutcome, type AgentRelayOutcome } from './agentRelayMetrics';
 import {
   databaseTimeUpperBound,
@@ -54,7 +54,15 @@ import {
 } from './agentCommandOneShot';
 import { readOneShotDatabaseClock, verifyOneShotLease } from './agentCommandOneShotGuard';
 import type { AgentEvictCloseCode, RelayEvictJobData } from './agentCommandRelayEvict';
+import { NOT_RECORDED } from './commandDeliveryOrder';
 import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
+
+interface SocketLocal {
+  isAgentConnected: (agentId: string) => boolean;
+  writeCommandToLocalSocket: (agentId: string, command: AgentCommand, opts?: LocalWriteOptions) => LocalCommandWrite | Promise<LocalCommandWrite>;
+  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome;
+  disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
+}
 
 // Socket-local dispatch, loaded LAZILY (#4141). The static value-import of
 // routes/agentWs.ts was the single edge pinning every facade caller
@@ -64,12 +72,7 @@ import { earlierFollowUps, ownFollowUpTurn } from './commandResultFollowUp';
 // 'worker' guards, so a worker-role process never touches the socket map).
 // The dynamic import is module-cached by Node after the first call; the
 // extra await on the local-first hot path is a cache hit thereafter.
-async function socketLocal(): Promise<{
-  isAgentConnected: (agentId: string) => boolean;
-  writeCommandToLocalSocket: (agentId: string, command: AgentCommand) => LocalCommandWrite;
-  sendCommandToAgentOnce: (binding: OneShotBinding, command: AgentCommand, clock: DatabaseClockReading) => OneShotWriteOutcome;
-  disconnectAgent: (agentId: string, code?: number, reason?: string) => AgentWsDisconnectResult;
-}> {
+async function socketLocal(): Promise<SocketLocal> {
   return import('../routes/agentWs');
 }
 
@@ -246,7 +249,8 @@ export type DispatchOutcome =
   | { status: 'expired' }
   | { status: 'owner_mismatch' }
   | { status: 'indeterminate' }
-  | { status: 'infrastructure_error'; message: string };
+  /** `reason`: `not_recorded` when only the delivery record was missing (`NOT_RECORDED`). An older relay consumer leaves it out. */
+  | { status: 'infrastructure_error'; message: string; reason?: 'not_recorded' };
 
 /**
  * How a caller holding a delivery claim must treat a {@link DispatchOutcome}
@@ -337,6 +341,8 @@ export interface RelayJobData {
   connectionToken: string;
   expiresAt: number;
   sealedCommand: string;
+  /** {@link DispatchOptions.recordUnder} in epoch ms. */
+  recordUnderMs?: number;
 }
 
 // The BullMQ payload persists in Redis (and its AOF/snapshots, failed-job
@@ -674,7 +680,23 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-type DispatchOptions = { priority?: 'probe' | 'normal'; forceRelay?: boolean };
+export type DispatchOptions = {
+  priority?: 'probe' | 'normal';
+  forceRelay?: boolean;
+  /**
+   * For a command that has a `device_commands` row: its claim's `recordUnder`
+   * (`PushClaimOutcome`). With it the delivery is recorded under that claim
+   * before anything is written (#14621). A caller that leaves it out only keeps
+   * the command from ever being sent a second time.
+   */
+  recordUnder?: Date;
+  /**
+   * Write on this one connection, held by this process, or not at all: never on
+   * another socket and never relayed (a reconcile re-send, #14621). `confirm` is
+   * asked once the delivery is recorded, with nothing but the write after it.
+   */
+  only?: { connectionToken: string; confirm: () => Promise<boolean> };
+};
 
 /**
  * Cross-process-safe agent command dispatch (wave 3.5b, #4084).
@@ -730,11 +752,13 @@ async function dispatchUnguarded(
   opts: DispatchOptions,
   progress: { enqueueIssued: boolean },
 ): Promise<DispatchOutcome> {
+  if (opts.only) return writeOnOneConnection(agentId, command, opts);
   if (!opts.forceRelay && breezeRole() !== 'worker') {
     const local = await socketLocal();
     if (local.isAgentConnected(agentId)) {
-      if (ownFollowUpTurn()?.expired) return followUpExpired(command);
-      switch (local.writeCommandToLocalSocket(agentId, command)) {
+      const turn = ownFollowUpTurn();
+      if (turn?.expired) return followUpExpired(command);
+      switch (await local.writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, stillWanted: () => !turn?.expired })) {
         case 'written':
           return { status: 'sent', via: 'local' };
         case 'superseded':
@@ -743,10 +767,20 @@ async function dispatchUnguarded(
           // With no such process proven, `offline`, as the direct send answered.
           if (provenPeerInstances().length === 0) return { status: 'offline' };
           break;
+        case 'write_failed':
+          // The write threw: the frame may be partly or wholly on the wire.
+          // `indeterminate` keeps the caller's claim so it is not written
+          // again, as the relay consumer's `send_failed` does (#14621 W2).
+          recordAgentRelayOutcome('local_write_failed');
+          return { status: 'indeterminate' };
+        case 'not_recorded':
+          // Without its delivery record nothing was written (#14621): the
+          // caller gives its claim back and the heartbeat tries again.
+          return NOT_RECORDED;
+        case 'withdrawn':
+          return followUpExpired(command);
         default:
-          // Not open, refused, or a write that threw: `offline`, as the
-          // direct send answered on main. (The relay consumer acks a throw
-          // `send_failed`; this path keeps its one-process answer.)
+          // Not open or refused: nothing was written.
           return { status: 'offline' };
       }
     }
@@ -782,7 +816,7 @@ async function dispatchUnguarded(
   const expiresAt = Math.min(Date.now() + RELAY_DELIVERY_DEADLINE_MS, ownFollowUpTurn()?.endsAt ?? Infinity);
   let target: RelayTarget = lease;
   for (let attempt = 0; ; attempt += 1) {
-    const result = await relayToOwner(agentId, command, opts, target, expiresAt, deadlineAt, progress, attempt > 0);
+    const result = await relayToOwner(agentId, command, opts, target, expiresAt, deadlineAt, progress);
     recordAgentRelayOutcome(result.label);
     if (!result.beforeSend) return result.outcome;
 
@@ -806,6 +840,19 @@ async function dispatchUnguarded(
     // The re-read is a Redis round trip: the delivery deadline may have passed in it.
     if (Date.now() >= expiresAt) return result.outcome;
     target = next;
+  }
+}
+
+async function writeOnOneConnection(agentId: string, command: AgentCommand, opts: DispatchOptions): Promise<DispatchOutcome> {
+  const written = breezeRole() !== 'worker'
+    ? await (await socketLocal()).writeCommandToLocalSocket(agentId, command, { recordUnder: opts.recordUnder, only: opts.only })
+    : 'not_connected';
+  switch (written) {
+    case 'written': return { status: 'sent', via: 'local' };
+    case 'write_failed': return { status: 'indeterminate' };
+    case 'withdrawn': return { status: 'expired' };
+    case 'not_recorded': return NOT_RECORDED;
+    default: return { status: 'offline' };
   }
 }
 
@@ -845,7 +892,6 @@ async function relayToOwner(
   expiresAt: number,
   deadlineAt: number,
   progress: { enqueueIssued: boolean },
-  isRetry: boolean,
 ): Promise<RelayAttempt> {
   const answer = (outcome: DispatchOutcome): RelayAttempt => ({ outcome, label: outcome.status, beforeSend: false });
 
@@ -868,9 +914,10 @@ async function relayToOwner(
     return answer({ status: 'infrastructure_error', message });
   }
   if (!shardLive) return answer({ status: 'offline' });
-  // A retry keeps the first relay's deadline, which the shard read may have
-  // used up. Same rule as the consumer: expired AT `expiresAt`.
-  if (isRetry && Date.now() >= expiresAt) return answer({ status: 'expired' });
+  // The deadline was set before the lease and shard reads, and a retry keeps
+  // the first relay's: either read may have used it up (#14332). Same rule as
+  // the consumer, which would refuse the job: expired AT `expiresAt`.
+  if (Date.now() >= expiresAt) return answer({ status: 'expired' });
 
   const relayId = randomUUID();
   const binding: RelayEnvelopeBinding = {
@@ -890,6 +937,7 @@ async function relayToOwner(
     relayId, agentId, commandId: command.id,
     targetInstanceId: target.instanceId, connectionToken: target.connectionToken,
     expiresAt, sealedCommand,
+    ...(opts.recordUnder ? { recordUnderMs: opts.recordUnder.getTime() } : {}),
   };
   if (ownFollowUpTurn()?.expired) return answer(followUpExpired(command));
   let added: Promise<unknown>;

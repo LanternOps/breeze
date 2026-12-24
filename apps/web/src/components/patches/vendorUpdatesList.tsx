@@ -28,7 +28,7 @@ import { OEM_VENDOR_NAMES } from '../devices/vendorUpdatesApi';
 import type { ListColumn } from '../shared/list/types';
 import { listClassFromHash } from '../devices/list/DeviceListView';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
-import { PATCHES_TABS, VENDOR_UPDATES_LIST_HASH_PREFIX, parsePatchesHash } from './patchesHash';
+import { PATCHES_TABS, VENDOR_UPDATES_LIST_HASH_PREFIX, heldFilterValue, parsePatchesHash } from './patchesHash';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -188,6 +188,8 @@ function lanesOf(condition: FilterCondition): OemLane[] | null {
 export function fleetCountsView(hash: string): FleetCountsView {
   const opts = { hashPrefix: VENDOR_UPDATES_LIST_HASH_PREFIX, knownTabs: PATCHES_TABS };
   const { filter, groupIds, search } = parseListHash(hash, opts);
+  // The list holds on a filter it cannot read or with a condition without a value; no counts describe it.
+  if (heldFilterValue(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== undefined) return HIDDEN;
   if (search.trim() !== '' || groupIds.length > 0) return HIDDEN;
   if (listClassFromHash(hash, VENDOR_UPDATES_LIST_HASH_PREFIX) !== 'agent') return HIDDEN;
   const conditions = filter?.conditions ?? [];
@@ -217,7 +219,9 @@ export function fleetCountsView(hash: string): FleetCountsView {
 /**
  * The hash with a link's `state=` and `lane=` turned into the list's own
  * filter, or null when the hash names neither. The link's filter replaces one
- * the list had (and its page); every other key stays.
+ * the list had (and its page); every other key stays. A `state` or `lane` it
+ * does not know, and a list filter that cannot be read, stay unreadable: the
+ * list holds.
  */
 export function adoptVendorUpdatesLink(hash: string): string | null {
   const { tab, params } = parseHashGrammar(hash, PATCHES_TABS);
@@ -225,18 +229,22 @@ export function adoptVendorUpdatesLink(hash: string): string | null {
   if (tab !== 'vendor-updates') return null;
   if (params.state === undefined && params.lane === undefined) return null;
   const { vendorState, vendorLane } = parsePatchesHash(hash);
+  const held = heldFilterValue(hash, VENDOR_UPDATES_LIST_HASH_PREFIX);
+  const isOne = (values: string[] | undefined, known: string | null) => values === undefined || (values.length === 1 && known !== null);
+  const known = isOne(params.state, vendorState) && isOne(params.lane, vendorLane);
   const conditions = [
     ...(vendorState ? [stateCondition(vendorState)] : []),
     ...(vendorLane ? [laneCondition(vendorLane)] : []),
   ];
   const filter: FilterConditionGroup = { operator: 'AND', conditions };
+  // `old:` is no filter value, so the list reads it as one it cannot read (`legacyFilterKeys.ts`).
+  const unknown = `old:${[params.state && `state=${params.state.join(',')}`, params.lane && `lane=${params.lane.join(',')}`].filter(Boolean).join('&')}`;
   return writeHashKeys(
     hash,
     {
       state: null,
       lane: null,
-      // A value outside the vocabulary filters nothing, as it did before.
-      [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters`]: conditions.length > 0 ? [encodeListFilter(filter)] : null,
+      [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.filters`]: [held ?? (known ? encodeListFilter(filter) : unknown)],
       [`${VENDOR_UPDATES_LIST_HASH_PREFIX}.page`]: null,
     },
     PATCHES_TABS,

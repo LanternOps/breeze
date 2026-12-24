@@ -334,6 +334,11 @@ type Broker struct {
 	// build-tagged GetConsoleSessionID(), which this defaults to in New().
 	consoleSessionIDFn func() string
 
+	// linuxConsoleUIDFn returns the UID owning the active seat0 session;
+	// known is false when no seat session is active or logind cannot answer.
+	// Nil uses logind; tests override it.
+	linuxConsoleUIDFn func() (uid uint32, known bool)
+
 	// goos is the effective OS for console-session-binding decisions. Defaults
 	// to runtime.GOOS in New(); tests override it to drive the Windows
 	// multi-user code path on a darwin host.
@@ -1295,19 +1300,24 @@ func (b *Broker) PreferredSessionWithScopeMatching(scope string, keep func(*Sess
 }
 
 // PreferredRunAsUserSession returns the run_as_user helper to target for the
-// current host. On Windows it is constrained to the active console session so a
-// co-logged-in user's helper can never intercept a run_as_user script meant for
-// the console operator (#1009).
+// current host. On Windows, Linux and macOS it is constrained to the active
+// console session so a co-logged-in user's helper can never intercept a
+// run_as_user script meant for the console operator (#1009).
 func (b *Broker) PreferredRunAsUserSession() *Session {
 	return b.preferredRunAsUserSessionForOS(b.effectiveGOOS())
 }
 
 // preferredRunAsUserSessionForOS is the goos-parameterized core of
 // PreferredRunAsUserSession, kept separate so the console-session filter is
-// unit-testable on non-Windows hosts.
+// unit-testable on any host.
 func (b *Broker) preferredRunAsUserSessionForOS(goos string) *Session {
-	if goos != "windows" {
-		// Non-Windows: single interactive session; preserve prior behavior.
+	switch goos {
+	case "linux":
+		return b.preferredLinuxRunAsUserSession()
+	case "darwin":
+		return b.preferredDarwinRunAsUserSession()
+	case "windows":
+	default:
 		return b.PreferredSessionWithScope("run_as_user")
 	}
 
@@ -3070,36 +3080,20 @@ func (b *Broker) TerminateHelperKey(key HelperKey) {
 	}
 }
 
-// CloseSessionsByDesktopContext closes all sessions with the given desktop
-// context (e.g., "user_session"). Used on macOS to tear down stale helpers
-// after a logout event. Returns the number of sessions closed.
-//
-// Note: this method iterates b.sessions under b.mu.Lock() and queues matching
-// sessions into a local slice before releasing the lock and calling Close on
-// each one. Because the atomic snapshot is NOT refreshed until removeSession
-// runs (via the RecvLoop exit path for each closed session), snapshot-path
-// readers may briefly see closed sessions during that window. This is an
-// acceptable trade-off: Close() is idempotent, and the calling code tolerates
-// a best-effort teardown on macOS logout.
-func (b *Broker) CloseSessionsByDesktopContext(ctx string) int {
-	b.mu.Lock()
-	var toClose []*Session
+// SessionsByDesktopContext returns the sessions with the given desktop context
+// (e.g., "user_session"). Used on macOS to tear down stale helpers after a
+// logout: the caller closes the sessions that existed at that moment, so a
+// helper that connects later is left alone.
+func (b *Broker) SessionsByDesktopContext(ctx string) []*Session {
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	var matches []*Session
 	for _, s := range b.sessions {
 		if s.DesktopContext == ctx {
-			toClose = append(toClose, s)
+			matches = append(matches, s)
 		}
 	}
-	b.mu.Unlock()
-
-	for _, s := range toClose {
-		if err := s.Close(); err != nil {
-			log.Debug("failed to close session by desktop context",
-				"sessionId", s.SessionID,
-				"desktopContext", ctx,
-				"error", err.Error())
-		}
-	}
-	return len(toClose)
+	return matches
 }
 
 // setupSocket is implemented in broker_windows.go and broker_unix.go.

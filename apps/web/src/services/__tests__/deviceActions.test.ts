@@ -4,6 +4,7 @@ import {
   bulkDecommissionDevices,
   decommissionDevice,
   executeScript,
+  forceRebootDevice,
   requestBulkWakeCommand,
   sendBulkCommand,
   sendDeviceCommand,
@@ -23,6 +24,7 @@ import {
   type BulkWakeFailed
 } from '../deviceActions';
 import { i18n } from '../../lib/i18n';
+import { UnknownOutcomeError } from '../../lib/unknownOutcome';
 
 vi.mock('@/stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -40,6 +42,42 @@ const makeResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
 describe('deviceActions service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe('bitLockerChoice request field (#13204)', () => {
+    const sentBody = () => JSON.parse((fetchWithAuthMock.mock.calls[0][1] as RequestInit).body as string);
+
+    it('sendDeviceCommand sends bitLockerChoice at the top level only when asked', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({ command: { id: 'c1' } }));
+      await sendDeviceCommand('dev-1', 'reboot', undefined, { bitLockerChoice: 'none' });
+      expect(sentBody()).toEqual({ type: 'reboot', bitLockerChoice: 'none' });
+
+      fetchWithAuthMock.mockClear();
+      await sendDeviceCommand('dev-1', 'reboot', { force: true });
+      expect(sentBody()).not.toHaveProperty('bitLockerChoice');
+      expect(sentBody()).toEqual({ type: 'reboot', payload: { force: true } });
+    });
+
+    it('sendBulkCommand sends bitLockerChoice at the top level only when asked', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({ data: { commands: [], failed: [] } }));
+      await sendBulkCommand(['a', 'b'], 'reboot_safe_mode', undefined, { bitLockerChoice: 'none' });
+      expect(sentBody()).toEqual({ deviceIds: ['a', 'b'], type: 'reboot_safe_mode', bitLockerChoice: 'none' });
+
+      fetchWithAuthMock.mockClear();
+      await sendBulkCommand(['a'], 'reboot');
+      expect(sentBody()).not.toHaveProperty('bitLockerChoice');
+    });
+
+    it('forceRebootDevice passes bitLockerChoice in the body only when given', async () => {
+      fetchWithAuthMock.mockResolvedValue(makeResponse({ data: { ok: true } }));
+      await forceRebootDevice('dev-1', { stepUpGrant: 'g', bitLockerChoice: 'none' });
+      expect(fetchWithAuthMock.mock.calls[0][0]).toBe('/devices/dev-1/force-reboot');
+      expect(sentBody()).toEqual({ stepUpGrant: 'g', bitLockerChoice: 'none' });
+
+      fetchWithAuthMock.mockClear();
+      await forceRebootDevice('dev-1', {});
+      expect(sentBody()).not.toHaveProperty('bitLockerChoice');
+    });
   });
 
   describe('sendDeviceCommand', () => {
@@ -286,10 +324,28 @@ describe('deviceActions service', () => {
       expect(result).toEqual(execution);
     });
 
-    it('falls back to default message when error body is unreadable', async () => {
+    it.each([
+      ['no answer', () => fetchWithAuthMock.mockRejectedValue(new TypeError('Failed to fetch'))],
+      ['a gateway answer', () => fetchWithAuthMock.mockResolvedValue(makeResponse({ error: 'Bad gateway' }, false, 502))],
+      ['a success without targets', () => fetchWithAuthMock.mockResolvedValue(makeResponse({}))],
+      ['a server error that cannot be read', () => fetchWithAuthMock.mockResolvedValue({
+        ok: false, status: 500, json: vi.fn().mockRejectedValue(new Error('invalid json')),
+      } as unknown as Response)],
+    ])('says that the outcome is not known after %s', async (_what, serve) => {
+      serve();
+      await expect(executeScript('script-1', ['dev-1'])).rejects.toBeInstanceOf(UnknownOutcomeError);
+    });
+
+    it('passes on that the session could not be renewed: nothing was sent', async () => {
+      const err = Object.assign(new Error('Session expired'), { name: 'AuthSessionExpiredError' });
+      fetchWithAuthMock.mockRejectedValue(err);
+      await expect(executeScript('script-1', ['dev-1'])).rejects.toBe(err);
+    });
+
+    it('falls back to default message when the body of a refusal is unreadable', async () => {
       fetchWithAuthMock.mockResolvedValue({
         ok: false,
-        status: 500,
+        status: 400,
         json: vi.fn().mockRejectedValue(new Error('invalid json'))
       } as unknown as Response);
 

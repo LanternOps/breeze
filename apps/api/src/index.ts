@@ -22,8 +22,8 @@ import { requestPathLogger } from './middleware/requestPathLogger';
 import { notFoundResponse } from './middleware/notFoundResponse';
 import { agentAdmission } from './middleware/agentAdmission';
 import { publicAuthPoolLane } from './middleware/poolLane';
-import { startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
-import { startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
+import { currentRefusingLevel, startAdmissionControl, stopAdmissionControl } from './services/admission/admissionRuntime';
+import { publishServingState, startInstanceRegistry, stopInstanceRegistry } from './services/instanceRegistry';
 import { createGlobalBodyLimitMiddleware } from './middleware/bodyLimitGate';
 import { globalRateLimit, registerGlobalRateLimitSkipPrefix } from './middleware/globalRateLimit';
 import { apiSlotRouting } from './middleware/apiSlotRouting';
@@ -86,6 +86,8 @@ import { orgRoutes } from './routes/orgs';
 import { orgMergeRoutes } from './routes/orgMerge';
 import { orgArchiveRoutes } from './routes/orgArchive';
 import { orgSummaryRoutes } from './routes/orgSummary';
+import { siteSummaryRoutes } from './routes/siteSummary';
+import { siteAppliedPoliciesRoutes } from './routes/siteAppliedPolicies';
 import { orgAccountReadinessRoutes } from './routes/orgAccountReadiness';
 import { serviceDeliverableRoutes } from './routes/serviceDeliverables';
 import { deliverableTemplateRoutes } from './routes/deliverableTemplates';
@@ -109,7 +111,9 @@ import { wellKnownRoutes } from './routes/oauthWellKnown';
 import { oauthInteractionRoutes } from './routes/oauthInteraction';
 import { connectedAppsRoutes } from './routes/connectedApps';
 import { userRoutes } from './routes/users';
+import { orgUserRoutes } from './routes/orgUsers';
 import { userListPreferenceRoutes } from './routes/userListPreferences';
+import { userDashboardGroupRoutes } from './routes/userDashboardGroups';
 import { roleRoutes } from './routes/roles';
 import { permissionsCatalogRoutes } from './routes/permissionsCatalog';
 import { auditLogRoutes } from './routes/auditLogs';
@@ -179,6 +183,7 @@ import { monitoringRoutes } from './routes/monitoring';
 import { auditBaselineRoutes } from './routes/auditBaselines';
 import { softwareRoutes } from './routes/software';
 import { softwareBuiltinPackagesRoutes } from './routes/softwareBuiltinPackages';
+import { softwareDeploymentRequestRoutes } from './routes/softwareDeploymentRequests';
 import { softwarePoliciesRoutes } from './routes/softwarePolicies';
 import { vulnerabilityRoutes, vulnerabilitySyncRoutes } from './routes/vulnerabilities';
 import { systemRoutes } from './routes/system';
@@ -197,7 +202,7 @@ import { customFieldRoutes } from './routes/customFields';
 import { customFieldImportRoutes } from './routes/customFieldImport';
 import { filterRoutes } from './routes/filters';
 import { deploymentRoutes } from './routes/deployments';
-import { createAgentWsRoutes } from './routes/agentWs';
+import { createAgentWsRoutes, listDrainableAgentSockets } from './routes/agentWs';
 import { createTerminalWsRoutes } from './routes/terminalWs';
 import { createDesktopWsRoutes } from './routes/desktopWs';
 import { createTunnelWsRoutes } from './routes/tunnelWs';
@@ -251,6 +256,7 @@ import { changesRoutes } from './routes/changes';
 import { dnsSecurityRoutes } from './routes/dnsSecurity';
 import { sentinelOneRoutes } from './routes/sentinelOne';
 import { softwareInventoryRoutes } from './routes/softwareInventory';
+import { softwareInventoryRemovalRoutes } from './routes/softwareInventoryRemoval';
 import { huntressRoutes } from './routes/huntress';
 import { pax8Routes } from './routes/pax8';
 import { pax8OrderRoutes } from './routes/pax8Orders';
@@ -271,6 +277,7 @@ import { adminRoutes } from './routes/admin';
 import { extensionsAdminRoutes } from './routes/extensionsAdmin';
 import { extensionsWebRoutes } from './routes/extensionsWeb';
 import { internalSyntheticRoutes } from './routes/internal/synthetic';
+import { internalPatchAdvisoryExportRoutes } from './routes/internal/patchAdvisoryExport';
 import { toolSourcesRoutes } from './routes/toolSources';
 import { flowsRoutes } from './routes/flows';
 import { bootstrapPlatformAdmins } from './services/platformAdminBootstrap';
@@ -312,6 +319,12 @@ import { startRedisMemoryMonitor, stopRedisMemoryMonitor } from './services/redi
 import { isBenignRejection, isRecoverablePostgresConnectionTeardown } from './services/rejectionSuppressions';
 import { partnerGuardWithExemptions } from './middleware/partnerGuard';
 import { buildHealthPayload } from './services/versionInfo';
+import { servingProbe, servingStatus, type ServingState } from './routes/servingProbe';
+import { mountApiProcessDrain } from './routes/apiProcessDrain';
+import { closeAgentSocketsForShutdown, getApiProcessDrain } from './services/apiProcessDrain';
+import { resolveAdmissionConfig } from './services/admission/admissionConfig';
+import { holdsRemoteSessions } from './routes/agentMoveTeardown';
+import { INSTANCE_ID } from './services/instanceIdentity';
 import { warnOnVersionMismatch } from './services/versionMismatch';
 import {
   setWorkerReadinessTransitionHandler,
@@ -359,14 +372,17 @@ import {
   initializeAgentCommandRelayWorker,
   releaseAgentCommandRelayClaim,
   shutdownAgentCommandRelayWorker,
+  startAgentCommandRelayRecovery,
+  stopAgentCommandRelayRecovery,
 } from './jobs/agentCommandRelayWorker';
 import { shutdownAgentCommandRelayQueue } from './services/agentCommandRelay';
 import { stopAgentReconnectGrace } from './services/agentReconnectGrace';
-import { stopAgentStopDelivery } from './services/agentStopDelivery';
+import { pendingAgentStops, stopAgentStopDelivery } from './services/agentStopDelivery';
 import { startAgentDisconnectSubscriber, stopAgentDisconnectSubscriber } from './services/agentDisconnectSubscriber';
 import { startClusterWaiterSubscriber, stopClusterWaiterSubscriber } from './services/clusterWaiters';
 import { startAgentSocketRecheck, stopAgentSocketRecheck } from './services/agentSocketRecheck';
-import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeRole, eventDispatchMode } from './config/env';
+import { startCommandReconcileSweep, stopCommandReconcileSweep } from './jobs/commandReconcileSweep';
+import { AI_AGENTS_ENABLED, abuseSignalsEnabled, breezeApiSlots, breezeInstanceSlot, breezeRole, eventDispatchMode } from './config/env';
 import { wispActingInputsSummary, wispEnabled } from './config/env';
 import { installWispGrantHooks } from './services/wisp/grantLifecycle';
 import { logAiAgentsSubsystemState } from './services/aiAgents/subsystemState';
@@ -420,6 +436,7 @@ import {
 import { createReadinessHandler } from './routes/readiness';
 import { dbSaturationResponse } from './middleware/dbSaturationResponse';
 import { dbStatementTimeoutResponse } from './middleware/dbStatementTimeoutResponse';
+import { filterValueErrorResponse } from './middleware/filterValueErrorResponse';
 import { httpExceptionResponse } from './middleware/httpExceptionResponse';
 import { resolveReadinessTiming } from './config/readinessConfig';
 import { applyHttpServerTimeouts } from './config/httpServerTimeouts';
@@ -491,9 +508,39 @@ const readinessTiming = resolveReadinessTiming(
  */
 let warnedWorkersNeverStarted = false;
 
+/**
+ * #14533 (the decision on #14260): both readiness database probes in one
+ * context with one interactive permit, its acquisition bounded by the probe
+ * deadline and its statements (and idle time inside the transaction) by the
+ * same limit on the server. One per process. The whole context, COMMIT
+ * included, is bounded by twice that (readinessTiming.dbProbeDeadlineMs), the
+ * evaluator's own deadline for it:
+ * past it the permit is released and the backend terminated, so the next
+ * evaluation runs a fresh probe. `checkDatabaseConnectivity` and
+ * `checkDatabaseReadOnly` join the context it opens.
+ */
+const readinessDbProbeContext = <T>(work: () => Promise<T>): Promise<T> => {
+  // Read at call time, like runWithSystemDbAccess above: a test's partial mock
+  // of ./db may not define it (vitest throws on reading a missing mock export),
+  // and then each probe opens its own context.
+  let withProbeContext: typeof dbModule.withReadinessProbeDbContext | undefined;
+  try {
+    withProbeContext = dbModule.withReadinessProbeDbContext;
+  } catch {
+    withProbeContext = undefined;
+  }
+  if (typeof withProbeContext !== 'function') return work();
+  return withProbeContext(work, {
+    acquireTimeoutMs: readinessTiming.probeTimeoutMs,
+    statementTimeoutMs: readinessTiming.probeTimeoutMs,
+    deadlineMs: readinessTiming.dbProbeDeadlineMs,
+  });
+};
+
 const readiness = createReadinessEvaluator({
   checkDb: () => checkDatabaseConnectivity(),
   checkDbReadOnly: () => checkDatabaseReadOnly(),
+  dbProbeContext: readinessDbProbeContext,
   binarySyncPending: () => isBinarySyncDeferred(),
   checkRedis: () => checkRedisConnectivity(),
   workerRegistry: workerReadinessRegistry,
@@ -647,6 +694,46 @@ app.get('/health/live', (c) => {
   return c.json({ status: 'ok' });
 });
 
+// The probe of a proxy with several API upstreams (#14533): process-local. 503
+// until boot is complete and once shutdown has begun; nothing else. See
+// routes/servingProbe.ts and docs/operations/health-probes.md.
+const currentServingState = (): ServingState => ({
+  shuttingDown: shutdownInProgress,
+  bootComplete: servingBootComplete,
+  draining: getApiProcessDrain()?.isDraining() ?? false,
+});
+app.get('/health/serving', servingProbe(currentServingState));
+
+// #14262 (W5c): the operator drain of this process, only with API slots
+// configured; with one process nothing is installed or mounted (main).
+// routes/apiProcessDrain.ts and services/apiProcessDrain.ts.
+mountApiProcessDrain(app, {
+  slots: breezeApiSlots(),
+  slot: breezeInstanceSlot(),
+  instanceId: INSTANCE_ID,
+  sockets: listDrainableAgentSockets,
+  holdsRemoteSessions,
+  // The other slots run the same configuration (deploy/docker-compose.multi-api.yml).
+  wsRatePerSec: resolveAdmissionConfig(process.env).config.wsRatePerSec,
+  pendingTeardown: pendingAgentStops,
+  token: () => process.env.BREEZE_API_DRAIN_TOKEN,
+  // Published to the live-instance registry, so a drain can see who else serves.
+  servingStatus: () => servingStatus(currentServingState()),
+  // Published with an expiry, so the other processes' drains hold while this one sheds (#14773).
+  // The level it refuses at: 0 in observe and off modes, which refuse nothing.
+  admissionLevel: currentRefusingLevel,
+});
+
+/**
+ * #14262: tell the live-instance registry this process's serving status now
+ * rather than at the next refresh. A no-op with no API slots configured.
+ */
+function publishServingStateSoon(when: string): void {
+  void publishServingState().catch((err: unknown) => {
+    console.warn(`[instanceRegistry] publishing the serving status (${when}) failed; the next refresh publishes it:`, err instanceof Error ? err.message : err);
+  });
+}
+
 // Both readiness paths are aliases of the same bounded, cached evaluator.
 // `/health` and `/health/live` above remain process-liveness probes.
 const readinessHandler = createReadinessHandler({
@@ -708,6 +795,10 @@ const FALLBACK_AUDIT_EXCLUDE_PATHS: RegExp[] = [
   // by the web app. Not a user action — nobody is accountable for it, and it
   // does not belong in a compliance trail. See issue #3991.
   /^\/api\/v1\/events\/ws-ticket$/,
+  // Read-only, sent as POST for their body: the Software Inventory page reads the
+  // summary on every load, the removal dialog the preview on every open (#14796).
+  /^\/api\/v1\/software-inventory\/removals\/summary$/,
+  /^\/api\/v1\/software-inventory\/remove\/preview$/,
   // Agent telemetry endpoints are high-volume and many already emit explicit audit events.
   /^\/api\/v1\/agents\/[^/]+\/heartbeat$/,
   /^\/api\/v1\/agents\/[^/]+\/security\/status$/,
@@ -967,6 +1058,8 @@ api.route('/orgs', orgRoutes);
 api.route('/orgs', orgMergeRoutes);
 api.route('/orgs', orgArchiveRoutes);
 api.route('/orgs', orgSummaryRoutes);
+api.route('/orgs', siteSummaryRoutes); // GET /orgs/sites/:id/summary — site record Overview counts (#14514 W08)
+api.route('/orgs', siteAppliedPoliciesRoutes); // GET /orgs/sites/:id/applied-policies: the policies that reach a site from above (#14513)
 api.route('/orgs', orgAccountReadinessRoutes); // GET /orgs/account-readiness — Organizations board bulk read (#5721 W01)
 api.route('/orgs', serviceDeliverableRoutes); // /orgs/:orgId/deliverables/* (#5573 W01)
 api.route('/deliverable-templates', deliverableTemplateRoutes); // (#5573 W05)
@@ -978,7 +1071,9 @@ api.route('/orgs', trustPageContentRoutes); // /orgs/:orgId/trust-page/{faq,subp
 api.route('/orgs', trustPageAccessRoutes); // /orgs/:orgId/trust-page/access/* (Trust Center W2, W02d)
 api.route('/trust-page-template', trustPageTemplateRoutes); // partner-wide template (Trust Center W2, W02g)
 api.route('/orgs', orgKeyDateRoutes);         // /orgs/:orgId/key-dates/* (#5573 W01)
+api.route('/orgs', orgUserRoutes);            // /orgs/:orgId/users/* — partner-side org member management (#12683)
 api.route('/users', userListPreferenceRoutes); // /users/me/preferences/lists/:listId; before userRoutes
+api.route('/users', userDashboardGroupRoutes); // /users/me/preferences/dashboard-groups (#13139); before userRoutes
 api.route('/users', userRoutes);
 api.route('/roles', roleRoutes);
 api.route('/permissions', permissionsCatalogRoutes);
@@ -1151,6 +1246,8 @@ api.route('/monitoring', monitoringPrintersRoutes);
 api.route('/audit-baselines', auditBaselineRoutes);
 // #6958 D2: deeper mount first so `/software` never shadows it.
 api.route('/software/builtin-packages', softwareBuiltinPackagesRoutes);
+// #13183: fleet deployment requests, also mounted before `/software`.
+api.route('/software/deployment-requests', softwareDeploymentRequestRoutes);
 api.route('/software', softwareRoutes);
 api.route('/software-policies', softwarePoliciesRoutes);
 // Deeper mount first: isolates the platform-admin sync router from the main
@@ -1175,6 +1272,8 @@ api.route('/partner/sending-domains', partnerSendingDomainsRoutes);
 api.route('/partner/device-capacity', partnerDeviceCapacityRoutes);
 api.route('/partner', partnerRoutes);
 api.route('/internal/synthetic', internalSyntheticRoutes);
+// #14138: token-gated export of approved patch advisories for the feed publisher workflow.
+api.route('/internal/patch-advisories', internalPatchAdvisoryExportRoutes);
 api.route('/partner/known-guests', networkKnownGuestsRoutes);
 api.route('/tags', tagRoutes);
 // Mounted BEFORE customFieldRoutes so `/custom-fields/import*` is matched by
@@ -1248,6 +1347,9 @@ api.route('/pax8', pax8Routes);
 api.route('/pax8', pax8OrderRoutes);
 api.route('/unifi', unifiRoutes);
 api.route('/accounting', accountingRoutes);
+// Removal routes first: softwareInventoryRoutes has `/:name/...` routes and
+// wildcard middleware that would otherwise run on these paths (#8959).
+api.route('/software-inventory', softwareInventoryRemovalRoutes);
 api.route('/software-inventory', softwareInventoryRoutes);
 api.route('/sensitive-data', sensitiveDataRoutes);
 api.route('/peripherals', peripheralControlRoutes);
@@ -1315,6 +1417,11 @@ app.onError((err, c) => {
   const statementTimedOut = dbStatementTimeoutResponse(err, c);
   if (statementTimedOut) return statementTimedOut;
 
+  // A filter value its column cannot read (#14387): 400 naming the field, on
+  // every route that evaluates a stored or sent rule (see the middleware).
+  const unreadableFilterValue = filterValueErrorResponse(err, c);
+  if (unreadableFilterValue) return unreadableFilterValue;
+
   // #3022 — say out loud what a CONNECT_TIMEOUT actually means before the raw
   // error is logged. The driver's own message is `write CONNECT_TIMEOUT
   // <host>:<port>`, which reads as a database or network fault and sent the
@@ -1351,6 +1458,12 @@ const port = parseInt(process.env.API_PORT || '3001', 10);
 const workerStatus: Record<string, boolean> = {};
 let server: ReturnType<typeof serve> | null = null;
 let shutdownInProgress = false;
+/**
+ * #14533: boot has finished initializeWorkers(), whether or not the relay
+ * consumer started there. The server listens before that, so until then
+ * /health/serving answers 503 `starting`.
+ */
+let servingBootComplete = false;
 let auditRetryInterval: NodeJS.Timeout | null = null;
 let policyPredicatePass: PolicyPredicatePassHandle | null = null;
 
@@ -1547,6 +1660,14 @@ async function runStartupChecks(): Promise<void> {
   }
 }
 
+/**
+ * #14262: how long SIGTERM lets a running operator drain finish before it
+ * closes what is left at once. The default drain window; the multi-API
+ * override's stop grace (deploy/docker-compose.multi-api.yml) covers it plus
+ * the shutdown phases.
+ */
+const SHUTDOWN_DRAIN_WAIT_MS = 300_000;
+
 async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   if (shutdownInProgress) {
     return;
@@ -1554,6 +1675,7 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
 
   shutdownInProgress = true;
   console.log(`[shutdown] Received ${signal}, shutting down gracefully...`);
+  publishServingStateSoon('shutdown');
   // The start-up policy pass holds one database connection: cancel it now and
   // wait for it (bounded) in the drain phase, before the database goes away.
   const policyPassStopped = policyPredicatePass?.stop() ?? Promise.resolve();
@@ -1581,11 +1703,33 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
   // that is draining. Nor must a network retry of the boot sync (#11641).
   stopDeferredBinarySyncRetry();
   stopGithubSyncRetry();
+  // #14533 round 4: the relay recovery loop must not claim the shard or start
+  // a consumer while the process shuts down. No attempt starts after this; an
+  // attempt in flight is awaited by shutdownAgentCommandRelayWorker() later.
+  void stopAgentCommandRelayRecovery();
   if (auditRetryInterval) {
     clearInterval(auditRetryInterval);
     auditRetryInterval = null;
   }
 
+  // #14262: with API slots, no agent socket outlives this point. A drain that
+  // is running finishes first (bounded; the multi-API override's stop grace
+  // covers it). The stops above are timers and retry loops only: the relay
+  // consumer, the shard and the registry entry stay until the phases below,
+  // so the agents still here keep getting their commands. What is left is
+  // then closed at once, with a window the other processes can absorb,
+  // before any handler can meet a closed pool. With no slots there is no
+  // drain and this is skipped (main).
+  if (getApiProcessDrain()) {
+    try {
+      const closedForShutdown = await closeAgentSocketsForShutdown(SHUTDOWN_DRAIN_WAIT_MS);
+      console.log(`[shutdown] closed ${closedForShutdown ?? 0} agent socket(s) with a drain hint`);
+    } catch (err) {
+      // Shutdown goes on: the sockets then end with the process, as on main.
+      console.error('[shutdown] closing agent sockets before shutdown failed:', err);
+      captureException(err instanceof Error ? err : new Error(String(err)));
+    }
+  }
   // Best-effort final drain of pending audit retries. Bounded by a hard
   // 5s timeout so a stuck DB doesn't block the rest of shutdown.
   // Pending aggregated refusal counts are written first, so their rows join
@@ -1678,12 +1822,15 @@ async function shutdownRuntime(signal: NodeJS.Signals): Promise<void> {
         // #13656 W2d: waiters can be settled from other processes until exit.
         stopClusterWaiterSubscriber,
         stopAgentSocketRecheck,
+        stopCommandReconcileSweep,
         // #13656 W3b: sessions that wait for their agent, then the pending
         // repeats of a session's stop; before the relay queues they use.
         stopAgentReconnectGrace,
         stopAgentStopDelivery,
         // #4134: per-instance producer handles (shared connection; hygiene).
         shutdownAgentCommandRelayQueue,
+        // #14262: the sweep that closes a socket opened after the shutdown close.
+        () => getApiProcessDrain()?.stop(),
       ],
     },
     // 3b. W05: the cluster cache subscriber owns its own duplicate connection.
@@ -2224,6 +2371,8 @@ async function bootstrap(): Promise<void> {
   startAgentDisconnectSubscriber();
   // #13656 W2d: waiters across processes; the same retrying loop, it does not block boot and is a no-op on the worker role.
   startClusterWaiterSubscriber();
+  // #14621: does nothing on the worker role, or while COMMAND_RECONCILE is off.
+  startCommandReconcileSweep();
 
   console.log(`Breeze API running at http://localhost:${port}`);
   console.log(`WebSocket endpoint available at ws://localhost:${port}/api/v1/agent-ws/:id/ws`);
@@ -2458,6 +2607,27 @@ async function bootstrap(): Promise<void> {
   initializeDeviceEventHandlers();
 
   await initializeWorkers();
+  servingBootComplete = true;
+  // A deploy drains the next process as soon as this one answers /health/serving 200.
+  publishServingStateSoon('boot complete');
+  // #14533 round 3: with slots, a relay consumer that did not start here (its
+  // start failed, or Redis was down) or later loses its shard is restarted
+  // with backoff. /health/serving does not wait for it. No slots: a no-op.
+  if (!shutdownInProgress) startAgentCommandRelayRecovery({
+    slotsConfigured: breezeApiSlots().length > 0,
+    relayRole: breezeRole() !== 'worker',
+    shuttingDown: () => shutdownInProgress,
+    redisAvailable: async () => {
+      const client = getRedis();
+      if (!client) return false;
+      try {
+        await client.ping();
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
 
   // #11004: build the static AI tool surface (~340 Zod tool declarations, their
   // registry metadata and one throwaway SDK MCP server) now, so the first AI

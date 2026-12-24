@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { extractApiError } from '@/lib/apiError';
+import { ActionError, runAction } from '@/lib/runAction';
+import { showToast } from '../shared/Toast';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -18,6 +20,7 @@ import type { Baseline } from './BaselineFormModal';
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { DeviceCell } from '../shared/list';
+import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 
 type ApplyApproval = {
   id: string;
@@ -53,6 +56,13 @@ function settingValueText(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** What `POST /audit-baselines/apply` says about each target device. */
+type ApplyAnswer = {
+  queued?: unknown[];
+  skipped?: unknown[];
+  failed?: Array<{ error?: string }>;
+};
+
 type Props = {
   baseline?: Baseline;
   mode?: 'approvals-only';
@@ -77,7 +87,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   const [deviceSearch, setDeviceSearch] = useState('');
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<Set<string>>(new Set());
   const [dryRunResult, setDryRunResult] = useState<{
-    skipped: Array<{ deviceId: string; hostname: string; reason: string }>;
+    skipped: Array<{ deviceId: string; hostname: string; displayName?: string | null; reason: string }>;
   } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
@@ -89,6 +99,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     includeIds: Array.from(selectedDeviceIds),
     enabled: step === 'select' && !!baseline,
   });
+
+  const applyUnsupported = !!baseline && baseline.osType !== 'windows';
 
   const fetchApprovals = useCallback(async () => {
     try {
@@ -115,7 +127,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
   }, [fetchApprovals]);
 
   const handleDryRun = async () => {
-    if (!baseline || selectedDeviceIds.size === 0 || !deviceOptions.canSubmit) return;
+    if (applyUnsupported || !baseline || selectedDeviceIds.size === 0 || !deviceOptions.canSubmit) return;
     setSubmitting(true);
     setError(undefined);
     try {
@@ -172,6 +184,32 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     }
   };
 
+  // runAction already toasted it; the banner keeps the reason on screen.
+  const handleActionFailure = (err: unknown) => {
+    if (err instanceof ActionError && err.status === 401) return;
+    setError(err instanceof Error ? err.message : t('auditBaselinesBaselineApplyTab.messages.genericError'));
+    // Decided or used by someone else, or no answer at all: this row may be out of date.
+    if (err instanceof ActionError && (err.status === 409 || err.status === 0)) fetchApprovals();
+  };
+
+  // A 200 only means that the server took the request: it lists per device what became of it.
+  const reportApplied = (answer: ApplyAnswer | null) => {
+    if (!Array.isArray(answer?.queued) || !Array.isArray(answer.skipped) || !Array.isArray(answer.failed)) {
+      showToast({ type: 'warning', message: t('auditBaselinesBaselineApplyTab.messages.executedUnknown') });
+      return;
+    }
+    const { queued, skipped, failed } = answer;
+    const counts = { asked: queued.length, leftOut: skipped.length, failed: failed.length };
+    const reasons = [...new Set(failed.map((f) => f.error).filter(Boolean))].slice(0, 3).join('; ');
+    showToast({
+      type: queued.length > 0 && failed.length === 0 ? 'success' : 'warning',
+      message: queued.length > 0
+        ? t('auditBaselinesBaselineApplyTab.messages.executed', counts)
+        : t('auditBaselinesBaselineApplyTab.messages.executedNone', counts),
+      ...(reasons ? { detail: reasons } : {}),
+    });
+  };
+
   const handleDecision = async (approvalId: string, decision: 'approved' | 'rejected') => {
     setDecisionSubmitting(approvalId);
     setError(undefined);
@@ -179,17 +217,19 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       const body: Record<string, unknown> = { decision };
       if (currentOrgId) body.orgId = currentOrgId;
 
-      const response = await fetchWithAuth(`/audit-baselines/apply-requests/${approvalId}/decision`, {
-        method: 'POST',
-        body: JSON.stringify(body),
+      await runAction({
+        request: () => fetchWithAuth(`/audit-baselines/apply-requests/${approvalId}/decision`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('auditBaselinesBaselineApplyTab.messages.processDecisionFailed'),
+        successMessage: decision === 'approved'
+          ? t('auditBaselinesBaselineApplyTab.messages.approved')
+          : t('auditBaselinesBaselineApplyTab.messages.rejected'),
       });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(extractApiError(data, t('auditBaselinesBaselineApplyTab.messages.processDecisionFailed')));
-      }
       fetchApprovals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesBaselineApplyTab.messages.genericError'));
+      handleActionFailure(err);
     } finally {
       setDecisionSubmitting(null);
     }
@@ -208,17 +248,17 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       };
       if (currentOrgId) body.orgId = currentOrgId;
 
-      const response = await fetchWithAuth('/audit-baselines/apply', {
-        method: 'POST',
-        body: JSON.stringify(body),
+      const answer = await runAction<ApplyAnswer | null>({
+        request: () => fetchWithAuth('/audit-baselines/apply', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        }),
+        errorFallback: t('auditBaselinesBaselineApplyTab.messages.applyFailed'),
       });
-      if (!response.ok) {
-        const data = await response.json().catch(() => null);
-        throw new Error(extractApiError(data, t('auditBaselinesBaselineApplyTab.messages.applyFailed')));
-      }
+      reportApplied(answer);
       fetchApprovals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesBaselineApplyTab.messages.genericError'));
+      handleActionFailure(err);
     } finally {
       setSubmitting(false);
     }
@@ -243,6 +283,16 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {applyUnsupported && (
+        <div
+          id="baseline-apply-windows-only"
+          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <p>{t('auditBaselinesBaselineApplyTab.windowsOnlyNotice')}</p>
         </div>
       )}
 
@@ -297,7 +347,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                 <button
                   type="button"
                   onClick={handleDryRun}
-                  disabled={selectedDeviceIds.size === 0 || submitting || !deviceOptions.canSubmit}
+                  disabled={applyUnsupported || selectedDeviceIds.size === 0 || submitting || !deviceOptions.canSubmit}
+                  aria-describedby={applyUnsupported ? 'baseline-apply-windows-only' : undefined}
                   className={cn(
                     'inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90',
                     'disabled:cursor-not-allowed disabled:opacity-60'
@@ -335,7 +386,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                     <div key={s.deviceId} className="flex items-center gap-2 rounded-md border bg-yellow-500/5 px-3 py-2 text-xs">
                       <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
                       <DeviceCell
-                        device={{ id: s.deviceId, name: s.hostname }}
+                        device={{ id: s.deviceId, name: deviceDisplayLabel(s.displayName, s.hostname, s.deviceId), hostname: s.hostname }}
                         showOrg={false}
                         className="[&_span]:text-xs"
                       />

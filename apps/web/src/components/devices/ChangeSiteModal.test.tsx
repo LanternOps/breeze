@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ChangeSiteModal, { type ChangeSiteSubject } from './ChangeSiteModal';
 import { fetchWithAuth } from '../../stores/auth';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),

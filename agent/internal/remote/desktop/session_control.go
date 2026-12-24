@@ -328,7 +328,7 @@ func (s *Session) sendControlJSON(body map[string]any) {
 // Two deliberate departures from the surrounding code:
 //
 //  1. It rides the CONTROL channel, not the input channel. The input channel is
-//     created with maxRetransmits: 0 (apps/viewer/src/lib/webrtc.ts) so a lost
+//     created with maxRetransmits: 0 (packages/remote-desktop-ui/src/webrtc.ts) so a lost
 //     datagram is never retransmitted; that is the right trade for a mouse move
 //     and the wrong one for a paste, where a single dropped message silently
 //     truncates a shell command. The control channel is reliable.
@@ -376,77 +376,123 @@ func (s *Session) handleTypeText(data []byte) {
 // keyboard/mouse on the target for this session (issue #966) and reports the
 // outcome to the viewer via a block_local_input_result control message.
 //
-// Per-session refcount safety: this session adjusts the InputBlockManager's
-// refcount at most once (engage) and releases it at most once (here or in
-// doCleanup), guarded by s.localInputBlocked. Toggling on when already on, or
-// off when already off, is a no-op that still re-reports current status.
+// The manager counts this session at most once and forgets it on release, so
+// repeated messages are harmless. The answer carries the confirmed state of the
+// block, whoever holds it.
 func (s *Session) handleBlockLocalInput(block bool) {
-	var (
-		supported = true
-		ok        = true
-		errMsg    string
-	)
+	s.inputBlockMu.Lock()
+	defer s.inputBlockMu.Unlock()
 
+	m := GetInputBlockManager()
+	s.inputBlockWatched.Store(m)
+	m.watch(s)
+	defer func() {
+		if s.inputBlockEnded.Load() {
+			m.unwatch(s)
+		}
+	}()
+
+	var err error
 	if block {
-		// Engage only if this session isn't already holding a block.
-		if s.localInputBlocked.Load() {
-			supported = GetInputBlockManager().Supported()
-		} else {
-			sup, err := GetInputBlockManager().Engage()
-			supported = sup
-			if err != nil {
-				ok = false
-				errMsg = err.Error()
-				slog.Warn("Failed to block local input", "session", s.id, "error", errMsg)
-			} else if sup {
-				s.localInputBlocked.Store(true)
-				slog.Info("Local input blocked for session", "session", s.id)
-			} else {
-				slog.Info("Local input blocking not supported on this platform", "session", s.id)
+		var supported bool
+		supported, err = m.engageFor(s)
+		switch {
+		case err != nil:
+			slog.Warn("Failed to block local input", "session", s.id, "error", err.Error())
+		case !supported:
+			slog.Info("Local input blocking not supported on this platform", "session", s.id)
+		default:
+			s.localInputBlocked.Store(true)
+			// The session may have ended since. Whoever clears the flag,
+			// doCleanup or this, gives back this session's one reference;
+			// another session's block stays.
+			if s.inputBlockEnded.Load() {
+				if s.localInputBlocked.CompareAndSwap(true, false) {
+					if err := m.releaseFor(s); err != nil {
+						slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())
+					}
+				}
+				return
 			}
+			slog.Info("Local input blocked for session", "session", s.id)
 		}
 	} else {
-		supported = GetInputBlockManager().Supported()
-		// Release only if this session is currently holding a block.
-		if s.localInputBlocked.CompareAndSwap(true, false) {
-			if err := GetInputBlockManager().Release(); err != nil {
-				ok = false
-				errMsg = err.Error()
-				slog.Warn("Failed to release local-input block", "session", s.id, "error", errMsg)
-			} else {
-				slog.Info("Local input unblocked for session", "session", s.id)
-			}
+		s.localInputBlocked.Store(false)
+		if err = m.releaseFor(s); err != nil {
+			slog.Warn("Failed to release local-input block", "session", s.id, "error", err.Error())
+		} else if m.IsEngaged() {
+			err = errBlockHeldByOther
 		}
 	}
+	s.sendInputBlockStatus(m, err)
+}
 
-	// blocked reflects the resulting per-session state the viewer should show.
-	blocked := s.localInputBlocked.Load()
-	body := map[string]any{
-		"type":      "block_local_input_result",
-		"supported": supported,
-		"blocked":   blocked,
-		"ok":        ok,
-	}
-	if errMsg != "" {
-		body["error"] = errMsg
-	}
-	resp, err := json.Marshal(body)
-	if err != nil {
-		slog.Warn("Failed to marshal block_local_input_result", "session", s.id, "error", err.Error())
+var errBlockHeldByOther = errors.New("another remote session keeps local input blocked")
+
+// inputBlockChanged tells the viewer that the block went on or off without a
+// request of this session.
+func (s *Session) inputBlockChanged(m *InputBlockManager, reason error) {
+	s.inputBlockMu.Lock()
+	defer s.inputBlockMu.Unlock()
+	if s.inputBlockEnded.Load() {
 		return
 	}
-	s.mu.RLock()
-	dc := s.controlDC
-	s.mu.RUnlock()
-	if dc != nil {
-		if err := dc.SendText(string(resp)); err != nil {
-			slog.Debug("Failed to send block_local_input_result", "session", s.id, "error", err.Error())
-		}
+	s.localInputBlocked.Store(m.holds(s))
+	s.sendInputBlockStatus(m, reason)
+}
+
+// sendInputBlockStatus sends the current state of the block. Caller holds
+// inputBlockMu, so the last message sent carries the newest state.
+func (s *Session) sendInputBlockStatus(m *InputBlockManager, err error) {
+	body := map[string]any{
+		"type":      "block_local_input_result",
+		"supported": m.Supported(),
+		"blocked":   m.IsEngaged(),
+		"ok":        err == nil,
+	}
+	if err != nil {
+		body["error"] = err.Error()
+	}
+	if s.inputBlockStatusSent != nil {
+		s.inputBlockStatusSent(body)
+	}
+	s.sendControlJSON(body)
+}
+
+// sendSAS tries service IPC first (Session 0 context) and falls back to a
+// direct call.
+func (s *Session) sendSAS() error {
+	if s.sasHandler == nil {
+		return InvokeSAS()
+	}
+	err := s.sasHandler()
+	if err != nil {
+		slog.Warn("SAS via service IPC failed, trying direct InvokeSAS", "session", s.id, "error", err.Error())
+		err = InvokeSAS()
+	}
+	return err
+}
+
+// ended reports whether the session has begun to end.
+func (s *Session) ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
 	}
 }
 
-// handleControlMessage processes control messages (bitrate, quality changes)
+// handleControlMessage processes control messages (bitrate, quality changes).
+// Once the session has begun to end it does nothing. The session can still end
+// right after that check, so an action that opens or engages something must
+// also undo it when it finds the session gone: see switchMonitor and
+// handleBlockLocalInput.
 func (s *Session) handleControlMessage(data []byte) {
+	if s.ended() {
+		slog.Debug("Ignored control message after the session ended", "session", s.id)
+		return
+	}
 	if len(data) > maxControlMessageBytes {
 		slog.Warn("Rejected oversized control message", "session", s.id, "size", len(data))
 		return
@@ -486,7 +532,7 @@ func (s *Session) handleControlMessage(data []byte) {
 			} else {
 				if enc := s.encoder.Load(); enc != nil {
 					if err := enc.SetBitrate(bitrate); err != nil {
-						slog.Warn("Failed to set bitrate", "session", s.id, "bitrate", bitrate, "error", err.Error())
+						logEncoderError("Failed to set bitrate", err, "session", s.id, "bitrate", bitrate)
 					}
 				}
 			}
@@ -503,15 +549,14 @@ func (s *Session) handleControlMessage(data []byte) {
 			s.mu.Unlock()
 			if enc := s.encoder.Load(); enc != nil {
 				if err := enc.SetFPS(msg.Value); err != nil {
-					slog.Warn("Failed to set fps", "session", s.id, "fps", msg.Value, "error", err.Error())
+					logEncoderError("Failed to set fps", err, "session", s.id, "fps", msg.Value)
 				}
 			}
 		}
 	case "request_keyframe":
-		// Viewer window regained focus — force IDR so picture is immediately sharp.
-		if enc := s.encoder.Load(); enc != nil {
-			_ = enc.ForceKeyframe()
-		}
+		// Viewer window regained focus, or it has no picture: send a fresh
+		// keyframe, also when the screen is still.
+		s.requestFreshFrame(time.Now())
 	case "list_sessions":
 		detector := sessionbroker.NewSessionDetector()
 		detected, err := detector.ListSessions()
@@ -575,18 +620,14 @@ func (s *Session) handleControlMessage(data []byte) {
 		slog.Debug("Cursor stream toggled", "session", s.id, "enabled", enabled)
 	case "send_sas":
 		slog.Info("SAS requested via control channel", "session", s.id)
-		// Try service IPC first (Session 0 context), fall back to direct call.
-		var sasErr error
 		verificationSupported := false
 		verified := false
-		if s.sasHandler != nil {
-			sasErr = s.sasHandler()
-			if sasErr != nil {
-				slog.Warn("SAS via service IPC failed, trying direct InvokeSAS", "session", s.id, "error", sasErr.Error())
-				sasErr = InvokeSAS()
-			}
-		} else {
-			sasErr = InvokeSAS()
+		// The local-input block is lifted first; it comes back with the normal
+		// desktop. Without a confirmed release nothing is sent.
+		resume, sasErr := GetInputBlockManager().PauseForSAS()
+		if sasErr == nil {
+			sasErr = s.sendSAS()
+			resume()
 		}
 		if sasErr == nil {
 			verificationSupported, verified = s.verifySecureDesktopTransition(1200 * time.Millisecond)
@@ -752,6 +793,15 @@ func (s *Session) switchMonitor(index int) {
 	// after detecting the swap, avoiding a race where Close() is called
 	// while captureAndSendFrameGPU is mid-frame on the old capturer.
 	s.mu.Lock()
+	if s.capturersReleased {
+		// The session ended while newCap was opening, and nothing else will
+		// close it.
+		s.mu.Unlock()
+		if err := newCap.Close(); err != nil {
+			slog.Warn("Failed to close capturer opened for an ended session", "session", s.id, "display", index, "error", err.Error())
+		}
+		return
+	}
 	s.oldCapturers = append(s.oldCapturers, s.capturer)
 	s.capturer = newCap
 	s.displayIndex = index
@@ -768,4 +818,7 @@ func (s *Session) switchMonitor(index int) {
 	}
 	// Notify viewer of new resolution and the epochs to use with it. (W2b)
 	s.sendControlJSON(s.monitorSwitchedMessage(index, w, h))
+	// From here on the viewer waits for a frame of the new monitor. The capture
+	// loop repeats the picture for a while, counted from this moment.
+	s.monitorSwitchedAt.Store(time.Now().UnixNano())
 }

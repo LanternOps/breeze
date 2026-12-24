@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { fetchRemovalConfig } from '../../services/deviceActions';
@@ -15,7 +15,11 @@ export interface RemoveDeviceDialogProps {
   onClose: () => void;
   onConfirm: (choice: { uninstallAgent: boolean }) => void;
   isLoading?: boolean;
+  /** Confirm waits for something other than this removal, see `ConfirmDialog`. */
+  confirmDisabled?: boolean;
   confirmTestId?: string;
+  /** What the page has to say about the device's state. */
+  note?: ReactNode;
 }
 
 /**
@@ -38,7 +42,9 @@ export default function RemoveDeviceDialog({
   onClose,
   onConfirm,
   isLoading = false,
+  confirmDisabled = false,
   confirmTestId,
+  note,
 }: RemoveDeviceDialogProps) {
   const { t } = useTranslation('devices');
   const [uninstallAgent, setUninstallAgent] = useState(true);
@@ -90,6 +96,7 @@ export default function RemoveDeviceDialog({
       confirmLabel={t('deviceActions.removeDialog.confirm')}
       variant="destructive"
       isLoading={isLoading}
+      confirmDisabled={confirmDisabled}
       confirmTestId={confirmTestId}
     >
       {many && !unknown && (
@@ -130,6 +137,7 @@ export default function RemoveDeviceDialog({
           </span>
         </label>
       </fieldset>
+      {note}
     </ConfirmDialog>
   );
 }

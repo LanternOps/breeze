@@ -3,19 +3,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-const { fetchMock, gate, navigateToMock, partnerState } = vi.hoisted(() => ({
+const { fetchMock, gate, navigateToMock, partnerState, session } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   gate: { enabled: true, loaded: true },
   navigateToMock: vi.fn(async () => 'client'),
   partnerState: { current: { status: 'ready', partnerId: null } as { status: string; partnerId?: string | null } },
+  session: {
+    canManagePartnerWide: undefined as boolean | undefined,
+    permissions: undefined as Array<{ resource: string; action: string }> | undefined,
+  },
 }));
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: fetchMock,
   // Read when the org store loads (the shared list's organization scope).
   registerOrgIdProvider: vi.fn(),
-  useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean } }) => unknown) =>
-    select({ user: { mfaEnabled: false, hasPassword: true } }),
+  useAuthStore: (select: (s: { user: { mfaEnabled: boolean; hasPassword: boolean; canManagePartnerWide?: boolean; permissions?: unknown } }) => unknown) =>
+    select({ user: { mfaEnabled: false, hasPassword: true, canManagePartnerWide: session.canManagePartnerWide, permissions: session.permissions } }),
 }));
 // Which partner the routes act on: partner scope (null) unless a test says otherwise.
 vi.mock('../../lib/preAssignmentPartner', () => ({ usePreAssignmentPartner: () => partnerState.current }));
@@ -29,8 +33,8 @@ vi.mock('../../lib/navigation', () => ({ navigateTo: navigateToMock }));
 // is in UnassignedDevicesPage.list.test.tsx.
 vi.mock('./list/useDeviceListPreview', () => ({ useDeviceListPreview: () => ({ available: false, settled: true }) }));
 vi.mock('./AssignParkedDeviceDialog', () => ({
-  default: (props: { devices: Array<{ id: string }>; partnerId?: string | null; onCompleted: () => void; onClose: () => void }) => (
-    <div data-testid="dialog-stub">
+  default: (props: { devices: Array<{ id: string }>; partnerId?: string | null; fullAdmin?: boolean; onCompleted: () => void; onClose: () => void }) => (
+    <div data-testid="dialog-stub" data-full-admin={String(props.fullAdmin)}>
       <span data-testid="dialog-devices">{props.devices.map((d) => d.id).join(',')}</span>
       <span data-testid="dialog-partner">{props.partnerId ?? ''}</span>
       <button type="button" data-testid="dialog-complete" onClick={props.onCompleted}>complete</button>
@@ -61,12 +65,14 @@ const row = (id: string, hostname: string) => ({
   deployKeyName: 'Spring rollout',
 });
 
-const list = (devices: unknown[]) => new Response(JSON.stringify({ devices }), {
+const list = (devices: unknown[], access?: { fullAdmin: boolean; technicianAccess: boolean }) => new Response(JSON.stringify({ devices, ...(access ? { access } : {}) }), {
   status: 200,
   headers: { 'Content-Type': 'application/json' },
 });
 
 beforeEach(() => {
+  session.canManagePartnerWide = undefined;
+  session.permissions = undefined;
   fetchMock.mockReset();
   navigateToMock.mockClear();
   gate.enabled = true;
@@ -194,6 +200,27 @@ describe('UnassignedDevicesPage', () => {
     expect(screen.queryByTestId('unassigned-devices-page')).toBeNull();
     expect(screen.queryByTestId('parked-devices-error')).toBeNull();
     expect(screen.queryByText('Permission denied')).toBeNull();
+    expect(screen.queryByText(/devices:write/)).toBeNull();
+  });
+
+  // #14488 review: a technician whose role lacks devices:write (the built-in
+  // Partner Technician) is told what the holding area needs.
+  it('on a 403 for a technician without devices:write, names the role the holding area needs', async () => {
+    session.canManagePartnerWide = false;
+    session.permissions = [{ resource: 'devices', action: 'read' }, { resource: 'devices', action: 'execute' }];
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403 }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('unassigned-devices-denied')).toBeTruthy());
+    expect(screen.getByTestId('unassigned-devices-denied').textContent).toMatch(/devices:write.*devices:delete/);
+  });
+
+  it('a technician who has devices:write keeps the generic refusal (the switch is off)', async () => {
+    session.canManagePartnerWide = false;
+    session.permissions = [{ resource: 'devices', action: 'write' }];
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: 'Permission denied' }), { status: 403 }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('unassigned-devices-denied')).toBeTruthy());
+    expect(screen.queryByText(/devices:write/)).toBeNull();
   });
 
   // #13250 review: every holding-area route is requireMfa()-gated; a session
@@ -271,3 +298,89 @@ describe('UnassignedDevicesPage — tabs (#8318 wave D-2)', () => {
     expect(screen.queryByTestId('dialog-stub')).toBeNull();
   });
 });
+
+// #14488 review: the key tab is where the deploy-key switch lives, so a full
+// partner admin must reach it whether or not the device list loads.
+describe('UnassignedDevicesPage — the key tab does not depend on the list', () => {
+  const failed = () => new Response(JSON.stringify({ error: 'boom' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+
+  it('a full admin keeps the tab and #deploy-keys when the list read fails (500 or network)', async () => {
+    session.canManagePartnerWide = true;
+    for (const answer of [() => Promise.resolve(failed()), () => Promise.reject(new TypeError('Failed to fetch'))]) {
+      fetchMock.mockReset();
+      fetchMock.mockImplementation(answer);
+      // The tab from the device list...
+      window.history.replaceState(null, '', '/devices/unassigned');
+      const first = render(<UnassignedDevicesPage />);
+      await waitFor(() => expect(screen.getByTestId('parked-devices-error')).toBeTruthy());
+      // jsdom measures no width, so the key tab sits behind "More".
+      expect(screen.getByTestId('unassigned-tab-more')).toBeTruthy();
+      first.unmount();
+      // ...and a #deploy-keys link.
+      window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+      const second = render(<UnassignedDevicesPage />);
+      await waitFor(() => expect(screen.getByTestId('deploy-keys-panel-stub')).toBeTruthy());
+      second.unmount();
+    }
+  });
+
+  it('without the partner-wide right, a failed list shows no key tab', async () => {
+    session.canManagePartnerWide = false;
+    fetchMock.mockResolvedValue(failed());
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-devices-error')).toBeTruthy());
+    expect(screen.queryByTestId('unassigned-tab-more')).toBeNull();
+    expect(screen.queryByTestId('unassigned-tab-deploy-keys')).toBeNull();
+    expect(screen.queryByTestId('deploy-keys-panel-stub')).toBeNull();
+  });
+
+  it('the list\'s answer wins once it arrives', async () => {
+    session.canManagePartnerWide = true;
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], { fullAdmin: false, technicianAccess: true }));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy());
+    expect(screen.queryByTestId('unassigned-tab-more')).toBeNull();
+    expect(screen.queryByTestId('unassigned-tab-deploy-keys')).toBeNull();
+  });
+});
+
+// #8318 §9 (wave H): a technician limited to selected orgs, with the
+// partner's technician triage on, sees the waiting devices only.
+describe('UnassignedDevicesPage — technician triage (#8318 wave H)', () => {
+  const TECHNICIAN = { fullAdmin: false, technicianAccess: true };
+
+  it('shows the device list without the deploy-key tab, with the technician wording', async () => {
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], TECHNICIAN));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy());
+    expect(screen.queryByTestId('unassigned-tab-deploy-keys')).toBeNull();
+    expect(screen.queryByTestId('unassigned-tab-more')).toBeNull();
+    expect(screen.getByTestId('unassigned-devices-description').textContent).toContain('organizations you manage');
+  });
+
+  it('a #deploy-keys link stays on the device list for a technician', async () => {
+    window.history.replaceState(null, '', '/devices/unassigned#deploy-keys');
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], TECHNICIAN));
+    render(<UnassignedDevicesPage />);
+    await waitFor(() => expect(screen.getByTestId('parked-device-row-d1')).toBeTruthy());
+    expect(screen.queryByTestId('deploy-keys-panel-stub')).toBeNull();
+    expect(screen.queryByTestId('dialog-stub')).toBeNull();
+  });
+
+  it('opens the assign dialog as a technician, and as a full admin for a full admin', async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], TECHNICIAN));
+    const view = render(<UnassignedDevicesPage />);
+    await user.click(await screen.findByTestId('parked-device-assign-d1'));
+    expect(screen.getByTestId('dialog-stub').getAttribute('data-full-admin')).toBe('false');
+    view.unmount();
+    window.history.replaceState(null, '', '/devices/unassigned');
+
+    fetchMock.mockResolvedValue(list([row('d1', 'LAPTOP-1')], { fullAdmin: true, technicianAccess: false }));
+    render(<UnassignedDevicesPage />);
+    await user.click(await screen.findByTestId('parked-device-assign-d1'));
+    expect(screen.getByTestId('dialog-stub').getAttribute('data-full-admin')).toBe('true');
+  });
+});
+

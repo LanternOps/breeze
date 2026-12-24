@@ -1,5 +1,54 @@
-import { Counter } from 'prom-client';
+import { Counter, Gauge } from 'prom-client';
 import { metricsRegistry } from './metricsRegistry';
+
+function gcGauge(name: string, help: string) {
+  return new Gauge({ name: 'breeze_backup_gc_' + name, help, registers: [metricsRegistry] });
+}
+
+const additionalObjects = gcGauge('additional_retired_objects', 'Files counted or removed in the last retired cleanup pass');
+const additionalSnapshots = gcGauge('additional_retired_snapshots', 'Expired restore points with files counted or removed');
+const estimatedRuns = gcGauge('estimated_runs', 'Estimated capped cleanup runs for those files');
+const countPartial = gcGauge('count_partial', 'One if the last retired cleanup count was incomplete');
+
+// Keep the label set finite and identical across workers, including idle runs.
+export const backupGcSkipReasons = {
+  moved_configuration: 'a moved device uses a configuration from another organization',
+  missing_manifest: 'a live backup in another organization has no listed manifest',
+  legacy_helper: 'an old agent still uses this destination',
+  unresolved_fence: 'cleanup is waiting for an erasure check',
+  invalid_root: 'a backup has an invalid key root',
+  unreadable_destination: 'the server cannot read the destination',
+  no_time: 'there was no time left',
+  missing_configuration: 'the backup configuration is missing',
+  unsupported_layout: 'cleanup does not recognize the storage layout',
+  protected: 'a restore point is still protected',
+  unresolved_identity: 'cleanup could not confirm which destination holds the backup',
+  failed_key: 'a file could not be removed',
+  long_chain: 'too many later backups build on the expired one to check them all',
+} as const;
+export type BackupGcSkipReason = keyof typeof backupGcSkipReasons;
+const retiredSkips = new Gauge({
+  name: 'breeze_backup_gc_retired_skips',
+  help: 'Skips by reason in the last expired restore point cleanup pass',
+  labelNames: ['reason'] as const,
+  registers: [metricsRegistry],
+});
+
+export function recordBackupGcCounts(counts: {
+  objects: number;
+  snapshots: number;
+  runs: number;
+  partial: boolean;
+  skips?: Partial<Record<BackupGcSkipReason, number>>;
+}) {
+  additionalObjects.set(counts.objects);
+  additionalSnapshots.set(counts.snapshots);
+  estimatedRuns.set(counts.runs);
+  countPartial.set(Number(counts.partial));
+  for (const reason of Object.keys(backupGcSkipReasons) as BackupGcSkipReason[]) {
+    retiredSkips.labels(reason).set(counts.skips?.[reason] ?? 0);
+  }
+}
 
 const gcBlockReasons = [
   'live_set_budget', 'manifest_unreadable', 'system_state_unreadable',
@@ -365,4 +414,17 @@ export function recordRestoreIntegrity(
   count = 1,
 ): void {
   recorder.onRestoreIntegrity(commandType, status, reason, count);
+}
+
+const storageRateGrants = new Counter({
+  name: 'breeze_backup_storage_session_rate_grants_total',
+  help: 'Storage session budget grants, by whether the call was credited above the base rate (floor also counts calls that needed no extra)',
+  labelNames: ['rate'] as const,
+  registers: [metricsRegistry],
+});
+storageRateGrants.labels('floor').inc(0);
+storageRateGrants.labels('boosted').inc(0);
+
+export function recordStorageRateGrant(rate: 'floor' | 'boosted'): void {
+  storageRateGrants.labels(rate).inc();
 }

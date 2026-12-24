@@ -76,6 +76,7 @@ function PartnerGroupMemberList({ groupId }: { groupId: string }) {
       scopeGroupIds={scopeGroupIds}
       defaultColumns={MEMBER_DEFAULT_COLUMNS}
       handlers={{}}
+      rowSelection={false}
       messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
       emptyState={<p className="p-6 text-sm text-muted-foreground">{t('partnerGroups.emptyMembers')}</p>}
       testId={`partner-group-members-${groupId}`}

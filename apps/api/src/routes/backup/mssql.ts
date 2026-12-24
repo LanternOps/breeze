@@ -1,13 +1,15 @@
-import { checkpointRestoreRefusal } from '@breeze/shared';
-import { Hono } from 'hono';
+import { isPrivateCheckpoint, PRIVATE_CHECKPOINT } from '../../services/backupSeedProtection';
+import { checkpointRestoreRefusal, type MssqlBackupChainsAnswer } from '@breeze/shared';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '../../lib/validation';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, getTableColumns, inArray } from 'drizzle-orm';
 import { db, withDbTransaction } from '../../db';
 import { pgErrorCode } from '../../utils/pgErrors';
 import { backupJobs, backupSnapshots, devices } from '../../db/schema';
 import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
-import { sqlInstances, backupChains } from '../../db/schema/applicationBackup';
+import { sqlInstances } from '../../db/schema/applicationBackup';
+import { writeRouteAudit } from '../../services/auditEvents';
 import {
   executeCommand,
   executeCommandWithSystemPrecheck,
@@ -42,6 +44,7 @@ import {
   authorizeRouteResilienceResources,
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
+import { listMssqlBackupChains, MSSQL_SNAPSHOTS_PER_CHAIN } from './mssqlChains';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
@@ -80,6 +83,13 @@ const mssqlRestoreSchema = z.object({
   noRecovery: z.boolean().default(false),
 });
 
+/** No answer in time says nothing about the outcome: the device may still finish the command. */
+function deviceDidNotAnswer(c: Context, details: { backupJobId?: string } = {}) {
+  // Never 502 or 504: the proxy in front replaces such answers with its own page,
+  // and the code is lost (routes/systemTools/fileBrowserHelpers.ts).
+  return c.json({ error: 'The device did not answer in time', code: 'command_timeout', ...details }, 503);
+}
+
 // ── GET /mssql/instances — list all discovered instances (org-wide) ──
 
 mssqlRoutes.get('/mssql/instances', requirePermission(PERMISSIONS.ORGS_READ.resource, PERMISSIONS.ORGS_READ.action), async (c) => {
@@ -95,14 +105,24 @@ mssqlRoutes.get('/mssql/instances', requirePermission(PERMISSIONS.ORGS_READ.reso
   }
 
   const instances = await db
-    .select()
+    .select({
+      ...getTableColumns(sqlInstances),
+      deviceDisplayName: devices.displayName,
+      deviceHostname: devices.hostname,
+    })
     .from(sqlInstances)
+    .leftJoin(devices, and(eq(devices.id, sqlInstances.deviceId), eq(devices.orgId, sqlInstances.orgId)))
     .where(and(
       eq(sqlInstances.orgId, orgId),
       authorizedDeviceIds ? inArray(sqlInstances.deviceId, authorizedDeviceIds) : undefined,
     ));
 
-  return c.json({ data: instances });
+  return c.json({
+    data: instances.map(({ deviceDisplayName, deviceHostname, ...instance }) => ({
+      ...instance,
+      deviceName: deviceDisplayName || deviceHostname || null,
+    })),
+  });
 });
 
 // ── GET /mssql/instances/:deviceId — instances on a specific device ──
@@ -230,6 +250,9 @@ mssqlRoutes.post(
         500
       );
     }
+    if (result.status === 'timeout') {
+      return deviceDidNotAnswer(c);
+    }
 
     // Parse discovery result and upsert instances. D20-A/F: parseAgentJsonStdout
     // tolerates a double-encoded stdout from any agent still on a pre-D20-B
@@ -245,13 +268,19 @@ mssqlRoutes.post(
     // though GET /mssql/discover's own response (`c.json({ data })`) looked
     // correct — `data` was just echoed straight back. Accept EITHER shape:
     // the real bare-array one, and a possible future/legacy wrapped one.
+    // `discovery` tells the caller what became of the result. `data` alone
+    // cannot: it is also sent when nothing could be read or stored.
+    let read = false;
     try {
       const data = result.stdout ? parseAgentJsonStdout(result.stdout) as any : null;
       const instances = Array.isArray(data)
         ? data
         : Array.isArray(data?.instances)
           ? data.instances
-          : null;
+          : result.stdout && data === null
+            ? [] // a nil list marshals to `null`
+            : null;
+      read = instances !== null;
       if (instances) {
         // One savepoint around the upserts: a failed statement rolls back and the
         // request transaction survives the fallback below (#11203).
@@ -287,13 +316,13 @@ mssqlRoutes.post(
           }
         });
       }
-      return c.json({ data });
+      return c.json({ data, discovery: instances ? { outcome: 'stored', found: instances.length } : { outcome: 'unreadable' } });
     } catch (err) {
       // Now reachable for a failed upsert too, so say so: the raw output below
       // reads as a success with nothing persisted (#11203).
       // The code, not the error: its message carries query params or raw stdout.
       console.error('[backup:mssql] discovery result not parsed or not persisted', { deviceId, code: pgErrorCode(err) ?? (err instanceof Error ? err.name : 'unknown') });
-      return c.json({ data: result.stdout });
+      return c.json({ data: result.stdout, discovery: { outcome: read ? 'not_stored' : 'unreadable' } });
     }
   }
 );
@@ -421,6 +450,47 @@ mssqlRoutes.post(
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, result.error!));
       return tenantInactiveRefusalResponse(c);
     }
+    // Never sent, and the command is closed: no result can come, so the job
+    // fails now instead of holding up the next backup of the device.
+    if (result.neverSent) {
+      const error = 'The backup was never sent to the device, so it did not run';
+      await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(backupJob.id, error));
+      writeRouteAudit(c, {
+        orgId,
+        action: 'mssql.backup',
+        resourceType: 'device',
+        resourceId: payload.deviceId,
+        result: 'failure',
+        details: {
+          instance: payload.instance,
+          database: payload.database,
+          backupType: payload.backupType,
+          backupJobId: backupJob.id,
+          code: 'command_not_sent',
+        },
+      });
+      return c.json({ error, code: 'command_not_sent', backupJobId: backupJob.id }, 503);
+    }
+    // No answer in time says nothing about the backup, so nothing is recorded
+    // on the job: it stays open, and a late result of the device completes it
+    // (services/commandResultHandlers.ts, handleProviderBackedBackupResult).
+    if (result.status === 'timeout') {
+      writeRouteAudit(c, {
+        orgId,
+        action: 'mssql.backup',
+        resourceType: 'device',
+        resourceId: payload.deviceId,
+        result: 'dispatched',
+        details: {
+          instance: payload.instance,
+          database: payload.database,
+          backupType: payload.backupType,
+          backupJobId: backupJob.id,
+          code: 'command_timeout',
+        },
+      });
+      return deviceDidNotAnswer(c, { backupJobId: backupJob.id });
+    }
 
     // Phase 3 — record the reply, each write in a short context of its own.
     let parsedData: unknown = null;
@@ -506,18 +576,10 @@ mssqlRoutes.get('/mssql/chains', requirePermission(PERMISSIONS.ORGS_READ.resourc
 
   const authorizedDeviceIds = await resolveRouteAuthorizedDeviceIds(c, orgId);
   if (authorizedDeviceIds && authorizedDeviceIds.length === 0) {
-    return c.json({ data: [] });
+    return c.json({ data: [], snapshotsPerChain: MSSQL_SNAPSHOTS_PER_CHAIN } satisfies MssqlBackupChainsAnswer);
   }
 
-  const chains = await db
-    .select()
-    .from(backupChains)
-    .where(and(
-      eq(backupChains.orgId, orgId),
-      authorizedDeviceIds ? inArray(backupChains.deviceId, authorizedDeviceIds) : undefined,
-    ));
-
-  return c.json({ data: chains });
+  return c.json(await listMssqlBackupChains(orgId, authorizedDeviceIds));
 });
 
 // Mirrors routes/backup/restore.ts and routes/backup/vmrestore.ts: a device
@@ -712,6 +774,7 @@ mssqlRoutes.post(
         id: backupSnapshots.id,
         deviceId: backupSnapshots.deviceId,
         providerSnapshotId: backupSnapshots.snapshotId,
+        coverageKind: backupSnapshots.coverageKind,
         metadata: backupSnapshots.metadata,
         configId: backupSnapshots.configId,
       })
@@ -728,6 +791,7 @@ mssqlRoutes.post(
       return c.json({ error: 'Snapshot not found' }, 404);
     }
 
+    if (isPrivateCheckpoint(snapshot)) return c.json(PRIVATE_CHECKPOINT, 409);
     const metadata = (snapshot.metadata ?? {}) as Record<string, unknown>;
     if (metadata.backupKind !== 'mssql_database' && metadata.backupKind !== 'mssql_backup') {
       return c.json({ error: 'Snapshot is not an MSSQL backup artifact' }, 400);

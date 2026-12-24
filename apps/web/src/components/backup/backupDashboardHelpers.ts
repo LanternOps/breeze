@@ -1,3 +1,5 @@
+import type { TFunction } from 'i18next';
+import type { JobPhaseFields } from './backupJobProgress';
 import {
   Activity,
   AlertTriangle,
@@ -24,7 +26,18 @@ export type BackupStat = {
   changeType?: StatChangeType;
 };
 
-export type BackupJob = {
+/** A saved part of a later backup. `partUnused`: the series ended without this
+ *  final part, so nothing continues it. */
+export type LaterPartFields = { laterSeries?: boolean; partUnused?: boolean };
+
+/** Label of a saved part, or null when the job is not part of a later backup. */
+export function laterPartLabel(job: LaterPartFields | null | undefined, t: TFunction<'backup'>): string | null {
+  if (!job?.laterSeries) return null;
+  return job.partUnused ? t('backup:parts.partUnused') : t('backup:parts.partSaved');
+}
+
+export type BackupJob = JobPhaseFields & LaterPartFields & {
+  autoRefusal?: string | null;
   id: string;
   deviceId?: string;
   deviceName?: string | null;
@@ -36,6 +49,8 @@ export type BackupJob = {
   totalSize?: number | null;
   errorCount?: number | null;
   errorLog?: string | null;
+  errorDetail?: string | null;
+  warning?: string | null;
   failureCategory?: BackupFailureCategory | null;
   failureCause?: BackupFailureCause | null;
   // Legacy fields for compatibility
@@ -74,7 +89,10 @@ export type AttentionItem = {
   severity?: 'warning' | 'critical' | 'info' | 'success';
   // #11768: a destination failing for several devices. The structured fields
   // let the web localize the item instead of showing the server's fallback text.
-  kind?: 'destination_failing';
+  // #14633: a later backup in parts whose own last complete backup is old.
+  kind?: 'destination_failing' | 'large_backup_in_parts';
+  deviceName?: string;
+  stalled?: boolean;
   configId?: string;
   destinationName?: string;
   failureCategory?: BackupFailureCategory;
@@ -252,6 +270,18 @@ export function parseUsageHistory(payload: unknown): UsageHistoryPoint[] {
   }
 
   return parsed;
+}
+
+export function formatSeedFiles(point: {
+  filesCoveredOnly?: number | null;
+  filesCovered?: number | null;
+  filesInventoried?: number | null;
+  inventoryComplete?: boolean;
+}) {
+  const covered = point.filesCoveredOnly ?? point.filesCovered ?? 0;
+  const total = point.filesInventoried;
+  if (!point.inventoryComplete || total == null) return formatNumber(covered);
+  return `${formatNumber(Math.min(covered, total))} / ${formatNumber(total)}`;
 }
 
 /**

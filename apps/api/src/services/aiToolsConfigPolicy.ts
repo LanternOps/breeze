@@ -3,8 +3,8 @@ import { db } from '../db';
 import { securitySettingsAutoQuarantine, withoutFeatureLinkAuthority } from './securityScanQuarantineAuthority';
 import { pageEnvelope, pageParamSchema, readPageArgs } from './aiToolPagination';
 import { POLICY_AUTOMATION_EVENT_TYPES, CONFIG_FEATURE_TYPES, RETIRED_CONFIG_FEATURE_TYPES, isRetiredConfigFeatureType, ORG_SCOPED_ONLY_FEATURE_TYPES, type ConfigFeatureType } from '@breeze/shared/constants';
-import { configurationPolicies, configPolicyFeatureLinks, configPolicyAssignments, automationPolicyCompliance } from '../db/schema';
-import { eq, and, desc, isNull, isNotNull, inArray, notInArray, SQL } from 'drizzle-orm';
+import { configurationPolicies, configPolicyEffectiveFeatureLinks, configPolicyFeatureLinks, configPolicyAssignments, automationPolicyCompliance } from '../db/schema';
+import { eq, and, desc, inArray, notInArray, SQL } from 'drizzle-orm';
 import type { AuthContext } from '../middleware/auth';
 import { mfaGatedToolError } from './aiToolMfaGate';
 import { codeAuthorityForToolCaller, ConfigPolicyCodeAuthoringError } from './configPolicyCodeAuthoring';
@@ -111,15 +111,20 @@ import {
   type EffectiveConfiguration,
 } from './configurationPolicy';
 import {
-  getConfigPolicyComplianceRuleInfo,
-  getConfigPolicyComplianceStats,
-  buildComplianceSummary,
+  getConfigPolicyComplianceByPolicy,
+  complianceDeviceInOrg,
   complianceSiteCondition,
+  currentConfigRuleResult,
 } from '../routes/policyManagement/helpers';
 import { describeAppliedRestrictions, type AppliedRestrictions } from './effectiveConfigRestrictions';
 import { projectEffectiveConfigForAuth, projectFeatureLinksForReader } from './configPolicyLinkProjection';
 import { featureLinkUpdateAuditDetails } from './configPolicyLinkAudit';
 import { auditToolWrite } from './aiToolsSecurityPolicyShared';
+
+/** What the compliance counts and rows cover; the policy page says the same. */
+const COMPLIANCE_COVERAGE_NOTE =
+  'Last results of the current rules, inherited ones included. A device that left a policy keeps its last result here. '
+  + 'Policies that inherit from one parent share the results of its rules, so do not add policies up.';
 
 // Config-policy mutations reached through AI or MCP match the HTTP
 // `requireMfa()` boundary: a human session must carry the live MFA claim before
@@ -557,11 +562,11 @@ export const CONTAINMENT_LINK_FEATURE_TYPE_REQUIRED =
 export const POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: Readonly<Record<ConfigFeatureType, string>> = {
   patch: `{ sources: ["os","third_party"], scheduleFrequency: "daily"|"weekly"|"monthly", scheduleTime: "02:00", scheduleDayOfWeek?: "tue", scheduleDayOfMonth?: 1, rebootPolicy: "never"|"if_required"|"always"|"maintenance_window" } for schedule/reboot only; set featurePolicyId → existing update ring UUID to attach approval behaviour. Approval (auto-approve severities, deferral) and per-app block/pin rules live on the linked Update Ring (manage_update_rings), not on the policy. Patch settings are replaced, not merged. rebootSuspendBitLocker (suspend BitLocker before restarts) is person-only: the assistant can keep it as stored or set it false, never turn it on.`,
   maintenance: `{ recurrence: "once"|"daily"|"weekly"|"monthly", windowStart?: "naive ISO-8601 local datetime for once (e.g. 2026-03-15T02:00) | HH:MM local time of day for daily/weekly/monthly (omitted, "" or null = 00:00; a blank windowStart never means the window is off). Never pass a Z-suffixed or offset-bearing instant for a recurring cadence — it is rejected and the window falls back to midnight.", dayOfWeek?: "sun"|"mon"|"tue"|"wed"|"thu"|"fri"|"sat", dayOfMonth?: 1-31, durationHours: 1-72, timezone: "America/New_York", suppressAlerts: true, suppressPatching: true, suppressAutomations: false, suppressScripts: false, rebootIfPending: false, notifyBeforeMinutes?: 15, notifyOnStart: true, notifyOnEnd: true }. weekly opens every dayOfWeek (default Sunday) and monthly on dayOfMonth (default the 1st; the last day of a shorter month), at windowStart in timezone. rebootIfPending: true reboots (after the usual reboot warning) Windows and Linux devices that report a pending reboot while the window is open. The check runs every 10 minutes and only reaches devices that are online during the window, so a laptop that is off or asleep then is not rebooted. macOS never reports a pending reboot. get_effective_configuration with includeSettings returns the resolved schedule (day, start time, next window) as effectiveSchedule.`,
-  automation: `{ items: [{ name, enabled: true, triggerType: "schedule"|"event"|"manual", cronExpression?: "0 2 * * *", timezone?: "America/New_York", eventType?: ${POLICY_AUTOMATION_EVENT_TYPES.map((t) => `"${t}"`).join('|')}, triggers?: [{ kind: "schedule", cron: "0 2 * * *", timezone: "UTC" } | { kind: "event", eventType }] (at most 1 for now; send either triggers or the triggerType fields, keep each trigger's id from a read), quietPeriodMinutes?: 0-1440 (default 60), actions: [{ type: "run_script"|"send_notification"|"create_alert"|"execute_command", scriptId?|channelId?|severity?|message?|command? }], onFailure: "stop"|"continue"|"notify" }] }`,
+  automation: `{ items: [{ name, enabled: true, triggerType: "schedule"|"event"|"manual", cronExpression?: "0 2 * * *", timezone?: "America/New_York", eventType?: ${POLICY_AUTOMATION_EVENT_TYPES.map((t) => `"${t}"`).join('|')}, triggers?: [{ kind: "schedule", cron: "0 2 * * *", timezone: "UTC" } | { kind: "event", eventType }] (at most 5: 3 schedules, one event per type; send either triggers or the triggerType fields, keep each trigger's id from a read), quietPeriodMinutes?: 0-1440 (default 60), actions: [{ type: "run_script"|"send_notification"|"create_alert"|"execute_command", scriptId?|channelId?|severity?|message?|command? }], onFailure: "stop"|"continue"|"notify" }] }`,
   event_log: `{ retentionDays: 30, maxEventsPerCycle: 100, collectCategories: ["security","hardware","application","system"], minimumLevel: "info"|"warning"|"error"|"critical", collectionIntervalMinutes: 15, rateLimitPerHour: 12000, applicationProviders: [] /* up to 20 extra Application-log Warning/Information providers; only the winning policy applies */ }`,
   compliance: `{ items: [{ name, enforcementLevel?: "monitor"|"warn"|"enforce" (default "monitor"; enforce also runs the rule's remediation), checkIntervalMinutes?: 60, rules: 1-50 of [ { type: "required_software", softwareName: "Contoso Agent" (case-insensitive name match against installed software), softwareVersion?: "7.0", versionOperator?: "any"|"eq"|"gte"|"gt"|"lte" (omit or "any" = presence only; any other operator REQUIRES softwareVersion; "gt" is evaluated as >=) } | { type: "prohibited_software", prohibitedName } | { type: "disk_space_minimum", minGb: number (minimum FREE space in GB), diskPath?: "C:" (default: every disk) } | { type: "os_version", osType?: "windows"|"macos"|"linux"|"any" (default "any"), minOsVersion?: "10.0.19045" } | { type: "registry_check", registryPath, registryValueName, registryExpectedValue? (omit = the value only has to exist) } | { type: "config_check", configFilePath, configKey, configExpectedValue? } ] }] }. Each rule may also carry description? and remediation?. A failing rule marks the device non-compliant (see configuration_policy_compliance). enforcementLevel "warn" and "enforce" also raise an alert per device (medium / high) that auto-resolves once the device is compliant again; "monitor" only reports. To be alerted when an app is missing or removed, use a required_software rule with enforcementLevel "warn", or a software_presence monitor (manage_monitor_definitions, condition { name, presence: "not_installed" }).`,
   security: `{ realTimeProtection: true, behavioralMonitoring: true, cloudLookup: true, scheduledScans: true, scanHour: "2", scanMinute: "0", scanDayOfWeek: "*", scanDayOfMonth: "*", autoQuarantine: true, notifyUser: true, blockUntrustedUsb: false, exclusions: [] }`,
-  backup: `{ schedule: { frequency: "daily"|"weekly"|"monthly", time: "02:00", dayOfWeek?: 2 (0=Sunday..6=Saturday), dayOfMonth?: 1 (1..28), timezone?: "UTC" }, retention: { preset: "standard"|"extended"|"compliance"|"custom", retentionDays?: 30, maxVersions?: 5 }, paths: [], targets: { paths: [], excludes: [] }, backupMode: "file"|"hyperv"|"mssql"|"system_image", destinationConfigId?: "UUID" }. featurePolicyId → backup PROFILE UUID (manage_backup_profiles — "what to protect"), combined with inlineSettings { schedule, retention, destinationConfigId? } (destination omitted = the device org's default destination). Legacy links with featurePolicyId → backup config UUID still work. Partner-wide policies may link partner-wide profiles; their destination always resolves per device org. Compression, encryption and notification flags are not persisted by configuration-policy backup settings.`,
+  backup: `{ schedule: { frequency: "daily"|"weekly"|"monthly", time: "02:00", dayOfWeek?: 2 (0=Sunday..6=Saturday), dayOfMonth?: 1 (1..28), timezone?: "UTC" }, retention: { preset: "standard"|"extended"|"compliance"|"custom", retentionDays?: 30, maxVersions?: 5 }, paths: [], targets: { paths: [], excludes: [] }, backupMode: "file"|"hyperv"|"mssql"|"system_image", destinationConfigId?: "UUID", skipAppCaches?: true|false (file backups; absent = true, which adds the built-in application-cache folders to the exclusions) }. featurePolicyId → backup PROFILE UUID (manage_backup_profiles — "what to protect"), combined with inlineSettings { schedule, retention, destinationConfigId?, skipAppCaches? } (destination omitted = the device org's default destination). Legacy links with featurePolicyId → backup config UUID still work. Partner-wide policies may link partner-wide profiles; their destination always resolves per device org. Compression, encryption and notification flags are not persisted by configuration-policy backup settings.`,
   sensitive_data: `{ detectionClasses: ["credential","pci","phi","pii","financial"], includePaths: [], excludePaths: [], fileTypes: [], maxFileSizeBytes: 104857600, workers: 4, timeoutSeconds: 300, scheduleType: "manual"|"interval"|"cron", intervalMinutes?: 60, cron?: "...", timezone: "UTC" }`,
   warranty: `{ enabled: true, warnDays: 90, criticalDays: 30 }`,
   helper: `{ enabled: true, showOpenPortal: true, showDeviceInfo: true, showRequestSupport: true, portalUrl?: "https://portal.example.com", assistantEnabled?: true, firstTab?: "home"|"assistant"|"requests"|"computer", firstRunNotice?: false, customLinks?: [{ label: "Service status", url: "https://status.example.com" }] }. The show* flags select tray items. The tray icon is always shown. enabled controls Breeze Assist. assistantEnabled controls the assistant inside it (default true). firstTab defaults to "home", firstRunNotice to false, and customLinks to an empty list. Supply up to eight HTTPS links with labels of 1–40 characters and URLs of up to 500 characters.`,
@@ -585,7 +590,7 @@ export const POLICY_FEATURE_INLINE_SETTINGS_REFERENCE: Readonly<Record<ConfigFea
 
 const LINK_ONLY_FEATURE_TYPES = new Set<ConfigFeatureType>(['software_policy', 'peripheral_control']);
 const FEATURE_POLICY_ID_HINTS: Partial<Record<ConfigFeatureType, string>> = {
-  backup: 'featurePolicyId → backup PROFILE UUID (manage_backup_profiles — "what to protect"), combined with inlineSettings { schedule, retention, destinationConfigId? }',
+  backup: 'featurePolicyId → backup PROFILE UUID (manage_backup_profiles — "what to protect"), combined with inlineSettings { schedule, retention, destinationConfigId?, skipAppCaches? }',
   patch: 'featurePolicyId → existing update ring UUID (approval deferral), combined with inlineSettings for schedule/reboot',
   software_policy: 'featurePolicyId → existing software policy UUID',
   peripheral_control: 'featurePolicyId → existing peripheral policy UUID',
@@ -1456,42 +1461,27 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
             notInArray(configPolicyFeatureLinks.featureType, [...RETIRED_CONFIG_FEATURE_TYPES]),
           ));
 
-        const featureLinkIds = links.map((l) => l.id);
-
-        // Get compliance stats per feature link, narrowed to the devices this
-        // caller may see. Without the exact-device axis a device-bound (or
-        // device-LESS analysis) AI run read fleet-wide compliance counts here
-        // (#6096) — the `status` branch below already narrows, `summary` did not.
-        const { byFeatureLink } = featureLinkIds.length > 0
-          ? await getConfigPolicyComplianceStats(featureLinkIds, auth.allowedSiteIds, auth.allowedDeviceIds)
-          : { byFeatureLink: new Map() };
+        // Compliance per policy, inherited rules included, narrowed to the
+        // devices this caller may see. Without the exact-device axis a
+        // device-bound (or device-LESS analysis) AI run read fleet-wide
+        // compliance counts here (#6096); the `status` branch narrows alike.
+        const byPolicy = await getConfigPolicyComplianceByPolicy(policyIds, auth.allowedSiteIds, auth.allowedDeviceIds);
 
         // Aggregate stats per config policy
         const summary = policies.map((policy) => {
-          const policyLinks = links.filter((l) => l.configPolicyId === policy.id);
-          let total = 0, compliant = 0, nonCompliant = 0, pending = 0, error = 0;
-
-          for (const link of policyLinks) {
-            const stats = byFeatureLink.get(link.id);
-            if (stats) {
-              total += stats.total;
-              compliant += stats.compliant;
-              nonCompliant += stats.nonCompliant;
-              pending += stats.pending;
-              error += stats.error;
-            }
-          }
+          const { total, compliant, nonCompliant, pending, error } =
+            byPolicy.get(policy.id) ?? { total: 0, compliant: 0, nonCompliant: 0, pending: 0, error: 0 };
 
           return {
             policyId: policy.id,
             policyName: policy.name,
             status: policy.status,
-            featureCount: policyLinks.length,
+            featureCount: links.filter((l) => l.configPolicyId === policy.id).length,
             compliance: { total, compliant, nonCompliant, pending, error },
           };
         });
 
-        return JSON.stringify({ summary });
+        return JSON.stringify({ summary, coverage: COMPLIANCE_COVERAGE_NOTE });
       }
 
       if (action === 'status') {
@@ -1502,11 +1492,16 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
         const policy = await getConfigPolicy(policyId, auth, { access: 'read' });
         if (!policy) return JSON.stringify({ error: 'Configuration policy not found or access denied' });
 
-        // Get feature links for this policy
-        const links = await listFeatureLinks(policyId);
-        const featureLinkIds = links.map((l) => l.id);
+        // The policy's links, its parent's included (as the compliance scan reads them)
+        const links = await db
+          .select({ id: configPolicyEffectiveFeatureLinks.id })
+          .from(configPolicyEffectiveFeatureLinks)
+          .where(and(
+            eq(configPolicyEffectiveFeatureLinks.configPolicyId, policyId),
+            notInArray(configPolicyEffectiveFeatureLinks.featureType, [...RETIRED_CONFIG_FEATURE_TYPES]),
+          ));
 
-        if (featureLinkIds.length === 0) {
+        if (links.length === 0) {
           return JSON.stringify({ policyId, policyName: policy.name, devices: [], message: 'No feature links configured' });
         }
 
@@ -1525,9 +1520,11 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           .from(automationPolicyCompliance)
           .where(
             and(
-              isNull(automationPolicyCompliance.policyId),
-              isNotNull(automationPolicyCompliance.configPolicyId),
-              inArray(automationPolicyCompliance.configPolicyId, featureLinkIds),
+              currentConfigRuleResult(),
+              inArray(automationPolicyCompliance.configPolicyId, links.map((l) => l.id)),
+              // The policy's organization says whose results these are: a link
+              // can be shared with other policies, and a device can move.
+              policy.orgId === null ? undefined : complianceDeviceInOrg(policy.orgId),
               // Exact-device axis (#6096 #11): these rows are device-attributable
               // (status + `details`) and the tool takes no deviceId, so the
               // declarative gate never runs. `undefined` for an unrestricted
@@ -1545,6 +1542,7 @@ export function registerConfigPolicyTools(aiTools: Map<string, AiTool>): void {
           policyName: policy.name,
           devices: rows.map((row) => ({ ...row, details: withoutObservedStateValues(row.details) })),
           showing: rows.length,
+          coverage: COMPLIANCE_COVERAGE_NOTE,
         });
       }
 

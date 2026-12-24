@@ -104,6 +104,7 @@
     "remoteProxyTunnel": "Proxy di rete",
     "remoteQuickSupport": "Supporto rapido",
     "remoteSessions": "Cronologia sessioni",
+    "remoteDesktopDevice": "Desktop remoto",
     "remoteTerminalDevice": "Terminale remoto",
     "remoteTerminal": "Avvia sessione terminale",
     "remoteTools": "Strumenti remoti",
@@ -191,7 +192,8 @@
     "aiTask": "Attività IA",
     "settingsAi": "Impostazioni IA",
     "settingsFlowLimits": "Limiti dei flussi",
-    "ticketsImport": "Importa ticket"
+    "ticketsImport": "Importa ticket",
+    "adminPatchAdvisories": "Avvisi sulle patch"
   },
   "layout": {
     "metaDescription": "Breeze RMM - Monitoraggio e gestione remota",
@@ -362,6 +364,9 @@
   "remoteToolsPage": {
     "loading": "Caricamento strumenti remoti...",
     "loadingHint": "Seleziona un dispositivo per accedere agli strumenti di gestione remota"
+  },
+  "remoteDesktopPage": {
+    "loading": "Caricamento del desktop remoto..."
   },
   "remoteTerminalPage": {
     "loading": "Caricamento terminale remoto...",

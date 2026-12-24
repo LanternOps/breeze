@@ -193,7 +193,7 @@ describe('deploy-key route gates', () => {
     authState.current = authFor({ partnerOrgAccess: 'selected' });
     const res = await call();
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe(PARTNER_WIDE_WRITE_DENIED_MESSAGE);
+    expect(await res.json()).toEqual({ error: PARTNER_WIDE_WRITE_DENIED_MESSAGE, code: 'PARTNER_WIDE_WRITE_DENIED' });
     for (const fn of serviceMocks()) expect(fn).not.toHaveBeenCalled();
   });
 

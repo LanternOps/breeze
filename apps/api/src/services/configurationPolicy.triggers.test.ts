@@ -329,14 +329,32 @@ describe('config-policy automation trigger list: save path', () => {
     expect(error.code).toBe('TRIGGER_CONFLICT');
   });
 
-  it('a two-trigger item is refused with TRIGGER_LIMIT until the worker runs every trigger', async () => {
-    captureTx(storedAutomationLink, [liveSchedule()]);
-    const error = await refusal(updateFeatureLink('link-1', {
+  it('a two-trigger item saves both trigger rows (#13838: the worker runs every trigger)', async () => {
+    const captured = captureTx(storedAutomationLink, [liveSchedule()]);
+    await updateFeatureLink('link-1', {
       inlineSettings: { items: [item('Nightly', {
         itemKey: ITEM,
         triggers: [
           { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
           { kind: 'event', eventType: 'device.online' },
+        ],
+      })] },
+    }, 'policy-1');
+    expect(captured.triggerRows.map((row) => row.kind)).toEqual(['schedule', 'event']);
+  });
+
+  it('a six-trigger item is refused with TRIGGER_LIMIT (at most 5)', async () => {
+    captureTx(storedAutomationLink, [liveSchedule()]);
+    const error = await refusal(updateFeatureLink('link-1', {
+      inlineSettings: { items: [item('Nightly', {
+        itemKey: ITEM,
+        triggers: [
+            { kind: 'schedule', cron: '0 1 * * *', timezone: 'UTC' },
+            { kind: 'schedule', cron: '0 2 * * *', timezone: 'UTC' },
+            { kind: 'schedule', cron: '0 3 * * *', timezone: 'UTC' },
+            { kind: 'event', eventType: 'device.online' },
+            { kind: 'event', eventType: 'device.offline' },
+            { kind: 'event', eventType: 'alert.triggered' },
         ],
       })] },
     }, 'policy-1'));

@@ -130,13 +130,26 @@ describe('a session opened on one process', () => {
   it('is not held elsewhere once the record has expired', async () => {
     const sessionId = randomUUID();
     await record(A, sessionId, 'key-1');
+    // Three keep-alive intervals: the open stream renews it on every keep-alive (#14376).
     const ttl = await getTestRedis().pttl(ownerKey(sessionId));
-    expect(ttl).toBeGreaterThan(29 * 60 * 1000);
-    expect(ttl).toBeLessThanOrEqual(30 * 60 * 1000);
+    expect(ttl).toBeGreaterThan(80 * 1000);
+    expect(ttl).toBeLessThanOrEqual(90 * 1000);
 
     await getTestRedis().pexpire(ownerKey(sessionId), 1);
     await vi.waitFor(async () => expect(await getTestRedis().exists(ownerKey(sessionId))).toBe(0));
     expect(await holder(B, sessionId)).toBeNull();
+  });
+
+  it('a renewal restores a record that has lapsed and extends a live one', async () => {
+    const sessionId = randomUUID();
+    await record(A, sessionId, 'key-1');
+    await getTestRedis().pexpire(ownerKey(sessionId), 1);
+    await vi.waitFor(async () => expect(await getTestRedis().exists(ownerKey(sessionId))).toBe(0));
+    expect(await holder(B, sessionId)).toBeNull();
+
+    await record(A, sessionId, 'key-1');
+    expect(await holder(B, sessionId)).toBe('key-1');
+    expect(await getTestRedis().pttl(ownerKey(sessionId))).toBeGreaterThan(80 * 1000);
   });
 
   it('while Redis does not answer, recording does not throw and nothing is reported as held', async () => {

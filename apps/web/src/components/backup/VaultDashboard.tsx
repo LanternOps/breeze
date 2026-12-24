@@ -18,8 +18,9 @@ import VaultConfigDialog from './VaultConfigDialog';
 import MaturityBadge from '../shared/MaturityBadge';
 import { useTranslation } from 'react-i18next';
 import { asList } from '@/lib/asList';
-import { ActionError, runAction } from '@/lib/runAction';
+import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import '../../lib/i18n';
 import { DeviceCell } from '../shared/list';
 
@@ -32,11 +33,11 @@ type Vault = {
   id: string;
   deviceId: string;
   deviceName?: string | null;
+  deviceHostname?: string | null;
   vaultPath: string;
   type: VaultType;
   status: VaultStatus;
   lastSyncAt?: string | null;
-  snapshotCount?: number | null;
   sizeBytes?: number | null;
   retentionCount?: number | null;
   active?: boolean;
@@ -66,6 +67,8 @@ export default function VaultDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [deactivating, setDeactivating] = useState<Vault | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingVault, setEditingVault] = useState<Vault | null>(null);
 
@@ -94,11 +97,11 @@ export default function VaultDashboard() {
                 id: String(raw.id ?? ''),
                 deviceId: String(raw.deviceId ?? ''),
                 deviceName: typeof raw.deviceName === 'string' ? raw.deviceName : null,
+                deviceHostname: typeof raw.deviceHostname === 'string' ? raw.deviceHostname : null,
                 vaultPath: String(raw.vaultPath ?? ''),
                 type: (raw.vaultType === 'smb' || raw.vaultType === 'usb' ? raw.vaultType : 'local') as VaultType,
                 status,
                 lastSyncAt: typeof raw.lastSyncAt === 'string' ? raw.lastSyncAt : null,
-                snapshotCount: typeof raw.snapshotCount === 'number' ? raw.snapshotCount : null,
                 sizeBytes: typeof raw.syncSizeBytes === 'number'
                   ? raw.syncSizeBytes
                   : typeof raw.sizeBytes === 'number'
@@ -140,14 +143,20 @@ export default function VaultDashboard() {
     }
   }, [fetchVaults, t]);
 
-  const handleDeactivate = useCallback(async (vaultId: string) => {
+  const setVaultActive = useCallback(async (vaultId: string, isActive: boolean) => {
+    const failed = isActive ? t('vaultDashboard.failedToActivate') : t('vaultDashboard.failedToDeactivate');
     try {
+      setSwitchingId(vaultId);
       const result = await runAction<{ deviceConfig?: { status?: string; error?: string } } | null>({
         request: () => fetchWithAuth(`/backup/vault/${vaultId}`, {
           method: 'PATCH',
-          body: JSON.stringify({ isActive: false }),
+          body: JSON.stringify({ isActive }),
         }),
-        errorFallback: t('vaultDashboard.failedToDeactivate'),
+        errorFallback: failed,
+        // Not a plain success when the device did not get it: the warning below says so.
+        successMessage: (body) => (body?.deviceConfig?.status === 'failed'
+          ? ''
+          : isActive ? t('vaultDashboard.activated') : t('vaultDashboard.deactivated')),
       });
       if (result?.deviceConfig?.status === 'failed') {
         showToast({
@@ -157,8 +166,9 @@ export default function VaultDashboard() {
       }
       await fetchVaults();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
-      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('vaultDashboard.failedToDeactivate') });
+      handleActionError(err, failed);
+    } finally {
+      setSwitchingId(null);
     }
   }, [fetchVaults, t]);
 
@@ -180,7 +190,11 @@ export default function VaultDashboard() {
 
   // Summary stats
   const totalVaults = vaults.length;
-  const totalSyncedSize = vaults.reduce((sum, v) => sum + (v.sizeBytes ?? 0), 0);
+  // A vault that has not synced has no size. With no size at all there is no total either.
+  const knownSizes = vaults.flatMap((v) => (v.sizeBytes == null ? [] : [v.sizeBytes]));
+  const totalSyncedSize = vaults.length > 0 && knownSizes.length === 0
+    ? null
+    : knownSizes.reduce((sum, size) => sum + size, 0);
   const vaultsWithErrors = vaults.filter((v) => v.status === 'failed').length;
 
   if (loading) {
@@ -225,7 +239,7 @@ export default function VaultDashboard() {
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <p className="text-xs font-medium text-muted-foreground">{t('vaultDashboard.totalSyncedSize')}</p>
-          <p className="mt-1 text-2xl font-bold text-foreground">{formatBytes(totalSyncedSize)}</p>
+          <p data-testid="vault-total-size" className="mt-1 text-2xl font-bold text-foreground">{formatBytes(totalSyncedSize, '--')}</p>
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <p className="text-xs font-medium text-muted-foreground">{t('vaultDashboard.vaultsWithErrors')}</p>
@@ -266,7 +280,6 @@ export default function VaultDashboard() {
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.type')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.status')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.lastSync')}</th>
-                  <th className="px-4 py-3 font-medium">{t('vaultDashboard.snapshots')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.size')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.actions')}</th>
                 </tr>
@@ -281,7 +294,7 @@ export default function VaultDashboard() {
                     <tr key={vault.id} className="border-b last:border-0">
                       <td className="px-4 py-3 font-medium text-foreground">
                         {vault.deviceId ? (
-                          <DeviceCell device={{ id: vault.deviceId, name: vault.deviceName ?? vault.deviceId.slice(0, 8) }} showOrg={false} />
+                          <DeviceCell device={{ id: vault.deviceId, name: vault.deviceName ?? vault.deviceId.slice(0, 8), hostname: vault.deviceHostname }} showOrg={false} />
                         ) : (vault.deviceName ?? '')}
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
@@ -317,11 +330,8 @@ export default function VaultDashboard() {
                       <td className="px-4 py-3 text-muted-foreground">
                         {formatTime(vault.lastSyncAt)}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {vault.snapshotCount ?? 0}
-                      </td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {formatBytes(vault.sizeBytes ?? 0)}
+                      <td data-testid="vault-size" className="px-4 py-3 text-muted-foreground">
+                        {formatBytes(vault.sizeBytes, '--')}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1">
@@ -343,13 +353,23 @@ export default function VaultDashboard() {
                             className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
                           >
                             {t('vaultDashboard.edit')} </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeactivate(vault.id)}
-                            disabled={vault.active === false}
-                            className="rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                          >
-                            {t('vaultDashboard.deactivate')} </button>
+                          {vault.active === false ? (
+                            <button
+                              type="button"
+                              onClick={() => void setVaultActive(vault.id, true)}
+                              disabled={switchingId !== null}
+                              className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                            >
+                              {t('vaultDashboard.activate')} </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setDeactivating(vault)}
+                              disabled={switchingId !== null}
+                              className="rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                            >
+                              {t('vaultDashboard.deactivate')} </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -360,6 +380,22 @@ export default function VaultDashboard() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={deactivating !== null}
+        onClose={() => setDeactivating(null)}
+        onConfirm={() => {
+          const vault = deactivating;
+          setDeactivating(null);
+          if (vault) void setVaultActive(vault.id, false);
+        }}
+        variant="warning"
+        title={t('vaultDashboard.deactivateTitle', { device: deactivating?.deviceName ?? deactivating?.deviceId.slice(0, 8) ?? '' })}
+        message={t('vaultDashboard.deactivateMessage', { path: deactivating?.vaultPath ?? '' })}
+        confirmLabel={t('vaultDashboard.deactivateConfirm')}
+        confirmTestId="vault-deactivate-confirm"
+        dialogTestId="vault-deactivate-dialog"
+      />
 
       {/* Vault Config Dialog */}
       {dialogOpen && (

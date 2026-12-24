@@ -199,8 +199,8 @@ func (c *contentRestorer) run(ctx context.Context) (cancelled bool) {
 				}
 			}
 			for head < n {
-				// The wait above can take minutes (plainDownload does not
-				// stop mid-object): a caller stop during it, or between
+				// The wait above can take minutes (a legacy provider may
+				// not stop mid-object): a caller stop during it, or between
 				// installs, installs nothing further.
 				if c.callerCtx != nil && c.callerCtx.Err() != nil {
 					break
@@ -338,7 +338,7 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 		// attested mode the file on disk must still hold exactly the
 		// attested bytes: a size match alone would keep content that
 		// changed since the earlier run.
-		if resumedFileIntact(c.targetBase, s.relativeTarget, file, c.integrity) {
+		if resumedFileIntact(ctx, c.targetBase, s.relativeTarget, file, c.integrity) {
 			c.result.FilesRestored++
 			c.result.BytesRestored += file.Size
 			if c.progressFn != nil {
@@ -387,7 +387,7 @@ func (c *contentRestorer) finish(ctx context.Context, i int, s *contentSlot) {
 	// one that cannot be read, is replaced by the restrictive quarantine
 	// descriptor (restore_sd.go).
 	secPlan := c.secDescs.entryPlan(file)
-	installWarnings, err := securefs.InstallFileWithSecurity(c.targetBase, s.relativeTarget, s.stagingFile, mode, file.ModTime, entryOwner(file, c.applyOwnership), file.WinAttrs, secPlan.applier)
+	installWarnings, err := securefs.InstallFileWithSecurityProgress(c.targetBase, s.relativeTarget, s.stagingFile, mode, file.ModTime, entryOwner(file, c.applyOwnership), file.WinAttrs, secPlan.applier, restoreReader(ctx, "installing"))
 	if err != nil {
 		c.fail(s.displayPath)
 		c.result.Warnings = append(c.result.Warnings, fmt.Sprintf("could not restore %s: %v", s.displayPath, err))
@@ -428,7 +428,13 @@ func (c *contentRestorer) fail(displayPath string) {
 // left behind on a mid-body error.
 func (c *contentRestorer) fetchAndVerify(ctx context.Context, s contentSlot) contentFetchOutcome {
 	file := s.file
-	check, dlWarnings, err := downloadAndCheckStaged(ctx, c.provider, file, s.stagingFile, c.integrity)
+	// A lost session stops admission. Already started reads may still
+	// finish, but a caller cancellation must interrupt them immediately.
+	transferCtx := c.callerCtx
+	if transferCtx == nil {
+		transferCtx = ctx
+	}
+	check, dlWarnings, err := downloadAndCheckStaged(transferCtx, c.provider, file, s.stagingFile, c.integrity)
 	if err != nil {
 		_ = os.Remove(s.stagingFile)
 		if ctx != nil && ctx.Err() != nil {

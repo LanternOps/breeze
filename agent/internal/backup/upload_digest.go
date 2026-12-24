@@ -69,6 +69,9 @@ func uploadWithDigest(ctx context.Context, provider providers.BackupProvider, st
 		}
 		return prepared[0].digest, uploadSnapshotFile(ctx, provider, localPath, remotePath)
 	}
+	if configured, ok := ctx.Value(uploadCopyDirKey{}).(string); ok {
+		stagingDir = configured
+	}
 	return uploadStagedCopy(ctx, provider, stagingDir, localPath, remotePath)
 }
 
@@ -284,8 +287,8 @@ func publishControlObject(ctx context.Context, provider providers.BackupProvider
 	}
 	intended := PublishedObject{Role: role, Key: key, SHA256: local.SHA256, Size: local.Size}
 	if rec != nil && rec.journal != nil {
-		// Best effort, like every journal write: a failed checkpoint only
-		// costs the attestation of a later resumed run.
+		// Best effort: a lost record can cost a later attestation or
+		// require a brokered retry to rebuild the manifest.
 		_ = rec.journal.RecordPublishedObject(intended)
 	}
 	d, err := uploadWithDeadline(ctx, provider, stagingDir, localPath, key, local.Size, prepared...)

@@ -69,7 +69,8 @@ function schedulePast(now = new Date()) {
     weekOfMonth: WEEKS[Math.min(Math.floor((anchor.getUTCDate() - 1) / 7), 4)]!,
     dayOfWeek: DAYS[anchor.getUTCDay()]!,
     windowStart: '01:00',
-    windowHours: 1,
+    // The shortest that holds a Dell run (#14713).
+    windowHours: 3,
   };
 }
 

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import TicketsPage from './TicketsPage';
 import { fetchWithAuth } from '../../stores/auth';
 import type { TicketSummary } from './ticketConfig';
+import { chip, filtersParam } from './ticketFilterBarTestHelpers';
+import { hashFor } from './ticketsPageHash';
 import { resetTypingCadence } from '@/lib/keyboard/bareKeyGuard';
 
 // Triage board, then focus: /tickets is a full-width queue; a ticket opens in
@@ -20,6 +22,8 @@ const authState = vi.hoisted(() => ({ permissions: [] as Perm[] }));
 const userState = () => ({ id: 'user-1', permissions: authState.permissions });
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  // The site-in-hash hook reads the org store, which registers with auth.
+  registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
     (selector?: (s: { user: ReturnType<typeof userState> }) => unknown) => {
       const s = { user: userState() };
@@ -45,6 +49,7 @@ vi.mock('../../lib/authScope', () => ({
 
 type WorkbenchProps = {
   ticketId: string;
+  focusCommentId?: string | null;
   resolveToast?: boolean | ((ticketId: string) => boolean);
   composeRequest?: { mode: 'reply' | 'internal'; token: number };
   onTicketPatched?: (id: string, patch: Partial<TicketSummary>) => void;
@@ -284,6 +289,56 @@ describe('TicketsPage focus mode', () => {
     await waitFor(() => expect(window.location.hash).toBe('#T-1001'));
     expect(navigateTo).not.toHaveBeenCalled();
     expect(screen.getByTestId('ticket-workbench-mock')).toHaveTextContent('tk-1');
+  });
+});
+
+describe('TicketsPage links and the filter', () => {
+  it('opens by number and by id', async () => {
+    window.location.hash = '#T-1002';
+    mockApi();
+    const { unmount } = render(<TicketsPage />);
+    await waitFor(() => expect(lastWorkbench()?.ticketId).toBe('tk-2'));
+    unmount();
+    const id = '33333333-3333-4333-8333-333333333333';
+    history.replaceState(null, '', `/tickets#${id}`);
+    render(<TicketsPage />);
+    await waitFor(() => expect(lastWorkbench().ticketId).toBe(id));
+  });
+
+  it('scrolls to the comment', async () => {
+    window.location.hash = '#T-1002&comment=c7';
+    mockApi();
+    render(<TicketsPage />);
+    await waitFor(() => expect(lastWorkbench()).toMatchObject({ ticketId: 'tk-2', focusCommentId: 'c7' }));
+    expect(window.location.hash).toBe('#T-1002&comment=c7');
+  });
+
+  it('opening a ticket and going back restores the filter', async () => {
+    const view = `#queue=unassigned&sort=due&${filtersParam({ priority: 'high' })}&q=vpn`;
+    window.location.hash = view;
+    mockApi();
+    render(<TicketsPage />);
+    fireEvent.click(await screen.findByTestId('ticket-row-tk-2'));
+    await waitFor(() => expect(window.location.hash).toBe(view.replace('#', '#T-1002&')));
+    const reads = ticketListUrls().length;
+    press('Escape');
+    await waitFor(() => expect(screen.queryByTestId('tickets-focus')).toBeNull());
+    expect(window.location.hash).toBe(view);
+    expect(chip('priority')).toHaveTextContent('Priority is High');
+    expect(screen.getByTestId('tickets-search-input')).toHaveValue('vpn');
+    expect(ticketListUrls()).toHaveLength(reads);
+  });
+
+  it('a reply toast link opens the ticket at the comment', async () => {
+    window.location.hash = `#queue=closed&${filtersParam({ priority: 'high' })}`;
+    mockApi((url) => (url.includes('priority=high') ? [one] : url.includes('search=T-1003') ? [three] : LIST));
+    render(<TicketsPage />);
+    await screen.findByTestId('ticket-row-tk-1');
+    act(() => {
+      window.location.hash = hashFor({ selection: 'T-1003', comment: 'c3' });
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(lastWorkbench()).toMatchObject({ ticketId: 'tk-3', focusCommentId: 'c3' }));
   });
 });
 

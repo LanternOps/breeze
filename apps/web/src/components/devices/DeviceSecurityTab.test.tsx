@@ -20,7 +20,8 @@ vi.mock('./TpmKeyPanel', () => ({
   default: ({ deviceId }: { deviceId: string }) => <div data-testid="tpm-key-panel-stub">{deviceId}</div>
 }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: vi.fn()
 }));
 
@@ -38,7 +39,10 @@ const deviceId = '11111111-1111-1111-1111-111111111111';
 const orgId = '22222222-2222-2222-2222-222222222222';
 
 describe('DeviceSecurityTab', () => {
+  let deviceDisplayName: string | null = null;
+
   afterEach(() => {
+    deviceDisplayName = null;
     edrFlagOn = true;
   });
 
@@ -54,6 +58,7 @@ describe('DeviceSecurityTab', () => {
           data: {
             deviceId,
             deviceName: 'FIN-WS-014',
+            deviceDisplayName,
             provider: { name: 'Microsoft Defender', vendor: 'Microsoft' },
             providerVersion: '1.0',
             definitionsVersion: '1.0',
@@ -125,6 +130,12 @@ describe('DeviceSecurityTab', () => {
     expect(screen.getByTestId('tpm-key-panel-stub').textContent).toBe(deviceId);
   });
 
+  it('names the device by its display name with the hostname beside it (#14760)', async () => {
+    deviceDisplayName = 'Front desk';
+    render(<DeviceSecurityTab deviceId={deviceId} orgId={orgId} />);
+    expect((await screen.findAllByText(/^Front desk \(FIN-WS-014\)/)).length).toBeGreaterThan(0);
+  });
+
   it('renders the EDR panel with the device orgId when the flag is on', async () => {
     render(<DeviceSecurityTab deviceId="dev-1" orgId="org-9" />);
 
@@ -158,6 +169,11 @@ describe('DeviceSecurityTab', () => {
     await screen.findByText('Trojan:Win32/Emotet');
 
     fireEvent.click(screen.getByRole('button', { name: /quarantine/i }));
+    const dialog = screen.getByTestId('threat-action-dialog');
+    expect(dialog).toHaveTextContent('Trojan:Win32/Emotet');
+    expect(dialog).toHaveTextContent('moves the file into quarantine');
+    expect(fetchWithAuthMock).not.toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.anything());
+    fireEvent.click(screen.getByTestId('threat-action-confirm'));
 
     await waitFor(() => {
       expect(fetchWithAuthMock).toHaveBeenCalledWith('/security/threats/thr-1/quarantine', expect.objectContaining({ method: 'POST' }));

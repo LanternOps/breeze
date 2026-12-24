@@ -82,7 +82,7 @@ func (p *memoryStore) UploadWithDigest(_ context.Context, local, key string) (pr
 func memoryJournal(t *testing.T, stage, identity string, n int) {
 	t.Helper()
 	seedVerifiedJournal(t, stage, identity, "current", "")
-	f, err := os.OpenFile(filepath.Join(stage, journalFileName(identity)), os.O_WRONLY|os.O_APPEND, 0600)
+	f, err := os.OpenFile(filepath.Join(defaultTestJournal(t), journalFileName(identity)), os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}

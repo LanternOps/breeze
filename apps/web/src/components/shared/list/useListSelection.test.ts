@@ -188,3 +188,36 @@ describe('useListSelection', () => {
     expect(result.current.selectedCount).toBe(0);
   });
 });
+
+describe('useListSelection: untickRows (#14460)', () => {
+  it('unticks only the rows given and drops a shift anchor among them', () => {
+    const { result } = setup();
+    act(() => result.current.toggleRow(page1[0]!));
+    act(() => result.current.toggleRow(page1[1]!)); // anchor: f2
+    act(() => result.current.untickRows([page1[1]!]));
+    expect(result.current.selectedCount).toBe(1);
+    expect(result.current.isSelected('f1')).toBe(true);
+    // The anchor went with f2: a shift-click ticks only the row clicked.
+    act(() => result.current.toggleRow(page1[3]!, { shiftKey: true, pageRows: page1 }));
+    expect(result.current.selectedCount).toBe(2);
+    expect(result.current.isSelected('f3')).toBe(false);
+  });
+
+  it('changes nothing when none of the rows is ticked', () => {
+    const { result } = setup();
+    act(() => result.current.toggleRow(page1[0]!));
+    const before = result.current.selection;
+    const announced = result.current.announcement;
+    act(() => result.current.untickRows([page1[2]!, page1[3]!]));
+    expect(result.current.selection).toBe(before);
+    expect(result.current.announcement).toBe(announced);
+  });
+
+  it('leaves an "all matching" selection as it is', () => {
+    const { result } = setup();
+    act(() => result.current.selectAllMatching({ filter: 'x' }, 40));
+    act(() => result.current.untickRows([page1[0]!]));
+    expect(result.current.selectedCount).toBe(40);
+    expect(result.current.isSelected('f1')).toBe(true);
+  });
+});

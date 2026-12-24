@@ -10,7 +10,8 @@
  */
 import { sql, type SQL } from 'drizzle-orm';
 import type { FilterCondition, FilterConditionGroup } from '@breeze/shared';
-import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText, validateFilter } from '../filterEngine';
+import { buildConditionSQL, buildGroupSQL, FilterValueError, getFieldDefinition, TAGS_CONTAINS_VALUE_MESSAGE, tagsContainsText } from '../filterEngine';
+import { checkRequestCondition } from '../requestRule';
 import { getCustomFieldKey } from '../filterFieldCatalog';
 import { invalidListQuery } from './errors';
 import type { ProjectionLeafCompiler } from './projections/compile';
@@ -30,17 +31,14 @@ function knownField(field: string, projectionFields: ReadonlySet<string>): boole
 export function validateDeviceListFilter(
   filter: FilterConditionGroup,
   projectionFields: ReadonlySet<string> = new Set(),
-): void {
-  const stack: Array<{ node: FilterCondition | FilterConditionGroup; path: Array<string | number> }> = [
-    { node: filter, path: ['filter'] },
-  ];
-  while (stack.length > 0) {
-    const { node, path } = stack.pop()!;
+): FilterConditionGroup {
+  const walk = (node: FilterCondition | FilterConditionGroup, path: Array<string | number>): FilterCondition | FilterConditionGroup => {
     if (isGroup(node)) {
-      node.conditions.forEach((child, index) => {
-        stack.push({ node: child as FilterCondition | FilterConditionGroup, path: [...path, 'conditions', index] });
-      });
-      continue;
+      return {
+        ...node,
+        conditions: node.conditions.map((child, index) =>
+          walk(child as FilterCondition | FilterConditionGroup, [...path, 'conditions', index])),
+      } as FilterConditionGroup;
     }
     if (!knownField(node.field, projectionFields)) {
       throw invalidListQuery(`Unknown filter field: ${node.field}`, [...path, 'field']);
@@ -52,14 +50,17 @@ export function validateDeviceListFilter(
       }
     }
     // A projection validates its own fields when it compiles them.
-    if (projectionFields.has(node.field)) continue;
-    // Operators, enum values and value shapes: the same check the group and
-    // preview routes run before they evaluate a filter.
-    const { valid, errors } = validateFilter(node);
-    if (!valid) throw invalidListQuery(errors[0] ?? 'Invalid filter condition', path);
-    const shape = operandShapeError(node);
+    if (projectionFields.has(node.field)) return node;
+    // Operators, enum values and values their columns read: the check every
+    // route that takes a rule runs (`checkRequestRule`), with the condition
+    // to compile in the kind its column reads (#14387).
+    const checked = checkRequestCondition(node);
+    if (!checked.ok) throw invalidListQuery(checked.errors[0] ?? 'Invalid filter condition', path);
+    const shape = operandShapeError(checked.condition);
     if (shape) throw invalidListQuery(shape, [...path, 'value']);
-  }
+    return checked.condition;
+  };
+  return walk(filter, ['filter']) as FilterConditionGroup;
 }
 
 // ---------------------------------------------------------------------------
@@ -77,7 +78,7 @@ const TIME_UNITS = new Set(['minutes', 'hours', 'days', 'weeks', 'months']);
  * Yes/no fields whose value only chooses the polarity (`buildConditionSQL`):
  * no value, true/false or yes/no. No value reads as yes.
  */
-const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing']);
+const POLARITY_FIELDS = new Set(['patches.pending', 'alerts.critical', 'system.rebootRequired', 'networkIsolation.active', 'logShippingFailing', 'hasBrokenInstall']);
 /** Text matches: the compiler reads their value as one string. */
 const TEXT_MATCH_OPERATORS = new Set(['contains', 'notContains', 'startsWith', 'endsWith']);
 /** Operators whose value is not one value: a list, a range, `{ amount, unit }`, or none. */
@@ -116,7 +117,7 @@ export function withScalarOperands<T extends FilterConditionGroup>(filter: T): T
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
-/** One value: a string, a finite number, a boolean, or a date (the shared schema turns some date inputs into one). */
+/** One value: a string, a finite number, a boolean, or a date (an internal caller may pass a Date). */
 const isSingle = (value: unknown): boolean =>
   typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
   || (value instanceof Date && !Number.isNaN(value.getTime()));
@@ -202,15 +203,30 @@ export function compileDeviceListFilter(
   projectionFields: ReadonlyMap<string, ProjectionLeafCompiler> = new Map(),
   filterReads: ReadonlyMap<string, SQL> = new Map(),
 ): SQL {
+  const { condition, reads, own } = compileDeviceListFilterParts(filter, projectionFields, filterReads);
+  if (reads.size === 0) return condition;
+  const shared = sql`(SELECT ${condition} FROM (SELECT 1) filter_row ${sql.join([...reads], sql` `)})`;
+  return allOf([...own, shared]);
+}
+
+/**
+ * The same filter with its reads left to the caller: `own` are the conditions
+ * that stand on `devices` alone, `condition` the rest (with no read, the whole
+ * filter), which holds where the statement joins `reads`. A statement with
+ * several filters joins each read once for all of them (`counts.ts`).
+ */
+export function compileDeviceListFilterParts(
+  filter: FilterConditionGroup,
+  projectionFields: ReadonlyMap<string, ProjectionLeafCompiler> = new Map(),
+  filterReads: ReadonlyMap<string, SQL> = new Map(),
+): CompiledPart & { own: SQL[] } {
   try {
-    if (!usesField(filter, projectionFields)) return buildGroupSQL(filter);
+    if (!usesField(filter, projectionFields)) return { condition: buildGroupSQL(filter), reads: new Set(), own: [] };
     const conjuncts = compileConjuncts(filter, { fields: projectionFields, reads: filterReads }, ['filter']);
     const own = conjuncts.filter((part) => part.reads.size === 0).map((part) => part.condition);
     const sharing = conjuncts.filter((part) => part.reads.size > 0);
-    if (sharing.length === 0) return allOf(own);
-    const reads = new Set(sharing.flatMap((part) => [...part.reads]));
-    const shared = sql`(SELECT ${allOf(sharing.map((part) => part.condition))} FROM (SELECT 1) filter_row ${sql.join([...reads], sql` `)})`;
-    return allOf([...own, shared]);
+    if (sharing.length === 0) return { condition: allOf(own), reads: new Set(), own: [] };
+    return { condition: allOf(sharing.map((part) => part.condition)), reads: new Set(sharing.flatMap((part) => [...part.reads])), own };
   } catch (error) {
     if (error instanceof FilterValueError) throw invalidListQuery(error.message, ['filter']);
     throw error;
@@ -239,7 +255,7 @@ interface CompiledPart {
   reads: ReadonlySet<SQL>;
 }
 
-const allOf = (conditions: SQL[]): SQL => (conditions.length === 0 ? sql`TRUE` : sql.join(conditions, sql` AND `));
+export const allOf = (conditions: SQL[]): SQL => (conditions.length === 0 ? sql`TRUE` : sql.join(conditions, sql` AND `));
 
 /** The conditions the group is an AND of: an AND inside an AND adds its own, an OR is one. */
 function compileConjuncts(group: FilterConditionGroup, leaves: ProjectionLeaves, path: Array<string | number>): CompiledPart[] {

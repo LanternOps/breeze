@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { dashboardRoutes } from './dashboard';
+import { dashboardRoutes, withLargeBackupAttention } from './dashboard';
 import type { SQL } from 'drizzle-orm';
 import { backupDestinationObservation } from '../../services/connectionHealth/sources/backupDestination';
 
@@ -47,6 +47,7 @@ vi.mock('../../db/schema', () => ({
   },
   STALE_BACKUP_REAP_MARKER: '[stale-backup-reaper]',
   backupJobs: {
+    seedResult: 'backup_jobs.seed_result',
     id: 'backup_jobs.id',
     orgId: 'backup_jobs.org_id',
     deviceId: 'backup_jobs.device_id',
@@ -96,6 +97,7 @@ vi.mock('../../middleware/auth', () => ({
 }));
 
 vi.mock('drizzle-orm', () => ({
+  getTableColumns: (table: unknown) => table,
   and: (...conditions: unknown[]) => ({ op: 'and', conditions }),
   eq: (column: unknown, value: unknown) => ({ op: 'eq', column, value }),
   gte: (column: unknown, value: unknown) => ({ op: 'gte', column, value }),
@@ -120,7 +122,9 @@ const getProviderCoverageMock = vi.fn(async () => new Map());
 const getFirstPartyCoverageMock = vi.fn(async () => new Map());
 const getProviderAttentionItemsMock = vi.fn((..._args: unknown[]) => Promise.resolve([] as unknown[]));
 
+const getLargeBackupAttentionMock = vi.fn((..._args: unknown[]) => Promise.resolve([] as unknown[]));
 vi.mock('../../services/backupHealthReadModel', () => ({
+  getLargeBackupAttention: (...a: unknown[]) => getLargeBackupAttentionMock(...(a as [])),
   getProviderCoverageForDevices: (...a: unknown[]) => getProviderCoverageMock(...(a as [])),
   getFirstPartyCoverageForDevices: (...a: unknown[]) => getFirstPartyCoverageMock(...(a as [])),
   getProviderAttentionItems: (...a: unknown[]) => getProviderAttentionItemsMock(...(a as [])),
@@ -142,6 +146,15 @@ vi.mock('../../services/backupStoredBytes', () => ({
 
 describe('backup dashboard routes', () => {
   let app: Hono;
+
+  it('rejects a malformed path ID for deviceId', async () => {
+    const res = await app.request('/backup/status/0c1fc9b7-', { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: expect.any(String),
+      details: { formErrors: [], fieldErrors: { deviceId: [expect.any(String)] } },
+    });
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -333,12 +346,14 @@ describe('backup dashboard routes', () => {
           id: 'job-bad', status: 'failed', backupMode: 'file',
           totalSize: 2000, transferredSize: 1500, baseSnapshotId: null, fullBackupReason: 'base_expired',
         }),
+        makeRecentJob({ id: 'job-live', status: 'running', phase: 'preparing' }),
       ]));
 
     const res = await app.request('/backup/dashboard');
 
     expect(res.status).toBe(200);
     const { data } = await res.json();
+    expect(data.latestJobs[2].phase).toBe('preparing');
     expect(data.latestJobs[0].dataAccounting).toMatchObject({ uploadedBytes: 100, reusedBytes: 900, runKind: 'incremental' });
     expect(data.latestJobs[1].dataAccounting).toMatchObject({
       uploadedBytes: null,
@@ -357,7 +372,7 @@ describe('backup dashboard routes', () => {
       .mockReturnValueOnce(chainMock([{ completed: 1, failed: 1, running: 0, pending: 0 }]))
       .mockReturnValueOnce(chainMock([
         makeRecentJob({ id: 'job-bad', status: 'failed', errorLog: 'failed to upload file to s3: SlowDown' }),
-        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null }),
+        makeRecentJob({ id: 'job-ok', status: 'completed', errorLog: null, warning: 'Check the file list' }),
       ]));
 
     const res = await app.request('/backup/dashboard');
@@ -366,6 +381,13 @@ describe('backup dashboard routes', () => {
     const { data } = await res.json();
     expect(data.latestJobs[0].failureCategory).toBe('storage');
     expect(data.latestJobs[1]).toHaveProperty('failureCategory', null);
+    expect(data.latestJobs[1]).toMatchObject({ warning: 'Check the file list', errorLog: null });
+    expect(selectMock).toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ warning: expect.objectContaining({ values: ['backup_jobs.seed_result'] }) }),
+    }));
+    expect(selectMock).not.toHaveBeenCalledWith(expect.objectContaining({
+      job: expect.objectContaining({ seedResult: expect.anything() }),
+    }));
     expect(data.latestJobs[0]).toHaveProperty('failureCause', null);
     expect(data.latestJobs[1]).toHaveProperty('failureCause', null);
   });
@@ -641,6 +663,18 @@ describe('backup dashboard routes', () => {
       expect(data.attentionItems).toHaveLength(20);
       expect(data.attentionItems[0]).toMatchObject({ configId: CONFIG_ID, failingDevices: 25 });
       expect(data.attentionItems[1]).toMatchObject({ configId: OTHER_CONFIG_ID, failingDevices: 2 });
+      // 27 failing devices and the two destinations.
+      expect(data).toMatchObject({ attentionTotal: 29, attentionTotalIsMinimum: false });
+    });
+
+    it('counts a large backup in parts once, also when its failed item is past the cap (#14633)', async () => {
+      const large = (deviceId: string) => ({ deviceId, name: deviceId, severity: 'warning', stalled: false });
+      getLargeBackupAttentionMock.mockResolvedValueOnce([large('m24'), large('no-failure')]);
+      const data = await dashboardWith(Array.from({ length: 25 }, (_, n) =>
+        row({ deviceId: `m${n}`, completedAt: new Date(Date.now() - 1000 * n), createdAt: new Date(Date.now() - 1000 * n) })));
+      expect(data.attentionItems).toHaveLength(20);
+      // 25 failing devices, their destination, and the one device without a failed backup.
+      expect(data).toMatchObject({ attentionTotal: 27, attentionTotalIsMinimum: false });
     });
 
     it('does not blame the destination for Breeze API refusals or ended sessions', async () => {
@@ -1144,6 +1178,28 @@ describe('backup dashboard routes', () => {
       };
     }
 
+    it('counts an ordinary completion while a later series is open', async () => {
+      const protectedAt = new Date('2026-02-02T00:00:00Z');
+      resolveBackupConfigForDeviceMock.mockResolvedValueOnce(null);
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A, protectedAt }]))
+        .mockReturnValueOnce(chainMock([makeJob()]));
+      const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastSuccessAt).toBe(makeJob().completedAt.toISOString());
+    });
+
+    it('keeps the final part in history without counting it before promotion', async () => {
+      mockStatusQueries(makeJob({unpromotedPart: true}));
+      const {data} = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data.lastJob.id).toBe('job-vss');
+      expect(data.lastSuccessAt).toBeNull();
+    });
+
+    it('identifies a later part in both device job summaries', async () => {
+      mockStatusQueries(makeJob({status: 'checkpointed', laterSeries: true}));
+      const {data} = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
+      expect(data).toMatchObject({lastJob: {laterSeries: true}, lastFinishedJob: {laterSeries: true}});
+    });
+
     it('labels a terminal checkpoint without advancing last success', async () => {
       mockStatusQueries(makeJob({ status: 'checkpointed' }));
       const { data } = await (await app.request(`/backup/status/${DEVICE_ID}`)).json();
@@ -1220,6 +1276,8 @@ describe('backup dashboard routes', () => {
       expect(data.lastFailureCategory).toBe('agent');
       expect(data.lastJob.failureCause).toBe('helper_stopped');
       expect(data.lastFailureCause).toBe('helper_stopped');
+      expect(data.lastJob.errorLog).toBe('The session with the backup helper ended early. Run the backup again.');
+      expect(data.lastJob.errorDetail).toBe('backup helper exited unexpectedly');
     });
 
     it('classifies lastFailure from the failed run when a later run succeeded', async () => {
@@ -1469,8 +1527,11 @@ describe('backup dashboard routes', () => {
       selectMock
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]))
         .mockReturnValueOnce(chainMock([
-          inFlight({ id: 'job-waiting', transferredSize: 0 }),
-          inFlight({ id: 'job-moving', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
+          inFlight({
+            id: 'job-waiting', transferredSize: 0, startedAt: new Date('2026-11-05T10:03:00.000Z'),
+            phase: 'waiting_for_previous_writer', writerPhase: 'waiting_for_previous_writer',
+          }),
+          inFlight({ id: 'job-moving', phase: 'recovering', startedAt: new Date('2026-11-05T10:02:00.000Z') }),
         ]))
         .mockReturnValueOnce(chainMock([])) // resumedAt
         .mockReturnValueOnce(chainMock([mine('s-new', 'job-waiting', 'snap-1'), mine('s-mv', 'job-moving', 'snap-2')]))
@@ -1484,7 +1545,14 @@ describe('backup dashboard routes', () => {
 
       const { data } = await res.json();
       const byId = Object.fromEntries(data.activeJobs.map((j: { id: string }) => [j.id, j]));
+      expect(data.lastJob).toMatchObject({
+        id: 'job-waiting',
+        phase: 'waiting_for_previous_writer',
+        writerWaitUntil: new Date(horizon.getTime() + 15 * 60_000).toISOString(),
+      });
+      expect(byId['job-waiting'].writerPhase).toBe('waiting_for_previous_writer');
       expect(byId['job-waiting'].writerWaitUntil).toBe(new Date(horizon.getTime() + 15 * 60_000).toISOString());
+      expect(byId['job-moving'].phase).toBe('recovering');
       expect(byId['job-moving'].writerWaitUntil).toBeNull();
     });
 
@@ -1650,6 +1718,32 @@ describe('backup dashboard routes', () => {
       expect(data.overdueDevices).toMatchObject([{ id: DEVICE_ID, lastBackup: null, seeding: true }]);
     });
 
+    it('says how many devices are overdue when the list is cut (F17)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce(
+        Array.from({ length: 23 }, (_, n) => ({ deviceId: `overdue-${n}`, configId: 'config-1', featureLinkId: 'feature-1' })),
+      );
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data.overdueDevices).toHaveLength(20);
+      expect(data.overdueTotal).toBe(23);
+    });
+
+    it('does not call the alert total exact when a read behind it failed (F17)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockRejectedValueOnce(new Error('down'));
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(data).toMatchObject({ attentionError: true, attentionTotalIsMinimum: true });
+    });
+
+    it.each([[3, 3, false], [20, 20, true]])('says how many alerts there are with %i from the provider (F17)', async (found, total, atLeast) => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      getProviderAttentionItemsMock.mockResolvedValueOnce(
+        Array.from({ length: found }, (_, n) => ({ id: `provider:${n}`, title: 't', description: 'd', severity: 'critical' })),
+      );
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      // The provider read stops at its limit: with that many there may be more.
+      expect(data).toMatchObject({ attentionTotal: total, attentionTotalIsMinimum: atLeast });
+    });
+
     it('lists an assigned device with no fresh backup under overdueDevices', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([
         { deviceId: DEVICE_ID, configId: 'config-1', featureLinkId: 'feature-1' },
@@ -1716,6 +1810,28 @@ describe('backup dashboard routes', () => {
       expect(getProviderAttentionItemsMock.mock.calls[0]![1]).toMatchObject({ allowedDeviceIds: [DEVICE_ID] });
     });
 
+    it('lists a large backup in parts under the caller\'s sites, and says when that read failed (#14633)', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      permissionsState = { allowedSiteIds: [SITE_A] };
+      selectMock.mockReturnValueOnce(chainMock([{ id: DEVICE_ID, siteId: SITE_A }]));
+      getLargeBackupAttentionMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, name: 'FILES-01', severity: 'critical', stalled: true }]);
+      const { data } = await (await app.request('/backup/dashboard')).json();
+      expect(getLargeBackupAttentionMock.mock.calls.at(-1)).toEqual([ORG_ID, { allowedDeviceIds: [DEVICE_ID] }]);
+      expect(data.attentionItems).toMatchObject([{ id: `backup-parts-${DEVICE_ID}`, kind: 'large_backup_in_parts',
+        deviceName: 'FILES-01', severity: 'critical', stalled: true }]);
+
+      getLargeBackupAttentionMock.mockRejectedValueOnce(new Error('boom'));
+      expect((await (await app.request('/backup/dashboard')).json()).data.attentionError).toBe(true);
+    });
+
+    it('raises the item of a device that already failed instead of listing it twice (#14633)', () => {
+      const failing = { id: `backup-failing-${DEVICE_ID}`, title: 'latest backup failed', description: '', severity: 'warning' as const };
+      const large = { deviceId: DEVICE_ID, name: 'FILES-01', stalled: false };
+      expect(withLargeBackupAttention([failing], [{ ...large, severity: 'critical' }])).toEqual([{ ...failing, severity: 'critical' }]);
+      const critical = { ...failing, severity: 'critical' as const };
+      expect(withLargeBackupAttention([critical], [{ ...large, severity: 'warning' }])).toEqual([critical]);
+    });
+
     it('survives a read-model failure without 500ing the dashboard', async () => {
       resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
       getProviderCoverageMock.mockRejectedValueOnce(new Error('boom'));
@@ -1727,6 +1843,36 @@ describe('backup dashboard routes', () => {
       const body = await res.json();
       // Degraded, but never an implied all-clear.
       expect(body.data.attentionError).toBe(true);
+      expect(body.data.overdueError).toBe(true);
+    });
+
+    it('says the overdue list is unknown when the assigned devices could not be read', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      resolveAllBackupAssignedDevicesMock.mockRejectedValueOnce(new Error('boom'));
+
+      const body = await (await app.request('/backup/dashboard')).json();
+
+      expect(body.data.overdueDevices).toEqual([]);
+      expect(body.data.overdueError).toBe(true);
+      errSpy.mockRestore();
+    });
+
+    it('does not call the overdue list unknown when it was worked out', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([]);
+      const body = await (await app.request('/backup/dashboard')).json();
+      expect(body.data.overdueError).toBe(false);
+    });
+
+    it('names an overdue device that is in none of the recent jobs', async () => {
+      resolveAllBackupAssignedDevicesMock.mockResolvedValueOnce([{ deviceId: DEVICE_ID, configId: 'config-1' }]);
+      selectMock.mockImplementation((...args: unknown[]) => {
+        const fields = (args[0] ?? {}) as Record<string, unknown>;
+        return chainMock(Object.keys(fields).join() === 'id,displayName,hostname'
+          ? [{ id: DEVICE_ID, displayName: null, hostname: 'file-server' }]
+          : []);
+      });
+      const body = await (await app.request('/backup/dashboard')).json();
+      expect(body.data.overdueDevices).toMatchObject([{ id: DEVICE_ID, name: 'file-server' }]);
     });
   });
 });

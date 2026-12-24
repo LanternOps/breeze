@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 
 import { patchesRoutes } from './patches';
@@ -156,6 +156,17 @@ vi.mock('../../services/oemUpdates/laneDelivery', () => ({
   getVendorManagedClassesForDevices: vi.fn(async () => new Map()),
 }));
 
+// #14133: holds read through the resolver; none unless a test says so.
+const { loadHeldMock, routeAuditMock } = vi.hoisted(() => ({ loadHeldMock: vi.fn(), routeAuditMock: vi.fn() }));
+vi.mock('../../services/patchHolds/resolver', async () => {
+  const match = await vi.importActual<typeof import('../../services/patchHolds/match')>('../../services/patchHolds/match');
+  return { ...match, loadHeldVersions: (...a: unknown[]) => loadHeldMock(...a) };
+});
+vi.mock('../../services/auditEvents', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../services/auditEvents')>();
+  return { ...actual, writeRouteAudit: (...a: unknown[]) => routeAuditMock(...a) };
+});
+
 import { db } from '../../db';
 import { devicePatches, patches } from '../../db/schema';
 import { getDeviceWithOrgAndSiteCheck } from './helpers';
@@ -246,6 +257,7 @@ describe('device patch routes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    loadHeldMock.mockResolvedValue(new Map());
     app = new Hono();
     app.route('/devices', patchesRoutes);
   });
@@ -976,6 +988,161 @@ describe('device patch routes', () => {
     );
   });
 
+  // #14129 W2a Task 8: the route builds its payload through the shared helper.
+  describe('winget refs through buildInstallPatchesPayload (#14129)', () => {
+    async function installWinget(agentVersion: string | undefined) {
+      vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({
+        id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111', agentVersion
+      } as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectWhereResult([
+          {
+            id: PATCH_ID, source: 'third_party', externalId: 'winget:Zoom.Zoom',
+            packageId: 'winget:Zoom.Zoom', title: 'Zoom', expectedVersion: '6.4.1.1234'
+          }
+        ]) as any)
+        .mockReturnValueOnce(selectWhereResult([
+          { patchId: PATCH_ID, status: 'approved', ringId: null, updatedAt: null }
+        ]) as any);
+      vi.mocked(queueCommandForExecution).mockResolvedValue({
+        command: { id: 'cmd-install-w', status: 'sent' }
+      } as any);
+      const res = await app.request(`/devices/${DEVICE_ID}/patches/install`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ patchIds: [PATCH_ID] })
+      });
+      expect(res.status).toBe(200);
+      return vi.mocked(queueCommandForExecution).mock.calls.at(-1)![2] as Record<string, unknown>;
+    }
+
+    it('is today\'s payload plus expectedVersion and restoreOnMissing, with no outcomeVerification', async () => {
+      const payload = await installWinget('0.133.0');
+      expect(payload).toEqual({
+        patchIds: [PATCH_ID],
+        patches: [{
+          id: PATCH_ID,
+          source: 'third_party',
+          externalId: 'winget:Zoom.Zoom',
+          // Exactly what this device reported, untouched by the helper.
+          packageId: 'winget:Zoom.Zoom',
+          title: 'Zoom',
+          expectedVersion: '6.4.1.1234',
+          restoreOnMissing: true
+        }]
+      });
+    });
+
+    it('adds outcomeVerification: 1 for an agent at or above the minimum', async () => {
+      const { PATCH_OUTCOME_MIN_AGENT_VERSION } = await import('@breeze/shared');
+      const payload = await installWinget(PATCH_OUTCOME_MIN_AGENT_VERSION);
+      expect(payload.outcomeVerification).toBe(1);
+    });
+  });
+
+  // #14133 W3a Task 5: a held version is refused with 409 unless the tech confirms it.
+  describe('version holds on a tech\'s install (#14133)', () => {
+    const NEW_AGENT = '999.0.0';
+    const EXPIRES = '2027-01-10T00:00:00.000Z';
+
+    function zoomHeld(...versions: string[]) {
+      loadHeldMock.mockResolvedValue(new Map([['winget:zoom.zoom', versions.map((version) => ({
+        provider: 'winget', packageId: 'Zoom.Zoom', version, origin: 'partner_auto', reasonCode: 'removes_app',
+        expiresAt: new Date(EXPIRES),
+      }))]]));
+    }
+
+    function install(body: Record<string, unknown>, agentVersion = NEW_AGENT) {
+      vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({
+        id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111', agentVersion, hostname: 'host-1'
+      } as any);
+      vi.mocked(db.select)
+        .mockReturnValueOnce(selectWhereResult([{
+          id: PATCH_ID, source: 'third_party', externalId: 'winget:Zoom.Zoom',
+          packageId: 'winget:Zoom.Zoom', title: 'Zoom', expectedVersion: '6.4.1'
+        }]) as any)
+        .mockReturnValueOnce(selectWhereResult([
+          { patchId: PATCH_ID, status: 'approved', ringId: null, updatedAt: null }
+        ]) as any);
+      vi.mocked(queueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-held', status: 'sent' } } as any);
+      return app.request(`/devices/${DEVICE_ID}/patches/install`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    }
+
+    beforeEach(() => {
+      loadHeldMock.mockReset();
+      loadHeldMock.mockResolvedValue(new Map());
+      routeAuditMock.mockReset();
+    });
+
+    // A 400 never reaches the reads, so drop any read this suite primed but did not consume.
+    afterEach(() => {
+      vi.mocked(db.select).mockReset();
+    });
+
+    it('a held version is 409 held_version naming the package, version, reason and expiry, and nothing is queued', async () => {
+      zoomHeld('6.4.1');
+      const res = await install({ patchIds: [PATCH_ID] });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'A version of a package in this install is held',
+        code: 'held_version',
+        held: [{ patchId: PATCH_ID, packageId: 'Zoom.Zoom', version: '6.4.1', reasonCode: 'removes_app', expiresAt: EXPIRES }],
+      });
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+      // Installs outside a ring use the defaults: automatic holds count.
+      expect(loadHeldMock).toHaveBeenCalledWith('11111111-1111-1111-1111-111111111111', expect.any(Array), { includeAutomatic: true });
+    });
+
+    it('an agent too old to check holds is 409 agent_too_old_for_held_package', async () => {
+      zoomHeld('6.5.0');
+      const res = await install({ patchIds: [PATCH_ID] }, '0.1.0');
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe('agent_too_old_for_held_package');
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    });
+
+    it('a confirmed version is queued without it in heldVersions, recorded on the payload and audited', async () => {
+      zoomHeld('6.4.1', '6.5.0');
+      const res = await install({ patchIds: [PATCH_ID], confirmHeld: [{ patchId: PATCH_ID, version: '6.4.1' }] });
+      expect(res.status).toBe(200);
+      const payload = vi.mocked(queueCommandForExecution).mock.calls.at(-1)![2] as any;
+      expect(payload.patches[0].heldVersions).toEqual(['6.5.0']);
+      expect(payload.confirmedHeld).toEqual([{ patchId: PATCH_ID, version: '6.4.1' }]);
+      expect(routeAuditMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        action: 'device.patch.install.held_override',
+        resourceId: DEVICE_ID,
+        details: expect.objectContaining({
+          commandId: 'cmd-held',
+          overrides: [{ patchId: PATCH_ID, packageId: 'Zoom.Zoom', version: '6.4.1' }],
+        }),
+      }));
+    });
+
+    it('a confirmation that names a patch outside the install is 400', async () => {
+      const res = await install({
+        patchIds: [PATCH_ID],
+        confirmHeld: [{ patchId: '11111111-1111-4111-8111-111111111111', version: '6.4.1' }],
+      });
+      expect(res.status).toBe(400);
+      expect(queueCommandForExecution).not.toHaveBeenCalled();
+    });
+
+    it('a confirmation with a malformed version is 400', async () => {
+      const res = await install({ patchIds: [PATCH_ID], confirmHeld: [{ patchId: PATCH_ID, version: '-bad version' }] });
+      expect(res.status).toBe(400);
+    });
+
+    it('no override audit when nothing was confirmed', async () => {
+      const res = await install({ patchIds: [PATCH_ID] });
+      expect(res.status).toBe(200);
+      expect(routeAuditMock.mock.calls.map((c) => c[1].action)).not.toContain('device.patch.install.held_override');
+    });
+  });
+
   // Spec 4.6: an explicit action wins. Vendor updates narrow patch jobs only.
   it('a tech\'s manual install is unaffected by a vendor lane delivering that class', async () => {
     vi.mocked(getDeviceWithOrgAndSiteCheck).mockResolvedValue({ id: DEVICE_ID, orgId: '11111111-1111-1111-1111-111111111111' } as any);
@@ -1156,7 +1323,9 @@ describe('device patch routes', () => {
           source: 'third_party',
           externalId: 'winget:Google.Chrome',
           packageId: 'winget:Google.Chrome',
-          title: 'Google Chrome'
+          title: 'Google Chrome',
+          // #14129: the only key the payload helper adds to a winget ref with no reported version.
+          restoreOnMissing: true
         }]
       },
       { userId: USER_ID, preferHeartbeat: false }

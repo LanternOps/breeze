@@ -2,7 +2,6 @@ package agentapp
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -68,13 +67,31 @@ func (t *unifiAuthTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return t.base.RoundTrip(req)
 }
 
+// CloseIdleConnections forwards to the base transport so http.Client's
+// CloseIdleConnections reaches the pool.
+func (t *unifiAuthTransport) CloseIdleConnections() {
+	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 // newUnifiAPIClient builds an http.Client that authenticates to the Breeze API
 // as this agent and refuses redirects (token-leak guard). It backs the UniFi
 // collector config/telemetry calls and the workspace-index client, so its TLS
-// goes through the shared ECH dialer like the heartbeat's (#8869); tlsCfg may
-// be nil.
-func newUnifiAPIClient(token *secmem.SecureString, tlsCfg *tls.Config) *http.Client {
-	tr := ech.NewTransport(tlsCfg)
+// goes through the shared ECH dialer like the heartbeat's (#8869).
+//
+// certs is the process's mTLS certificate holder (nil = no client
+// certificate). The client is built once at startup, so it reads the
+// certificate from the holder and drops its pooled connections when the
+// certificate changes: after a confirmed renewal it presents the new
+// certificate without being rebuilt (#14579).
+func newUnifiAPIClient(token *secmem.SecureString, certs *mtls.ClientCertSource) *http.Client {
+	var tr http.RoundTripper
+	if certs == nil {
+		tr = ech.NewTransport(nil)
+	} else {
+		tr = mtls.NewRotatingTransport(certs, ech.NewTransport)
+	}
 	return &http.Client{
 		Timeout:       30 * time.Second,
 		Transport:     &unifiAuthTransport{base: tr, token: token},
@@ -924,53 +941,9 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		}
 	}
 
-	// Load mTLS client certificate if configured
-	var tlsCfg *tls.Config
-	if cfg.MtlsCertPEM != "" {
-		if mtls.IsExpired(cfg.MtlsCertExpires) {
-			// FINAL-REVIEW I2: this used to synchronously call the LEGACY
-			// bearer-only RenewCert here, with no recovery proof. That request
-			// is denied outright under AGENT_MTLS_BINDING_MODE=enforce (an
-			// expired active row requires a valid proof — see
-			// evaluateRenewalAuthorization), and it also bypassed the
-			// two-phase pending/confirm protocol and its durable staging
-			// entirely, so a crash mid-renewal could strand a real Cloudflare
-			// certificate with no local record.
-			//
-			// Renewal is now owned solely by the heartbeat's
-			// maybeSelfInitiateCertRenewal, which runs at Start() and on every
-			// tick: it presents the current certificate when it is still
-			// valid, builds a proof-of-possession from the expired
-			// certificate's private key when it is not, and stages the result
-			// durably before confirming. Startup only needs to avoid loading a
-			// dead certificate into the TLS config, so the agent runs
-			// bearer-only for at most one tick while that completes.
-			//
-			// The private key is deliberately LEFT IN PLACE: it is the input
-			// to the recovery proof. Clearing it here would destroy the only
-			// thing that can re-establish this device's identity.
-			// The certificate and key are deliberately LEFT IN PLACE rather
-			// than cleared: the expired certificate's private key is the
-			// input to the recovery proof, and MtlsCertPEM/MtlsCertExpires
-			// are what tell the heartbeat there IS an identity to recover.
-			// Clearing either (as this path used to, on renewal failure)
-			// destroys the only thing that can re-establish this device's
-			// identity and silently downgrades it to bearer-only forever.
-			// Only the TLS config is skipped, so the expired certificate is
-			// never presented in a handshake.
-			log.Warn("mTLS certificate expired; running bearer-only until the heartbeat's recovery renewal completes",
-				"expires", cfg.MtlsCertExpires)
-		} else {
-			var err error
-			tlsCfg, err = mtls.BuildTLSConfig(cfg.MtlsCertPEM, cfg.MtlsKeyPEM)
-			if err != nil {
-				log.Error("failed to load mTLS certificate, continuing without mTLS", "error", err.Error())
-				tlsCfg = nil
-			} else if tlsCfg != nil {
-				log.Info("mTLS client certificate loaded")
-			}
-		}
-	}
+	// One holder for the mTLS client certificate, shared by every client that
+	// presents it, so a confirmed renewal reaches all of them (#14579).
+	certSource := startupClientCertSource(cfg, nil)
 
 	// Propagate service/headless flags. On Windows, desktop sessions route
 	// through the IPC user helper. On macOS, the daemon handles desktop
@@ -1015,7 +988,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 	}
 
 	// Start heartbeat - this implements the main agent run loop
-	hb := heartbeat.NewWithVersion(cfg, version, secureToken, tlsCfg)
+	hb := heartbeat.NewWithVersion(cfg, version, secureToken, certSource)
 	hb.SetAuthMonitor(authMon)
 	hb.SetParkedState(parkedState)
 	// #8619: a server-signalled watchdog target on a host whose watchdog is
@@ -1075,7 +1048,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		ServerURL: cfg.ServerURL,
 		AgentID:   cfg.AgentID,
 		AuthToken: secureToken,
-		TLSConfig: tlsCfg,
+		TLSConfig: certSource.TLSConfig(),
 
 		FirstReconnectWindow: wsReconnectConfig(cfg),
 		Parked:               parkedState,
@@ -1112,7 +1085,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 			// instead of POSTing to the dead one forever (#2423).
 			APIBaseURL: hb.ServerURL,
 			AgentID:    cfg.AgentID,
-			HTTP:       parked.WrapClient(newUnifiAPIClient(secureToken, tlsCfg), parkedState),
+			HTTP:       parked.WrapClient(newUnifiAPIClient(secureToken, certSource), parkedState),
 			Parked:     parkedState,
 			// Loop failures here are config-fetch / telemetry-upload errors —
 			// operationally significant and, unlike poll errors, never surface
@@ -1136,7 +1109,7 @@ func startAgent(cfg *config.Config) (*agentComponents, error) {
 		// URL provider, not a copied string — see the UniFi collector wiring
 		// above (#2423). The agent ID builds the default base (#12690).
 		workspaceClient := workspaceindex.NewClient(workspaceIndexClientConfig(
-			cfg, hb.ServerURL, secureToken, parked.WrapClient(newUnifiAPIClient(secureToken, tlsCfg), parkedState), authMon))
+			cfg, hb.ServerURL, secureToken, parked.WrapClient(newUnifiAPIClient(secureToken, certSource), parkedState), authMon))
 		var workspaceIndexCtx context.Context
 		workspaceIndexCtx, workspaceIndexCancel = context.WithCancel(context.Background())
 		workspaceIndexDeps := workspaceindex.Deps{Client: workspaceClient, Parked: parkedState}
@@ -2378,34 +2351,31 @@ func runHelperProcessWith(name string, role ipc.HelperRole, context, binaryKind 
 			"path", filepath.Join(logDir, panicFileName), "error", panicFileErr)
 	}
 
-	// Top-level panic recovery for the main goroutine of runHelperProcess.
-	// NOTE: recover() only catches panics in THIS goroutine. Panics in
-	// sub-goroutines (pion RTCP reader, capture loops, IPC dispatch in
-	// userhelper.Client.safeGo, etc.) still exit the process with code 2
-	// (Go's default panic exit code), which the lifecycle manager
-	// classifies as a permanent-reject cooldown. For sub-goroutines that
-	// need the same transient classification, wrap them in their own
-	// recover() + os.Exit(3).
+	// A panic must end this process with helperPanicExitCode (3), which the
+	// lifecycle manager treats as a crash (normal backoff), and not with
+	// Go's own exit code 2, which it treats as a permanent rejection
+	// (10-minute cooldown). exitOnHelperPanic logs the stack, writes it to
+	// stderr, flushes the logs and exits. It is reached from:
+	//   - this goroutine, through the defer below: startup, the reconnect
+	//     loop, shutdown;
+	//   - every callback pion runs on a goroutine of its own, every goroutine
+	//     and timer of a desktop session, its banner and the log shipper,
+	//     through rtcguard.
 	//
-	// What this defer DOES catch: startup/shutdown panics on the main
-	// goroutine. Without it, those surface as exit code 2 and trigger the
-	// 10-minute lockout meant for genuinely fatal errors. Catch the panic,
-	// log the stack trace at error level (which ships), flush synchronously,
-	// then exit with code 3 so lifecycle.go treats it as transient.
+	// Some goroutines recover on their own and leave the helper running: IPC
+	// handlers (userhelper safeGo) and the capture, metrics, adaptive and
+	// cursor loops and the GDI capture thread of a desktop session.
+	//
+	// What still ends the process with code 2:
+	//   - a panic in any other goroutine without a recover of its own:
+	//     recover() works only in the goroutine that panics;
+	//   - what no recover() can catch, inside a session as well: a fatal error
+	//     of the Go runtime (a concurrent map write) and an access violation
+	//     inside a system library.
+	installHelperPanicExit(name, role)
 	defer func() {
 		if r := recover(); r != nil {
-			stack := debug.Stack()
-			log.Error("helper panic caught at top level",
-				"name", name,
-				"role", role,
-				"panic", fmt.Sprint(r),
-				"stack", string(stack),
-			)
-			// Also write directly to stderr so the panic is in the on-disk
-			// log file regardless of the shipper state.
-			fmt.Fprintf(os.Stderr, "helper panic: %v\n%s\n", r, stack)
-			logging.StopShipper() // synchronous flush
-			os.Exit(3)            // code 3 = panic, not permanent reject
+			exitOnHelperPanic(name, role, "", r, debug.Stack())
 		}
 	}()
 

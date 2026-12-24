@@ -121,6 +121,63 @@ describe('DeviceVendorUpdatesSection', () => {
     expect(new Set(seen.values()).size).toBe(7);
   });
 
+  // #14713: a policy does schedule vendor updates here, it just never runs this vendor's.
+  describe('not managed although a policy is assigned', () => {
+    const state = async (over: Record<string, unknown>) => {
+      answer(statusBody({ displayState: 'not_managed', status: null, ...over }));
+      const { unmount } = render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+      const text = within(await section()).getByTestId('vendor-updates-state').textContent ?? '';
+      unmount();
+      return text;
+    };
+
+    it('Never restart: names the policy and the choice, not a missing policy', async () => {
+      const text = await state({ notRunReason: 'restart_never' });
+      expect(text).toContain('Not managed');
+      expect(text).toContain('The assigned policy does not run Dell updates, because it is set to Never restart.');
+      expect(text).not.toMatch(/No policy schedules/);
+    });
+
+    it('a window too short: names the shortest one that works', async () => {
+      const text = await state({ notRunReason: 'window_too_short' });
+      expect(text).toContain('The assigned policy does not run Dell updates, because its window is shorter than 3 hours.');
+      expect(text).not.toMatch(/No policy schedules/);
+    });
+
+    it.each([
+      ['no reason', { notRunReason: null }],
+      ['an API older than the reason', {}],
+      ['a reason this console does not know', { notRunReason: 'something_new' }],
+    ])('%s keeps the plain wording', async (_name, over) => {
+      expect(await state(over)).toMatch(/No policy schedules vendor updates here/);
+    });
+
+    it('a restart still owed keeps its own wording', async () => {
+      const text = await state({ displayState: 'waiting_for_reboot', status: lastRun(), notRunReason: 'restart_never' });
+      expect(text).toMatch(/take effect after the next restart/);
+      expect(text).not.toMatch(/Never restart/);
+    });
+  });
+
+  // The note #14711 put in the Run now dialog and the policy editor.
+  it('Dell: says the vendor tool restarts the device by itself; other vendors do not', async () => {
+    answer(statusBody());
+    const { unmount } = render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    expect(within(await section()).getByTestId('vendor-updates-restart-note')).toHaveTextContent(
+      'When nobody is signed in, the Dell tool restarts the device within a few minutes of the install, without the countdown.',
+    );
+    unmount();
+    answer(statusBody({ lane: 'hp', status: lastRun({ lane: 'hp' }) }));
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    expect(within(await section()).queryByTestId('vendor-updates-restart-note')).toBeNull();
+  });
+
+  it('no restart note when no lane can run on the device', async () => {
+    answer(statusBody({ lane: null }));
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    expect(within(await section()).queryByTestId('vendor-updates-restart-note')).toBeNull();
+  });
+
   it('blocked_no_recovery_key names the fix', async () => {
     answer(statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'blocked_no_recovery_key', rebootRequired: false, rebootPendingSince: null }) }));
     render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
@@ -191,6 +248,48 @@ describe('DeviceVendorUpdatesSection', () => {
     answer(statusBody({ displayState: 'not_managed', status: lastRun({ lastOutcome: 'success', rebootRequired: false, rebootPendingSince: null }) }));
     render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
     expect(within(await section()).queryByTestId('vendor-updates-outcome-help')).toBeNull();
+  });
+
+  // #14541: a BIOS update the restart did not apply reads failed, with the reason.
+  it('a BIOS version unchanged after the restart says why, naming the display where the model needs one', async () => {
+    answer(
+      statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'failed', lastErrorCode: 'bios_unchanged_needs_display' }) }),
+      {
+        runs: [run('run-1', {
+          outcome: 'failed',
+          errorCode: 'bios_unchanged_needs_display',
+          items: [{ title: 'BIOS update', category: 'bios', version: '1.32.0', result: 'failed' }],
+        })],
+        total: 1,
+      },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    expect(within(root).getByTestId('vendor-updates-outcome-help')).toHaveTextContent(/display is attached/);
+    expect(within(root).getByTestId('vendor-updates-outcome-help')).not.toHaveTextContent(/did not finish/);
+    const row = await within(root).findByTestId('vendor-updates-run-run-1');
+    expect(within(row).getByTestId('vendor-updates-run-reason')).toHaveTextContent(/display is attached/);
+  });
+
+  it('the plain unchanged-BIOS reason names no display', async () => {
+    answer(
+      statusBody({ displayState: 'failing', status: lastRun({ lastOutcome: 'partial', lastErrorCode: 'bios_unchanged_after_restart' }) }),
+      { runs: [run('run-1', { outcome: 'partial', errorCode: 'bios_unchanged_after_restart' })], total: 1 },
+    );
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const root = await section();
+    const help = within(root).getByTestId('vendor-updates-outcome-help');
+    expect(help).toHaveTextContent(/did not change after the restart/);
+    expect(help).not.toHaveTextContent(/display/);
+    const row = await within(root).findByTestId('vendor-updates-run-run-1');
+    expect(within(row).getByTestId('vendor-updates-run-reason')).toHaveTextContent(/did not change after the restart/);
+  });
+
+  it('a run with another error code shows no reason line', async () => {
+    answer(statusBody(), { runs: [run('run-1', { outcome: 'failed', errorCode: 'updates_failed' })], total: 1 });
+    render(<DeviceVendorUpdatesSection deviceId={DEVICE_ID} />);
+    const row = await within(await section()).findByTestId('vendor-updates-run-run-1');
+    expect(within(row).queryByTestId('vendor-updates-run-reason')).toBeNull();
   });
 
   it('shows the error code when the run reported one', async () => {

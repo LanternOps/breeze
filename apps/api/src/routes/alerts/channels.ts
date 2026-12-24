@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
-import { and, eq, sql, desc, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, sql, desc, inArray, isNull, or, type SQL } from 'drizzle-orm';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
 import { extractRowCount } from '../../db/rowCount';
 import { notificationChannelConfigs, notificationChannels, organizations, partners } from '../../db/schema';
@@ -10,7 +10,7 @@ import {
   type NotificationChannelWithConfig,
 } from '../../services/notificationChannelConfig';
 import { captureException } from '../../services/sentry';
-import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext } from '../../middleware/auth';
+import { requireMfa, requirePermission, requireScope, withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { writeRouteAudit } from '../../services/auditEvents';
 import {
   canManagePartnerWidePolicies,
@@ -49,6 +49,7 @@ import {
   validatePushoverChannelInheritance,
 } from './helpers';
 import { PERMISSIONS } from '../../services/permissions';
+import { PG_UUID_REGEX } from '../../utils/uuid';
 import { webhookOriginChangeWouldRetainAuthorization } from '../../services/credentialOriginBinding';
 
 import { managedOrgRefusal } from '../../services/unassignedPool/protectedOrg';
@@ -85,6 +86,42 @@ function getRedactedConfigValue(config: unknown, key: string): unknown {
   return (config as Record<string, unknown>)[key];
 }
 
+/**
+ * Which channels a caller may read: the one rule of the list and of the read by
+ * id. No `condition` means that every channel is visible (system scope), `none`
+ * that no channel is.
+ */
+function channelVisibility(
+  auth: AuthContext,
+  orgId?: string,
+): { error: string } | { none: true } | { none: false; condition?: SQL } {
+  if (auth.scope === 'organization') {
+    if (!auth.orgId) return { error: 'Organization context required' };
+    return { none: false, condition: eq(notificationChannels.orgId, auth.orgId) };
+  }
+  if (auth.scope === 'partner') {
+    // This partner's own partner-wide channels (org_id NULL, #2130) apply to
+    // every org under the partner, so the per-org view surfaces them as the
+    // "All orgs" view does (sweep 2026-09-08 G6-4). Org-scoped callers never
+    // take this branch: an org token carries a partnerId too, but must not see
+    // partner-wide rows at the app layer (RLS is stricter than the app layer
+    // here; never claim parity).
+    const partnerWide = auth.partnerId
+      ? and(isNull(notificationChannels.orgId), eq(notificationChannels.partnerId, auth.partnerId))
+      : undefined;
+    let orgOwned: SQL | undefined;
+    if (orgId) {
+      if (!ensureOrgAccess(orgId, auth)) return { error: 'Access to this organization denied' };
+      orgOwned = eq(notificationChannels.orgId, orgId);
+    } else if (auth.accessibleOrgIds?.length) {
+      orgOwned = inArray(notificationChannels.orgId, auth.accessibleOrgIds);
+    }
+    const condition = orgOwned && partnerWide ? or(orgOwned, partnerWide) : (orgOwned ?? partnerWide);
+    return condition ? { none: false, condition } : { none: true };
+  }
+  return { none: false, condition: orgId ? eq(notificationChannels.orgId, orgId) : undefined };
+}
+
 // GET /alerts/channels - List notification channels
 channelsRoutes.get(
   '/channels',
@@ -96,58 +133,16 @@ channelsRoutes.get(
     const query = c.req.valid('query');
     const { page, limit, offset } = getPagination(query);
 
-    // Build conditions array
-    const conditions: ReturnType<typeof eq>[] = [];
-
-    // Filter by org access based on scope
-    if (auth.scope === 'organization') {
-      if (!auth.orgId) {
-        return c.json({ error: 'Organization context required' }, 403);
-      }
-      conditions.push(eq(notificationChannels.orgId, auth.orgId));
-    } else if (auth.scope === 'partner') {
-      if (query.orgId) {
-        const hasAccess = ensureOrgAccess(query.orgId, auth);
-        if (!hasAccess) {
-          return c.json({ error: 'Access to this organization denied' }, 403);
-        }
-        // Per-org view must also surface this partner's own partner-wide
-        // channels (org_id NULL, #2130) — they apply to every org under the
-        // partner, including this one (sweep 2026-09-08 G6-4). Org-scoped
-        // callers never take this branch: an org token carries a partnerId
-        // too, but must not see partner-wide rows at the app layer (RLS is
-        // stricter than the app layer here; never claim parity).
-        const orgCondition = eq(notificationChannels.orgId, query.orgId);
-        const partnerCondition = auth.scope === 'partner' && auth.partnerId
-          ? and(isNull(notificationChannels.orgId), eq(notificationChannels.partnerId, auth.partnerId))
-          : undefined;
-        conditions.push(
-          (partnerCondition ? or(orgCondition, partnerCondition) : orgCondition) as ReturnType<typeof eq>
-        );
-      } else {
-        // "All orgs" view: org-owned channels across accessible orgs PLUS
-        // this partner's own partner-wide channels (org_id NULL, #2130).
-        const orgIds = auth.accessibleOrgIds ?? [];
-        const orgCondition = orgIds.length > 0
-          ? inArray(notificationChannels.orgId, orgIds)
-          : undefined;
-        const partnerCondition = auth.partnerId
-          ? and(isNull(notificationChannels.orgId), eq(notificationChannels.partnerId, auth.partnerId))
-          : undefined;
-        const ownership = orgCondition && partnerCondition
-          ? or(orgCondition, partnerCondition)
-          : (orgCondition ?? partnerCondition);
-        if (!ownership) {
-          return c.json({
-            data: [],
-            pagination: { page, limit, total: 0 }
-          });
-        }
-        conditions.push(ownership as ReturnType<typeof eq>);
-      }
-    } else if (auth.scope === 'system' && query.orgId) {
-      conditions.push(eq(notificationChannels.orgId, query.orgId));
+    const visible = channelVisibility(auth, query.orgId);
+    if ('error' in visible) return c.json({ error: visible.error }, 403);
+    if (visible.none) {
+      return c.json({
+        data: [],
+        pagination: { page, limit, total: 0 }
+      });
     }
+
+    const conditions: SQL[] = visible.condition ? [visible.condition] : [];
 
     // Additional filters
     if (query.type) {
@@ -181,6 +176,31 @@ channelsRoutes.get(
       data: channelsList.map(toChannelResponse),
       pagination: { page, limit, total }
     });
+  }
+);
+
+// GET /alerts/channels/:id - One notification channel, as the list shows it
+channelsRoutes.get(
+  '/channels/:id',
+  requireScope('organization', 'partner', 'system'),
+  requireAlertRead,
+  async (c) => {
+    const visible = channelVisibility(c.get('auth'));
+    if ('error' in visible) return c.json({ error: visible.error }, 403);
+
+    const channelId = c.req.param('id') ?? '';
+    // A text that is no id names no channel, and Postgres would refuse it.
+    const [channel] = visible.none || !PG_UUID_REGEX.test(channelId)
+      ? []
+      : await db
+        .select(notificationChannelWithConfigColumns())
+        .from(notificationChannels)
+        .leftJoin(notificationChannelConfigs, eq(notificationChannelConfigs.channelId, notificationChannels.id))
+        .where(and(eq(notificationChannels.id, channelId), visible.condition))
+        .limit(1);
+    // One outside the caller's reach answers like one that does not exist.
+    if (!channel) return c.json({ error: 'Notification channel not found' }, 404);
+    return c.json(toChannelResponse(channel));
   }
 );
 
@@ -250,6 +270,7 @@ channelsRoutes.post(
           partnerId: owner.partnerId,
           name: data.name,
           type: data.type,
+          templates: data.templates ?? {},
           enabled: data.enabled,
           throttleMaxPerWindow: data.throttleMaxPerWindow ?? null,
           throttleWindowSeconds: data.throttleWindowSeconds ?? 3600
@@ -363,6 +384,7 @@ channelsRoutes.put(
     const nextConfig = data.config !== undefined
       ? encryptNotificationChannelConfig(channel.type, data.config, channel.config)
       : channel.config;
+    if (data.templates !== undefined) updates.templates = data.templates;
     if (data.enabled !== undefined) updates.enabled = data.enabled;
     if (data.throttleMaxPerWindow !== undefined) {
       updates.throttleMaxPerWindow = data.throttleMaxPerWindow;

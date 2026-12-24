@@ -245,6 +245,9 @@ export const JOB_SCHEDULES = {
   // Sub-hourly, so outside the coarse collision grid; :13/:28/:43/:58 avoid
   // the unmanaged 0 (mod 5) ticks.
   'wisp-nudge-digest': '13,28,43,58 * * * *',
+  // #11990: every 15 minutes, off the unmanaged 0 (mod 5) ticks. Returns at once
+  // while its partner list is empty.
+  'ai-action-review-shadow': '9,24,39,54 * * * *',
   // Disk Cleanup v2 W03 (spec §5.2) — daily sweep of device_filesystem_cleanup_runs:
   // abandoned previews at 7 days, the pinned candidate blob at 90 days, and
   // file runs stuck in `running` at 24 hours. Hour 22 held only the sub-daily
@@ -319,6 +322,10 @@ export const JOB_SCHEDULES = {
   // least one hour, so this takes :21, free in every hour and outside the
   // ≡0 (mod 5) minutes the fine-grained ticks land on.
   'parked-device-expiry': '21 * * * *',
+  // Patch advisory feed (#14137, spec §10.3): hourly GET of a signed manifest, scheduled only
+  // when a feed URL and key are configured. The ≡2 (mod 5) lane is full; :46 is free in every
+  // hour and outside the ≡0 (mod 5) ticks.
+  'patch-advisory-feed-sync': '46 * * * *',
   // Autopay collection: :26 is free in every hour; the mod-5 sub-daily lane is full.
   'autopay-collection-run': '26 * * * *',
   // Connection health W3 (#8847) — hourly daily-digest pass; each partner is due

@@ -1,18 +1,14 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Filter, Loader2, RefreshCw, Search } from "lucide-react";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
+import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { handleActionError } from "../../lib/runAction";
-import {
-  fetchS1Threats,
-  runS1ThreatAction,
-  type S1Threat,
-  type S1ThreatActionType,
-} from "../../lib/edr";
+import { fetchS1Threats, type S1Threat } from "../../lib/edr";
 import { promoteToIncident, s1ThreatToIncident } from "../../lib/incidents";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
@@ -22,6 +18,17 @@ import {
 } from "../shared/ResponsiveTable";
 import { FilterSelect } from "../shared/FilterSelect";
 import { DeviceCell } from "../shared/list";
+import {
+  ThreatActionDialog,
+  threatActionLabel,
+  type ThreatActionRequest,
+} from "./ThreatActionDialog";
+import {
+  hasThreatRequest,
+  s1RequestKey,
+  useThreatRequests,
+} from "./threatRequests";
+import { S1_ACTIONS, s1ActionName, sendS1ThreatRequest } from "./s1ThreatRequest";
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -63,12 +70,8 @@ function toEndIso(value: string): string | undefined {
 export default function S1ThreatList() {
   const { t } = useTranslation("security");
   const [query, setQuery] = useState("");
-  const [severityFilter, setSeverityFilter] = useState(
-    t("securityS1ThreatList.all"),
-  );
-  const [statusFilter, setStatusFilter] = useState(
-    t("securityS1ThreatList.all"),
-  );
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [threats, setThreats] = useState<S1Threat[]>([]);
@@ -76,9 +79,13 @@ export default function S1ThreatList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [actingId, setActingId] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<ThreatActionRequest | null>(null);
+  const inFlight = useThreatRequests();
+  const readSeq = useRef(0);
   const [promotingId, setPromotingId] = useState<string | null>(null);
   const load = useCallback(async () => {
+    // Only the newest read may write: an older answer can come later.
+    const seq = ++readSeq.current;
     setLoading(true);
     setError(undefined);
     setErrorKind("none");
@@ -91,9 +98,11 @@ export default function S1ThreatList() {
         start: toStartIso(startDate),
         end: toEndIso(endDate),
       });
+      if (seq !== readSeq.current) return;
       setThreats(result.rows);
       setTotal(result.total);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       const kind = errorKindOf(err);
       setErrorKind(kind);
       // 'denied' renders AccessDenied, which supplies its own copy.
@@ -101,26 +110,16 @@ export default function S1ThreatList() {
       setThreats([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
   }, [endDate, query, severityFilter, startDate, statusFilter]);
   useEffect(() => {
     void load();
   }, [load]);
-  const doThreatAction = async (
-    threat: S1Threat,
-    action: S1ThreatActionType,
-  ) => {
-    setActingId(threat.id);
-    try {
-      await runS1ThreatAction(threat.orgId, threat.id, action);
-      await load();
-    } catch (err) {
-      handleActionError(err, `Failed to ${action} threat`);
-    } finally {
-      setActingId(null);
-    }
-  };
+  // An action can outlast a change of the filters: the read after it takes the
+  // ones on screen at that moment.
+  const loadRef = useRef(load);
+  loadRef.current = load;
   const openDevice = (threat: S1Threat) => {
     if (threat.deviceId) navigateTo(`/devices/${threat.deviceId}`);
   };
@@ -168,34 +167,42 @@ export default function S1ThreatList() {
   const renderDevice = (threat: S1Threat, className?: string) =>
     threat.deviceId ? (
       <DeviceCell
-        device={{ id: threat.deviceId, name: threat.deviceName ?? threat.deviceId }}
+        device={{ id: threat.deviceId, name: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, threat.deviceId), hostname: threat.deviceName }}
         showOrg={false}
         className={className}
       />
     ) : (
-      threat.deviceName ?? "-"
+      deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, "-")
     );
   const renderActions = (threat: S1Threat) => {
+    const deviceBusy = inFlight.has(s1RequestKey(threat));
     return (
       <div className="flex flex-wrap items-center gap-2">
         {threat.status === "active" &&
           !threat.integrationDisconnected &&
-          (["kill", "quarantine", "rollback"] as const).map((action) => (
+          S1_ACTIONS.map((action) => (
             <button
               key={action}
               type="button"
-              data-testid={`s1-threat-${action}-${threat.id}`}
+              data-testid={`s1-threat-${s1ActionName(action)}-${threat.id}`}
               onClick={(event) => {
                 event.stopPropagation();
-                void doThreatAction(threat, action);
+                if (hasThreatRequest(s1RequestKey(threat))) return;
+                setPendingAction({ action, targets: [threat] });
               }}
-              disabled={actingId === threat.id}
-              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium capitalize hover:bg-muted disabled:opacity-60"
+              // Not `disabled`: the question returns the focus to this button.
+              aria-disabled={deviceBusy}
+              title={
+                deviceBusy
+                  ? t("threatActionDialog.deviceInFlight")
+                  : undefined
+              }
+              className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
             >
-              {actingId === threat.id && (
+              {deviceBusy && (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               )}
-              {action}
+              {threatActionLabel(t, action)}
             </button>
           ))}
         <button
@@ -473,6 +480,16 @@ export default function S1ThreatList() {
           )
         }
       />
+      {pendingAction && (
+        <ThreatActionDialog
+          request={pendingAction}
+          onClose={() => setPendingAction(null)}
+          onConfirm={() => {
+            setPendingAction(null);
+            void sendS1ThreatRequest(t, pendingAction, () => loadRef.current());
+          }}
+        />
+      )}
     </div>
   );
 }

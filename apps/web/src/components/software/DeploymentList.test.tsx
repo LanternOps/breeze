@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import DeploymentList from "./DeploymentList";
 import { fetchWithAuth } from "../../stores/auth";
 
+// Fleet mode (#13183) reads the account store and claims; these suites run as an organization user.
+vi.mock('./fleetDeployment/useFleetDeploymentMode', () => ({ useFleetDeploymentMode: () => ({ eligible: false, active: false }) }));
 vi.mock("../../stores/auth", () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const showToast = vi.fn();
@@ -20,6 +23,13 @@ const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Res
     statusText: ok ? "OK" : "ERROR",
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
+
+// Node reads process.env.TZ again when it is set, so a test can fix a zone.
+const runnerZone = process.env.TZ;
+afterEach(() => {
+  if (runnerZone === undefined) delete process.env.TZ;
+  else process.env.TZ = runnerZone;
+});
 
 const DEP_IN_PROGRESS = {
   id: "dep-1",
@@ -137,7 +147,7 @@ describe("DeploymentList", () => {
         );
       }
       if (url.includes("/cancel") && options?.method === "POST") {
-        return Promise.resolve(jsonResponse({ data: { ...DEP_PENDING, status: "cancelled" }, cancelledQueuedCommands: 1 }));
+        return Promise.resolve(jsonResponse({ data: { ...DEP_PENDING, status: "cancelled", counts: { ...DEP_PENDING.counts, pending: 0, cancelled: 4 } }, cancelledQueuedCommands: 1 }));
       }
       return Promise.resolve(jsonResponse({ data: null }));
     });
@@ -152,6 +162,13 @@ describe("DeploymentList", () => {
     expect(screen.queryByTestId("deployment-cancel-dep-3")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId("deployment-cancel-dep-2"));
+    // It asks first, and says what a cancellation does not stop.
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Cancel Zoom Update?");
+    expect(dialog).toHaveTextContent("4 devices have no result yet");
+    expect(dialog).toHaveTextContent(/already sent to a device .* is not stopped/i);
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/cancel"), expect.anything());
+    fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -164,6 +181,7 @@ describe("DeploymentList", () => {
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: "success" })),
     );
     await waitFor(() => expect(listCalls).toBe(2));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("does not select the row when Cancel is clicked", async () => {
@@ -179,8 +197,240 @@ describe("DeploymentList", () => {
     await screen.findByText("Zoom Update");
 
     fireEvent.click(screen.getByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
     await waitFor(() => expect(showToast).toHaveBeenCalled());
     expect(onSelectDeployment).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing when the cancellation is not confirmed", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(listPayload([DEP_PENDING])));
+    render(<DeploymentList />);
+    await screen.findByText("Zoom Update");
+    fireEvent.click(screen.getByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep deployment" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  /** The parameters of each read of the list, first to last. */
+  const listReads = () => fetchMock.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.startsWith("/software/deployments?"))
+    .map((url) => Object.fromEntries(new URLSearchParams(url.split("?")[1])));
+
+  it.each([
+    // West and east of UTC, so that a day read in UTC gives another result.
+    ["America/Los_Angeles", "2026-07-20", "2026-07-20T07:00:00.000Z", "2026-07-21T07:00:00.000Z"],
+    ["Asia/Tokyo", "2026-07-20", "2026-07-19T15:00:00.000Z", "2026-07-20T15:00:00.000Z"],
+    // The clock goes back at midnight: 4 April has 25 hours there.
+    ["America/Santiago", "2026-04-04", "2026-04-04T03:00:00.000Z", "2026-04-05T04:00:00.000Z"],
+    // The clock goes forward at midnight: 6 September starts at 01:00 there.
+    ["America/Santiago", "2026-09-06", "2026-09-06T04:00:00.000Z", "2026-09-07T03:00:00.000Z"],
+  ])("asks for the whole chosen day in the reader's own time: %s, %s", async (zone, day, createdFrom, createdBefore) => {
+    process.env.TZ = zone;
+    fetchMock.mockImplementation(async () => jsonResponse(listPayload([DEP_COMPLETED])));
+    const { container } = render(<DeploymentList />);
+    await screen.findByText("Firefox Patch");
+    for (const input of container.querySelectorAll('input[type="date"]')) fireEvent.change(input, { target: { value: day } });
+    await waitFor(() => expect(listReads().at(-1)).toEqual({ page: "1", limit: "20", createdFrom, createdBefore }));
+  });
+
+  describe("filters", () => {
+    const answers = (answer: (params: URLSearchParams) => unknown) =>
+      fetchMock.mockImplementation(async (url: string) => jsonResponse(answer(new URLSearchParams(url.split("?")[1]))));
+    const choose = (testId: string, value: string) =>
+      fireEvent.change(screen.getByTestId(testId), { target: { value } });
+
+    it("asks the server, goes to page 1 and shows the server's total", async () => {
+      answers((params) => params.has("status")
+        ? { ...listPayload([DEP_COMPLETED], 31) }
+        : { ...listPayload([DEP_IN_PROGRESS], 45) });
+      render(<DeploymentList />);
+      await screen.findByText("Chrome Rollout");
+      expect(screen.getByTestId("deployment-list-count")).toHaveTextContent("45 deployments found.");
+      fireEvent.click(screen.getByTestId("deployment-page-next"));
+      await waitFor(() => expect(listReads().at(-1)).toEqual({ page: "2", limit: "20" }));
+
+      choose("deployment-status-filter", "completed");
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+      expect(listReads().at(-1)).toEqual({ page: "1", limit: "20", status: "completed" });
+      expect(screen.getByTestId("deployment-list-count")).toHaveTextContent("31 deployments found.");
+
+      choose("deployment-type-filter", "scheduled");
+      await waitFor(() => expect(listReads().at(-1)).toEqual({ page: "1", limit: "20", status: "completed", scheduleType: "scheduled" }));
+      // Never one read of the old page with the new filter.
+      expect(listReads()).toHaveLength(4);
+    });
+
+    it("does not show the rows or the number of one filter as those of the next, and drops a late answer", async () => {
+      const pending: Record<string, (value: Response) => void> = {};
+      fetchMock.mockImplementation((url: string) => {
+        const status = new URLSearchParams(url.split("?")[1]).get("status") ?? "all";
+        if (status === "all") return Promise.resolve(jsonResponse(listPayload([DEP_PENDING])));
+        return new Promise((resolve) => { pending[status] = resolve; });
+      });
+      render(<DeploymentList />);
+      await screen.findByText("Zoom Update");
+
+      choose("deployment-status-filter", "in_progress");
+      expect(screen.queryByText("Zoom Update")).not.toBeInTheDocument();
+      expect(screen.getByTestId("deployment-list-count")).not.toHaveTextContent(/\d/);
+      expect(await screen.findByTestId("deployment-list-loading")).toBeInTheDocument();
+      choose("deployment-status-filter", "completed");
+      pending.completed!(jsonResponse(listPayload([DEP_COMPLETED])));
+      await screen.findByText("Firefox Patch");
+      pending.in_progress!(jsonResponse(listPayload([DEP_IN_PROGRESS])));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.queryByText("Chrome Rollout")).not.toBeInTheDocument();
+      expect(screen.getByText("Firefox Patch")).toBeInTheDocument();
+    });
+
+    it("tells no match from no deployment at all, and clears the filters", async () => {
+      answers((params) => listPayload(params.has("status") ? [] : [DEP_COMPLETED]));
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      choose("deployment-status-filter", "failed");
+      expect(await screen.findByTestId("deployment-list-no-match")).toBeInTheDocument();
+      expect(screen.queryByTestId("deployment-list-empty")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("deployment-list-no-match-clear-filters"));
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+      expect(screen.getByTestId("deployment-status-filter")).toHaveValue("all");
+    });
+
+    it("shows a failed filtered read as an error with Retry, not as none", async () => {
+      let fail = true;
+      fetchMock.mockImplementation(async (url: string) => {
+        if (!url.includes("status=")) return jsonResponse(listPayload([DEP_COMPLETED]));
+        return fail ? jsonResponse({}, false) : jsonResponse(listPayload([DEP_IN_PROGRESS]));
+      });
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      choose("deployment-status-filter", "in_progress");
+      const retry = await screen.findByTestId("deployment-list-retry");
+      expect(screen.queryByText("Firefox Patch")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("deployment-list-no-match")).not.toBeInTheDocument();
+      fail = false;
+      fireEvent.click(retry);
+      expect(await screen.findByText("Chrome Rollout")).toBeInTheDocument();
+    });
+
+    it("keeps the pager and its focus while a page loads, and goes back after a page that failed", async () => {
+      let answer: ((value: Response) => void) | undefined;
+      fetchMock.mockImplementation((url: string) => url.includes("page=2")
+        ? new Promise((resolve) => { answer = resolve; })
+        : Promise.resolve(jsonResponse(listPayload([DEP_COMPLETED], 45))));
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      const next = screen.getByTestId("deployment-page-next");
+      next.focus();
+      fireEvent.click(next);
+      expect(screen.queryByText("Firefox Patch")).not.toBeInTheDocument();
+      expect(screen.getByTestId("deployment-page-next")).toBe(next);
+      expect(next).toHaveFocus();
+      expect(next).not.toBeDisabled();
+      expect(next).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(next);
+      expect(listReads()).toHaveLength(2);
+
+      answer!(jsonResponse({}, false));
+      await screen.findByTestId("deployment-list-error");
+      expect(next).toHaveFocus();
+      fireEvent.click(screen.getByTestId("deployment-page-prev"));
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+    });
+
+    it("keeps the focus on Next at the last page, and has no pager of another filter", async () => {
+      fetchMock.mockImplementation((url: string) => url.includes("status=")
+        ? new Promise(() => {})
+        : Promise.resolve(jsonResponse(listPayload([DEP_COMPLETED], 25))));
+      render(<DeploymentList />);
+      await screen.findByText("Firefox Patch");
+      const next = screen.getByTestId("deployment-page-next");
+      next.focus();
+      fireEvent.click(next);
+      await screen.findByText("Firefox Patch");
+      expect(next).toHaveFocus();
+      expect(next).toHaveAttribute("aria-disabled", "true");
+      choose("deployment-status-filter", "failed");
+      expect(screen.queryByTestId("deployment-page-next")).not.toBeInTheDocument();
+    });
+
+    it("goes to the last page when the list became shorter than the page on screen", async () => {
+      let total = 21;
+      answers((params) => ({ data: params.get("page") === "2" && total < 21 ? [] : [DEP_COMPLETED], pagination: { total } }));
+      const { rerender } = render(<DeploymentList refreshToken={0} />);
+      await screen.findByText("Firefox Patch");
+      fireEvent.click(screen.getByTestId("deployment-page-next"));
+      await waitFor(() => expect(listReads().at(-1)!.page).toBe("2"));
+      await screen.findByText("Firefox Patch");
+      total = 20;
+      rerender(<DeploymentList refreshToken={1} />);
+      await waitFor(() => expect(listReads().at(-1)!.page).toBe("1"));
+      expect(await screen.findByText("Firefox Patch")).toBeInTheDocument();
+      expect(screen.queryByTestId("deployment-list-empty")).not.toBeInTheDocument();
+    });
+  });
+
+  it("does not take an answer without a list for an empty list", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ ok: true }));
+    render(<DeploymentList />);
+    expect(await screen.findByTestId("deployment-list-retry")).toBeInTheDocument();
+    expect(screen.queryByTestId("deployment-list-empty")).not.toBeInTheDocument();
+  });
+
+  async function cancelWith(answer: () => Response | Promise<Response>, after: Record<string, unknown> = DEP_PENDING) {
+    let sent = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (!url.includes("/cancel")) return jsonResponse(listPayload([sent ? after : DEP_PENDING]));
+      sent = true;
+      return answer();
+    });
+    render(<DeploymentList />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // The list is read again, whatever came back.
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  }
+  const counts = (over: Record<string, number>) => ({ pending: 0, inProgress: 0, completed: 0, failed: 0, cancelled: 0, total: 4, ...over });
+
+  it("says so when the deployment had ended and nothing was cancelled", async () => {
+    const ended = { ...DEP_PENDING, status: "completed", counts: counts({ completed: 4 }) };
+    await cancelWith(() => jsonResponse({ data: ended, cancelledQueuedCommands: 0 }), ended);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: the deployment had already ended." });
+  });
+
+  it("does not speak of started installs when all of them have ended, some of them cancelled before", async () => {
+    // The server still calls this mix in progress.
+    const mixed = { ...DEP_PENDING, status: "in_progress", counts: counts({ completed: 3, cancelled: 1 }) };
+    const { counts: before } = mixed;
+    fetchMock.mockImplementation(async (url: string) =>
+      jsonResponse(url.includes("/cancel") ? { data: mixed, cancelledQueuedCommands: 0 } : listPayload([{ ...DEP_PENDING, counts: before }])));
+    render(<DeploymentList />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel-dep-2"));
+    fireEvent.click(await screen.findByTestId("confirm-cancel-deployment"));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: the deployment had already ended." }));
+  });
+
+  it("says so when every install that is left had already started", async () => {
+    const running = { ...DEP_PENDING, status: "in_progress", counts: counts({ inProgress: 3, completed: 1 }) };
+    await cancelWith(() => jsonResponse({ data: running, cancelledQueuedCommands: 0 }), running);
+    expect(showToast).toHaveBeenCalledWith({ type: "info", message: "Nothing was cancelled: every install that is left has already started." });
+  });
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["the connection is lost", () => Promise.reject(new Error("offline"))],
+    ["a gateway answers with a page and status 200", () => ({ ok: true, status: 200, json: async () => { throw new Error("html"); } }) as unknown as Response],
+    ["the answer has no counts", () => jsonResponse({ data: {} })],
+    ["a gateway answers", () => ({ ok: false, status: 504, json: async () => { throw new Error("html"); } }) as unknown as Response],
+  ])("says that the result is not known when %s, and reads the list again", async (_name, answer) => {
+    await cancelWith(answer);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast).toHaveBeenCalledWith({
+      type: "warning",
+      message: "The server did not answer, so it is not known whether the deployment was cancelled. Its status is read again.",
+    });
   });
 
   it("fires onSelectDeployment with the deployment id on row click", async () => {
@@ -203,22 +453,6 @@ describe("DeploymentList", () => {
 
     rerender(<DeploymentList refreshToken={1} />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-  });
-
-  it("filters client-side on canonical status values", async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse(listPayload([DEP_IN_PROGRESS, DEP_COMPLETED])),
-    );
-
-    render(<DeploymentList />);
-    await screen.findByText("Chrome Rollout");
-
-    fireEvent.change(screen.getByTestId("deployment-status-filter"), {
-      target: { value: "completed" },
-    });
-
-    expect(screen.queryByText("Chrome Rollout")).not.toBeInTheDocument();
-    expect(screen.getByText("Firefox Patch")).toBeInTheDocument();
   });
 
   it("shows an error state with retry when the fetch fails", async () => {

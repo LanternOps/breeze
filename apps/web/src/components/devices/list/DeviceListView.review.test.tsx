@@ -199,7 +199,7 @@ describe('DeviceListView: review list of a reviewed group', () => {
   it('adds the Admission column and the five-state filter with counts', async () => {
     const server = serve();
     renderView();
-    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposed 1'));
+    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposal 1'));
     expect(await screen.findByRole('columnheader', { name: 'Admission' })).toBeTruthy();
     expect(screen.getByTestId('admission-filter-all')).toHaveTextContent('All members');
     for (const [state, label] of [
@@ -246,7 +246,7 @@ describe('DeviceListView: review list of a reviewed group', () => {
     serve();
     window.history.replaceState(null, '', reviewListHref(GROUP, 'proposed'));
     renderView();
-    await waitFor(() => expect(cell(2)).toHaveTextContent('Proposed'));
+    await waitFor(() => expect(cell(2)).toHaveTextContent('Proposal'));
     expect(cell(1)).toBeNull();
     expect(screen.getByTestId('admission-filter-proposed')).toHaveAttribute('aria-pressed', 'true');
     expect(window.location.hash).toContain('admission=proposed');
@@ -350,7 +350,7 @@ describe('DeviceListView: review list of a reviewed group', () => {
     expect(screen.getByTestId('admission-filter-proposed')).not.toHaveTextContent(/\d/);
     reviewAnswer = () => reviewPage();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposed 1'));
+    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposal 1'));
   });
 
   it('does not infer an owner from a group detail with no orgId', async () => {
@@ -423,6 +423,34 @@ describe('DeviceListView: review decisions', () => {
     await waitFor(() => expect(decisions(server)).toEqual([{ action: 'dismiss', deviceIds: [uuid(2)], groupRevision: 4 }]));
     // A decision clears the selection.
     await waitFor(() => expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull());
+  });
+
+  it('the bulk bar shows all five decisions inline, in their order, with the rest under More (#14316)', async () => {
+    serve();
+    renderView();
+    await reviewed(2);
+    tick(2);
+    const bar = await screen.findByTestId(`${LIST}-bulk`);
+    await bulk('group-admit');
+    const inline = Array.from(bar.querySelectorAll<HTMLElement>(`:scope > [data-testid^="${LIST}-bulk-action-"]`)).map((el) => el.dataset.testid);
+    expect(inline).toEqual(['admit', 'dismiss', 'remove', 'keep', 'undismiss'].map((id) => `${LIST}-bulk-action-group-${id}`));
+    // A decision the ticked rows do not take stays disabled with its reason.
+    expect(screen.getByTestId(`${LIST}-bulk-action-group-undismiss`)).toHaveAttribute('aria-disabled', 'true');
+    // The page's own actions follow under More.
+    expect(within(bar).getByTestId(`${LIST}-bulk-more`)).toBeInTheDocument();
+  });
+
+  it('outside a review the bulk bar keeps three actions inline (#14316)', async () => {
+    source = 'members';
+    serve();
+    renderView([ORG_GROUP], {
+      handlers: { reboot: vi.fn(), wake: vi.fn(), 'maintenance-on': vi.fn(), 'maintenance-off': vi.fn(), 'move-site': vi.fn() },
+    });
+    await screen.findByTestId(`${LIST}-table-select-${agent(1)}`);
+    tick(1);
+    const bar = await screen.findByTestId(`${LIST}-bulk`);
+    await waitFor(() => expect(within(bar).getByTestId(`${LIST}-bulk-more`)).toBeInTheDocument());
+    expect(bar.querySelectorAll(`:scope > [data-testid^="${LIST}-bulk-action-"]`)).toHaveLength(3);
   });
 
   it('remove asks first; keep and undo dismissal do not', async () => {
@@ -590,6 +618,21 @@ describe('DeviceListView: review decisions on all matching', () => {
     expect(decisions(server)).toHaveLength(0);
   });
 
+  it('a question about one state closes when another state is chosen', async () => {
+    everyGroupReviewed = true;
+    resolutionAnswer = () => resolved();
+    const server = serve();
+    renderView();
+    await selectAllMatching();
+    const dismiss = await bulk('group-dismiss');
+    await waitFor(() => expect(dismiss).not.toHaveAttribute('aria-disabled', 'true'));
+    fireEvent.click(dismiss);
+    await screen.findByRole('dialog');
+    fireEvent.click(screen.getByTestId('admission-filter-removal_proposed'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(decisions(server)).toHaveLength(0);
+  });
+
   it('a question about one group closes when the list moves to another, and does not come back with the group', async () => {
     everyGroupReviewed = true;
     resolutionAnswer = () => resolved();
@@ -665,7 +708,7 @@ describe('DeviceListView: review list of a partner-wide group', () => {
   it.each([true, false])('adds the column when the server answers the list (group listed: %s)', async (known) => {
     serve();
     renderView(known ? [PARTNER_GROUP] : []);
-    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposed 2'));
+    await waitFor(() => expect(screen.getByTestId('admission-filter-proposed')).toHaveTextContent('Proposal 2'));
     expect(await screen.findByRole('columnheader', { name: 'Admission' })).toBeTruthy();
   });
 
@@ -710,8 +753,8 @@ describe('DeviceListView: review list of a partner-wide group', () => {
     const server = serve();
     renderView([PARTNER_GROUP]);
     const counts = await screen.findByTestId('admission-org-counts');
-    expect(within(counts).getByTestId(`admission-org-${ORG_A}`)).toHaveTextContent(/Org A.*Admitted 1.*Proposed 1/);
-    expect(within(counts).getByTestId(`admission-org-${ORG_B}`)).toHaveTextContent(/Org B.*Proposed 1/);
+    expect(within(counts).getByTestId(`admission-org-${ORG_A}`)).toHaveTextContent(/Org A.*Admitted 1.*Proposal 1/);
+    expect(within(counts).getByTestId(`admission-org-${ORG_B}`)).toHaveTextContent(/Org B.*Proposal 1/);
     fireEvent.click(within(counts).getByTestId(`admission-org-${ORG_B}-proposed`));
     await reviewed(3);
     await waitFor(() => expect(cell(2)).toBeNull());

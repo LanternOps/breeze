@@ -78,7 +78,7 @@ describe.each([
     const c: FilterCondition = { field: seen.key, operator: 'before', value: '2026-01-15T10:00:00.000Z' };
     const shown = shownForStored.replace('T', ' ');
     expect(summarizeCondition(seen, c)).toBe(`Last Seen At before ${shown}`);
-    expect(describeFilterConditions({ operator: 'AND', conditions: [c] }, [seen])).toEqual([`Last Seen At is before ${shown}`]);
+    expect(describeFilterConditions({ operator: 'AND', conditions: [c] }, [seen])).toEqual([`Last Seen At before ${shown}`]);
   });
 });
 

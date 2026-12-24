@@ -6,7 +6,6 @@ import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
 import { navigateTo } from '@/lib/navigation';
 import '@/lib/i18n';
 import { runAction, handleActionError, ActionError } from '../../lib/runAction';
-import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 // The billing save-grammar, shared rather than re-copied. The local copy this
 // replaces had drifted to `ring-1 ring-warning` — a box-shadow signal the focus
@@ -34,6 +33,8 @@ import {
 import { CONTRACT_DECIMAL_RE } from '@breeze/shared';
 import { contractQuantityIssue, type ContractQuantityIssue, isOnlyManualQuantityError, validationFieldErrors } from './manualQuantity';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
+import MissingFieldsHint from '../shared/MissingFieldsHint';
+import ReadFailed from '../shared/ReadFailed';
 import CatalogDistributorDrawer from '../settings/CatalogDistributorDrawer';
 import Pax8CatalogDrawer from '../settings/Pax8CatalogDrawer';
 import ContractPax8Drawer from './ContractPax8Drawer';
@@ -45,7 +46,11 @@ import { BILLABLE_DEVICE_ROLES, getDeviceRoleIcon, getDeviceRoleLabel, type Devi
 import { LINE_TYPE_LABELS, AUTO_QTY_TYPES, ALLOWANCE_TYPES, SITE_SCOPED_TYPES, HOUR_BLOCK_TYPE } from './lineTypes';
 import DeviceCoverageNotice from './DeviceCoverageNotice';
 import RelatedContractsNotice, { ActivateOverlapConfirm, overlappingSiblings } from './RelatedContractsNotice';
+import ContractAgreementsSection from './ContractAgreementsSection';
+import type { StatusView } from '../agreements/SignedAgreementsPage';
 import ContractDeliverablesSection from './ContractDeliverablesSection';
+import DeleteDraftContract from './DeleteDraftContract';
+import { LineGroup, LineSite } from './contractLinks';
 import AllowanceCell, { OverageNotice } from './AllowanceCell';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { EntityLink } from '@/components/shared/EntityLink';
@@ -206,13 +211,18 @@ interface Props {
   autopayEnabled?: boolean;
   /** Present in edit mode (existing draft/active contract); absent when creating. */
   detail?: ContractDetail;
-  /** Pre-select an org when creating (e.g. deep-linked from the org Contracts tab). */
+  /** Organization to start with when creating: the one of the link, else the one chosen at the top.
+   *  It can arrive after the first render, and is taken until the person chooses one here. */
   presetOrgId?: string;
   /** Called after a successful mutation so the parent can reload. */
   onChanged?: () => void;
+  /** A new value reads the list of signed agreements again (one was recorded from the header). */
+  agreementsVersion?: number;
+  /** The view that the list opens on: "pending" after sending one. */
+  agreementsView?: StatusView;
 }
 
-export default function ContractEditor({ detail, presetOrgId, onChanged, autopayEnabled = false }: Props) {
+export default function ContractEditor({ detail, presetOrgId, onChanged, autopayEnabled = false, agreementsVersion = 0, agreementsView }: Props) {
   const { t } = useTranslation('billing');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
@@ -232,6 +242,10 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
 
   // ---- header form ---------------------------------------------------------
   const [orgId, setOrgId] = useState(contract?.orgId ?? presetOrgId ?? '');
+  const orgChosen = useRef(false);
+  useEffect(() => {
+    if (isCreate && presetOrgId && !orgChosen.current) setOrgId(presetOrgId);
+  }, [isCreate, presetOrgId]);
   const [name, setName] = useState(contract?.name ?? '');
   const [billingTiming, setBillingTiming] = useState<ContractBillingTiming>(contract?.billingTiming ?? 'advance');
   const [intervalMonths, setIntervalMonths] = useState<number>(contract?.intervalMonths ?? 1);
@@ -293,10 +307,16 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
 
   // ---- reference data ------------------------------------------------------
   const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [orgsStatus, setOrgsStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [sites, setSites] = useState<Site[]>([]);
+  // With an unread list "All sites" is the only option, and the line would count
+  // every device: the choice stays blocked until the sites were read.
+  const [sitesStatus, setSitesStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [deviceGroupsList, setDeviceGroupsList] = useState<Array<{ id: string; name: string; type: 'static' | 'dynamic' }>>([]);
   const [deviceGroupsLoadFailed, setDeviceGroupsLoadFailed] = useState(false);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
+  // The last catalog read failed: the field then shows that instead of going missing.
+  const [catalogFailed, setCatalogFailed] = useState(false);
 
   // ---- add-line form -------------------------------------------------------
   const [lineType, setLineType] = useState<ContractLineType>('flat');
@@ -406,33 +426,44 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   );
 
   const loadOrgs = useCallback(async () => {
+    setOrgsStatus('loading');
     try {
       setOrgs(await fetchAllOrganizationsFrom<Organization>('/orgs/organizations'));
+      setOrgsStatus('ready');
     } catch (err) {
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
-      handleActionError(err, stableT('contracts.contractEditor.errors.loadOrganizations'));
+      setOrgsStatus('error');
+      // The create form says it beside the picker, with a retry.
+      if (!isCreate) handleActionError(err, stableT('contracts.contractEditor.errors.loadOrganizations'));
     }
-  }, [stableT]);
+  }, [stableT, isCreate]);
 
   const loadCatalog = useCallback(async () => {
-    const res = await listCatalog({ isActive: true, limit: 200 });
-    if (res.status === 401) return UNAUTHORIZED();
-    if (!res.ok) return; // catalog is optional context; don't block the editor
-    const body = (await res.json().catch(() => null)) as { data?: CatalogItem[] } | null;
-    if (!body) return;
-    setCatalogItems((body.data ?? []).filter((i) => !i.isBundle));
+    try {
+      const res = await listCatalog({ isActive: true, isBundle: false, limit: 200 });
+      if (res.status === 401) return UNAUTHORIZED();
+      const body = res.ok ? ((await res.json()) as { data?: CatalogItem[] } | null) : null;
+      if (!Array.isArray(body?.data)) throw new Error('catalog read failed');
+      setCatalogItems(body.data.filter((i) => !i.isBundle));
+      setCatalogFailed(false);
+    } catch {
+      setCatalogFailed(true); // the link is optional, so the editor stays usable
+    }
   }, []);
 
   const loadSites = useCallback(async (forOrg: string) => {
     if (!forOrg) { setSites([]); return; }
+    setSitesStatus('loading');
     try {
-      setSites(await fetchAllSites(`/orgs/sites?organizationId=${forOrg}`));
+      setSites(await fetchAllSites(`/orgs/sites?organizationId=${forOrg}`, undefined, { strictShape: true }));
+      setSitesStatus('ready');
     } catch (err) {
       // 401 keeps its dedicated bail: the auth redirect owns it, a toast would
       // just talk over the navigation.
       if (err instanceof ListFetchError && err.status === 401) return UNAUTHORIZED();
       handleActionError(err, stableT('contracts.contractEditor.errors.loadSites'));
       setSites([]);
+      setSitesStatus('error');
     }
   }, [stableT]);
 
@@ -542,7 +573,18 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     ? customMonths.trim() !== '' && Number.isInteger(effectiveMonths) && effectiveMonths >= 1 && effectiveMonths <= 60
     : intervalMonths >= 1 && intervalMonths <= 60;
   const intervalError = intervalCustom && !intervalValid ? t('contracts.contractEditor.validation.enterMonths') : null;
-  const canSaveHeader = !!orgId && name.trim().length > 0 && !!startDate && intervalValid;
+  // What "Create contract" still needs, by the labels of the form. An organization
+  // that the list does not offer is not chosen: the select shows none for it.
+  // While the list is not read, that is not something the person left out.
+  const orgKnown = orgs.some((o) => o.id === orgId);
+  const missingFields = [
+    ...(orgKnown || orgsStatus !== 'ready' ? [] : [t('common:labels.organization')]),
+    ...(name.trim() ? [] : [t('common:labels.name')]),
+    ...(startDate ? [] : [t('contracts.contractEditor.schedule.startDate')]),
+    ...(intervalValid ? [] : [t('contracts.contractEditor.schedule.intervalMonths')]),
+    ...(autoRenew && !renewalTermMonths ? [t('contracts.contractEditor.renewal.renewalTermMonths')] : []),
+  ];
+  const canSaveHeader = orgKnown && missingFields.length === 0;
   const orgName = orgs.find((o) => o.id === orgId)?.name ?? orgId;
 
   // ---- live "Estimated this period" ----------------------------------------
@@ -647,6 +689,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   // was gated on permission ALONE and 409'd on click for cancelled/expired.
   const linesEditable = canWrite && (contract?.status === 'draft' || contract?.status === 'active');
   const groupLineMissingGroup = lineType === 'per_device_group' && !lineGroupId;
+  const siteLineUnread = SITE_SCOPED_TYPES.has(lineType) && sitesStatus !== 'ready';
   const effectiveLinePrice = lineCatalogItem ? (catalogPrice?.unitPrice ?? '0') : linePrice;
 
   const newLineEstimate = useMemo(() => {
@@ -666,10 +709,6 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     if (busy || !canSaveHeader) return;
     setBusy(true);
     try {
-      if (autoRenew && !renewalTermMonths) {
-        showToast({ type: 'error', message: t('contracts.contractEditor.validation.enterRenewalTermBeforeSaving') });
-        return;
-      }
       const result = await runAction<{ data: { id: string } }>({
         request: () => createContract({
           orgId,
@@ -825,7 +864,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
   }, [canWrite, isCreate, terms, contract, savePatch]);
 
   const addLine = useCallback(async () => {
-    if (busy || !contract || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || allowanceIncomplete || blockBlocked || manualQtyError) return;
+    if (busy || !contract || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError) return;
     setBusy(true);
     try {
       await runAction({
@@ -878,7 +917,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
     } finally {
       setBusy(false);
     }
-  }, [busy, contract, linesEditable, lineType, lineDesc, linePrice, lineQty, lineSiteId, lineRoles, lineGroupId, lineCatalogItem, lineTaxable, lineAllowanceOn, lineIncludedQty, lineOverageMode, lineOveragePrice, lineBlockHours, lineBlockRollover, lineBlockCap, lineBlockAlert, blockSelected, blockBlocked, allowanceOn, allowanceIncomplete, catalogPriceUnresolved, roleLineMissingRoles, groupLineMissingGroup, manualQtyError, refresh, t]);
+  }, [busy, contract, linesEditable, lineType, lineDesc, linePrice, lineQty, lineSiteId, lineRoles, lineGroupId, lineCatalogItem, lineTaxable, lineAllowanceOn, lineIncludedQty, lineOverageMode, lineOveragePrice, lineBlockHours, lineBlockRollover, lineBlockCap, lineBlockAlert, blockSelected, blockBlocked, allowanceOn, allowanceIncomplete, catalogPriceUnresolved, roleLineMissingRoles, groupLineMissingGroup, siteLineUnread, manualQtyError, refresh, t]);
 
   const removeLine = useCallback((lineId: string) =>
     runScoped(`remove-${lineId}`, async () => {
@@ -972,11 +1011,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
               <legend className={legendCls}>{t('contracts.contractEditor.schedule.title')}</legend>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {isCreate ? (
-                  <label className="flex flex-col gap-1 text-xs text-muted-foreground sm:col-span-2">
+                  <div className="space-y-2 sm:col-span-2">
+                  <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                     {t('common:labels.organization')}
                     <select
                       value={orgId}
-                      onChange={(e) => setOrgId(e.target.value)}
+                      onChange={(e) => { orgChosen.current = true; setOrgId(e.target.value); }}
                       data-testid="contract-form-org"
                       className={baseInput}
                     >
@@ -984,6 +1024,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                       {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                     </select>
                   </label>
+                  {orgsStatus === 'error' && <ReadFailed testId="contract-form-org-error" message={t('contracts.contractEditor.errors.loadOrganizations')} onRetry={() => loadOrgs()} />}
+                  </div>
                 ) : (
                   // Org is fixed at creation — the API never re-parents a contract,
                   // so it's a read-only display here.
@@ -1291,17 +1333,23 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                                       </label>
                                     )}
                                     {SITE_SCOPED_TYPES.has(l.lineType) && (
+                                      <div className="flex flex-col gap-1">
                                       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                                         {t('contracts.contractEditor.addLine.siteOptional')}
                                         <select
+                                          disabled={sitesStatus !== 'ready'}
                                           value={d.siteId} onChange={(e) => setEditDraft({ ...d, siteId: e.target.value })}
                                           data-testid={`line-edit-site-${idx}`}
                                           className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
                                         >
                                           <option value="">{t('contracts.contractEditor.addLine.allSites')}</option>
+                                          {/* A stored site that is not in the list must not read as "All sites". */}
+                                          {d.siteId && !sites.some((s) => s.id === d.siteId) && <option value={d.siteId}>{t('common:states.unknown')}</option>}
                                           {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                                         </select>
                                       </label>
+                                      {sitesStatus === 'error' && <ReadFailed testId={`line-edit-site-error-${idx}`} message={t('contracts.contractEditor.addLine.sitesUnread')} onRetry={() => loadSites(orgId)} />}
+                                      </div>
                                     )}
                                     {l.lineType === 'hour_block' && (
                                       <fieldset className="flex flex-col gap-2 text-xs text-muted-foreground" data-testid={`line-edit-block-fields-${idx}`}>
@@ -1446,7 +1494,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                                           <option value="">{t('contracts.contractEditor.addLine.selectGroup')}</option>
                                           {deviceGroupsList.map((g) => <option key={g.id} value={g.id} data-testid={`line-edit-group-option-${g.id}`}>{g.name}</option>)}
                                         </select>
-                                        {!d.deviceGroupId && <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
+                                        {deviceGroupsLoadFailed && <span className="text-destructive" data-testid={`line-edit-group-error-${idx}`}>{t('contracts.contractEditor.addLine.deviceGroupsLoadFailed')}</span>}
+                                        {!d.deviceGroupId && !deviceGroupsLoadFailed && <span className="text-amber-600 dark:text-amber-500">{t('contracts.contractEditor.addLine.deviceGroupRequired')}</span>}
                                       </label>
                                     )}
                                     {catalogItems.length > 0 && (
@@ -1460,6 +1509,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                                           testId={`line-edit-catalog-picker-${idx}`}
                                           placeholder={t('contracts.contractEditor.addLine.searchCatalog')}
                                         />
+                                      </div>
+                                    )}
+                                    {catalogFailed && catalogItems.length === 0 && (
+                                      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                                        {t('contracts.contractEditor.addLine.linkCatalogItemOptional')}
+                                        <ReadFailed testId={`line-edit-catalog-error-${idx}`} message={t('contracts.contractEditor.addLine.catalogUnread')} onRetry={() => loadCatalog()} />
                                       </div>
                                     )}
                                     <label className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -1557,19 +1612,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                               <>
                                 <td className="px-3 py-2">
                                   {t(/* i18n-dynamic */ LINE_TYPE_LABELS[l.lineType])}
-                                  {l.site
-                                    ? <span className="block text-xs text-muted-foreground" data-testid={`line-site-${idx}`}>{t('contracts.shared.lineScope.site', { name: l.site.name })}</span>
-                                    : null}
+                                  {l.site && <LineSite line={l} testId={`line-site-${idx}`} />}
                                   {l.lineType === 'per_device_role' && l.deviceRoles
                                     ? <span className="block text-xs text-muted-foreground" data-testid={`line-roles-${idx}`}>{l.deviceRoles.map(getDeviceRoleLabel).join(', ')}</span>
                                     : null}
-                                  {l.lineType === 'per_device_group'
-                                    ? <span className="block text-xs text-muted-foreground" data-testid={`line-group-${idx}`}>
-                                        {l.deviceGroup
-                                          ? `${l.deviceGroup.name}${l.deviceGroup.type === 'dynamic' ? ` · ${t('contracts.shared.dynamicGroup')}` : ''}`
-                                          : t('contracts.shared.deletedGroup', { name: l.deviceGroupName ?? '' })}
-                                      </span>
-                                    : null}
+                                  <LineGroup line={l} testId={`line-group-${idx}`} />
                                   {l.lineType === 'hour_block'
                                     ? <span className="block text-xs text-muted-foreground" data-testid={`line-block-summary-${idx}`}>
                                         {l.hourBlockRetiredAt
@@ -1807,9 +1854,11 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                     </label>
                   )}
                   {SITE_SCOPED_TYPES.has(lineType) && (
+                    <div className="flex flex-col gap-1">
                     <label className="flex flex-col gap-1 text-xs text-muted-foreground">
                       {t('contracts.contractEditor.addLine.siteOptional')}
                       <select
+                        disabled={sitesStatus !== 'ready'}
                         value={lineSiteId} onChange={(e) => setLineSiteId(e.target.value)}
                         data-testid="contract-line-site"
                         className="h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-ring"
@@ -1818,6 +1867,8 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                         {sites.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                       </select>
                     </label>
+                    {sitesStatus === 'error' && <ReadFailed testId="contract-line-site-error" message={t('contracts.contractEditor.addLine.sitesUnread')} onRetry={() => loadSites(orgId)} />}
+                    </div>
                   )}
                   {blockSelected && (
                     <fieldset className="flex flex-col gap-2 text-xs text-muted-foreground sm:col-span-2" data-testid="contract-line-block-fields">
@@ -1970,6 +2021,12 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                       )}
                     </div>
                   )}
+                  {catalogFailed && catalogItems.length === 0 && (
+                    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                      {t('contracts.contractEditor.addLine.linkCatalogItemOptional')}
+                      <ReadFailed testId="contract-line-catalog-error" message={t('contracts.contractEditor.addLine.catalogUnread')} onRetry={() => loadCatalog()} />
+                    </div>
+                  )}
                   <label className="flex items-center gap-2 text-sm">
                     <input
                       type="checkbox"
@@ -1989,7 +2046,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                   </span>
                   {can('contracts', 'write') && (
                     <button
-                      type="button" onClick={() => void addLine()} disabled={busy || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || allowanceIncomplete || blockBlocked || manualQtyError !== null}
+                      type="button" onClick={() => void addLine()} disabled={busy || !linesEditable || !lineDesc.trim() || catalogPriceUnresolved || roleLineMissingRoles || groupLineMissingGroup || siteLineUnread || allowanceIncomplete || blockBlocked || manualQtyError !== null}
                       data-testid="add-line-btn"
                       className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                     >
@@ -2005,6 +2062,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
               deliverables owed under it (and the #9309 "Paused until the
               contract is activated" note) must render in the editor too. The
               create form has no contract id to attach deliverables to yet. */}
+          {contract && <ContractAgreementsSection key={`${adoptedTick}-${agreementsVersion}`} contractId={contract.id} view={agreementsView} />}
           {contract && (
             <ContractDeliverablesSection
               key={adoptedTick}
@@ -2054,13 +2112,17 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
           <div className="space-y-2">
             {isCreate ? (
               can('contracts', 'write') && (
+                <>
                 <button
                   type="button" onClick={() => void saveCreate()} disabled={busy || !canSaveHeader}
+                  aria-describedby={missingFields.length > 0 ? 'contract-create-missing' : undefined}
                   data-testid="save-contract-btn"
                   className="inline-flex w-full items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
                 >
                   {t('contracts.contractEditor.actions.createContract')}
                 </button>
+                <MissingFieldsHint id="contract-create-missing" fields={missingFields} testId="contract-create-missing" />
+                </>
               )
             ) : (
               <>
@@ -2082,6 +2144,7 @@ export default function ContractEditor({ detail, presetOrgId, onChanged, autopay
                     {t('contracts.contractEditor.actions.activateHint')}
                   </p>
                 )}
+                {contract && <DeleteDraftContract contract={contract} onChanged={refresh} />}
               </>
             )}
           </div>

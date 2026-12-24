@@ -410,6 +410,56 @@ describe('NetworkDeviceDetailPage', () => {
     expect(screen.getByTestId('network-detail-health-empty')).toHaveTextContent('Nothing is being monitored yet');
   });
 
+  // "Nothing is being monitored yet" is a claim: only a read that answered can make it.
+  describe('health card before and after the monitoring read', () => {
+    const openWith = (monitoring: () => Promise<Response>) => {
+      fetchWithAuthMock.mockImplementation((url: string) => Promise.resolve(
+        makeJsonResponse(url === `/discovery/assets/${ASSET_ID}` ? { data: baseAsset } : { data: [] }),
+      ));
+      monitoringFetchMock.mockImplementation((url: string) =>
+        url === `/monitoring/assets/${ASSET_ID}` ? monitoring() : monitoringResponse(url));
+      render(<NetworkDeviceDetailPage assetId={ASSET_ID} />);
+      return screen.findByTestId('network-device-name');
+    };
+    const claims = () => screen.queryByText('Nothing is being monitored yet') ?? screen.queryByTestId('network-detail-setup-monitoring');
+
+    it('claims nothing while the read is running', async () => {
+      let answer: (response: Response) => void = () => {};
+      await openWith(() => new Promise((resolve) => { answer = resolve; }));
+      expect(claims()).toBeNull();
+      expect(await screen.findByTestId('network-detail-health-loading')).toBeInTheDocument();
+      await act(async () => answer(makeJsonResponse({ collection: baseCollection, snmpDevice: null })));
+      expect(screen.queryByTestId('network-detail-health-loading')).toBeNull();
+      expect(claims()).toBeNull();
+    });
+
+    it('shows a failed read with Retry, and the health after it', async () => {
+      let healthy = false;
+      await openWith(async () => healthy
+        ? makeJsonResponse({ collection: baseCollection, snmpDevice: null })
+        : makeJsonResponse({ error: 'Database is down' }, false));
+      expect(await screen.findByTestId('network-detail-health-error')).toHaveTextContent('Database is down');
+      expect(claims()).toBeNull();
+      healthy = true;
+      await act(async () => { fireEvent.click(screen.getByTestId('network-detail-health-error-retry')); });
+      await waitFor(() => expect(screen.queryByTestId('network-detail-health-error')).toBeNull());
+      expect(claims()).toBeNull();
+    });
+
+    it('takes an answer without a body for a failed read', async () => {
+      await openWith(async () => ({ ok: true, status: 200, json: async () => { throw new Error('no body'); } }) as unknown as Response);
+      expect(await screen.findByTestId('network-detail-health-error-retry')).toBeInTheDocument();
+      expect(claims()).toBeNull();
+    });
+
+    it('says that access was refused, without Retry', async () => {
+      await openWith(async () => makeJsonResponse({ error: 'Forbidden' }, false, 403));
+      expect(await screen.findByTestId('network-detail-health-error')).toHaveTextContent('Access denied');
+      expect(screen.queryByTestId('network-detail-health-error-retry')).toBeNull();
+      expect(claims()).toBeNull();
+    });
+  });
+
   it('falls back to hostname for the display name when no label is set', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(
       makeJsonResponse({ data: { ...baseAsset, label: null } }),

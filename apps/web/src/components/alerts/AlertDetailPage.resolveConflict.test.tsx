@@ -110,6 +110,7 @@ describe('AlertDetailPage — losing the resolve race', () => {
 
     const resolveButton = await screen.findByRole('button', { name: /resolve/i });
     await userEvent.click(resolveButton);
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     await waitFor(() => {
       // Two reads: the mount read plus the post-409 refresh. Only one would mean
@@ -129,6 +130,7 @@ describe('AlertDetailPage — losing the resolve race', () => {
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
     await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     // Suppressing the banner must not become suppressing the FEEDBACK — a resolve
     // that silently does nothing is the failure mode `runAction` exists to prevent.
@@ -139,16 +141,19 @@ describe('AlertDetailPage — losing the resolve race', () => {
     });
   });
 
-  it('a plain 500 does NOT take the refetch/suppress path — the branch keys on the 409 status, not "any error"', async () => {
+  it('a plain 500 does NOT take the refetch path — the branch keys on the 409 status, not "any error"', async () => {
     mockPlainServerError();
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
     await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
-    // A 500 means the alert was NOT resolved, so the persistent banner is the
-    // CORRECT outcome here — widening the `err.status === 409` guard to any
-    // ActionError would silently refetch instead and this banner would vanish.
-    expect(await screen.findByText(/resolve blew up server-side/i)).toBeInTheDocument();
+    // The toast is the answer (#14905); the record stays, still open and actionable.
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'error', message: 'resolve blew up server-side' }),
+    ));
+    expect(screen.getByRole('heading', { name: 'CPU high' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('alert-resolve-confirm')).toBeEnabled());
 
     // ...and there is nothing fresher to fetch: exactly the mount-time read.
     expect(countAlertReads()).toBe(1);
@@ -169,6 +174,7 @@ describe('AlertDetailPage — resolve request body (#9622)', () => {
     render(<AlertDetailPage alertId={ALERT_ID} />);
 
     await userEvent.click(await screen.findByRole('button', { name: /resolve/i }));
+    await userEvent.click(await screen.findByTestId('alert-resolve-confirm'));
 
     await waitFor(() => {
       const call = fetchWithAuth.mock.calls.find(

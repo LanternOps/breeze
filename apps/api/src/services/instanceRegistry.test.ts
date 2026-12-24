@@ -7,6 +7,10 @@ const redisMock = {
   mget: vi.fn(async (..._keys: string[]): Promise<Array<string | null>> => []),
   exists: vi.fn(async () => 1),
   get: vi.fn(async (): Promise<string | null> => null),
+  eval: vi.fn(async (..._args: unknown[]): Promise<unknown> => 1),
+  hdel: vi.fn(async () => 1),
+  hmget: vi.fn(async (..._args: string[]): Promise<Array<string | null>> => []),
+  set: vi.fn(async (..._args: unknown[]): Promise<unknown> => 'OK'),
 };
 vi.mock('./redis', () => ({ getRedis: vi.fn(() => redisMock) }));
 
@@ -17,12 +21,22 @@ import { RELAY_SHARD_OWNER_TTL_MS, RELAY_SHARD_REFRESH_INTERVAL_MS } from './age
 import { agentCommandRelayQueueName, relayShardOwnerKey } from './agentCommandRelay';
 import {
   INSTANCE_INDEX_KEY,
+  INSTANCE_LOAD_TTL_MS,
+  INSTANCE_SERVING_KEY,
+  instanceLoadKey,
+  publishLoadState,
+  readPeerLoads,
+  setLoadStateSource,
   INSTANCE_TOPOLOGY_CHECK_INTERVAL_MS,
   PEER_VIEW_MAX_AGE_MS,
   UNSUPPORTED_TOPOLOGY_GRACE_MS,
   UNSUPPORTED_TOPOLOGY_METRIC,
   checkInstanceTopology,
+  claimDrainWhileOthersServe,
   encodeInstanceRecord,
+  hasServingStateSource,
+  publishServingState,
+  setServingStateSource,
   instanceOwnerKey,
   listLiveInstances,
   parseInstanceRecord,
@@ -112,6 +126,8 @@ describe('instanceRegistry', () => {
     expect(redisMock.mget).toHaveBeenCalledWith('agent-relay-shard:a', 'agent-relay-shard:b');
     expect(live).toEqual([{ instanceId: 'a', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot: null }]);
     expect(redisMock.srem).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, 'b');
+    // Its published serving state goes with it.
+    expect(redisMock.hdel).toHaveBeenCalledWith(INSTANCE_SERVING_KEY, 'b');
   });
 
   // Old-format processes (the previous release) register only in
@@ -243,6 +259,151 @@ describe('instanceRegistry', () => {
       await check(t0 + GRACE + 2 * STEP, 'peer');
       expect(provenPeerInstances(t0 + GRACE + 2 * STEP)).toEqual([]);
       warn.mockRestore();
+    });
+  });
+
+  describe('serving state of each process (#14262 review 2)', () => {
+    const recordIn = (slot: string | null, role = 'api') =>
+      JSON.stringify({ v: 1, token: 't', instanceId: 'x', role, version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot });
+    beforeEach(() => { setServingStateSource(null); vi.unstubAllEnvs(); });
+
+    it('publishes nothing, and registers nothing new, with no source (no API slots configured)', async () => {
+      expect(hasServingStateSource()).toBe(false);
+      await expect(publishServingState()).resolves.toBe(false);
+      await registerInstance(INSTANCE_ID);
+      expect(redisMock.eval).not.toHaveBeenCalled();
+      expect(redisMock.hdel).not.toHaveBeenCalled();
+    });
+
+    it('with a source, every refresh of this process publishes its generation and serving status', async () => {
+      setServingStateSource(() => ({ generation: 4, status: 'draining' }));
+      await registerInstance(INSTANCE_ID);
+      expect(redisMock.sadd).toHaveBeenCalledWith(INSTANCE_INDEX_KEY, INSTANCE_ID);
+      expect(redisMock.eval).toHaveBeenCalledWith(expect.stringContaining('HSET'), 1, INSTANCE_SERVING_KEY, INSTANCE_ID, '4', 'draining');
+      redisMock.eval.mockClear();
+      await registerInstance('someone-else');
+      expect(redisMock.eval).not.toHaveBeenCalled();
+    });
+
+    it('a publish never lowers the generation: the script compares before it writes', async () => {
+      setServingStateSource(() => ({ generation: 1, status: 'ok' }));
+      await publishServingState();
+      const script = String(redisMock.eval.mock.calls[0]![0]);
+      expect(script).toMatch(/HGET/);
+      expect(script).toMatch(/>\s*tonumber\(ARGV\[2\]\)/);
+    });
+
+    it('a publish that fails rejects (callers log it)', async () => {
+      setServingStateSource(() => ({ generation: 1, status: 'ok' }));
+      redisMock.eval.mockRejectedValueOnce(new Error('down'));
+      await expect(publishServingState()).rejects.toThrow('down');
+    });
+
+    it('claims the drain against every other live process in another slot, in one script', async () => {
+      vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+      redisMock.smembers.mockResolvedValueOnce(['p1', 'p3', INSTANCE_ID, 'old-self']);
+      const records: Record<string, string> = {
+        [instanceOwnerKey('p1')]: recordIn('api-1'),
+        [instanceOwnerKey('p3')]: recordIn('api-3'),
+        [instanceOwnerKey(INSTANCE_ID)]: recordIn('api-2'),
+        // A record a dead predecessor in this slot left behind is never a peer.
+        [instanceOwnerKey('old-self')]: recordIn('api-2'),
+      };
+      redisMock.mget.mockImplementationOnce(async (...keys: string[]) => keys.map((k) => records[k] ?? null));
+      redisMock.eval.mockResolvedValueOnce(['p1']);
+      const result = await claimDrainWhileOthersServe({ generation: 7, force: false });
+      const call = redisMock.eval.mock.calls[0]!;
+      expect(call.slice(1, 6)).toEqual([1, INSTANCE_SERVING_KEY, INSTANCE_ID, '7', '0']);
+      expect(call.slice(6).sort()).toEqual(['p1', 'p3']);
+      expect(result).toEqual({ servingPeers: ['api-1'] });
+    });
+
+    it('with no other live process the script still runs, so force publishes the drain', async () => {
+      redisMock.smembers.mockResolvedValue([]);
+      redisMock.eval.mockResolvedValueOnce([]);
+      expect(await claimDrainWhileOthersServe({ generation: 1, force: true })).toEqual({ servingPeers: [] });
+      expect(redisMock.eval.mock.calls[0]!.slice(1)).toEqual([1, INSTANCE_SERVING_KEY, INSTANCE_ID, '1', '1']);
+    });
+
+    it('fails closed: no Redis, or a failed read, rejects', async () => {
+      vi.mocked(getRedis).mockReturnValueOnce(null);
+      await expect(claimDrainWhileOthersServe({ generation: 1, force: false })).rejects.toThrow(/Redis unavailable/);
+      redisMock.smembers.mockRejectedValueOnce(new Error('down') as never);
+      await expect(claimDrainWhileOthersServe({ generation: 1, force: false })).rejects.toThrow('down');
+      redisMock.smembers.mockResolvedValue([]);
+      redisMock.eval.mockRejectedValueOnce(new Error('NOSCRIPT'));
+      await expect(claimDrainWhileOthersServe({ generation: 1, force: false })).rejects.toThrow('NOSCRIPT');
+    });
+  });
+  describe('admission level of each process (#14773)', () => {
+    const recordIn = (slot: string | null) =>
+      JSON.stringify({ v: 1, token: 't', instanceId: 'x', role: 'api', version: '1.0.0', startedAt: '2026-12-15T00:00:00.000Z', slot });
+    beforeEach(() => { setServingStateSource(null); setLoadStateSource(null); vi.unstubAllEnvs(); });
+
+    it('publishes nothing with no source (no API slots configured), and nothing for an unknown level', async () => {
+      await expect(publishLoadState()).resolves.toBe(false);
+      await registerInstance(INSTANCE_ID);
+      expect(redisMock.set).not.toHaveBeenCalled();
+      setLoadStateSource(() => null);
+      await expect(publishLoadState()).resolves.toBe(false);
+      expect(redisMock.set).not.toHaveBeenCalled();
+    });
+
+    it('writes its own key with an expiry shorter than two refreshes, on publish and on every refresh of this process', async () => {
+      expect(INSTANCE_LOAD_TTL_MS).toBeGreaterThan(RELAY_SHARD_REFRESH_INTERVAL_MS);
+      expect(INSTANCE_LOAD_TTL_MS).toBeLessThan(2 * RELAY_SHARD_REFRESH_INTERVAL_MS);
+      let level = 2;
+      setLoadStateSource(() => level);
+      await expect(publishLoadState()).resolves.toBe(true);
+      expect(redisMock.set).toHaveBeenCalledWith(instanceLoadKey(INSTANCE_ID), JSON.stringify({ v: 1, level: 2 }), 'PX', INSTANCE_LOAD_TTL_MS);
+      level = 0;
+      await registerInstance(INSTANCE_ID);
+      expect(redisMock.set).toHaveBeenLastCalledWith(instanceLoadKey(INSTANCE_ID), JSON.stringify({ v: 1, level: 0 }), 'PX', INSTANCE_LOAD_TTL_MS);
+      redisMock.set.mockClear();
+      await registerInstance('someone-else');
+      expect(redisMock.set).not.toHaveBeenCalled();
+      redisMock.set.mockRejectedValueOnce(new Error('down'));
+      await expect(publishLoadState()).rejects.toThrow('down');
+    });
+
+    it('reads every other live process in another slot: its serving status and its level, unknown when absent or malformed', async () => {
+      vi.stubEnv('BREEZE_INSTANCE_SLOT', 'api-2');
+      redisMock.smembers.mockResolvedValueOnce(['p1', 'p3', 'p4', 'p5', INSTANCE_ID, 'old-self']);
+      const records: Record<string, string> = {
+        [instanceOwnerKey('p1')]: recordIn('api-1'),
+        [instanceOwnerKey('p3')]: recordIn('api-3'),
+        [instanceOwnerKey('p4')]: recordIn('api-4'),
+        [instanceOwnerKey('p5')]: recordIn('api-5'),
+        [instanceOwnerKey(INSTANCE_ID)]: recordIn('api-2'),
+        [instanceOwnerKey('old-self')]: recordIn('api-2'),
+        [instanceLoadKey('p1')]: JSON.stringify({ v: 1, level: 0 }),
+        [instanceLoadKey('p3')]: JSON.stringify({ v: 1, level: 3 }),
+        [instanceLoadKey('p4')]: JSON.stringify({ v: 1, level: 7 }),
+        [instanceLoadKey('p5')]: 'garbage',
+      };
+      redisMock.mget.mockImplementation(async (...keys: string[]) => keys.map((k) => records[k] ?? null));
+      const serving: Record<string, string> = { p1: '3:ok', p3: '1:draining', p4: '1:ok' };
+      redisMock.hmget.mockImplementationOnce(async (_key: string, ...ids: string[]) => ids.map((id) => serving[id] ?? null));
+      const peers = await readPeerLoads();
+      expect(redisMock.hmget.mock.calls[0]![0]).toBe(INSTANCE_SERVING_KEY);
+      expect(peers.sort((a, b) => a.instanceId.localeCompare(b.instanceId))).toEqual([
+        { instanceId: 'p1', slot: 'api-1', status: 'ok', level: 0 },
+        { instanceId: 'p3', slot: 'api-3', status: 'draining', level: 3 },
+        { instanceId: 'p4', slot: 'api-4', status: 'ok', level: null },
+        { instanceId: 'p5', slot: 'api-5', status: null, level: null },
+      ]);
+      redisMock.mget.mockReset();
+      redisMock.mget.mockResolvedValue([]);
+    });
+
+    it('with no other live process it reads nothing more; with no Redis, or a failed read, it rejects', async () => {
+      redisMock.smembers.mockResolvedValue([]);
+      await expect(readPeerLoads()).resolves.toEqual([]);
+      expect(redisMock.hmget).not.toHaveBeenCalled();
+      vi.mocked(getRedis).mockReturnValueOnce(null);
+      await expect(readPeerLoads()).rejects.toThrow(/Redis unavailable/);
+      redisMock.smembers.mockRejectedValueOnce(new Error('down') as never);
+      await expect(readPeerLoads()).rejects.toThrow('down');
     });
   });
 });

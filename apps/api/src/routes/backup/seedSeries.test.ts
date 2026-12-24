@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { drizzle } from 'drizzle-orm/postgres-js';
+import { backupSeedSeries } from '../../db/schema';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { Hono, type Context, type Next } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,7 +60,7 @@ const post = (action: string, grant = 'devices:execute', mfa = 'yes') =>
 
 function chain(rows: unknown[]) {
   const q = Object.assign(Promise.resolve(rows), {
-    from: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
+    from: vi.fn().mockReturnThis(), leftJoin: vi.fn().mockReturnThis(), innerJoin: vi.fn().mockReturnThis(), where: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(), returning: vi.fn().mockReturnThis(), set: vi.fn().mockReturnThis(),
   });
   return q;
@@ -70,6 +72,84 @@ beforeEach(() => {
 });
 
 describe('seed series', () => {
+  it.each(['list', 'pause', 'resume'])('returns the current complete restore point on %s', async action => {
+    const restorePointAt = '2026-12-18T14:30:00.000Z';
+    const row = {...series, laterSeries: true, restorePointAt};
+    const result = chain([row]);
+    select.mockReturnValueOnce(chain([{id: deviceId, series: {...series, hold: action === 'resume' ? 'paused' : null}}]))
+      .mockReturnValueOnce(action === 'list' ? result : chain([]));
+    update.mockReturnValueOnce(result);
+    const res = action === 'list' ? await get('/seed-series?deviceId=' + deviceId) : await post(action);
+    const {data} = await res.json();
+    expect(action === 'list' ? data[0] : data).toMatchObject({laterSeries: true, restorePointAt});
+    const projection = action === 'list' ? select.mock.calls[1]![0] : result.returning.mock.calls[0]![0];
+    expect(new PgDialect().sqlToQuery(projection.laterSeries).sql).toContain('protectedSeriesId');
+    expect(new PgDialect().sqlToQuery(projection.restorePointAt).sql).toContain("proof.status = 'verified'");
+  });
+
+  it('looks up the owners for the organization list as a set', async () => {
+    const result = chain([]);
+    select.mockReturnValueOnce(result);
+    const {listOpenSeedSeries} = await import('../../services/backupSeedReads');
+    await listOpenSeedSeries({orgId});
+    const projection = select.mock.calls[0]![0];
+    expect(new PgDialect().sqlToQuery(projection.laterSeries).sql)
+      .not.toContain('pin.device_id = backup_seed_series.device_id');
+    expect(result.leftJoin).toHaveBeenCalledOnce();
+    const points = new PgDialect().sqlToQuery(result.leftJoin.mock.calls[0]![0]);
+    expect(points.sql).toContain("proof.status = 'verified'");
+    expect(points.params).toContain(orgId);
+  });
+
+  it('includes files checked by the running job separately from coverage', async () => {
+    const activeJob = { phase: 'checking', phaseFiles: 1234 };
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{ ...series, activeJob }]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{ jobPhase: 'checking', phaseFiles: 1234 }]);
+  });
+
+  it.each([[null, 512, true], [0, 0, false], [12, 12, false]])('displays checkpoint bytes only while coverage is reset (%s)', async (bytesCovered, expected, recalculating) => {
+    const activeJob = {phase: 'waiting_for_previous_writer', writerWaitUntil: '2027-01-01T10:00:00Z'};
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{
+      ...series, filesCoveredOnly: 7, filesCovered: 9, bytesCovered, checkpointBytes: 512, activeJob,
+    }]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{
+      filesCoveredOnly: 7, filesCovered: 9, bytesCovered: expected, bytesRecalculating: recalculating, jobPhase: activeJob.phase, writerWaitUntil: activeJob.writerWaitUntil,
+    }]);
+  });
+
+  it.each(['pause', 'resume'])('returns the checkpoint display fallback on %s', async action => {
+    select.mockReturnValueOnce(chain([{ series: { ...series, hold: action === 'pause' ? null : 'paused' } }]))
+      .mockReturnValueOnce(chain([]));
+    const q = chain([{ ...series, bytesCovered: null, checkpointBytes: 512 }]);
+    update.mockReturnValueOnce(q);
+    expect((await (await post(action)).json()).data).toMatchObject({ bytesCovered: 512, bytesRecalculating: true });
+    const query = drizzle.mock().update(backupSeedSeries).set({ hold: null }).returning(q.returning.mock.calls[0]![0]).toSQL();
+    expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
+    expect(query.sql).toContain("j.seed_result->>'seedFilesCoveredOnly'");
+    expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");
+  });
+
+  it('only reuses bytes from a checkpoint belonging to this series', async () => {
+    select.mockReturnValueOnce(chain([{id: deviceId}])).mockReturnValueOnce(chain([series]));
+    await get('/seed-series?deviceId=' + deviceId);
+    const columns = select.mock.calls[1]![0];
+    const files = new PgDialect().sqlToQuery(columns.filesCoveredOnly);
+    expect(files.sql).toContain("j.seed_result->>'seedFilesCoveredOnly'");
+    expect(files.sql).toContain('b.id = "backup_seed_series"."base_snapshot_db_id"');
+    expect(files.sql).toContain('j.id = b.job_id');
+    const query = new PgDialect().sqlToQuery(columns.checkpointBytes);
+    expect(query.sql).toContain('b.seed_series_id = "backup_seed_series"."id"');
+    expect(query.sql).toContain("b.coverage_kind = 'seed_checkpoint'");
+  });
+
+  it('shows the active writer wait alongside the series phase', async () => {
+    select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(chain([{...series, writerPhase: 'waiting_for_previous_writer'}]));
+    const res = await get('/seed-series?deviceId=' + deviceId);
+    expect((await res.json()).data).toMatchObject([{ phase: 'seeding', writerPhase: 'waiting_for_previous_writer' }]);
+  });
+
   it('lists only the requested device and omits storage internals', async () => {
     const list = chain([series]);
     select.mockReturnValueOnce(chain([{ id: deviceId }])).mockReturnValueOnce(list);

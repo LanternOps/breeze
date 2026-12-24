@@ -80,6 +80,70 @@ export type OemDisplayState = (typeof OEM_DISPLAY_STATES)[number];
 export const OEM_CATEGORIES = ['bios', 'firmware', 'driver', 'application'] as const;
 export type OemCategory = (typeof OEM_CATEGORIES)[number];
 
+/**
+ * Per lane, the categories that need a restart Breeze controls (spec 4.5). A run without
+ * restart control (policy Restart "Never restart", Run now "Leave reboot to me") sends none of
+ * them, and the agent refuses them (`no_reboot_control`).
+ *
+ * BIOS and firmware write the machine's firmware, on every lane. Dell adds drivers and vendor
+ * applications (decision 2026-12-20, #14673): Dell Command | Update restarts the device by itself
+ * after an install that needs one when nobody is signed in, even when Breeze starts it with
+ * `-reboot=disable`, so every Dell run is treated as one that restarts the device.
+ *
+ * The agent keeps its own copy per lane (`SkippedForNoReboot`). The generated fixture
+ * `fixtures/oem-restart-controlled-categories.json` pins the two together: the TS suite fails
+ * when it is stale, and the Go contract test fails when a lane differs from it.
+ */
+export const OEM_RESTART_CONTROLLED_CATEGORIES: Readonly<Record<OemLane, readonly OemCategory[]>> = Object.freeze({
+  dell: Object.freeze(['bios', 'firmware', 'driver', 'application'] as const),
+  surface: Object.freeze(['bios', 'firmware'] as const),
+  hp: Object.freeze(['bios', 'firmware'] as const),
+  lenovo: Object.freeze(['bios', 'firmware'] as const),
+});
+
+/** Whether installing this category on this lane needs a restart Breeze controls. */
+export function oemCategoryNeedsRestartControl(lane: OemLane, category: OemCategory): boolean {
+  return OEM_RESTART_CONTROLLED_CATEGORIES[lane].includes(category);
+}
+
+/** True for a lane where nothing can run without restart control (Dell). */
+export function oemLaneNeedsRestartControlForEveryCategory(lane: OemLane): boolean {
+  return OEM_CATEGORIES.every((category) => oemCategoryNeedsRestartControl(lane, category));
+}
+
+/**
+ * How long before its window closes a scheduled run must have started, on a lane whose
+ * vendor tool restarts the device by itself (Dell; decision 2026-12-21, #14713): the
+ * 110 minutes the agent allows one run (`maxRunDuration`, agent/internal/oemupdates/
+ * runner.go), plus 10 for the tool to restart the device afterwards. Not a hard stop:
+ * the agent lets an install that may be writing firmware finish, on Dell every install,
+ * up to 3 hours (`flashguard.MaxTTL`). A shared test reads the agent's figure and fails
+ * when the two part.
+ */
+export const OEM_VENDOR_RESTART_RESERVE_MINUTES = 120;
+
+/** The shortest maintenance window, in whole hours, that leaves this lane any time to start a run. */
+export function oemMinWindowHours(lane: OemLane): number {
+  return oemLaneNeedsRestartControlForEveryCategory(lane)
+    ? Math.floor(OEM_VENDOR_RESTART_RESERVE_MINUTES / 60) + 1
+    : 1;
+}
+
+/** Whether a policy's window is too short for this lane, so that none of its scheduled runs is sent. */
+export function oemWindowTooShort(lane: OemLane, windowHours: number): boolean {
+  return windowHours < oemMinWindowHours(lane);
+}
+
+/**
+ * Why a policy that turns a lane on sends its devices no run, when no date and no gate
+ * would change that:
+ * - `restart_never`: Restart is "Never restart", and every category it asks for needs a
+ *   restart Breeze controls.
+ * - `window_too_short`: see `oemMinWindowHours`.
+ */
+export const OEM_NOT_RUN_REASONS = ['restart_never', 'window_too_short'] as const;
+export type OemNotRunReason = (typeof OEM_NOT_RUN_REASONS)[number];
+
 export const OEM_OUTCOMES = [
   'success',
   'success_reboot_required',
@@ -130,6 +194,20 @@ export type OemToolConfigErrorCode = (typeof OEM_TOOL_CONFIG_ERROR_CODES)[number
 
 export function isOemToolConfigErrorCode(code: string | null | undefined): code is OemToolConfigErrorCode {
   return typeof code === 'string' && (OEM_TOOL_CONFIG_ERROR_CODES as readonly string[]).includes(code);
+}
+
+/**
+ * Why a run's BIOS item reads failed after its restart (#14541): the BIOS version the
+ * agent read after the restart is the one from before the run.
+ * - `bios_unchanged_after_restart`: the update staged but did not apply.
+ * - `bios_unchanged_needs_display`: as above, on a model whose firmware skips a staged
+ *   BIOS update when no display is attached (Dell OptiPlex 3060, 5060, 7060).
+ */
+export const OEM_BIOS_UNCHANGED_ERROR_CODES = ['bios_unchanged_after_restart', 'bios_unchanged_needs_display'] as const;
+export type OemBiosUnchangedErrorCode = (typeof OEM_BIOS_UNCHANGED_ERROR_CODES)[number];
+
+export function isOemBiosUnchangedErrorCode(code: string | null | undefined): code is OemBiosUnchangedErrorCode {
+  return typeof code === 'string' && (OEM_BIOS_UNCHANGED_ERROR_CODES as readonly string[]).includes(code);
 }
 
 /**

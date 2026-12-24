@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import DeviceCard from './DeviceCard';
-import type { Device } from './DeviceList';
+import type { Device } from './deviceTypes';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../lib/permissions', () => ({
@@ -419,7 +419,7 @@ describe('DeviceCard — "Edit details" in the actions menu', () => {
     await act(async () => {});
 
     fireEvent.click(screen.getByTestId('device-device-1-actions-menu'));
-    fireEvent.click(screen.getByRole('button', { name: /^edit details$/i }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^edit details$/i }));
 
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(onAction).toHaveBeenCalledWith('edit-details', baseDevice);

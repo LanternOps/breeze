@@ -349,18 +349,26 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // roll back every move already reported `moved`. The handler's whole-batch pre-read opens its
   // own caller-scoped context too.
   { method: 'POST', pattern: /^\/api\/v1\/devices\/bulk\/site\/?$/ },
+  // #12444 bulk flow conversion — same connection-hold reason. createConversionsForOwner lists the
+  // owner's Jobs, then converts each (up to BULK_CONVERSION_LIMIT), every step in its own short
+  // caller-scoped transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/flows\/conversions\/bulk\/?$/ },
   // Parked-device assignment. Each assignment runs in its own short system
   // transaction (one per device for a bulk batch of up to 50), and the list
   // opens its own system read. Under the ambient request transaction every one
   // of those would take a SECOND pooled connection while the request's sat
   // idle-in-transaction (#1105). The handlers hold no context of their own;
   // the service and the audit writer open and close theirs.
+  // The caller's standing (#8318 §9): one system read of the partner's
+  // technician-triage switch, for the nav.
+  { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/access\/?$/ },
   { method: 'GET', pattern: /^\/api\/v1\/pre-assignment\/devices\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/devices\/[^/]+\/assign\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/devices\/assign-bulk\/?$/ },
   // Incident actions: the switch write and the per-device expiry
   // transactions each open their own system context.
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/switch\/?$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/technician-access\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/pre-assignment\/deploy-keys\/[^/]+\/expire-devices\/?$/ },
   // Deploy keys (#8318 wave D-1). Mint and rotate create the holding org in
   // its own system context and then run one system transaction (holding-area
@@ -484,6 +492,12 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // call `deliver()` after it commits.
   { method: 'POST', pattern: /^\/api\/v1\/software\/(deployments|deploy)\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/software\/deployments\/[^/]+\/retry\/?$/ },
+  // #13183 — fleet deployment request create. Same reason, once per
+  // organization: each organization's rows are written in their own short
+  // withAuthDbAccessContext block (so one organization's failure rolls back
+  // only its rows) and its pushes go out after that block commits. Preview and
+  // the reads keep the ambient transaction.
+  { method: 'POST', pattern: /^\/api\/v1\/software\/deployment-requests\/?$/ },
   // #6597 — manual backup runs (single device and run-all). Each creates
   // backup_jobs rows and enqueues a dispatch the backup worker picks up on its
   // own connection within milliseconds. Under the ambient request transaction
@@ -495,6 +509,13 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // commits — the same shape as the #6849 patch-job route.
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run\/[^/]+\/?$/ },
   { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/run-all\/?$/ },
+  // #7947 W8a bulk cancel — same connection-hold reason as devices/bulk/site.
+  // runBulkItems cancels each job (status-guarded UPDATE, then the queued
+  // dispatch removal and the stop command) in its own short caller-scoped
+  // transaction, up to BACKUP_JOB_BULK_MAX. Under the ambient request
+  // transaction one pooled connection would sit idle-in-transaction for the
+  // whole batch (#1105). The handler reads nothing outside those transactions.
+  { method: 'POST', pattern: /^\/api\/v1\/backup\/jobs\/bulk\/?$/ },
   // On-demand MSSQL / Hyper-V backups. Each creates a backup_jobs row and
   // dispatches a backup write whose storage access is resolved at delivery,
   // on the delivery path's own connection: a helper that reports brokered
@@ -750,10 +771,10 @@ const SELF_MANAGED_DB_CONTEXT_ROUTES: readonly SelfManagedRoute[] = [
   // transaction that Google probe runs inside a held pooled connection — the #1105
   // pool-poison class (a hang at concurrency >= pool size). runOutsideDbContext in
   // the service only swaps the ALS proxy; it cannot close the outer transaction, so
-  // the route must own its context. (Only the Gmail connect makes an outbound call
-  // at connect time; the Microsoft /connect builds a consent URL with no server-side
-  // Graph call, so it is not listed.)
+  // the route must own its context. The Microsoft /connect only builds a consent URL.
   { method: 'POST', pattern: /^\/api\/v1\/tickets\/mailbox\/connect\/gmail\/?$/ },
+  // IMAP likewise authenticates and opens the folder between short DB scopes.
+  { method: 'POST', pattern: /^\/api\/v1\/tickets\/mailbox\/connect\/imap\/?$/ },
   // #3127 — the four chat message-send routes. When a session's turn is
   // blocked only on approval waits, the handler settles those waits and then
   // waits (bounded, TURN_SETTLE_WAIT_MS) for the turn to conclude — no DB work,

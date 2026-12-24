@@ -1,6 +1,5 @@
 {
   "orgRecord": {
-    "documentTitle": "Kuruluş",
     "header": {
       "type": {
         "customer": "Müşteri",
@@ -27,7 +26,6 @@
       "workHere": "Bu kuruluşta çalış",
       "workHereToast": "{{orgName}} kuruluşuna geçildi",
       "settings": "Ayarlar",
-      "more": "Diğer işlemler",
       "archive": "Arşivle",
       "merge": "Birleştir",
       "restore": "Geri yükle",
@@ -46,33 +44,9 @@
       "trust": "Güven Merkezi",
       "activity": "Etkinlik"
     },
-    "comingSoon": {
-      "title": "Yakında geliyor",
-      "description": "Bu sekme, kuruluş kaydının bir sonraki güncellemesinde eklenecek."
-    },
     "devices": {
-      "loadError": "Bu kuruluşun cihazları yüklenemedi.",
-      "searchPlaceholder": "Cihazlarda ara",
-      "searchLabel": "Cihazları ana bilgisayar adına göre ara",
-      "statusFilterLabel": "Duruma göre filtrele",
-      "siteFilterLabel": "Siteye göre filtrele",
       "noneEnrolled": "{{orgName}} içinde henüz kayıtlı cihaz yok",
-      "addDevice": "Cihaz ekle",
-      "noMatches": "Eşleşen cihaz yok",
-      "clearFilters": "Filtreleri temizle",
-      "capNotice": "İlk {{limit}} cihaz gösteriliyor",
-      "openInDevices": "Cihazlar'da aç",
-      "allStatuses": "Tüm durumlar",
-      "allSites": "Tüm siteler",
-      "status": {
-        "online": "Çevrimiçi",
-        "offline": "Çevrimdışı",
-        "maintenance": "Bakım",
-        "decommissioned": "Çıkarıldı",
-        "quarantined": "Karantinaya alındı",
-        "updating": "Güncelleniyor",
-        "pending": "Beklemede"
-      }
+      "addDevice": "Cihaz ekle"
     },
     "overview": {
       "tiles": {
@@ -87,9 +61,7 @@
         "invoicesOverdue_other": "{{count}} gecikmiş",
         "invoicesNothingDue": "Vadesi gelen yok",
         "contacts": "Kişiler",
-        "portalUsers": "Portal kullanıcıları",
-        "sites": "Siteler",
-        "lastActivity": "Son etkinlik"
+        "portalUsers": "Portal kullanıcıları"
       },
       "activity": {
         "title": "Son etkinlik",
@@ -100,8 +72,12 @@
       "criticalAlerts": {
         "title": "Açık kritik uyarılar",
         "empty": "Açık kritik uyarı yok.",
+        "mismatch_one": "Özet {{count}} açık kritik uyarı sayıyor, ancak liste boş geldi. Uyarılar bu arada değişti.",
+        "mismatch_other": "Özet {{count}} açık kritik uyarı sayıyor, ancak liste boş geldi. Uyarılar bu arada değişti.",
+        "more_one": "{{count}} uyarıdan {{shown}} tanesi gösteriliyor.",
+        "more_other": "{{count}} uyarıdan {{shown}} tanesi gösteriliyor.",
         "failed": "Açık kritik uyarılar kontrol edilemedi.",
-        "viewAll": "Tüm uyarıları görüntüle"
+        "viewAll": "Tüm kritik uyarıları görüntüle"
       },
       "lastActivity": "Son etkinlik {{date}}",
       "noSummary": "Özet sayılar şu anda kullanılamıyor.",
@@ -125,6 +101,8 @@
     },
     "archived": {
       "banner": "Bu kuruluş arşivlendi ve salt okunur. Değişiklik yapmak için geri yükleyin.",
+      "restored": "{{orgName}} geri yüklendi.",
+      "restoreNotKnown": "Yanıt gelmedi, bu nedenle {{orgName}} kuruluşunun geri yüklenip yüklenmediği bilinmiyor. Kayıt yeniden okunuyor.",
       "restoreError": "Bu kuruluş geri yüklenemedi."
     },
     "lifecycle": {
@@ -143,8 +121,12 @@
       "empty": "Hiçbir rapor veya rapor çalıştırması bulunamadı.",
       "definitionsTitle": "Rapor tanımları",
       "definitionsEmpty": "Rapor tanımı yok.",
+      "definitionsMore_one": "{{count}} rapor tanımından {{shown}} tanesi gösteriliyor.",
+      "definitionsMore_other": "{{count}} rapor tanımından {{shown}} tanesi gösteriliyor.",
       "runsTitle": "Son çalıştırmalar",
       "runsEmpty": "Rapor çalıştırması yok.",
+      "runsMore_one": "{{count}} çalıştırmadan en yeni {{shown}} tanesi gösteriliyor.",
+      "runsMore_other": "{{count}} çalıştırmadan en yeni {{shown}} tanesi gösteriliyor.",
       "lastGenerated": "Son oluşturma: {{date}}",
       "neverGenerated": "Hiç oluşturulmadı",
       "rowCount_one": "{{count}} satır",
@@ -155,16 +137,9 @@
       "description": "Kuruluş kayıtları partner düzeyinde bir görünümdür. Oturumunuz tek bir kuruluşla sınırlı, bu yüzden burada geçiş yapılacak bir şey yok.",
       "action": "Panele git"
     },
-    "notFound": {
-      "title": "Kuruluş bulunamadı",
-      "description": "Bu kuruluş mevcut değil veya artık erişiminiz yok.",
-      "action": "Kuruluşlara dön"
-    },
     "error": {
-      "title": "Bu kuruluş yüklenemedi",
-      "description": "Kaydı getirirken bir sorun oluştu. Bağlantınızı kontrol edip tekrar deneyin."
+      "title": "Bu kuruluş yüklenemedi"
     },
-    "loading": "Kuruluş yükleniyor…",
     "tickets": {
       "tabs": {
         "open": "Açık",
@@ -602,7 +577,35 @@
       "replace": "Değiştir",
       "download": "İndir",
       "delete": "Sil",
+      "deleteTitle": "Belge silinsin mi?",
       "deleteConfirm": "\"{{title}}\" silinsin mi? Bu işlem dosyayı ve tüm önceki sürümlerini kaldırır. Bu işlem geri alınamaz.",
+      "portal": {
+        "showTitle": "Bu belge portalda gösterilsin mi?",
+        "showMessage": "“{{title}}”, {{orgName}} için görünür olacak: portal erişimi olan kişiler, portalda belgeler açık olduğu sürece onu açabilir.",
+        "showConfirm": "Portalda göster",
+        "shown": "“{{title}}” artık portalda {{orgName}} için görünür.",
+        "hideTitle": "Bu belge portalda gizlensin mi?",
+        "hideMessage": "“{{title}}” artık portalda {{orgName}} için görünür olmayacak. Bu kitaplıkta kalır.",
+        "hideNewestMessage": "“{{title}}” belgesinin bu sürümü portalda gizlenecek. {{orgName}} orada önceki bir sürümü görecek: {{files}}.",
+        "hideConfirm": "Portalda gizle",
+        "hidden": "“{{title}}” artık portalda {{orgName}} için görünür değil.",
+        "hiddenOne": "“{{title}}” belgesinin bu sürümü artık portalda gizli.",
+        "hideStopped": "Tüm sürümler gizlenmedi: {{reason}}. Portalda hâlâ görünür olarak işaretli: {{files}}.",
+        "hideNotKnown": "Yanıt gelmedi, bu nedenle {{file}} dosyasının gizlenip gizlenmediği bilinmiyor ve başka bir şey gönderilmedi. Portalda hâlâ görünür olarak işaretli: {{files}}. Liste yeniden okunuyor."
+      },
+      "earlier": {
+        "loading": "Önceki sürümler okunuyor…",
+        "visible": "Portalda görünür olarak işaretli önceki sürümler:",
+        "hideToo": "Önceki sürümleri de gizle",
+        "visibleDelete": "Portalda görünür olarak işaretli olan ve onunla birlikte silinen önceki sürümler:",
+        "failedHide": "Önceki sürümler okunamadı. Bunlardan biri görünür olarak işaretliyse bu sürüm gizlendiğinde {{orgName}} onu portalda görür.",
+        "failedDelete": "Önceki sürümler okunamadı. Bu sürümle birlikte silinirler."
+      },
+      "notKnown": {
+        "show": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin artık portalda görünür olup olmadığı bilinmiyor. Liste yeniden okunuyor.",
+        "hide": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin portalda gizlenip gizlenmediği bilinmiyor. Liste yeniden okunuyor.",
+        "delete": "Yanıt gelmedi, bu nedenle “{{title}}” belgesinin silinip silinmediği bilinmiyor. Liste yeniden okunuyor."
+      },
       "edit": "Düzenle",
       "save": "Kaydet",
       "cancel": "İptal",
@@ -613,6 +616,9 @@
         "description": "Açıklama",
         "category": "Kategori",
         "portalVisible": "Müşteri portalında görünür",
+        "portalNowVisible": "Bu form açıkken bu belge portalda görünür oldu. Henüz hiçbir şey yüklenmedi. Yukarıdaki kutuyu kontrol edip Değiştir’e yeniden basın.",
+        "portalNowHidden": "Bu form açıkken bu belge portalda gizlendi. Henüz hiçbir şey yüklenmedi. Yukarıdaki kutuyu kontrol edip Değiştir’e yeniden basın.",
+        "portalNotRead": "Bu belgenin şu anda portalda görünür olup olmadığı kontrol edilemedi. Hiçbir şey yüklenmedi. Yeniden deneyin.",
         "file": "Dosya",
         "fileHint": "PDF, JPEG, PNG veya WebP, 10 MB'a kadar.",
         "replaceHint": "Mevcut sürüm geçmiş olarak saklanır ve yeni dosya güncel sürüm olur."
@@ -655,10 +661,14 @@
       "toast": {
         "uploaded": "Belge yüklendi",
         "replaced": "Yeni sürüm yüklendi",
-        "updated": "Belge güncellendi",
         "deleted": "Belge silindi"
       }
     }
+  },
+  "orgRecordPage": {
+    "object": "kuruluş",
+    "breadcrumb": "Kuruluşlar",
+    "forbidden": "Bu kuruluşa erişiminiz yok."
   },
   "orgBoard": {
     "partnerOption": "{{id}}… ({{count}} kuruluş)",
@@ -706,7 +716,8 @@
       "openTicketsSub": "{{count}} SLA ihlali",
       "pending": "Kuruluşlar denetleniyor…",
       "partial": "Bazı kuruluşlar denetlenemedi.",
-      "unlinked": "Bağlı olmayan"
+      "unlinked": "Bağlı olmayan",
+      "partialMark": "+ işaretli sayılara bunlar dahil değildir."
     },
     "chips": {
       "noSite": "Site yok",
@@ -735,7 +746,7 @@
     "repair": {
       "sites": "{{orgName}} için Siteler sekmesini aç",
       "devices": "{{orgName}} için Cihazlar sekmesini aç",
-      "policies": "Yapılandırma politikalarını aç",
+      "policies": "{{orgName}} yapılandırma politikalarını aç",
       "contacts": "{{orgName}} için Kişiler sekmesini aç",
       "settings": "{{orgName}} ayarlarını aç",
       "billing": "{{orgName}} için Faturalandırma sekmesini aç",
@@ -800,7 +811,8 @@
     "empty": {
       "title": "Henüz kuruluş yok",
       "description": "Kurulumu ve hesap verilerini izlemeye başlamak için ilk müşterinizi ekleyin.",
-      "noMatches": "Aramanızla veya filtrenizle eşleşen kuruluş yok."
+      "noMatches": "Aramanızla veya filtrenizle eşleşen kuruluş yok.",
+      "noCheckedMatches": "Denetlenen kuruluşların hiçbiri eşleşmiyor."
     },
     "archived": {
       "loading": "Arşivlenen kuruluşlar yükleniyor…",
@@ -831,6 +843,20 @@
       "saveOrder": "Kuruluş sırası kaydedilemedi",
       "saveOrganization": "Kuruluş kaydedilemedi",
       "readiness": "Bazı kuruluşların hesap hazırlığı denetlenemedi."
+    },
+    "unchecked": {
+      "title_one": "{{count}} kuruluş denetlenemedi",
+      "title_other": "{{count}} kuruluş denetlenemedi",
+      "hint": "Bu listeye ait olabilecekleri hâlde burada gösterilmiyorlar."
+    },
+    "mergeNotice": {
+      "dismiss": "Kapat",
+      "unknown": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin ilerlemesi okunamadı. Birleştirme sürüyor; ne zaman bittiğini görmek için yeniden denetleyin.",
+      "running": "{{loser}} hâlâ {{survivor}} ile birleştiriliyor.",
+      "done": "{{loser}}, {{survivor}} ile birleştirildi.",
+      "failed": "{{loser}}, {{survivor}} ile birleştirilmedi.",
+      "check": "Yeniden denetle",
+      "notFound": "{{loser}} kuruluşunun {{survivor}} ile birleştirilmesinin sonucu bilinmiyor: sunucuda artık kaydı yok. Aşağıdaki kuruluş listesini denetleyin."
     }
   },
   "shared": {

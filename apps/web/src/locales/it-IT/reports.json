@@ -64,7 +64,9 @@
           "title": "Uptime"
         }
       },
-      "dateRangeSelectLabel": "Intervallo di date"
+      "dateRangeSelectLabel": "Intervallo di date",
+      "valueNotLoaded": "Impossibile caricare questo dato",
+      "nothingToMeasure": "Nessun dispositivo registrato da misurare"
     },
     "chartWidget": {
       "noData": "Nessun dato disponibile"
@@ -88,12 +90,14 @@
       "operationalHealth": "Stato operativo",
       "totalDevices": "Dispositivi totali",
       "uptime": "Uptime",
-      "warnings": "Avvertimenti",
       "weeklyTrend": "Andamento settimanale"
     },
     "gaugeWidget": {
+      "criticalBelow": "Critico sotto {{value}}",
       "criticalValue": "Critico {{value}}",
+      "loadFailed": "Impossibile caricare il dato di conformità",
       "noData": "Nessun controllo di conformità da valutare",
+      "warnBelow": "Avviso sotto {{value}}",
       "warnValue": "Avviso {{value}}"
     },
     "queryBuilder": {
@@ -105,6 +109,7 @@
         "sum": "Somma"
       },
       "coverageNote": "Le query coprono solo i primi {{count}} dispositivi online. I dispositivi offline e il resto di una flotta più grande non sono inclusi.",
+      "customRangeIncomplete": "Scegli una data di inizio e una di fine, prima l'inizio, per eseguire la query.",
       "description": "Scegli una metrica e un'aggregazione per interrogare i dispositivi online",
       "errors": {
         "failedToExecuteQuery": "Impossibile eseguire la query",
@@ -137,6 +142,12 @@
         "last7Days": "Ultimi 7 giorni"
       },
       "title": "Generatore query"
+    },
+    "slaAgreements": {
+      "label": "Accordo",
+      "loadFailed": "Impossibile caricare il dato di questo accordo",
+      "shown": "Visualizzato 1 accordo su {{total}}",
+      "shownCut": "Visualizzato 1 accordo su {{total}}. L'elenco propone i {{shown}} modificati per ultimi."
     },
     "slaComplianceCard": {
       "defaultPeriodLabel": "Ultimi 30 giorni",
@@ -485,7 +496,11 @@
         "adminsWithoutMfa": "Amministratori senza MFA",
         "mfaUnknown": "Stato MFA sconosciuto",
         "dormant": "Account dormienti"
-      }
+      },
+      "deviceGroup": "Gruppo di dispositivi: {{name}}",
+      "deviceGroupEvaluated": "Membri valutati il {{date}}",
+      "deviceGroupPending": "Valutazione in sospeso",
+      "deviceGroupStatic": "Gruppo statico"
     },
     "reportsList": {
       "actions": {
@@ -511,9 +526,13 @@
         "deleteReport": "Impossibile eliminare il report",
         "downloadFailed": "Scaricamento non riuscito",
         "fetchReports": "Impossibile recuperare i report",
+        "fetchRuns": "Impossibile caricare le esecuzioni recenti",
         "generateReport": "Impossibile generare il report",
         "generic": "Si è verificato un errore",
         "noCompletedRun": "Nessuna esecuzione completata da aprire per ora"
+      },
+      "notes": {
+        "pdfTooLarge": "Il report è stato salvato come CSV: è troppo grande per un PDF."
       },
       "formats": {
         "csv": "CSV",
@@ -524,11 +543,12 @@
       "never": "Mai",
       "notGeneratedYet": "Non ancora generato",
       "success": {
-        "generated": "Report \"{{name}}\" generato."
+        "generated": "Report \"{{name}}\" generato.",
+        "deleted": "Report \"{{name}}\" eliminato."
       },
       "visibleInPortal": "Visibile nel portale clienti",
       "newReport": "Nuovo report",
-      "nextOccurrence": "Prossimo: {{next}}",
+      "nextOccurrence": "Prossima: {{next}} ({{zone}})",
       "reportTypes": {
         "ai_fleet_design": "Progettazione della flotta",
         "ai_org_narrative": "Resoconto settimanale delle operazioni AI",
@@ -603,8 +623,15 @@
         "noRecipients": "Nessun destinatario",
         "noRecipientsHint": "L’ultima esecuzione pianificata non aveva destinatari. Aggiungi destinatari per consegnare questo report.",
         "partial": "Consegnato in parte",
-        "failed": "Email non inviata"
-      }
+        "failed": "Email non inviata",
+        "partialHint": "L'email dell'ultima esecuzione pianificata ha raggiunto solo alcuni destinatari.",
+        "failedHint": "L'email dell'ultima esecuzione pianificata non è stata inviata."
+      },
+      "nextZoneUnknown": "La prossima esecuzione non è mostrata: il suo fuso orario non è disponibile per te.",
+      "shownOfTotal": "Visualizzati {{shown}} di {{total}}.",
+      "loadMore": "Carica altro",
+      "filterOnShown": "Il filtro cerca solo nei report visualizzati.",
+      "runsAllOrganizations": "Esecuzioni di tutte le organizzazioni, non solo di quella selezionata in alto."
     },
     "reportBuilder": {
       "actions": {
@@ -717,14 +744,6 @@
               "iso27001": "ISO 27001"
             }
           },
-          "scope": {
-            "label": "Ambito copertura",
-            "options": {
-              "all_devices": "Tutti i dispositivi",
-              "by_group": "Per gruppo dispositivi",
-              "by_site": "Per sito"
-            }
-          },
           "scoring": {
             "label": "Metodo di punteggio",
             "options": {
@@ -810,7 +829,6 @@
       "dataSourceSummary": "{{label}}: {{value}}",
       "dayOfMonth": "Giorno del mese",
       "dayOfWeek": "Giorno della settimana",
-      "deviceFilterDescription": "Limita questo report ai dispositivi che corrispondono al filtro sotto.",
       "emailDistributionList": "Lista di distribuzione email",
       "errors": {
         "generatePreview": "Impossibile generare l'anteprima",
@@ -900,10 +918,6 @@
         "reportName": "Nome report",
         "saveAsTemplate": "Salva come template",
         "templateName": "Nome template"
-      },
-      "filterModes": {
-        "deviceFilter": "Filtro dispositivi",
-        "recordFilters": "Filtri record"
       },
       "filterOperators": {
         "contains": "Contiene",
@@ -1061,6 +1075,11 @@
         "logic": "Logica del filtro",
         "field": "Campo del filtro",
         "operator": "Operatore del filtro"
+      },
+      "deviceScope": {
+        "description": "Limita questo report ai membri di uno o più gruppi di dispositivi. Si combina con ogni altro filtro del report.",
+        "seriesDescription": "Solo gruppi di dispositivi validi per tutto il partner. Il report di ogni organizzazione copre i membri del gruppo in quell'organizzazione.",
+        "title": "Gruppo di dispositivi"
       }
     },
     "reportTemplates": {

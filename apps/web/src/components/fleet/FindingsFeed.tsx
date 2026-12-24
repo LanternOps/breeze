@@ -259,6 +259,20 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
   const hasActiveFilters =
     pageOrgId !== '' || kind !== '' || severity !== '' || statusGroup !== 'active';
 
+  // One organization in scope and no filter: the list is empty for that
+  // organization only, so the title must not speak for the whole fleet.
+  const scopedOrgName = orgScope.scope === 'org' ? orgScope.org?.name : undefined;
+  let emptyTitle: string;
+  if (hasActiveFilters) {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.noMatchesTitle');
+  } else if (switcherOrgId === null) {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.title');
+  } else if (scopedOrgName) {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.orgTitle', { name: scopedOrgName });
+  } else {
+    emptyTitle = t('longTail.fleet.FindingsFeed.empty.orgTitleNameless');
+  }
+
   const orgSelectOptions = useMemo(
     () => [...orgOptions].sort((a, b) => a.name.localeCompare(b.name)),
     [orgOptions]
@@ -396,14 +410,12 @@ export default function FindingsFeed({ onRemediate }: FindingsFeedProps) {
           ) : (
             <Sparkles className="h-8 w-8 text-green-600 dark:text-green-400" />
           )}
-          <p className="text-base font-medium">
-            {t(
-              /* i18n-dynamic */ hasActiveFilters
-                ? 'longTail.fleet.FindingsFeed.empty.noMatchesTitle'
-                : 'longTail.fleet.FindingsFeed.empty.title'
-            )}
+          <p className="text-base font-medium">{emptyTitle}</p>
+          <p className="text-sm text-muted-foreground">
+            {hasActiveFilters
+              ? t('longTail.fleet.FindingsFeed.empty.body')
+              : t('longTail.fleet.FindingsFeed.empty.bodyClean')}
           </p>
-          <p className="text-sm text-muted-foreground">{t('longTail.fleet.FindingsFeed.empty.body')}</p>
         </div>
       )}
 

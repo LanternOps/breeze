@@ -2,7 +2,9 @@ import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatTimeAgo } from '@/lib/formatTime';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import ConnectDesktopButton from '../remote/ConnectDesktopButton';
+import DeviceMenu from '../devices/DeviceMenu';
 import type { TicketEndpoint } from './useTicketEndpoint';
 
 interface Props {
@@ -19,20 +21,23 @@ const KNOWN_STATUSES = new Set(['online', 'offline', 'maintenance', 'decommissio
 /**
  * Below 1024px the situation column is a tab away; this one line keeps the
  * machine beside the requester's words: up or down, who is signed in, how
- * much is alerting, and Remote in.
+ * much is alerting, Remote in and the device's own menu.
  */
 export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint, canRemote, onOpenDetails }: Props) {
   const { t } = useTranslation('tickets');
   const { t: tDevices } = useTranslation('devices');
   const device = endpoint.state.kind === 'ready' ? endpoint.state.device : null;
-  const name = device?.displayName ?? device?.hostname ?? deviceHostname ?? deviceId;
+  const record = endpoint.state.kind === 'ready' ? endpoint.state.record : undefined;
+  const { refreshDevice } = endpoint;
+  const name = deviceLabelWithHostname(device?.displayName, device?.hostname ?? deviceHostname, deviceId);
   const status = device?.status && KNOWN_STATUSES.has(device.status) ? device.status : null;
   const online = status === 'online';
   const lastSeen = device?.lastSeenAt && !Number.isNaN(new Date(device.lastSeenAt).getTime()) ? device.lastSeenAt : null;
   const user = endpoint.session?.value?.username ?? null;
-  const alertCount = Array.isArray(endpoint.alerts) ? endpoint.alerts.length : 0;
+  const active = Array.isArray(endpoint.alerts) ? endpoint.alerts.filter((a) => (a.status ?? 'active') === 'active') : [];
+  const alertCount = active.length;
   // The count takes the colour of its worst alert (status colour for status).
-  const severities = Array.isArray(endpoint.alerts) ? endpoint.alerts.map((a) => a.severity) : [];
+  const severities = active.map((a) => a.severity);
   const alertTone = severities.includes('critical') ? 'text-destructive-ink'
     : severities.some((v) => v === 'high' || v === 'medium') ? 'text-warning-ink'
     : 'text-foreground';
@@ -78,7 +83,12 @@ export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint,
           remoteAccessPolicy={device.remoteAccessPolicy}
           isHeadless={device.isHeadless}
           helperLifecycleMode={device.helperLifecycleMode}
+          remoteAccessDefaultProviderId={device.remoteAccessDefaultProviderId}
+          noDefaultTool={device.noDefaultRemoteTool}
         />
+      )}
+      {record && refreshDevice && (
+        <DeviceMenu key={record.id} device={record} reload={() => refreshDevice()} look={() => refreshDevice('look')} name={name} testId="ticket-endpoint-line-menu" />
       )}
     </div>
   );

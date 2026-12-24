@@ -39,7 +39,9 @@ export async function querySeedSeries(input: Record<string, unknown>, auth: Auth
       data: [], truncated: false,
       message: 'No first backup in progress. Use list_jobs or get_backup_status to check whether the device has backups.',
     });
-    return JSON.stringify(page(rows.map(row => ({ ...row, holdReason: clip(row.holdReason) })), limit));
+    return JSON.stringify(page(rows.map(({ filesCoveredOnly, ...row }) => ({
+      ...row, filesCovered: filesCoveredOnly ?? row.filesCovered, holdReason: clip(row.holdReason),
+    })), limit));
   }
 
   const seriesId = input.seriesId;

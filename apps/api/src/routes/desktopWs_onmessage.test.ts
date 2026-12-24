@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // -------------------------------------------------------------------
 // Mocks — must be declared before any import that triggers the modules
@@ -101,6 +101,17 @@ vi.mock('./remote/helpers', () => ({
   buildRemoteSessionPromptPayload: vi.fn(async () => undefined),
 }));
 
+// The ping tick's authority re-check: the user keeps their access throughout.
+vi.mock('../services/remoteWsAuthorization', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/remoteWsAuthorization')>()),
+  revalidateRemoteWsAuthorityBounded: vi.fn(async () => ({ ok: true })),
+}));
+
+vi.mock('./liveAgentSocket', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./liveAgentSocket')>()),
+  holdsLiveAgentSocket: vi.fn(() => true),
+}));
+
 vi.mock('../services/clientIp', () => ({
   getTrustedClientIp: vi.fn(() => '127.0.0.1'),
 }));
@@ -134,6 +145,13 @@ import { db } from '../db';
 import { consumeWsTicket, consumeDesktopConnectCode, getViewerAccessTokenExpirySeconds } from '../services/remoteSessionAuth';
 import { createAccessToken } from '../services/jwt';
 import { sendCommandToAgent, isAgentConnected } from './agentWs';
+import { holdsLiveAgentSocket } from './liveAgentSocket';
+import {
+  DESKTOP_INPUT_BUCKET_CAPACITY,
+  DESKTOP_INPUT_MAX_EXTRA_RELEASES,
+  DESKTOP_INPUT_MAX_WAITING,
+  DesktopInputQueue,
+} from './desktopInputQueue';
 import {
   handleDesktopFrame,
   registerDesktopFrameCallback,
@@ -141,6 +159,7 @@ import {
   createDesktopWsRoutes,
   isDesktopSessionOwnedByAgent,
   getActiveDesktopSessionCount,
+  __activeDesktopSessionsForTest,
   __resetDesktopWsForTest,
   settleDesktopStreamStart,
 } from './desktopWs';
@@ -626,4 +645,212 @@ describe('desktopWs', () => {
     });
   });
 
+  // #15000: every input event reaches the agent once and in order.
+  describe('input delivery', () => {
+    let handlers: any;
+    let ws: ReturnType<typeof wsMock>;
+
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      setupSuccessfulValidation();
+      handlers = captureWsHandlers(SESSION_ID, 'valid-ticket');
+      ws = wsMock();
+      await handlers.onOpen({}, ws);
+      acceptPublishedStart();
+      ws.send.mockClear();
+      vi.mocked(sendCommandToAgent).mockClear();
+    });
+
+    afterEach(() => {
+      __resetDesktopWsForTest();
+      vi.useRealTimers();
+    });
+
+    const input = (event: Record<string, unknown>) =>
+      handlers.onMessage({ data: JSON.stringify({ type: 'input', event }) }, ws);
+    const press = (n: number) => input({ type: 'key_press', key: `k${n}` });
+    const delivered = () => vi.mocked(sendCommandToAgent).mock.calls
+      .map(([, cmd]) => cmd as unknown as { id: string; type: string; payload: { event: { type: string; key?: string } } })
+      .filter((cmd) => cmd.type === 'desktop_input');
+    const viewerFrames = () => ws.send.mock.calls
+      .map(([frame]: any[]) => frame)
+      .filter((frame: unknown): frame is string => typeof frame === 'string')
+      .map((frame: string) => JSON.parse(frame) as { type: string; code?: string });
+
+    it('gives two events of the same millisecond different command ids', async () => {
+      await press(1);
+      await press(2);
+      expect(delivered().map((cmd) => cmd.payload.event.key)).toEqual(['k1', 'k2']);
+      expect(new Set(delivered().map((cmd) => cmd.id)).size).toBe(2);
+      for (const { id } of delivered()) expect(id).toMatch(/^desk-input-[a-zA-Z0-9_-]+$/);
+    });
+
+    it('gives two config changes of the same millisecond different command ids', async () => {
+      await handlers.onMessage({ data: JSON.stringify({ type: 'config', quality: 50 }) }, ws);
+      await handlers.onMessage({ data: JSON.stringify({ type: 'config', quality: 60 }) }, ws);
+      const ids = vi.mocked(sendCommandToAgent).mock.calls.map(([, cmd]) => (cmd as { id: string }).id);
+      expect(new Set(ids).size).toBe(2);
+    });
+
+    it('delivers 500 events sent at once, complete and in order', async () => {
+      for (let i = 0; i < 500; i++) await press(i);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(delivered().map((cmd) => cmd.payload.event.key)).toEqual(
+        Array.from({ length: 500 }, (_, i) => `k${i}`),
+      );
+      expect(new Set(delivered().map((cmd) => cmd.id)).size).toBe(500);
+    });
+
+    it('at the limit refuses presses, still delivers a key-up, and tells the viewer once without ending the session', async () => {
+      const limit = DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_MAX_WAITING;
+      for (let i = 0; i < limit + 10; i++) await press(i);
+      await input({ type: 'key_up', key: 'shift' });
+      expect(viewerFrames()).toEqual([
+        expect.objectContaining({ type: 'notice', code: 'INPUT_OVERFLOW' }),
+      ]);
+      await vi.advanceTimersByTimeAsync(20_000);
+      // The pings of the open session go on; answer them so it stays open.
+      await handlers.onMessage({ data: JSON.stringify({ type: 'pong' }) }, ws);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(delivered()).toHaveLength(limit + 1);
+      expect(delivered().at(-1)?.payload.event).toMatchObject({ type: 'key_up', key: 'shift' });
+      expect(ws.close).not.toHaveBeenCalled();
+    });
+
+    it('delivers nothing after the session ended', async () => {
+      for (let i = 0; i < 200; i++) await press(i);
+      const before = delivered().length;
+      expect(before).toBeLessThan(200);
+      await handlers.onClose({}, ws);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(delivered()).toHaveLength(before);
+    });
+
+    it('keeps input that arrives while the ownership lease is being renewed', async () => {
+      let finish!: () => void;
+      testSharedLeases.renew.mockImplementationOnce((claim: any) =>
+        new Promise((resolve) => { finish = () => resolve(claim); }));
+      await vi.advanceTimersByTimeAsync(5_000);
+      await input({ type: 'key_down', key: 'a' });
+      await input({ type: 'key_up', key: 'a' });
+      expect(delivered()).toHaveLength(0);
+      finish();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['key_down', 'key_up']);
+    });
+
+    it('with slots, a click made during a long reconnect of the agent never lands', async () => {
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      try {
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(false);
+        await input({ type: 'mouse_down', button: 'left', x: 1, y: 1 });
+        await input({ type: 'mouse_up', button: 'left', x: 1, y: 1 });
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(viewerFrames()).toEqual([expect.objectContaining({ type: 'notice', code: 'INPUT_OVERFLOW' })]);
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['mouse_up']);
+      } finally {
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(true);
+        vi.unstubAllEnvs();
+      }
+    });
+
+    // Each condition is put back after a moment: input that met a closed gate
+    // must be gone for good, not only late.
+    describe('the relay gate', () => {
+      const live = () => __activeDesktopSessionsForTest().get(SESSION_ID)!;
+      const set = (field: string, value: unknown) => () => {
+        const session = live() as unknown as Record<string, unknown>;
+        const before = session[field];
+        session[field] = value;
+        return () => { session[field] = before; };
+      };
+      const conditions: [string, () => () => void][] = [
+        ['the authorization was withdrawn', set('continuationAuthorized', false)],
+        ['the relay is closing', set('state', 'closing')],
+        ['another socket took the relay over', set('userWs', wsMock())],
+        ['the connection id changed', set('connectionId', 'other')],
+        ['the generation changed', set('generation', -1)],
+        ['the instance changed', set('instanceId', 'other')],
+        ['the lease token changed', set('leaseToken', 'other')],
+      ];
+
+      it.each(conditions)('takes no input when %s', async (_name, close) => {
+        const reopen = close();
+        await press(1);
+        reopen();
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(delivered()).toEqual([]);
+      });
+
+      it.each([
+        ...conditions,
+        // Not possible for input that is offered: it is offered to the registered relay.
+        ['another relay is registered', () => {
+          const sessions = __activeDesktopSessionsForTest();
+          const before = live();
+          sessions.set(SESSION_ID, { ...before });
+          return () => { sessions.set(SESSION_ID, before); };
+        }],
+      ] as typeof conditions)('drops the input that waits when %s', async (_name, close) => {
+        for (let i = 0; i < 200; i++) await press(i);
+        const before = delivered().length;
+        const reopen = close();
+        await vi.advanceTimersByTimeAsync(100);
+        reopen();
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(delivered()).toHaveLength(before);
+      });
+    });
+
+    it('drops the waiting input with the session itself, not only at the next step', async () => {
+      const clear = vi.spyOn(DesktopInputQueue.prototype, 'clear');
+      for (let i = 0; i < 200; i++) await press(i);
+      clear.mockClear();
+      const closing = handlers.onClose({}, ws);
+      expect(clear).toHaveBeenCalled();
+      await closing;
+      clear.mockRestore();
+    });
+
+    it('ends the relay when more different releases wait than a keyboard has', async () => {
+      const limit = DESKTOP_INPUT_BUCKET_CAPACITY + DESKTOP_INPUT_MAX_WAITING;
+      for (let i = 0; i <= limit; i++) await press(i);
+      for (let i = 0; i <= DESKTOP_INPUT_MAX_EXTRA_RELEASES; i++) await input({ type: 'key_up', key: `r${i}` });
+      expect(viewerFrames().filter((frame) => frame.code === 'INPUT_FLOOD')).toHaveLength(1);
+      const before = delivered().length;
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(delivered()).toHaveLength(before);
+      expect(ws.close).toHaveBeenCalled();
+    });
+
+    it('with slots, keeps input while the agent reconnects', async () => {
+      vi.stubEnv('BREEZE_API_SLOTS', 'api-1,api-2');
+      try {
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(false);
+        await input({ type: 'key_down', key: 'a' });
+        await input({ type: 'key_up', key: 'a' });
+        await vi.advanceTimersByTimeAsync(500);
+        expect(delivered()).toHaveLength(0);
+        // Everything but input goes on as usual meanwhile.
+        await handlers.onMessage({ data: JSON.stringify({ type: 'ping' }) }, ws);
+        expect(viewerFrames()).toEqual([expect.objectContaining({ type: 'pong' })]);
+        ws.send.mockClear();
+        vi.mocked(holdsLiveAgentSocket).mockReturnValue(true);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(delivered().map((cmd) => cmd.payload.event.type)).toEqual(['key_down', 'key_up']);
+        expect(viewerFrames()).toEqual([]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('reports a disconnected agent once, not once for every waiting event', async () => {
+      for (let i = 0; i < 200; i++) await press(i);
+      vi.mocked(sendCommandToAgent).mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(viewerFrames().filter((frame) => frame.code === 'AGENT_DISCONNECTED')).toHaveLength(1);
+    });
+  });
 });

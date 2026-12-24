@@ -295,7 +295,7 @@ beforeEach(() => {
   mockCanWriteAgents = true;
   vi.mocked(showToast).mockReset();
   exportReportMock.mockReset();
-  exportReportMock.mockResolvedValue(undefined);
+  exportReportMock.mockResolvedValue('pdf');
 });
 
 describe('RunDetailPage', () => {
@@ -1969,6 +1969,30 @@ describe('RunDetailPage evidence absent-string leak and device fallback', () => 
     expect(evidence).toHaveTextContent('CVE count');
   });
 
+  it('names the finding\'s device by its display name, else the hostname (#14589)', async () => {
+    mockEndpoints({
+      detail: {
+        ...RUN_DETAIL,
+        sweep: {
+          ...SWEEP,
+          findings: [
+            { ...SWEEP.findings[0], deviceId: 'd1', deviceHostname: 'WKS-01', deviceDisplayName: 'Front desk' },
+            { ...SWEEP.findings[1], deviceId: 'd2', deviceHostname: 'WKS-02', deviceDisplayName: null },
+          ],
+        },
+      },
+    });
+    render(<RunDetailPage runId="run-1" />);
+
+    await waitFor(() => expect(screen.getByTestId('ai-agent-run-sweep-finding-0-device')).toBeInTheDocument());
+    const first = screen.getByTestId('ai-agent-run-sweep-finding-0-device');
+    expect(first).toHaveTextContent('Front desk');
+    expect(first.querySelector('a')).toHaveTextContent('Front desk');
+    expect(first.querySelector('a')).toHaveAttribute('href', '/devices/d1');
+    expect(within(first).getByText('WKS-01')).toHaveAttribute('title', 'WKS-01');
+    expect(screen.getByTestId('ai-agent-run-sweep-finding-1-device')).toHaveTextContent('WKS-02');
+  });
+
   it('falls back to the evidence deviceName when deviceHostname is null', async () => {
     mockEndpoints({
       detail: {
@@ -2954,10 +2978,49 @@ describe('RunDetailPage stop control', () => {
     expect(screen.getByTestId('run-detail-stop-reason')).toHaveTextContent('Stopped because the agent was switched off');
   });
 
+  it.each([
+    ['failed', 'stalled', 'Why this run failed', 'It stopped responding and was ended.'],
+    ['failed', 'some_new_code', 'Why this run failed', 'Error code: some_new_code'],
+    ['failed', null, 'Why this run failed', 'No reason was recorded.'],
+    ['blocked', 'model_refused', 'Why this run was blocked', 'The AI model turned this request down.'],
+  ])('a %s run with code %s says why', async (status, errorCode, title, reason) => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status, errorCode } });
+    render(<RunDetailPage runId="run-1" />);
+    const box = await screen.findByTestId('run-detail-failure-reason');
+    expect(box).toHaveTextContent(title);
+    expect(box).toHaveTextContent(reason);
+  });
+
+  it('a completed run shows no failure reason', async () => {
+    mockEndpoints({ detail: { ...RUN_DETAIL, status: 'completed', errorCode: null } });
+    render(<RunDetailPage runId="run-1" />);
+    await screen.findByTestId('run-detail-page');
+    expect(screen.queryByTestId('run-detail-failure-reason')).not.toBeInTheDocument();
+  });
+
   it('shows no stop reason for a run that ended any other way', async () => {
     mockEndpoints({ detail: { ...RUN_DETAIL, status: 'failed', errorCode: 'provider_error' } });
     render(<RunDetailPage runId="run-1" />);
     await waitFor(() => expect(screen.getByTestId('run-detail-header')).toBeInTheDocument());
     expect(screen.queryByTestId('run-detail-stop-reason')).not.toBeInTheDocument();
+  });
+});
+
+describe('a file of the run', () => {
+  it('goes to a ticket of the run\'s organization', async () => {
+    const file = {
+      id: 'f1', runId: 'run-1', sessionId: null, kind: 'output', name: 'results.csv', contentType: 'text/csv', bytes: 10, sha256: 'f'.repeat(64),
+      headPreview: '', tailPreview: '', sourceDeviceId: null, createdByTool: 'workspace_collect',
+      expiresAt: '2026-10-13T00:00:00.000Z', createdAt: '2026-09-13T10:03:00.000Z', downloadPath: '/api/v1/ai/artifacts/f1',
+    };
+    fetchMock.mockImplementation(async (url) => (String(url).startsWith('/tickets')
+      ? json({ data: [], pagination: { total: 0 } })
+      : json({ data: { ...RUN_DETAIL, orgId: 'org-7', artifacts: [file] } })));
+    render(<RunDetailPage runId="run-1" />);
+    fireEvent.click(await screen.findByTestId('attach-artifact-open-f1'));
+    fireEvent.change(screen.getByTestId('attach-artifact-ticket-f1-search'), { target: { value: 'printer' } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/tickets?'))).toBe(true));
+    const search = String(fetchMock.mock.calls.find(([url]) => String(url).startsWith('/tickets?'))![0]);
+    expect(new URL(search, 'http://x').searchParams.get('orgId')).toBe('org-7');
   });
 });

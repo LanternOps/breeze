@@ -2042,7 +2042,7 @@
       ]
     },
     {
-      "pattern": "apps/web/src/components/devices/DeviceList.tsx",
+      "pattern": "apps/web/src/components/devices/list/DeviceListView.tsx",
       "docs": [
         "features/devices.mdx"
       ]
@@ -3491,6 +3491,24 @@
     },
     {
       "pattern": "apps/api/src/routes/devices/groups.ts",
+      "docs": [
+        "features/device-groups.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/routes/devices/deviceGroupStanding.ts",
+      "docs": [
+        "features/device-groups.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/api/src/services/deviceGroupStanding.ts",
+      "docs": [
+        "features/device-groups.mdx"
+      ]
+    },
+    {
+      "pattern": "apps/web/src/components/devices/DeviceGroupsCard.tsx",
       "docs": [
         "features/device-groups.mdx"
       ]

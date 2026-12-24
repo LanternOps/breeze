@@ -9,10 +9,11 @@ vi.mock('./flows/ownedReferences', () => ({
   findOwnedDeviceGroupIds: vi.fn(),
   findOwnedDeviceIds: vi.fn(),
   findOwnedNotificationChannel: vi.fn(),
+  findOwnedPartnerDeviceGroupIds: vi.fn(),
 }));
 
 import { resolveTenantToolsForOwner, type TenantToolDescriptor } from './toolSources/resolver';
-import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedNotificationChannel, findOwnedScriptIds } from './flows/ownedReferences';
+import { findOwnedDeviceGroupIds, findOwnedDeviceIds, findOwnedNotificationChannel, findOwnedPartnerDeviceGroupIds, findOwnedScriptIds } from './flows/ownedReferences';
 import { revalidateRenderedStep, stepPinsFor, validateFlowDocument, type FlowStepPin } from './flowValidator';
 import { FLOW_LIMITS, flowDocumentV1Schema, type FlowIssue } from '@breeze/shared';
 import { toolInputSchemas } from './aiToolSchemas';
@@ -583,6 +584,47 @@ describe('revalidateRenderedStep', () => {
     expect(await revalidateRenderedStep(alert, { deviceId: OTHER_DEVICE, severity: 'low', message: 'm' }, ctx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
     expect(await revalidateRenderedStep(resolve, { target: { type: 'groups', groupIds: [OTHER_DEVICE] } }, ctx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
     expect(await revalidateRenderedStep(resolve, { conditions: [{ type: 'group', value: GROUP }] }, ctx)).toMatchObject({ ok: true });
+  });
+
+  // #14682 Task 2: a partner-owned flow may render its own partner's group in a target or a fleetFilter.
+  describe('a rendered partner group (#14682)', () => {
+    const PARTNER_GROUP = '88888888-8888-4888-8888-888888888888';
+    const FOREIGN_GROUP = '99999999-9999-4999-8999-999999999999';
+    const run: FlowStepPin = { stepId: 'a0', tool: 'run_script_on_targets', source: 'builtin', tier: 3, approvalScope: 'supervised' };
+    const resolve: FlowStepPin = { stepId: 't', tool: 'resolve_targets', source: 'builtin', tier: 1, approvalScope: null };
+    const partnerCtx = { owner: PARTNER_OWNER.owner, runOrgId: ORG };
+    beforeEach(() => {
+      vi.mocked(findOwnedPartnerDeviceGroupIds).mockReset().mockImplementation(async (partnerId, ids) =>
+        new Set(partnerId === PARTNER ? [...ids].filter((i) => i === PARTNER_GROUP) : []));
+    });
+
+    it('a partner-owned flow accepts its own partner group in target.groupIds or fleetFilter.groupId', async () => {
+      expect(await revalidateRenderedStep(resolve, { target: { type: 'groups', groupIds: [PARTNER_GROUP] } }, partnerCtx)).toMatchObject({ ok: true });
+      expect(await revalidateRenderedStep(run, { scriptId: SCRIPT, target: { type: 'groups', groupIds: [PARTNER_GROUP, GROUP] } }, partnerCtx)).toMatchObject({ ok: true });
+      expect(await revalidateRenderedStep(run, { scriptId: SCRIPT, fleetFilter: { groupId: PARTNER_GROUP } }, partnerCtx)).toMatchObject({ ok: true });
+      expect(findOwnedPartnerDeviceGroupIds).toHaveBeenCalledWith(PARTNER, [PARTNER_GROUP]);
+    });
+
+    it('an org-owned flow refuses it with reference_not_owned, and never asks the partner lookup', async () => {
+      expect(await revalidateRenderedStep(resolve, { target: { type: 'groups', groupIds: [PARTNER_GROUP] } }, ctx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
+      expect(await revalidateRenderedStep(run, { scriptId: SCRIPT, fleetFilter: { groupId: PARTNER_GROUP } }, ctx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
+      expect(findOwnedPartnerDeviceGroupIds).not.toHaveBeenCalled();
+    });
+
+    it('another partner\'s group is refused for both owners, with the message a missing group gets', async () => {
+      const foreign = await revalidateRenderedStep(resolve, { target: { type: 'groups', groupIds: [FOREIGN_GROUP] } }, partnerCtx);
+      expect(foreign).toMatchObject({ ok: false, code: 'reference_not_owned' });
+      expect(await revalidateRenderedStep(resolve, { target: { type: 'groups', groupIds: [FOREIGN_GROUP] } }, ctx)).toEqual(foreign);
+      expect(await revalidateRenderedStep(run, { scriptId: SCRIPT, fleetFilter: { groupId: FOREIGN_GROUP } }, partnerCtx)).toEqual(foreign);
+    });
+
+    it('a partner group in a legacy condition is refused, even for a partner-owned flow', async () => {
+      expect(await revalidateRenderedStep(resolve, { conditions: [{ type: 'group', value: PARTNER_GROUP }] }, partnerCtx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
+    });
+
+    it('a core run_script groupId naming a partner group is refused, even for a partner-owned flow', async () => {
+      expect(await revalidateRenderedStep(RUN_PIN, { scriptId: SCRIPT, groupId: PARTNER_GROUP }, partnerCtx)).toMatchObject({ ok: false, code: 'reference_not_owned' });
+    });
   });
 });
 

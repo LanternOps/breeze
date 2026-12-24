@@ -1,12 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import '@/lib/i18n';
+import { useOrgStore } from '@/stores/orgStore';
+import { navigateTo } from '@/lib/navigation';
+import { encodeAlertsHash, parseAlertsHash } from '@/components/alerts/alertsHash';
 import OrgOverviewTab from './OrgOverviewTab';
 import type { OrgFetch, OrgSummary } from './orgRecordFetch';
 import type { ServiceManagementMode } from './orgRecordTabs';
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+
+const granted = new Set<string>(['devices:read', 'topology:read']);
+vi.mock('@/lib/permissions', () => ({
+  usePermissions: () => ({ permissions: [], can: (r: string, a: string) => granted.has(`${r}:${a}`) }),
+}));
+const applyOrgSwitch = vi.fn(async () => undefined);
+vi.mock('@/lib/orgSwitch', () => ({ applyOrgSwitch: (...a: unknown[]) => applyOrgSwitch(...(a as [])) }));
 
 const ORG_ID = 'org-record-1';
 
@@ -532,5 +542,182 @@ describe('OrgOverviewTab — feeds distinguish "nothing" from "could not find ou
     renderTab(BASE_SUMMARY, fetchFor({ alerts: () => json({ error: 'forbidden' }, 403) }));
     await waitFor(() => expect(screen.getByTestId('org-overview-critical-alerts-failed')).toBeTruthy());
     expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('critical alerts'));
+  });
+});
+
+describe('OrgOverviewTab — jump-offs (#14525)', () => {
+  const UUID = '11111111-2222-4333-8444-555555555555';
+  const render14525 = (orgFetch: OrgFetch = fetchFor({})) =>
+    render(<OrgOverviewTab orgId={UUID} orgFetch={orgFetch} summary={BASE_SUMMARY} summaryFailed={false} />);
+
+  beforeEach(() => {
+    granted.clear();
+    granted.add('devices:read');
+    granted.add('topology:read');
+    applyOrgSwitch.mockClear();
+    vi.mocked(navigateTo).mockClear();
+    useOrgStore.setState({ currentOrgId: 'another-org' } as never);
+  });
+
+  it('renders entries for policies, software, assets and map', async () => {
+    render14525();
+    for (const id of ['policies', 'software', 'networkAssets', 'networkMap']) {
+      expect(await screen.findByTestId(`record-jump-off-${id}`)).toBeTruthy();
+    }
+  });
+
+  it('policies links to the organization-scoped list and does not switch', async () => {
+    render14525();
+    const link = await screen.findByTestId('record-jump-off-policies');
+    expect(link.getAttribute('href')).toContain('/configuration-policies#');
+    expect(link.getAttribute('href')).toContain(`org=${UUID}`);
+    await userEvent.click(link);
+    expect(applyOrgSwitch).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ctrl click', { ctrlKey: true }],
+    ['meta click', { metaKey: true }],
+    ['shift click', { shiftKey: true }],
+    ['middle click', { button: 1 }],
+  ])('a %s keeps the anchor default and does not switch', async (_name, init) => {
+    render14525();
+    const link = await screen.findByTestId('record-jump-off-software');
+    const notPrevented = fireEvent.click(link, init);
+    expect(notPrevented).toBe(true);
+    expect(applyOrgSwitch).not.toHaveBeenCalled();
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['software', '/software-inventory'],
+    ['networkAssets', '/discovery#assets'],
+    ['networkMap', '/discovery#topology/view/overview'],
+  ])('%s switches to this organization first when the header differs', async (id, destination) => {
+    render14525();
+    await userEvent.click(await screen.findByTestId(`record-jump-off-${id}`));
+    expect(applyOrgSwitch).toHaveBeenCalledTimes(1);
+    expect(applyOrgSwitch).toHaveBeenCalledWith(UUID, expect.any(String), destination);
+    expect(navigateTo).not.toHaveBeenCalled();
+  });
+
+  it('goes straight there when the header already shows this organization', async () => {
+    useOrgStore.setState({ currentOrgId: UUID } as never);
+    render14525();
+    await userEvent.click(await screen.findByTestId('record-jump-off-software'));
+    expect(applyOrgSwitch).not.toHaveBeenCalled();
+    expect(navigateTo).toHaveBeenCalledWith('/software-inventory');
+  });
+
+  it('omits every entry without devices:read, and the map without topology:read', async () => {
+    granted.delete('topology:read');
+    const { unmount } = render14525();
+    await screen.findByTestId('record-jump-off-software');
+    expect(screen.queryByTestId('record-jump-off-networkMap')).toBeNull();
+    unmount();
+    granted.clear();
+    render14525();
+    await screen.findByTestId('org-overview-tab');
+    expect(screen.queryByTestId('record-jump-off-policies')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-software')).toBeNull();
+    expect(screen.queryByTestId('record-jump-off-networkAssets')).toBeNull();
+  });
+
+  it('draws no entry for a non-uuid organization id', async () => {
+    renderTab(BASE_SUMMARY, fetchFor({}));
+    await screen.findByTestId('org-overview-tab');
+    expect(screen.queryByTestId('record-jump-off-policies')).toBeNull();
+  });
+
+  it('keeps the alerts link on ?orgId=', async () => {
+    render14525();
+    const link = within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: /view all/i });
+    expect(link.getAttribute('href')?.split('#')[0]).toBe(`/alerts?orgId=${UUID}`);
+  });
+});
+
+describe('OrgOverviewTab — device states', () => {
+  it('names the devices that are neither online nor offline, and the numbers add up to the total', async () => {
+    renderTab(
+      { ...BASE_SUMMARY, devices: { total: 12, online: 4, offline: 2, maintenance: 3, quarantined: 1, updating: 1, pending: 1 } },
+      fetchFor({}),
+    );
+    const stat = await screen.findByTestId('org-overview-stat-devices');
+    const words = { online: '4Online', offline: '2Offline', maintenance: '3Maintenance', quarantined: '1Quarantined', updating: '1Updating', pending: '1Pending', total: '12Total' };
+    for (const [key, text] of Object.entries(words)) {
+      expect(within(stat).getByTestId(`org-overview-stat-devices-${key}`).textContent).toBe(text);
+    }
+  });
+
+  it('does not say "All online" when no device is offline but one is in maintenance', async () => {
+    renderTab({ ...BASE_SUMMARY, devices: { total: 3, online: 2, offline: 0, maintenance: 1, quarantined: 0, updating: 0, pending: 0 } }, fetchFor({}));
+    const stat = await screen.findByTestId('org-overview-stat-devices');
+    expect(stat.textContent).not.toContain('All online');
+    expect(within(stat).getByTestId('org-overview-stat-devices-maintenance')).toBeTruthy();
+    expect(within(stat).queryByTestId('org-overview-stat-devices-offline')).toBeNull();
+    expect(within(stat).queryByTestId('org-overview-stat-devices-pending')).toBeNull();
+  });
+});
+
+describe('OrgOverviewTab — the critical alerts are the ones the tile counts', () => {
+  const row = (id: string, status: string) => ({
+    id, title: `Alert ${id}`, severity: 'critical', status, deviceId: null, deviceHostname: null, createdAt: '2026-09-05T10:00:00.000Z',
+  });
+  const HASH = encodeAlertsHash({ status: ['active', 'acknowledged'], severity: ['critical'] });
+
+  it('asks for active and acknowledged alerts and shows the status of each row', async () => {
+    const orgFetch = fetchFor({ alerts: () => json({ data: [row('a1', 'active'), row('a2', 'acknowledged')], pagination: { total: 2 } }) });
+    renderTab({ ...BASE_SUMMARY, alerts: { open: 2, critical: 2, high: 0 } }, orgFetch);
+    expect((await screen.findByTestId('org-overview-critical-alert-a1')).textContent).toContain('Active');
+    expect(screen.getByTestId('org-overview-critical-alert-a2').textContent).toContain('Acknowledged');
+    const path = vi.mocked(orgFetch).mock.calls.map(([p]) => p).find((p) => p.startsWith('/alerts'))!;
+    expect(new URLSearchParams(path.split('?')[1]).get('status')).toBe('active,acknowledged');
+    expect(screen.queryByTestId('org-overview-critical-alerts-more')).toBeNull();
+  });
+
+  it('says how many there are when there are more than it shows', async () => {
+    const rows = Array.from({ length: 10 }, (_, i) => row(`a${i}`, 'active'));
+    renderTab(BASE_SUMMARY, fetchFor({ alerts: () => json({ data: rows, pagination: { total: 23 } }) }));
+    expect((await screen.findByTestId('org-overview-critical-alerts-more')).textContent).toBe('Showing 10 of 23 alerts.');
+  });
+
+  it('does not say that there is none while the tile counts one, and reads again on Retry', async () => {
+    let answer: unknown[] = [];
+    renderTab(
+      { ...BASE_SUMMARY, alerts: { open: 1, critical: 1, high: 0 } },
+      fetchFor({ alerts: () => json({ data: answer, pagination: { total: answer.length } }) }),
+    );
+    const notice = await screen.findByTestId('org-overview-critical-alerts-mismatch');
+    expect(screen.queryByText('No open critical alerts.')).toBeNull();
+    answer = [row('late', 'acknowledged')];
+    fireEvent.click(within(notice).getByRole('button'));
+    expect(await screen.findByTestId('org-overview-critical-alert-late')).toBeTruthy();
+  });
+
+  it('opens these alerts: the click switches to this organization first and keeps the filter', async () => {
+    applyOrgSwitch.mockClear();
+    useOrgStore.setState({ currentOrgId: 'another-org' });
+    renderTab(BASE_SUMMARY, fetchFor({}));
+    const link = within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: 'View all critical alerts' });
+    expect(link.getAttribute('href')).toBe(`/alerts?orgId=${ORG_ID}${HASH}`);
+    expect(parseAlertsHash(new URL(link.getAttribute('href')!, 'http://x').hash)).toMatchObject({
+      unreadable: false,
+      filter: { conditions: [
+        { field: 'status', operator: 'in', value: ['active', 'acknowledged'] },
+        { field: 'severity', operator: 'equals', value: 'critical' },
+      ] },
+    });
+    fireEvent.click(link);
+    expect(applyOrgSwitch).toHaveBeenCalledWith(ORG_ID, expect.any(String), `/alerts${HASH}`);
+  });
+
+  it('goes straight there when the header already shows this organization', async () => {
+    applyOrgSwitch.mockClear();
+    useOrgStore.setState({ currentOrgId: ORG_ID });
+    renderTab(BASE_SUMMARY, fetchFor({}));
+    fireEvent.click(within(await screen.findByTestId('org-overview-critical-alerts')).getByRole('link', { name: 'View all critical alerts' }));
+    expect(navigateTo).toHaveBeenLastCalledWith(`/alerts${HASH}`);
+    expect(applyOrgSwitch).not.toHaveBeenCalled();
   });
 });

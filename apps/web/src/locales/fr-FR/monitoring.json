@@ -36,6 +36,15 @@
       "toggle": "Impossible de mettre à jour le moniteur"
     },
     "deleteConfirm": "Supprimer le moniteur {{name}} ? Sa règle d’alerte et son automatisation de réponse seront également supprimées.",
+    "bulk": {
+      "codeNotFound": "N'existe plus ou est hors de portée",
+      "codeOwnershipForbidden": "Votre accès ne permet pas de le modifier",
+      "codeHasDependents": "Toujours utilisé",
+      "codeValidationFailed": "Les paramètres enregistrés ne sont plus valides",
+      "deleteConfirm": "Supprimer {{formatted}} moniteurs ? Leurs règles d'alerte et automatisations de réponse sont également supprimées.",
+      "deleteConfirm_one": "Supprimer {{formatted}} moniteur ? Sa règle d'alerte et son automatisation de réponse sont également supprimées.",
+      "deleteConfirm_other": "Supprimer {{formatted}} moniteurs ? Leurs règles d'alerte et automatisations de réponse sont également supprimées."
+    },
     "builtIn": "Intégré",
     "builtInHint": "Fourni par Breeze. Modifiez les seuils, désactivez-le ou supprimez-le – il ne reviendra pas.",
     "recommended": {
@@ -157,7 +166,8 @@
       "generic": "Quelque chose a mal tourné",
       "invalidCondition": "Certaines valeurs de la condition sont manquantes ou hors limites. Rien n'a été enregistré.",
       "invalidResponses": "Certains paramètres de réponse sont manquants ou hors limites. Rien n'a été enregistré.",
-      "restartServiceRequiresName": "Le redémarrage du service nécessite un nom de service."
+      "restartServiceRequiresName": "Le redémarrage du service nécessite un nom de service.",
+      "attachments": "Impossible d’actualiser la liste des politiques."
     },
     "saved": "Moniteur enregistré",
     "deleted": "Moniteur supprimé",
@@ -237,6 +247,18 @@
       "replaceCustom": "Remplacer",
       "invalid": "L'une des valeurs de la condition de rétablissement n'est pas valide.",
       "customUnusable": "Cette condition ne peut pas être évaluée : les alertes de ce moniteur ne se résoudront pas automatiquement. Remplacez-la pour corriger le problème."
+    },
+    "load": {
+      "notFound": "Ce moniteur est introuvable. Il a peut-être été supprimé.",
+      "noAccess": "Vous n’avez pas accès à ce moniteur.",
+      "reloadFailed": "Impossible de recharger le moniteur. Vos modifications sont toujours dans le formulaire."
+    },
+    "pickers": {
+      "scriptsFailed": "Impossible de charger les scripts.",
+      "softwareFailed": "Impossible de charger les titres logiciels.",
+      "aiAgentsFailed": "Impossible de charger les agents IA.",
+      "truncated": "Seules les {{shown}} premières entrées sont affichées.",
+      "unknownPolicy": "Politique d’escalade inconnue ({{id}})"
     }
   },
   "kinds": {
@@ -272,6 +294,9 @@
     "level": "Niveau",
     "sourcePattern": "La source correspond à",
     "messagePattern": "Le message correspond à",
+    "eventIds": "ID d'événement Windows",
+    "eventIdsHint": "Facultatif. Séparés par des virgules, par exemple 4625, 4740. Seuls les événements Windows ayant ces ID sont comptés ; laissez vide pour compter tous les événements.",
+    "eventIdsInvalid": "Saisissez des nombres entiers de 0 à 65535, séparés par des virgules.",
     "countThreshold": "Occurrences",
     "windowMinutes": "Dans un délai de (minutes)",
     "serviceName": "Nom du service",
@@ -410,7 +435,8 @@
       "attach": "Impossible de joindre le moniteur",
       "detach": "Impossible de détacher le moniteur",
       "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre.",
-      "loadMonitors": "Impossible de charger les moniteurs."
+      "loadMonitors": "Impossible de charger les moniteurs.",
+      "loadPolicies": "Impossible de charger les politiques de configuration."
     },
     "partnerWideGroups": "Toutes les org. (à l’échelle du partenaire)",
     "organizationGroups": "Groupes d’organisation"
@@ -456,7 +482,8 @@
     "errors": {
       "fetch": "Impossible de charger les règles d’alerte",
       "convert": "Impossible de convertir la règle"
-    }
+    },
+    "truncated": "Certaines règles ne sont pas affichées. Convertissez les règles affichées ici, puis rouvrez cette liste pour voir les autres."
   },
   "builtInRules": {
     "title": "Alertes intégrées",
@@ -816,7 +843,8 @@
       "days_many": "~{{count}} de jours",
       "capped": "180+ jours",
       "basis": "De {{from}} % à {{to}} % en {{days}} jours",
-      "learning": "Nécessite au moins 7 jours de relevés"
+      "learning": "Nécessite au moins 7 jours de relevés",
+      "historyTooLong": "L’historique des consommables est trop long pour être lu"
     },
     "actions": {
       "setUp": "Configurer la surveillance",
@@ -826,7 +854,8 @@
     "empty": {
       "noPrinters": "Aucune imprimante trouvée pour l’instant",
       "noPrintersHint": "Lancez une découverte réseau pour trouver des imprimantes",
-      "noMatch": "Aucune imprimante ne correspond à ces filtres"
+      "noMatch": "Aucune imprimante ne correspond à ces filtres",
+      "runsOutUnknown": "On ne sait pas quelles imprimantes seront à court dans les 14 jours"
     },
     "truncated": "Affichage des {{count}} premières imprimantes. Choisissez une organisation pour voir le reste.",
     "error": "Impossible de charger les imprimantes",
@@ -834,7 +863,8 @@
       "forbidden": "Vous n'avez pas accès aux imprimantes dans ce périmètre."
     },
     "export": {
-      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou l'emplacement pour exporter le reste."
+      "truncated": "Cet export ne contient que les {{count}} premières imprimantes. Restreignez l'organisation ou l'emplacement pour exporter le reste.",
+      "noEstimates": "Cet export ne contient pas d’estimations d’épuisement : l’historique des consommables est trop long pour être lu."
     },
     "usage": {
       "period": {
@@ -900,6 +930,7 @@
       "partial": "Période partielle",
       "replaced": "Consommables remplacés",
       "notes": "Remarques sur le compteur"
-    }
+    },
+    "estimatesMissing": "L’historique des consommables est trop long pour être lu : aucune estimation d’épuisement n’est affichée. Les consommables bas sont comptés d’après leur seul niveau. Choisissez une organisation ou un site pour voir les estimations."
   }
 }

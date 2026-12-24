@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Building2,
   Clock,
   FileCode,
   Keyboard,
   LayoutDashboard,
   Loader2,
+  MapPin,
   MessageSquare,
   Monitor,
   Plus,
@@ -13,6 +15,7 @@ import {
   Settings,
   Sparkles,
   Terminal,
+  Ticket,
   Zap,
   type LucideIcon
 } from 'lucide-react';
@@ -28,13 +31,15 @@ import { getJwtClaims } from '../../lib/authScope';
 import { getPartnersMe } from '../../lib/api/partnersMe';
 import { hasPermission } from '../../lib/permissions';
 import { searchSettingsCatalog } from '../../lib/settingsSearch';
-import { searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
+import { isNavEntryVisible, searchNavPages, searchPartnerSettingsTabs } from '../../lib/paletteIndex';
 import { useUiStore } from '../../stores/uiStore';
 import { useRecentsStore } from '../../stores/recentsStore';
-import type { FeatureKey } from '@breeze/shared';
+import { visibleTabs as visibleOrgRecordTabs } from '../organizations/record/orgRecordTabs';
+import { ticketStatusSchema, type FeatureKey } from '@breeze/shared';
+import type { NavGateContext } from '../../lib/navGates';
 import { isFeatureHiddenForViewer, isHrefHidden, usePreviewFeatures } from '../../lib/featureMaturity';
 
-type SearchCategory = 'devices' | 'scripts' | 'alerts' | 'pages' | 'settings';
+type SearchCategory = 'devices' | 'organizations' | 'sites' | 'scripts' | 'alerts' | 'tickets' | 'pages' | 'settings';
 
 type SearchResult = {
   id?: string;
@@ -59,19 +64,26 @@ type CommandItem = {
   category?: SearchCategory;
   /** Customer label shown beside a server result (#11803). */
   orgLabel?: string;
+  /** A tab of the result above it (a site's Devices tab), drawn indented. */
+  subResult?: boolean;
 };
 
 type Section = {
   id: string;
   label: string;
+  /** common.json key for the heading; defaults to `layout.search.sections.<id>`. */
+  labelKey?: string;
   icon: LucideIcon;
   items: CommandItem[];
 };
 
 const CATEGORY_ORDER: SearchCategory[] = [
   'devices',
+  'organizations',
+  'sites',
   'scripts',
   'alerts',
+  'tickets',
   'pages',
   'settings'
 ];
@@ -91,6 +103,18 @@ const CATEGORY_CONFIG: Record<
     baseHref: '/devices',
     detailHref: (id) => `/devices/${id}`
   },
+  organizations: {
+    label: 'Organizations',
+    icon: Building2,
+    baseHref: '/organizations',
+    detailHref: (id) => `/organizations/${id}`
+  },
+  sites: {
+    label: 'Sites',
+    icon: MapPin,
+    baseHref: '/settings/sites',
+    detailHref: (id) => `/settings/sites/${id}`
+  },
   scripts: {
     label: 'Scripts',
     icon: FileCode,
@@ -100,7 +124,14 @@ const CATEGORY_CONFIG: Record<
   alerts: {
     label: 'Alerts',
     icon: Bell,
-    baseHref: '/alerts'
+    baseHref: '/alerts',
+    detailHref: (id) => `/alerts/${id}`
+  },
+  tickets: {
+    label: 'Tickets',
+    icon: Ticket,
+    baseHref: '/tickets',
+    detailHref: (id) => `/tickets/${id}`
   },
   pages: {
     label: 'Pages',
@@ -112,6 +143,24 @@ const CATEGORY_CONFIG: Record<
     icon: Settings,
     baseHref: '/settings'
   }
+};
+
+// The site record's tabs, offered under each site result (#14526): the
+// record's own tab hash and the common.json key of its label. Devices reuses
+// the palette's own Devices heading; the other two have no existing key.
+const SITE_RECORD_TABS = [
+  { hash: 'devices', labelKey: 'layout.search.sections.devices' },
+  { hash: 'policies', labelKey: 'layout.search.siteTabs.policies' },
+  { hash: 'details', labelKey: 'layout.search.siteTabs.details' },
+] as const;
+
+// Section headings that reuse an existing common.json key instead of
+// `layout.search.sections.<id>`: the Sites, Organizations and Tickets headings
+// are the nav's own names.
+const SECTION_LABEL_KEYS: Partial<Record<SearchCategory, string>> = {
+  organizations: 'nav.organizations',
+  sites: 'nav.sites',
+  tickets: 'nav.tickets',
 };
 
 // Labels live under common.json `layout.search.actions.<id>` / `<id>Description`.
@@ -189,6 +238,8 @@ const pickDescription = (record: Record<string, unknown>): string | undefined =>
   );
 };
 
+// A type this build does not know (a newer API) has no section: undefined, and
+// the row is ignored.
 const pickType = (record: Record<string, unknown>): SearchCategory | undefined => {
   const candidate = pickString(record.type) || pickString(record.category);
   if (candidate && CATEGORY_ORDER.includes(candidate as SearchCategory)) {
@@ -300,7 +351,7 @@ function usePartnerAiFlags(active: boolean): PartnerAiFlags {
 }
 
 export default function CommandPalette() {
-  const { t } = useTranslation(['common', 'pages', 'settings']);
+  const { t } = useTranslation(['common', 'pages', 'settings', 'organizations', 'tickets']);
   // Open state lives in the ui store so the "/" shortcut (useGlobalShortcuts)
   // and any other island can open the same palette.
   const open = useUiStore((s) => s.isCommandPaletteOpen);
@@ -578,24 +629,27 @@ export default function CommandPalette() {
     return quickActionItems.filter(matchesQuery);
   }, [matchesQuery, quickActionItems, trimmedQuery]);
 
+  // What the nav's gates see for this user, shared by the page and settings
+  // results and by the record kinds hidden with their nav entry.
+  const gateCtx = useMemo<NavGateContext>(() => ({
+    isPlatformAdmin,
+    permissions,
+    getScope: () => getJwtClaims().scope,
+    toolSourcesEnabled,
+    flowsEnabled,
+    // Read on first open, never at mount (usePartnerAiFlags).
+    aiForOfficeEnabled,
+    wispEnabled,
+    serviceManagementMode,
+    previewFeatures,
+  }), [isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+
   // Pages and settings results are built client-side from the sidebar nav, the
   // settings catalogue (#8365) and the Partner Settings sections (#12210,
   // #12216), gated like the nav and matched instantly, so they never wait on
   // (or depend on) the server.
   const { pageItems, settingsItems } = useMemo<{ pageItems: CommandItem[]; settingsItems: CommandItem[] }>(() => {
     if (!trimmedQuery) return { pageItems: [], settingsItems: [] };
-    const gateCtx = {
-      isPlatformAdmin,
-      permissions,
-      getScope: () => getJwtClaims().scope,
-      toolSourcesEnabled,
-      flowsEnabled,
-      // Read on first open, never at mount (usePartnerAiFlags).
-      aiForOfficeEnabled,
-      wispEnabled,
-      serviceManagementMode,
-      previewFeatures,
-    };
     const translate = (key: string, fallback: string) => t(/* i18n-dynamic */ key, { defaultValue: fallback }) as string;
     // A screen reachable from both the nav and the settings catalogue (Billing,
     // Sites, Agents…) is listed once, under Settings.
@@ -617,7 +671,7 @@ export default function CommandPalette() {
       pageItems: pages.map(toItem('pages')),
       settingsItems: [...catalog, ...tabs].map(toItem('settings'))
     };
-  }, [trimmedQuery, isPlatformAdmin, permissions, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures, t]);
+  }, [trimmedQuery, gateCtx, t]);
 
   const resultItemsByCategory = useMemo(() => {
     const grouped = CATEGORY_ORDER.reduce((acc, category) => {
@@ -629,31 +683,72 @@ export default function CommandPalette() {
     // play: the user has several customers, or (org list not loaded yet) the
     // results themselves span several. Never on a narrowed search.
     const resultOrgs = new Set(results.map((r) => r.orgId).filter((id): id is string => typeof id === 'string'));
+    // The organization record's tabs this user would see there (#14527), from
+    // the record's own registry and gate, minus Overview: the result opens it.
+    const orgRecordTabs = visibleOrgRecordTabs(permissions, serviceManagementMode).filter((tab) => tab !== 'overview');
     const showOrgLabels = !narrowed && (customerCount > 1 || resultOrgs.size > 1);
+
+    // Tickets are offered only while the nav offers Tickets (#12752).
+    const showTickets = isNavEntryVisible(CATEGORY_CONFIG.tickets.baseHref, gateCtx);
 
     results.forEach((result, index) => {
       // The server no longer owns settings results; ignore any from an older API.
       if (result.type === 'settings' || result.type === 'pages') return;
+      if (result.type === 'tickets' && !showTickets) return;
       const key = `result:${result.type}:${result.id ?? `${result.title}-${index}`}`;
       const orgLabel = !showOrgLabels
         ? undefined
         : result.orgName ?? (result.orgId === null ? t('layout.search.partnerWide') : undefined);
+      const href = buildResultHref(result);
+      // A ticket without a readable status name carries its core status code:
+      // say it as the ticket list does.
+      const coreStatus = result.type === 'tickets' ? ticketStatusSchema.safeParse(result.description).data : undefined;
       grouped[result.type].push({
         key,
         title: result.title,
-        description: result.description,
-        href: buildResultHref(result),
+        description: coreStatus
+          ? t(/* i18n-dynamic */ `ticketQueueList.status.${coreStatus}`, { ns: 'tickets' })
+          : result.description,
+        href,
         icon: CATEGORY_CONFIG[result.type].icon,
         kind: 'result',
         category: result.type,
         orgLabel
       });
+      // An organization offers its record's tabs, each found from its name.
+      if (result.type === 'organizations' && result.id) {
+        orgRecordTabs.forEach((tab) => {
+          grouped.organizations.push({
+            key: `${key}#${tab}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ `orgRecord.tabs.${tab}`, { ns: 'organizations' })}`,
+            href: `${href}#${tab}`,
+            icon: CATEGORY_CONFIG.organizations.icon,
+            kind: 'result',
+            category: 'organizations',
+            subResult: true
+          });
+        });
+      }
+      // A site offers its record's tabs, each found from the site's name.
+      if (result.type === 'sites' && result.id) {
+        SITE_RECORD_TABS.forEach(({ hash, labelKey }) => {
+          grouped.sites.push({
+            key: `${key}#${hash}`,
+            title: `${result.title} · ${t(/* i18n-dynamic */ labelKey)}`,
+            href: `${href}#${hash}`,
+            icon: CATEGORY_CONFIG.sites.icon,
+            kind: 'result',
+            category: 'sites',
+            subResult: true
+          });
+        });
+      }
     });
 
     grouped.pages = pageItems;
     grouped.settings = settingsItems;
     return grouped;
-  }, [results, pageItems, settingsItems, narrowed, customerCount, t]);
+  }, [results, pageItems, settingsItems, narrowed, customerCount, permissions, serviceManagementMode, gateCtx, t]);
 
   const { sections, selectableItems, indexByKey } = useMemo(() => {
     const builtSections: Section[] = [];
@@ -711,6 +806,7 @@ export default function CommandPalette() {
         pushSection({
           id: category,
           label: CATEGORY_CONFIG[category].label,
+          labelKey: SECTION_LABEL_KEYS[category],
           icon: CATEGORY_CONFIG[category].icon,
           items
         });
@@ -896,7 +992,7 @@ export default function CommandPalette() {
                       className="flex items-center gap-2 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                     >
                       <section.icon className="h-4 w-4" />
-                      {t(/* i18n-dynamic */ `layout.search.sections.${section.id}`, { defaultValue: section.label })}
+                      {t(/* i18n-dynamic */ section.labelKey ?? `layout.search.sections.${section.id}`, { defaultValue: section.label })}
                     </div>
                     <div className="space-y-1 px-2 pb-2">
                       {section.items.map((item) => {
@@ -906,6 +1002,7 @@ export default function CommandPalette() {
                           <button
                             key={item.key}
                             type="button"
+                            data-testid={item.subResult ? 'palette-sub-result' : undefined}
                             onMouseEnter={() => {
                               if (itemIndex >= 0) {
                                 setActiveIndex(itemIndex);
@@ -914,6 +1011,7 @@ export default function CommandPalette() {
                             onClick={() => handleSelectItem(item)}
                             className={cn(
                               'flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition',
+                              item.subResult && 'pl-9',
                               isActive
                                 ? 'bg-primary text-primary-foreground'
                                 : 'hover:bg-muted'

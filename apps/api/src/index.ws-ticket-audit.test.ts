@@ -52,7 +52,19 @@ describe('fallbackAuditEligible (real source)', () => {
     expect(eligible('/api/v1/events/ws-ticket')).toBe(false);
   });
 
+  // Reads sent as POST for their body (#14796): a page load is not a change.
   it.each([
+    '/api/v1/software-inventory/removals/summary',
+    '/api/v1/software-inventory/remove/preview',
+  ])('does not audit the read-only %s', (path) => {
+    expect(eligible(path)).toBe(false);
+  });
+
+  it.each([
+    '/api/v1/software-inventory/remove',
+    '/api/v1/software-inventory/removals/stop',
+    '/api/v1/software-inventory/keep-removing',
+    '/api/v1/software-inventory/stop-removing',
     '/api/v1/orgs/123e4567-e89b-42d3-a456-426614174000/billing-settings',
     '/api/v1/quotes/123e4567-e89b-42d3-a456-426614174000/send',
     '/api/v1/alerts/channels',

@@ -113,7 +113,7 @@
       "noReasonGiven": "Nessun motivo indicato",
       "review": "Esamina",
       "pagination": {
-        "showing": "Visualizzazione {{from}}-{{to}}",
+        "showing": "Visualizzazione {{from}}-{{to}} di {{total}}",
         "previous": "Precedente",
         "next": "Avanti"
       }
@@ -198,6 +198,12 @@
       "loading": "Caricamento dispositivi in quarantena...",
       "refresh": "Aggiorna",
       "retry": "Riprova",
+      "success": {
+        "approve": "{{hostname}} approvato.",
+        "approveNoName": "Dispositivo approvato.",
+        "deny": "{{hostname}} rifiutato.",
+        "denyNoName": "Dispositivo rifiutato."
+      },
       "errors": {
         "fetch": "Impossibile recuperare i dispositivi in quarantena",
         "generic": "Si è verificato un errore",
@@ -247,7 +253,6 @@
       "confirmDelete": "Eliminare \"{{name}}\" dal catalogo?",
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "generic": "Si è verificato un errore",
         "queueTestStatus": "Impossibile accodare il test ({{status}})",
         "queueTest": "Impossibile accodare il test",
         "deleteEntry": "Impossibile eliminare la voce",
@@ -411,12 +416,12 @@
       },
       "errors": {
         "load": "Impossibile caricare il catalogo",
-        "generic": "Si è verificato un errore",
         "createEntry": "Impossibile creare il fornitore",
         "createRevision": "Impossibile creare la revisione",
         "activate": "Impossibile attivare la revisione",
         "setStatus": "Impossibile aggiornare lo stato",
-        "verify": "Richiesta di verifica non riuscita"
+        "verify": "Richiesta di verifica non riuscita",
+        "loadModels": "Impossibile caricare i modelli che si possono associare"
       },
       "notice": {
         "entryCreated": "Fornitore \"{{name}}\" creato.",
@@ -500,7 +505,8 @@
         "submit": "Crea revisione",
         "cancel": "Annulla",
         "errors": {
-          "noModelsMapped": "Mappa almeno un modello prima di creare una revisione."
+          "noModelsMapped": "Mappa almeno un modello prima di creare una revisione.",
+          "priceMissing": "Inserisci ogni prezzo come numero intero di centesimi. Digita 0 solo se il modello non costa nulla."
         }
       },
       "verifyForm": {
@@ -888,6 +894,24 @@
         "empty": "Nessuna variante di prompt registrata.",
         "error": "Impossibile caricare il report delle varianti di prompt."
       }
+    },
+    "trustQueue": {
+      "loadMoreFailed": "Impossibile caricare altri partner"
+    },
+    "sendingDomainsAdmin": {
+      "suspended": "{{domain}} è stato sospeso",
+      "unsuspended": "La sospensione di {{domain}} è stata revocata",
+      "forceReleased": "{{domain}} è stato rilasciato forzatamente",
+      "suspendConfirm": {
+        "title": "Sospendere {{domain}}?",
+        "message": "Le e-mail che {{partner}} invia da {{domain}} vengono trattenute da subito e non partono. Potranno ripartire dopo la revoca della sospensione del dominio.",
+        "confirm": "Sospendi"
+      },
+      "releaseConfirm": {
+        "title": "Forzare il rilascio di {{domain}}?",
+        "message": "Breeze rinuncia a {{domain}} e la riga di {{partner}} viene rimossa. L'operazione non può essere annullata.",
+        "confirm": "Forza rilascio"
+      }
     }
   },
   "audit": {
@@ -1016,6 +1040,7 @@
       "analytics_query": "Query di analisi",
       "analytics_widget": "Widget di analisi",
       "api_key": "Chiave API",
+      "api_process": "Processo API",
       "approval_request": "Richiesta di approvazione",
       "asset_checkout": "Assegnazione asset",
       "audit_baseline": "Baseline di audit",
@@ -1156,6 +1181,8 @@
       "patch": "Patch",
       "patch_job": "Processo patch",
       "patch_compliance_report": "Report di conformità delle patch",
+      "patch_version_hold": "Versione patch trattenuta",
+      "patch_advisory": "Avviso patch",
       "pax8_company_mapping": "Mappatura azienda Pax8",
       "pax8_integration": "Integrazione Pax8",
       "pax8_order": "Ordine Pax8",
@@ -1209,8 +1236,10 @@
       "software_catalog": "Catalogo software",
       "software_catalog_item": "Voce del catalogo software",
       "software_deployment": "Distribuzione software",
+      "software_deployment_request": "Richiesta di distribuzione software",
       "software_install_method": "Metodo di installazione software",
       "software_policy": "Criterio software",
+      "software_removal_run": "Rimozione software",
       "software_version": "Versione software",
       "sso_provider": "Provider SSO",
       "sso_verified_domain": "Dominio verificato SSO",
@@ -1324,7 +1353,8 @@
         "today": "Oggi",
         "last7Days": "Ultimi 7 giorni",
         "last30Days": "Ultimi 30 giorni",
-        "custom": "Personalizzato"
+        "custom": "Personalizzato",
+        "any": "Qualsiasi data"
       },
       "actions": {
         "login": "accesso",
@@ -1361,13 +1391,13 @@
         "details": "Dettagli:",
         "ip": "IP:",
         "userAgent": "User Agent:",
-        "session": "Sessione:"
+        "session": "Sessione:",
+        "result": "Risultato:"
       }
     },
     "auditLogViewer": {
       "title": "Audit trail",
       "description": "Monitora azioni degli utenti, operazioni sensibili e modifiche di sistema.",
-      "retry": "Riprova",
       "filters": "Filtri",
       "clear": "Cancella",
       "exportLogs": "Esporta log",
@@ -1375,8 +1405,7 @@
       "viewDetails": "Visualizza dettagli",
       "errors": {
         "export": "Impossibile esportare i log di audit",
-        "fetch": "Impossibile recuperare i log di audit",
-        "load": "Impossibile caricare i log di audit"
+        "fetch": "Impossibile recuperare i log di audit"
       },
       "columns": {
         "timestamp": "Timestamp",
@@ -1384,7 +1413,8 @@
         "action": "Azione",
         "resource": "Risorsa",
         "details": "Dettagli",
-        "ipAddress": "IP"
+        "ipAddress": "IP",
+        "result": "Esito"
       },
       "expanded": {
         "fullDetails": "Dettagli completi",
@@ -1401,6 +1431,19 @@
         "previous": "Precedente",
         "page": "Pagina {{page}}",
         "next": "Avanti"
+      },
+      "results": {
+        "success": "Riuscita",
+        "failure": "Non riuscita",
+        "denied": "Negata"
+      },
+      "object": "log di audit",
+      "exportCut": "Corrispondono {{total}} righe. L'esportazione scrive solo le {{limit}} più recenti e lo indica nel file. Filtra per un periodo più breve per ottenere le altre.",
+      "exportLimit": "Un'esportazione scrive al massimo le {{limit}} righe più recenti. Se ne corrispondono di più, il file lo indica.",
+      "timeout": {
+        "addDates": "Con un intervallo di date la ricerca è più veloce.",
+        "lastSevenDays": "Mostra gli ultimi 7 giorni",
+        "shortenDates": "Scegli un intervallo di date più breve per velocizzare la ricerca."
       }
     },
     "userActivityReport": {
@@ -1532,11 +1575,75 @@
       "hp_warranty_collection": {
         "name": "Raccolta garanzia HP",
         "description": "Raccoglie i dettagli della garanzia HP dal dispositivo."
-      },
-      "remote_multi_monitor": {
-        "name": "Selettore schermo (viewer)",
-        "description": "Scegli quale schermo visualizzare nel viewer del desktop remoto."
       }
+    }
+  },
+  "patchAdvisories": {
+    "title": "Avvisi sulle patch",
+    "description": "Versioni che falliscono sui dispositivi di più partner. I candidati compaiono qui per la revisione.",
+    "note": "I candidati sono calcolati per la revisione e non vengono applicati finché non sono attivati. Un avviso attivo viene mostrato a ogni partner che ha il pacchetto nel proprio parco fino alla scadenza o al ritiro.",
+    "loading": "Caricamento degli avvisi sulle patch",
+    "loadFailed": "Impossibile caricare gli avvisi sulle patch.",
+    "refreshFailed": "Impossibile aggiornare l'elenco. Viene mostrato l'ultimo risultato.",
+    "unauthorized": "Gli avvisi sulle patch sono disponibili solo agli amministratori della piattaforma.",
+    "empty": "Nessun avviso per ora.",
+    "columns": {
+      "package": "Pacchetto",
+      "version": "Versione",
+      "severity": "Gravità",
+      "state": "Stato",
+      "partners": "Partner",
+      "devices": "Dispositivi",
+      "expires": "Scade",
+      "actions": "Azioni"
+    },
+    "severity": {
+      "removes_app": "Rimuove l'app",
+      "fails_to_install": "Installazione non riuscita"
+    },
+    "state": {
+      "candidate": "Candidato",
+      "active": "Attivo",
+      "withdrawn": "Ritirato",
+      "expired": "Scaduto"
+    },
+    "activate": "Attiva",
+    "withdraw": "Ritira",
+    "activateRow": "Attiva {{packageId}} {{version}}",
+    "withdrawRow": "Ritira {{packageId}} {{version}}",
+    "activateConfirm": {
+      "title": "Attivare questo avviso?",
+      "message": "{{packageId}} {{version}} verrà mostrato come avviso di Breeze a ogni partner che ha questo pacchetto nel proprio parco."
+    },
+    "withdrawDialog": {
+      "title": "Ritira questo avviso",
+      "explain": "{{packageId}} {{version}} non viene più mostrato ai partner. Indica il motivo per il registro di controllo.",
+      "reasonLabel": "Motivo",
+      "reasonPlaceholder": "Perché questo avviso viene ritirato",
+      "reasonHint": "Almeno {{min}} caratteri.",
+      "submit": "Ritira avviso"
+    },
+    "toasts": {
+      "activated": "Avviso attivato per {{packageId}} {{version}}",
+      "withdrawn": "Avviso ritirato per {{packageId}} {{version}}",
+      "published": "Avviso approvato per la pubblicazione: {{packageId}} {{version}}",
+      "unpublished": "Approvazione di pubblicazione revocata per {{packageId}} {{version}}"
+    },
+    "errors": {
+      "mfaRequired": "Attivare o ritirare un avviso richiede una sessione con autenticazione a due fattori. Accedi di nuovo con il secondo fattore.",
+      "activateFailed": "Impossibile attivare l'avviso",
+      "withdrawFailed": "Impossibile ritirare l'avviso",
+      "publishFailed": "Impossibile approvare l'avviso per la pubblicazione",
+      "unpublishFailed": "Impossibile revocare l'approvazione di pubblicazione"
+    },
+    "publish": "Approva per la pubblicazione",
+    "unpublish": "Revoca approvazione",
+    "publishRow": "Approva {{packageId}} {{version}} per la pubblicazione",
+    "unpublishRow": "Revoca l'approvazione di pubblicazione di {{packageId}} {{version}}",
+    "publishedLabel": "Approvato per la pubblicazione",
+    "publishConfirm": {
+      "title": "Approvare questo avviso per la pubblicazione?",
+      "message": "{{packageId}} {{version}} sarà incluso alla prossima pubblicazione del feed di avvisi firmato. Ogni installazione di Breeze che scarica il feed metterà in attesa questa versione. La pubblicazione richiede comunque l'esecuzione del workflow del feed."
     }
   }
 }

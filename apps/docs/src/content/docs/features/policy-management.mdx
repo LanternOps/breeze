@@ -118,7 +118,7 @@ Each policy (or compliance rule within a Configuration Policy) declares an enfor
 |---|---|
 | `monitor` | Record the compliance status. No action is taken. |
 | `warn` | Record the compliance status and publish a `policy.violation` event. For a compliance rule in a Configuration Policy this raises a medium alert on the device, which resolves itself once the device is compliant again. |
-| `enforce` | Same as `warn` (the compliance alert is high severity), plus automatically trigger a remediation automation if one is configured. Falls back to `warn` behaviour if no remediation script or automation is linked. |
+| `enforce` | Same as `warn` (the compliance alert is high severity), plus automatically trigger a remediation automation if one is configured. Falls back to `warn` behaviour if no remediation script or automation is linked, or if the only remedy stored is a software deployment, which is not available yet. |
 
 Remediation is triggered only when enforcement is `enforce` **and** the device evaluates as `non_compliant`. The system resolves the remediation automation by:
 
@@ -227,6 +227,10 @@ GET /api/v1/policies/compliance/stats
 ```
 
 Returns aggregate compliance metrics across all policies (both legacy and Configuration Policy compliance rules). Optionally filter by `orgId`.
+
+The compliance counts of a Configuration Policy, here, in the summary below and on the policy's own page, cover the last result of each of its **current** rules on each device. Results of a rule that was removed or renamed are left out. A device that left the policy, for example because its assignment changed, keeps its last result in the numbers. For a policy of one organization, only devices that are in that organization count.
+
+The stats and the summary count active Configuration Policies that belong to an organization, with the rules those policies define themselves. Rules that a policy inherits from its parent are counted on the policy's own page and by the assistant. Policies in one organization that inherit from the same parent share the results of its rules, so do not add their numbers up.
 
 ```json
 {

@@ -10,6 +10,9 @@ import { edrProviderLabel } from '@/lib/edrProviders';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
+import { MissingValue } from '../shared/states/MissingValue';
+import { IncidentDeviceLink } from './IncidentDeviceLink';
+import { useDeviceNames } from './useDeviceNames';
 
 type IncidentSeverity = 'p1' | 'p2' | 'p3' | 'p4';
 type IncidentStatus = 'detected' | 'analyzing' | 'contained' | 'recovering' | 'closed';
@@ -28,6 +31,7 @@ interface IncidentFeedRow {
   severity: IncidentSeverity;
   edrStatus: string | null;
   status: string | null;
+  /** The device of a finding; for a tracked incident only the first affected one. */
   deviceId: string | null;
   detectedAt: string;
   trackedIncidentId: string | null;
@@ -94,6 +98,10 @@ export default function IncidentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [kindFilter, setKindFilter] = useState<FeedFilter>('');
+
+  // The feed does not say which organization a row belongs to, so the names are
+  // asked for across every organization the caller can see.
+  const deviceNameOf = useDeviceNames(rows.flatMap((row) => (row.deviceId ? [row.deviceId] : [])), null, rows);
 
   const fetchFeed = useCallback(async (page = 1) => {
     try {
@@ -219,6 +227,7 @@ export default function IncidentsPage() {
               <thead>
                 <tr className="border-b bg-muted/50">
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t('longTail.incidents.IncidentsPage.table.title')}</th>
+                  <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t('longTail.incidents.IncidentsPage.table.device')}</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t('longTail.incidents.IncidentsPage.table.source')}</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t('longTail.incidents.IncidentsPage.table.severity')}</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">{t('common:labels.status')}</th>
@@ -237,6 +246,20 @@ export default function IncidentsPage() {
                       }`}
                     >
                       <td className="px-4 py-3 font-medium text-foreground">{row.title}</td>
+                      <td className="px-4 py-3" data-testid={`incident-device-${row.sourceId}`}>
+                        {row.deviceId ? (
+                          <>
+                            <IncidentDeviceLink deviceId={row.deviceId} name={deviceNameOf(row.deviceId)} />
+                            {isTracked && (
+                              <span className="block text-xs text-muted-foreground">
+                                {t('longTail.incidents.IncidentsPage.anAffectedDevice')}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <MissingValue reason="notReported" />
+                        )}
+                      </td>
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${sourceBadgeClass(row.source)}`}>
                           {sourceLabel(row.source)}
@@ -279,7 +302,13 @@ export default function IncidentsPage() {
                                 {t('longTail.incidents.IncidentsPage.viewInSource', { source: sourceLabel(row.source) })}
                               </a>
                             ) : (
-                              <span className="text-xs text-muted-foreground">{t('longTail.incidents.IncidentsPage.promoteFromEdr')}</span>
+                              <a
+                                href="/security/edr"
+                                className="text-xs text-primary hover:underline"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                {t('longTail.incidents.IncidentsPage.promoteFromEdr')}
+                              </a>
                             )}
                           </div>
                         )}

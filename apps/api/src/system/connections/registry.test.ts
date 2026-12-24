@@ -204,6 +204,8 @@ const REVIEWED_PUBLIC_VARS: readonly string[] = [
   'OAUTH_RESOURCE_URL',
   'OPS_ALERT_EMAIL',
   'OPS_ALERT_LABEL',
+  'PATCH_ADVISORY_FEED_ENABLED',
+  'PATCH_ADVISORY_FEED_URL',
   'PORTAL_BASE_PATH',
   'PORTAL_ENTRA_CLIENT_ID',
   'PORTAL_GOOGLE_CLIENT_ID',
@@ -278,5 +280,25 @@ describe('flows entry follows the FLOWS_ENABLED default (on since #5221 R1)', ()
     [{ FLOWS_ENABLED: '0' }, 'disabled'],
   ] as const)('%j is %s', (env, expected) => {
     expect(flows.status(env as Record<string, string>).status).toBe(expected);
+  });
+});
+
+describe('patch-advisory-feed entry (#14137)', () => {
+  const feed = CONNECTION_REGISTRY.find((entry) => entry.id === 'patch-advisory-feed')!;
+  const RAW_KEY = Buffer.alloc(32, 7).toString('base64');
+  const URL_OK = 'https://feed.example.com/patch-advisories';
+  it.each([
+    [{}, 'disabled'],
+    [{ PATCH_ADVISORY_FEED_ENABLED: 'false', PATCH_ADVISORY_FEED_URL: URL_OK, PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'disabled'],
+    [{ PATCH_ADVISORY_FEED_ENABLED: 'maybe' }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: 'http://feed.example.com/x', PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: `${URL_OK}?instance=1`, PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK, PATCH_ADVISORY_FEED_PUBLIC_KEYS: 'not-a-key' }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK, RELEASE_ARTIFACT_MANIFEST_PUBLIC_KEYS: RAW_KEY }, 'misconfigured'],
+    [{ PATCH_ADVISORY_FEED_URL: URL_OK, PATCH_ADVISORY_FEED_PUBLIC_KEYS: RAW_KEY }, 'enabled'],
+  ] as const)('%j is %s', (env, expected) => {
+    expect(feed.status(env as Record<string, string>).status).toBe(expected);
   });
 });

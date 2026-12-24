@@ -36,6 +36,15 @@
       "toggle": "Monitör güncellenemedi"
     },
     "deleteConfirm": "{{name}} monitörü silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
+    "bulk": {
+      "codeNotFound": "Artık mevcut değil veya erişiminiz dışında",
+      "codeOwnershipForbidden": "Erişiminiz bunu değiştirmeye izin vermiyor",
+      "codeHasDependents": "Hâlâ kullanımda",
+      "codeValidationFailed": "Kayıtlı ayarlar artık geçerli değil",
+      "deleteConfirm": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır.",
+      "deleteConfirm_one": "{{formatted}} izleyici silinsin mi? Uyarı kuralı ve yanıt otomasyonu da kaldırılır.",
+      "deleteConfirm_other": "{{formatted}} izleyici silinsin mi? Uyarı kuralları ve yanıt otomasyonları da kaldırılır."
+    },
     "builtIn": "Yerleşik",
     "builtInHint": "Breeze tarafından sağlandı. Eşikleri düzenleyin, devre dışı bırakın veya silin; geri gelmez.",
     "recommended": {
@@ -157,7 +166,8 @@
       "generic": "Bir şeyler ters gitti",
       "invalidCondition": "Bazı koşul değerleri eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
       "invalidResponses": "Bazı yanıt ayarları eksik veya aralık dışında. Hiçbir şey kaydedilmedi.",
-      "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir."
+      "restartServiceRequiresName": "Hizmeti yeniden başlatmak bir hizmet adı gerektirir.",
+      "attachments": "Politika listesi yenilenemedi."
     },
     "saved": "Monitör kaydedildi",
     "deleted": "Monitör silindi",
@@ -237,6 +247,18 @@
       "replaceCustom": "Değiştir",
       "invalid": "Kurtarma koşulunun değerlerinden biri geçerli değil.",
       "customUnusable": "Bu koşul değerlendirilemiyor, bu nedenle bu monitörün uyarıları otomatik olarak çözülmeyecek. Düzeltmek için koşulu değiştirin."
+    },
+    "load": {
+      "notFound": "Bu monitör bulunamadı. Silinmiş olabilir.",
+      "noAccess": "Bu monitöre erişiminiz yok.",
+      "reloadFailed": "Monitör yeniden yüklenemedi. Değişiklikleriniz hâlâ formda."
+    },
+    "pickers": {
+      "scriptsFailed": "Komut dosyaları yüklenemedi.",
+      "softwareFailed": "Yazılım başlıkları yüklenemedi.",
+      "aiAgentsFailed": "Yapay zeka aracıları yüklenemedi.",
+      "truncated": "Yalnızca ilk {{shown}} kayıt listeleniyor.",
+      "unknownPolicy": "Bilinmeyen yükseltme politikası ({{id}})"
     }
   },
   "kinds": {
@@ -272,6 +294,9 @@
     "level": "Seviye",
     "sourcePattern": "Kaynak eşleşmesi",
     "messagePattern": "Mesaj eşleşmesi",
+    "eventIds": "Windows olay kimlikleri",
+    "eventIdsHint": "İsteğe bağlı. Virgülle ayrılmış, örneğin 4625, 4740. Yalnızca bu kimliklere sahip Windows olayları sayılır; tüm olayları saymak için boş bırakın.",
+    "eventIdsInvalid": "0 ile 65535 arasında, virgülle ayrılmış tam sayılar girin.",
     "countThreshold": "Olaylar",
     "windowMinutes": "Şu süre içinde (dakika)",
     "serviceName": "Servis adı",
@@ -410,7 +435,8 @@
       "attach": "Monitör eklenemedi",
       "detach": "Monitör kaldırılamadı",
       "linkedFeature": "Bu ilkenin monitörleri paylaşılan bir özellik ilkesinden geliyor. O ilkeyi düzenleyin veya başka bir ilke seçin.",
-      "loadMonitors": "Monitörler yüklenemedi."
+      "loadMonitors": "Monitörler yüklenemedi.",
+      "loadPolicies": "Yapılandırma politikaları yüklenemedi."
     },
     "partnerWideGroups": "Tüm kuruluşlar (iş ortağı genelinde)",
     "organizationGroups": "Kuruluş grupları"
@@ -456,7 +482,8 @@
     "errors": {
       "fetch": "Uyarı kuralları yüklenemedi",
       "convert": "Kural dönüştürülemedi"
-    }
+    },
+    "truncated": "Tüm kurallar listelenmiyor. Burada gösterilen kuralları dönüştürün, ardından kalanları görmek için bu listeyi yeniden açın."
   },
   "builtInRules": {
     "title": "Yerleşik uyarılar",
@@ -816,7 +843,8 @@
       "days_many": "~{{count}} gün",
       "capped": "180+ gün",
       "basis": "{{days}} günde %{{from}} seviyesinden %{{to}} seviyesine",
-      "learning": "En az 7 günlük okuma gerekiyor"
+      "learning": "En az 7 günlük okuma gerekiyor",
+      "historyTooLong": "Sarf malzemesi geçmişi okunamayacak kadar uzun"
     },
     "actions": {
       "setUp": "İzlemeyi ayarla",
@@ -826,7 +854,8 @@
     "empty": {
       "noPrinters": "Henüz yazıcı bulunamadı",
       "noPrintersHint": "Yazıcıları bulmak için bir ağ keşfi çalıştırın",
-      "noMatch": "Bu filtrelerle eşleşen yazıcı yok"
+      "noMatch": "Bu filtrelerle eşleşen yazıcı yok",
+      "runsOutUnknown": "Hangi yazıcıların 14 gün içinde tükeneceği bilinmiyor"
     },
     "truncated": "İlk {{count}} yazıcı gösteriliyor. Geri kalanını görmek için bir kuruluş seçin.",
     "error": "Yazıcılar yüklenemedi",
@@ -834,7 +863,8 @@
       "forbidden": "Bu kapsamdaki yazıcılara erişim izniniz yok."
     },
     "export": {
-      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın."
+      "truncated": "Bu dışa aktarma yalnızca ilk {{count}} yazıcıyı içerir. Kalanını dışa aktarmak için kuruluşu veya konumu daraltın.",
+      "noEstimates": "Bu dışa aktarmada bitiş tahmini yok: sarf malzemesi geçmişi okunamayacak kadar uzun."
     },
     "usage": {
       "period": {
@@ -900,6 +930,7 @@
       "partial": "Kısmi dönem",
       "replaced": "Değiştirilen sarf malzemeleri",
       "notes": "Sayaç notları"
-    }
+    },
+    "estimatesMissing": "Sarf malzemesi geçmişi okunamayacak kadar uzun, bu nedenle bitiş tahmini gösterilmiyor. Azalan sarf malzemeleri yalnızca seviyelerine göre sayılır. Tahminleri görmek için bir kuruluş veya site seçin."
   }
 }

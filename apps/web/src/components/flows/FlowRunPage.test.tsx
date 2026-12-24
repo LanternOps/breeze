@@ -70,6 +70,7 @@ describe('FlowRunPage', () => {
     expect(link.textContent).toBe('Nightly offline report');
     expect(screen.getByTestId('flow-run-status').textContent).toBe('Running');
     expect(screen.getByTestId('flow-run-org').textContent).toContain('Acme Corp');
+    expect(screen.getByTestId('flow-run-version').textContent).toBe('Revision 3 (publication 4)');
   });
 
   it('timeline greys an unreached step and nests three for-each items', async () => {

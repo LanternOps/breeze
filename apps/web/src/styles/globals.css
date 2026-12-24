@@ -37,6 +37,9 @@
    components' utilities (and the probe class the built-CSS test looks for)
    would otherwise never be emitted. */
 @source '../../../../packages/document-ui/src/**/*.{ts,tsx}';
+/* The browser remote desktop: without it the video's fit and actual-size
+   classes are missing with every test green. */
+@source '../../../../packages/remote-desktop-ui/src/**/*.{ts,tsx}';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -92,6 +95,15 @@
   --color-info-foreground: hsl(var(--info-foreground));
 
   --color-chart-neutral: hsl(var(--chart-neutral));
+
+  /* Only for the browser remote desktop (.remote-desktop-viewer). Names and
+     values are those of apps/viewer/src/index.css. */
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: #60a5fa;
+  --color-ok: #4ade80;
+  --color-pending: #facc15;
+  --color-retry: #fb923c;
+  --color-danger: #f87171;
 
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
@@ -34744,6 +34756,21 @@ html[data-toast-dock] {
   }
 }
 
+/* Toasts with a shared Drawer open (#14316). Drawer stamps data-toast-drawer on
+   <html> while any drawer is open. Drawer widths differ per call site and its
+   footer actions sit bottom-right, so there is no fixed side offset: at every
+   width the stack goes to the top right, under the drawer header and the
+   close-blocked reason bar below it (top 7rem), and clear of the footer.
+   Declared after the dock and rail rules on purpose:
+   the drawer's backdrop covers a dock and a rail, so when two apply the drawer
+   placement wins. */
+html[data-toast-drawer] {
+  --breeze-toast-top: 7rem;
+  --breeze-toast-bottom: auto;
+  --breeze-toast-right: 1.5rem;
+  --breeze-toast-left: auto;
+}
+
 /* Wisp companion layout (W01 #10211). The Wisp home and thread page are one
    conversation that fills the content area, composer at the bottom. <main>
    becomes a flex column only on those pages so the shell takes exactly the
@@ -34755,4 +34782,12 @@ main:has(> * > [data-wisp-shell]),
 main:has(> [data-wisp-shell]) {
   display: flex;
   flex-direction: column;
+}
+
+/* The shared remote desktop component is dark in both themes and brings the
+   native viewer's names: its `accent` is the blue of a main button, where the
+   dashboard's is a pale hover wash that would leave white labels unreadable. */
+.remote-desktop-viewer {
+  --accent: 221 83% 53%;
+  --border: 220 13% 91%;
 }

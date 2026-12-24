@@ -31,11 +31,15 @@ function stripOrgIdParam(): void {
  * Returns `true` while the page must hold its org-scoped fetches: the param
  * is still undecided, or a switch is under way. The param is read once, at
  * mount.
+ *
+ * `skip`, asked once at mount, leaves the param to another resolver: a site
+ * key in the hash names its own organization and wins (`useSiteFromHash`
+ * removes the param once the site resolves).
  */
-export function useOrgIdParamSwitch(destination: string): boolean {
+export function useOrgIdParamSwitch(destination: string, options: { skip?: () => boolean } = {}): boolean {
   const { t } = useTranslation('common');
   const [paramOrgId] = useState<string | null>(() =>
-    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('orgId'),
+    typeof window === 'undefined' || options.skip?.() ? null : new URLSearchParams(window.location.search).get('orgId'),
   );
   const [settled, setSettled] = useState(paramOrgId === null);
   const switching = useRef(false);

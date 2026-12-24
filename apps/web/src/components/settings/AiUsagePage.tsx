@@ -1,9 +1,10 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import { Bot, Coins, DollarSign, Flag, MessageSquare, Zap, Loader2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Bot, Coins, DollarSign, Flag, MessageSquare, Zap } from 'lucide-react';
 import { fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
+import { LoadingState, OrgRequiredState, ReadRegion, readBody, useRead } from '../shared/states';
 import AiUsageBreakdown from './aiModels/AiUsageBreakdown';
 import BuyCreditsLink from '../ai/BuyCreditsLink';
 import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
@@ -67,6 +68,13 @@ interface SessionRow {
   transcriptPurgedAt?: string | null;
 }
 
+type BudgetInput = Parameters<typeof withAiBudgetDefaults>[0];
+interface EffectiveSettings {
+  effective?: { aiBudgets?: BudgetInput };
+  aiBudgets?: BudgetInput;
+  locked?: string[];
+}
+
 /** Where the partner-wide copies of these fields are edited. */
 const PARTNER_AI_BUDGETS_HREF = '/settings/partner#ai-budgets';
 
@@ -102,66 +110,33 @@ const SOURCE_LABEL_KEYS = {
 
 export default function AiUsagePage() {
   const { t } = useTranslation('settings');
-  const [usage, setUsage] = useState<UsageData | null>(null);
-  const [sessions, setSessions] = useState<SessionRow[]>([]);
-  const [locked, setLocked] = useState<string[]>([]);
-  // The MERGED budget from effective-settings. The API never returns the raw
-  // `ai_budgets` row, so provenance is derived from `locked` plus a comparison
-  // against the shipped defaults — see `aiBudgetSource`.
-  const [effectiveBudget, setEffectiveBudget] = useState<EffectiveAiBudget | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [showFlaggedOnly, setShowFlaggedOnly] = useState(false);
   const { currentOrgId } = useOrgStore();
 
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      const sessionsUrl = showFlaggedOnly
-        ? '/ai/admin/sessions?limit=50&flagged=true'
-        : '/ai/admin/sessions?limit=50';
-      const [usageRes, sessionsRes, effRes] = await Promise.all([
-        fetchWithAuth('/ai/usage'),
-        fetchWithAuth(sessionsUrl),
-        currentOrgId
-          ? fetchWithAuth(`/orgs/organizations/${currentOrgId}/effective-settings`).catch((err) => {
-              console.warn('[AiUsagePage] Error fetching effective settings:', err);
-              return null;
-            })
-          : Promise.resolve(null),
-      ]);
-
-      if (usageRes.ok) {
-        setUsage(await usageRes.json());
-      }
-
-      if (sessionsRes.ok) {
-        const data = await sessionsRes.json();
-        setSessions(data.data || []);
-      }
-
-      // Locked fields + the merged budget (effective-settings), fetched in
-      // parallel above. Absent on All organizations: there is no org to merge.
-      // An answer without aiBudgets (an organization user without
-      // organizations:read gets only its session timeout, #13578) is no budget
-      // to show, not a budget of all defaults.
-      const effData = effRes && effRes.ok ? await effRes.json() : null;
-      const effBudget = effData?.effective?.aiBudgets ?? effData?.aiBudgets;
-      if (effBudget) {
-        setLocked(effData.locked || []);
-        setEffectiveBudget(withAiBudgetDefaults(effBudget));
-      } else {
-        setLocked([]);
-        setEffectiveBudget(null);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('aiUsagePage.failedToLoadData'));
-    } finally {
-      setLoading(false);
-    }
-  }, [showFlaggedOnly, currentOrgId]);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
+  // Each part has its own read, so that a failure is said where the figures or
+  // rows would stand. `scope` keeps the answers of two organizations apart.
+  const scope = currentOrgId ?? 'all';
+  const usageRead = useRead<UsageData>(`usage:${scope}`, async (_key, signal) =>
+    readBody(await fetchWithAuth('/ai/usage', { signal })));
+  const sessionsRead = useRead<{ data?: SessionRow[]; organizationRequired?: boolean }>(
+    `sessions:${scope}:${showFlaggedOnly}`,
+    async (_key, signal) =>
+      readBody(await fetchWithAuth(`/ai/admin/sessions?limit=50${showFlaggedOnly ? '&flagged=true' : ''}`, { signal })),
+  );
+  // Absent on All organizations: there is no org to merge the budget for.
+  const settingsRead = useRead<EffectiveSettings>(
+    currentOrgId ? `/orgs/organizations/${currentOrgId}/effective-settings` : null,
+    async (url, signal) => readBody(await fetchWithAuth(url, { signal })),
+  );
+  const usage = usageRead.data;
+  // The MERGED budget from effective-settings. The API never returns the raw
+  // `ai_budgets` row, so provenance is derived from `locked` plus a comparison
+  // against the shipped defaults — see `aiBudgetSource`. An answer without
+  // aiBudgets (an organization user without organizations:read gets only its
+  // session timeout, #13578) is no budget to show, not a budget of all defaults.
+  const effBudget = settingsRead.data?.effective?.aiBudgets ?? settingsRead.data?.aiBudgets;
+  const effectiveBudget = effBudget ? withAiBudgetDefaults(effBudget) : null;
+  const locked = effBudget ? (settingsRead.data?.locked ?? []) : [];
 
   const formatCost = (cents: number) => formatCurrency(cents / 100);
 
@@ -184,14 +159,6 @@ export default function AiUsagePage() {
         return formatNumber(b[field] as number);
     }
   };
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
 
   const formatTokens = (n: number) => n >= 1_000_000 ? `${formatNumber(n / 1_000_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}M` : n >= 1_000 ? `${formatNumber(n / 1_000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}K` : formatNumber(n);
 
@@ -228,49 +195,53 @@ export default function AiUsagePage() {
         )}
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {/* Stats cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          icon={DollarSign}
-          label={t('aiUsagePage.todaysCost')}
-          value={formatCost(usage?.daily.totalCostCents ?? 0)}
-          sub={usage?.budget?.dailyBudgetCents ? t('aiUsagePage.ofLimit', { limit: formatCost(usage.budget.dailyBudgetCents) }) : undefined}
-        />
-        <StatCard
-          icon={DollarSign}
-          label={t('aiUsagePage.monthlyCost')}
-          value={formatCost(usage?.monthly.totalCostCents ?? 0)}
-          sub={usage?.budget?.monthlyBudgetCents ? t('aiUsagePage.ofLimit', { limit: formatCost(usage.budget.monthlyBudgetCents) }) : undefined}
-        />
-        <StatCard
-          icon={MessageSquare}
-          label={t('aiUsagePage.messagesToday')}
-          value={String(usage?.daily.messageCount ?? 0)}
-        />
-        <StatCard
-          icon={Zap}
-          label={t('aiUsagePage.tokensThisMonth')}
-          value={formatTokens((usage?.monthly.inputTokens ?? 0) + (usage?.monthly.outputTokens ?? 0))}
-          sub={t('aiUsagePage.tokensInOut', {
-            input: formatTokens(usage?.monthly.inputTokens ?? 0),
-            output: formatTokens(usage?.monthly.outputTokens ?? 0)
-          })}
-        />
-        {usage?.credits && (
-          <StatCard
-            icon={Coins}
-            label={t('aiUsagePage.creditsRemaining')}
-            value={formatNumber(usage.credits.remaining)}
-            action={<BuyCreditsLink className="mt-1 inline-block text-xs font-medium text-primary underline underline-offset-2 hover:opacity-80" />}
-          />
+      <ReadRegion
+        read={usageRead}
+        label={t('aiUsagePage.aIUsageBudget')}
+        errorTitle={t('aiUsagePage.usageLoadFailed')}
+        layout="cards"
+        testId="ai-usage-figures"
+      >
+        {(data) => (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <StatCard
+              icon={DollarSign}
+              label={t('aiUsagePage.todaysCost')}
+              value={formatCost(data.daily.totalCostCents)}
+              sub={data.budget?.dailyBudgetCents ? t('aiUsagePage.ofLimit', { limit: formatCost(data.budget.dailyBudgetCents) }) : undefined}
+            />
+            <StatCard
+              icon={DollarSign}
+              label={t('aiUsagePage.monthlyCost')}
+              value={formatCost(data.monthly.totalCostCents)}
+              sub={data.budget?.monthlyBudgetCents ? t('aiUsagePage.ofLimit', { limit: formatCost(data.budget.monthlyBudgetCents) }) : undefined}
+            />
+            <StatCard
+              icon={MessageSquare}
+              label={t('aiUsagePage.messagesToday')}
+              value={String(data.daily.messageCount)}
+            />
+            <StatCard
+              icon={Zap}
+              label={t('aiUsagePage.tokensThisMonth')}
+              value={formatTokens((data.monthly.inputTokens) + (data.monthly.outputTokens))}
+              sub={t('aiUsagePage.tokensInOut', {
+                input: formatTokens(data.monthly.inputTokens),
+                output: formatTokens(data.monthly.outputTokens)
+              })}
+            />
+            {data.credits && (
+              <StatCard
+                icon={Coins}
+                label={t('aiUsagePage.creditsRemaining')}
+                value={formatNumber(data.credits.remaining)}
+                action={<BuyCreditsLink className="mt-1 inline-block text-xs font-medium text-primary underline underline-offset-2 hover:opacity-80" />}
+              />
+            )}
+          </div>
         )}
-      </div>
+      </ReadRegion>
 
       {visibleFiredRungs.length ? (
         <p data-testid="ai-budget-fired-rungs" className="text-xs text-muted-foreground">
@@ -339,6 +310,8 @@ export default function AiUsagePage() {
             })}
           </dl>
         </div>
+      ) : settingsRead.loading ? (
+        <LoadingState layout="block" testId="ai-effective-budget-loading" />
       ) : (
         // An org IS selected but effective-settings did not come back. Saying
         // "select an organization" here would be a lie, and rendering nothing
@@ -363,61 +336,73 @@ export default function AiUsagePage() {
             />
             {t('aiUsagePage.showFlaggedOnly')}</label>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40">
-              <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-4 py-2">{t('aiUsagePage.title')}</th>
-                <th className="px-4 py-2">{t('aiUsagePage.model')}</th>
-                <th className="px-4 py-2 text-right">{t('aiUsagePage.turns')}</th>
-                <th className="px-4 py-2 text-right">{t('aiUsagePage.cost')}</th>
-                <th className="px-4 py-2">{t('aiUsagePage.status')}</th>
-                <th className="px-4 py-2">{t('aiUsagePage.flagged')}</th>
-                <th className="px-4 py-2">{t('aiUsagePage.created')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map((s) => (
-                <tr key={s.id} className={`border-b last:border-0 hover:bg-muted/20 ${s.flaggedAt ? 'border-l-2 border-l-amber-500' : ''}`}>
-                  <td className="px-4 py-2.5 truncate max-w-[200px]" data-testid={`ai-usage-session-title-${s.id}`}>
-                    {s.title || (s.transcriptPurgedAt ? t('ai:transcriptRetention.removedLabel') : t('aiUsagePage.untitled'))}
-                  </td>
-                  <td className="px-4 py-2.5 text-muted-foreground text-xs">{s.model.split('-').slice(0, 2).join(' ')}</td>
-                  <td className="px-4 py-2.5 text-right">{s.turnCount}</td>
-                  <td className="px-4 py-2.5 text-right">{formatCost(s.totalCostCents)}</td>
-                  <td className="px-4 py-2.5">
-                    <span className={`inline-block rounded-full px-2 py-0.5 text-xs ${
-                      s.status === 'active' ? 'bg-green-500/20 text-green-400' :
-                      s.status === 'closed' ? 'bg-gray-500/20 text-gray-400' :
-                      'bg-yellow-500/20 text-yellow-400'
-                    }`}>
-                      {s.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-2.5">
-                    {s.flaggedAt ? (
-                      <span
-                        className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400"
-                        title={s.flagReason || 'Flagged'}
-                      >
-                        <Flag className="h-3 w-3" />
-                        {t('aiUsagePage.flagged')}</span>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-2.5 text-muted-foreground text-xs">
-                    {formatDateTime(s.createdAt)}
-                  </td>
-                </tr>
-              ))}
-              {sessions.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
-                    {t('aiUsagePage.noAISessionsYet')}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <ReadRegion
+          read={sessionsRead}
+          label={t('aiUsagePage.recentSessions')}
+          errorTitle={t('aiUsagePage.sessionsLoadFailed')}
+          layout="rows"
+          testId="ai-usage-sessions"
+        >
+          {({ data: rows = [], organizationRequired }) =>
+            organizationRequired ? (
+              <OrgRequiredState description={t('aiUsagePage.selectOrgForSessions')} testId="ai-usage-sessions-org-required" />
+            ) : rows.length === 0 ? (
+              <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                {showFlaggedOnly ? t('aiUsagePage.noFlaggedSessions') : t('aiUsagePage.noAISessionsYet')}
+              </p>
+            ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-muted/40">
+                      <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="px-4 py-2">{t('aiUsagePage.title')}</th>
+                        <th className="px-4 py-2">{t('aiUsagePage.model')}</th>
+                        <th className="px-4 py-2 text-right">{t('aiUsagePage.turns')}</th>
+                        <th className="px-4 py-2 text-right">{t('aiUsagePage.cost')}</th>
+                        <th className="px-4 py-2">{t('aiUsagePage.status')}</th>
+                        <th className="px-4 py-2">{t('aiUsagePage.flagged')}</th>
+                        <th className="px-4 py-2">{t('aiUsagePage.created')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((s) => (
+                        <tr key={s.id} className={`border-b last:border-0 hover:bg-muted/20 ${s.flaggedAt ? 'border-l-2 border-l-amber-500' : ''}`}>
+                          <td className="px-4 py-2.5 truncate max-w-[200px]" data-testid={`ai-usage-session-title-${s.id}`}>
+                            {s.title || (s.transcriptPurgedAt ? t('ai:transcriptRetention.removedLabel') : t('aiUsagePage.untitled'))}
+                          </td>
+                          <td className="px-4 py-2.5 text-muted-foreground text-xs">{s.model.split('-').slice(0, 2).join(' ')}</td>
+                          <td className="px-4 py-2.5 text-right">{s.turnCount}</td>
+                          <td className="px-4 py-2.5 text-right">{formatCost(s.totalCostCents)}</td>
+                          <td className="px-4 py-2.5">
+                            <span className={`inline-block rounded-full px-2 py-0.5 text-xs ${
+                              s.status === 'active' ? 'bg-green-500/20 text-green-400' :
+                              s.status === 'closed' ? 'bg-gray-500/20 text-gray-400' :
+                              'bg-yellow-500/20 text-yellow-400'
+                            }`}>
+                              {s.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {s.flaggedAt ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 text-xs text-amber-400"
+                                title={s.flagReason || 'Flagged'}
+                              >
+                                <Flag className="h-3 w-3" />
+                                {t('aiUsagePage.flagged')}</span>
+                            ) : null}
+                          </td>
+                          <td className="px-4 py-2.5 text-muted-foreground text-xs">
+                            {formatDateTime(s.createdAt)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+            )
+          }
+        </ReadRegion>
       </div>
     </div>
   );

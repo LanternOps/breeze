@@ -69,6 +69,7 @@ import {
   prepareDeviceListQuery,
   readDeviceListRows,
   withoutProjectionValues,
+  withoutVmGuestTotal,
 } from './run';
 import type { DeviceListAuth, DeviceListPermissions } from './scope';
 
@@ -391,8 +392,16 @@ function projectionCell(value: unknown): Cell {
   return typeof named?.name === 'string' ? named.name : null;
 }
 
-const projectionValue = (row: DeviceSummary, column: ExportProjectionColumn): Cell =>
-  projectionCell(record(record(row.projections)?.[column.projection])?.[column.field]);
+function projectionValue(row: DeviceSummary, column: ExportProjectionColumn): Cell {
+  const values = record(record(row.projections)?.[column.projection]);
+  if (!values) return null;
+  const projection = own(DEVICE_LIST_PROJECTIONS, column.projection);
+  const composed = projection?.exportCell && own(projection.exportCell, column.field);
+  if (composed) return composed(values);
+  const cell = projectionCell(values[column.field]);
+  if (cell !== null) return cell;
+  return (projection?.exportEmpty && own(projection.exportEmpty, column.field)?.(values)) ?? null;
+}
 
 /** Read at call time, not import time, so a module that mocks the schema can still import this one. */
 const idColumn = (cls: DeviceRowClass) => ({ agent: devices.id, network: discoveredAssets.id, manual: manualAssets.id })[cls];
@@ -442,7 +451,7 @@ export async function runDeviceListExport(
   const clock = options.clock ?? Date.now;
   const deadline = clock() + DEVICE_LIST_EXPORT_DEADLINE_MS;
   const projectionColumns = exportProjectionColumns(body.query.include, body.projectionColumns);
-  const prepared = await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock);
+  const prepared = withoutVmGuestTotal(await prepareDeviceListQuery(auth, permissions, body.query, deadline, clock));
   let compiled = projectionColumns.length > 0 ? prepared : withoutProjectionValues(prepared);
   if (body.rowIds) compiled = narrowBranches(compiled, rowIdConditions(body.rowIds));
 

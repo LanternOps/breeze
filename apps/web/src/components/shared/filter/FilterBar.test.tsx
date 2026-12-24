@@ -1,0 +1,466 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { FilterFieldDefinition } from '@breeze/shared';
+import { CLOSED, FIELDS, Host, IMPORTED, OPEN, PRINTER, and, newSeen, or } from './testHost';
+import type { FilterBarProps, FilterBarState, FilterSupports, QuickFilter } from './types';
+
+const CHIPS: QuickFilter[] = [
+  { id: 'open', label: 'Open', count: 0, condition: OPEN },
+  { id: 'closed', label: 'Closed', count: 1200, condition: CLOSED },
+  { id: 'imported', label: 'Imported', condition: IMPORTED },
+];
+
+function show(props: Partial<FilterBarProps> = {}, initial: Partial<FilterBarState> = {}) {
+  const seen = newSeen();
+  render(<Host seen={seen} initial={initial} quickFilters={CHIPS} {...props} />);
+  return seen;
+}
+const get = (id: string) => screen.getByTestId(`bar-${id}`);
+const query = (id: string) => screen.queryByTestId(`bar-${id}`);
+const follows = (a: HTMLElement, b: HTMLElement) =>
+  Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+function narrowWindow() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query.includes('max-width'),
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('FilterBar: the row', () => {
+  it('draws search, quick chips, Add filter, Groups, Advanced in that order', () => {
+    show({ groups: { menu: () => <button data-testid="groups">Groups</button> }, end: <span data-testid="end" /> });
+    const order = [get('search'), get('quick'), get('add'), screen.getByTestId('groups'), get('advanced'), screen.getByTestId('end')];
+    for (let i = 1; i < order.length; i++) expect(follows(order[i - 1]!, order[i]!)).toBe(true);
+    expect(screen.getByRole('group', { name: 'Quick filters' })).toBe(get('quick'));
+  });
+
+  it('leaves out what the page does not offer', () => {
+    show({ search: false, advanced: false, quickFilters: undefined });
+    for (const id of ['search', 'quick', 'advanced', 'active', 'filters']) expect(query(id)).toBeNull();
+  });
+
+  it('the preset chip is first in the active row', () => {
+    show({ presetChip: { label: 'My queue' } }, { filter: and(PRINTER) });
+    const row = get('active');
+    expect(row.firstElementChild).toBe(get('preset'));
+    expect(within(get('preset')).queryByRole('button')).toBeNull();
+    expect(follows(get('preset'), get('chip-subject'))).toBe(true);
+  });
+
+  it('hands the group menu the filter as it is and tells it of an unreadable link', () => {
+    const menu = vi.fn((_props: unknown) => null);
+    show({ groups: { menu, ruleBlockedReason: 'Not here' } }, { unreadable: true });
+    expect(menu.mock.lastCall![0]).toMatchObject({ value: null, unreadable: true, ruleBlockedReason: 'Not here' });
+  });
+
+  it('says that the link cannot be read, and Clear lets it go', async () => {
+    show({}, { unreadable: true });
+    expect(get('unreadable')).toHaveTextContent('Filter cannot be read');
+    await userEvent.click(get('clear'));
+    expect(query('unreadable')).toBeNull();
+  });
+});
+
+describe('FilterBar: a field that a row can have several times', () => {
+  it('a second choice is a condition of its own', async () => {
+    const groupId: FilterFieldDefinition = {
+      key: 'groupId', label: 'Group', category: 'device', categoryLabel: 'Device', type: 'enum', operators: ['equals', 'in'],
+      enumValues: ['a', 'b'], enumLabels: { a: 'Alpha', b: 'Beta' },
+    };
+    const [alpha, beta] = (['a', 'b'] as const).map((value) => ({ field: 'groupId', operator: 'equals' as const, value }));
+    const seen = show({ fields: [groupId], quickFilters: [] }, { filter: and(beta!) });
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-groupId'));
+    expect(seen.filter).toEqual(and(beta!, alpha!));
+  });
+});
+
+describe('FilterBar: quick chips', () => {
+  it('a quick chip is a toggle with aria-pressed', async () => {
+    const seen = show();
+    expect(get('quick-open')).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(get('quick-open'));
+    expect(get('quick-open')).toHaveAttribute('aria-pressed', 'true');
+    expect(seen.filter).toEqual(and(OPEN));
+    // One choice per field: the other value takes its place.
+    await userEvent.click(get('quick-closed'));
+    expect(seen.filter).toEqual(and(CLOSED));
+    await userEvent.click(get('quick-imported'));
+    expect(seen.filter).toEqual(and(CLOSED, IMPORTED));
+    await userEvent.click(get('quick-closed'));
+    await userEvent.click(get('quick-imported'));
+    expect(seen.filter).toBeNull();
+  });
+
+  it('draws a chip whose count is 0', () => {
+    show();
+    expect(get('quick-open')).toHaveTextContent('Open (0)');
+    expect(get('quick-closed')).toHaveTextContent('Closed (1,200)');
+    expect(get('quick-imported')).toHaveTextContent(/^Imported$/);
+  });
+
+  it('sets and clears what a chip requires with it, and turns off the chips it excludes', async () => {
+    const chips: QuickFilter[] = [
+      { id: 'stale', label: 'Stale', condition: OPEN, requires: [IMPORTED] },
+      { id: 'closed', label: 'Closed', condition: CLOSED },
+      { id: 'printer', label: 'Printer', condition: PRINTER, excludes: ['stale'] },
+    ];
+    const seen = show({ quickFilters: chips });
+    await userEvent.click(get('quick-stale'));
+    expect(seen.filter).toEqual(and(OPEN, IMPORTED));
+    // Replacing the chip's own condition takes what it required too.
+    await userEvent.click(get('quick-closed'));
+    expect(seen.filter).toEqual(and(CLOSED));
+    await userEvent.click(get('quick-stale'));
+    await userEvent.click(get('quick-printer'));
+    expect(seen.filter).toEqual(and(PRINTER));
+  });
+
+  it('narrows an OR filter instead of rewriting it', async () => {
+    const either = or(PRINTER, IMPORTED);
+    const seen = show({}, { filter: either });
+    // Imported is one way to match, not something every row meets.
+    expect(get('quick-imported')).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(get('quick-open'));
+    expect(seen.filter).toEqual(and(either, OPEN));
+  });
+
+  it('a chip that asks for one of a list of values keeps its operator and turns off again', async () => {
+    const only: QuickFilter = { id: 'one', label: 'One', condition: { field: 'stage', operator: 'in', value: ['open'] } };
+    const seen = show({ quickFilters: [only] });
+    await userEvent.click(get('quick-one'));
+    expect(seen.filter).toEqual(and(only.condition));
+    expect(get('quick-one')).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(get('quick-one'));
+    expect(seen.filter).toBeNull();
+  });
+
+  it('offers no chip on a hidden field', () => {
+    show({ hiddenFields: ['stage'] });
+    expect(query('quick-open')).toBeNull();
+    expect(get('quick-imported')).toBeInTheDocument();
+  });
+});
+
+describe('FilterBar: search', () => {
+  it('search waits 300 ms and names its scope', () => {
+    vi.useFakeTimers();
+    const seen = show();
+    const box = screen.getByRole('textbox', { name: 'Search tickets by subject' });
+    expect(box).toHaveAttribute('placeholder', 'Search tickets by subject');
+    fireEvent.change(box, { target: { value: 'pri' } });
+    act(() => vi.advanceTimersByTime(200));
+    fireEvent.change(box, { target: { value: 'print' } });
+    act(() => vi.advanceTimersByTime(299));
+    expect(seen.searches).toEqual([]);
+    act(() => vi.advanceTimersByTime(1));
+    expect(seen.searches).toEqual(['print']);
+  });
+
+  it('Escape clears a non-empty search', () => {
+    vi.useFakeTimers();
+    const outer = vi.fn();
+    const seen = newSeen();
+    render(
+      <div onKeyDown={outer}>
+        <Host seen={seen} initial={{ search: 'print' }} />
+      </div>,
+    );
+    fireEvent.change(get('search'), { target: { value: 'printer' } });
+    fireEvent.keyDown(get('search'), { key: 'Escape' });
+    expect(seen.searches).toEqual(['']);
+    expect(get('search')).toHaveValue('');
+    expect(outer).not.toHaveBeenCalled();
+    // The text that was waiting never arrives.
+    act(() => vi.advanceTimersByTime(1000));
+    expect(seen.searches).toEqual(['']);
+    // Empty: Escape is left to whatever is around the bar.
+    fireEvent.keyDown(get('search'), { key: 'Escape' });
+    expect(outer).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['a', ''])('Clear drops a search still waiting (applied: "%s")', (applied) => {
+    vi.useFakeTimers();
+    const seen = show({}, { filter: and(PRINTER), search: applied });
+    fireEvent.change(get('search'), { target: { value: 'ab' } });
+    fireEvent.click(get('clear'));
+    expect(get('search')).toHaveValue('');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(seen).toMatchObject({ filter: null, search: '', searches: [] });
+  });
+});
+
+describe('FilterBar: Add filter', () => {
+  it('lists the fields it was given by category, finds them, and offers no hidden one', async () => {
+    show({ hiddenFields: ['imported'], deviceFields: [{ ...FIELDS[0]!, key: 'device.name', label: 'Device name', category: 'device', categoryLabel: 'Device' }] });
+    await userEvent.click(get('add'));
+    const list = get('fields');
+    expect(within(list).getAllByRole('region').map((el) => el.getAttribute('aria-label'))).toEqual(['Ticket', 'People', 'Device']);
+    expect(query('field-imported')).toBeNull();
+    // No device catalog of its own.
+    expect(query('field-hostname')).toBeNull();
+    await userEvent.type(get('fields-search'), 'requ');
+    expect(within(list).getAllByRole('listitem').map((el) => el.textContent)).toEqual(['Requester']);
+  });
+
+  it('a text field waits for its value; one that starts with a value applies at once', async () => {
+    const seen = show();
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-subject'));
+    expect(seen.filter).toBeNull();
+    await userEvent.type(within(get('chip-subject-editor')).getByRole('textbox'), 'ink');
+    await userEvent.click(get('chip-subject-apply'));
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'ink' }));
+    expect(get('chip-subject')).toHaveFocus();
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-imported'));
+    expect(seen.filter?.conditions).toHaveLength(2);
+  });
+
+  it('a new field left without a value is dropped', async () => {
+    const seen = show();
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-subject'));
+    await userEvent.click(document.body);
+    expect(seen.filter).toBeNull();
+    expect(query('active')).toBeNull();
+  });
+
+  it('adds a field that only takes a list with that operator', async () => {
+    const stage = { ...FIELDS[1]!, operators: ['in' as const] };
+    const supports: FilterSupports = (g) =>
+      g.conditions.every((c) => c.operator === 'in') ? { ok: true } : { ok: false, unsupported: [{ path: [0], reason: 'List only' }] };
+    const seen = show({ fields: [stage], supports, quickFilters: undefined });
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-stage'));
+    if (query('chip-stage-editor')) {
+      await userEvent.click(within(get('chip-stage-editor')).getAllByRole('checkbox')[0]!);
+      await userEvent.click(get('chip-stage-apply'));
+    }
+    expect(seen.filter).toEqual(and({ field: 'stage', operator: 'in', value: ['open'] }));
+  });
+
+  it('draws the page footer under the value, for that field', async () => {
+    show({ valueFooter: (field) => `about ${field.key}` }, { filter: and(PRINTER) });
+    await userEvent.click(get('chip-subject'));
+    expect(get('chip-subject-editor')).toHaveTextContent('about subject');
+  });
+});
+
+describe('FilterBar: what the page can send', () => {
+  /** One stage, no other operator on it, and never a requester. */
+  const supports: FilterSupports = (group) => {
+    const unsupported = group.conditions.flatMap((c, i) => {
+      if ('conditions' in c) return [{ path: [i], reason: 'No groups here' }];
+      if (c.field === 'requester') return [{ path: [i], reason: 'No requester here' }];
+      if (c.field !== 'stage') return [];
+      const many = Array.isArray(c.value) && c.value.length > 1;
+      return c.operator === 'notEquals' || many ? [{ path: [i], reason: 'One stage only' }] : [];
+    });
+    return unsupported.length === 0 ? { ok: true } : { ok: false, unsupported };
+  };
+
+  it('does not offer a field, operator or second value supports refuses', async () => {
+    const seen = show({ supports }, { filter: and({ field: 'stage', operator: 'in', value: ['open'] }) });
+    await userEvent.click(get('add'));
+    expect(query('field-requester')).toBeNull();
+    expect(get('field-subject')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+
+    await userEvent.click(get('chip-stage'));
+    const editor = within(get('chip-stage-editor'));
+    expect(editor.getAllByRole('option').map((o) => (o as HTMLOptionElement).value)).toEqual(['equals', 'in']);
+    expect(editor.getAllByRole('checkbox')).toHaveLength(1);
+    // With the first value taken away, either may be chosen.
+    await userEvent.click(editor.getByRole('checkbox'));
+    expect(editor.getAllByRole('checkbox')).toHaveLength(2);
+    expect(seen.filter).toEqual(and({ field: 'stage', operator: 'in', value: ['open'] }));
+  });
+
+  it('judges the whole group, not one condition', async () => {
+    // Imported and a subject are each fine alone, not together.
+    const either: FilterSupports = (group) => {
+      const keys = group.conditions.map((c) => ('field' in c ? c.field : ''));
+      return keys.includes('imported') && keys.includes('subject')
+        ? { ok: false, unsupported: [{ path: [], reason: 'Not together' }] }
+        : { ok: true };
+    };
+    const seen = show({ supports: either });
+    await userEvent.click(get('add'));
+    expect(get('field-subject')).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(get('quick-imported'));
+    expect(seen.filter).toEqual(and(IMPORTED));
+    await userEvent.click(get('add'));
+    expect(query('field-subject')).toBeNull();
+    expect(get('field-stage')).toBeInTheDocument();
+  });
+
+  it('a filter refused already still offers what adds no refusal', async () => {
+    show({ supports }, { filter: and({ field: 'requester', operator: 'contains', value: 'x' }) });
+    await userEvent.click(get('add'));
+    expect(get('field-subject')).toBeInTheDocument();
+    expect(query('field-requester')).toBeNull();
+  });
+});
+
+describe('FilterBar: Advanced', () => {
+  it('shows the whole filter, keeps a half-built row to itself, and starts from a field of the list', async () => {
+    const seen = show({ quickFilters: undefined }, { filter: or(PRINTER, IMPORTED) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    expect(panel.getAllByRole('button', { name: 'Subject' })).toHaveLength(2);
+    expect(seen.filter).toEqual(or(PRINTER, IMPORTED));
+    await userEvent.type(panel.getAllByRole('textbox')[1]!, 'x');
+    expect(seen.filter).toEqual(or(PRINTER, IMPORTED, { ...PRINTER, value: 'x' }));
+  });
+
+  it('an applied edit keeps the row being typed in and another one still without a value', async () => {
+    const seen = show({ quickFilters: undefined }, { filter: and(PRINTER) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    const first = panel.getAllByRole('textbox')[0]!;
+    await userEvent.type(first, 's 2');
+    expect(seen.filter).toEqual(and({ ...PRINTER, value: 'printers 2' }));
+    expect(first).toHaveFocus();
+    expect(panel.getAllByRole('textbox')).toHaveLength(2);
+  });
+
+  it('two choices on a field are still either of them beside a row on it without a value', async () => {
+    const OWNER = { key: 'owner', label: 'Owner', category: 'people', categoryLabel: 'People', type: 'string', operators: ['equals', 'in'] } as FilterFieldDefinition;
+    const ann = { field: 'owner', operator: 'equals', value: 'ann' } as const;
+    const seen = show({ fields: [OWNER], quickFilters: undefined }, { filter: and(ann) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    await userEvent.type(panel.getAllByRole('textbox')[1]!, 'bob');
+    expect(seen.filter).toEqual(and({ field: 'owner', operator: 'in', value: ['ann', 'bob'] }));
+    expect(panel.getAllByRole('textbox')).toHaveLength(3);
+    // Without it the rows say what the list shows: one row, either of the two.
+    await userEvent.click(panel.getAllByTitle('Remove condition')[2]!);
+    expect(seen.filter).toEqual(and({ field: 'owner', operator: 'in', value: ['ann', 'bob'] }));
+    expect(panel.getAllByTitle('Remove condition')).toHaveLength(1);
+  });
+
+  it('follows a change made elsewhere', async () => {
+    show({}, { filter: and(PRINTER) });
+    await userEvent.click(get('advanced'));
+    await userEvent.click(get('chip-subject-remove'));
+    expect(within(get('advanced-panel')).getByRole('textbox')).toHaveValue('');
+  });
+
+  it('two stages under AND become one choice of either', async () => {
+    const seen = show({}, { filter: and(CLOSED) });
+    await userEvent.click(get('advanced'));
+    const panel = within(get('advanced-panel'));
+    await userEvent.click(panel.getByRole('button', { name: 'Condition' }));
+    await userEvent.click(panel.getByRole('button', { name: 'Subject' }));
+    await userEvent.click(within(screen.getAllByText('Ticket')[0]!.parentElement!).getByText('Stage'));
+    // The new row starts at the first stage; closed AND open would match nothing.
+    expect(seen.filter).toEqual(and({ field: 'stage', operator: 'in', value: ['closed', 'open'] }));
+    expect(panel.getAllByRole('button', { name: 'Stage' })).toHaveLength(1);
+  });
+});
+
+describe('FilterBar: keyboard and announcements', () => {
+  it('Escape closes the popover and returns focus', async () => {
+    const outer = vi.fn();
+    const seen = newSeen();
+    render(
+      <div onKeyDown={(e) => e.key === 'Escape' && outer()}>
+        <Host seen={seen} initial={{ filter: and(PRINTER) }} />
+      </div>,
+    );
+    await userEvent.click(get('add'));
+    expect(get('fields-search')).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(query('fields')).toBeNull();
+    expect(get('add')).toHaveFocus();
+
+    await userEvent.click(get('chip-subject'));
+    await userEvent.type(within(get('chip-subject-editor')).getByRole('textbox'), 's');
+    await userEvent.keyboard('{Escape}');
+    expect(query('chip-subject-editor')).toBeNull();
+    expect(get('chip-subject')).toHaveFocus();
+    // Escape leaves the condition as it was.
+    expect(seen.filter).toEqual(and(PRINTER));
+
+    // A field just added: Escape drops it.
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-requester'));
+    await userEvent.keyboard('{Escape}');
+    expect(query('chip-requester')).toBeNull();
+    expect(get('add')).toHaveFocus();
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('announces added, removed and cleared in a polite region', async () => {
+    show();
+    const live = get('live');
+    expect(live).toHaveAttribute('aria-live', 'polite');
+    await userEvent.click(get('quick-open'));
+    expect(live).toHaveTextContent('Filter added: Stage is Open');
+    await userEvent.click(get('chip-stage-remove'));
+    expect(live).toHaveTextContent('Filter removed');
+    await userEvent.click(get('quick-open'));
+    const first = live.firstElementChild;
+    await userEvent.click(get('quick-closed'));
+    // Each message is a new node, so the same words are read again.
+    expect(live.firstElementChild).not.toBe(first);
+    await userEvent.click(get('clear'));
+    expect(live).toHaveTextContent('Filters cleared');
+    expect(get('add')).toHaveFocus();
+  });
+
+  it('adds no global shortcut', async () => {
+    const seen = show({}, { filter: and(PRINTER) });
+    const before = document.activeElement;
+    for (const init of [{ key: '/' }, { key: '?' }, { key: 's', ctrlKey: true }, { key: 'k', metaKey: true }, { key: 'Escape' }]) {
+      const event = new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(document.activeElement).toBe(before);
+    expect(seen.filter).toEqual(and(PRINTER));
+  });
+
+  it('below sm one Filters button opens the same controls in a Drawer', async () => {
+    narrowWindow();
+    const seen = show(
+      { groups: { menu: ({ onApply }) => <button data-testid="groups" onClick={() => onApply(and(IMPORTED))}>Groups</button> } },
+      { filter: and(PRINTER) },
+    );
+    expect(get('search')).toBeInTheDocument();
+    expect(get('quick')).toBeInTheDocument();
+    expect(get('chip-subject')).toBeInTheDocument();
+    for (const id of ['add', 'advanced']) expect(query(id)).toBeNull();
+    expect(screen.queryByTestId('groups')).toBeNull();
+    expect(get('filters')).toHaveTextContent('Filters (1 active)');
+
+    await userEvent.click(get('filters'));
+    const drawer = screen.getByRole('dialog', { name: 'Filters' });
+    for (const el of [get('add'), get('advanced'), screen.getByTestId('groups')]) expect(drawer).toContainElement(el);
+    await userEvent.click(get('advanced'));
+    expect(drawer).toContainElement(get('advanced-panel'));
+    // A field chosen here closes the drawer, and its editor opens in the bar.
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-requester'));
+    expect(query('drawer')).toBeNull();
+    const value = within(get('chip-requester-editor')).getByRole('textbox');
+    await userEvent.type(value, 'ann');
+    await userEvent.keyboard('{Escape}');
+    expect(get('filters')).toHaveFocus();
+    expect(seen.filter).toEqual(and(PRINTER));
+  });
+});

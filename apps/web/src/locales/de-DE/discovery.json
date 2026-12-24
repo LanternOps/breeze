@@ -88,7 +88,9 @@
     },
     "filters": {
       "profile": "Profil",
-      "subnet": "Subnetz"
+      "subnet": "Subnetz",
+      "noAddress": "Keine Adresse",
+      "otherSubnets": "Andere Subnetze"
     },
     "loading": "Entdeckte Assets werden geladen...",
     "monitored": "Überwacht",
@@ -155,12 +157,13 @@
       "loadProfileDetails": "Profildetails konnten nicht geladen werden",
       "loadProfileDetailsHttp": "Profildetails konnten nicht geladen werden (HTTP {{status}})",
       "profileDeletedRefresh": "Dieses Profil wurde möglicherweise gelöscht. Bitte aktualisieren Sie die Seite.",
-      "profileDetailsUnavailable": "Profildetail-Endpunkt nicht verfügbar. SNMP Zugangsdaten können möglicherweise nicht geladen werden.",
       "runProfile": "Das Erkennungsprofil „{{name}}“ konnte nicht ausgeführt werden.",
       "saveProfile": "Profil konnte nicht gespeichert werden",
       "selectSite": "Bitte wählen Sie eine Standort für dieses Discovery-Profil aus.",
       "snmpAuthPassphrase": "SNMPv3-Authentifizierungspassphrase ist erforderlich.",
-      "snmpUsername": "SNMPv3-Benutzername ist erforderlich."
+      "snmpUsername": "SNMPv3-Benutzername ist erforderlich.",
+      "profileChanged": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Formular zeigt jetzt den gespeicherten Stand: Nehmen Sie Ihre Änderungen erneut vor.",
+      "profileChangedUnread": "Jemand anderes hat dieses Profil geändert, deshalb wurden Ihre Änderungen nicht gespeichert. Das Profil konnte nicht erneut gelesen werden: Schließen Sie dieses Formular und öffnen Sie es erneut."
     },
     "modal": {
       "closeAria": "Profileinstellungen modal schließen",
@@ -222,6 +225,10 @@
       "friday": "Freitag",
       "saturday": "Samstag",
       "sunday": "Sonntag"
+    },
+    "siteJumpOffs": {
+      "networkMap": "Netzwerkkarte",
+      "networkAssets": "Netzwerkgeräte"
     }
   },
   "discoveryProfileForm": {
@@ -238,7 +245,9 @@
       "hourly": "Stündlich",
       "interval": "Benutzerdefiniertes Intervall",
       "monthly": "Monatlich",
-      "weekly": "Wöchentlich"
+      "weekly": "Wöchentlich",
+      "manual": "Manuell (nur bei Start von Hand)",
+      "stored": "Beibehalten: {{schedule}}"
     },
     "days": {
       "monday": "Montag",
@@ -290,11 +299,15 @@
     },
     "schedule": {
       "description": "Legen Sie fest, wann Erkennungsjobs ausgeführt werden sollen.",
-      "title": "Zeitplan"
+      "title": "Zeitplan",
+      "manualHelp": "Dieses Profil hat keinen Zeitplan. Es scannt nur, wenn jemand es startet.",
+      "storedHelp": "Der gespeicherte Zeitplan ist {{schedule}}. Dieses Formular hat keine Felder dafür. Er bleibt unverändert, solange Sie kein anderes Intervall wählen."
     },
     "snmp": {
       "description": "Anmeldeinformationen, die für SNMP Discovery-Probes verwendet werden.",
-      "title": "SNMP Einstellungen"
+      "title": "SNMP Einstellungen",
+      "reentry": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Geben Sie die gespeicherten SNMP-Geheimnisse vor dem Speichern erneut ein oder entfernen Sie sie.",
+      "reentryElsewhere": "Dieses Profil wird Adressen scannen, die es bisher nicht gescannt hat. Daher müssen die gespeicherten SNMP-Geheimnisse erneut eingegeben werden. Für einige davon hat dieses Formular kein Feld: Ändern Sie die Subnetze oder den Standort zusammen mit den Geheimnissen über die API."
     },
     "subnetsHelp": "Geben Sie CIDR Bereiche ein, getrennt durch Kommas oder Zeilenumbrüche.",
     "validation": {
@@ -303,7 +316,8 @@
       "octet": "„{{value}}“: Oktettwert überschreitet 255",
       "prefix": "„{{value}}“: Die Präfixlänge muss 0–32 betragen",
       "subnetRequired": "Es ist mindestens ein Subnetz oder eine IP-Adresse erforderlich.",
-      "subnetTooLarge": "\"{{value}}\": Subnetz ist zu groß. Der Agent überspringt Subnetze mit mehr als {{limit}} Adressen (größer als /16); teilen Sie es in kleinere Bereiche auf"
+      "subnetTooLarge": "\"{{value}}\": Subnetz ist zu groß. Der Agent überspringt Subnetze mit mehr als {{limit}} Adressen (größer als /16); teilen Sie es in kleinere Bereiche auf",
+      "communityRequired": "Ohne Community erfassen diese Einstellungen keine SNMP-Daten. Geben Sie eine ein (viele Geräte verwenden „public“) oder schalten Sie die SNMP-Methode aus."
     },
     "actions": {
       "saveProfile": "Profil speichern"
@@ -325,7 +339,37 @@
       "pinned": "Scans laufen nur über diesen Agenten. Ist er offline, schlägt der Scan fehl, statt einen anderen Agenten zu verwenden.",
       "loadError": "Die Agenten dieses Standorts konnten nicht geladen werden. Die automatische Auswahl ist weiterhin verfügbar."
     },
-    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte."
+    "subnetTopologyNote": "Die Subnetze hier identifizieren auch die Netzwerke dieses Standorts auf der Topologiekarte.",
+    "secret": {
+      "stored": "Gespeichert",
+      "communitiesStored_one": "{{count}} gespeichert",
+      "communitiesStored_other": "{{count}} gespeichert",
+      "replace": "Ersetzen",
+      "remove": "Entfernen",
+      "keep": "Gespeichertes beibehalten",
+      "willBeRemoved": "Das Gespeicherte wird beim Speichern entfernt.",
+      "onePerLine": "Eine pro Zeile. Jeder Scan probiert sie in dieser Reihenfolge.",
+      "communitiesWithV3": "Der Scan versucht diese Communitys weiterhin nach der SNMPv3-Anmeldung. Entfernen Sie sie, wenn nur SNMPv3 verwendet werden soll.",
+      "empty": "Geben Sie einen neuen Wert ein oder wählen Sie „Gespeichertes beibehalten“.",
+      "keepAsWell": "Zusätzlich beibehalten"
+    },
+    "kept": {
+      "title": "Einstellungen, die dieses Formular nicht zeigt",
+      "help": "Dieses Profil hat auch diese Einstellungen. Sie bleiben beim Speichern unverändert.",
+      "paused": "Pausiert: Der Zeitplan wird nicht ausgeführt",
+      "description": "Beschreibung",
+      "methods": "Weitere Erkennungsmethoden: {{methods}}",
+      "excludeIps": "Ausgeschlossene Adressen: {{addresses}}",
+      "portRanges": "Portbereiche",
+      "network": "Auf ein gelerntes Netzwerk begrenzt",
+      "deepScan": "Tiefenscan",
+      "identifyOs": "Betriebssystemerkennung",
+      "resolveHostnames": "Hostnamenauflösung",
+      "timeout": "Zeitlimit für den Scan",
+      "concurrency": "Anzahl gleichzeitig gescannter Adressen",
+      "severalLogins": "Mehrere SNMP-Anmeldungen, die nacheinander probiert werden",
+      "loginFields": "Weitere Felder der SNMP-Anmeldung: {{fields}}"
+    }
   },
   "discoveryProfileList": {
     "actions": {
@@ -496,7 +540,9 @@
       "details": "Details",
       "goToProfiles": "Gehen Sie zu Profile",
       "link": "Link",
-      "resetFilters": "Filter zurücksetzen"
+      "resetFilters": "Filter zurücksetzen",
+      "loadMore": "Mehr laden",
+      "loadingMore": "Weitere werden geladen..."
     },
     "columns": {
       "detected": "Erkannt",
@@ -521,7 +567,8 @@
       "loadChanges": "Netzwerkänderungen konnten nicht geladen werden",
       "loadDevices": "Geräte konnten nicht geladen werden",
       "loadMetadata": "Netzwerkmetadaten konnten nicht geladen werden",
-      "loadProfileFilters": "Profilfilter konnten nicht geladen werden"
+      "loadProfileFilters": "Profilfilter konnten nicht geladen werden",
+      "loadMore": "Die nächsten Ereignisse konnten nicht geladen werden"
     },
     "eventsLoaded": "{{count}} Ereignisse geladen",
     "fields": {
@@ -554,7 +601,9 @@
       "unacknowledged": "Unbestätigt"
     },
     "title": "Netzwerkänderungen",
-    "unknownHost": "Unbekannter Host"
+    "unknownHost": "Unbekannter Host",
+    "eventsLoadedOf": "{{shown}} von {{total}} Ereignissen geladen",
+    "eventsLoadedMore": "{{shown}} Ereignisse geladen, es gibt weitere"
   },
   "networkEvents": {
     "type": {
@@ -633,6 +682,9 @@
       "layoutSaved": "Layout gespeichert",
       "nodeAdded": "Knoten hinzugefügt",
       "nodeRemoved": "Knoten entfernt"
+    },
+    "status": {
+      "warning": "Warnung"
     },
     "title": "Netzwerktopologie",
     "tryAgain": "Versuchen Sie es erneut",

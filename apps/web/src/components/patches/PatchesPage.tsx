@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { isGatewayStatus } from '@/lib/unknownOutcome';
 import { usePermissions } from '../../lib/permissions';
-import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory } from 'lucide-react';
+import { Layers, FileCog, BarChart3, Plus, Loader2, RefreshCw, ClipboardList, Factory, PackageX, PauseCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import PatchList, {
   type Patch,
@@ -9,8 +10,12 @@ import PatchList, {
 import PatchDetailsDrawer from './PatchDetailsDrawer';
 import PatchApprovalModal, { type PatchApprovalAction } from './PatchApprovalModal';
 import PatchComplianceView from './PatchComplianceView';
+import type { DeclineScope } from './PatchBulkDeclineDialog';
+import { PatchInstallChoice } from './PatchInstallChoice';
 import { queuePatchScan } from './patchBulkRequests';
 import VendorUpdatesView from './VendorUpdatesView';
+import MissingAppsTab from './MissingAppsTab';
+import HeldVersionsTab from './HeldVersionsTab';
 import PatchJobsList from './PatchJobsList';
 import PatchJobDetail from './PatchJobDetail';
 import UpdateRingList, { type UpdateRingItem } from './UpdateRingList';
@@ -112,6 +117,8 @@ const PATCH_FETCH_MAX_PAGES = 25;
 // keeps any single request short enough to finish well inside an edge-proxy
 // timeout, and gives each batch its own audit entry.
 const BULK_APPROVE_BATCH_SIZE = 200;
+/** A bulk decline stops after this many requests in a row without an answer. */
+const MAX_UNANSWERED_DECLINES = 3;
 
 interface LinkedPolicy { id: string; name: string; orgId: string | null }
 
@@ -307,8 +314,10 @@ export default function PatchesPage() {
     () => [
       { id: 'compliance' as TabKey, label: t('patchesPage.tabs.compliance'), icon: <BarChart3 className="h-4 w-4" /> },
       { id: 'patches' as TabKey, label: t('patchesPage.tabs.patches'), icon: <FileCog className="h-4 w-4" /> },
+      { id: 'held-versions' as TabKey, label: t('patchesPage.tabs.heldVersions'), icon: <PauseCircle className="h-4 w-4" /> },
       ...(vendorUpdatesEnabled ? [{ id: 'vendor-updates' as TabKey, label: t('patchesPage.tabs.vendorUpdates'), icon: <Factory className="h-4 w-4" /> }] : []),
       { id: 'jobs' as TabKey, label: t('patchesPage.tabs.jobs'), icon: <ClipboardList className="h-4 w-4" /> },
+      { id: 'missing-apps' as TabKey, label: t('patchesPage.tabs.missingApps'), icon: <PackageX className="h-4 w-4" /> },
       ...(mounted && canManageRings ? [{ id: 'rings' as TabKey, label: t('patchesPage.tabs.updateRings'), icon: <Layers className="h-4 w-4" /> }] : [])
     ],
     [mounted, canManageRings, vendorUpdatesEnabled, t]
@@ -474,6 +483,9 @@ export default function PatchesPage() {
   useEffect(() => {
     fetchPatches();
   }, [fetchPatches]);
+  // For work that ends after the ring can have changed: reads the list that is shown then.
+  const fetchPatchesRef = useRef(fetchPatches);
+  fetchPatchesRef.current = fetchPatches;
 
   // ---- Handlers ----
 
@@ -501,19 +513,21 @@ export default function PatchesPage() {
     setSelectedPatch(null);
   };
 
-  // Flip the given ids to approved in the local table.
-  const markApproved = useCallback((ids: string[]) => {
+  // Flip the given ids to approved in the local table, and say how many were.
+  const reportApproved = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
     const approved = new Set(ids);
     setPatches(prev =>
       prev.map(patch =>
         approved.has(patch.id) ? { ...patch, approvalStatus: 'approved' as PatchApprovalStatus } : patch
       )
     );
-  }, []);
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
+  }, [t]);
 
   // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError/ringsError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
-  // runAction's per-call toast. This is a deliberate, valid feedback pattern — not a silent failure.
+  // runAction's per-call toast; what worked is reported once, with its count. This is a deliberate, valid feedback pattern — not a silent failure.
   // See spec 2026-05-15-ws-a-action-feedback-design.md (targeted scope; sweeping migration is a non-goal).
   const handleBulkApprove = async (patchIds: string[]) => {
     // Partner/system users can approve partner-wide (the API derives the partner
@@ -537,7 +551,7 @@ export default function PatchesPage() {
     // drop per-id rejections those batches already reported, or "40 of your
     // first 200 were refused" vanishes behind the generic abort message.
     const abortError = (message: string): Error => {
-      if (approvedIds.length > 0) markApproved(approvedIds);
+      reportApproved(approvedIds);
       return new Error(
         failedIds.length > 0
           ? t('patchesPage.errors.approveAbortedWithFailures', {
@@ -549,16 +563,27 @@ export default function PatchesPage() {
     };
     for (let i = 0; i < patchIds.length; i += BULK_APPROVE_BATCH_SIZE) {
       const batch = patchIds.slice(i, i + BULK_APPROVE_BATCH_SIZE);
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth('/patches/bulk-approve', {
-        method: 'POST',
-        body: JSON.stringify({
-          patchIds: batch,
-          ringId: selectedRingId ?? undefined
-        })
-      });
+      let response: Response;
+      try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
+        response = await fetchWithAuth('/patches/bulk-approve', {
+          method: 'POST',
+          body: JSON.stringify({
+            patchIds: batch,
+            ringId: selectedRingId ?? undefined
+          })
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // No answer: this batch may have been applied or not.
+        console.error('[patches] bulk approval got no answer', err);
+        throw abortError(t('patchesPage.errors.approveUnknown'));
+      }
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
+        // A gateway answered in place of the server: the batch may have been applied or not.
+        if (isGatewayStatus(response.status)) throw abortError(t('patchesPage.errors.approveUnknown'));
         // A 403 carries the API's reason (e.g. partner org access is not "all");
         // show it instead of the generic failure so the user knows it is a permission gap.
         if (response.status === 403) {
@@ -583,7 +608,11 @@ export default function PatchesPage() {
       if (Array.isArray(body.failed)) failedIds.push(...body.failed);
     }
 
-    markApproved(approvedIds);
+    // The server named no patch at all: that is no evidence of an approval.
+    if (approvedIds.length === 0 && failedIds.length === 0) {
+      throw new Error(t('patchesPage.errors.approveUnknown'));
+    }
+    reportApproved(approvedIds);
     if (failedIds.length > 0) {
       throw new Error(
         t(
@@ -612,34 +641,51 @@ export default function PatchesPage() {
     };
   }, []);
 
-  const handleBulkDecline = async (patchIds: string[]) => {
+  const handleBulkDecline = async (patchIds: string[], scope: DeclineScope) => {
     // Same partner-level scope requirement as approve (see handleBulkApprove).
     if (!canManageRings) {
       throw new Error(t('patchesPage.errors.partnerLevel'));
     }
     if (approvalDisabledReason) throw new Error(approvalDisabledReason); // #14047/#14309: defence in depth, the controls are disabled
-    // #5585: bulk decline now includes already-approved rows (PatchList's
-    // selectedDeclinableIds), which is exactly the case a scoped decline
-    // silently under-delivers on — an approved patch can carry BOTH a
-    // blanket approval and one or more ring-specific approvals, and a plain
-    // `ringId: selectedRingId` decline only clears the scope currently being
-    // viewed while this handler still reports the row as fully "declined".
-    // Route an already-approved row through allRings so bulk decline can't
-    // leave a stale ring approval live behind a false success.
-    const approvalStatusById = new Map(patches.map(p => [p.id, p.approvalStatus]));
+    // #5585: an approved patch can carry a blanket approval AND ring-specific
+    // ones, and a scoped decline clears only the scope in view. The confirmation
+    // says so and asks which of the two is meant.
     const failed: string[] = [];
+    // No answer: these may have been declined or not.
+    const unknown: string[] = [];
     // A 403 carries the API's reason (partner org access is not "all"); keep it
     // so the user sees a permission gap rather than a generic failure count.
     let deniedReason: string | undefined;
+    // Requests in a row that got no answer (network, timeout, a gateway in its
+    // place). A refusal is an answer. After a few of them the server is out of reach, and each further
+    // one would only wait for its timeout.
+    let unanswered = 0;
+    let sent = 0;
     for (const id of patchIds) {
-      const body = approvalStatusById.get(id) === 'approved'
-        ? { allRings: true }
-        : { ringId: selectedRingId ?? undefined };
-      // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
-      const response = await fetchWithAuth(`/patches/${id}/decline`, {
-        method: 'POST',
-        body: JSON.stringify(body)
-      });
+      if (unanswered >= MAX_UNANSWERED_DECLINES) break;
+      sent += 1;
+      let response: Response;
+      try {
+        // runaction-exempt: aggregate/partial-success — inline bulkError UI (see NOTE above)
+        response = await fetchWithAuth(`/patches/${id}/decline`, {
+          method: 'POST',
+          body: JSON.stringify(scope)
+        });
+      } catch (err) {
+        // The session is over and the page is on its way to /login.
+        if (err instanceof Error && err.name === 'AuthSessionExpiredError') return;
+        // One lost request must not keep the rest from being sent.
+        console.error(`[patches] declining ${id} got no answer`, err);
+        unknown.push(id);
+        unanswered += 1;
+        continue;
+      }
+      if (isGatewayStatus(response.status)) {
+        unknown.push(id);
+        unanswered += 1;
+        continue;
+      }
+      unanswered = 0;
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
         if (response.status === 403 && deniedReason === undefined) {
@@ -647,18 +693,25 @@ export default function PatchesPage() {
           if (typeof denied?.error === 'string' && denied.error.length > 0) deniedReason = denied.error;
         }
         failed.push(id);
+        continue;
       }
+      // Clearing all rings answers 200 with success:false when some ring was not cleared.
+      const answer = await response.json().catch(() => null) as { success?: unknown } | null;
+      if (answer?.success === false) failed.push(id);
     }
-    const declined = patchIds.filter(id => !failed.includes(id));
-    setPatches(prev =>
-      prev.map(patch =>
-        declined.includes(patch.id) ? { ...patch, approvalStatus: 'declined' as PatchApprovalStatus } : patch
-      )
-    );
-    if (deniedReason !== undefined) throw new Error(deniedReason);
-    if (failed.length > 0) {
-      throw new Error(t('patchesPage.errors.declineCount', { count: failed.length }));
+    const declined = sent - failed.length - unknown.length;
+    const notSent = patchIds.length - sent;
+    // The rows show what the server has now. Nothing is marked here: another
+    // ring can be selected by now, and an unanswered decline may have worked.
+    void fetchPatchesRef.current();
+    if (failed.length > 0 || unknown.length > 0) {
+      const parts = [t('patchesPage.errors.declineResult', { declined, failed: failed.length })];
+      if (unknown.length > 0) parts.push(t('patchesPage.errors.declineNotKnown', { unknown: unknown.length }));
+      if (notSent > 0) parts.push(t('patchesPage.errors.declineStopped', { notSent }));
+      if (deniedReason !== undefined) parts.push(deniedReason);
+      throw new Error(parts.join(' '));
     }
+    showToast({ type: 'success', message: t('patchesPage.toast.bulkDeclined', { count: declined }) });
   };
 
   // Gather device IDs across all pages, then surface a scope-naming confirmation
@@ -777,6 +830,8 @@ export default function PatchesPage() {
               categoryRules: values.categoryRules,
               appRules: values.appRules,
               featureUpdates: values.featureUpdates,
+              holdFailingVersions: values.holdFailingVersions,
+              restorePreviousOnMissing: values.restorePreviousOnMissing,
             }),
           }),
         errorFallback: isEditing ? t('patchesPage.errors.updateRing') : t('patchesPage.errors.createRing'),
@@ -810,6 +865,8 @@ export default function PatchesPage() {
         successMessage: t('patchesPage.toast.ringDeleted'),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
+      // Otherwise the page keeps reading and deciding for a ring that is gone.
+      setSelectedRingId((current) => (current === ring.id ? null : current));
       await fetchRings();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
@@ -851,19 +908,27 @@ export default function PatchesPage() {
     }
   };
 
-  // "Deploy" on an approved patch row: there is no single endpoint that pushes a
-  // catalog patch fleet-wide from this list — actual installation happens
-  // per-device on the Compliance tab (Select devices → Install) or on a device's
-  // own Patches tab. Wiring onDeploy here closes the dead-click (the button
-  // previously fired nothing because PatchesPage never passed onDeploy) by
-  // routing the user to where deployment is actually performed, with feedback.
-  const handleDeploy = useCallback(() => {
+  // "Deploy" on approved patches: installing happens on the Compliance tab
+  // (select devices → Install), so go there and keep the chosen patches in view.
+  // Nothing has been installed yet, hence the neutral toast.
+  const [installChoice, setInstallChoice] = useState<Patch[]>([]);
+  const handleDeploy = useCallback((chosen: Patch[]) => {
+    if (chosen.length === 0) return;
+    setInstallChoice(chosen);
     setActiveTab('compliance');
     showToast({
       message: t('patchesPage.toast.chooseDevicesForInstall'),
-      type: 'success',
+      type: 'info',
     });
   }, [setActiveTab, t]);
+  // Follows the loaded list: a patch declined since then is no longer installed,
+  // so it leaves the choice.
+  const chosenForInstall = useMemo(() => {
+    const current = new Map(patches.map((patch) => [patch.id, patch]));
+    return installChoice
+      .map((patch) => current.get(patch.id) ?? patch)
+      .filter((patch) => patch.approvalStatus === 'approved');
+  }, [installChoice, patches]);
 
   // ---- Derived ----
 
@@ -1061,6 +1126,7 @@ export default function PatchesPage() {
             onUnapprove={handleUnapprove}
             onBulkApprove={handleBulkApprove}
             onBulkDecline={handleBulkDecline}
+            ring={selectedRingId ? { id: selectedRingId, name: rings.find(r => r.id === selectedRingId)?.name ?? null } : null}
             approvalDisabledReason={approvalDisabledReason}
             // The ring list (/update-rings/:id/patches) carries no device count.
             loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}
@@ -1069,13 +1135,32 @@ export default function PatchesPage() {
       )}
 
       {/* Compliance tab — merged device view with summary */}
-      {activeTab === 'compliance' && <PatchComplianceView ringId={selectedRingId} onOpenJob={setSelectedJobId} />}
+      {activeTab === 'compliance' && (
+        <>
+          {chosenForInstall.length > 0 && (
+            <PatchInstallChoice
+              patches={chosenForInstall}
+              loadDevices={selectedRingId ? undefined : loadPatchDevices}
+              onDismiss={() => setInstallChoice([])}
+            />
+          )}
+          <PatchComplianceView
+            ringId={selectedRingId}
+            onOpenJob={setSelectedJobId}
+            chosenPatchTitles={chosenForInstall.map((patch) => patch.title)}
+          />
+        </>
+      )}
 
       {/* Vendor updates tab: the fleet view of each maker's own update tool (#11074) */}
       {activeTab === 'vendor-updates' && vendorUpdatesEnabled && <VendorUpdatesView />}
 
       {/* Jobs tab — read-only list of patch_jobs (policy/ring/AI/API-created), #2606 */}
       {activeTab === 'jobs' && <PatchJobsList onSelectJob={setSelectedJobId} />}
+      {/* Missing apps tab: devices with an app missing after an update (#14129) */}
+      {activeTab === 'missing-apps' && <MissingAppsTab />}
+
+      {activeTab === 'held-versions' && <HeldVersionsTab />}
       {selectedJobId && <PatchJobDetail jobId={selectedJobId} onClose={() => setSelectedJobId(null)} />}
 
       {/* Read-only patch details (#9544) */}
@@ -1214,6 +1299,8 @@ export default function PatchesPage() {
               categoryRules: editingRing.categoryRules,
               appRules: editingRing.appRules ?? [],
               featureUpdates: editingRing.featureUpdates,
+              holdFailingVersions: editingRing.holdFailingVersions,
+              restorePreviousOnMissing: editingRing.restorePreviousOnMissing,
             } : undefined}
           />
         </div>

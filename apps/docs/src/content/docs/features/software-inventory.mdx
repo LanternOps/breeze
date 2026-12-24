@@ -251,7 +251,7 @@ Deployments support two scheduling modes:
 - **Immediate**: When no `scheduleAt` field is provided, the deployment enters `pending` status and begins execution as soon as targeted devices check in.
 - **Scheduled**: When `scheduleAt` is set to an ISO 8601 datetime string, the deployment enters `queued` status and waits until the scheduled time.
 
-The database schema also supports associating a deployment with a **maintenance window** via the `maintenanceWindowId` field on the `softwareDeployments` table. This ties the deployment to an existing maintenance window so that commands are only dispatched during the approved time range.
+The database schema also supports associating a deployment with a **maintenance window** via the `maintenanceWindowId` field on the `softwareDeployments` table. This ties the deployment to an existing maintenance window so that commands are only dispatched during the approved time range. A maintenance deployment needs a window that is scheduled and has not ended; any other window is refused with 400.
 
 ### Deployment Schema Fields
 
@@ -266,7 +266,7 @@ The database schema also supports associating a deployment with a **maintenance 
 | `targetIds` | JSON | Array of target identifiers based on `targetType`. |
 | `scheduleType` | string | Scheduling mode (immediate, scheduled, maintenance_window). Max 30 characters. |
 | `scheduledAt` | timestamp | When the deployment should execute (for scheduled deployments). |
-| `maintenanceWindowId` | UUID | Optional reference to a maintenance window. It must be a window of the deployment's own organization; any other id is refused with 400. |
+| `maintenanceWindowId` | UUID | Optional reference to a maintenance window. It must be a window of the deployment's own organization; any other id is refused with 400. For a maintenance deployment the window must also be scheduled and must not have ended. |
 | `options` | JSON | Additional deployment options. |
 | `createdBy` | UUID | The user who created the deployment. |
 | `createdAt` | timestamp | When the deployment was created. |
@@ -343,6 +343,24 @@ Cancellation is only allowed when the deployment status is `pending` or `queued`
 - All associated deployment results that have not yet completed are also set to `cancelled`.
 
 The operation is audit-logged with the `software.deployment.cancel` action.
+
+### Deploying to a partner-wide group
+
+A partner-wide device group holds devices from several organizations. A fleet deployment installs one package on that group's devices in a single request. Breeze creates one deployment in each organization that has devices in the group, joined by a shared request id, and reports a result for each organization.
+
+In the console, choose **All organizations** in the header, open **Software**, then **Deployments**, and start a deployment. The wizard offers fleet mode when you are a partner user with access to every organization and no site restriction. Pick a partner-owned package, pick one or more partner-wide groups, and review how many devices each organization contributes before you create the request.
+
+The limits of a fleet deployment:
+
+- Partner-owned packages only. A package that belongs to one organization is not offered.
+- Install only.
+- Partner-wide groups only. Organization groups, single devices and filters are not offered.
+- Immediate or scheduled. A maintenance window is not available.
+- At most 500 devices per request. A request over the limit is refused with the device count, and nothing is deployed.
+
+If some organizations fail, the result shows each organization's outcome and a button to retry only the organizations that were not created. The retry reuses the same request id, so an organization that already has its deployment is not deployed twice. In the **Deployments** list, the **All organizations** view shows one row per fleet request. Open a request to see its deployments grouped by organization. Inside one organization, a deployment that belongs to a fleet request carries a **Fleet request** chip that opens the request.
+
+A fleet deployment is a one-time push. To keep a package installed, including on devices that join the group later, use a software policy on the group instead. Use a fleet deployment for an urgent install, a one-time rollout, or a test before you arm a policy.
 
 ---
 
@@ -501,7 +519,7 @@ The **Actions** menu on each row is a shortcut into policy management without le
 
 | Action | What it does |
 |---|---|
-| **Approve** | Adds the software (by name and vendor) to the organization's **Default Allowlist** policy, creating that policy on first use and linking it to a configuration policy so it reaches devices. |
+| **Approve** | Adds the software (by name and vendor) to the organization's **Default Allowlist** policy, creating that policy on first use and linking it to a configuration policy so it reaches devices. Takes the software off the Default Blocklist. If the Default Allowlist would apply to no device, because another software policy decides on every device, the software is only taken off the Default Blocklist, and the message says so. Only the software's own entry is taken off: if another rule there still covers it (a wildcard, or the name without a vendor), the message names that rule. It says that the software can still be removed when the rule uninstalls it (**Keep removing**, or the policy's automatic uninstall, with enforcement on), and that it is still blocked when the rule only marks it. |
 | **Deny** | Same, but adds it to the organization's **Default Blocklist** policy. |
 | **Clear status** | Only shown once a row is Allowed or Blocked. Removes the entry from both default policies, returning it to **No policy**. |
 | **Create policy** | Switches to the **Policies** tab with the software's name, vendor, and blocklist mode pre-filled, for building a full custom policy instead of using the quick defaults above. |
@@ -511,6 +529,15 @@ The **Actions** menu on each row is a shortcut into policy management without le
 </Aside>
 
 The first Approve or Deny assigns the **Default Allowlist Config** or **Default Blocklist Config** configuration policy to the whole organization. If that policy, or the policy it inherits from, carries settings that need more than `devices.write` to assign (for example vendor updates, security agents, HP warranty collection or BitLocker suspension), the same permission is needed here. Without it, the software is still added to the list, and the message says the configuration policy was not assigned.
+
+### Removing an application and maintenance windows
+
+**Remove from devices** on a row, or on devices selected in the drawer, uninstalls the application from those devices. A removal a person starts is not held by a maintenance window. An automatic uninstall, which a software policy queues by itself (**Keep removing**, or the policy's automatic uninstall), is: while a maintenance window that suppresses automations is open on the device, the uninstall stays queued until the window ends.
+
+- The row's status line and the drawer's **Removal** column show such an uninstall as **Waiting for a maintenance window**, with the time the window ends. The row gives a time only when it is the same for all the waiting devices. The drawer can be filtered to them with **Automatic uninstall**. Breeze checks a limited number of devices for this at a time (at most 500); any beyond that show as **Queued**.
+- If you use **Remove from devices** on such a device, your removal replaces the waiting uninstall and does not wait for the window. The confirmation says on how many devices that happens. The replaced uninstall is cancelled and is not counted as a failed attempt.
+- An automatic uninstall that was already sent to the device, or that no window holds, is not replaced. The device is listed under **Already being removed**.
+- If your removal fails, the next compliance check can queue the automatic uninstall again.
 
 ---
 

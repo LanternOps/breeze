@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Hono } from 'hono';
+import { MSSQL_BACKUP_CHAINS_ANSWER } from '@breeze/shared/testing/mssqlBackupChains';
 import { mssqlRoutes } from './mssql';
 
 const ORG_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -40,10 +41,15 @@ const resolveAllBackupAssignedDevicesMock = vi.fn();
 const applyBackupCommandResultToJobMock = vi.fn();
 const markBackupJobFailedIfInFlightMock = vi.fn();
 const applyBackupStartedAckMock = vi.fn();
+const writeRouteAuditMock = vi.fn();
+vi.mock('../../services/auditEvents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/auditEvents')>()),
+  writeRouteAudit: (...args: unknown[]) => writeRouteAuditMock(...args),
+}));
 
 function chainMock(resolvedValue: unknown = []) {
   const chain: Record<string, any> = {};
-  for (const method of ['from', 'where', 'limit', 'returning', 'values', 'set']) {
+  for (const method of ['from', 'leftJoin', 'innerJoin', 'where', 'orderBy', 'limit', 'as', 'returning', 'values', 'set']) {
     chain[method] = vi.fn(() => Object.assign(Promise.resolve(resolvedValue), chain));
   }
   chain.onConflictDoUpdate = vi.fn(() => Promise.resolve(resolvedValue));
@@ -196,6 +202,13 @@ vi.mock('../../services/backupProgress', async (importOriginal) => {
     applyBackupStartedAck: (...args: unknown[]) => applyBackupStartedAckMock(...(args as [])),
   };
 });
+
+// The devices that a person limited to a site may see; null is every device.
+const authorizedDeviceIdsMock = vi.fn(async (): Promise<string[] | null> => null);
+vi.mock('./resilienceAuthorization', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./resilienceAuthorization')>()),
+  resolveRouteAuthorizedDeviceIds: () => authorizedDeviceIdsMock(),
+}));
 
 vi.mock('../../services/resilienceSiteAuthorization', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../services/resilienceSiteAuthorization')>();
@@ -466,6 +479,218 @@ describe('mssql routes', () => {
     const body = await res.json();
     expect(body.data).toEqual(instances);
     expect(insertMock).toHaveBeenCalledTimes(1);
+  });
+
+  describe('says what became of the discovery result (F8)', () => {
+    it('answers 503, not an unreadable result, when the device does not answer in time', async () => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'timed out' });
+      const res = await app.request(`/backup/mssql/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ code: 'command_timeout' });
+    });
+
+    const discover = async (stdout: string | undefined) => {
+      executeCommandMock.mockResolvedValueOnce({ status: 'completed', stdout });
+      const res = await app.request(`/backup/mssql/discover/${DEVICE_ID}`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer token' },
+      });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    it.each([
+      ['a list', JSON.stringify([{ name: 'SQLEXPRESS' }]), { outcome: 'stored', found: 1 }],
+      ['an empty list', '[]', { outcome: 'stored', found: 0 }],
+      ['null, the agent form of an empty list', 'null', { outcome: 'stored', found: 0 }],
+      ['text that is not JSON', 'not json', { outcome: 'unreadable' }],
+      ['an object without instances', '{"foo":1}', { outcome: 'unreadable' }],
+      ['no output', undefined, { outcome: 'unreadable' }],
+    ])('%s', async (_name, stdout, expected) => {
+      expect((await discover(stdout)).discovery).toEqual(expected);
+    });
+
+    it('a result that could not be saved', async () => {
+      insertMock.mockImplementationOnce(() => { throw new Error('insert failed'); });
+      expect((await discover(JSON.stringify([{ name: 'SQLEXPRESS' }]))).discovery).toEqual({ outcome: 'not_stored' });
+    });
+  });
+
+  it('names the device of each instance: display name, else hostname', async () => {
+    selectMock.mockReturnValueOnce(chainMock([
+      { id: 'i-1', deviceId: 'device-1', instanceName: 'MSSQLSERVER', deviceDisplayName: 'Accounts server', deviceHostname: 'sql-01' },
+      { id: 'i-2', deviceId: 'device-2', instanceName: 'SQLEXPRESS', deviceDisplayName: '', deviceHostname: 'sql-02' },
+      { id: 'i-3', deviceId: 'device-3', instanceName: 'SQLEXPRESS', deviceDisplayName: null, deviceHostname: null },
+    ]));
+    const res = await app.request('/backup/mssql/instances', { headers: { Authorization: 'Bearer token' } });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data).toEqual([
+      { id: 'i-1', deviceId: 'device-1', instanceName: 'MSSQLSERVER', deviceName: 'Accounts server' },
+      { id: 'i-2', deviceId: 'device-2', instanceName: 'SQLEXPRESS', deviceName: 'sql-02' },
+      { id: 'i-3', deviceId: 'device-3', instanceName: 'SQLEXPRESS', deviceName: null },
+    ]);
+  });
+
+  describe('GET /mssql/chains', () => {
+    const [broken, healthy] = MSSQL_BACKUP_CHAINS_ANSWER.data;
+    /** The row that the database returns for a chain of the answer. */
+    const row = (chain: typeof broken, overrides: Record<string, unknown> = {}) => ({
+      chain: {
+        id: chain!.id,
+        orgId: chain!.orgId,
+        deviceId: chain!.deviceId,
+        configId: chain!.configId,
+        chainType: chain!.chainType,
+        targetName: chain!.targetName,
+        targetId: chain!.targetId,
+        isActive: chain!.isActive,
+        fullSnapshotId: chain!.fullSnapshotId,
+        chainMetadata: chain!.chainMetadata,
+        createdAt: new Date(chain!.createdAt),
+        updatedAt: new Date(chain!.updatedAt),
+        ...overrides,
+      },
+      deviceDisplayName: chain!.deviceName,
+      deviceHostname: 'host',
+      fullBackupAt: chain!.lastFullBackupAt ? new Date(chain!.lastFullBackupAt) : null,
+    });
+    const queue = (rows: unknown[], snapshots: unknown[]) => {
+      selectMock.mockReturnValueOnce(chainMock(rows));
+      selectMock.mockReturnValueOnce(chainMock([])); // the ranked subquery
+      selectMock.mockReturnValueOnce(chainMock(snapshots));
+    };
+    const get = async () => {
+      const res = await app.request('/backup/mssql/chains', { headers: { Authorization: 'Bearer token' } });
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+
+    it('answers the shape that the page draws, broken chains first', async () => {
+      queue([row(healthy), row(broken)], healthy!.snapshots!.map((snapshot) => ({
+        chainId: healthy!.id,
+        snapshotId: snapshot.id,
+        type: snapshot.type,
+        timestamp: new Date(snapshot.timestamp),
+        size: snapshot.sizeBytes,
+      })));
+      expect(await get()).toEqual(MSSQL_BACKUP_CHAINS_ANSWER);
+      // One read for the chains and one for the backups of all of them.
+      expect(selectMock).toHaveBeenCalledTimes(3);
+    });
+
+    it('sorts chains of the same health by device, database and instance', async () => {
+      const named = (id: string, deviceName: string, targetName: string, targetId: string) => ({
+        ...row(healthy, { id, targetName, targetId, chainMetadata: {} }), deviceDisplayName: deviceName,
+      });
+      queue([
+        named('d', 'beta', 'A', 'I'), named('c', 'Alpha', 'B', 'J'), named('b', 'Alpha', 'B', 'I'), named('a', 'Alpha', 'A', 'I'),
+      ], []);
+      expect((await get()).data.map((chain: { id: string }) => chain.id)).toEqual(['a', 'b', 'c', 'd']);
+    });
+
+    it.each([
+      ['null', null], ['a text', 'text'], ['a list', [1]],
+      ['fields of the wrong kind', { health: 7, continuity: {}, instance: 1, lastBackupAt: 'yesterday', lastBackupType: [] }],
+    ])('answers what is known when the stored metadata is %s', async (_name, chainMetadata) => {
+      queue([row(healthy, { chainMetadata })], []);
+      expect((await get()).data[0]).toMatchObject({
+        database: 'AppDb', instance: 'MSSQLSERVER', health: null, continuity: null,
+        lastBackupAt: null, lastBackupType: null, lastFullBackupAt: '2026-03-30T01:00:00.000Z', snapshots: [],
+      });
+    });
+
+    it.each([
+      ['active', { health: 'active', continuity: 'ok', lastBackupType: 'full' }],
+      ['broken for another reason', { health: 'broken', continuity: 'database_backup_lsn_mismatch' }],
+      ['nothing', { health: undefined, continuity: undefined }],
+    ])('calls a chain without its full backup broken when the stored state says %s', async (_name, stored) => {
+      queue([row(healthy), {
+        ...row(healthy, { id: 'no-full', fullSnapshotId: null, chainMetadata: { ...(healthy!.chainMetadata as object), ...stored } }),
+        fullBackupAt: null,
+      }], []);
+      const { data } = await get();
+      // Broken chains come first, also the ones that the route finds broken.
+      expect(data[0]).toMatchObject({
+        id: 'no-full', health: 'broken', continuity: 'missing_full_backup', lastFullBackupAt: null,
+      });
+      expect(data[1]).toMatchObject({ health: 'active', continuity: 'ok' });
+    });
+
+    it('has no list when the stored chain does not tell its backups apart', async () => {
+      queue([row(healthy, { targetId: null })], []);
+      expect((await get()).data[0]).toMatchObject({ instance: 'MSSQLSERVER', snapshots: null });
+    });
+
+    it('reads nothing for a person limited to a site without devices', async () => {
+      authorizedDeviceIdsMock.mockResolvedValueOnce([]);
+      expect(await get()).toEqual({ data: [], snapshotsPerChain: 10 });
+      authorizedDeviceIdsMock.mockResolvedValueOnce([]);
+      const res = await app.request('/backup/mssql/instances', { headers: { Authorization: 'Bearer token' } });
+      expect(await res.json()).toEqual({ data: [] });
+      expect(selectMock).not.toHaveBeenCalled();
+    });
+
+    it('answers an empty list without a second read when there is no chain', async () => {
+      selectMock.mockReturnValueOnce(chainMock([]));
+      expect(await get()).toEqual({ data: [], snapshotsPerChain: 10 });
+      expect(selectMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('answers 503 with the job when the device does not answer a backup in time, and leaves the job alone', async () => {
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
+    queueDestinationConfigSelect();
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'Command timed out after 600000ms' });
+
+    const res = await app.request('/backup/mssql/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, instance: 'MSSQLSERVER', database: 'AppDb' }),
+    });
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({
+      error: 'The device did not answer in time', code: 'command_timeout', backupJobId: 'job-1',
+    });
+    expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    expect(markBackupJobFailedIfInFlightMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock).toHaveBeenCalledTimes(1);
+    expect(writeRouteAuditMock.mock.calls[0]?.[1]).toEqual({
+      orgId: ORG_ID,
+      action: 'mssql.backup',
+      resourceType: 'device',
+      resourceId: DEVICE_ID,
+      result: 'dispatched',
+      details: {
+        instance: 'MSSQLSERVER', database: 'AppDb', backupType: 'full', backupJobId: 'job-1', code: 'command_timeout',
+      },
+    });
+  });
+
+  it('fails the job at once when the backup was never sent, and says so', async () => {
+    insertMock.mockReturnValueOnce(chainMock([{ id: 'job-1' }]));
+    resolveBackupConfigForDeviceMock.mockResolvedValueOnce({ configId: 'config-1', featureLinkId: 'feature-1' });
+    queueDestinationConfigSelect();
+    executeCommandMock.mockResolvedValueOnce({ status: 'timeout', error: 'Command timed out after 600000ms', neverSent: true });
+
+    const res = await app.request('/backup/mssql/backup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+      body: JSON.stringify({ deviceId: DEVICE_ID, instance: 'MSSQLSERVER', database: 'AppDb' }),
+    });
+
+    const error = 'The backup was never sent to the device, so it did not run';
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error, code: 'command_not_sent', backupJobId: 'job-1' });
+    expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith('job-1', error);
+    expect(applyBackupCommandResultToJobMock).not.toHaveBeenCalled();
+    expect(writeRouteAuditMock.mock.calls.map(([, entry]) => entry)).toEqual([expect.objectContaining({
+      action: 'mssql.backup', result: 'failure', details: expect.objectContaining({ backupJobId: 'job-1', code: 'command_not_sent' }),
+    })]);
   });
 
   it('validates required MSSQL backup fields', async () => {

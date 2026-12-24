@@ -1,0 +1,14 @@
+components/admin/AccountDeletionRequestDetail.tsx
+components/aiAgents/RunDetailPage.tsx
+components/aiOperator/OperatorTaskDetail.tsx
+components/alerts/AlertDetailPage.tsx
+components/auditBaselines/BaselineDetailPage.tsx
+components/billing/InvoiceWorkspace.tsx
+components/billing/quotes/QuoteWorkspace.tsx
+components/contracts/ContractWorkspace.tsx
+components/devices/NetworkDeviceDetailPage.tsx
+components/flows/FlowRunPage.tsx
+components/incidents/IncidentDetailPage.tsx
+components/scripts/ScriptProposalDetail.tsx
+components/tickets/TicketWorkbench.tsx
+components/toolSources/ToolSourceDetail.tsx
