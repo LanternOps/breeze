@@ -587,6 +587,28 @@
     "actions": "Eylemler",
     "noInstancesMatchYourSearch": "Aramanızla eşleşen örnek yok.",
     "backupChains": "Yedekleme Zincirleri",
+    "chains": {
+      "noneYet": "Henüz yedekleme zinciri yok. Bir veritabanının ilk tam yedeklemesi bir zincir başlatır.",
+      "unknownDatabase": "Veritabanı bilinmiyor",
+      "health": {
+        "active": "Kopma kaydedilmedi",
+        "broken": "Kopuk"
+      },
+      "continuity": {
+        "missing_full_backup": "Sonraki yedeklemelerin dayandığı bir tam yedekleme yok. Yeniden başlamak için tam yedekleme çalıştırın.",
+        "database_backup_lsn_mismatch": "Bu yedekleme, zincirin tam yedeklemesiyle eşleşmiyor. Yeniden başlamak için tam yedekleme çalıştırın."
+      },
+      "activeMeaning": "“Kopma kaydedilmedi”, yalnızca Breeze’in bir kopma kaydetmediği anlamına gelir. Tam yedeklemeden sonraki her yedeklemenin hâlâ saklandığı denetlenmez.",
+      "inUse": "Etkin",
+      "notInUse": "Etkin değil",
+      "lastBackup": "Son yedekleme",
+      "lastFullBackup": "Son tam yedekleme",
+      "noFullBackup": "Saklanan tam yedekleme yok",
+      "notKnown": "Bilinmiyor",
+      "latestBackups": "En son yedeklemeler",
+      "latestBackupsLimit": "En son yedeklemeler, en fazla {{limit}}",
+      "noBackups": "Bu zincir için saklanan yedekleme bulunamadı."
+    },
     "discover": "Keşfet",
     "database": "Veritabanı",
     "recoveryModel": "Kurtarma Modeli",
@@ -601,6 +623,9 @@
     "backupRefused": "{{name}}: {{reason}}",
     "backupUnknown": "{{name}} için yanıt gelmedi, bu yüzden yedeklemenin başlayıp başlamadığı bilinmiyor. Liste yeniden okundu.",
     "backupUnknownUnread": "{{name}} için yanıt gelmedi, bu yüzden yedeklemenin başlayıp başlamadığı bilinmiyor. Liste yeniden okunamadı.",
+    "backupNotSent": "Yedekleme cihaza hiç gönderilmedi, bu yüzden çalışmadı.",
+    "backupJobNamed": "Yedekleme işi: {{job}}.",
+    "viewBackupJobs": "Yedekleme işlerini görüntüle",
     "discoveryFailed": "SQL Server keşfi başarısız oldu. Lütfen yeniden deneyin.",
     "discoveryUnreadable": "Keşif çalıştı, ancak Breeze cihazdan gelen sonucu okuyamadı. Liste güncellenmedi.",
     "discoveryNotStored": "Keşif çalıştı, ancak Breeze sonucu kaydedemedi. Liste güncellenmedi.",

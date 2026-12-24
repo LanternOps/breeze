@@ -252,13 +252,13 @@ describe('CisBaselinesTab org scoping', () => {
     );
   });
 
-  // `POST /cis/scan` answers 202 "CIS scan queued" also when no device was
-  // eligible; only `jobId` tells the two apart.
+  // `POST /cis/scan` answers 202 also when no device was eligible; only
+  // `jobId` tells the two apart.
   it.each([
-    ['without a reason', {}, undefined],
-    ['with the reason the server gives', { reason: 'All devices are offline' }, 'All devices are offline'],
-  ])('says that no device was eligible, not "queued", %s', async (_name, extra, detail) => {
-    mockScanFlow({ ok: true, status: 202, body: { message: 'CIS scan queued', jobId: null, baselineId: 'baseline-1', deviceCount: 0, ...extra } });
+    ['without a reason (an older API)', { message: 'CIS scan queued' }],
+    ['with the reason code', { message: 'No CIS scan was queued', reason: 'no_eligible_devices' }],
+  ])('says in its own words that no device was eligible, %s', async (_name, extra) => {
+    mockScanFlow({ ok: true, status: 202, body: { jobId: null, baselineId: 'baseline-1', deviceCount: 0, ...extra } });
     render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
     await screen.findByText('CIS Windows L1');
     fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
@@ -269,7 +269,19 @@ describe('CisBaselinesTab org scoping', () => {
     expect(toast.type).toBe('warning');
     expect(toast.message).toMatch(/no scan was started for CIS Windows L1.*eligible/i);
     expect(toast.message).not.toMatch(/queued/i);
-    expect(toast.detail).toBe(detail);
+    expect(toast.detail).toBeUndefined();
+  });
+
+  it.each([
+    [1, 'Scan queued for CIS Windows L1 on 1 device'],
+    [12, 'Scan queued for CIS Windows L1 on 12 devices'],
+    [undefined, 'Scan queued for CIS Windows L1'],
+  ])('says for how many devices the scan was queued: %s', async (deviceCount, message) => {
+    mockScanFlow({ ok: true, status: 202, body: { message: 'CIS scan queued', jobId: 'job-1', baselineId: 'baseline-1', deviceCount } });
+    render(<CisBaselinesTab refreshKey={0} onMutate={vi.fn()} />);
+    await screen.findByText('CIS Windows L1');
+    fireEvent.click(screen.getByRole('button', { name: /trigger scan/i }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith({ type: 'success', message }));
   });
 
   it('claims neither when the answer does not say whether a job was made', async () => {

@@ -951,6 +951,10 @@ export default function TicketWorkbench({ ticketId, focusCommentId, onChanged, o
             endpoint={endpoint}
             onConfirmDevice={onConfirmDevice}
             onContactConfirmed={() => void load({ background: true })}
+            onAlertLinksChange={(alertLinks) => {
+              // The answer can come when the next ticket is on screen: these are not its alerts.
+              if (currentTicketIdRef.current === ticket.id) afterMutation(alertLinks && { alertLinks });
+            }}
           />
           <TicketWorkPanel ticketId={ticket.id} canEdit={canEdit} canDiagnose={canEdit && canReadDevice} />
         </aside>

@@ -178,14 +178,15 @@ func (h *WindowsInputHandler) RefreshScreenGeometry() {
 
 // screenToAbsolute converts screen coordinates to the normalized 0–65535
 // coordinate space required by MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK.
+// A position outside the virtual screen is clamped to it (winAbsoluteCoord).
 func (h *WindowsInputHandler) screenToAbsolute(x, y int) (absX, absY int32, ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.metricsValid {
 		return 0, 0, false
 	}
-	absX = int32(((x-h.cachedVX)*65535)/h.cachedCW + 1)
-	absY = int32(((y-h.cachedVY)*65535)/h.cachedCH + 1)
+	absX = winAbsoluteCoord(x, h.cachedVX, h.cachedCW)
+	absY = winAbsoluteCoord(y, h.cachedVY, h.cachedCH)
 	return absX, absY, true
 }
 

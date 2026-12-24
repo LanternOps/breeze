@@ -363,6 +363,30 @@ describe('manage_software_deployments', () => {
     expect(h.createDeployment).not.toHaveBeenCalled();
   });
 
+  it('a refused maintenance window reaches the caller as an error, not as a created deployment', async () => {
+    h.select
+      .mockImplementationOnce(() => chain([{ id: 'user-1' }]))
+      .mockImplementationOnce(() => chain([{ id: WINDOW }]));
+    h.createDeployment.mockResolvedValue({ status: 400, body: { error: 'Maintenance window has already ended.' } });
+    const out = await run('manage_software_deployments', create({ scheduleType: 'maintenance', maintenanceWindowId: WINDOW }));
+    expect(out).toMatchObject({ error: 'Maintenance window has already ended.' });
+    expect(out).not.toHaveProperty('deployment');
+    expect(h.createDeployment).toHaveBeenCalledOnce();
+    expect(h.createDeployment.mock.calls[0]![0].payload).toMatchObject({ scheduleType: 'maintenance', maintenanceWindowId: WINDOW });
+  });
+
+  it.each([
+    ['maintenanceWindowId', { maintenanceWindowId: WINDOW }],
+    ['scheduledAt', { scheduledAt: new Date(Date.now() + 3_600_000).toISOString() }],
+  ])('create with %s and no scheduleType is refused, not run at once', async (_field, over) => {
+    h.select.mockImplementation(() => chain([{ id: WINDOW }]));
+    h.createDeployment.mockResolvedValue({ status: 201, body: { deployment: { id: DEPLOY } } });
+    const out = await run('manage_software_deployments', create(over));
+    expect(out.code).toBe('VALIDATION_ERROR');
+    expect(String(out.error)).toMatch(/scheduleType/);
+    expect(h.createDeployment).not.toHaveBeenCalled();
+  });
+
   it('list and summary are refused to a device-bound session', async () => {
     for (const action of ['list', 'summary']) {
       expect((await run('manage_software_deployments', { action }, deviceBound())).code, action).toBe('ACCESS_DENIED');

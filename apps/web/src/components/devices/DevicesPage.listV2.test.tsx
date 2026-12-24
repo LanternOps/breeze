@@ -676,7 +676,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     });
   });
 
-  it('hands over terminal, edit details and every bulk action including Compare while device_compare is previewed', async () => {
+  it('hands over connect, terminal, edit details and every bulk action including Compare while device_compare is previewed', async () => {
     useFeaturesStore.setState({
       loaded: true,
       configOk: true,
@@ -686,7 +686,7 @@ describe('DevicesPage — device_list_v2 on', () => {
     render(<DevicesPage />);
     const stub = await screen.findByTestId('device-list-v2-stub');
     expect(stub.getAttribute('data-handlers')!.split(',')).toEqual(
-      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details'].sort(),
+      [...DEVICE_STANDARD_BULK_ACTION_IDS, 'terminal', 'edit-details', 'connect', 'connect-with'].sort(),
     );
   });
 

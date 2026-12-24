@@ -19,6 +19,7 @@
     "./m365/commsDigests": "./src/m365/commsDigests.ts",
     "./m365/commsPlanVectors": "./src/m365/commsPlanVectors.ts",
     "./pgErrors": "./src/pgErrors/index.ts",
+    "./testing/mssqlBackupChains": "./src/testing/mssqlBackupChains.ts",
     "./testing/topologyFleet": "./src/testing/topologyFleet.ts",
     "./validators/complianceInlineSettings": "./src/validators/complianceInlineSettings.ts",
     "./validators/ai": "./src/validators/ai.ts",

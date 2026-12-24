@@ -4,8 +4,11 @@ import { cn } from '@/lib/utils';
 import { usePermissions } from '../../lib/permissions';
 import { formatTimeAgo } from '@/lib/formatTime';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import ConnectDesktopButton from '../remote/ConnectDesktopButton';
 import { formatIdle } from '../devices/DeviceUserIdleStat';
+import DeviceMenu from '../devices/DeviceMenu';
+import TicketAlertRow, { type TicketAlertActions } from './TicketAlertRow';
 import { useTicketEndpoint, type TicketEndpoint } from './useTicketEndpoint';
 import { TicketDeviceEditor } from './TicketDeviceEditor';
 import TicketDeviceLinkTrust from './TicketDeviceLinkTrust';
@@ -15,17 +18,6 @@ import type { TicketDetail } from './ticketConfig';
 const OS_NAMES: Record<string, string> = { windows: 'Windows', macos: 'macOS', darwin: 'macOS', linux: 'Linux' };
 
 const KNOWN_STATUSES = new Set(['online', 'offline', 'maintenance', 'decommissioned', 'quarantined', 'updating', 'pending']);
-const SEVERITIES = new Set(['critical', 'high', 'medium', 'low', 'info']);
-
-// Severity is status: tint + ink, never colour alone (the word is printed).
-const severityClass: Record<string, string> = {
-  critical: 'bg-destructive/15 text-destructive-ink border-destructive/30',
-  high: 'bg-warning/15 text-warning-ink border-warning/30',
-  medium: 'bg-warning/10 text-warning-ink border-warning/20',
-  low: 'bg-muted text-foreground/70 border-border dark:text-muted-foreground',
-  info: 'bg-muted text-foreground/70 border-border dark:text-muted-foreground',
-};
-
 function formatUptime(seconds: number): string {
   const d = Math.floor(seconds / 86400);
   const h = Math.floor((seconds % 86400) / 3600);
@@ -50,6 +42,8 @@ interface Props {
   onConfirmDevice?: (deviceId: string) => void;
   /** The host's read of the device (useTicketEndpoint); omitted, the panel reads it. */
   endpoint?: TicketEndpoint;
+  /** The alert actions of the host, which also shows the ticket's linked alerts. */
+  alertActions?: TicketAlertActions;
 }
 
 /**
@@ -58,10 +52,9 @@ interface Props {
  * needs remote:access (the server adds MFA). Degrades to the ticket's own
  * hostname when the caller cannot read the device.
  */
-export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, hasAssignee, readOnly, onLinkDevice, onUnlinkDevice, linkTrust, onConfirmDevice, endpoint }: Props) {
+export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, hasAssignee, readOnly, onLinkDevice, onUnlinkDevice, linkTrust, onConfirmDevice, endpoint, alertActions }: Props) {
   const { t } = useTranslation('tickets');
   const { t: tDevices } = useTranslation('devices');
-  const { t: tAlerts } = useTranslation('alerts');
   const { can } = usePermissions();
   const canReadDevice = can('devices', 'read');
   const canRemote = can('remote', 'access');
@@ -69,7 +62,8 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
   // One read of the device, shared with the narrow-width endpoint line when
   // the host supplies it.
   const own = useTicketEndpoint(endpoint ? null : deviceId, canReadDevice);
-  const { state, session, alerts } = endpoint ?? own;
+  const { state, session, alerts, refreshDevice } = endpoint ?? own;
+  const record = state.kind === 'ready' ? state.record : undefined;
 
   const editor = !readOnly && (
     <TicketDeviceEditor orgId={orgId} hasDevice={!!deviceId} hasAssignee={hasAssignee} onSelect={onLinkDevice} onUnlink={onUnlinkDevice} />
@@ -90,7 +84,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
   }
 
   const device = state.kind === 'ready' ? state.device : null;
-  const hostname = device?.displayName ?? device?.hostname ?? deviceHostname ?? deviceId;
+  const name = deviceLabelWithHostname(device?.displayName, device?.hostname ?? deviceHostname, deviceId);
   const live = canReadDevice && state.kind !== 'denied';
   const status = device?.status && KNOWN_STATUSES.has(device.status) ? device.status : device ? 'unknown' : null;
   const online = status === 'online';
@@ -110,14 +104,14 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
         href={`/devices/${deviceId}`}
         className="line-clamp-2 break-words text-sm font-medium text-foreground underline-offset-4 hover:underline"
         data-testid="ticket-workbench-device-link"
-        title={hostname}
+        title={name}
       >
-        {hostname}
+        {name}
       </a>
       {linkTrust && onConfirmDevice && (
         <TicketDeviceLinkTrust ticket={linkTrust} readOnly={readOnly} onConfirm={onConfirmDevice} />
       )}
-      {device && (statusWord || (online && canRemote)) && (
+      {device && (statusWord || record) && (
         <div className="flex items-center justify-between gap-2" data-testid="ticket-endpoint-status-row">
           {statusWord && (
             <p className="flex min-w-0 items-center gap-1.5 text-xs" data-testid="ticket-endpoint-status" data-status={status ?? undefined}>
@@ -133,6 +127,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
               )}
             </p>
           )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
           {online && canRemote && (
             <ConnectDesktopButton
               deviceId={device.id}
@@ -146,6 +141,10 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
               standalone
             />
           )}
+          {record && refreshDevice && (
+            <DeviceMenu key={record.id} device={record} reload={() => refreshDevice()} look={() => refreshDevice('look')} name={name} testId="ticket-device-menu" />
+          )}
+          </div>
         </div>
       )}
 
@@ -201,18 +200,17 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
           ) : alerts.length === 0 ? (
             <p className="mt-0.5 text-xs text-muted-foreground" data-testid="ticket-endpoint-no-alerts">{t('ticketFocus.endpoint.noAlerts')}</p>
           ) : (
-            <ul className="mt-1 space-y-1" data-testid="ticket-endpoint-alerts">
-              {alerts.map((a) => {
-                const sev = SEVERITIES.has(a.severity) ? a.severity : 'info';
-                return (
-                  <li key={a.id} className="flex min-w-0 items-center gap-1.5 text-xs" data-testid={`ticket-endpoint-alert-${a.id}`}>
-                    <span className={cn('inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 font-medium', severityClass[sev])}>
-                      {tAlerts(/* i18n-dynamic */ `alertDetails.severity.${sev}`)}
-                    </span>
-                    <a href={`/alerts#${a.id}`} className="min-w-0 truncate hover:underline" title={a.title || undefined}>{a.title || t('ticketFocus.endpoint.untitledAlert')}</a>
-                  </li>
-                );
-              })}
+            <ul className="mt-1 space-y-1.5" data-testid="ticket-endpoint-alerts">
+              {/* The read asks for the active ones only. */}
+              {alerts.map((a) => (
+                <TicketAlertRow
+                  key={a.id}
+                  alert={{ ...a, status: a.status ?? 'active' }}
+                  fallbackTitle={t('ticketFocus.endpoint.untitledAlert')}
+                  testId="ticket-endpoint-alert"
+                  actions={alertActions}
+                />
+              ))}
             </ul>
           )}
         </div>

@@ -357,6 +357,27 @@ describe('createTimeEntry', () => {
     expect(dbMocks.insertedValues).toHaveLength(0);
   });
 
+  // Every way in reaches this service, also those without a request validator
+  // (the assistant's tools), so the invoice's limits are checked here.
+  it.each([
+    ['24 hours and one second', '2026-06-11T09:00:00Z', '2026-06-12T09:00:01Z', 'TIME_ENTRY_TOO_LONG', 'A time entry can be at most 24 hours long'],
+    ['a mistyped year in the start', '2016-06-11T09:00:00Z', '2026-06-11T10:00:00Z', 'TIME_ENTRY_TOO_LONG', 'A time entry can be at most 24 hours long'],
+    ['a start before 2000', '1999-12-31T23:00:00Z', '1999-12-31T23:30:00Z', 'TIME_ENTRY_START_TOO_EARLY', 'startedAt cannot be before 2000-01-01'],
+    ['a start in the future', '2999-06-11T09:00:00Z', '2999-06-11T10:00:00Z', 'TIME_ENTRY_START_IN_FUTURE', 'startedAt cannot be in the future'],
+    ['a start that is no date', 'yesterday', '2026-06-11T10:00:00Z', 'INVALID_RANGE', 'startedAt must be a valid date'],
+    ['an end that is no date', '2026-06-11T09:00:00Z', 'later', 'INVALID_RANGE', 'endedAt must be a valid date'],
+  ])('refuses %s and writes nothing', async (_what, startedAt, endedAt, code, message) => {
+    await expect(createTimeEntry({ startedAt: new Date(startedAt), endedAt: new Date(endedAt) }, ACTOR))
+      .rejects.toMatchObject({ status: 400, code, message });
+    expect(dbMocks.insertedValues).toHaveLength(0);
+  });
+
+  it('takes an entry of exactly 24 hours', async () => {
+    dbMocks.insertResult = [{ id: 'te-1', durationMinutes: 1440 }];
+    await createTimeEntry({ startedAt: new Date('2026-06-11T09:00:00+02:00'), endedAt: new Date('2026-06-12T02:00:00-05:00') }, ACTOR);
+    expect(dbMocks.insertedValues[0]!.durationMinutes).toBe(1440);
+  });
+
   it('resolves a legacy ticket partner through its organization fallback', async () => {
     dbMocks.selectResults.push([{ id: 't-legacy', partnerId: null, orgId: 'o-1', categoryId: null }]);
     dbMocks.selectResults.push([{ partnerId: 'p-1', currencyCode: 'USD' }]); // org (system read)
@@ -560,6 +581,62 @@ describe('updateTimeEntry — own-vs-all + approval semantics (D5)', () => {
     dbMocks.selectResults.push([baseEntry]);
     await expect(updateTimeEntry('te-1', { endedAt: new Date('2026-06-11T08:00:00Z') }, ACTOR))
       .rejects.toMatchObject({ code: 'INVALID_RANGE' });
+  });
+
+  it.each([
+    ['an end that makes it longer than 24 hours', { endedAt: new Date('2026-06-12T09:00:01Z') }, 'TIME_ENTRY_TOO_LONG'],
+    ['a start that makes it longer than 24 hours', { startedAt: new Date('2025-06-11T09:00:00Z') }, 'TIME_ENTRY_TOO_LONG'],
+    ['a start before 2000', { startedAt: new Date(0) }, 'TIME_ENTRY_START_TOO_EARLY'],
+    ['a start in the future', { startedAt: new Date('2999-06-11T09:00:00Z'), endedAt: new Date('2999-06-11T10:00:00Z') }, 'TIME_ENTRY_START_IN_FUTURE'],
+    ['a time that is no date', { endedAt: new Date('later') }, 'INVALID_RANGE'],
+  ])('refuses %s and leaves the entry as it was', async (_what, input, code) => {
+    dbMocks.selectResults.push([baseEntry]);
+    await expect(updateTimeEntry('te-1', input, ACTOR)).rejects.toMatchObject({ status: 400, code });
+    expect(dbMocks.updateSetArgs).toHaveLength(0);
+  });
+
+  describe('an entry that is longer than 24 hours already', () => {
+    const longEntry = {
+      ...baseEntry, startedAt: new Date('2026-06-11T09:00:00Z'), endedAt: new Date('2026-06-13T16:00:00Z'), durationMinutes: 3300,
+    };
+
+    it('keeps its other edits, also when a client sends the same times along', async () => {
+      dbMocks.selectResults.push([longEntry], [longEntry]);
+      dbMocks.updateResult = [longEntry];
+      await updateTimeEntry('te-1', { description: 'left the timer on', billingStatus: 'no_charge' }, { ...ACTOR, manageBilling: true });
+      await updateTimeEntry('te-1', { description: 'x', startedAt: longEntry.startedAt, endedAt: longEntry.endedAt }, ACTOR);
+      expect(dbMocks.updateSetArgs.map((v) => v.description)).toEqual(['left the timer on', 'x']);
+    });
+
+    it('can become shorter, also when it stays above 24 hours', async () => {
+      dbMocks.selectResults.push([longEntry]);
+      dbMocks.updateResult = [longEntry];
+      await updateTimeEntry('te-1', { endedAt: new Date('2026-06-12T19:00:00Z') }, ACTOR);
+      expect(dbMocks.updateSetArgs.at(-1)!.durationMinutes).toBe(34 * 60);
+    });
+
+    it('cannot become longer, and the answer says what is possible', async () => {
+      dbMocks.selectResults.push([longEntry]);
+      await expect(updateTimeEntry('te-1', { endedAt: new Date('2026-06-14T16:00:00Z') }, ACTOR)).rejects.toMatchObject({
+        status: 400, code: 'TIME_ENTRY_ONLY_SHORTER',
+        message: 'This entry is longer than 24 hours. Its times can only be changed to make it shorter',
+      });
+      expect(dbMocks.updateSetArgs).toHaveLength(0);
+    });
+
+    it('stays closed to changes once it is invoiced', async () => {
+      dbMocks.selectResults.push([{ ...longEntry, billingStatus: 'billed' }]);
+      await expect(updateTimeEntry('te-1', { endedAt: new Date('2026-06-11T10:00:00Z') }, ACTOR))
+        .rejects.toMatchObject({ code: 'ENTRY_BILLED' });
+    });
+  });
+
+  it('closes a timer that ran for more than 24 hours, as a phone does when it was offline', async () => {
+    const running = { ...baseEntry, endedAt: null, durationMinutes: null };
+    dbMocks.selectResults.push([running]);
+    dbMocks.updateResult = [running];
+    await updateTimeEntry('te-1', { endedAt: new Date('2026-06-13T16:00:00Z') }, ACTOR);
+    expect(dbMocks.updateSetArgs.at(-1)!.durationMinutes).toBe(3300);
   });
 
   it('relinking to a ticket re-validates partner and re-denormalizes org', async () => {

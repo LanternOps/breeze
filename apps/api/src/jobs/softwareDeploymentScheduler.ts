@@ -1,5 +1,5 @@
 import { Job, Queue, Worker } from 'bullmq';
-import { and, eq, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import * as dbModule from '../db';
 import { db } from '../db';
 import {
@@ -21,6 +21,7 @@ import {
   fingerprintSoftwareInstallMethodDependency,
   fingerprintSoftwareVersionDependency,
 } from '../services/softwareDependencyIdentity';
+import { MAINTENANCE_SCHEDULE_TYPES, isMaintenanceScheduleType } from '../services/softwareDeploymentScheduleTypes';
 import { attachWorkerObservability } from './workerObservability';
 
 const QUEUE_NAME = 'software-deployment-scheduler';
@@ -34,12 +35,6 @@ const JOB_NAME = 'dispatch-due-software-deployments';
 // payload-building fan-out the immediate path uses.
 export const SCHEDULER_INTERVAL_MS = 60 * 1000; // every 60s
 export const MAX_DEPLOYMENTS_PER_TICK = 200;
-
-// Both vocabularies are in the wild: the canonical create route stores
-// 'maintenance' (routes/software.ts scheduleType enum) while the legacy
-// /software/deploy route and the plan use 'maintenance_window'. Either way
-// the row links a maintenance_window_id, so the scheduler accepts both.
-export const MAINTENANCE_SCHEDULE_TYPES = ['maintenance_window', 'maintenance'] as const;
 
 type SchedulerJobData = { type: typeof JOB_NAME; queuedAt: string };
 
@@ -111,13 +106,43 @@ export function isDeploymentDue(candidate: DueDeploymentCandidate, now: Date): b
   if (candidate.scheduleType === 'scheduled') {
     return candidate.scheduledAt !== null && candidate.scheduledAt.getTime() <= now.getTime();
   }
-  if ((MAINTENANCE_SCHEDULE_TYPES as readonly string[]).includes(candidate.scheduleType)) {
+  if (isMaintenanceScheduleType(candidate.scheduleType)) {
     return isMaintenanceWindowOpen(candidate, now);
   }
   return false;
 }
 
-async function findDueCandidates(now: Date): Promise<DueDeploymentCandidate[]> {
+/** When a row became due: its scheduled time, or the start of its window. */
+const dueAt = sql`CASE WHEN ${softwareDeployments.scheduleType} = 'scheduled' THEN ${softwareDeployments.scheduledAt} ELSE ${maintenanceWindows.startTime} END`;
+
+/** A deployment's position in the order the due ones are read in. */
+interface DueCursor {
+  dueAt: string;
+  id: string;
+}
+
+/**
+ * Where the next read starts: null for the oldest due deployment. It is set only
+ * after a full page in which a claim failed. A failed claim rolls back, so its
+ * deployment is still due and still first in the order; the next read then starts
+ * behind that page, and the failed claim is repeated once a read starts from the
+ * oldest again. In memory: a restart starts from the oldest.
+ */
+let dueCursor: DueCursor | null = null;
+
+export function resetDueCursorForTests(): void {
+  dueCursor = null;
+}
+
+/**
+ * Applies the full due rule and returns the oldest due deployments first, from
+ * `after` on when it is set. `pageEnd` is the last row's position when the page
+ * is full, else null.
+ */
+async function findDueCandidates(
+  now: Date,
+  after: DueCursor | null,
+): Promise<{ candidates: DueDeploymentCandidate[]; pageEnd: DueCursor | null }> {
   const rows = await db
     .select({
       id: softwareDeployments.id,
@@ -132,6 +157,8 @@ async function findDueCandidates(now: Date): Promise<DueDeploymentCandidate[]> {
       windowStatus: maintenanceWindows.status,
       windowStartTime: maintenanceWindows.startTime,
       windowEndTime: maintenanceWindows.endTime,
+      // As text: a JS Date would drop the microseconds the order compares.
+      dueAt: sql<string>`(${dueAt})::text`,
     })
     .from(softwareDeployments)
     // Only a window of the deployment's own org counts; a window id that names
@@ -151,6 +178,9 @@ async function findDueCandidates(now: Date): Promise<DueDeploymentCandidate[]> {
         // Only 'install' ever dispatches; 'uninstall'/'update' are rejected at
         // create (§1.4) and legacy rows must not start firing now.
         eq(softwareDeployments.deploymentType, 'install'),
+        // A deployment cancelled before its dispatch keeps dispatched_at NULL;
+        // what says so is that none of its result rows is pending any more.
+        sql`EXISTS (SELECT 1 FROM ${deploymentResults} WHERE ${deploymentResults.deploymentId} = ${softwareDeployments.id} AND ${deploymentResults.status} = 'pending')`,
         or(
           and(
             eq(softwareDeployments.scheduleType, 'scheduled'),
@@ -160,18 +190,26 @@ async function findDueCandidates(now: Date): Promise<DueDeploymentCandidate[]> {
             // isDeploymentDue check below still runs.
             lte(softwareDeployments.scheduledAt, now),
           ),
+          // The same rule as isMaintenanceWindowOpen, on the joined window.
           and(
             inArray(softwareDeployments.scheduleType, [...MAINTENANCE_SCHEDULE_TYPES]),
-            isNotNull(softwareDeployments.maintenanceWindowId),
+            eq(maintenanceWindows.status, 'scheduled'),
+            lte(maintenanceWindows.startTime, now),
+            gte(maintenanceWindows.endTime, now),
           ),
         ),
+        after
+          ? sql`(${dueAt}, ${softwareDeployments.id}) > (${after.dueAt}::timestamp, ${after.id}::uuid)`
+          : undefined,
       ),
     )
+    .orderBy(asc(dueAt), asc(softwareDeployments.id))
     .limit(MAX_DEPLOYMENTS_PER_TICK);
 
-  // Precise dueness (scheduledAt <= now; window currently open) is evaluated
-  // in JS so the window interpretation stays in one reviewed place.
-  return (rows as DueDeploymentCandidate[]).filter((row) => isDeploymentDue(row, now));
+  // Second guard: the same dueness rule again in JS, on the rows as read.
+  const candidates = (rows as DueDeploymentCandidate[]).filter((row) => isDeploymentDue(row, now));
+  const last = rows.length >= MAX_DEPLOYMENTS_PER_TICK ? rows[rows.length - 1]! : null;
+  return { candidates, pageEnd: last ? { dueAt: last.dueAt, id: last.id } : null };
 }
 
 /** Fail every still-pending result row of a deployment with one message. */
@@ -291,6 +329,10 @@ async function admitDueDeployment(candidate: DueDeploymentCandidate): Promise<Du
   }
 
   // Only still-pending result rows are dispatched (cancelled rows stay cancelled).
+  // They are read without a row lock, because the fan-out also writes on a second
+  // connection, which must never wait for this transaction. A cancel takes the
+  // deployment row first, which the claim above holds until this transaction
+  // ends, so the two run one after the other.
   const pendingRows = await db
     .select({ deviceId: deploymentResults.deviceId })
     .from(deploymentResults)
@@ -380,7 +422,7 @@ export async function runSoftwareDeploymentSchedulerTick(): Promise<{
   errors: number;
 }> {
   const now = new Date();
-  const candidates = await runWithSystemDbAccess(() => findDueCandidates(now));
+  const { candidates, pageEnd } = await runWithSystemDbAccess(() => findDueCandidates(now, dueCursor));
 
   let claimed = 0;
   let skipped = 0;
@@ -402,6 +444,8 @@ export async function runSoftwareDeploymentSchedulerTick(): Promise<{
       captureException(err instanceof Error ? err : new Error(String(err)));
     }
   }
+
+  dueCursor = errors > 0 ? pageEnd : null;
 
   if (claimed > 0 || errors > 0) {
     console.log(

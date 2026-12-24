@@ -596,6 +596,7 @@ export const PROCESS_LOCAL_STATE: Record<string, StateClass> = {
   'apps/api/src/jobs/snmpWorker.ts#snmpWorkerInstance': BULLMQ_WORKER,
   'apps/api/src/jobs/softwareComplianceWorker.ts#softwareComplianceQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/softwareComplianceWorker.ts#softwareComplianceWorker': BULLMQ_WORKER,
+  'apps/api/src/jobs/softwareDeploymentScheduler.ts#dueCursor': { kind: 'per-process-ok', reason: 'read cursor over the due deployments, set only after a full page with a failed claim; a restart reads from the oldest again, and the claim keeps a deployment read by two processes to one dispatch' },
   'apps/api/src/jobs/softwareDeploymentScheduler.ts#schedulerQueue': BULLMQ_QUEUE,
   'apps/api/src/jobs/softwareDeploymentScheduler.ts#schedulerWorker': BULLMQ_WORKER,
   'apps/api/src/jobs/softwareRemediationRequestCleanup.ts#cleanupQueue': BULLMQ_QUEUE,

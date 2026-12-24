@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Installa Homebrew",
-        "message": "Installa Homebrew con l'utente attualmente connesso, usando una copia fissata e verificata tramite checksum del programma di installazione ufficiale. Richiede una sessione console con privilegi di amministratore e una credenziale sudo attiva o senza password; in caso contrario l'installazione non riesce e l'errore viene segnalato.",
+        "message": "Installa Homebrew su {{hostname}} con l'utente attualmente connesso, usando una copia fissata e verificata tramite checksum del programma di installazione ufficiale. Richiede una sessione console con privilegi di amministratore e una credenziale sudo attiva o senza password; in caso contrario l'installazione non riesce e l'errore viene segnalato.",
         "confirm": "Installa Homebrew"
       },
       "restartAgent": {
@@ -5585,6 +5585,7 @@
       "restore": "Ripristina",
       "permanentDelete": "Elimina definitivamente",
       "connect": "Connetti",
+      "connectWith": "Connetti con…",
       "view": "Visualizza",
       "edit": "Modifica",
       "reasons": {
@@ -5770,6 +5771,9 @@
     "notFoundDetail": "Dispositivo non trovato. Potrebbe essere stato eliminato oppure il link non è aggiornato.",
     "remoteToolsPolicy": "Strumenti remoti disabilitati da un criterio",
     "remoteToolsPolicyNamed": "Strumenti remoti disabilitati dal criterio \"{{name}}\"",
+    "checkingState": "Lettura dello stato attuale del dispositivo…",
+    "notPossibleNow": "Lo stato attuale del dispositivo non lo consente più.",
+    "notStarted": "{{action}} non è stato avviato per {{hostname}}, perché nel frattempo sei passato ad altro.",
     "actionBusy": "È ancora in corso l'invio di un'altra azione. Riprova tra un momento.",
     "removalPending": "La rimozione di questo dispositivo è già in corso. Usa \"Annulla\" per interromperla."
   }

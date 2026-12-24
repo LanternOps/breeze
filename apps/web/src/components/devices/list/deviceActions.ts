@@ -55,7 +55,7 @@ import { showToast } from '../../shared/Toast';
 import type { ActionTargets, BlockReason, ObjectAction, RowFacts } from '../../shared/list/types';
 import {
   Columns2, Eye, FileCode, FolderMinus, FolderPlus, Link, Lock, MapPin, MessageSquarePlus,
-  Monitor, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
+  Monitor, MonitorCog, Package, Pencil, Power, RotateCcw, Send, Server, Shield, ShieldCheck, Terminal,
   Trash2, Zap, type LucideIcon,
 } from 'lucide-react';
 import type { Device, DeviceStatus } from '../deviceTypes';
@@ -81,7 +81,7 @@ import {
 } from './deviceRecordActions';
 
 export const START_CHAT_ACTION_ID = 'start-chat';
-const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', START_CHAT_ACTION_ID, 'edit-details'] as const;
+const ROW_ONLY_IDS = ['connect', 'view', 'edit', 'terminal', 'connect-with', START_CHAT_ACTION_ID, 'edit-details'] as const;
 export type RowOnlyDeviceActionId = typeof ROW_ONLY_IDS[number];
 // The page-only bulk actions (patch scan and install, group admit and dismiss,
 // `DEVICE_PAGE_BULK_ACTION_IDS`)
@@ -178,6 +178,7 @@ export const DEVICE_ACTION_PERMISSIONS: Record<
   terminal: { resource: 'remote', action: 'access' },
   'edit-details': { resource: 'devices', action: 'write' },
   connect: { resource: 'remote', action: 'access' },
+  'connect-with': { resource: 'remote', action: 'access' },
   view: { resource: 'devices', action: 'read' },
   edit: { resource: 'devices', action: 'write' },
 };
@@ -247,7 +248,7 @@ export const DEVICE_ACTION_ICONS: Record<DeviceActionId, LucideIcon> = {
   terminal: Terminal, 'run-script': FileCode, 'start-chat': MessageSquarePlus, reboot: RotateCcw,
   wake: Zap, 'edit-details': Pencil, 'move-site': MapPin, 'maintenance-on': Shield,
   'maintenance-off': Shield, decommission: Trash2, restore: RotateCcw, 'permanent-delete': Trash2,
-  'delete-manual': Trash2, connect: Monitor, view: Eye, edit: Pencil, compare: Columns2,
+  'delete-manual': Trash2, connect: Monitor, 'connect-with': MonitorCog, view: Eye, edit: Pencil, compare: Columns2,
   'reboot-safe-mode': ShieldCheck, shutdown: Power, lock: Lock, 'send-message': Send,
   'deploy-software': Package, 'add-to-group': FolderPlus, 'remove-from-group': FolderMinus,
   'link-multiboot': Link, 'link-vm-host': Server,
@@ -268,7 +269,7 @@ export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 
 }
 
 const MENU_ORDER: DeviceActionId[] = [
-  'terminal', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site',
+  'terminal', 'connect-with', 'run-script', 'start-chat', 'reboot', 'wake', 'edit-details', 'move-site',
   'maintenance-on', 'maintenance-off',
 ];
 const REMOVAL: DeviceActionId[] = ['decommission', 'restore', 'permanent-delete', 'delete-manual'];
@@ -486,6 +487,13 @@ function rowOnlyActions(t: DeviceTranslation): Record<RowOnlyDeviceActionId, Spe
       visibleFor: isAgent,
       appliesTo: liveSession,
     },
+    // The same launcher, waiting for a choice of tool.
+    'connect-with': {
+      label: t('devices:deviceListV2.actions.connectWith'),
+      surfaces: ['row'],
+      visibleFor: isAgent,
+      appliesTo: liveSession,
+    },
     view: {
       label: t('devices:deviceListV2.actions.view'),
       surfaces: ['row'],
@@ -634,7 +642,12 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
     // per-device items sit around Run script, ahead of the power commands and
     // removals that the bulk placement puts last.
     const at = (anchor: string) => actions.findIndex(a => a.id === anchor);
-    if (id === 'terminal') {
+    if (id === 'connect') {
+      // Beside a page's own primary action it is a menu item, and the first one.
+      actions.unshift(action);
+    } else if (id === 'connect-with') {
+      actions.splice(Math.max(at('terminal'), at('connect')) + 1, 0, action);
+    } else if (id === 'terminal') {
       actions.splice(Math.max(at('run-script'), 0), 0, action);
     } else if (id === START_CHAT_ACTION_ID) {
       actions.splice(at('run-script') + 1, 0, action);

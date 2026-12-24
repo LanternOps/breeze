@@ -480,6 +480,7 @@ suite software sources apps/api/src/services/agentCommandRelay.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
+suite software sources apps/api/src/services/deviceLifecycle.ts
 suite software sources apps/api/src/services/devicePolicySet.ts
 suite software sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite software sources apps/api/src/services/orgMerge.ts

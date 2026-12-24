@@ -844,6 +844,11 @@
       "preparing": "A conexão está sendo preparada e não pode mais ser cancelada. Você poderá fechar esta janela em instantes."
     }
   },
+  "connectDevice": {
+    "title": "Conectar",
+    "chooseTitle": "Conectar com…",
+    "tabHint": "A ferramenta abre em uma nova guia. Se nenhuma abriu, o navegador a bloqueou: pressione novamente o botão de conexão."
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Detalhes da sessão",
     "errors": {
