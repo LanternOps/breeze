@@ -329,6 +329,39 @@ describe('patches a claim left out for a later decision', () => {
     expectCounterDelta(jobCounterUpdate(), 'devicesQueued', '- 1');
   });
 
+  // After the 30-minute hand-off a patch left out can have a waiting row again;
+  // only the command then says that the install's outcome is not its own.
+  const lateDoor = (terminal: () => Promise<unknown>, { readsPatches = true } = {}) => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => whereChain([waiting('r1', 'patch-1'), waiting('r2', 'patch-2')]) as any)
+      .mockImplementationOnce(() => limitChain([{ orgId: 'org-1', targets: {} }]) as any);
+    // Only an agent's answer is matched to the catalog.
+    if (readsPatches) vi.mocked(db.select).mockImplementationOnce(() => whereChain([]) as any);
+    vi.mocked(db.select).mockImplementationOnce(() => limitChain([]) as any);
+    return terminal();
+  };
+  const closedAs = () => resultRowWrites().map(({ values }) => [values.status, values.errorMessage]);
+
+  it("the agent's own answer does not count for them", async () => {
+    await lateDoor(() => handleInstallPatchesResult({
+      agentId: 'agent-1', command: { id: COMMAND, payload: left({ 'patch-1': 'declined' }) } as any, commandId: COMMAND,
+      result: { status: 'completed', exitCode: 0 } as any, resolvedDeviceId: DEVICE,
+      stdout: JSON.stringify({ success: true, installedCount: 1, failedCount: 0, results: [] }),
+    }));
+    expect(closedAs()).toHaveLength(2);
+    expect(closedAs()).toContainEqual(['skipped', 'declined']);
+    expect(closedAs()).toContainEqual(['completed', null]);
+  });
+
+  it('a timeout does not count for them', async () => {
+    vi.mocked(db.select).mockImplementationOnce(() => limitChain([{ deviceId: DEVICE, type: 'install_patches' }]) as any);
+    await lateDoor(() => finalizePatchDeviceForCommand({
+      commandId: COMMAND, payload: left({ 'patch-1': 'declined' }),
+      terminal: { kind: 'timeout', message: 'Command timed out' }, completedAt: new Date(),
+    }), { readsPatches: false });
+    expect(closedAs().map(([status]) => status).sort()).toEqual(['failed', 'skipped']);
+  });
+
   it('a payload that is not one, or an unknown reason, leaves nothing out', async () => {
     await run([], { leftOutByDecision: { 'patch-1': 'something else' } });
     expect(written().map(([id, status]) => [id, status])).toEqual([['patch-1', 'completed'], ['patch-2', 'completed']]);

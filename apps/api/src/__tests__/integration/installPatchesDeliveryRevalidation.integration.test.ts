@@ -608,10 +608,11 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
         return claimed ? { delivered: true, payload: claimed.payload } : { delivered: false, payload: null };
       },
       push: async (cmd: { id: string; deviceId: string }) => {
+        const queued = (await commandRow(cmd.id)).payload;
         const outcome = await claimPendingCommandForDelivery(cmd.id);
         return outcome.status === 'claimed'
           // The caller pushes the payload it queued, unless the claim narrowed it.
-          ? { delivered: true, payload: outcome.payload ?? (await commandRow(cmd.id)).payload }
+          ? { delivered: true, payload: outcome.payload ?? queued }
           : { delivered: false, payload: null };
       },
     };

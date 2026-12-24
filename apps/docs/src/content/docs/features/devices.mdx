@@ -537,6 +537,11 @@ waiting for that device: what the action is, who asked for it, when it was
 queued, and when it expires. Anything in the list can be **cancelled** from
 there if you no longer want it to run.
 
+A waiting patch install from a schedule, a policy, or an update ring also follows
+later decisions about its patches: when the device reconnects, patches that were
+declined or deferred in the meantime are left out, and the rest is installed. See
+[Offline devices](/features/patch-management/#offline-devices).
+
 Elsewhere in the product a waiting step reads **"Queued — device offline"**
 rather than Failed, so a nightly automation over a fleet of sleeping laptops no
 longer shows a wall of red. A script run reads **"Queued — waiting for the

@@ -3835,7 +3835,7 @@ describe('install still running when the poll window closes', () => {
   const POLL_WINDOW_MS = 30 * 60 * 1000;
 
   async function runPastPollWindow(
-    afterWindow: { status: string; result: unknown },
+    afterWindow: { status: string; result: unknown; payload?: unknown },
     // false = the fenced pending → queued UPDATE matched no row (the
     // completion check already zeroed devices_pending or failed the job).
     moveAccepted = true,
@@ -3922,6 +3922,31 @@ describe('install still running when the poll window closes', () => {
     expect(updates).toHaveLength(1);
     expect(Object.keys(updates[0]).sort()).toEqual(['devicesPending', 'devicesQueued']);
     expect(outcome).toMatchObject({ deviceId: 'device-1', commandId: 'cmd-1', stillRunning: true });
+  });
+
+  it('does not list a patch the claim left out as waiting', async () => {
+    const { inserted } = await runPastPollWindow({
+      status: 'sent', result: null, payload: { leftOutByDecision: { 'patch-1': 'declined' } },
+    });
+
+    expect(inserted.map((row) => [row.patchId, row.status, row.errorMessage ?? null])).toEqual([
+      ['patch-2', 'queued', null], ['patch-1', 'skipped', 'declined'],
+    ]);
+  });
+
+  it('a command cancelled because every patch was left out closes the device, with a reason for each', async () => {
+    const { inserted, updates } = await runPastPollWindow({
+      status: 'cancelled', result: { reason: 'all_patches_left_out_by_decision' },
+      payload: { leftOutByDecision: { 'patch-1': 'declined', 'patch-2': 'deferred_by_decision' } },
+    });
+
+    // The rows go in as waiting, so that the finalizer finds something to close.
+    expect(inserted.map((row) => row.status)).toEqual(['queued', 'queued']);
+    expect(updates.filter((u) => 'errorMessage' in u).map((u) => [u.status, u.errorMessage])).toEqual([
+      ['skipped', 'declined'], ['skipped', 'deferred_by_decision'],
+    ]);
+    expect(updates.some((u) => 'devicesCompleted' in u && 'devicesQueued' in u)).toBe(true);
+    expect(updates.some((u) => 'devicesFailed' in u)).toBe(false);
   });
 
   // A late starter (more devices than the worker concurrency) reaches the

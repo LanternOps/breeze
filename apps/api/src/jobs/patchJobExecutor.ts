@@ -56,7 +56,7 @@ import {
   type PatchDeviceTerminal,
 } from '../services/patchJobFinalizer';
 import { cancelDeviceCommands } from '../services/commandCancelPropagation';
-import { ALL_PATCHES_LEFT_OUT_BY_DECISION, leftOutReasonOf, type PatchLeftOutReason } from '../services/patchDecisionLeftOut';
+import { ALL_PATCHES_LEFT_OUT_BY_DECISION, leftOutReasonOf, patchesLeftOutByDecision, type PatchLeftOutReason } from '../services/patchDecisionLeftOut';
 import { captureException } from '../services/sentry';
 import { RING_UNAVAILABLE_SKIP_REASON } from '../services/updateRingQueuedWork';
 
@@ -2059,14 +2059,11 @@ const PATCH_POLL_WINDOW_MS = 30 * 60 * 1000;
 
 const TERMINAL_COMMAND_STATUSES = new Set(['completed', 'failed', 'cancelled']);
 
-async function readPatchCommand(commandId: string) {
-  const [row] = await runWithSystemDbAccess(() =>
-    db
-      .select()
-      .from(deviceCommands)
-      .where(eq(deviceCommands.id, commandId))
-      .limit(1),
-  );
+async function readPatchCommand(commandId: string, { lock = false } = {}) {
+  const [row] = await runWithSystemDbAccess(() => {
+    const read = db.select().from(deviceCommands).where(eq(deviceCommands.id, commandId));
+    return lock ? read.for('update').limit(1) : read.limit(1);
+  });
   return row;
 }
 
@@ -2108,16 +2105,28 @@ async function pollForPatchCommandResult(commandId: string) {
  * task: the agent's result (`handleInstallPatchesResult`), or the stale-command
  * reaper once the command's own execution budget runs out.
  *
- * A result that landed between the last poll read and the rows written here
- * found no rows, and the finalizer leaves a rowless device to this task — so
- * read the command once more and record it synchronously if it is terminal.
+ * A result, or a claim that cancelled the command, that landed between the last
+ * poll read and the rows written here found no rows, and the finalizer leaves a
+ * rowless device to this task — so read the command once more and record it
+ * synchronously if it is terminal. The read locks the command row until these
+ * rows are committed, so nothing can close the command in between and miss them.
  */
 async function handOffRunningDevice(
   data: ExecutePatchJobDeviceData,
   prep: PreparedDeviceExecution,
   owed: OwedRestart,
 ): Promise<unknown> {
-  const queued = await recordDeviceQueued(data.patchJobId, data.deviceId, prep.approvedPatches, prep.heldSkips ?? []);
+  const latest = await readPatchCommand(prep.commandId, { lock: true });
+  const closed = !latest || TERMINAL_COMMAND_STATUSES.has(latest.status);
+  // The claim left these out, so the device does not wait for them. For a command
+  // that is over the finalizer below says it: it needs a waiting row to close.
+  const leftOut = closed ? new Map<string, PatchLeftOutReason>() : patchesLeftOutByDecision(latest.payload);
+  const queued = await recordDeviceQueued(
+    data.patchJobId,
+    data.deviceId,
+    prep.approvedPatches.filter(({ patchId }) => !leftOut.has(patchId)),
+    [...(prep.heldSkips ?? []), ...[...leftOut].map(([patchId, reason]) => ({ patchId, reason }))],
+  );
   if (!queued) {
     // The completion check got here first: it already counted this device in
     // `devices_failed` and zeroed `devices_pending` (a late starter when the
@@ -2139,8 +2148,7 @@ async function handOffRunningDevice(
     };
   }
 
-  const latest = await readPatchCommand(prep.commandId);
-  if (!latest || TERMINAL_COMMAND_STATUSES.has(latest.status)) {
+  if (closed) {
     // The held-skip rows went in with the queued rows above; not again.
     return recordDeviceExecution(data, { ...prep, heldSkips: [] }, latest ?? null, owed);
   }
