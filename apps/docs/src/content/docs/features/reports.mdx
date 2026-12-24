@@ -90,7 +90,9 @@ The preview, the PDF and the delivery email name each chosen group and when its 
 
 A report names a group of its own organization or a partner-wide group. In a [multi-org series](#multi-org-reports-one-per-organization) only partner-wide groups can be chosen, and each organization's copy covers that organization's members of the group.
 
-If a group is deleted, or the account that runs the report can no longer read it, the next run fails with the reason `scope_group_unavailable` and produces no report. Choose another group or remove the group from the report. Saving or running a report that names a group you cannot read is refused with `report_group_unavailable`. Deleting a group does not warn you about reports that use it.
+If a group is deleted, or the account that runs the report can no longer read it, the next run fails with the reason `scope_group_unavailable` and produces no report. Choose another group or remove the group from the report. Saving or running a report that names a group you cannot read is refused with `report_group_unavailable`.
+
+When you delete a group in the web app, the confirmation lists the reports that use it (from the release after v0.133.0). See [Deleting a group that reports use](/features/device-groups/#deleting-a-group-that-reports-use).
 
 ### Output Formats
 
