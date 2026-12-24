@@ -534,7 +534,6 @@
         "filter": "Filtro avançado"
       },
       "allManaged": "Inclui todos os dispositivos gerenciados",
-      "totalDevices": "{{count}} dispositivos no total",
       "selectedDevices": "{{count}} dispositivos selecionados",
       "searchDevices": "Pesquisar dispositivos…",
       "noDevices": "Nenhum dispositivo encontrado",
@@ -551,7 +550,29 @@
       "selectedGroups_one": "{{count}} grupo selecionado",
       "selectedGroups_other": "{{count}} grupos selecionados",
       "selectedDevices_one": "{{count}} dispositivo selecionado",
-      "selectedDevices_other": "{{count}} dispositivos selecionados"
+      "selectedDevices_other": "{{count}} dispositivos selecionados",
+      "count": {
+        "label": "Número de dispositivos",
+        "loading": "Contando dispositivos…",
+        "devices_one": "{{count}} dispositivo",
+        "devices_other": "{{count}} dispositivos",
+        "inOrganizations_one": "{{devices}} em {{count}} organização",
+        "inOrganizations_other": "{{devices}} em {{count}} organizações",
+        "atLeastOrganizations": "Pelo menos {{devices}}, nas organizações que você pode ver",
+        "atLeastSites": "Pelo menos {{devices}}, nos sites que você pode ver",
+        "failed": "Não foi possível carregar o número de dispositivos",
+        "chooseOrganization": "Escolha uma organização para ver quantos dispositivos são alcançados.",
+        "refusedFields": "Este filtro não alcança nenhum dispositivo quando é executado: {{fields}} é informado pelo próprio dispositivo, por isso uma execução não o usa.",
+        "refusedGroup": "Este filtro não alcança nenhum dispositivo quando é executado: ele usa um grupo de dispositivos que não pode ser o alvo de uma execução.",
+        "runReaches": "Uma execução iniciada agora alcança:"
+      },
+      "groupsLoading": "Carregando grupos de dispositivos…",
+      "groupsFailed": "Não foi possível carregar os grupos de dispositivos",
+      "ownerChange": {
+        "title": "Alterar a quem isto pertence?",
+        "message": "Os dispositivos, grupos de dispositivos e sites escolhidos como alvo pertencem ao proprietário atual. Eles são removidos e você os escolhe novamente.",
+        "confirm": "Alterar e remover"
+      }
     },
     "preview": {
       "title": "Dispositivos correspondentes",

@@ -4781,7 +4781,9 @@ func (h *Heartbeat) sendPatchInventory() {
 
 	// A complete installed listing is worth sending even when it is empty: it
 	// is how the server learns the last update of a source went away (#14480).
-	if len(pendingItems) == 0 && len(installedItems) == 0 && len(installedCoveredSources) == 0 {
+	// So is a pending scan that found nothing (reportsEmptyPatchScan).
+	if len(pendingItems) == 0 && len(installedItems) == 0 && len(installedCoveredSources) == 0 &&
+		!reportsEmptyPatchScan(coveredSources, err) {
 		if err != nil {
 			// Collection FAILED and produced nothing. The scheduler already
 			// stamped lastPatchUpdate, so returning quietly here would strand
@@ -4791,9 +4793,10 @@ func (h *Heartbeat) sendPatchInventory() {
 			h.recordPatchSendOutcome(false)
 			return
 		}
-		// Genuinely nothing to report: a successful scan of a device with no
-		// patches. Clear any armed retry so an earlier failure doesn't linger.
-		log.Debug("no patches found")
+		// No source was looked at (every provider skipped, or none registered
+		// and the collectors found nothing), so there is no result to report.
+		// Clear any armed retry so an earlier failure doesn't linger.
+		log.Debug("no patches found and no patch source covered; nothing to report")
 		h.recordPatchSendOutcome(true)
 		return
 	}
@@ -4826,6 +4829,18 @@ func (h *Heartbeat) sendPatchInventory() {
 	}
 	// #2728 — only the pending upload gates the retry schedule (see above).
 	h.recordPatchSendOutcome(pendingErr == nil)
+}
+
+// reportsEmptyPatchScan reports whether a scan that found nothing is uploaded
+// all the same: it had no error and looked at one or more sources. The server
+// learns from it that the device was scanned, and marks the pending rows of
+// those sources as gone. An up to date Linux device has nothing else to send,
+// because its installed packages are never uploaded (installedPatchStateItems).
+//
+// A nil or empty coveredSources is never reported: the collector path has no
+// coverage, and an empty list without it would sweep every source (#2217).
+func reportsEmptyPatchScan(coveredSources []string, err error) bool {
+	return err == nil && len(coveredSources) > 0
 }
 
 // recordPatchSendOutcome arms or clears the bounded patch-submission retry

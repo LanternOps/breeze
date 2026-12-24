@@ -108,6 +108,11 @@ describe('a new job and the organization in the header', () => {
     fireEvent.click(await screen.findByLabelText(/Group org-a/));
     await header(B);
     fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('automation-org')).toHaveValue(A);
+    expect(screen.getByLabelText(/Group org-a/)).toBeChecked();
+    fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
+    fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(await screen.findByLabelText(/Group org-b/)).not.toBeChecked();
     expect(screen.getByTestId('automation-target-groups-empty')).toBeInTheDocument();
     expect(pickedEntity(script())).toBe('Select a script...');
@@ -127,6 +132,8 @@ describe('a new job and the organization in the header', () => {
     fireEvent.click(screen.getByTestId('set-target'));
     await header(B);
     fireEvent.change(screen.getByTestId('automation-org'), { target: { value: B } });
+    expect(screen.queryByTestId('target-owner-change') !== null).toBe(unset);
+    if (unset) fireEvent.click(await screen.findByTestId('target-owner-change-confirm'));
     expect(screen.queryByTestId('automation-target-filter-incomplete') !== null).toBe(unset);
     save();
     if (unset) {

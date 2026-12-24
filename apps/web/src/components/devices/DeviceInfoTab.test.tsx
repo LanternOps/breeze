@@ -18,7 +18,7 @@ vi.mock('../shared/Toast', () => ({
 
 vi.mock('./time/DeviceTimeSection', () => ({ default: () => null }));
 // The warranty section fetches on its own and is tested in DeviceWarrantyCard.test.tsx.
-// Stubbed so its fetch cannot consume a mockImplementationOnce meant for a save here.
+// Stubbed: it has nothing to do with the saves tested here.
 vi.mock('./DeviceWarrantyCard', () => ({
   default: ({ purchase, onChanged }: { purchase?: import('react').ReactNode; onChanged?: () => void }) => (
     <section data-testid="device-warranty">
@@ -64,6 +64,20 @@ function mockInitialLoad(displayName: string | null) {
       return makeJsonResponse({ data: [] });
     }
     return makeJsonResponse({}, false, 404);
+  });
+}
+
+/**
+ * Answers the next PATCH, and only that. `mockImplementationOnce` answers whatever
+ * request comes next, and on a slow machine that is a read the page still had to start.
+ */
+function answerNextSave(answer: () => Promise<Response>) {
+  const otherwise = fetchWithAuthMock.getMockImplementation();
+  let answered = false;
+  fetchWithAuthMock.mockImplementation(async (input, init) => {
+    if (init?.method !== 'PATCH' || answered) return otherwise!(input, init);
+    answered = true;
+    return answer();
   });
 }
 
@@ -500,7 +514,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     await screen.findByText('Old Name');
 
     // Wire the PATCH response BEFORE the click.
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -525,7 +539,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing Name');
 
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -551,7 +565,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Existing');
 
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     fireEvent.click(screen.getByTitle('Edit display name'));
     const input = screen.getByPlaceholderText('Leave blank to clear') as HTMLInputElement;
@@ -589,7 +603,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
-    fetchWithAuthMock.mockImplementationOnce(async () =>
+    answerNextSave(async () =>
       makeJsonResponse({ error: 'Invalid display name' }, false, 400),
     );
 
@@ -612,7 +626,7 @@ describe('DeviceInfoTab — display name inline edit', () => {
     render(<DeviceInfoTab deviceId={deviceId} />);
     await screen.findByText('Old');
 
-    fetchWithAuthMock.mockImplementationOnce(async () =>
+    answerNextSave(async () =>
       makeJsonResponse({ error: 'Conflict — name already used' }, false, 409),
     );
 
@@ -752,7 +766,7 @@ describe('DeviceInfoTab — role + custom-field mutations also use runAction', (
     await screen.findByText('TST-LAPTOP-01');
 
     // PATCH succeeds with 200.
-    fetchWithAuthMock.mockImplementationOnce(async () => makeJsonResponse({ ok: true }));
+    answerNextSave(async () => makeJsonResponse({ ok: true }));
 
     const editRoleBtn = screen.getByTitle('Change role');
     fireEvent.click(editRoleBtn);

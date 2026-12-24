@@ -534,7 +534,6 @@
         "filter": "Gelişmiş Filtre"
       },
       "allManaged": "Yönetilen tüm cihazları hedefler\nToplam ",
-      "totalDevices": "{{count}} cihaz",
       "selectedDevices": "{{count}} cihaz seçildi",
       "searchDevices": "Cihazları arayın…",
       "noDevices": "Cihaz bulunamadı",
@@ -551,7 +550,29 @@
       "selectedGroups_one": "{{count}} grup seçildi",
       "selectedGroups_other": "{{count}} grup seçildi",
       "selectedDevices_one": "{{count}} cihaz seçildi",
-      "selectedDevices_other": "{{count}} cihaz seçildi"
+      "selectedDevices_other": "{{count}} cihaz seçildi",
+      "count": {
+        "label": "Cihaz sayısı",
+        "loading": "Cihazlar sayılıyor…",
+        "devices_one": "{{count}} cihaz",
+        "devices_other": "{{count}} cihaz",
+        "inOrganizations_one": "{{count}} kuruluşta {{devices}}",
+        "inOrganizations_other": "{{count}} kuruluşta {{devices}}",
+        "atLeastOrganizations": "Görebildiğiniz kuruluşlarda en az {{devices}}",
+        "atLeastSites": "Görebildiğiniz sitelerde en az {{devices}}",
+        "failed": "Cihaz sayısı yüklenemedi",
+        "chooseOrganization": "Kaç cihaza ulaşıldığını görmek için bir kuruluş seçin.",
+        "refusedFields": "Bu filtre çalıştırıldığında hiçbir cihaza ulaşmaz: {{fields}} cihazın kendisi tarafından bildirilir, bu nedenle bir çalıştırma onu kullanmaz.",
+        "refusedGroup": "Bu filtre çalıştırıldığında hiçbir cihaza ulaşmaz: bir çalıştırmanın hedefi olamayacak bir cihaz grubu kullanıyor.",
+        "runReaches": "Şimdi başlatılan bir çalıştırma şuna ulaşır:"
+      },
+      "groupsLoading": "Cihaz grupları yükleniyor…",
+      "groupsFailed": "Cihaz grupları yüklenemedi",
+      "ownerChange": {
+        "title": "Bunun kime ait olduğu değiştirilsin mi?",
+        "message": "Hedef olarak seçilen cihazlar, cihaz grupları ve siteler mevcut sahibe ait. Kaldırılırlar ve bunları yeniden seçersiniz.",
+        "confirm": "Değiştir ve kaldır"
+      }
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
