@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
   schedule: vi.fn(),
 }));
 
-vi.mock('../db', () => ({ db: m, withDbTransaction: async (fn: () => Promise<unknown>) => fn() }));
+vi.mock('../db', () => ({ db: m, hasDbAccessContext: () => false, withDbTransaction: async (fn: () => Promise<unknown>) => fn() }));
 vi.mock('./eventBus', () => ({ publishEvent: m.publish }));
 vi.mock('./deviceSiteResolver', () => ({ resolveDeviceSiteId: async () => null }));
 vi.mock('../jobs/alertCorrelation', () => ({ enqueueAlertCorrelation: vi.fn().mockResolvedValue('correlation-job') }));

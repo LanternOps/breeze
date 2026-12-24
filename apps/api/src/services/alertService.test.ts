@@ -81,7 +81,7 @@ vi.mock('./monitors/monitorResolver', () => ({
   resolveMonitorsForDevice: vi.fn(() => Promise.resolve({ kind: 'resolved', monitors: [] })),
 }));
 
-vi.mock('../db', () => ({ db: dbMock }));
+vi.mock('../db', () => ({ db: dbMock, hasDbAccessContext: () => false }));
 
 vi.mock('../db/schema', () => ({
   alerts: alertsTable,

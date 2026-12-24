@@ -19,6 +19,8 @@ const m = vi.hoisted(() => ({
   failAlertInsert: false,
 }));
 
+// Where the device is when the alert is written is read in SQL (orgMergeBuiltInAlertRules.integration.test.ts).
+vi.mock('./foldedAlertRules', () => ({ currentDeviceOrg: (_deviceId: string, orgId: string) => orgId }));
 vi.mock('../db', () => {
   const tableName = (t: unknown) => (t as { [k: symbol]: string })[Symbol.for('drizzle:Name')] ?? 'unknown';
   return {

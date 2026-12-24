@@ -97,6 +97,9 @@ vi.mock('drizzle-orm', () => ({
   desc: (col: unknown) => ({ op: 'desc', col }),
 }));
 
+vi.mock('./foldedAlertRules', () => ({
+  currentDeviceOrg: (_deviceId: string, orgId: string) => orgId, keptAlertRuleOf: vi.fn(), builtInRuleTwin: vi.fn(),
+}));
 vi.mock('../db', () => ({
   db: dbMock,
   // #10859 — the evaluator scopes its own contexts; their boundaries are

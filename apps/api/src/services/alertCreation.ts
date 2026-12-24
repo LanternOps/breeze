@@ -22,6 +22,7 @@
  * needs its synthetic rule id AND a per-alert subject key, so it stages the
  * envelope itself (listed in alertTriggeredWriters.contract.test.ts).
  */
+import { currentDeviceOrg } from './foldedAlertRules';
 import { randomUUID } from 'crypto';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
@@ -158,7 +159,7 @@ export async function createAutomationStyleAlert(input: AutomationStyleAlertInpu
       subjectKey: `automation-alert:${alertId}`,
       ruleId,
       deviceId: input.deviceId,
-      orgId: input.orgId,
+      orgId: currentDeviceOrg(input.deviceId, input.orgId),
       status: 'active',
       severity: input.severity,
       title: input.title,

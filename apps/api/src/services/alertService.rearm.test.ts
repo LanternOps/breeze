@@ -46,6 +46,7 @@ vi.mock('drizzle-orm', () => ({
 
 vi.mock('../db', () => ({
   db: dbMock,
+  hasDbAccessContext: () => false,
   withDbTransaction: async (fn: () => Promise<unknown>) => fn(),
   withSystemDbAccessContext: async (fn: () => Promise<unknown>) => fn(),
 }));

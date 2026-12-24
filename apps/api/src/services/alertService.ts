@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto';
 import { BUILTIN_ALERT_LIFECYCLE } from '@breeze/shared';
 import type { MonitorKind, AlertResolutionReason, ResolvedAlertLifecycle } from '@breeze/shared';
 import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
+import { builtInRuleTwin, currentDeviceOrg, keptAlertRuleOf } from './foldedAlertRules';
+import { pgErrorConstraint } from '../utils/pgErrors';
 import {
   alerts,
   alertRules,
@@ -146,6 +148,24 @@ async function monitorEventFields(monitorId: string | null | undefined, kind?: M
   return { monitorId, kind: definition?.kind ?? null };
 }
 
+/** Another rule holds for this alert: a merge combined the named one, or the device moved to an organization with its own. */
+class AlertRuleMoved extends Error {
+  constructor(readonly ruleId: string, readonly orgId: string) { super(`alert rule moved to ${ruleId}`); }
+}
+
+/**
+ * {@link raiseAlert}, once more under the rule that holds now when the device
+ * moved to another organization, or its rule was combined, on the way.
+ */
+export async function createAlert(params: CreateAlertParams): Promise<string | null> {
+  try {
+    return await raiseAlert(params);
+  } catch (err) {
+    if (!(err instanceof AlertRuleMoved)) throw err;
+    return raiseAlert({ ...params, ruleId: err.ruleId, orgId: err.orgId, resolvedLifecycle: undefined });
+  }
+}
+
 /**
  * Create a new alert
  * - Checks cooldown to prevent duplicates
@@ -154,7 +174,7 @@ async function monitorEventFields(monitorId: string | null | undefined, kind?: M
  *
  * @returns Created alert ID, or null if blocked by cooldown/dedupe
  */
-export async function createAlert(params: CreateAlertParams): Promise<string | null> {
+async function raiseAlert(params: CreateAlertParams): Promise<string | null> {
   const {
     ruleId, deviceId, orgId, severity, title, message, context, monitorId,
     episodeId, requiresHuman, subjectKey, allocateSubjectEpisode, lifecycle,
@@ -172,6 +192,8 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
     .limit(1);
 
   if (!rule) {
+    const kept = await keptAlertRuleOf(ruleId);
+    if (kept) throw new AlertRuleMoved(kept, orgId);
     console.warn(`[AlertService] Rule ${ruleId} not found`);
     return null;
   }
@@ -261,18 +283,31 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
   // Allocated here so the legacy path can stage its outbox envelope (which
   // names the alert) in the same INSERT as the row.
   const alertId = randomUUID();
-  const insert = async (dispatch?: SubjectAlertDispatch): Promise<{ id: string } | undefined> => {
+  const write = async (dispatch?: SubjectAlertDispatch): Promise<{ id: string } | undefined> => {
     const rowContext = dispatch ? { ...insertContext, _subjectDispatch: dispatch } : insertContext;
-    const [row] = await db.execute<{ id: string }>(sql`
+    const [row] = await db.execute<{ id: string; org_id: string }>(sql`
       INSERT INTO alerts (owner_kind, rule_id, device_id, org_id, severity, title, message, context,
         monitor_id, episode_id, requires_human, subject_key, status, triggered_at, id)
-      VALUES ('device', ${ruleId}, ${deviceId}, ${orgId}, ${severity}, ${title}, ${message},
+      VALUES ('device', ${ruleId}, ${deviceId}, ${currentDeviceOrg(deviceId, orgId)}, ${severity}, ${title}, ${message},
         ${JSON.stringify(rowContext)}::jsonb, ${monitorFields.monitorId}, ${episodeId ?? null},
         ${requiresHuman ?? false}, ${subjectKey ?? null}, 'active', now(), ${alertId})
       ON CONFLICT (rule_id, device_id, COALESCE(subject_key, ''))
         WHERE rule_id IS NOT NULL AND status IN ('active', 'acknowledged', 'suppressed')
-      DO NOTHING RETURNING id`);
+      DO NOTHING RETURNING id, org_id`);
+    if (row?.org_id && row.org_id !== orgId) {
+      const own = await builtInRuleTwin(ruleId, row.org_id);
+      if (own) throw new AlertRuleMoved(own, row.org_id);
+    }
     return row;
+  };
+  // In a savepoint: the row is taken back when another rule holds.
+  const insert = async (dispatch?: SubjectAlertDispatch) => {
+    try {
+      return await (hasDbAccessContext() ? withDbTransaction(() => write(dispatch)) : write(dispatch));
+    } catch (err) {
+      const kept = pgErrorConstraint(err) === 'alerts_rule_id_alert_rules_id_fk' ? await keptAlertRuleOf(ruleId) : null;
+      throw kept ? new AlertRuleMoved(kept, orgId) : err;
+    }
   };
 
   if (subjectKey !== undefined) {
@@ -457,7 +492,7 @@ export async function createSourcedAlert(params: CreateSourcedAlertParams): Prom
       ownerKind,
       ownerRef,
       deviceId,
-      orgId,
+      orgId: deviceId === null ? orgId : currentDeviceOrg(deviceId, orgId),
       configItemName: params.configItemName ?? null,
       severity,
       title,

@@ -19,7 +19,7 @@ const { selectResults, updateResults, dbMock } = vi.hoisted(() => {
   };
 });
 
-vi.mock('../db', () => ({ db: dbMock }));
+vi.mock('../db', () => ({ db: dbMock, hasDbAccessContext: () => false }));
 vi.mock('./alertCooldown', () => ({
   isCooldownActive: vi.fn(async () => false),
   setCooldown: vi.fn(async () => {}),
