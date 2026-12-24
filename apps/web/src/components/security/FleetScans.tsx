@@ -147,7 +147,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
             scans={scans.active}
             name="active"
             errorTitle={t("securitySecurityScanManager.activeScansUnavailable")}
-            empty={t(view.device ? "securitySecurityScanManager.noActiveScansOnDevice" : "securitySecurityScanManager.noActiveScans")}
+            empty={view.device ? t("securitySecurityScanManager.noActiveScansOnDevice") : t("securitySecurityScanManager.noActiveScans")}
           >
             {(rows) => (
               <ul className="space-y-3">
@@ -181,7 +181,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
             scans={scans.history}
             name="history"
             errorTitle={t("securitySecurityScanManager.scanHistoryUnavailable")}
-            empty={t(view.device ? "securitySecurityScanManager.noScanHistoryOnDevice" : "securitySecurityScanManager.noScanHistoryYet")}
+            empty={view.device ? t("securitySecurityScanManager.noScanHistoryOnDevice") : t("securitySecurityScanManager.noScanHistoryYet")}
             className={cn(!view.state && "xl:col-span-2")}
           >
             {(rows) => (
@@ -207,7 +207,7 @@ export default function FleetScans({ view, onViewChange, scans }: FleetScansProp
                         {rows.map((scan) => (
                           <tr key={scan.id} className="text-sm">
                             <td className="max-w-72 px-4 py-3 font-medium"><ScanDevice scan={scan} /></td>
-                            <td className="px-4 py-3 text-muted-foreground">{scanTypeLabel(scan.scanType, t)}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{scanTypeLabel(scan.scanType, t)}</td>
                             <td className="px-4 py-3"><ScanOutcome scan={scan} /></td>
                             <td className="px-4 py-3 text-muted-foreground">{started(scan)}</td>
                             <td className="px-4 py-3 text-muted-foreground">{formatDuration(scan.durationSeconds)}</td>
