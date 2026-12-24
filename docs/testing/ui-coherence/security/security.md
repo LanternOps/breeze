@@ -44,7 +44,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/security/EdrSummaryPanel.tsx:138-148` shows an error only when neither card is drawn; `:171` draws what loaded, verified in code.
 - Cost: A. Size: S.
-- Fix: `PartialFailureNotice` with the provider's name. Filed: . Fixed: .
+- Fix: `PartialFailureNotice` with the provider's name. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F4. The password card shows an average score as "% compliant" and "Compliance rate".
@@ -86,7 +86,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/security/EdrSummaryPanel.tsx:143-146`, verified in code.
 - Cost: B. Size: S.
-- Fix: `ErrorState`. Filed: . Fixed: .
+- Fix: `ErrorState`. Filed: . Fixed: #15224.
 - Belongs to: S1.
 
 ### F10. The posture numbers stop at 2,000 devices and do not say so.
