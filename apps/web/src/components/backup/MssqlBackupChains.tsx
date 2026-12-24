@@ -91,6 +91,7 @@ function Chain({ entry, snapshotsPerChain }: { entry: unknown; snapshotsPerChain
   const lastBackupType = textOf(chain.lastBackupType);
   const lastFullBackupAt = timeOf(chain.lastFullBackupAt);
   const notKnown = t('mssqlDashboard.chains.notKnown');
+  const keepsFull = health === 'broken' && chain.isActive === true;
   const healthStyle = health ? known(HEALTH, health) : undefined;
   return (
     <li data-testid="mssql-chain" className="rounded-md border bg-muted/20 p-4">
@@ -117,7 +118,8 @@ function Chain({ entry, snapshotsPerChain }: { entry: unknown; snapshotsPerChain
             {healthStyle ? t(/* i18n-dynamic */ healthStyle.key) : health}
           </span>
         )}
-        {typeof chain.isActive === 'boolean' && (
+        {/* Beside "Broken", "Active" would read as a contradiction; the line below says what it means. */}
+        {typeof chain.isActive === 'boolean' && !keepsFull && (
           <span className={cn(PILL, 'bg-muted text-muted-foreground')}>
             {chain.isActive ? t('mssqlDashboard.chains.inUse') : t('mssqlDashboard.chains.notInUse')}
           </span>
@@ -127,6 +129,9 @@ function Chain({ entry, snapshotsPerChain }: { entry: unknown; snapshotsPerChain
         <p className="mt-2 text-sm text-muted-foreground">
           <CodeText code={continuity} words={CONTINUITY} />
         </p>
+      )}
+      {keepsFull && (
+        <p className="mt-1 text-sm text-muted-foreground">{t('mssqlDashboard.chains.fullBackupKept')}</p>
       )}
       <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs">
         <div data-testid="mssql-chain-last" className="flex gap-2">

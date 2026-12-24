@@ -405,7 +405,23 @@ describe('MssqlDashboard', () => {
       render(<MssqlDashboard orgId="org-1" />);
       const [card] = await cards();
       expect(within(card!).getByText(/does not match the chain/)).toHaveAttribute('data-code', 'database_backup_lsn_mismatch');
+      expect(card).toHaveTextContent('Log backups are not affected.');
       expect(card).not.toHaveTextContent(/outside|elsewhere/i);
+    });
+
+    it('does not call a broken chain active, and says how long its full backup is kept', async () => {
+      chainsAnswer = () => makeJsonResponse({
+        ...MSSQL_BACKUP_CHAINS_ANSWER,
+        data: [{ ...healthy, health: 'broken', continuity: 'database_backup_lsn_mismatch' }, broken, healthy],
+      });
+      render(<MssqlDashboard orgId="org-1" />);
+      const [mismatch, missing, whole] = await cards();
+      expect(within(mismatch!).queryByText('Active')).toBeNull();
+      expect(within(mismatch!).queryByText('Not active')).toBeNull();
+      expect(mismatch).toHaveTextContent('Its full backup is kept until the next full backup.');
+      // Nothing to keep, and nothing to explain.
+      expect(missing).not.toHaveTextContent('is kept until');
+      expect(whole).not.toHaveTextContent('is kept until');
     });
 
     it('does not know the time of a full backup that is stored without one', async () => {

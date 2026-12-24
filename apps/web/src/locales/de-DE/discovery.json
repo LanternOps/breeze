@@ -55,20 +55,17 @@
   },
   "discoveredAssetList": {
     "actions": {
-      "approve": "Genehmigen",
       "approveSelected": "Ausgewählte genehmigen ({{count}})",
       "approving": "Genehmigen...",
       "clearAll": "Auswahl aufheben",
       "clearSelection": "Auswahl aufheben",
       "deselectAllVisible": "Deaktivieren Sie alle sichtbaren Elemente",
-      "dismiss": "Verwerfen",
       "dismissSelected": "Ausgewählte verwerfen ({{count}})",
       "dismissing": "Wird verworfen...",
       "selectAllVisible": "Wählen Sie alle sichtbaren aus",
       "selectAllVisibleAssets": "Wählen Sie alle sichtbaren Assets aus",
       "selectAsset": "Asset {{asset}} auswählen",
-      "viewDetails": "Details anzeigen",
-      "settings": "Einstellungen…"
+      "viewDetails": "Details anzeigen"
     },
     "columns": {
       "approval": "Zustimmung",

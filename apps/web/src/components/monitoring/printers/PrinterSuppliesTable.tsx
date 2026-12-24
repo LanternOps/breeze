@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react';
 import type { PrinterFleetRow } from '@breeze/shared';
 import { ResponsiveTable, DataCard, CardActions, CardField } from '../../shared/ResponsiveTable';
 import { MissingValue } from '../../shared/states';
-import { NetworkAssetWebUiButton } from '../../devices/networkDevice/NetworkAssetWebUiButton';
+import { NetworkAssetRowActions } from '../../devices/networkDevice/NetworkAssetRowActions';
 import { buildDetailHash } from '../../devices/networkDevice/settings/settingsHash';
 import { formatNumber } from '@/lib/i18n/format';
 import { formatDate, formatDateTime, formatRelativeTime } from '@/lib/dateTimeFormat';
@@ -46,11 +46,13 @@ const stopRowClick = (e: MouseEvent) => e.stopPropagation();
  * `estimatesMissing`: the supply history was not read, so a row without an
  * estimate says nothing about its readings.
  */
-export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false }: {
+export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimatesMissing = false, onChanged }: {
   rows: readonly PrinterFleetRow[];
   showOrg: boolean;
   loading?: boolean;
   estimatesMissing?: boolean;
+  /** After a change from a row's menu. */
+  onChanged?: () => unknown;
 }) {
   const { t } = useTranslation('monitoring');
 
@@ -183,6 +185,16 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
     </span>
   );
 
+  // "Not monitored" also stands for a paused printer that never reported, so
+  // the row cannot tell which it is: its menu leaves polling to the settings.
+  const renderActions = (row: PrinterFleetRow) => (
+    <NetworkAssetRowActions
+      asset={{ id: row.assetId, name: row.name, ipAddress: row.ipAddress }}
+      snmp={{ configured: row.state !== 'not_monitored', isActive: row.stateReason !== 'paused' }}
+      onChanged={onChanged}
+    />
+  );
+
   const open = (row: PrinterFleetRow) => () => void navigateTo(printerHref(row.assetId));
   const th = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wide text-muted-foreground';
   const td = 'px-4 py-3 align-top';
@@ -227,7 +239,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
                 <td className={td}>{renderRunsOut(row)}</td>
                 <td className={`${td} text-right`}>{renderPages(row)}</td>
                 <td className={td}>{renderLastReading(row)}</td>
-                <td className={`${td} text-right`}>{row.ipAddress && <NetworkAssetWebUiButton assetId={row.assetId} />}</td>
+                <td className={`${td} text-right`}>{renderActions(row)}</td>
               </tr>
             ))}
           </tbody>
@@ -244,7 +256,7 @@ export function PrinterSuppliesTable({ rows, showOrg, loading = false, estimates
             <CardField label={t('printers.columns.runsOut')}>{renderRunsOut(row)}</CardField>
             <CardField label={t('printers.columns.pages30d')}>{renderPages(row)}</CardField>
             <CardField label={t('printers.columns.lastReading')}>{renderLastReading(row)}</CardField>
-            {row.ipAddress && <CardActions><NetworkAssetWebUiButton assetId={row.assetId} /></CardActions>}
+            <CardActions>{renderActions(row)}</CardActions>
           </div>
         </DataCard>
       ))}

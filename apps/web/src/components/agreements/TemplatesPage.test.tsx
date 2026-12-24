@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
   listContractTemplates: vi.fn(),
   createContractTemplate: vi.fn(),
   archiveContractTemplate: vi.fn(),
+  restoreContractTemplate: vi.fn(),
   getTemplateUsage: vi.fn(),
 }));
 vi.mock('../../lib/api/contractTemplates', async (importOriginal) => {
@@ -84,6 +85,7 @@ describe('TemplatesPage — agreement template library', () => {
     api.listContractTemplates.mockResolvedValue(resp({ data: [PARTNER_TEMPLATE, ORG_TEMPLATE] }));
     api.createContractTemplate.mockResolvedValue(resp({ data: { id: 'new-1' } }));
     api.archiveContractTemplate.mockResolvedValue(resp({ data: { ok: true } }));
+    api.restoreContractTemplate.mockResolvedValue(resp({ data: { ok: true } }));
     api.getTemplateUsage.mockResolvedValue(resp({ data: { quoteCount: 3, signedCount: 7 } }));
   });
 
@@ -217,13 +219,13 @@ describe('TemplatesPage — agreement template library', () => {
       return screen.findByTestId('agreement-template-archive-confirm-dialog');
     };
 
-    it('names the template, what uses it, and that Breeze cannot bring it back', async () => {
+    it('names the template, what uses it, and that it can be restored', async () => {
       render(<TemplatesPage />);
       const question = await ask();
       await waitFor(() => expect(question).toHaveTextContent('3 quotes'));
       expect(question).toHaveTextContent('7 signed agreements');
       expect(question).toHaveTextContent('Acme SOW');
-      expect(question).toHaveTextContent(/cannot bring .* back/i);
+      expect(question).toHaveTextContent(/you can restore it/i);
       expect(api.getTemplateUsage).toHaveBeenCalledWith(ORG_TEMPLATE.id);
       expect(api.archiveContractTemplate).not.toHaveBeenCalled();
     });
@@ -301,6 +303,45 @@ describe('TemplatesPage — agreement template library', () => {
       await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
       expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) }));
       expect(api.archiveContractTemplate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('restore', () => {
+    beforeEach(() => {
+      api.listContractTemplates.mockResolvedValue(resp({ data: [PARTNER_TEMPLATE, { ...ORG_TEMPLATE, status: 'archived' }] }));
+    });
+
+    it('offers Restore on archived rows only, and Archive on the others', async () => {
+      render(<TemplatesPage />);
+      const [active, archived] = await screen.findAllByTestId('contract-template-row');
+      expect(within(active!).queryByTestId('contract-template-restore')).toBeNull();
+      expect(within(archived!).queryByTestId('contract-template-archive')).toBeNull();
+      expect(within(archived!).getByTestId('contract-template-restore')).toHaveAccessibleName('Restore Acme SOW');
+    });
+
+    it('restores without a question, once, names the template and reads the list again', async () => {
+      render(<TemplatesPage />);
+      const button = await screen.findByTestId('contract-template-restore');
+      act(() => { button.click(); button.click(); });
+      await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
+      expect(api.restoreContractTemplate.mock.calls).toEqual([[ORG_TEMPLATE.id]]);
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Acme SOW') }));
+    });
+
+    it('says that the result is not known when no answer came, and reads the list again', async () => {
+      api.restoreContractTemplate.mockRejectedValue(new TypeError('Failed to fetch'));
+      render(<TemplatesPage />);
+      fireEvent.click(await screen.findByTestId('contract-template-restore'));
+      await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) }));
+    });
+
+    it('reads the list again when another person has restored it already', async () => {
+      api.restoreContractTemplate.mockResolvedValue(resp({ error: 'x', code: 'TEMPLATE_NOT_ARCHIVED' }, 409));
+      render(<TemplatesPage />);
+      fireEvent.click(await screen.findByTestId('contract-template-restore'));
+      await waitFor(() => expect(api.listContractTemplates).toHaveBeenCalledTimes(2));
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     });
   });
 

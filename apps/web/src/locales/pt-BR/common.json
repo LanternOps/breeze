@@ -2220,7 +2220,6 @@
         },
         "errors": {
           "fetchAssets": "Falha ao buscar ativos de monitoramento",
-          "generic": "Ocorreu um erro",
           "loadDetails": "Falha ao carregar detalhes de monitoramento",
           "update": "Falha ao atualizar",
           "disableMonitoring": "Falha ao desativar monitoramento",
@@ -2234,9 +2233,6 @@
         "everyInterval": "a cada {{interval}}",
         "lastPolled": "Última consulta {{time}}",
         "configureMonitoring": "Configurar Monitoramento",
-        "pauseSnmpPolling": "Pausar polling SNMP",
-        "resumeSnmpPolling": "Retomar polling SNMP",
-        "disableSnmpMonitoring": "Desativar monitoramento SNMP",
         "needsOrgSelection": "Os ativos de monitoramento de rede pertencem a uma única organização.",
         "loadingAssets": "Carregando ativos de monitoramento...",
         "showingAllDiscoveredAssets": "Mostrando todos os ativos descobertos",
@@ -2311,7 +2307,6 @@
         "yesDisable": "Sim, desativar",
         "monitoringNotActive": "O monitoramento não está ativo para este ativo.",
         "saving": "Salvando...",
-        "openSettings": "Configurações…",
         "reachability": {
           "responding": "Respondendo",
           "notResponding": "Não responde",

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Upload } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { runAction } from '../../lib/runAction';
+import { ActionError, runAction } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { fetchWithAuth } from '../../stores/auth';
@@ -21,6 +21,7 @@ import {
   getContractTemplate,
   getTemplateUsage,
   archiveContractTemplate,
+  restoreContractTemplate,
   updateContractTemplate,
   createTemplateVersion,
   uploadTemplateVersion,
@@ -246,6 +247,21 @@ function TemplateEditorBody({ templateId }: Props) {
     });
   };
 
+  const restore = () => change(t('contracts.templatesTab.restoreError'), async () => {
+    await runAction({
+      request: () => restoreContractTemplate(templateId),
+      errorFallback: t('contracts.templatesTab.restoreError'),
+      successMessage: t('contracts.templatesTab.restoreSuccess', { name: detail?.name ?? '' }),
+      suppressErrorToast: isUnknownOutcome,
+      parseSuccess: requireApiAnswer,
+      onUnauthorized: UNAUTHORIZED,
+    }).catch((err: unknown) => {
+      // Restored in the meantime: the refusal was said, and the page is read again.
+      if (!(err instanceof ActionError && err.status === 409)) throw err;
+    });
+    await load();
+  });
+
   const archived = detail?.status === 'archived';
   // Un-saved edits in the body buffer. Publishing while dirty would publish the
   // previously-stored draft, not what's on screen — block it and prompt a save.
@@ -431,6 +447,17 @@ function TemplateEditorBody({ templateId }: Props) {
             </span>
           )}
         </div>
+        {archived && (
+          <button
+            type="button"
+            onClick={() => void restore()}
+            disabled={busy}
+            data-testid="agreement-template-restore"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+          >
+            {t('contracts.templatesTab.restore')}
+          </button>
+        )}
         {!archived && (
           <div className="flex flex-wrap items-center gap-2">
             <button
