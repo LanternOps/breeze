@@ -18,7 +18,6 @@ components/remote/TrashView.tsx
 components/reports/ReportBuilder.tsx
 components/scripts/ScriptBundleImport.tsx
 components/scripts/ScriptTagManager.tsx
-components/security/SecurityScanManager.tsx
 components/security/ThreatList.tsx
 components/sensitiveData/FindingsTab.tsx
 components/settings/ContactsCard.tsx

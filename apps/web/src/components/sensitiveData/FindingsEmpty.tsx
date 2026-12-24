@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
+import HashLink from '../shared/HashLink';
 import { EmptyState, NoMatchState, ReadRegion, readBody, useRead } from '../shared/states';
 
 /** The newest scans the endpoint gives in one answer. */
@@ -32,13 +33,13 @@ export default function FindingsEmpty({ filtered, onClearFilters }: { filtered: 
               description={t('sensitiveDataFindingsTab.empty.neverScannedDescription')}
               testId="sensitive-findings-never-scanned"
               action={
-                <a
-                  href="#scans"
+                <HashLink
+                  hash="scans"
                   data-testid="sensitive-findings-go-to-scans"
                   className="inline-flex items-center rounded-md border px-3 text-sm font-medium hover:bg-muted"
                 >
                   {t('sensitiveDataFindingsTab.empty.goToScans')}
-                </a>
+                </HashLink>
               }
             />
           );
