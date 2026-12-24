@@ -24,7 +24,7 @@ const runDb = it.runIf(!!process.env.DATABASE_URL);
 const app = new Hono();
 app.route('/incidents', incidentRoutes);
 
-function post(token: string, path: string, body: Record<string, unknown>) {
+async function post(token: string, path: string, body: Record<string, unknown>) {
   return app.request(`/incidents${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },

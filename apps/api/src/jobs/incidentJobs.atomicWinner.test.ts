@@ -125,7 +125,7 @@ describe('incident background passes pick a winner in the database', () => {
 
     const appended = updateSets.find((s) => 'timeline' in s) as { timeline: Array<{ metadata: { status: string } }> };
     expect(appended.timeline.at(-1)!.metadata.status).toBe('analyzing');
-    expect(publishEventMock.mock.calls[0]![2]).toMatchObject({ status: 'analyzing' });
+    expect(publishEventMock).toHaveBeenCalledWith('incident.escalated', 'org-1', expect.objectContaining({ status: 'analyzing' }), 'incident-sla-monitor');
   });
 
   it('publishes incident.escalated only for the pass that won the swap', async () => {
