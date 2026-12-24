@@ -156,8 +156,11 @@ type SnapshotProtectionState = {
  *                      configuration's last restore point (a live restore
  *                      point retention keeps past maxVersions is not reported:
  *                      see snapshotsKeptPastExpiry)
+ *   last_complete      retention keeps it past its expiry because no newer
+ *                      complete backup of its selection exists (a policy's
+ *                      files, disks, database or virtual machine)
  */
-type RetentionBlockedReason = 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | null;
+type RetentionBlockedReason = 'legal_hold' | 'policy_legal_hold' | 'immutable_until' | 'last_restorable' | 'last_complete' | null;
 
 function computeImmutableUntilFromNow(immutableDays: number): Date {
   const immutableUntil = new Date();
@@ -221,6 +224,9 @@ function computeRetentionBlockedReason(
   if (blockers?.keptRestorePointIds.has(row.id)) {
     return 'last_restorable';
   }
+  if (blockers?.keptCompleteIds.has(row.id)) {
+    return 'last_complete';
+  }
   return null;
 }
 
@@ -228,13 +234,13 @@ function computeRetentionBlockedReason(
  * The snapshot response, with what keeps retention from removing it resolved
  * for its device. Reads only what can still decide the reason (first match
  * wins, see computeRetentionBlockedReason): nothing for a snapshot with its
- * own legal hold, and the kept restore point (which loads the device's whole
+ * own legal hold, and what is kept past its expiry (which reads the device's
  * snapshot history) only for a snapshot past its expiry whose immutability
- * window has ended, the only kind retention keeps as a last restore point.
+ * window has ended.
  */
 async function snapshotResponseWithBlockers(orgId: string, row: typeof backupSnapshots.$inferSelect) {
   if (row.legalHold === true) {
-    return toSnapshotResponse(row, { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set() });
+    return toSnapshotResponse(row, { policyHeldDeviceIds: new Set(), keptRestorePointIds: new Set(), keptCompleteIds: new Set() });
   }
   const now = new Date();
   const immutableInWindow = row.isImmutable === true && row.immutableUntil != null && row.immutableUntil > now;

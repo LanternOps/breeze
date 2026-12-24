@@ -4947,7 +4947,7 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
 
     const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-live', new Date(now - DAY), new Date(now + DAY))]);
 
-    expect(kept.size).toBe(0);
+    expect(kept).toEqual({ restorePointIds: new Set(), completeIds: new Set() });
     expect(reads.some((r) => r.innerJoined)).toBe(false);
   });
 
@@ -4958,7 +4958,7 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
 
     const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-old', listedAt, new Date(now - DAY))]);
 
-    expect([...kept]).toEqual(['s-old']);
+    expect(kept).toEqual({ restorePointIds: new Set(['s-old']), completeIds: new Set() });
     const history = reads.find((r) => r.innerJoined)!;
     const query = dialect.sqlToQuery(history.where as never);
     expect(query.sql).toContain('"config_id"');
@@ -4977,7 +4977,7 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
 
     const kept = await snapshotsKeptPastExpiry(ORG, ['d1'], [listedRow('s-old', listedAt, new Date(now - DAY))]);
 
-    expect(kept.size).toBe(0);
+    expect(kept).toEqual({ restorePointIds: new Set(), completeIds: new Set() });
   });
 
   it('keeps every statement within the parameter limit for an organization with very many expired groups, and reports keepers from all of them', async () => {
@@ -5015,6 +5015,6 @@ describe('snapshotsKeptPastExpiry for listed snapshots', () => {
     const statements = reads.filter((r) => r.innerJoined).map((r) => dialect.sqlToQuery(r.where as never));
     expect(statements.length).toBeGreaterThan(0);
     for (const statement of statements) expect(statement.params.length).toBeLessThanOrEqual(65_535);
-    expect(kept.size).toBe(GROUPS);
+    expect(kept.restorePointIds.size).toBe(GROUPS);
   });
 });

@@ -1,14 +1,12 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { db } from '../db';
-import {
-  backupJobs, backupSeedSeries as seeds, devices, configurationPolicies, configPolicyAssignments,
-  configPolicyEffectiveFeatureLinks,
-} from '../db/schema';
+import { backupJobs, backupSeedSeries as seeds, devices } from '../db/schema';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { AUTO_SLICE_ENABLED, progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import { supportsBackupSeed } from './backupHelperProtocols';
 import { isWithinBackupWindow, laterSeriesSql, supersedeSeed, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
+import { policyRunsSelection, policyUnresolved } from './backupSelection';
 
 export { deferredSlice };
 
@@ -39,20 +37,11 @@ type Series = typeof seeds.$inferSelect;
 type Selection = Pick<Series, 'deviceId' | 'orgId' | 'configId' | 'featureLinkId'> & {backupMode?: Series['backupMode']};
 export type CheckAlerts = (series: Series & {siteId?: string | null; laterSeries?: boolean}, now: Date, countWindow: boolean) => Promise<void>;
 
-// The normal resolver excludes inactive policies. Check the same targets
+// The normal resolver excludes inactive policies. Look at the same targets
 // and filters before treating a missing winner as a removed assignment.
 async function inactiveAssignment(tx: Tx, deviceId: string, linkId: string) {
-  const {loadDeviceHierarchy, buildTargetConditions, buildRoleOsFilterConditions} = await import('./featureConfigResolver');
-  const {policyOwnershipCondition} = await import('./configPolicyOwnership');
-  const hierarchy = await loadDeviceHierarchy(deviceId, tx);
-  if (!hierarchy) return false;
-  const [assigned] = await tx.select({id: configPolicyAssignments.id}).from(configPolicyAssignments)
-    .innerJoin(configurationPolicies, eq(configurationPolicies.id, configPolicyAssignments.configPolicyId))
-    .innerJoin(configPolicyEffectiveFeatureLinks, eq(configPolicyEffectiveFeatureLinks.configPolicyId, configurationPolicies.id))
-    .where(and(eq(configPolicyEffectiveFeatureLinks.id, linkId), eq(configurationPolicies.status, 'inactive'),
-      policyOwnershipCondition(hierarchy), or(...buildTargetConditions(hierarchy)), ...buildRoleOsFilterConditions(hierarchy)))
-    .limit(1);
-  return !!assigned;
+  const {loadDeviceBackupPolicies} = await import('./backupSelectionPolicies');
+  return !!(await loadDeviceBackupPolicies([deviceId], tx)).get(deviceId)?.pausedLinkIds.has(linkId);
 }
 
 // Before the first checkpoint verifies, a retry needs the same automatic
@@ -90,11 +79,11 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   const policy = key.featureLinkId
     ? await (await import('./featureConfigResolver')).resolveBackupConfigForDevice(key.deviceId) : null;
   const spec = policy?.selectionSpecs?.find(item => item.backupMode === key.backupMode);
-  const applies = !key.featureLinkId || (policy?.featureLinkId === key.featureLinkId && policy.configId === key.configId &&
-    !policy.selectionError && (key.backupMode ? !!spec : !policy.selectionSpecs));
+  const applies = !key.featureLinkId || policyRunsSelection(policy,
+    {configId: key.configId, featureLinkId: key.featureLinkId, backupMode: key.backupMode ?? null});
   // The monitor owns the selection lock. Let pending verification settle
   // first, and don't mistake a broken profile or destination for reassignment.
-  const unresolved = policy?.featureLinkId === key.featureLinkId && (policy?.selectionError || !policy?.configId);
+  const unresolved = policyUnresolved(policy, key);
   if (monitor && row.laterSeries && !applies && !unresolved && !series.pendingSnapshotDbId &&
       !(key.featureLinkId && !policy && await inactiveAssignment(tx, key.deviceId, key.featureLinkId))) {
     await supersedeSeed(tx, series.id, series.orgId, series.deviceId, now, 'policy_changed');

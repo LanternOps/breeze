@@ -25,7 +25,7 @@ describe('resolveRetentionBlockers', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     policyHeldMock.mockResolvedValue(new Set(['device-held']));
-    keptMock.mockResolvedValue(new Set(['snap-kept']));
+    keptMock.mockResolvedValue({ restorePointIds: new Set(['snap-kept']), completeIds: new Set(['snap-complete']) });
   });
 
   it('resolves the policy holds and the kept restore points by default', async () => {
@@ -33,6 +33,7 @@ describe('resolveRetentionBlockers', () => {
     expect(blockers).toEqual({
       policyHeldDeviceIds: new Set(['device-held']),
       keptRestorePointIds: new Set(['snap-kept']),
+      keptCompleteIds: new Set(['snap-complete']),
     });
     expect(policyHeldMock).toHaveBeenCalledWith(ORG_ID, ['device-held', 'device-1']);
     expect(keptMock).toHaveBeenCalledWith(ORG_ID, ['device-held', 'device-1'], undefined);
@@ -43,6 +44,7 @@ describe('resolveRetentionBlockers', () => {
     expect(blockers).toEqual({
       policyHeldDeviceIds: new Set(['device-held']),
       keptRestorePointIds: new Set(),
+      keptCompleteIds: new Set(),
     });
     expect(policyHeldMock).toHaveBeenCalledTimes(1);
     expect(keptMock).not.toHaveBeenCalled();
