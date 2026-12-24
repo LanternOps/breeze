@@ -1663,16 +1663,14 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
             <h3 className="text-lg font-semibold">{t('devicePatchStatusTab.compliance.title')}</h3>
             <p className="text-sm text-muted-foreground">{t('devicePatchStatusTab.compliance.description')}</p>
           </div>
+          {compliancePercent === null ? (
+            <span className="text-sm text-muted-foreground" data-testid="patch-compliance-not-scanned">{t('devicePatchStatusTab.compliance.notScanned')}</span>
+          ) : (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            {compliancePercent === null ? (
-              <span data-testid="patch-compliance-not-scanned">{t('devicePatchStatusTab.compliance.notScanned')}</span>
-            ) : (
-              <>
-                <CheckCircle className="h-4 w-4 text-green-500" />
-                {t('devicePatchStatusTab.compliance.compliant', { percent: compliancePercent })}
-              </>
-            )}
+            <CheckCircle className="h-4 w-4 text-green-500" />
+            {t('devicePatchStatusTab.compliance.compliant', { percent: compliancePercent })}
           </div>
+          )}
         </div>
         <div className="mt-4">
           <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
