@@ -202,15 +202,27 @@ func (n *boundNet) dialHost(ctx context.Context, host, port string, end time.Tim
 }
 
 // httpClient leaves no connection open: each ends with the returned context, also one
-// that net/http still dials when the request is over.
+// that net/http still dials when the request is over. The returned function waits for
+// that one: it may find that the guard cannot tell.
 func (n *boundNet) httpClient(tlsConfig *tls.Config, timeout time.Duration) (*http.Client, context.Context, func()) {
 	timeout = orDefault(timeout, 2*boundTimeout)
 	end := n.now().Add(timeout)
 	ctx, cancel := n.attempt.WithTimeout(timeout)
+	var mu sync.Mutex // so that no dial begins once the wait has
+	var dials sync.WaitGroup
+	closed := false
 	transport := &http.Transport{
 		TLSClientConfig: tlsConfig,
 		// Not the context that net/http gives: it does not end with the request.
 		DialContext: func(_ context.Context, _, address string) (conn net.Conn, err error) {
+			mu.Lock()
+			if closed {
+				mu.Unlock()
+				return nil, net.ErrClosed
+			}
+			dials.Add(1)
+			mu.Unlock()
+			defer dials.Done()
 			defer n.recovered(&err)
 			host, port, err := net.SplitHostPort(address)
 			if err != nil {
@@ -221,6 +233,10 @@ func (n *boundNet) httpClient(tlsConfig *tls.Config, timeout time.Duration) (*ht
 	}
 	return &http.Client{Transport: transport}, ctx, func() {
 		cancel()
+		mu.Lock()
+		closed = true
+		mu.Unlock()
+		dials.Wait()
 		transport.CloseIdleConnections()
 	}
 }

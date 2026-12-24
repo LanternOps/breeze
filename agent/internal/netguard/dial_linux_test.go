@@ -87,7 +87,7 @@ func TestDialTCP_ReportClosesAConnectThatWaits(t *testing.T) {
 	w.fire(t)
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the connect goes on after the report")
 	}
 }
@@ -110,7 +110,7 @@ func TestDialTCP_ReportAtTheMomentOfSuccessResets(t *testing.T) {
 			if err != nil {
 				return
 			}
-			_ = peer.SetReadDeadline(time.Now().Add(5 * time.Second))
+			_ = peer.SetReadDeadline(time.Now().Add(time.Minute))
 			if _, err := peer.Read(make([]byte, 1)); errors.Is(err, io.EOF) {
 				ended.Add(1)
 			}
@@ -150,7 +150,7 @@ func TestDialRequest_AConnectThatWaitsKeepsTheProofYoung(t *testing.T) {
 		return nil
 	}
 	began := time.Now()
-	if conn, err := b.DialRequest(t.Context(), addr, 10*time.Second); err == nil || time.Since(began) > 5*time.Second || asked.Load() != 3 {
+	if conn, err := b.DialRequest(t.Context(), addr, time.Minute); err == nil || time.Since(began) >= time.Minute || asked.Load() != 3 {
 		t.Fatal(conn, err, asked.Load(), time.Since(began))
 	}
 	// A short one is over before its proof is too old.

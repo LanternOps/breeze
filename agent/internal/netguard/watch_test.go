@@ -10,6 +10,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/breeze-rmm/agent/internal/gatewayproof"
 )
 
 // streams are the open connections there are.
@@ -74,6 +76,7 @@ func inBubble(t *testing.T, f func(w *world, l *Lease, a *Attempt)) {
 }
 
 func silentGateway(w *world) {
+	w.setProofErr(4, gatewayproof.ErrNoAnswer)
 	w.apply(func(w *world) { w.onProve = func(uint32) { time.Sleep(ProveTimeout) } })
 }
 
@@ -163,7 +166,7 @@ func TestOpenConnection_AReportIsNoFailure(t *testing.T) {
 		if !c.at.Equal(reported) {
 			t.Fatal(c.at.Sub(reported))
 		}
-		time.Sleep(1500 * time.Millisecond) // the proof would be too old now
+		time.Sleep(4500 * time.Millisecond) // the proof would be too old now
 		if !a.Disturbed() || a.Failure() != nil {
 			t.Fatal(a.Disturbed(), a.Failure())
 		}

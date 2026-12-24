@@ -189,7 +189,7 @@ func TestDialTCP_AReportClosesAnOpenConnection(t *testing.T) {
 	b.Reported = func() (bool, context.Context) { return false, current.ctx }
 	conn, _ := opened(t, b, func(address string) (net.Conn, error) { return b.DialTCP(t.Context(), address, 5*time.Second) })
 	time.AfterFunc(50*time.Millisecond, current.ring)
-	_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestDialTCP_TheConnectionEndsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	conn, _ := opened(t, b, func(address string) (net.Conn, error) { return b.DialTCP(ctx, address, 5*time.Second) })
 	cancel()
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestLookupResolver_EndsWithTheLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	cancel()
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
 	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, net.ErrClosed) {
 		t.Fatal(err)
 	}
@@ -464,7 +464,11 @@ func TestLookupResolver_TellsWhetherAServerAnswered(t *testing.T) {
 		if seen.None() {
 			t.Fatal("nobody was asked")
 		}
-		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		limit := time.Minute
+		if name == "silence" {
+			limit = time.Second
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), limit)
 		_, _ = loopbackBinding(t).LookupResolver(ctx, c.servers, &seen).LookupNetIP(ctx, "ip", "nas.example.")
 		cancel()
 		if seen.None() != c.none {

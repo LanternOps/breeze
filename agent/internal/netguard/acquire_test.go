@@ -94,30 +94,33 @@ func TestAcquire_ACheckEveryTenSecondsProvesEverySecondTime(t *testing.T) {
 }
 
 func TestAcquire_ARefusalIsSharedToo(t *testing.T) {
-	w := ethernet(t)
-	w.setProof(4, otherMAC)
-	release := make(chan struct{})
-	w.apply(func(w *world) { w.onProve = func(uint32) { <-release } })
-	var wg sync.WaitGroup
-	for range 20 {
-		wg.Go(func() {
-			var mismatch *MismatchError
-			if l, err := Acquire(context.Background(), []ExpectedGateway{gwA}); l != nil || !errors.As(err, &mismatch) || len(mismatch.Observed) != 2 {
-				t.Error(l, err)
-			}
-		})
-	}
-	waitFor(t, "the proof", func() bool { return w.proveCalls(4) == 1 })
-	time.Sleep(20 * time.Millisecond)
-	close(release)
-	wg.Wait()
-	if w.proveCalls(4) != 1 {
-		t.Fatal(w.proveCalls(4))
-	}
-	wantNothingLeft(t)
-	// It is not kept: the next check asks again.
-	w.setProof(4, goodMAC)
-	acquire(t)
+	synctest.Test(t, func(t *testing.T) {
+		w := ethernet(t)
+		w.setProof(4, otherMAC)
+		release := make(chan struct{})
+		w.apply(func(w *world) { w.onProve = func(uint32) { <-release } })
+		var wg sync.WaitGroup
+		for range 20 {
+			wg.Go(func() {
+				var mismatch *MismatchError
+				if l, err := Acquire(context.Background(), []ExpectedGateway{gwA}); l != nil || !errors.As(err, &mismatch) || len(mismatch.Observed) != 2 {
+					t.Error(l, err)
+				}
+			})
+		}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+		if w.proveCalls(4) != 1 {
+			t.Fatal(w.proveCalls(4))
+		}
+		wantNothingLeft(t)
+		// It is not kept: the next check asks again.
+		w.setProof(4, goodMAC)
+		acquire(t).Release()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+	})
 }
 
 func TestAcquire_ACallersContextEndsOnlyItsOwnWait(t *testing.T) {

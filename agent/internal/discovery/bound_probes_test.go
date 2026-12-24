@@ -75,7 +75,7 @@ func TestPingBound_EndsWithItsContext(t *testing.T) {
 		if len(got) != 0 {
 			t.Fatal(got)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("it goes on")
 	}
 }

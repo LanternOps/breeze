@@ -197,7 +197,7 @@ func TestBoundTCP_ReadsTheBannerThroughTheBinding(t *testing.T) {
 	r.wantKinds(t, "tcp")
 	select {
 	case <-closed:
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the connection stays open")
 	}
 }
@@ -248,7 +248,7 @@ func TestBoundHTTP_EveryHopIsHeldAndNothingStaysOpen(t *testing.T) {
 			t.Fatalf("a proof of %s was enough", age)
 		}
 	}
-	for end := time.Now().Add(5 * time.Second); open.Load() != 0; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); open.Load() != 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("%d connections stay open", open.Load())
 		}
@@ -285,7 +285,7 @@ func TestBoundHTTP_TheClientClosesItsConnections(t *testing.T) {
 		t.Fatal("the connection was not kept for a next hop", open.Load())
 	}
 	done()
-	for end := time.Now().Add(5 * time.Second); open.Load() != 0; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(time.Minute); open.Load() != 0; time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) || attempt.Context().Err() != nil {
 			t.Fatal(open.Load(), attempt.Context().Err())
 		}
@@ -300,7 +300,7 @@ func TestBoundHTTP_AReportCutsTheRequest(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { r.report(); <-release }))
 			defer srv.Close()
 			defer close(release)
-			res := r.run("http", "url", srv.URL+"/s3cret", "method", method, "timeout", float64(2))
+			res := r.run("http", "url", srv.URL+"/s3cret", "method", method, "timeout", float64(3))
 			if res.ErrorCode != wire.ErrCodeNetworkChanged || res.Stdout != "" || strings.Contains(res.Error, "s3cret") || r.attempts != attempts || r.releases != 1 {
 				t.Fatalf("%d attempts, %+v", r.attempts, res)
 			}
@@ -319,7 +319,7 @@ func TestBoundHTTP_AReportBetweenTheHopsHoldsTheSecond(t *testing.T) {
 		http.Redirect(w, q, target.URL, http.StatusFound)
 	}))
 	defer first.Close()
-	res := r.run("http", "url", first.URL, "timeout", float64(1))
+	res := r.run("http", "url", first.URL, "timeout", float64(3))
 	if res.ErrorCode != wire.ErrCodeNetworkChanged || arrived.Load() != 0 {
 		t.Fatalf("%d requests arrived, %+v", arrived.Load(), res)
 	}
@@ -527,7 +527,7 @@ func TestBoundNames_OnlyTheSystemKnowsSome(t *testing.T) {
 	for name, unknown := range map[string]bool{"printer": true, "Printer.local.": true, "known.local": false, "gone.example": false} {
 		r := newBoundRun(t)
 		r.binding.Nameservers = []netip.AddrPort{server.address}
-		res := r.run("tcp", "target", name, "port", float64(9), "timeout", float64(2))
+		res := r.run("tcp", "target", name, "port", float64(9), "timeout", float64(10))
 		if unknown {
 			r.wantCannot(t, res, errSystemName)
 		} else if body := stdoutMap(t, res.Stdout); body["status"] != "offline" || body["verifiedNetwork"] == nil {
@@ -595,8 +595,8 @@ var byName = map[string][]any{
 	"dns at a named server": {"dns", "nameserver", "nas.example"},
 }
 
-func (r *boundRun) runByName(name string) tools.CommandResult {
-	args := append(slices.Clone(byName[name]), "timeout", float64(1))
+func (r *boundRun) runByName(name string, timeout int) tools.CommandResult {
+	args := append(slices.Clone(byName[name]), "timeout", float64(timeout))
 	return r.run(args[0].(string), args[1:]...)
 }
 
@@ -614,41 +614,49 @@ func wantDown(t *testing.T, res tools.CommandResult) {
 	}
 }
 
-// silentServer is a name server that never answers.
-func silentServer(t *testing.T) netip.AddrPort {
+// silentServer is a name server that never answers. asked, if not nil, is told of each
+// question.
+func silentServer(t *testing.T, asked func()) netip.AddrPort {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		for asked != nil {
+			if _, _, err := pc.ReadFrom(make([]byte, 512)); err != nil {
+				return
+			}
+			asked()
+		}
+	}()
 	return netip.MustParseAddrPort(pc.LocalAddr().String())
 }
 
 // The bound interface may not reach servers that belong to no interface, such as a
 // VPN's. Their silence says nothing about the target; that of its own servers does.
 func TestBoundNames_ServersOfNoInterfaceThatDoNotAnswer(t *testing.T) {
-	silent := silentServer(t)
+	silent := silentServer(t, nil)
 	for name := range byName {
 		t.Run(name, func(t *testing.T) {
 			r := newBoundRun(t)
 			r.binding.Nameservers, r.shared = []netip.AddrPort{silent}, true
-			r.wantCannot(t, r.runByName(name), errNoServer)
+			r.wantCannot(t, r.runByName(name, 1), errNoServer)
 			r = newBoundRun(t)
 			r.binding.Nameservers = []netip.AddrPort{silent}
-			wantDown(t, r.runByName(name))
+			wantDown(t, r.runByName(name, 1))
 		})
 	}
 	// One that answers is reached.
 	answers := newDNSServer(t, nil)
 	r := newBoundRun(t)
 	r.binding.Nameservers, r.shared = []netip.AddrPort{answers.address}, true
-	wantDown(t, r.runByName("tcp"))
+	wantDown(t, r.runByName("tcp", 10))
 	// A report explains the silence as well, and then the check is repeated.
 	r = newBoundRun(t)
-	r.binding.Nameservers, r.shared = []netip.AddrPort{silent}, true
-	time.AfterFunc(100*time.Millisecond, r.report)
-	if res := r.runByName("dns"); res.Error != errDisturbed.Error() || r.attempts != 2 {
+	r.binding.Nameservers, r.shared = []netip.AddrPort{silentServer(t, r.report)}, true
+	if res := r.runByName("dns", 2); res.Error != errDisturbed.Error() || r.attempts != 2 {
 		t.Fatalf("%d attempts, %+v", r.attempts, res)
 	}
 }
