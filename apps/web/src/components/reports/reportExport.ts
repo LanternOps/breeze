@@ -12,7 +12,7 @@ import type { PostureSummary, ExecutiveSummary, OrgNarrativeReportSummary, Fleet
   TicketSlaPerformanceSummary,
 } from '@breeze/shared';
 import { isTicketSlaPerformanceSummary, reportTooLargeForPdf, rowsToXlsx, sheetsToXlsx, ticketSlaPerformanceSheets, XLSX_MIME_TYPE } from '@breeze/shared';
-import { csvRow, escapeCsvCell, escapeTsvCell, neutralizeSpreadsheetFormula, rowsToCsv } from '@/lib/csvExport';
+import { escapeCsvCell, escapeTsvCell, neutralizeSpreadsheetFormula, rowsToCsv } from '@/lib/csvExport';
 import { downloadBlob } from '@/lib/downloadBlob';
 import { i18n } from '@/lib/i18n';
 import { sanitizeImageSrc } from '@/lib/safeImageSrc';
@@ -94,12 +94,7 @@ export async function exportReport(
 
   if (format === 'csv') {
     if (rows.length === 0) throw new Error('No data to export');
-    let csvContent = rowsToCsv(rows);
-    if (groupsLine) {
-      // After the rows, so that the header stays the first line, and as wide as the header, for strict readers.
-      const width = Object.keys(rows[0] as Record<string, unknown>).length;
-      csvContent += `\n${csvRow([groupsLine, ...Array<string>(Math.max(0, width - 1)).fill('')])}`;
-    }
+    const csvContent = rowsToCsv(rows, { notes: groupsLine ? [groupsLine] : [] });
     downloadBlob(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), `${baseFilename}.csv`);
     return format;
   }

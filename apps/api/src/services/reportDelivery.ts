@@ -18,7 +18,7 @@
 import { getEmailService } from './email';
 import { captureException } from './sentry';
 import { renderLayout, renderButton, renderParagraph, escapeHtml } from './emailLayout';
-import { reportTooLargeForPdf, rowsToCsv } from '@breeze/shared';
+import { reportDeviceGroupNotes, reportTooLargeForPdf, rowsToCsv } from '@breeze/shared';
 import type { PostureSummary, ExecutiveSummary } from '@breeze/shared';
 import { buildReportPdf, reportDeviceGroupLine, resolveReportLocale, type ReportBranding } from '@breeze/shared/reportPdf';
 import type { ReportResult } from './reportGenerationService';
@@ -192,7 +192,7 @@ export async function emailReportRun(opts: {
       console.error('[ReportScheduleWorker] PDF render failed; sending link-only email:', err);
     }
   } else if (opts.format !== 'pdf' && opts.rows.length > 0) {
-    const csv = rowsToCsv(opts.rows);
+    const csv = rowsToCsv(opts.rows, { notes: reportDeviceGroupNotes(opts.deviceGroups) });
     const content = Buffer.from(csv, 'utf8');
     if (content.byteLength <= MAX_ATTACHMENT_BYTES) {
       attachments.push({ filename: `${opts.reportType}-report-${dateStr}.csv`, content, contentType: 'text/csv' });

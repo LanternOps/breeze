@@ -39,6 +39,12 @@ describe('reportRunRowsToCsv', () => {
     expect(reportRunRowsToCsv('device_inventory', [{ hostname: 'a' }])).toBe('"hostname"\n"a"');
   });
 
+  it('ends with the notes, as wide as the header and safe to open in a spreadsheet', () => {
+    expect(reportRunRowsToCsv(null, [{ a: 1, b: 2 }], ['Device groups: A, B', '=1+1']).split('\n'))
+      .toEqual(['"a","b"', '"1","2"', '"Device groups: A, B",""', '"\'=1+1",""']);
+    expect(reportRunRowsToCsv(null, [{ a: 1 }], [])).toBe('"a"\n"1"');
+  });
+
   it('returns an empty string for no rows', () => {
     expect(reportRunRowsToCsv('ticket_sla_performance', [])).toBe('');
   });
