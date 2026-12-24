@@ -1733,7 +1733,7 @@
     "legalHold": "La limpieza de retención está bloqueada por la retención legal de esta instantánea.",
     "policyLegalHold": "La limpieza de retención está bloqueada por una retención legal establecida en una política que se aplica a este dispositivo. Liberar la retención solo en esta instantánea no la levanta.",
     "immutable": "La limpieza de retención está bloqueada por la ventana de inmutabilidad de esta instantánea.",
-    "lastRestorePoint": "La retención conserva esta instantánea después de su vencimiento porque es el último punto de restauración de este dispositivo y configuración.",
+    "lastRestorePoint": "La retención conserva esta instantánea después de su vencimiento para que siempre haya un punto de restauración para este dispositivo y esta configuración.",
     "lastComplete": "La retención conserva esta instantánea después de su vencimiento hasta que una copia de seguridad completa más reciente, creada por una política de copia de seguridad, pueda reemplazarla o hasta que ninguna política de copia de seguridad cubra estos datos.",
     "unknown": "La limpieza de retención está bloqueada actualmente para esta instantánea."
   },

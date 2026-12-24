@@ -1733,7 +1733,7 @@
     "legalHold": "La pulizia di conservazione è bloccata dal blocco legale di questo snapshot.",
     "policyLegalHold": "La pulizia di conservazione è bloccata da un blocco legale impostato in un criterio che si applica a questo dispositivo. Rilasciare il blocco solo su questo snapshot non lo rimuove.",
     "immutable": "La pulizia di conservazione è bloccata dalla finestra di immutabilità di questo snapshot.",
-    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza perché è l’ultimo punto di ripristino per questo dispositivo e questa configurazione.",
+    "lastRestorePoint": "La conservazione mantiene questo snapshot oltre la scadenza affinché esista sempre un punto di ripristino per questo dispositivo e questa configurazione.",
     "lastComplete": "La conservazione mantiene questo snapshot oltre la scadenza finché un backup completo più recente, creato da un criterio di backup, non può sostituirlo o finché nessun criterio di backup copre più questi dati.",
     "unknown": "La pulizia di conservazione è attualmente bloccata per questo snapshot."
   },

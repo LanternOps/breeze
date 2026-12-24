@@ -35,7 +35,7 @@ import {
   resolveBackupBaseLeaseMs,
   resolveBackupOrphanManifestMaxAgeMs,
 } from '../services/backupGcKnobs';
-import { checkpointRetentionReason, heldOrPinned, type SeedRetentionReason } from '../services/backupSeedRetention';
+import { checkpointRetentionReason, type SeedRetentionReason } from '../services/backupSeedRetention';
 import { chainHoldsSnapshot } from '../services/mssqlBackupChain';
 import {
   keptAsNewestCompleteSql, markedAsNewestCompleteSql, selectionKey, snapshotSelection, snapshotSelectionColumns,
@@ -79,7 +79,7 @@ import {
 import { asRecord, getStringValue } from '../services/recoveryBootstrap';
 import { attestationJoinColumns, evaluateRestoreIntegrity, joinedAttestation } from '../services/backupRestoreIntegrity';
 import { restoreGateRefusesSnapshot } from '../services/backupRestoreGate';
-import { findPolicyBackupLegalHeldDeviceIds, findPolicyBackupLegalHoldInContext } from '../services/erasureBackupLegalHold';
+import { findPolicyBackupLegalHoldInContext } from '../services/erasureBackupLegalHold';
 import { apiLocalBackupUnavailableReason } from '../services/apiLocalBackupStorage';
 import { normalizeStorageIdentity } from '../services/backupStorageIdentity';
 import {
@@ -373,7 +373,8 @@ function completeBackupOf(row: CompletenessRow): SnapshotSelection | null {
  * `newerId` is the newest complete backup of its selection as enumerated: it
  * must still exist, be a complete backup of the same selection, not older, be
  * restorable, and not be locked by another transaction. (Its key layout, by
- * which it was readable when listed, cannot change.) Its row and its job's are taken FOR SHARE with SKIP LOCKED, for the reasons given at
+ * which it was readable when listed, cannot change.) Its row and its job's are
+ * taken FOR SHARE with SKIP LOCKED, for the reasons given at
  * `readSnapshotRestorable`.
  */
 async function retirementLeavesCompleteBackup(id: string, newerId: string | null): Promise<boolean> {
@@ -1135,52 +1136,6 @@ function gcRetirableKeyRoot(row: { keyLayout: unknown; keyPrefix?: unknown }): S
 
 const isNewestComplete = (group: RetentionGroup, row: RetentionGroupRow) => group.newestCompleteIds.get(row.id) === row.id;
 
-/**
- * Of rows the ordinary rule would retire now, marks and returns those that stay
- * as the newest complete backup of a selection a policy covers, in one read of
- * the policies and one short transaction per 500 rows.
- *
- * It decides on the rows as listed. A row kept here by mistake goes with a later
- * run; nothing is retired without the full check under the row's own lock. A
- * row that something else keeps (a hold, a pin, immutability) or that is locked
- * is left out: it takes that path and gets its own answer there. Rows are
- * locked with SKIP LOCKED, so this waits for nobody.
- */
-async function keepNewestComplete(orgId: string, rows: ReadonlyArray<{ id: string; completeOf: SnapshotSelection | null }>, expiredBefore?: Date): Promise<Set<string>> {
-  const kept = new Set<string>();
-  const complete = rows.flatMap(({ id, completeOf }) => (completeOf ? [{ ...completeOf, id }] : []));
-  if (complete.length === 0) return kept;
-  const covered = await withSystemDbAccessContext(() => stillCovered(complete));
-  for (let start = 0; start < covered.length; start += 500) {
-    const chunk = covered.slice(start, start + 500);
-    await withSystemDbAccessContext(async () => {
-      const heldDevices = await findPolicyBackupLegalHeldDeviceIds(orgId, chunk.map((row) => row.deviceId));
-      const ids = chunk.filter((row) => !heldDevices.has(row.deviceId)).map((row) => row.id);
-      if (ids.length === 0) return;
-      const protectedIds = (await db.execute<{ id: string }>(protectedBaseQuery({ orgId, snapshotIds: ids }))).map((row) => row.id);
-      const now = new Date();
-      const free = await db
-        .select({ id: backupSnapshots.id })
-        .from(backupSnapshots)
-        .where(and(
-          eq(backupSnapshots.orgId, orgId),
-          inArray(backupSnapshots.id, ids),
-          protectedIds.length > 0 ? notInArray(backupSnapshots.id, protectedIds) : undefined,
-          expiredBefore ? lt(backupSnapshots.expiresAt, expiredBefore) : undefined,
-          isNotNull(backupSnapshots.storageIdentity),
-          sql`not (${backupSnapshots.isImmutable} is true and coalesce(${backupSnapshots.immutableUntil} > ${now.toISOString()}::timestamp, false))`,
-          sql`${heldOrPinned(now)} is not true`,
-        ))
-        .for('no key update', { skipLocked: true });
-      if (free.length === 0) return;
-      const freeIds = free.map((row) => row.id);
-      await db.update(backupSnapshots).set({ metadata: markedAsNewestCompleteSql() }).where(inArray(backupSnapshots.id, freeIds));
-      for (const id of freeIds) kept.add(id);
-    });
-  }
-  return kept;
-}
-
 export async function cleanupExpiredSnapshots(
   orgId: string
 ): Promise<RetentionCleanupResult> {
@@ -1254,24 +1209,9 @@ export async function cleanupExpiredSnapshots(
   // the version pass gives them no slot and does not nominate them, so they
   // never push out a row the version pass would otherwise keep.
   const keptAsLastRestorable = new Set<string>();
+  // Marked in this pass and counted, so not counted again with the marked rows.
   const keptComplete = new Set<string>();
-  const listed = new Map([...expiryGroups.values()].flatMap((group) => group.rows.map((row) => [row.id, { group, row }] as const)));
-
-  // A part of a large backup may go because a complete backup is there, so the
-  // order counts: a complete one that expires with this run still releases the
-  // parts listed before it. What stays is therefore marked in the order of the
-  // list, at once for all rows up to the next part (parts are in no group).
-  let decided = 0;
-  for (const [index, snap] of expired.entries()) {
-    if (index >= decided && listed.has(snap.id)) {
-      const nextPart = expired.findIndex((row, at) => at > index && !listed.has(row.id));
-      decided = nextPart < 0 ? expired.length : nextPart;
-      const stay = await keepNewestComplete(orgId, expired.slice(index, decided).flatMap(({ id }) => {
-        const { group, row } = listed.get(id)!;
-        return id !== group.keeperId && isNewestComplete(group, row) ? [row] : [];
-      }), cutoff);
-      for (const id of stay) keptComplete.add(id);
-    }
+  for (const snap of expired) {
     const keyRoot = gcRetirableKeyRoot(snap);
     if (!keyRoot) {
       result.skippedUnsupportedLayout++;
@@ -1282,10 +1222,6 @@ export async function cleanupExpiredSnapshots(
     if (keeperId === snap.id) {
       result.skippedLastRestorable++;
       keptAsLastRestorable.add(snap.id);
-      continue;
-    }
-    if (keptComplete.has(snap.id)) {
-      result.skippedNewestComplete++;
       continue;
     }
     const outcome = await tryDeleteSnapshotRow({
@@ -1335,30 +1271,23 @@ export async function cleanupExpiredSnapshots(
     applyDeleteOutcome(result, outcome);
   };
 
-  const beyondLimit: Array<{ group: RetentionGroup; row: RetentionGroupRow }> = [];
   for (const group of versionGroups.values()) {
     const groupRows = group.rows.filter((row) => !row.marked && !keptAsLastRestorable.has(row.id));
     const retention = groupRows[0]?.retention as Record<string, unknown> | null | undefined;
     const maxVersions = typeof retention?.maxVersions === 'number' ? retention.maxVersions : null;
     if (!maxVersions || maxVersions < 1 || groupRows.length <= maxVersions) continue;
-    for (const row of versionPassCandidates(groupRows, maxVersions)) beyondLimit.push({ group, row });
-  }
-  const keptBeyondLimit = await keepNewestComplete(orgId, beyondLimit
-    .filter(({ group, row }) => row.id !== group.keeperId && isNewestComplete(group, row)).map(({ row }) => row));
-  for (const { group, row } of beyondLimit) {
-    if (keptBeyondLimit.has(row.id)) result.skippedNewestComplete++;
-    else await retire(group, row, 'max_versions', group.keeperId);
+    for (const row of versionPassCandidates(groupRows, maxVersions)) await retire(group, row, 'max_versions', group.keeperId);
   }
 
   // The marked rows: the ordinary rule is done with them. They go once a newer
-  // complete backup has taken their place or no policy covers them.
+  // complete backup has taken their place or no policy covers them. What stays
+  // is decided in one read; a row that may go gets the full check under its lock.
   const marked = [...versionGroups.values()].flatMap((group) => group.rows.filter((row) => row.marked).map((row) => ({ group, row })));
   const newest = marked.flatMap(({ group, row }) => (row.completeOf && isNewestComplete(group, row) ? [{ ...row.completeOf, id: row.id }] : []));
   const stay = new Set(newest.length === 0 ? [] : (await withSystemDbAccessContext(() => stillCovered(newest))).map((row) => row.id));
   for (const { group, row } of marked) {
-    if (keptComplete.has(row.id)) continue; // counted above
+    if (keptComplete.has(row.id)) continue;
     if (stay.has(row.id)) result.skippedNewestComplete++;
-    else if (row.id === group.restorePointId) result.skippedLastRestorable++;
     else await retire(group, row, row.expired ? 'expired' : 'max_versions', group.restorePointId);
   }
 

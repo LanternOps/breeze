@@ -152,7 +152,7 @@ const asObject = (value: unknown) =>
 const KEPT = 'newestCompleteSince';
 
 export function keptAsNewestCompleteSql(alias = 'backup_snapshots'): SQL<boolean> {
-  return sql<boolean>`coalesce(${sql.identifier(alias)}.metadata->'snapshotProtection' ? ${KEPT}::text, false)`;
+  return sql<boolean>`(${sql.identifier(alias)}.metadata->'snapshotProtection'->>${KEPT}::text is not null)`;
 }
 
 /** The snapshot's metadata with the mark set. */

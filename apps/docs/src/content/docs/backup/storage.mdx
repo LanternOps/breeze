@@ -62,14 +62,15 @@ The storage configuration wizard walks you through four steps:
 
      Retention never leaves a device and configuration without a restore point that can still be restored.
      When every such restore point has passed its retention window (for example, the device stopped backing
-     up), the newest of them is kept. Otherwise the newest restore point still inside its retention window is
+     up), one of them is kept: the newest, leaving out those that are there only as a last complete backup
+     (next paragraph). Otherwise the newest restore point still inside its retention window is
      the one kept, and retention removes what the retention window and version count say, with one
      exception: newer restore points that have expired but cannot be removed yet (their immutability window
      has not ended, or they are in use, for example as the base of an active backup chain or by a restore)
      keep their places in the version count, and the restore point kept behind them stays as well, even past
      the version count. That is at most one extra restore point per device and configuration, and only until
-     those newer restore points are removed. An expired restore point kept as the last one takes no place in
-     the version count, and the snapshot list shows it as kept because it is the last restore point. It
+     those newer restore points are removed. An expired restore point kept this way takes no place in the
+     version count, and the snapshot list says that it is kept so that there is always a restore point. It
      stays until the device backs up again and a newer restore point replaces it, or until the device is
      purged or the organization erased (below): there is no per-snapshot delete.
 
@@ -80,16 +81,18 @@ The storage configuration wizard walks you through four steps:
      backups succeed, or when files fail while SQL Server backups still run, the last complete backup stays.
      A backup that completed with a few skipped files counts as complete. A partial backup, one that cannot
      be restored, and one you started by hand for a single database or virtual machine do not take its
-     place. A backup kept only for this reason takes no place in the version count, and the snapshot list
-     says why it is still there.
+     place. A backup kept only for this reason takes no place in the version count. Once it is past its
+     retention window, the snapshot list says why it is still there.
 
      This lasts as long as a backup policy covers the selection. It does not matter which policy made the
      backup: when another policy takes over, or a custom selection becomes a profile, the old backup stays
      until the new one has made a complete backup of the same mode, database or virtual machine. A paused
      (inactive) policy covers what it is set to, unless another backup policy is in force on the device.
      When no policy covers the selection any more, for example because you unassigned it, switched the mode
-     off, left the database out or changed the destination, or when the device is decommissioned, only the
-     rule for the last restore point above applies. For SQL Server, the rule covers full backups.
+     off, left the database out or changed the destination, or when the device is decommissioned, the
+     backup kept only for this reason is removed. The restore point that the rule above keeps stays, even if
+     it is older or partial: for example, an older partial backup of the files stays while a newer SQL Server
+     backup goes. For SQL Server, the rule covers full backups.
 
      A restore point that did not match its integrity record, or whose integrity check is still running,
      cannot be restored. It does not count toward the version count, so it never pushes a usable restore

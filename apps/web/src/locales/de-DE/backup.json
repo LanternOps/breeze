@@ -1733,7 +1733,7 @@
     "legalHold": "Die Aufbewahrungsbereinigung ist durch die Aufbewahrungssperre dieses Snapshots blockiert.",
     "policyLegalHold": "Die Aufbewahrungsbereinigung ist durch eine Aufbewahrungssperre in einer Richtlinie blockiert, die für dieses Gerät gilt. Das Aufheben der Sperre nur für diesen Snapshot hebt sie nicht auf.",
     "immutable": "Die Aufbewahrungsbereinigung ist durch das Unveränderlichkeitsfenster dieses Snapshots blockiert.",
-    "lastRestorePoint": "Die Aufbewahrung behält diesen Snapshot über sein Ablaufdatum hinaus, weil er der letzte Wiederherstellungspunkt für dieses Gerät und diese Konfiguration ist.",
+    "lastRestorePoint": "Die Aufbewahrung behält diesen Snapshot über sein Ablaufdatum hinaus, damit es für dieses Gerät und diese Konfiguration immer einen Wiederherstellungspunkt gibt.",
     "lastComplete": "Die Aufbewahrung behält diesen Snapshot über sein Ablaufdatum hinaus, bis eine neuere vollständige Sicherung einer Sicherungsrichtlinie ihn ersetzen kann oder keine Sicherungsrichtlinie diese Daten mehr abdeckt.",
     "unknown": "Die Aufbewahrungsbereinigung ist für diesen Snapshot derzeit blockiert."
   },

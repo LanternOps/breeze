@@ -131,7 +131,7 @@ async function closedCheckpointDue(
 
 // Mirror the pins in backupRetention's locked retirement check. Device-wide
 // holds already cover the candidate itself. A broken index is not a pin.
-export function heldOrPinned(now: Date) {
+function heldOrPinned(now: Date) {
   const query = new QueryBuilder();
   const linger = new Date(now.getTime() - resolveBackupRestorePinLingerMs());
   const margin = new Date(now.getTime() - resolveBackupPublishMarginMs());

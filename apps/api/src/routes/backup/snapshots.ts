@@ -152,9 +152,9 @@ type SnapshotProtectionState = {
  *                      backup policy or a configuration policy (releasing the
  *                      snapshot's own hold does not lift it)
  *   immutable_until    its immutability window has not ended
- *   last_restorable    retention keeps it past its expiry as its device and
- *                      configuration's last restore point (a live restore
- *                      point retention keeps past maxVersions is not reported:
+ *   last_restorable    retention keeps it past its expiry so that its device
+ *                      and configuration always have a restore point (a live one
+ *                      kept past maxVersions is not reported:
  *                      see snapshotsKeptPastExpiry)
  *   last_complete      retention keeps it past its expiry because no newer
  *                      complete backup of its selection exists (a policy's

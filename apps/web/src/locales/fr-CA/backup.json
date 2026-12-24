@@ -1733,7 +1733,7 @@
     "legalHold": "Le nettoyage de rétention est bloqué par la détention juridique de cet instantané.",
     "policyLegalHold": "Le nettoyage de rétention est bloqué par une détention juridique définie dans une politique qui s’applique à cet appareil. Libérer la détention de cet instantané seul ne la lève pas.",
     "immutable": "Le nettoyage de rétention est bloqué par la fenêtre d’immuabilité de cet instantané.",
-    "lastRestorePoint": "La rétention conserve cet instantané après son expiration, car c’est le dernier point de restauration de cet appareil et de cette configuration.",
+    "lastRestorePoint": "La rétention conserve cet instantané après son expiration afin qu’il existe toujours un point de restauration pour cet appareil et cette configuration.",
     "lastComplete": "La rétention conserve cet instantané après son expiration jusqu’à ce qu’une sauvegarde complète plus récente, créée par une politique de sauvegarde, puisse le remplacer ou qu’aucune politique de sauvegarde ne couvre plus ces données.",
     "unknown": "Le nettoyage de rétention est actuellement bloqué pour cet instantané."
   },

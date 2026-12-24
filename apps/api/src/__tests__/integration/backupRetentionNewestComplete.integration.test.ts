@@ -23,7 +23,7 @@ import { loadDeviceBackupPolicies } from '../../services/backupSelectionPolicies
 import { resolveBackupConfigForDevice } from '../../services/featureConfigResolver';
 import {
   addBackupPolicy, addDestination, addDevice, addSnapshot, DAY, daysLater, FILES, HYPER_V, nameOf, namesLeft, seedRetentionTenant,
-  SQL_SERVER, sqlDatabase, virtualMachine, type RetentionTenant,
+  SQL_SERVER, sqlDatabase, virtualMachine, type RetentionTenant, type SnapshotOptions,
 } from './backupRetentionFixtures';
 
 /** What the snapshot list says keeps each snapshot past its expiry, by name. */
@@ -495,6 +495,61 @@ describe('over several runs, today\'s rule decides as if the kept backup were go
     await getTestDb().delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, policyId));
     expect((await cleanUp(t)).left).toEqual(['partial', 'complete']);
     expect(await listed(t)).toEqual({ restorePoint: ['complete'], complete: [] });
+  });
+});
+
+describe('the mark of a kept backup', () => {
+  const markOf = async (id: string) => (await getTestDb().select({ metadata: backupSnapshots.metadata }).from(backupSnapshots).where(eq(backupSnapshots.id, id)))[0]!.metadata as {
+    snapshotProtection?: { newestCompleteSince?: string };
+  } | null;
+
+  it.each<[string, SnapshotOptions, Record<string, unknown>]>([
+    ['past its expiry', { ageDays: 40, expired: true }, {}],
+    ['past the version count', { ageDays: 3, expired: false }, { maxVersions: 1 }],
+  ])('is written once, beside what the metadata says already (%s)', async (_label, options, retention) => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, { retention });
+    const partial = await livePartial(t, link);
+    const kept = await addSnapshot(t, 'complete', { ...options, link, metadata: { note: 'x', snapshotProtection: { legalHoldSource: 'manual' } } });
+
+    expect(await cleanupExpiredSnapshots(t.orgId)).toMatchObject({ skippedNewestComplete: 1, failed: 0 });
+    const first = await markOf(kept.id);
+    expect(first).toEqual({ note: 'x', snapshotProtection: { legalHoldSource: 'manual', newestCompleteSince: expect.any(String) } });
+    expect(await markOf(partial.id)).toEqual({});
+    expect(await cleanupExpiredSnapshots(t.orgId)).toMatchObject({ skippedNewestComplete: 1, failed: 0 });
+    expect(await markOf(kept.id)).toEqual(first);
+  });
+
+  it.each([null, [], 'text', { snapshotProtection: 'newestCompleteSince' }, { snapshotProtection: ['newestCompleteSince'] }])('is written over metadata of another shape (%j)', async metadata => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t);
+    await livePartial(t, link);
+    const kept = await addSnapshot(t, 'complete', { ageDays: 40, expired: true, link, snapshot: { metadata } });
+    expect(await cleanupExpiredSnapshots(t.orgId)).toMatchObject({ skippedNewestComplete: 1, failed: 0 });
+    expect((await markOf(kept.id))?.snapshotProtection?.newestCompleteSince).toEqual(expect.any(String));
+  });
+
+  it('a backup whose mark cannot be written stays, and the cleanup of the others goes on', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, { assign: { level: 'organization', targetId: t.orgId } });
+    const other = { ...t, deviceId: await addDevice(t) };
+    for (const [device, name] of [[t, 'broken'], [other, 'complete']] as const) {
+      await livePartial(device, link);
+      await addSnapshot(device, name, { ageDays: 40, expired: true, link });
+      await addSnapshot(device, 'older', { ageDays: 50, expired: true, link });
+    }
+    const db = getTestDb();
+    await db.execute(sql`create function test_refuse_mark() returns trigger language plpgsql as $$ begin raise exception 'refused by the test'; end $$`);
+    try {
+      await db.execute(sql`create trigger test_refuse_mark before update on backup_snapshots for each row
+        when (new.snapshot_id like 'broken--%') execute function test_refuse_mark()`);
+      expect(await cleanupExpiredSnapshots(t.orgId)).toMatchObject({ failed: 1, deleted: 2, skippedNewestComplete: 1 });
+    } finally {
+      await db.execute(sql`drop function test_refuse_mark() cascade`);
+    }
+    expect(await namesLeft(t.deviceId)).toEqual(['partial', 'broken']);
+    expect(await namesLeft(other.deviceId)).toEqual(['partial', 'complete']);
+    expect(await cleanupExpiredSnapshots(t.orgId)).toMatchObject({ failed: 0, deleted: 0, skippedNewestComplete: 2 });
   });
 });
 

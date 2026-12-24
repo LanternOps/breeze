@@ -1733,7 +1733,7 @@
     "legalHold": "Saklama temizliği bu anlık görüntünün yasal bekletmesi tarafından engelleniyor.",
     "policyLegalHold": "Saklama temizliği, bu cihaza uygulanan bir politikada ayarlanmış yasal bekletme tarafından engelleniyor. Bekletmeyi yalnızca bu anlık görüntüde kaldırmak onu kaldırmaz.",
     "immutable": "Saklama temizliği bu anlık görüntünün değişmezlik aralığı tarafından engelleniyor.",
-    "lastRestorePoint": "Saklama, bu cihaz ve yapılandırma için son geri yükleme noktası olduğu için bu anlık görüntüyü süresi dolduktan sonra da tutar.",
+    "lastRestorePoint": "Saklama, bu cihaz ve yapılandırma için her zaman bir geri yükleme noktası bulunsun diye bu anlık görüntüyü süresi dolduktan sonra da tutar.",
     "lastComplete": "Saklama, bir yedekleme ilkesinin oluşturduğu daha yeni bir tam yedek yerini alabilene veya hiçbir yedekleme ilkesi bu verileri kapsamayana kadar bu anlık görüntüyü süresi dolduktan sonra da tutar.",
     "unknown": "Saklama temizliği şu anda bu anlık görüntü için engelleniyor."
   },
