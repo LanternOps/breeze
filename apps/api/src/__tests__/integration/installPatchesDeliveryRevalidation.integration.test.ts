@@ -619,7 +619,7 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
     type Leg = keyof typeof legs;
     const LEGS = Object.keys(legs) as Leg[];
 
-    async function outcomes(jobId: string) {
+    async function outcomes(jobId: string): Promise<Record<string, [string, string | null]>> {
       return Object.fromEntries((await resultRows(jobId)).map((r) => [r.patchId, [r.status, r.errorMessage]]));
     }
 
