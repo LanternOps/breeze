@@ -952,7 +952,7 @@ export default function SnapshotBrowser() {
           </div>
         )}
 
-        <div className="grid gap-4 lg:grid-cols-[260px_1fr]">
+        <div data-testid="snapshot-columns" className="grid grid-cols-1 gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
           <div className="rounded-md border bg-muted/10 p-3">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('snapshotBrowser.fileTree')}</h3>
             <div className="mt-3 space-y-1 text-sm">

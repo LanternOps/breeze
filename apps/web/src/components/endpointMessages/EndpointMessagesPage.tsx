@@ -1,4 +1,5 @@
 import '@/lib/i18n';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
@@ -34,6 +35,7 @@ function toListItem(d: EndpointMessageDetail): EndpointMessageListItem {
 }
 
 export default function EndpointMessagesPage() {
+  usePageHistory();
   const { t } = useTranslation('devices');
   const { can } = usePermissions();
   const canRead = can('endpoint_messages', 'read');

@@ -14,6 +14,9 @@ const clearErrorMock = vi.fn();
 
 vi.mock('../../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 
 vi.mock('./useFeatureLink', () => ({

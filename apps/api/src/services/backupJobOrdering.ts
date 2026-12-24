@@ -18,6 +18,16 @@ import { backupJobs } from '../db/schema';
  */
 
 /**
+ * A run that failed before it started (the device was offline, the destination
+ * refused it) has an outcome but no `started_at`. It is placed by `created_at`;
+ * at the bottom it would leave an older, completed run as the device's latest
+ * while every newer one failed. Not so a run that was cancelled in the queue or
+ * a skipped occurrence: nothing was tried, so it must not hide how the last run
+ * went (a failing device would stop needing attention).
+ */
+const runTime = sql`coalesce(${backupJobs.startedAt}, case when ${backupJobs.status} not in ('pending', 'running', 'cancelled') then ${backupJobs.createdAt} end)`;
+
+/**
  * "Which run is this device's most recent?" — `started_at` is the run's real
  * clock, so it is primary.
  *
@@ -32,7 +42,7 @@ import { backupJobs } from '../db/schema';
  * requests.
  */
 export const latestBackupRunOrderBy: SQL[] = [
-  sql`${backupJobs.startedAt} desc nulls last`,
+  sql`${runTime} desc nulls last`,
   desc(backupJobs.createdAt),
   desc(backupJobs.id),
 ];
@@ -54,18 +64,28 @@ export const backupJobHistoryOrderBy: SQL[] = [
 ];
 
 /** The window-function spelling of {@link latestBackupRunOrderBy}. */
-export const latestBackupRunWindowOrder = sql`${backupJobs.startedAt} desc nulls last, ${backupJobs.createdAt} desc, ${backupJobs.id} desc`;
+export const latestBackupRunWindowOrder = sql`${runTime} desc nulls last, ${backupJobs.createdAt} desc, ${backupJobs.id} desc`;
 
 type BackupRunRecencyKeys = {
   startedAt?: Date | string | null;
   createdAt?: Date | string | null;
   id?: string | null;
+  status?: string | null;
 };
 
 function toEpoch(value: Date | string | null | undefined): number | null {
   if (value == null) return null;
   const time = value instanceof Date ? value.getTime() : new Date(value).getTime();
   return Number.isNaN(time) ? null : time;
+}
+
+/** The TypeScript spelling of `runTime`. */
+function runEpoch(run: BackupRunRecencyKeys): number | null {
+  const started = toEpoch(run.startedAt);
+  if (started !== null) return started;
+  const status = run.status ?? 'pending';
+  if (status === 'pending' || status === 'running' || status === 'cancelled') return null;
+  return toEpoch(run.createdAt);
 }
 
 /**
@@ -75,15 +95,15 @@ function toEpoch(value: Date | string | null | undefined): number | null {
  * once, as one comparator, keeps those three answers from drifting apart and
  * makes the rule testable without a live planner.
  *
- * Sorts most-recent-first. NULL `started_at` sorts last, matching NULLS LAST.
+ * Sorts most-recent-first. A run with no time of its own sorts last, matching NULLS LAST.
  */
 export function compareBackupRunRecency(a: BackupRunRecencyKeys, b: BackupRunRecencyKeys): number {
-  const aStarted = toEpoch(a.startedAt);
-  const bStarted = toEpoch(b.startedAt);
-  if (aStarted !== bStarted) {
-    if (aStarted === null) return 1;
-    if (bStarted === null) return -1;
-    return bStarted - aStarted;
+  const aRun = runEpoch(a);
+  const bRun = runEpoch(b);
+  if (aRun !== bRun) {
+    if (aRun === null) return 1;
+    if (bRun === null) return -1;
+    return bRun - aRun;
   }
 
   const aCreated = toEpoch(a.createdAt);

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { usePermissions } from '../../lib/permissions';
 import AccessDenied from '../shared/AccessDenied';
 import { Plus, Send, Webhook as WebhookIcon } from 'lucide-react';
@@ -42,6 +43,7 @@ const webhookFormAuthType = (webhook: Webhook): 'hmac' | 'bearer' =>
 // history). Without it the page shows the permission-denied state and makes no
 // request. UX only — every route re-checks server-side.
 export default function WebhooksPage({ embedded = false }: WebhooksPageProps = {}) {
+  usePageHistory();
   const { permissions, can } = usePermissions();
   if (!can('webhooks', 'read')) {
     // Grants still loading: render nothing rather than flash the denied state.

@@ -1,4 +1,5 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
+import { Dialog } from '../shared/Dialog';
 import { History, X } from 'lucide-react';
 import SessionHistory, { normalizeRemoteSession, sessionStatusConfig, sessionTypeConfig, type RemoteSession, type RemoteSessionApi } from './SessionHistory';
 import { fetchWithAuth } from '@/stores/auth';
@@ -79,6 +80,7 @@ async function readAllSessions(query: URLSearchParams): Promise<{ sessions: Remo
 
 export default function SessionHistoryPage() {
   const { t } = useTranslation('remote');
+  const detailsHeadingId = useId();
   const [exporting, setExporting] = useState(false);
   const [selectedSession, setSelectedSession] = useState<RemoteSession | null>(null);
 
@@ -184,13 +186,20 @@ export default function SessionHistoryPage() {
 
       {/* Session Details Modal */}
       {selectedSession && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-auto rounded-lg border bg-card shadow-lg">
+        <Dialog
+          open
+          onClose={() => setSelectedSession(null)}
+          title={t('sessionHistoryPage.detailsTitle')}
+          labelledBy={detailsHeadingId}
+          maxWidth="2xl"
+          className="max-h-[90vh] overflow-auto"
+        >
             <div className="flex items-center justify-between border-b p-4">
-              <h3 className="text-lg font-semibold">{t('sessionHistoryPage.detailsTitle')}</h3>
+              <h3 id={detailsHeadingId} className="text-lg font-semibold">{t('sessionHistoryPage.detailsTitle')}</h3>
               <button
                 type="button"
                 onClick={() => setSelectedSession(null)}
+                aria-label={t('common:actions.close')}
                 className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-muted"
               >
                 <X className="h-4 w-4" />
@@ -332,8 +341,7 @@ export default function SessionHistoryPage() {
                 {t('common:actions.close')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

@@ -253,6 +253,31 @@ describe('backup config routes', () => {
     expect(s3SendMock).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the outcome of a failed connection test on the destination, with a reason code', async () => {
+    __setLookupForTests(async () => [{ address: '8.8.8.8', family: 4 }]);
+    const providerConfig = { bucket: 'backups', region: 'us-east-1', accessKey: 'key', secretKey: 'secret' };
+    selectMock.mockReturnValueOnce(chainMock([makeConfig({ providerConfig })]));
+    const update: Record<string, any> = {
+      set: vi.fn((values: Record<string, unknown>) => {
+        update.returning = () => Promise.resolve([makeConfig({ providerConfig, ...values })]);
+        return update;
+      }),
+      where: vi.fn(() => update),
+    };
+    updateMock.mockReturnValueOnce(update as never);
+    s3SendMock.mockRejectedValue(Object.assign(new Error('getaddrinfo ENOTFOUND storage.example.test'), { code: 'ENOTFOUND' }));
+
+    const res = await app.request(`/backup/configs/${CONFIG_ID}/test`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer token' },
+    });
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body).toMatchObject({ status: 'failed', reason: 'host_not_found' });
+    expect(body.config.lastTest).toEqual({ status: 'failed', reason: 'host_not_found', checkedAt: body.checkedAt });
+  });
+
   // #12664: backups, restores and verifies refuse a non-HTTPS storage endpoint
   // (insecure_endpoint). The connection test must refuse it with the same
   // message, before any DNS lookup or request, or it tests green on a

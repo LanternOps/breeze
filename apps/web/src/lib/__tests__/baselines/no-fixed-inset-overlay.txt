@@ -34,12 +34,8 @@ components/layout/Header.tsx
 components/layout/Sidebar.tsx
 components/onboarding/OnboardingTour.tsx
 components/peripherals/PeripheralPolicyForm.tsx
-components/remote/EventViewer.tsx
-components/remote/ProcessManager.tsx
 components/remote/QuickSupportPage.tsx
 components/remote/RegistryEditor.tsx
-components/remote/ServicesManager.tsx
-components/remote/SessionHistoryPage.tsx
 components/reports/ReportTemplates.tsx
 components/scripts/ExecutionDetails.tsx
 components/scripts/ScriptBundleImport.tsx

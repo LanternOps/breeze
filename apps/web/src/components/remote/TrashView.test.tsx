@@ -79,6 +79,20 @@ describe('TrashView restore outcomes', () => {
     expect(screen.getByText('not known, may still happen').className).toMatch(/amber/);
   });
 
+  it.each([
+    ['a result without its id', twoItems, {}, 'one.txt: the folder is protected'],
+    ['an item without a file name', [{ ...twoItems[0]!, originalPath: '/' }], { trashId: 'trash-1' }, '/: the folder is protected'],
+  ])('names what could not be restored: %s', async (_case, items, over, line) => {
+    mockListTrash.mockReset();
+    mockListTrash.mockResolvedValue({ items, truncated: false });
+    mockRestoreFromTrash.mockResolvedValue({ results: [{ status: 'failure', error: 'the folder is protected', ...over }] });
+    render(<Trash deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);
+    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    fireEvent.click(screen.getByText(/Restore Selected/));
+    const told = await screen.findByText(/could not be restored/);
+    expect(told.textContent!.split('\n')[1]).toBe(line);
+  });
+
   it('reads the trash again and does not say "failed" when nobody knows the outcome', async () => {
     mockRestoreFromTrash.mockRejectedValueOnce(new UnverifiedOperationError('may have been made'));
     render(<Trash deviceId="dev-1" onRestore={() => {}} onPurgeLeft={() => {}} />);

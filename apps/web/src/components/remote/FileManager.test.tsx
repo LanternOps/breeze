@@ -140,7 +140,7 @@ describe('FileManager address bar', () => {
     expect(address).toHaveValue('/missing');
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(mockFetchWithAuth).toHaveBeenLastCalledWith('/system-tools/devices/device-1/files?path=%2Fmissing');
+    expect(mockFetchWithAuth).toHaveBeenLastCalledWith('/system-tools/devices/device-1/files?path=%2Fmissing', expect.anything());
     await screen.findByRole('alert');
 
     expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();

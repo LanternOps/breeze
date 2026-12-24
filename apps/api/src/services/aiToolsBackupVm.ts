@@ -24,6 +24,7 @@ import { authorizeAiRestore, type AiRestoreAuthorization } from './aiToolsRestor
 import { startRebuildEngineVmRestore } from './vmRestoreRebuildEngine';
 import { isFeatureVisible } from './featureMaturity';
 import type { HypervOptions } from './bareMetalRebuildSchemas';
+import { snapshotVmRestoreRefusal } from './vmRestoreEligibility';
 import { notParkedDeviceCondition } from './unassignedPool/selectorPredicate';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
 
@@ -86,7 +87,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
     definition: {
       name: 'restore_as_vm',
       description:
-        'Restore a snapshot as a VM. hyperv (default) creates a Hyper-V VM on a Windows host from a Hyper-V backup; rebuild turns a whole-machine snapshot with a disk layout into a VHDX on a rebuild host, always with a NEW machine identity.',
+        'Restore a snapshot as a VM. hyperv (default) creates a Hyper-V VM on a Windows host from a Windows file or system image backup (not a SQL Server or Hyper-V backup); rebuild turns a whole-machine snapshot with a disk layout into a VHDX on a rebuild host, always with a NEW machine identity.',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -255,6 +256,8 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       if (snapshot.coverageKind === 'seed_checkpoint') {
         return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
       }
+      const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+      if (unsuitable) return JSON.stringify(unsuitable);
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({
@@ -349,7 +352,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['targetDeviceId'],
     definition: {
       name: 'instant_boot_vm',
-      description: 'Instant boot a backup snapshot as a VM on a target device.',
+      description: 'Instant boot a Windows file or system image backup snapshot as a VM on a target device (not a SQL Server or Hyper-V backup).',
       input_schema: {
         type: 'object' as const,
         properties: {
@@ -402,6 +405,8 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       if (snapshot.coverageKind === 'seed_checkpoint') {
         return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
       }
+      const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
+      if (unsuitable) return JSON.stringify(unsuitable);
 
       // Integrity: an AI agent can only restore an attested snapshot.
       const integrityRefusal = await restoreIntegrityRefusalForActor({

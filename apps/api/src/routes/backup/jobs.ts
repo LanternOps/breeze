@@ -1,3 +1,4 @@
+import { backupJobKind } from '../../services/backupJobKind';
 import { Hono } from 'hono';
 import { zValidator } from '../../lib/validation';
 import { eq, and, gte, lte, sql, inArray } from 'drizzle-orm';
@@ -10,7 +11,7 @@ import { recordBackupDispatchFailure } from '../../services/backupMetrics';
 import { resolveBackupConfigForDevice, resolveAllBackupAssignedDevices } from '../../services/featureConfigResolver';
 import { BACKUP_JOB_STOP_NOT_SENT_WARNING, cancelBackupJob } from '../../services/backupJobCancel';
 import { canAccessSite, PERMISSIONS, type UserPermissions } from '../../services/permissions';
-import { backupJobColumns, backupJobWarning, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
+import { backupJobColumns, backupJobWarning, isWaitingForDevice, loadJobResumedAt, loadJobWriterWaits, manualRunBlocker, resolveScopedOrgId } from './helpers';
 import { requireOrgReadOrOwnOrgRead } from '../../middleware/orgReadOrOwnOrgRead';
 import { BACKUP_OWN_ORG_READ } from './ownOrgRead';
 import { backupJobHistoryOrderBy } from '../../services/backupJobOrdering';
@@ -741,6 +742,7 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { laterSeries?: b
   return {
     id: row.id,
     type: row.type,
+    kind: backupJobKind(row),
     deviceId: row.deviceId,
     configId: row.configId,
     policyId: row.policyId ?? null,
@@ -765,6 +767,7 @@ function toJobResponse(row: Omit<BackupJobRow, 'seedResult'> & { laterSeries?: b
     totalFiles: row.totalFiles ?? null,
     lastProgressAt: row.lastProgressAt?.toISOString() ?? null,
     lastKeepaliveAt: row.lastKeepaliveAt?.toISOString() ?? null,
+    waitingForDevice: isWaitingForDevice(row),
     referencedSize: row.referencedSize ?? null,
     referencedFiles: row.referencedFiles ?? null,
     // #13805: what a resumed run has checked of the data it already uploaded.

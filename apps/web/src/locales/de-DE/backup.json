@@ -139,7 +139,7 @@
     "completedWithErrors": "Abgeschlossen mit Fehlern",
     "partial": "Teilweise",
     "queued": "In der Warteschlange",
-    "cancelled": "Abgesagt",
+    "cancelled": "Abgebrochen",
     "filterByConfig": "Nach Konfiguration filtern",
     "allConfigs": "Alle Konfigurationen",
     "device": "Gerät",
@@ -157,7 +157,6 @@
     "failedToCancelJob": "Auftrag konnte nicht abgebrochen werden",
     "notStoppable": "Nur wartende und laufende Aufträge können gestoppt werden",
     "viewDetails": "Details anzeigen",
-    "stopManyTitle": "{{count}} Backup-Aufträge stoppen?",
     "stopManyMessage": "{{count}} wartende oder laufende Backup-Aufträge werden gestoppt. Bereits beendete Aufträge bleiben unverändert.",
     "jobDetailsTitle": "Backup-Auftrag auf {{device}}",
     "bulkCode": {
@@ -190,6 +189,25 @@
     "failedFilesTooltip": "Dateien, die bei dieser Sicherung fehlgeschlagen sind",
     "filesNotBackedUp_one": "{{count}} Datei nicht gesichert",
     "filesNotBackedUp_other": "{{count}} Dateien nicht gesichert",
+    "kind": {
+      "file": "Dateien",
+      "system_image": "System-Image",
+      "mssql": "SQL Server",
+      "hyperv": "Hyper-V",
+      "system_state": "Systemstatus"
+    },
+    "trigger": {
+      "scheduled": "Geplant",
+      "manual": "Manuell gestartet",
+      "incremental": "Inkrementell"
+    },
+    "stopTitle_one": "{{count}} Backup-Auftrag stoppen?",
+    "stopTitle_other": "{{count}} Backup-Aufträge stoppen?",
+    "stopOneMessage": "Die wartende oder laufende Sicherung von {{device}} wird gestoppt.",
+    "stopped_one": "{{formatted}} gestoppt",
+    "stopped_other": "{{formatted}} gestoppt",
+    "stoppedOf": "{{stopped}} von {{total}} gestoppt",
+    "alreadyStopped": "Bereits gestoppt",
     "linkedJobNotFound": "Der Backup-Auftrag dieses Links wurde nicht gefunden. Möglicherweise wurde er gelöscht oder er gehört zu einer anderen Organisation."
   },
   "backupOverviewContent": {
@@ -301,7 +319,12 @@
         "seed_not_due": "Der nächste Teil des ersten Backups ist noch nicht fällig"
       },
       "leftOutHeading": "Ausgelassen:"
-    }
+    },
+    "showRecent": "Letzte anzeigen",
+    "viewAll": "Alle anzeigen",
+    "nothingBackedUpYet": "Es ist noch nichts gesichert.",
+    "setUpBackup": "Backup einrichten",
+    "success": "Erfolgreich"
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",
@@ -441,13 +464,15 @@
     "filesScanned": "Gescannte Dateien: {{files}}",
     "filesChecked": "Geprüfte Dateien: {{files}}",
     "activePhase": {
-      "waiting_for_device": "An das Gerät gesendet, wartet auf den Start",
+      "waiting_for_device": "Wartet, bis sich das Gerät verbindet",
       "queued_on_device": "Wartet, bis eine andere Sicherung auf diesem Gerät abgeschlossen ist",
       "waiting_for_previous_run": "Wartet auf die Freigabe einer unterbrochenen Sicherung",
       "checking": "Bereits hochgeladene Daten werden geprüft",
       "resuming": "Unterbrochene Sicherung wird fortgesetzt",
       "scanning": "Dateien werden durchsucht",
-      "backing_up": "Wird gesichert"
+      "backing_up": "Wird gesichert",
+      "waiting_for_turn": "Wartet, bis sie an der Reihe ist",
+      "sent": "An das Gerät gesendet, wartet auf den Start"
     },
     "activeJobs": {
       "title": "Laufende Sicherung",
@@ -463,7 +488,9 @@
         "mssql": "SQL Server-Sicherung",
         "hyperv": "Hyper-V-Sicherung"
       }
-    }
+    },
+    "lastBackupCancelled": "Die letzte Sicherung wurde abgebrochen",
+    "lastBackupSkipped": "Die letzte geplante Sicherung wurde übersprungen"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Tresorstatus wird geladen...",
@@ -495,7 +522,8 @@
     "unavailableNotice": "Clientseitige Verschlüsselungsschlüssel sind noch nicht verfügbar. Hier aufgeführte Schlüssel werden nicht zum Verschlüsseln von Backups verwendet.",
     "providerEncryptionNote": "Backups werden derzeit vom Speicheranbieter im Ruhezustand verschlüsselt, sofern das Speicherziel dies unterstützt (serverseitige Amazon-S3-Verschlüsselung).",
     "statusActive": "Aktiv",
-    "statusInactive": "Inaktiv"
+    "statusInactive": "Inaktiv",
+    "loadFailed": "Die Verschlüsselungsschlüssel konnten nicht geladen werden"
   },
   "hypervDashboard": {
     "loadingHyperVVms": "Laden von Hyper-V-VMs...",
@@ -532,7 +560,7 @@
     "warnings": "Warnungen",
     "actions": "Aktionen",
     "noVmsMatchYourFilters": "Keine VMs entsprechen Ihren Filtern.",
-    "on": "Auf",
+    "on": "Ein",
     "passThrough": "Durchgang",
     "manage": "Verwalten",
     "checkpoints": "Kontrollpunkte",
@@ -544,7 +572,8 @@
     "stateNotRefreshed": "Nach einer Aktion konnte der neue Zustand nicht vom Host gelesen werden. Die Tabelle zeigt weiterhin den Zustand vom daneben angegebenen Zeitpunkt. Führen Sie eine Erkennung aus, um ihn zu aktualisieren.",
     "discoveryUnreadable": "Der Host hat geantwortet, aber seine Liste der virtuellen Maschinen konnte nicht gelesen werden. Die Tabelle wurde nicht aktualisiert.",
     "discoveryFailed": "Die Erkennung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
-    "discoveryNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Tabelle wurde nicht aktualisiert."
+    "discoveryNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Tabelle wurde nicht aktualisiert.",
+    "earlyAccess": "Sicherung und Wiederherstellung von Hyper-V-VMs sind im frühen Zugriff. Export, Import und Prüfpunktverwaltung funktionieren, decken aber möglicherweise nicht alle VM-Konfigurationen ab."
   },
   "hypervVMActions": {
     "powerControls": "Energiesteuerung",
@@ -672,7 +701,8 @@
     "discoveryFound_other": "Erkennung abgeschlossen: {{count}} SQL Server-Instanzen gefunden.",
     "discoveryNoAnswer": "Das Gerät hat nicht rechtzeitig geantwortet. Die Liste wurde nicht aktualisiert.",
     "discoveryUnknown": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste wurde neu gelesen.",
-    "discoveryUnknownUnread": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste konnte nicht neu gelesen werden."
+    "discoveryUnknownUnread": "Es kam keine Antwort, daher ist das Ergebnis nicht bekannt. Die Liste konnte nicht neu gelesen werden.",
+    "earlyAccess": "Die SQL-Server-Sicherung ist im frühen Zugriff. Erkennung und Sicherungsketten funktionieren, die Wiederherstellung erfordert aber noch die direkte Nutzung der API oder manuelle Schritte."
   },
   "recoveryBootstrapTab": {
     "loadingRecoveryBootstrapTools": "Wiederherstellungs-Bootstrap-Tools werden geladen...",
@@ -900,7 +930,22 @@
     "cancelRestoreMessage": "Die Wiederherstellung wird angehalten. Bereits geschriebene Dateien bleiben auf dem Gerät, das Ergebnis kann also unvollständig sein.",
     "keepRestoreRunning": "Weiterlaufen lassen",
     "historyLoadFailed": "Der Wiederherstellungsverlauf konnte nicht gelesen werden. Breeze kann daher nicht sagen, welche Wiederherstellungen gelaufen sind.",
-    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden."
+    "filesLoadFailed": "Die Dateien in diesem Ordner konnten nicht gelesen werden.",
+    "noSnapshotSelected": "Kein Snapshot ausgewählt",
+    "earlyAccess": "Die Dateiwiederherstellung mit Zwischenordner und ausgewählten Pfaden ist im frühen Zugriff. Unterbrochene Wiederherstellungen können fortgesetzt werden, das ist aber noch nicht umfassend getestet.",
+    "steps": {
+      "snapshot": "Snapshot auswählen",
+      "files": "Dateien auswählen",
+      "review": "Überprüfen"
+    },
+    "up": "Eine Ebene höher",
+    "loadMore": "Mehr laden",
+    "loadingContents": "Snapshot-Inhalt wird geladen...",
+    "noFiles": "Für diesen Snapshot sind keine Dateien verfügbar.",
+    "alternatePathReview": "Alternativer Pfad: {{path}}",
+    "noPathEntered": "(nicht angegeben)",
+    "startRestore": "Wiederherstellung starten",
+    "startFailed": "Die Wiederherstellung konnte nicht gestartet werden"
   },
   "sLAConfigDialog": {
     "seedGrace": "Karenzzeit für die Erstsicherung (Tage)",
@@ -961,7 +1006,8 @@
     "figuresFailed": "Die SLA-Werte konnten nicht geladen werden.",
     "configsFailed": "Die SLA-Konfigurationen konnten nicht geladen werden.",
     "eventsFailed": "Die Verletzungsereignisse konnten nicht geladen werden.",
-    "updateFailed": "Die SLA-Konfiguration konnte nicht geändert werden. Versuchen Sie es erneut."
+    "updateFailed": "Die SLA-Konfiguration konnte nicht geändert werden. Versuchen Sie es erneut.",
+    "earlyAccess": "Die Backup-SLA-Überwachung ist im frühen Zugriff. Die Verfolgung der RPO-/RTO-Einhaltung und Warnungen bei Verstößen funktionieren, Schwellenwerte und Erkennungszeiten müssen aber möglicherweise angepasst werden."
   },
   "snapshotBrowser": {
     "loadingSnapshots": "Snapshots werden geladen...",
@@ -1048,7 +1094,9 @@
     "rebuildEngine": "Rebuild-Engine",
     "manualAttachNote": "Hängen Sie die VHDX-Datei manuell an eine Hyper-V-VM an. Breeze erstellt die VM nur dann selbst, wenn ein Windows-Snapshot auf einem Windows-Host mit angegebenem VM-Namen neu aufgebaut wird.",
     "hypervVmNote": "Breeze erstellt die Hyper-V-VM „{{vmName}}“ auf dem Rebuild-Host, sobald das Abbild validiert ist.",
-    "newIdentityNote": "Das umgebaute Abbild erhält immer eine neue Maschinenidentität und übernimmt nie die Identität des ursprünglichen Geräts."
+    "newIdentityNote": "Das umgebaute Abbild erhält immer eine neue Maschinenidentität und übernimmt nie die Identität des ursprünglichen Geräts.",
+    "noneSelected": "Nichts ausgewählt",
+    "noOutputPath": "Nicht angegeben"
   },
   "vMRestoreSpecsStep": {
     "vmSpecifications": "VM-Spezifikationen",
@@ -1117,7 +1165,21 @@
     "enterAVmNameOnTheVmNameStep": "Geben Sie im Schritt „VM-Name“ einen VM-Namen ein, um die Wiederherstellung zu starten.",
     "noRestoreModeAvailable": "Dieser Snapshot kann nicht als VM wiederhergestellt werden. Verfügbar ist nur die Rebuild-Engine, und sie benötigt einen Snapshot des gesamten Computers, der als Bare-Metal-wiederherstellbar markiert ist. Wählen Sie einen solchen Snapshot.",
     "snapshotsLoadFailed": "Die Snapshots konnten nicht geladen werden.",
-    "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde."
+    "waitingForEstimate": "Die Wiederherstellung kann starten, sobald die Größe der gesicherten Maschine gelesen wurde.",
+    "snapshotNotVmRestorable": "Aus dieser Sicherung kann keine virtuelle Maschine werden. Wählen Sie eine Datei- oder Systemabbildsicherung.",
+    "noSuitableBackup": "Keine dieser Sicherungen kann als virtuelle Maschine wiederhergestellt werden.",
+    "unsuitableBackups_one": "{{formatted}} Sicherung ist nicht aufgeführt, weil aus ihr hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
+    "unsuitableBackups_other": "{{formatted}} Sicherungen sind nicht aufgeführt, weil aus ihnen hier keine virtuelle Maschine werden kann. SQL-Server- und Hyper-V-Sicherungen werden auf ihren eigenen Registerkarten wiederhergestellt.",
+    "chooseASnapshotToContinue": "Wählen Sie einen Snapshot, um fortzufahren.",
+    "chooseATargetHostToContinue": "Wählen Sie einen Zielhost, um fortzufahren.",
+    "chooseARebuildHostToContinue": "Wählen Sie einen Rebuild-Host, um fortzufahren.",
+    "enterAnOutputPathToContinue": "Geben Sie den Ausgabepfad ein, um fortzufahren.",
+    "allDevices": "Alle Geräte",
+    "earlyAccess": "Die Wiederherstellung von Sicherungen als Hyper-V-VMs und der sofortige Start sind im frühen Zugriff. Diese Funktionen erstellen neue VMs aus Sicherungen auf Dateiebene; bei manchen Hardwarekonfigurationen müssen Treiber manuell installiert werden.",
+    "startFullRestore": "Vollständige Wiederherstellung starten",
+    "startInstantBoot": "Sofortigen Start ausführen",
+    "fullRestoreStarted": "Die VM-Wiederherstellung wurde gestartet.",
+    "instantBootStarted": "Der sofortige Start wurde angestoßen. Die VM ist in Kürze verfügbar."
   },
   "vaultConfigDialog": {
     "device": "Gerät",
@@ -1749,5 +1811,25 @@
     "confirmVm": "Die erste Wiederherstellung ist vielleicht schon gelaufen oder läuft noch. Eine zweite erstellt die virtuelle Maschine oder ihre Datenträgerdatei noch einmal und kann überschreiben, was die erste geschrieben hat.",
     "confirm": "Weitere Wiederherstellung zulassen",
     "waiting": "Warten auf die Antwort zur Wiederherstellung von {{device}}, gestartet am {{time}}. Bis dahin kann hier keine weitere Wiederherstellung gestartet werden."
+  },
+  "stats": {
+    "total_backups": "Aufträge gesamt",
+    "snapshots": "Snapshots",
+    "success_rate": "Erfolgsquote (24 Std.)",
+    "devices_covered": "Geräte mit Wiederherstellungspunkt",
+    "storage_used": "Belegter Speicher"
+  },
+  "snapshotCards": {
+    "shown": "{{shown}} von {{total}} angezeigt",
+    "showMore": "Mehr anzeigen"
+  },
+  "backupTabs": {
+    "overview": "Übersicht",
+    "verification": "Überprüfung",
+    "profiles": "Profile",
+    "restore": "Wiederherstellen",
+    "vault": "Tresor",
+    "sla": "SLA",
+    "encryption": "Verschlüsselung"
   }
 }

@@ -13,6 +13,7 @@ import {
   ChevronLeft
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Dialog } from '../shared/Dialog';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 
@@ -144,6 +145,8 @@ export default function ServicesManager({
     (deviceOs !== 'linux' && service.startupType === 'Disabled');
   const startTitle = (service: WindowsService, label: string) =>
     service.startupType === 'Masked' ? t('servicesManager.cannotStartMasked') : label;
+  // No counts while there is nothing to count: not read yet, or not readable.
+  const unknown = Boolean(loadError) || (loading && services.length === 0);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'Running' | 'Stopped' | 'Failed'>('all');
   const [sortField, setSortField] = useState<SortField>('displayName');
@@ -279,15 +282,15 @@ export default function ServicesManager({
             <p className="text-sm text-muted-foreground">
               {/* A failed fetch must not report counts that were never
                   actually fetched (same fix as ProcessManager's tiles, #4935). */}
-              {cut && !loadError
+              {cut && !unknown
                 ? t('servicesManager.summaryCut', { shown: filteredServices.length, device: deviceName })
                 : t('servicesManager.summary', {
-                    shown: loadError ? '-' : filteredServices.length,
-                    total: loadError ? '-' : services.length,
+                    shown: unknown ? '-' : filteredServices.length,
+                    total: unknown ? '-' : services.length,
                     device: deviceName
                   })}
             </p>
-            {cut && !loadError && (
+            {cut && !unknown && (
               <p className="text-sm text-muted-foreground" data-testid="services-coverage">
                 {t('servicesManager.listCut', { listed: services.length })}
               </p>
@@ -341,8 +344,7 @@ export default function ServicesManager({
 
       {/* Confirmation Dialog */}
       {confirmAction && isAgentService(confirmAction.serviceName) && confirmAction.type === 'stop' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
+        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.actionBlocked')} maxWidth="md" className="p-6">
             <h3 className="text-lg font-semibold">{t('servicesManager.actionBlocked')}</h3>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('servicesManager.agentStopBlocked')}
@@ -356,12 +358,10 @@ export default function ServicesManager({
                 {t('servicesManager.ok')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
       {confirmAction && isAgentService(confirmAction.serviceName) && confirmAction.type === 'restart' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
+        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.confirmAction')} maxWidth="md" className="p-6">
             <h3 className="text-lg font-semibold">{t('servicesManager.confirmAction')}</h3>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('servicesManager.agentRestartConfirm')}
@@ -382,12 +382,10 @@ export default function ServicesManager({
                 {t('servicesManager.restartService')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
       {confirmAction && !isAgentService(confirmAction.serviceName) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-lg">
+        <Dialog open onClose={() => setConfirmAction(null)} title={t('servicesManager.confirmAction')} maxWidth="md" className="p-6">
             <h3 className="text-lg font-semibold">{t('servicesManager.confirmAction')}</h3>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('servicesManager.serviceConfirm', { action: t(/* i18n-dynamic */ `servicesManager.action.${confirmAction.type}`), service: confirmAction.serviceDisplayName })}
@@ -417,8 +415,7 @@ export default function ServicesManager({
                     : t('servicesManager.restartService')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Table */}
