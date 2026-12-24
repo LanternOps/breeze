@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -61,6 +61,22 @@ const baseScript = {
   partnerId: null,
   isSystem: false
 };
+
+describe('ScriptEditPage save', () => {
+  it('goes to the list once the form says it is saved, not from the save itself', async () => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async () => makeJsonResponse(baseScript));
+    render(<ScriptEditPage scriptId="script-1" />);
+    await screen.findByText('script form');
+    const form = () => scriptFormPropsSpy.mock.lastCall![0] as { onSubmit: (values: unknown) => Promise<void>; onSaved: () => void };
+
+    await act(() => form().onSubmit({ name: 'Edited' }));
+    expect(fetchWithAuthMock).toHaveBeenLastCalledWith('/scripts/script-1', expect.objectContaining({ method: 'PUT' }));
+    expect(navigateToMock).not.toHaveBeenCalled();
+    form().onSaved();
+    expect(navigateToMock).toHaveBeenCalledWith('/scripts');
+  });
+});
 
 describe('ScriptEditPage duplicate action (#4887)', () => {
   beforeEach(() => {

@@ -37,9 +37,9 @@ type ScoreBreakdown = {
   components: ScoreComponent[];
 };
 const statusBadge: Record<string, string> = {
-  good: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
-  warning: "bg-amber-500/15 text-amber-700 border-amber-500/30",
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
+  good: "bg-success/15 text-success-ink border-success/30",
+  warning: "bg-warning/15 text-warning-ink border-warning/30",
+  critical: "bg-destructive/15 text-destructive-ink border-destructive/30",
   no_data: "bg-muted text-muted-foreground border-border",
 };
 const scoreBarColor = (score: number) =>
@@ -220,7 +220,7 @@ export default function ScoreDetailPage() {
                   </td>
                   <td className="px-4 py-3 text-right text-sm">
                     {comp.affectedDevices > 0 ? (
-                      <span className="text-amber-600">
+                      <span className="text-warning-ink">
                         {comp.affectedDevices}/{comp.totalDevices}
                       </span>
                     ) : (

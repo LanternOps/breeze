@@ -14,7 +14,7 @@ function outcomeOf(scan: ScanRecord, t: TFunction<"security">) {
     return {
       kind: "timed_out",
       icon: AlertTriangle,
-      className: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+      className: "bg-warning/15 text-warning-ink",
       label:
         found > 0
           ? t("securitySecurityScanManager.scanTimedOutWithCount", { count: found })

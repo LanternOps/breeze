@@ -31,7 +31,7 @@ import {
   type ScriptFormDefaults, type ScriptFormValues, type ScriptSubmitValues,
 } from './ScriptFormSchema';
 import { useStableT } from '@/lib/i18n/useStableT';
-import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
+import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
 
 export type { ScriptFormValues, ScriptParameter, ScriptSubmitValues } from './ScriptFormSchema';
 
@@ -156,7 +156,9 @@ function TenantVariableBindingField({
 }
 
 type ScriptFormProps = {
-  onSubmit?: (values: ScriptSubmitValues, options?: { navigate?: boolean }) => void | Promise<void>;
+  onSubmit?: (values: ScriptSubmitValues) => void | Promise<void>;
+  /** After Save, once the form no longer asks about unsaved changes. Not after the save before a test run. */
+  onSaved?: () => void;
   onCancel?: () => void;
   defaultValues?: ScriptFormDefaults;
   submitLabel?: string;
@@ -172,6 +174,7 @@ type ScriptFormProps = {
 
 export default function ScriptForm({
   onSubmit,
+  onSaved,
   onCancel,
   defaultValues,
   submitLabel,
@@ -364,29 +367,12 @@ export default function ScriptForm({
     },
   }), [getValues, setValue, scriptId]);
 
-  // Warn before leaving with unsaved changes (browser close/refresh + Astro SPA nav)
-  const isDirtyRef = useRef(false);
-  const skipGuardRef = useRef(false);
-  isDirtyRef.current = isDirty;
-  useRegisterDirtyForm(isDirty);
-
-  useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (isDirtyRef.current) e.preventDefault();
-    };
-    const onAstroNav = (e: Event) => {
-      if (skipGuardRef.current) { skipGuardRef.current = false; return; }
-      if (isDirtyRef.current && !window.confirm(stableT('scriptForm.unsavedConfirm'))) {
-        e.preventDefault();
-      }
-    };
-    window.addEventListener('beforeunload', onBeforeUnload);
-    document.addEventListener('astro:before-preparation', onAstroNav);
-    return () => {
-      window.removeEventListener('beforeunload', onBeforeUnload);
-      document.removeEventListener('astro:before-preparation', onAstroNav);
-    };
-  }, [stableT]);
+  // Set once a save went through, not while it runs: it can still fail, and the edits are then all there is.
+  const [saved, setSaved] = useState(false);
+  useUnsavedGuard(isDirty && !saved, t('scriptForm.unsavedConfirm'));
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  useEffect(() => { if (saved) onSavedRef.current?.(); }, [saved]);
 
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -514,10 +500,7 @@ export default function ScriptForm({
       async values => {
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
-          await onSubmit?.(
-            { ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) },
-            { navigate: false }
-          );
+          await onSubmit?.({ ...rest, exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping) });
           // Baseline on the SAVED snapshot, keeping the live buffer: edits
           // typed while the PUT was in flight stay dirty (so the next run
           // re-saves them and the nav guard still protects them).
@@ -612,9 +595,6 @@ export default function ScriptForm({
       // the class of bug noValidate + the zod resolver avoids entirely.
       noValidate
       onSubmit={handleSubmit(async values => {
-        // Allow the post-save navigation through the guard. Set BEFORE
-        // onSubmit so it's true before navigateTo dispatches the event.
-        skipGuardRef.current = true;
         try {
           const { exitCodeSeverityMapping, ...rest } = values;
           const submitValues: ScriptSubmitValues = {
@@ -622,9 +602,9 @@ export default function ScriptForm({
             exitCodeSeverityMapping: rowsToMapping(exitCodeSeverityMapping),
           };
           await onSubmit?.(submitValues);
+          setSaved(true);
         } catch {
-          // Save failed — re-arm the nav guard so user doesn't lose work
-          skipGuardRef.current = false;
+          // Save failed: the page says why, and the form still asks before it is left.
         }
       }, onInvalid)}
       className="space-y-8 rounded-lg border bg-card p-6 shadow-xs"

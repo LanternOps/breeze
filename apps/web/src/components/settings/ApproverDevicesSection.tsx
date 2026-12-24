@@ -324,6 +324,7 @@ export default function ApproverDevicesSection({
       reauthValue={reauthValue}
       onChange={setReauthValue}
       disabled={isRegistering}
+      onSubmit={() => void handleRegister()}
       sso={{ verified: !!ssoReauthGrantId, starting: isStartingSsoReauth, onStart: onStartSsoReauth }}
     />
   );

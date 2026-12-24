@@ -521,15 +521,16 @@ describe('cleanupExpiredSnapshots -- pins + retirement (D18 W01 section 3.2/3.3/
       { ...base, id: 's5', snapshotId: 'snap-5', timestamp: new Date('2026-05-01') }, // pruned by maxVersions
     ]); // versionBoundSnapshots query
 
-    // Per-candidate FOR UPDATE locks + pin checks, in slice order [s3, s4, s5]:
-    selectQueue.push([{ id: 's3', orgId: 'org-1', legalHold: true, isImmutable: false, immutableUntil: null }]); // s3 lock -- held
-    selectQueue.push([{ id: 's4', orgId: 'org-1', legalHold: false, isImmutable: true, immutableUntil: future }]); // s4 lock -- immutable
+    // Per-candidate FOR UPDATE locks + pin checks, oldest first [s5, s4, s3]:
     selectQueue.push([{ id: 's5', orgId: 'org-1', expiresAt: new Date(0), legalHold: false, isImmutable: false, immutableUntil: null }]); // s5 lock -- clean
     selectQueue.push(RESTORABLE_READ); // s5: the group's newest restorable snapshot (s1) still restorable
     selectQueue.push([]); // s5 backup pin -- none
     selectQueue.push([]); // s5 restore pin -- none
     selectQueue.push([]); // s5 recovery pin -- none
     selectQueue.push([]); // s5 active chain base pin (#5421) -- none
+    selectQueue.push([]); // s5: what it is a complete backup of
+    selectQueue.push([{ id: 's4', orgId: 'org-1', legalHold: false, isImmutable: true, immutableUntil: future }]); // s4 lock -- immutable
+    selectQueue.push([{ id: 's3', orgId: 'org-1', legalHold: true, isImmutable: false, immutableUntil: null }]); // s3 lock -- held
 
     const result = await cleanupExpiredSnapshots('org-1');
 
@@ -1092,7 +1093,7 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
       { ...base, id: 'f3', snapshotId: 'snap-f3', integrityStatus: 'attestation_failed' }, // behind the window: retired
       { ...base, id: 'g4', snapshotId: 'snap-g4' }, // behind the window: retired
     ]); // version-pass retention groups
-    for (const id of ['f3', 'g4']) {
+    for (const id of ['g4', 'f3']) { // oldest first
       selectQueue.push(unlocked(id), RESTORABLE_READ, [], [], [], [], []); // lock, newest restorable (g2), 4 pins, what it is a complete backup of
     }
 
@@ -1102,8 +1103,8 @@ describe('cleanupExpiredSnapshots -- newest restorable snapshot and the hold in 
 
     expect(result.prunedByMaxVersions).toBe(2);
     expect(insertedRows).toEqual([
-      expect.objectContaining({ snapshotId: 'snap-f3', reason: 'max_versions' }),
       expect.objectContaining({ snapshotId: 'snap-g4', reason: 'max_versions' }),
+      expect.objectContaining({ snapshotId: 'snap-f3', reason: 'max_versions' }),
     ]);
   });
 });

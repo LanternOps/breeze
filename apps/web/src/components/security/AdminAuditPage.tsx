@@ -71,9 +71,9 @@ type AuditPage = {
   pagination: Pagination;
 };
 const issueBadge: Record<string, string> = {
-  default_account: "bg-amber-500/15 text-amber-700 border-amber-500/30",
-  weak_password: "bg-red-500/15 text-red-700 border-red-500/30",
-  stale_account: "bg-orange-500/15 text-orange-700 border-orange-500/30",
+  default_account: "bg-warning/15 text-warning-ink border-warning/30",
+  weak_password: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  stale_account: "bg-warning/15 text-warning-ink border-warning/30",
 };
 export default function AdminAuditPage() {
   const { t } = useTranslation("security");
@@ -385,7 +385,7 @@ export default function AdminAuditPage() {
                                   </td>
                                   <td className="py-1">
                                     {a.enabled ? (
-                                      <span className="text-emerald-600">
+                                      <span className="text-success-ink">
                                         {t("securityAdminAuditPage.yes")}
                                       </span>
                                     ) : (

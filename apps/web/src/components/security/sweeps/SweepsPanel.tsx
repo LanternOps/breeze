@@ -132,7 +132,7 @@ export default function SweepsPanel({
   if (errorKind === "other" && !loadedRef.current) {
     return (
       <div data-testid="sweeps-panel" className="py-6">
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+        <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
           <span data-testid="sweeps-error">{loadError}</span>
           <button
             type="button"
@@ -150,7 +150,7 @@ export default function SweepsPanel({
   return (
     <div data-testid="sweeps-panel" className="space-y-4">
       {errorKind === "other" && (
-        <div role="alert" data-testid="sweeps-refresh-error" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" data-testid="sweeps-refresh-error" className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {t("sweeps.panel.refreshFailed")}
         </div>
       )}
@@ -222,7 +222,7 @@ export default function SweepsPanel({
                         {s.orgName ?? s.orgId} · {t(/* i18n-dynamic */ `sweeps.panel.scanType.${s.scanType}`)}
                       </p>
                       {changed && (
-                        <p data-testid={`sweep-rules-changed-${s.id}`} className="mt-1 text-xs text-amber-700">
+                        <p data-testid={`sweep-rules-changed-${s.id}`} className="mt-1 text-xs text-warning-ink">
                           {t("sweeps.panel.rulesChanged")}
                         </p>
                       )}

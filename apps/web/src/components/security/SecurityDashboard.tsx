@@ -35,6 +35,8 @@ import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDis
 import { ENABLE_EDR_INTEGRATIONS } from "../../lib/featureFlags";
 import EdrSummaryPanel from "./EdrSummaryPanel";
 import { encodeVulnHash } from "../vulnerabilities/vulnHash";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type Priority = "critical" | "high" | "medium" | "low";
 type Recommendation = {
   id: string;
@@ -125,10 +127,10 @@ const priorityOrder: Record<Priority, number> = {
   low: 3,
 };
 const priorityStyles: Record<Priority, string> = {
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
-  high: "bg-orange-500/15 text-orange-700 border-orange-500/30",
-  medium: "bg-yellow-500/15 text-yellow-800 border-yellow-500/30",
-  low: "bg-blue-500/15 text-blue-700 border-blue-500/30",
+  critical: SEVERITY_CHIP.critical,
+  high: SEVERITY_CHIP.high,
+  medium: SEVERITY_CHIP.medium,
+  low: SEVERITY_CHIP.low,
 };
 const severityStyles: Record<Priority, string> = {
   critical: "bg-red-500",
@@ -194,24 +196,24 @@ const getScoreMeta = (score: number): ScoreMeta => {
   if (score >= 80) {
     return {
       labelKey: "securitySecurityDashboard.strong",
-      text: "text-emerald-600",
+      text: "text-success-ink",
       bar: "bg-emerald-500",
-      badge: "bg-emerald-500/10 text-emerald-700 border-emerald-500/30",
+      badge: "bg-success/10 text-success-ink border-success/30",
     };
   }
   if (score >= 60) {
     return {
       labelKey: "securitySecurityDashboard.elevated",
-      text: "text-amber-600",
+      text: "text-warning-ink",
       bar: "bg-amber-500",
-      badge: "bg-amber-500/10 text-amber-700 border-amber-500/30",
+      badge: "bg-warning/10 text-warning-ink border-warning/30",
     };
   }
   return {
     labelKey: "securitySecurityDashboard.highRisk",
-    text: "text-red-600",
+    text: "text-destructive-ink",
     bar: "bg-red-500",
-    badge: "bg-red-500/10 text-red-700 border-red-500/30",
+    badge: "bg-destructive/10 text-destructive-ink border-destructive/30",
   };
 };
 /** The sentence of `/security/score` for a score no device was measured for. */
@@ -1010,7 +1012,7 @@ export default function SecurityDashboard({
                 {!overview || overview.trend.length === 0 ? (
                   <div className="flex h-full items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
                     {overview
-                      ? t("securitySecurityDashboard.noDataAvailable")
+                      ? t("securityScoreDetailPage.notMeasuredTitle")
                       : t("securitySecurityDashboard.dataUnavailable")}
                   </div>
                 ) : (

@@ -1816,7 +1816,8 @@
       "fixedAtFirstSave": "„Verwaltet von“ und „Basiert auf“ werden beim ersten Speichern der Richtlinie festgelegt.",
       "fixedNote": "„Verwaltet von“ und „Basiert auf“ wurden beim ersten Speichern dieser Richtlinie festgelegt.",
       "firstSaveFailed": "Die Richtlinie wurde als Inaktiv gespeichert und gilt für kein Gerät, aber {{feature}} wurde nicht gespeichert. Beheben Sie das Problem unten und speichern Sie erneut.",
-      "savedInactiveToast": "Als Inaktiv gespeichert. Sie gilt noch für kein Gerät."
+      "savedInactiveToast": "Als Inaktiv gespeichert. Sie gilt noch für kein Gerät.",
+      "noPermission": "Ihre Rolle kann Konfigurationsrichtlinien lesen, aber nicht erstellen."
     },
     "activation": {
       "drawerTitle": "Diese Richtlinie aktivieren",

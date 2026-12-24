@@ -1321,7 +1321,7 @@ describe('preview port: bulk restore and bulk permanent delete (#2787)', () => {
   it('names the skipped devices when a run completes with refusals', async () => {
     await runPurgeToCompletion({ purged: [DEV_1], skipped: [{ deviceId: DEV_2, code: 'UNINSTALL_PENDING' }] });
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'warning', message: expect.stringContaining('UNINSTALL_PENDING') }),
+      expect.objectContaining({ type: 'warning', message: expect.stringContaining('1 skipped: the uninstall of the agent is still pending.') }),
     ));
   });
 
@@ -1347,7 +1347,7 @@ describe('preview port: bulk restore and bulk permanent delete (#2787)', () => {
     fireEvent.click(screen.getByTestId('confirm-bulk-purge'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith({
       type: 'warning',
-      message: '1 skipped because its agent never confirmed the uninstall. Delete it on its own from the device page. 1 skipped with reason SOME_OTHER_CODE.',
+      message: '1 skipped because its agent never confirmed the uninstall. Delete it on its own from the device page. 1 skipped: the device could not be deleted.',
     }));
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('permanently deleted') }));
   });
@@ -1531,7 +1531,7 @@ describe('preview port: wake refusals and outcomes (the new list sends one row f
     [{ succeeded: [{ deviceId: DEV_1 }], failed: [] }, 'success', 'Sent to 1, skipped 0'],
     [{ succeeded: [], failed: [{ deviceId: DEV_1, code: 'TARGET_ONLINE' }] }, 'success', 'Sent to 0, skipped 1: 1 already online'],
     [{ succeeded: [{ deviceId: DEV_1 }], failed: [{ deviceId: DEV_2, code: 'NO_RELAY' }] }, 'warning', 'Sent to 1, skipped 1: 1 with no online peer at their site'],
-    [{ succeeded: [], failed: [{ deviceId: DEV_1, code: 'NEW_CODE', message: 'Blocked by wake policy' }] }, 'error', 'Sent to 0, skipped 1: 1 Blocked by wake policy'],
+    [{ succeeded: [], failed: [{ deviceId: DEV_1, code: 'NEW_CODE', message: 'Blocked by wake policy' }] }, 'error', 'Sent to 0, skipped 1: 1 could not be woken'],
   ])('reports bulk outcomes without an extra toast', async (body, type, message) => {
     await mount(fleet());
     vi.mocked(fetchWithAuth).mockResolvedValue(jsonResponse(body));

@@ -21,6 +21,7 @@ import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useHashState } from '@/lib/useHashState';
 import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
 import { formatNumber } from '@/lib/i18n/format';
@@ -125,6 +126,7 @@ const CHIP_BUTTON = (pressed: boolean) =>
   }`;
 
 export default function OrganizationsBoardPage() {
+  usePageHistory();
   const { t } = useTranslation('organizations');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { t: tSettings } = useTranslation('settings');
@@ -772,8 +774,8 @@ export default function OrganizationsBoardPage() {
 
       <RollupBand cells={bandCells} status={readiness.status} onRetry={readiness.retry} denied={readiness.denied} connectors={readiness.connectors} />
 
-      {/* Toolbar: search · filter chips · lens · sort */}
-      <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+      {/* Toolbar: search · filter chips · lens · sort. The chips take their own line until everything fits in one. */}
+      <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs lg:flex-row lg:flex-wrap lg:items-center lg:justify-between 2xl:flex-nowrap">
         <input
           type="search"
           data-testid="org-board-search"
@@ -783,7 +785,7 @@ export default function OrganizationsBoardPage() {
           onChange={(e) => setSearchQuery(e.target.value)}
           className="h-9 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring lg:w-72"
         />
-        <div role="group" aria-label={t('orgBoard.filters.label')} className="flex min-w-0 flex-wrap gap-1">
+        <div role="group" aria-label={t('orgBoard.filters.label')} className="flex w-full min-w-0 flex-wrap gap-1 lg:order-last 2xl:order-none 2xl:w-auto">
           {filters.map((key) => {
             const count = filterCount(key);
             return (

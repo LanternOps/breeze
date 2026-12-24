@@ -31,6 +31,8 @@ import SecurityStatCard from "./SecurityStatCard";
 import { usePermissions } from "../../lib/permissions";
 import { recommendationStatusLabel, severityLabel } from "./securityLabels";
 import { useListPaging } from "./useListPaging";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type Recommendation = {
   id: string;
   title: string;
@@ -70,20 +72,20 @@ type Pagination = {
   totalPages: number;
 };
 const priorityBadge: Record<string, string> = {
-  critical: "bg-red-500/15 text-red-700 border-red-500/30",
-  high: "bg-orange-500/15 text-orange-700 border-orange-500/30",
-  medium: "bg-yellow-500/15 text-yellow-800 border-yellow-500/30",
-  low: "bg-blue-500/15 text-blue-700 border-blue-500/30",
+  critical: SEVERITY_CHIP.critical,
+  high: SEVERITY_CHIP.high,
+  medium: SEVERITY_CHIP.medium,
+  low: SEVERITY_CHIP.low,
 };
 const statusBadge: Record<string, string> = {
-  open: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  completed: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
-  dismissed: "bg-slate-500/15 text-slate-700 border-slate-500/30",
+  open: "bg-primary/15 text-primary-ink border-primary/30",
+  completed: "bg-success/15 text-success-ink border-success/30",
+  dismissed: "bg-muted text-foreground/70 dark:text-muted-foreground border-border",
 };
 const impactColor: Record<string, string> = {
-  high: "text-red-600",
-  medium: "text-amber-600",
-  low: "text-blue-600",
+  high: "text-destructive-ink",
+  medium: "text-warning-ink",
+  low: "text-primary-ink",
 };
 type RecommendationsAnswer = { recs: Recommendation[]; pagination: Pagination | null; summary: Summary | null };
 export default function RecommendationsPage() {
@@ -486,7 +488,7 @@ export default function RecommendationsPage() {
                         <button
                           type="button"
                           onClick={() => handleAction(rec.id, o.orgId, "complete")}
-                          className="inline-flex items-center gap-1 rounded-md border bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-700 hover:bg-emerald-500/20"
+                          className="inline-flex items-center gap-1 rounded-md border bg-success/10 px-2.5 py-1 text-xs font-medium text-success-ink hover:bg-success/20"
                         >
                           <Check className="h-3 w-3" />
                           {t("securityRecommendationsPage.markComplete")}

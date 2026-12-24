@@ -312,7 +312,7 @@ export default function PasswordPolicyPage() {
             {commonFailures.map((f) => (
               <div key={f.rule} className="flex items-center justify-between text-sm">
                 <span>{f.rule}</span>
-                <span className="font-medium text-red-600">{f.count} devices</span>
+                <span className="font-medium text-destructive-ink">{f.count} devices</span>
               </div>
             ))}
           </div>

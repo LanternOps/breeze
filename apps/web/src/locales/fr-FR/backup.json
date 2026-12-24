@@ -324,7 +324,17 @@
     "viewAll": "Tout afficher",
     "nothingBackedUpYet": "Rien n'est encore sauvegardé.",
     "setUpBackup": "Configurer la sauvegarde",
-    "success": "Réussi"
+    "success": "Réussi",
+    "failing": {
+      "partial": "Dernière sauvegarde terminée en partie seulement",
+      "fileErrors": "Dernière sauvegarde terminée avec des erreurs de fichiers",
+      "failures_one": "{{count}} sauvegarde échouée",
+      "failures_other": "{{count}} sauvegardes échouées de suite",
+      "unsuccessful_one": "{{count}} sauvegarde sans succès",
+      "unsuccessful_other": "{{count}} sauvegardes sans succès de suite",
+      "lastUnsuccessful": "Dernier échec : {{date}}",
+      "completedAt": "Terminée : {{date}}"
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Présentation de la vérification du chargement...",
@@ -402,7 +412,7 @@
     "backupsStartOnlyWhenOnline": "Les sauvegardes ne démarrent que lorsque l'état de l'appareil est En ligne. Réessayez à ce moment-là.",
     "fullLog": "Journal complet",
     "refresh": "Actualiser",
-    "jobHistory": "Historique professionnel",
+    "jobHistory": "Historique des tâches",
     "jobsLoadFailed": "Impossible de lire l’historique des tâches.",
     "type": "Type",
     "status": "Statut",
@@ -535,7 +545,12 @@
     "snapshot": "Instantané",
     "stored": "Stocké",
     "snapshotCount_one": "{{count}} instantané stocké",
-    "snapshotCount_other": "{{count}} instantanés stockés"
+    "snapshotCount_other": "{{count}} instantanés stockés",
+    "types": {
+      "local": "Disque local",
+      "usb": "USB",
+      "smb": "Partage réseau (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Chargement des clés de chiffrement...",
@@ -573,7 +588,7 @@
     "allStates": "Tous les États",
     "running": "En cours",
     "off": "Désactivé",
-    "saved": "Sauvé",
+    "saved": "Enregistré",
     "paused": "En pause",
     "filterByHost": "Filtrer par hôte",
     "allHosts": "Tous les animateurs",
@@ -600,7 +615,11 @@
     "discoveryUnreadable": "L’hôte a répondu, mais sa liste de machines virtuelles n’a pas pu être lue. Le tableau n’a pas été actualisé.",
     "discoveryFailed": "La détection a échoué. Veuillez réessayer.",
     "discoveryNoAnswer": "L’hôte n’a pas répondu à temps. Le tableau n’a pas été mis à jour.",
-    "earlyAccess": "La sauvegarde et la restauration des VM Hyper-V sont en accès anticipé. L'exportation, l'importation et la gestion des points de contrôle fonctionnent, mais peuvent ne pas couvrir toutes les configurations de VM."
+    "earlyAccess": "La sauvegarde et la restauration des VM Hyper-V sont en accès anticipé. L'exportation, l'importation et la gestion des points de contrôle fonctionnent, mais peuvent ne pas couvrir toutes les configurations de VM.",
+    "vmState": {
+      "starting": "Démarrage",
+      "stopping": "Arrêt en cours"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Contrôles de puissance",
@@ -652,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Les contrôles de complétion de migration sont cachés jusqu’à ce que le backend les supporte de bout en bout.",
     "host": "Animateur :",
     "backgroundSync": "Synchronisation en arrière-plan",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Les contrôles de complétion de migration restent cachés jusqu’à ce que le backend prenne en chargement une commande de complétion réelle."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Les contrôles de complétion de migration restent cachés jusqu’à ce que le backend prenne en chargement une commande de complétion réelle.",
+    "booting": "Démarrage"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Chargement des instances SQL Server...",
@@ -1251,7 +1271,15 @@
     "deactivated": "Coffre désactivé. L’appareil cesse d’y copier dès qu’il reçoit la modification.",
     "activate": "Activer",
     "activated": "Coffre activé. Un appareil n’utilise qu’un coffre à la fois : le coffre actif ajouté le plus récemment.",
-    "failedToActivate": "Impossible d’activer le coffre. Veuillez réessayer."
+    "failedToActivate": "Impossible d’activer le coffre. Veuillez réessayer.",
+    "earlyAccess": "Les caveaux locaux (disque local/USB) sont en accès anticipé. La synchronisation, la conservation et la restauration de secours fonctionnent, mais n'ont pas été testées avec toutes les configurations de stockage. Les partages réseau ne sont pas pris en charge comme caveaux.",
+    "state": {
+      "syncing": "Synchronisation en cours",
+      "completed": "Terminée",
+      "failed": "Échec",
+      "never": "Jamais synchronisé"
+    },
+    "smbUnsupported": "SMB (non pris en charge)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Chargement de la récupération après sinistre...",
@@ -1874,5 +1902,9 @@
     "vault": "Caveau",
     "sla": "SLA",
     "encryption": "Chiffrement"
+  },
+  "verificationTypes": {
+    "integrity": "Contrôle d’intégrité",
+    "test_restore": "Restauration de test"
   }
 }

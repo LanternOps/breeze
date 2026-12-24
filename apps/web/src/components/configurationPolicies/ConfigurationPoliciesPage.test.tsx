@@ -549,6 +549,22 @@ describe('ConfigurationPoliciesPage never sends the switcher org as orgId (revie
 });
 
 describe('ConfigurationPoliciesPage for a user who may not write policies', () => {
+  it('offers no Edit and no Delete in a row; the name still opens the policy', async () => {
+    authState.user = { permissions: [{ resource: 'devices', action: 'read' }] };
+    list([{ id: 'p-1', name: 'Baseline', status: 'active', orgId: null, partnerId: 'x', updatedAt: '2026-01-01T00:00:00Z' }]);
+    const viewer = render(<ConfigurationPoliciesPage />);
+    expect((await screen.findByText('Baseline')).closest('a')).toHaveAttribute('href', '/configuration-policies/p-1');
+    expect(screen.queryByTestId('config-policy-edit-button')).toBeNull();
+    expect(screen.queryByTestId('config-policy-delete-button')).toBeNull();
+    viewer.unmount();
+
+    authState.user = { permissions: [{ resource: 'devices', action: 'write' }] };
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policy-edit-button')).toBeInTheDocument();
+    expect(screen.getByTestId('config-policy-delete-button')).toBeInTheDocument();
+    authState.user = null;
+  });
+
   const list = (rows: unknown[]) =>
     fetchWithAuthMock.mockResolvedValue({ ok: true, json: async () => ({ data: rows, pagination: { page: 1, limit: 25, total: rows.length } }) });
   const newLinks = () => [...document.querySelectorAll('a[href="/configuration-policies/new"]')];

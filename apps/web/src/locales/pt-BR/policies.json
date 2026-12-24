@@ -1816,7 +1816,8 @@
       "fixedAtFirstSave": "«Gerenciada por» e «Baseada em» são definidos quando a política é salva pela primeira vez.",
       "fixedNote": "«Gerenciada por» e «Baseada em» foram definidos quando esta política foi salva pela primeira vez.",
       "firstSaveFailed": "A política foi salva como Inativa e não se aplica a nenhum dispositivo, mas {{feature}} não foi salvo. Corrija o problema abaixo e salve novamente.",
-      "savedInactiveToast": "Salva como Inativa. Ainda não se aplica a nenhum dispositivo."
+      "savedInactiveToast": "Salva como Inativa. Ainda não se aplica a nenhum dispositivo.",
+      "noPermission": "Sua função pode ler as políticas de configuração, mas não criá-las."
     },
     "activation": {
       "drawerTitle": "Ativar esta política",

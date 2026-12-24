@@ -64,12 +64,12 @@ export default function ThreatRulePanel({ rule }: { rule: YaraThreatRuleView }) 
                   {rule.ruleSet.name}
                 </a>
                 {rule.ruleSet.isBuiltin && (
-                  <span data-testid="threat-rule-set-badge-builtin" className={`${BADGE} border-primary/40 bg-primary/10 text-primary`}>
+                  <span data-testid="threat-rule-set-badge-builtin" className={`${BADGE} border-primary/40 bg-primary/10 text-primary-ink`}>
                     {t("detectionRules.badges.builtin")}
                   </span>
                 )}
                 {rule.ruleSet.partnerWide && (
-                  <span data-testid="threat-rule-set-badge-all-orgs" className={`${BADGE} border-blue-500/40 bg-blue-500/10 text-blue-700`}>
+                  <span data-testid="threat-rule-set-badge-all-orgs" className={`${BADGE} border-primary/40 bg-primary/10 text-primary-ink`}>
                     {t("detectionRules.badges.allOrgs")}
                   </span>
                 )}

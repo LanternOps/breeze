@@ -31,10 +31,10 @@ type DeviceComplianceTabProps = {
 };
 
 const STATUS_STYLES: Record<string, string> = {
-  compliant: "bg-success/15 text-success border-success/30",
-  non_compliant: "bg-destructive/15 text-destructive border-destructive/30",
-  pending: "bg-warning/15 text-warning border-warning/30",
-  error: "bg-destructive/15 text-destructive border-destructive/30",
+  compliant: "bg-success/15 text-success-ink border-success/30",
+  non_compliant: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  pending: "bg-warning/15 text-warning-ink border-warning/30",
+  error: "bg-destructive/15 text-destructive-ink border-destructive/30",
 };
 
 function formatTimestamp(value: string | null, timezone?: string): string {
@@ -135,7 +135,7 @@ export default function DeviceComplianceTab({
             {rows.length}
           </span>
           {nonCompliantCount > 0 ? (
-            <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive">
+            <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive-ink">
               {nonCompliantCount} {t("deviceComplianceTab.failing")}{" "}
             </span>
           ) : null}
@@ -218,7 +218,7 @@ export default function DeviceComplianceTab({
                           <span
                             data-testid="device-compliance-probe-limit"
                             title={t("deviceComplianceTab.notCollectedProbeLimitHint")}
-                            className="inline-flex items-center rounded-full border border-dashed border-warning/50 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning"
+                            className="inline-flex items-center rounded-full border border-dashed border-warning/50 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
                           >
                             {t("deviceComplianceTab.notCollectedProbeLimit")}
                           </span>

@@ -1217,7 +1217,8 @@
         "sectionAddedListStale": "Seção adicionada, mas não foi possível atualizar a lista. Recarregue a página para vê-la.",
         "lineAddedListStale": "Linha adicionada, mas não foi possível atualizar a lista. Recarregue a página para vê-la.",
         "saveExpiry": "Não foi possível salvar a data de vencimento.",
-        "saveIntroNotes": "Não foi possível salvar as notas de introdução."
+        "saveIntroNotes": "Não foi possível salvar as notas de introdução.",
+        "atMostTwoDecimals": "Use no máximo 2 casas decimais."
       },
       "image": {
         "alt": "Imagem da cotação",

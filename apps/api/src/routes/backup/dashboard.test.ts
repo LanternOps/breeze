@@ -980,6 +980,7 @@ describe('backup dashboard routes', () => {
       severity: 'warning',
     });
     expect(body.data.attentionItems[0].title).toContain('only partially completed');
+    expect(body.data.attentionItems[0]).toMatchObject({ kind: 'backup_failing', problem: 'partial', failures: 1 });
     expect(body.data.attentionItems[0].description).toContain('21 of 22 files failed to upload');
     // The counter must be SERIALIZED, not merely computed. Omitting it from the
     // response body made the web success-rate fix inert while every unit test
@@ -1032,6 +1033,10 @@ describe('backup dashboard routes', () => {
       severity: 'warning',
     });
     expect(body.data.attentionItems[0].title).toContain('completed with file errors');
+    // What the web needs to say it in the language of the person.
+    expect(body.data.attentionItems[0]).toMatchObject({
+      kind: 'backup_failing', problem: 'file_errors', deviceName: 'Finance Laptop', failures: 1, at: '2026-07-14T10:00:00.000Z',
+    });
     expect(body.data.attentionItems[0].title).not.toContain('consecutive');
     expect(body.data.attentionItems[0].description).toContain('perm-denied.txt');
     expect(body.data.jobsLast24h).toMatchObject({ completed: 0, completedWithErrors: 1, failed: 1 });
@@ -1066,6 +1071,7 @@ describe('backup dashboard routes', () => {
     expect(body.data.attentionItems).toHaveLength(1);
     expect(body.data.attentionItems[0].severity).toBe('warning');
     expect(body.data.attentionItems[0].title).toContain('consecutive unsuccessful backups');
+    expect(body.data.attentionItems[0]).toMatchObject({ kind: 'backup_failing', problem: 'unsuccessful', failures: 2 });
     expect(body.data.attentionItems[0].title).not.toContain('failures');
   });
 

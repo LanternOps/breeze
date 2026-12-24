@@ -33,7 +33,11 @@ export type BulkCommandFailureCode =
   // The device's organization or partner is not active.
   | 'TENANT_INACTIVE'
   // The command was created but cancelled before delivery; `message` carries the reason.
-  | 'CANCELLED';
+  | 'CANCELLED'
+  | 'AGENT_UPGRADE_REQUIRED'
+  | 'BITLOCKER_SUSPEND_DELAY'
+  | 'BITLOCKER_SUSPEND_NOT_ALLOWED'
+  | 'BITLOCKER_CHOICE_NOT_APPLICABLE';
 
 export interface BulkCommandFailed {
   deviceId: string;
@@ -76,34 +80,53 @@ export interface BulkCommandResponse {
  */
 export function summarizeBulkCommandFailures(failed: BulkCommandFailed[]): string {
   if (failed.length === 0) return '';
-  const buckets: Record<string, number> = {};
-  let tenantInactive = 0;
-  for (const f of failed) {
-    if (f.code === 'TENANT_INACTIVE') {
-      tenantInactive += 1;
-      continue;
-    }
-    const label = bulkCommandFailureLabel(f.code);
-    buckets[label] = (buckets[label] ?? 0) + 1;
-  }
-  const parts = Object.entries(buckets).map(([label, count]) => `${count} ${label}`);
-  // A full sentence, shown as runAction shows the same code, with its count after it.
-  if (tenantInactive > 0) parts.push(`${i18n.t('errors:TENANT_INACTIVE')} (${tenantInactive})`);
-  return parts.join('; ');
+  return joinFailureReasons(
+    failed,
+    (failure) => bulkCommandFailureLabel(failure.code),
+    () => i18n.t('devices:devicesPage.bulkFailureReasons.other'),
+  );
 }
 
-function bulkCommandFailureLabel(code: BulkCommandFailureCode): string {
+/**
+ * The reasons with their counts. A short label reads "2 removed"; a code without
+ * one takes its `errors:<code>` sentence, or `other`, with the count after it.
+ */
+function joinFailureReasons<T extends { code: string }>(failed: T[], labelOf: (failure: T) => string | null, other: () => string): string {
+  const short = new Map<string, number>();
+  const sentences = new Map<string, number>();
+  const add = (counts: Map<string, number>, text: string) => counts.set(text, (counts.get(text) ?? 0) + 1);
+  for (const failure of failed) {
+    const label = labelOf(failure);
+    if (label) add(short, label);
+    else add(sentences, errorCodeText(failure.code) ?? other());
+  }
+  return [
+    ...[...short].map(([label, count]) => `${count} ${label}`),
+    ...[...sentences].map(([text, count]) => `${text} (${count})`),
+  ].join('; ');
+}
+
+/** The text of an error code in the language of the user, or null when it has none. */
+function errorCodeText(code: string): string | null {
+  return i18n.exists(`errors:${code}`) ? i18n.t(/* i18n-dynamic */ `errors:${code}`) : null;
+}
+
+function bulkCommandFailureLabel(code: BulkCommandFailureCode): string | null {
   switch (code) {
     case 'TARGET_NOT_FOUND':
-      return 'not found or access denied';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.targetNotFound');
     case 'SITE_ACCESS_DENIED':
-      return 'in a site you cannot access';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.siteAccessDenied');
     case 'DECOMMISSIONED':
-      return 'removed';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.decommissioned');
     case 'INSERT_FAILED':
-      return 'could not be queued (server error)';
+      return i18n.t('devices:devicesPage.bulkFailureReasons.insertFailed');
+    case 'CANCELLED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.cancelled');
+    case 'AGENT_UPGRADE_REQUIRED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.agentUpgradeRequired');
     default:
-      return `with error ${code}`;
+      return null;
   }
 }
 
@@ -297,7 +320,7 @@ export async function sendWakeCommand(deviceId: string): Promise<WakeResponse> {
 /** Bulk-wake result codes: WakeFailureCode plus DECOMMISSIONED, which the bulk
  *  handler emits before reaching dispatchWake. It also emits TARGET_NOT_FOUND
  *  early, for "not found OR partner-scope access denied". */
-export type BulkWakeFailureCode = WakeFailureCode | 'DECOMMISSIONED';
+export type BulkWakeFailureCode = WakeFailureCode | 'DECOMMISSIONED' | 'SITE_ACCESS_DENIED' | 'TENANT_INACTIVE';
 
 export interface BulkWakeSucceeded {
   deviceId: string;
@@ -334,16 +357,14 @@ export function requestBulkWakeCommand(deviceIds: string[]): Promise<Response> {
  * Example: "3 with no online peer at their site; 1 with no MAC on file"
  */
 export function summarizeBulkWakeFailures(failed: BulkWakeFailed[]): string {
-  const buckets = new Map<string, { label: string; count: number }>();
-  for (const failure of failed) {
-    const bucket = buckets.get(failure.code);
-    if (bucket) bucket.count++;
-    else buckets.set(failure.code, { label: bulkWakeFailureLabel(failure), count: 1 });
-  }
-  return [...buckets.values()].map(({ label, count }) => `${count} ${label}`).join('; ');
+  return joinFailureReasons(
+    failed,
+    (failure) => bulkWakeFailureLabel(failure),
+    () => i18n.t('devices:devicesPage.wakeSkipReasons.other'),
+  );
 }
 
-function bulkWakeFailureLabel(failure: BulkWakeFailed): string {
+function bulkWakeFailureLabel(failure: BulkWakeFailed): string | null {
   switch (failure.code) {
     case 'TARGET_ONLINE':
       return i18n.t('devices:devicesPage.wakeSkipReasons.online');
@@ -367,8 +388,12 @@ function bulkWakeFailureLabel(failure: BulkWakeFailed): string {
       return i18n.t('devices:devicesPage.wakeSkipReasons.policyNotReady');
     case 'WAKE_LOOKUP_FAILED':
       return i18n.t('devices:devicesPage.wakeSkipReasons.policyLookupFailed');
+    case 'SITE_ACCESS_DENIED':
+      return i18n.t('devices:devicesPage.bulkFailureReasons.siteAccessDenied');
+    case 'DEVICE_PENDING_ASSIGNMENT':
+      return i18n.t('devices:devicesPage.wakeSkipReasons.notAssigned');
     default:
-      return failure.message;
+      return errorCodeText(failure.code) ? null : i18n.t('devices:devicesPage.wakeSkipReasons.other');
   }
 }
 

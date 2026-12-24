@@ -27,9 +27,9 @@ type Props = {
 };
 
 function scoreColor(score: number): string {
-  if (score >= 90) return 'text-green-600';
-  if (score >= 70) return 'text-yellow-600';
-  return 'text-red-600';
+  if (score >= 90) return 'text-success-ink';
+  if (score >= 70) return 'text-warning-ink';
+  return 'text-destructive-ink';
 }
 
 export default function BaselineComplianceTab({ baseline }: Props) {
@@ -110,7 +110,7 @@ export default function BaselineComplianceTab({ baseline }: Props) {
         </div>
         <div className="rounded-lg border bg-card p-4 shadow-xs">
           <p className="text-xs text-muted-foreground">{t('auditBaselinesBaselineComplianceTab.cards.compliant')}</p>
-          <p className="mt-1 text-xl font-semibold text-green-600">
+          <p className="mt-1 text-xl font-semibold text-success-ink">
             {baselineSummary.compliant}
             <span className="ml-1 text-sm font-normal text-muted-foreground">
               ({baselineSummary.total > 0

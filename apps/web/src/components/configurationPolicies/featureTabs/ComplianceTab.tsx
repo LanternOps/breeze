@@ -663,13 +663,13 @@ export default function ComplianceTab({
           return (
             <div key={index} className="rounded-md border bg-muted/10">
               {/* Collapsed header */}
-              <button
-                type="button"
-                onClick={() => setExpandedIndex(isExpanded ? null : index)}
-                aria-expanded={isExpanded}
-                className="flex w-full items-center justify-between px-4 py-3 text-left"
-              >
-                <div className="flex items-center gap-3">
+              <div className="flex items-center justify-between gap-2 pr-4">
+                <button
+                  type="button"
+                  onClick={() => setExpandedIndex(isExpanded ? null : index)}
+                  aria-expanded={isExpanded}
+                  className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4 text-left"
+                >
                   {isExpanded ? (
                     <ChevronDown className="h-4 w-4 text-muted-foreground" />
                   ) : (
@@ -695,18 +695,16 @@ export default function ComplianceTab({
                       )}
                     </span>
                   )}
-                </div>
+                </button>
                 <button
                   type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteItem(index);
-                  }}
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
+                  onClick={() => deleteItem(index)}
+                  aria-label={`${i18n.t("common:actions.delete")}: ${item.name || i18n.t("policies:configurationPolicies.featureTabs.complianceTab.untitledRuleSet")}`}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-destructive hover:bg-destructive/10"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
-              </button>
+              </div>
 
               {/* Expanded form */}
               {isExpanded && (

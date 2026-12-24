@@ -259,7 +259,7 @@ describe('vm restore routes', () => {
   ])('%s refuses a promoted seed checkpoint before dispatch', async (path, extra) => {
     selectMock
       .mockReturnValueOnce(chainMock([{
-        id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, coverageKind: 'seed_checkpoint',
+        id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: DEVICE_ID, layoutManifest: { platform: 'windows' }, coverageKind: 'seed_checkpoint',
         seedPromotedAt: new Date(), seedDroppedAt: null, fileIndexStatus: 'complete',
       }]))
       .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, status: 'online' }]));
@@ -277,7 +277,7 @@ describe('vm restore routes', () => {
   describe('restore integrity', () => {
     const rows = () => {
       selectMock
-        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: 'source-device', snapshotId: 'snap-ext-001' }]))
+        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, deviceId: 'source-device', layoutManifest: { platform: 'windows' }, snapshotId: 'snap-ext-001' }]))
         .mockReturnValueOnce(chainMock([{ id: DEVICE_ID, status: 'online' }]));
     };
 
@@ -388,6 +388,21 @@ describe('vm restore routes', () => {
       expect(integrityGate.gate).not.toHaveBeenCalled();
       expect(insertMock).not.toHaveBeenCalled();
       expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it.each(['macos', 'linux'])('answers 400 for a file backup of a %s device', async (osType) => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, snapshotId: 'snap-ext-001', deviceId: 'source-1', backupType: 'file' }]))
+        .mockReturnValueOnce(chainMock([{ id: 'source-1', osType }]));
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM', ...extra }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'platform' });
+      expect(integrityGate.gate).not.toHaveBeenCalled();
+      expect(insertMock).not.toHaveBeenCalled();
     });
 
     it('answers 400 for a system state without the files of the machine', async () => {

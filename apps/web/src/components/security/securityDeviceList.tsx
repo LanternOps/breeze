@@ -236,10 +236,10 @@ export function securityReportFilterField(t: TFunction<'security'>): FilterField
 // ---------------------------------------------------------------------------
 
 const TONES = {
-  green: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30',
-  amber: 'bg-amber-500/15 text-amber-700 border-amber-500/30',
-  red: 'bg-red-500/15 text-red-700 border-red-500/30',
-  slate: 'bg-slate-500/15 text-slate-700 border-slate-500/30',
+  green: 'bg-success/15 text-success-ink border-success/30',
+  amber: 'bg-warning/15 text-warning-ink border-warning/30',
+  red: 'bg-destructive/15 text-destructive-ink border-destructive/30',
+  slate: 'bg-muted text-foreground/70 dark:text-muted-foreground border-border',
 } as const;
 
 export type PillTone = keyof typeof TONES;

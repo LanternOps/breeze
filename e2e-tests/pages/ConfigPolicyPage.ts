@@ -63,6 +63,7 @@ export class ConfigPolicyPage {
   row = (id: string) => this.page.locator(`[data-testid="config-policy-row"][data-policy-id="${id}"]`);
   appliesToCell = (id: string) => this.row(id).getByTestId('config-policy-applies-to-cell');
   notAppliedBadge = (id: string) => this.row(id).getByTestId('config-policy-not-applied-badge');
+  editButton = (id: string) => this.row(id).getByTestId('config-policy-edit-button');
   deleteButton = (id: string) => this.row(id).getByTestId('config-policy-delete-button');
   deleteConfirm = () => this.page.getByTestId('config-policy-delete-confirm');
 }

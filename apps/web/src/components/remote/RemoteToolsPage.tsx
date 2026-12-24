@@ -1090,8 +1090,8 @@ export default function RemoteToolsPage({
   return (
     <div className="flex h-full flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between border-b bg-card px-6 py-4">
-        <div className="flex items-center gap-3">
+      <div data-testid="remote-tools-header" className="flex flex-wrap items-center justify-between gap-3 border-b bg-card px-6 py-4">
+        <div className="flex min-w-0 items-center gap-3">
           <Monitor className="h-5 w-5 text-primary" />
           <div>
             <h1 className="text-lg font-semibold">{t('remoteToolsPage.title')}</h1>
@@ -1104,7 +1104,7 @@ export default function RemoteToolsPage({
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {desktopMaturity && <MaturityBadge feature={desktopMaturity} />}
           <ConnectDesktopButton
             deviceId={deviceId}
@@ -1143,7 +1143,7 @@ export default function RemoteToolsPage({
       </StateRegion>
 
       {/* Tab Navigation */}
-      <div className="flex gap-1 border-b bg-muted/30 px-4">
+      <div className="flex shrink-0 gap-1 overflow-x-auto border-b bg-muted/30 px-4">
         {availableTabs.map(tab => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -1151,7 +1151,7 @@ export default function RemoteToolsPage({
             <button
               key={tab.id}
               onClick={() => switchTab(tab.id)}
-              className={`flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
+              className={`flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-sm font-medium transition-colors ${
                 isActive
                   ? 'border-primary text-primary'
                   : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground'

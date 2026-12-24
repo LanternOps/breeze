@@ -385,14 +385,14 @@ function HypervMethodFields({
       ) : method === "checkpoint" && status === "unavailable" ? (
         <p
           data-testid="backup-profile-hyperv-method-off-note"
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
         >
           {i18n.t("backup:profiles.hypervMethodOffNote")}
         </p>
       ) : method === "checkpoint" && status === "error" ? (
         <p
           data-testid="backup-profile-hyperv-method-check-failed-note"
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
         >
           {i18n.t("backup:profiles.hypervMethodCheckFailedNote")}
         </p>
@@ -715,7 +715,7 @@ export default function BackupProfilesTab() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-medium">{profile.name}</span>
                     {profile.partnerId && (
-                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                      <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary-ink">
                         {i18n.t("backup:profiles.allOrgs")}
                       </span>
                     )}
@@ -725,7 +725,7 @@ export default function BackupProfilesTab() {
                       </span>
                     )}
                     {!profile.isActive && (
-                      <span className="rounded-full bg-yellow-500/15 px-2 py-0.5 text-[10px] font-semibold text-yellow-700">
+                      <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning-ink">
                         {i18n.t("common:states.inactive")}
                       </span>
                     )}
@@ -768,7 +768,7 @@ export default function BackupProfilesTab() {
                   </button>
                 </div>}
                 {deleteTarget?.id === profile.id && (
-                  <div className="w-full rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800">
+                  <div className="w-full rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink">
                     {profile.inUseByPolicies > 0 || deleteBlockedBy ? (
                       <p className="text-xs">
                         {i18n.t("backup:profiles.deleteInUse", {
@@ -786,14 +786,14 @@ export default function BackupProfilesTab() {
                           <button
                             type="button"
                             onClick={() => void handleDelete(profile)}
-                            className="rounded-md border border-amber-600/40 bg-amber-600/10 px-3 py-1.5 text-xs font-medium text-amber-900"
+                            className="rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs font-medium text-warning-ink"
                           >
                             {i18n.t("common:actions.delete")}
                           </button>
                           <button
                             type="button"
                             onClick={() => setDeleteTarget(null)}
-                            className="rounded-md border border-amber-600/40 bg-background px-3 py-1.5 text-xs font-medium text-amber-900"
+                            className="rounded-md border border-warning/40 bg-background px-3 py-1.5 text-xs font-medium text-warning-ink"
                           >
                             {i18n.t("common:actions.cancel")}
                           </button>

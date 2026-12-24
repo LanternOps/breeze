@@ -1816,7 +1816,8 @@
       "fixedAtFirstSave": "«Administrada por» y «Basada en» se fijan al guardar la política por primera vez.",
       "fixedNote": "«Administrada por» y «Basada en» se fijaron al guardar esta política por primera vez.",
       "firstSaveFailed": "La política se guardó como Inactiva y no se aplica a ningún dispositivo, pero no se guardó {{feature}}. Corrija el problema que se indica abajo y guarde de nuevo.",
-      "savedInactiveToast": "Guardada como Inactiva. Aún no se aplica a ningún dispositivo."
+      "savedInactiveToast": "Guardada como Inactiva. Aún no se aplica a ningún dispositivo.",
+      "noPermission": "Su rol puede ver las políticas de configuración, pero no crearlas."
     },
     "activation": {
       "drawerTitle": "Activar esta política",

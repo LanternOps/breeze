@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { AlertTriangle, Inbox } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { useReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { useOrgStore } from '../../stores/orgStore';
@@ -223,7 +225,7 @@ export default function AssignParkedDeviceDialog({
           reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code },
         });
       } catch (err) {
-        setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('assignParkedDialog.genericError'));
+        setError(stepUpErrorMessage(t, err, tier !== 'passkey', t('assignParkedDialog.genericError')));
         return;
       }
     }
@@ -560,6 +562,7 @@ export default function AssignParkedDeviceDialog({
                     maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={submitOnEnter(canSubmit, handleSubmit)}
                     disabled={submitting}
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />

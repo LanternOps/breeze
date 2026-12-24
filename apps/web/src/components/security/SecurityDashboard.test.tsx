@@ -112,6 +112,7 @@ describe('SecurityDashboard', () => {
     render(<SecurityDashboard />);
 
     expect(await screen.findByTestId('security-overview-score-not-measured')).toHaveTextContent('No device was measured yet');
+    expect(screen.getByTestId('security-overview-trend-card')).toHaveTextContent('No device was measured yet');
     const score = screen.getByTestId('security-overview-score-card');
     expect(score).not.toHaveTextContent('100');
     expect(score).not.toHaveTextContent('High risk');

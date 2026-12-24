@@ -116,7 +116,7 @@ export default function DeviceBackupActiveJobs({ jobs, onStop, stoppingId }: Dev
                       <span
                         data-testid="device-backup-active-job-stalled"
                         title={t('backupJobList.stalledTooltip', { minutes })}
-                        className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning"
+                        className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning-ink"
                       >
                         <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                         {t('backupJobList.stalled')}

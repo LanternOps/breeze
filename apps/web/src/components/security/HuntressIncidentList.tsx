@@ -21,17 +21,19 @@ import EdrListEmpty from "./EdrListEmpty";
 import { severityLabel, threatCategoryLabel, threatStatusLabel } from "./securityLabels";
 import { usePromotion } from "./usePromotion";
 import type { ListPageSize } from "@breeze/shared";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const severityBadge: Record<string, string> = {
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 const statusBadge: Record<string, string> = {
-  open: "bg-red-500/15 text-red-700 border-red-500/30",
-  in_progress: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  resolved: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+  open: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  in_progress: "bg-primary/15 text-primary-ink border-primary/30",
+  resolved: "bg-success/15 text-success-ink border-success/40",
   dismissed: "bg-muted text-muted-foreground border-border",
 };
 function badgeClass(

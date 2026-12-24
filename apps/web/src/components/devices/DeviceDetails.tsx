@@ -76,7 +76,7 @@ import WispTalkButton from "@/components/wisp/WispTalkButton";
 import DeviceUserIdleStat from "./DeviceUserIdleStat";
 import DeviceHeaderFacts from "./DeviceHeaderFacts";
 import DeviceAssetRecord from "./DeviceAssetRecord";
-import { DEVICE_HEADER_CLASS, deviceName, hasLastSeen, useDeviceHeader } from "./DeviceRecordHeader";
+import { deviceName, hasLastSeen, useDeviceHeader } from "./DeviceRecordHeader";
 import { DEVICE_WARRANTY_SECTION_ID, revealDeviceTab } from "./revealDeviceTab";
 import { navigateTo } from "@/lib/navigation";
 import { decodeScriptExecutionId } from "@/lib/deviceScriptsLink";
@@ -1132,7 +1132,6 @@ export default function DeviceDetails({
     id: device.id,
     object: t("deviceRecord.object"),
     testId: "device",
-    headerClassName: DEVICE_HEADER_CLASS,
     // Drawn by the page, above the banner for active sessions.
     breadcrumbs: () => [],
     header: () => header,

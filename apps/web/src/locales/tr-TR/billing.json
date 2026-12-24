@@ -1225,7 +1225,8 @@
         "sectionAddedListStale": "Bölüm eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "lineAddedListStale": "Satır eklendi ancak liste yenilenemedi. Görmek için sayfayı yeniden yükleyin.",
         "saveExpiry": "Son geçerlilik tarihi kaydedilemedi.",
-        "saveIntroNotes": "Giriş notları kaydedilemedi."
+        "saveIntroNotes": "Giriş notları kaydedilemedi.",
+        "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
       },
       "image": {
         "alt": "Alıntı görseli",
@@ -2550,7 +2551,7 @@
       "needsFollowUp": "'nin takip edilmesi gerekiyor",
       "notYetIssued": "henüz yayınlanmadı",
       "open": "{{count}} açık",
-      "outstanding": "Olağanüstü",
+      "outstanding": "Ödenmemiş",
       "overdue": "Gecikmiş"
     },
     "subtitle": "Müşteri faturalarını toplayın, düzenleyin ve takip edin.",

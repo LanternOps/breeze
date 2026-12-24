@@ -1,0 +1,202 @@
+import { URL_CHANGE_EVENT } from './replaceUrl';
+import { claimSamePageHistory } from './samePageHistory';
+
+/**
+ * The one question before unsaved work on the page is lost: once for each
+ * attempt to leave, however the person leaves and however many parts of the
+ * page hold work. Mounted through `useUnsavedGuard`.
+ *
+ * Each way out is asked about before Astro's router hears of it: the router
+ * answers a cancelled `astro:before-preparation` with a full page load, and
+ * that raises the browser's own prompt as a second question.
+ *
+ * - Link: a click listener in the capture phase.
+ * - Back and Forward: a claim that runs before every other popstate listener
+ *   (`public/same-page-history.js`). A listener added here would run after the
+ *   router's in Chromium, which calls the listeners on `window` in the order
+ *   they were added, capture or not.
+ * - `navigateTo` and the organization switch call `confirmLeave`.
+ * - Closing the tab or a full load: the browser's prompt (`beforeunload`).
+ */
+export interface UnsavedWork {
+  dirty: () => boolean;
+  question: () => string;
+}
+
+// How long a confirmed Leave stays armed waiting for its navigation to start.
+const LEAVING_GRACE_MS = 1000;
+
+/** A history entry. `key` is the browser's name for it, and missing where it has no Navigation API. */
+type HistoryEntry = { href: string; state: unknown; key: string | null };
+type BrowserNavigation = {
+  currentEntry: { key: string } | null;
+  entries: () => { key: string }[];
+  traverseTo: (key: string) => { committed: Promise<unknown>; finished: Promise<unknown> };
+};
+
+const browserNavigation = () => (window as { navigation?: BrowserNavigation }).navigation;
+
+const currentEntry = (): HistoryEntry => ({
+  href: document.URL,
+  state: history.state,
+  key: browserNavigation()?.currentEntry?.key ?? null,
+});
+const samePage = (a: string, b: string) => a.split('#')[0] === b.split('#')[0];
+
+const held: UnsavedWork[] = [];
+
+/** The entry that the page stands on: at a popstate the address has already moved. */
+let page: HistoryEntry | null = null;
+/** The person chose Stay on Back or Forward, and the browser is on its way back to `page`: at once, or by this step at a time. */
+let returning: boolean | 1 | -1 = false;
+
+// Set once the person chose Leave, so the navigation that follows does not ask
+// again. It is only good for that one navigation: if none follows (another
+// handler cancels the click, or the link is mailto:/tel:), it is cleared after
+// LEAVING_GRACE_MS so the next real attempt to leave still asks (#12750). So it
+// is when the navigation did start, but the page is still there after it.
+let leaving = false;
+let leavingTimer: ReturnType<typeof setTimeout> | undefined;
+const setLeaving = (value: boolean) => {
+  leaving = value;
+  clearTimeout(leavingTimer);
+  leavingTimer = value ? setTimeout(() => { leaving = false; }, LEAVING_GRACE_MS) : undefined;
+};
+
+/** Learns the address of the page on screen; a page may rewrite it without an event, so each render calls it. */
+export function noteAddress(): void {
+  if (!returning) page = currentEntry();
+}
+
+/**
+ * Whether the page may go. Asks when work would be lost; true after Leave, and for the navigation that
+ * follows. `hold`: other work comes before that navigation, so Leave stays good until `letLeaveExpire`.
+ */
+export function confirmLeave({ hold = false } = {}): boolean {
+  if (!leaving) {
+    const work = held.find((w) => w.dirty());
+    if (!work) return true;
+    setLeaving(window.confirm(work.question()));
+  }
+  if (hold) {
+    clearTimeout(leavingTimer);
+    leavingTimer = undefined;
+  }
+  return leaving;
+}
+
+/** The confirmed navigation is over, or left to the browser. A page that is still here asks again after a moment. */
+export function letLeaveExpire(): void {
+  if (leaving && leavingTimer === undefined) setLeaving(true);
+}
+
+function returnTo(entry: HistoryEntry, from: HistoryEntry): void {
+  const navigation = browserNavigation();
+  const listed = navigation?.entries().some(({ key }) => key === entry.key) ?? false;
+  if (listed && from.key !== null) {
+    returning = true;
+    const { committed, finished } = navigation!.traverseTo(entry.key!);
+    // Rejected when another step overtakes it; that step is asked about on its own.
+    committed.catch(() => {});
+    finished.catch(() => {});
+  } else if (listed || from.key !== null) {
+    // Firefox loses the entries ahead of the current one after some full loads. The one of the two
+    // that it still lists is the earlier one, but not how far the other is from it.
+    returning = listed ? -1 : 1;
+    history.go(returning);
+  } else {
+    // Older Safari and Firefox. The router's own numbers (`history.state.index`) do not say how far
+    // the entry is: a tab click makes an entry 0, and an entry that a page adds repeats a number.
+    returning = false;
+    history.pushState(entry.state, '', entry.href);
+    noteAddress();
+  }
+}
+
+/** Back or Forward. True: handled here, no other listener sees the step. */
+function onPopState(): boolean {
+  const to = currentEntry();
+  if (returning && page) {
+    if (to.key !== null ? to.key === page.key : to.href === page.href) {
+      returning = false;
+      return true;
+    }
+    if (returning !== true) {
+      history.go(returning);
+      return true;
+    }
+  }
+  if (!page || samePage(page.href, to.href)) {
+    page = to;
+    return false;
+  }
+  if (confirmLeave()) return false;
+  returnTo(page, to);
+  return true;
+}
+
+function onClick(e: MouseEvent): void {
+  if (leaving || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const link = e.target instanceof Element ? e.target.closest('a') : null;
+  if (!link?.href || link.hasAttribute('download') || (link.target && link.target !== '_self')) return;
+  if (link.href.includes('#') && samePage(link.href, location.href)) return; // in-page anchor
+  if (confirmLeave()) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+
+/** Any other soft navigation, and the start of one that was confirmed. */
+function onAstroNavigation(e: Event): void {
+  // Held: the navigation did start, and a slow fetch that falls back to a full
+  // page load must not raise a second, browser prompt.
+  if (!confirmLeave({ hold: true })) e.preventDefault();
+  // Back while the next page loads stops it, and this page stays.
+  else (e as Event & { signal?: AbortSignal }).signal?.addEventListener('abort', letLeaveExpire, { once: true });
+}
+
+function onBeforeUnload(e: BeforeUnloadEvent): void {
+  if (!leaving && held.some((w) => w.dirty())) e.preventDefault();
+  // A file that the browser downloads leaves the page here, and Back can restore it as it was.
+  letLeaveExpire();
+}
+
+const pageIsGone = () => setLeaving(false);
+/** The browser put this page back as it was, also a Leave that was still good. */
+const onPageShow = (e: PageTransitionEvent) => {
+  if (e.persisted) setLeaving(false);
+};
+
+let releaseClaim = () => {};
+function listen(): void {
+  noteAddress();
+  releaseClaim = claimSamePageHistory(onPopState, { first: true });
+  window.addEventListener('beforeunload', onBeforeUnload);
+  window.addEventListener('pageshow', onPageShow);
+  window.addEventListener('hashchange', noteAddress);
+  window.addEventListener(URL_CHANGE_EVENT, noteAddress);
+  document.addEventListener('astro:before-preparation', onAstroNavigation);
+  document.addEventListener('astro:after-swap', pageIsGone);
+  document.addEventListener('click', onClick, true);
+}
+function stopListening(): void {
+  releaseClaim();
+  window.removeEventListener('beforeunload', onBeforeUnload);
+  window.removeEventListener('pageshow', onPageShow);
+  window.removeEventListener('hashchange', noteAddress);
+  window.removeEventListener(URL_CHANGE_EVENT, noteAddress);
+  document.removeEventListener('astro:before-preparation', onAstroNavigation);
+  document.removeEventListener('astro:after-swap', pageIsGone);
+  document.removeEventListener('click', onClick, true);
+  setLeaving(false);
+  returning = false;
+  page = null;
+}
+
+/** Guards `work` until the returned function is called. */
+export function guardUnsavedWork(work: UnsavedWork): () => void {
+  if (held.push(work) === 1) listen();
+  return () => {
+    held.splice(held.indexOf(work), 1);
+    if (held.length === 0) stopListening();
+  };
+}

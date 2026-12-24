@@ -244,7 +244,7 @@ export default function RestoreSnapshotStep({
         <div
           data-testid="restore-carried-snapshot-missing"
           role="status"
-          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning"
+          className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-ink"
         >
           {t('restoreWizard.carriedSnapshotUnavailable')}
         </div>
@@ -316,7 +316,7 @@ export default function RestoreSnapshotStep({
                     )}
                     <SnapshotIntegrityBadge status={snapshot.integrityStatus} />
                     {secondFactorMissing && isUnverifiedSnapshotStatus(snapshot.integrityStatus) ? (
-                      <span data-testid="snapshot-second-factor-hint" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                      <span data-testid="snapshot-second-factor-hint" className="text-xs font-medium text-warning-ink">
                         {t('restoreWizard.snapshotNeedsSecondFactor')}
                       </span>
                     ) : null}
