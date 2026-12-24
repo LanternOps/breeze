@@ -50,6 +50,14 @@ describe('report email names device groups (#13138)', () => {
     expect(msg.html).toContain('Device group: Spares. Static group');
   });
 
+  it('the attached CSV names the groups in its last line, as wide as the header', async () => {
+    await emailReportRun({ ...base, rows: [{ hostname: 'WS-01', osType: 'windows' }], format: 'csv', deviceGroups: groups });
+    const [file] = state.sent[0]!.attachments as Array<{ content: Buffer }>;
+    expect(file!.content.toString('utf8').split('\n')).toEqual([
+      '"hostname","osType"', '"WS-01","windows"', '"Device groups: Kiosks <A&B>, Spares",""',
+    ]);
+  });
+
   it('adds no group line without groups', async () => {
     await emailReportRun({ ...base, format: 'csv' });
     await emailReportRun({ ...base, format: 'csv', deviceGroups: [] });

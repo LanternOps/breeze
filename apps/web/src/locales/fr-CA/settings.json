@@ -3404,7 +3404,8 @@
           "no_ring_resolved": "L'appareil n'a aucun anneau de mise à jour",
           "ring_reference_invalid": "L'anneau de mise à jour de la politique est invalide",
           "unsupported_user_scope": "Installation par utilisateur que Breeze ne peut pas encore appliquer",
-          "device_not_in_org": "Appareil absent de cette organisation"
+          "device_not_in_org": "Appareil absent de cette organisation",
+          "deferred_by_decision": "Reporté: attend sa date ou une nouvelle décision"
         },
         "failureClasses": {
           "transient": "Transitoire",

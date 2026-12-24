@@ -23,6 +23,7 @@ import { encodeListFilter } from '../shared/list/useListHashState';
 import type { ComplianceSummary } from './PatchComplianceSummaryBar';
 import { formatLastActivity, formatPatchRelativeTime } from './patchActivity';
 import { COMPLIANCE_LIST_HASH_PREFIX, PATCHES_TABS, heldFilterValue, parsePatchesHash, type ComplianceStatusFilter } from './patchesHash';
+import { PATCH_CHIP } from './patchChips';
 
 // Keys are namespace-qualified (`patches:`) so the key-usage guard resolves them;
 // this module has no useTranslation() of its own.
@@ -67,6 +68,8 @@ export const COMPLIANCE_STATUS_CONDITIONS: Readonly<Record<ComplianceStatusFilte
   reboot: { field: 'system.rebootRequired', operator: 'equals', value: true },
   'third-party': { field: 'patch.thirdParty', operator: 'greaterThan', value: 0 },
   compliant: { field: 'patch.compliant', operator: 'equals', value: true },
+  // The value is null on a device that never sent a patch scan.
+  'not-scanned': { field: 'patch.compliant', operator: 'isNull', value: '' },
 };
 
 /** The quick filters, with the device count of each once the summary has loaded. */
@@ -78,6 +81,7 @@ export function complianceQuickFilters(t: T, counts: ComplianceSummary['counts']
     ['reboot', t('patches:patchComplianceView.quickFilters.reboot'), counts?.reboot],
     ['third-party', t('patches:patchComplianceView.quickFilters.thirdParty'), counts?.thirdParty],
     ['compliant', t('patches:patchComplianceView.quickFilters.compliant'), counts?.compliant],
+    ['not-scanned', t('patches:patchComplianceView.quickFilters.notScanned'), counts?.notScanned],
   ];
   return entries.map(([id, label, count]) => ({ id, label, count, condition: COMPLIANCE_STATUS_CONDITIONS[id] }));
 }
@@ -96,7 +100,7 @@ export function patchFilterFields(t: T): FilterFieldDefinition[] {
     operators: FilterOperator[],
   ): FilterFieldDefinition => ({ key: `patch.${key}`, label, category: 'patches', type, operators });
   return [
-    field('compliant', t('patches:patchComplianceView.fields.compliant'), 'boolean', ['equals', 'notEquals']),
+    field('compliant', t('patches:patchComplianceView.fields.compliant'), 'boolean', ['equals', 'notEquals', 'isNull', 'isNotNull']),
     field('pending', t('patches:patchComplianceView.fields.pending'), 'number', COUNT_OPERATORS),
     field('approved', t('patches:patchComplianceView.fields.approved'), 'number', COUNT_OPERATORS),
     field('awaitingApproval', t('patches:patchComplianceView.fields.awaitingApproval'), 'number', COUNT_OPERATORS),
@@ -146,10 +150,10 @@ export function adoptStatusLink(hash: string): string | null {
 // ---------------------------------------------------------------------------
 
 const TONES = {
-  green: 'border-green-500/40 bg-green-500/10 text-green-700',
-  orange: 'border-orange-500/40 bg-orange-500/10 text-orange-700',
-  red: 'border-red-500/40 bg-red-500/10 text-red-700',
-  violet: 'border-violet-500/40 bg-violet-500/10 text-violet-700',
+  green: PATCH_CHIP.good,
+  orange: PATCH_CHIP.warn,
+  red: PATCH_CHIP.bad,
+  violet: PATCH_CHIP.late,
 } as const;
 
 function Pill({ tone, testId, children }: { tone: keyof typeof TONES; testId?: string; children: ReactNode }) {
@@ -169,6 +173,9 @@ function statusCell(row: DeviceRow, t: T): ReactNode {
   const patch = patchProjection(row);
   if (!patch) return dash;
   const testId = `compliance-${row.id}-status`;
+  if (patch.compliant === null) {
+    return <span className="text-xs text-muted-foreground" data-testid={testId}>{t('patches:patchComplianceView.status.notScanned')}</span>;
+  }
   if (patch.compliant) return <Pill tone="green" testId={testId}>{t('patches:patchComplianceView.status.ok')}</Pill>;
   return (
     <Pill tone={patch.critical > 0 ? 'red' : 'orange'} testId={testId}>
@@ -252,7 +259,11 @@ export function patchComplianceColumns(t: T): ListColumn<DeviceRow>[] {
       testId: 'device-col-patchStatus',
       cell: (row) => statusCell(row, t),
       exportProjection: { projection: 'patch', field: 'pending' },
-      exportValue: (row) => patchProjection(row)?.pending ?? null,
+      // A device that was never scanned has no count, as in the cell.
+      exportValue: (row) => {
+        const patch = patchProjection(row);
+        return !patch || patch.compliant === null ? null : patch.pending;
+      },
     },
     count('patchApproved', 'approved', t('patches:patchComplianceView.table.approved'), 'green'),
     count('patchAwaitingApproval', 'awaitingApproval', t('patches:patchComplianceView.table.pendingApproval'), 'orange'),

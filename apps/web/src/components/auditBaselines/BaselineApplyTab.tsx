@@ -21,7 +21,9 @@ import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { DeviceOptionPicker } from '../filters/DeviceOptionPicker';
 import { DeviceCell } from '../shared/list';
 import { LoadErrorState, LoadingState, StateRegion, readBody, useRead } from '../shared/states';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
+import { RequestDevices, useRequestDeviceNames, useRequesterName } from './applyRequestParties';
 
 type ApplyApproval = {
   id: string;
@@ -51,6 +53,10 @@ type ApplyApproval = {
   createdAt: string;
   updatedAt: string;
 };
+
+const isOpen = (approval: ApplyApproval): boolean =>
+  approval.status === 'pending' || (approval.status === 'approved' && !approval.consumedAt);
+const NO_APPROVALS: ApplyApproval[] = [];
 
 function settingValueText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -113,6 +119,13 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
     return data.data as ApplyApproval[];
   });
   const fetchApprovals = approvalsRead.reload;
+  const approvals = approvalsRead.data ?? NO_APPROVALS;
+  const deviceNames = useRequestDeviceNames(
+    [...new Set(approvals.filter(isOpen).flatMap((approval) => approval.requestPayload?.deviceIds ?? []))],
+    currentOrgId ?? undefined,
+  );
+  const requesterName = useRequesterName(approvals.map((approval) => approval.requestedBy));
+  const [executing, setExecuting] = useState<ApplyApproval | null>(null);
 
   const handleDryRun = async () => {
     if (applyUnsupported || !baseline || selectedDeviceIds.size === 0 || !deviceOptions.canSubmit) return;
@@ -262,6 +275,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
           </div>
         )}
         {renderApprovals()}
+        {renderExecuteQuestion()}
       </div>
     );
   }
@@ -422,8 +436,37 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
 
       {/* Step: Approval Requests */}
       {step === 'requested' && renderApprovals()}
+      {renderExecuteQuestion()}
     </div>
   );
+
+  function renderExecuteQuestion() {
+    if (!executing) return null;
+    const deviceIds = executing.requestPayload?.deviceIds ?? [];
+    return (
+      <ConfirmDialog
+        open
+        onClose={() => setExecuting(null)}
+        onConfirm={() => {
+          setExecuting(null);
+          void handleExecuteApply(executing);
+        }}
+        title={t('auditBaselinesBaselineApplyTab.executeQuestion.title', { count: deviceIds.length })}
+        message={t('auditBaselinesBaselineApplyTab.executeQuestion.message', {
+          baseline: executing.baselineName ?? baseline?.name ?? executing.baselineId.slice(0, 8),
+        })}
+        confirmLabel={t('auditBaselinesBaselineApplyTab.actions.execute')}
+        confirmDisabled={deviceNames.loading}
+        confirmTestId="baseline-execute-confirm"
+        dialogTestId="baseline-execute-dialog"
+      >
+        <RequestDevices deviceIds={deviceIds} names={deviceNames} testId="baseline-execute-devices" />
+        <p className="mt-2 text-sm text-muted-foreground">
+          {t('auditBaselinesBaselineApplyTab.parties.requestedBy', { name: requesterName(executing.requestedBy) })}
+        </p>
+      </ConfirmDialog>
+    );
+  }
 
   function renderApprovals() {
     return (
@@ -467,7 +510,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                 <th className="px-4 py-3">{t('auditBaselinesBaselineApplyTab.approvalsTable.baseline')}</th>
               )}
               <th className="px-4 py-3">{t('auditBaselinesBaselineApplyTab.approvalsTable.status')}</th>
-              <th className="px-4 py-3 text-right">{t('auditBaselinesBaselineApplyTab.approvalsTable.devices')}</th>
+              <th className="px-4 py-3">{t('auditBaselinesBaselineApplyTab.approvalsTable.devices')}</th>
+              <th className="px-4 py-3">{t('auditBaselinesBaselineApplyTab.approvalsTable.requestedBy')}</th>
               <th className="px-4 py-3">{t('auditBaselinesBaselineApplyTab.approvalsTable.created')}</th>
               <th className="px-4 py-3">{t('auditBaselinesBaselineApplyTab.approvalsTable.expires')}</th>
               <th className="px-4 py-3 text-right">{t('auditBaselinesBaselineApplyTab.approvalsTable.actions')}</th>
@@ -479,8 +523,8 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
               const StatusIcon = sc.icon;
               const deviceCount = approval.requestPayload?.deviceIds?.length ?? 0;
               const isExpired = new Date(approval.expiresAt) <= new Date();
-              const isOpen = approval.status === 'pending' || (approval.status === 'approved' && !approval.consumedAt);
-              const baselineMismatch = isOpen && approval.baselineMatch !== undefined && approval.baselineMatch !== 'matches';
+              const open = isOpen(approval);
+              const baselineMismatch = open && approval.baselineMatch !== undefined && approval.baselineMatch !== 'matches';
               const recordedSettings = approval.requestPayload?.baselineSnapshot?.settings;
               const recordedEntries = recordedSettings && typeof recordedSettings === 'object'
                 ? Object.entries(recordedSettings)
@@ -543,7 +587,19 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                       </details>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-right">{deviceCount}</td>
+                  <td className="px-4 py-3">
+                    {deviceCount}
+                    {open && deviceCount > 0 && (
+                      <RequestDevices
+                        deviceIds={approval.requestPayload.deviceIds ?? []}
+                        names={deviceNames}
+                        testId={`apply-request-devices-${approval.id}`}
+                      />
+                    )}
+                  </td>
+                  <td className="px-4 py-3" data-testid={`apply-request-requester-${approval.id}`}>
+                    {requesterName(approval.requestedBy)}
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {formatDateTime(approval.createdAt)}
                   </td>
@@ -587,7 +643,7 @@ export default function BaselineApplyTab({ baseline, mode }: Props) {
                       {approval.status === 'approved' && !approval.consumedAt && !baselineMismatch && (
                         <button
                           type="button"
-                          onClick={() => handleExecuteApply(approval)}
+                          onClick={() => setExecuting(approval)}
                           disabled={submitting}
                           className={cn(
                             'inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground transition hover:opacity-90',

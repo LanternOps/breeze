@@ -17,7 +17,7 @@
       },
       "defer": {
         "label": "Zurückstellen",
-        "description": "Die Entscheidung vertagen und später erneut prüfen."
+        "description": "Die Entscheidung vertagen. Ein Ring installiert den Patch nicht vor dem Datum; danach gelten wieder die Regeln des Rings."
       }
     },
     "notes": {
@@ -27,13 +27,16 @@
     "errors": {
       "partnerLevel": "Patch-Freigaben werden auf Partnerebene verwaltet",
       "chooseDeferUntil": "Zeitpunkt auswählen, bis zu dem der Patch zurückgestellt werden soll",
-      "updateFailed": "Patch-Freigabe konnte nicht aktualisiert werden"
+      "updateFailed": "Patch-Freigabe konnte nicht aktualisiert werden",
+      "deferUntilPast": "Wählen Sie einen Zeitpunkt in der Zukunft. Bis dahin wird der Patch nicht installiert."
     },
     "toast": {
       "approved": "Patch freigegeben",
       "declined": "Patch abgelehnt",
       "declinedAllRings": "Patch für alle Update-Ringe abgelehnt",
-      "deferred": "Patch zurückgestellt"
+      "deferred": "Patch zurückgestellt",
+      "unapproved": "Freigabe entfernt. Der Patch wird erst nach einer neuen Freigabe installiert.",
+      "unapprovedAllRings": "Freigabe in allen Update-Ringen entfernt. Der Patch wird erst nach einer neuen Freigabe installiert."
     },
     "allRings": {
       "label": "Alle Ring-Freigaben aufheben",
@@ -72,7 +75,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}} % konform",
-      "devices": "{{compliant}} von {{total}} Geräten",
+      "devices": "{{compliant}} von {{total}} gescannten Geräten",
       "pendingDevices": "Bei {{count}} Geräten stehen Patches aus",
       "approved": "{{count}} freigegeben",
       "pendingApproval": "{{count}} Freigaben ausstehend",
@@ -81,7 +84,10 @@
       "critical": "{{count}} kritisch",
       "reboot": "{{count}} mit ausstehendem Neustart",
       "imagesNotChecked_one": "{{count}} Container-Image nicht geprüft",
-      "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft"
+      "imagesNotChecked_other": "{{count}} Container-Images nicht geprüft",
+      "noneScanned": "Noch kein Gerät wurde auf Patches gescannt",
+      "notScanned_one": "{{count}} Gerät nicht gescannt",
+      "notScanned_other": "{{count}} Geräte nicht gescannt"
     },
     "table": {
       "status": "Status",
@@ -98,7 +104,8 @@
       "ok": "Okay",
       "outstanding": "{{count}} ausstehend",
       "imagesBehind_one": "{{count}} veraltetes Image",
-      "imagesBehind_other": "{{count}} veraltete Images"
+      "imagesBehind_other": "{{count}} veraltete Images",
+      "notScanned": "Nicht gescannt"
     },
     "reboot": {
       "offlineTitle": "Das Gerät ist offline – dies entspricht dem Betriebssystemstatus bei der letzten Rückmeldung und ist möglicherweise veraltet.",
@@ -127,7 +134,9 @@
       "messageOne": "Aktion „{{action}}“ auf {{count}} Gerät in {{org}} ausführen?",
       "messageMany": "Aktion „{{action}}“ auf {{count}} Geräten in {{org}} ausführen?",
       "messageMultiOrg": "Aktion „{{action}}“ auf {{count}} Geräten in {{orgCount}} Organisationen ({{orgNames}}) ausführen?",
-      "chosen": "Auf der Registerkarte „Patches“ ausgewählt: {{patches}}"
+      "chosen": "Auf der Registerkarte „Patches“ ausgewählt: {{patches}}",
+      "leftOut_one": "{{count}} der {{ticked}} markierten Geräte wird ausgelassen: {{reason}}.",
+      "leftOut_other": "{{count}} der {{ticked}} markierten Geräte werden ausgelassen: {{reason}}."
     },
     "quickFilters": {
       "needsPatches": "Ausstehende Patches",
@@ -135,7 +144,8 @@
       "failed": "Fehlgeschlagene Installationen",
       "reboot": "Ausstehender Neustart",
       "thirdParty": "Ausstehende Drittanbieter-Patches",
-      "compliant": "Konform"
+      "compliant": "Konform",
+      "notScanned": "Nicht gescannt"
     },
     "fields": {
       "compliant": "Patch-konform",
@@ -167,6 +177,16 @@
       "notStarted": "{{count}} von {{total}} Patch-Jobs wurden erstellt, aber noch nicht gestartet. Breeze versucht es automatisch erneut.",
       "nothingApproved": "Keine freigegebenen Patches zu installieren",
       "busy": "Ein Patch-Scan oder eine Patch-Installation wird noch gesendet. Warten Sie, bis der Vorgang abgeschlossen ist."
+    },
+    "held": {
+      "heading": "Gesperrte Versionen werden nicht installiert:",
+      "item_one": "{{title}} (auf {{count}} Gerät)",
+      "item_other": "{{title}} (auf {{count}} Geräten)",
+      "more_one": "und {{count}} weitere",
+      "more_other": "und {{count}} weitere",
+      "checking": "Gesperrte Versionen werden geprüft...",
+      "failed": "Gesperrte Versionen konnten nicht geprüft werden. Der Job lässt sie aus und nennt sie.",
+      "matching": "Gesperrte Versionen werden nicht installiert. Der Job nennt jede, die er auslässt."
     }
   },
   "patchInstallHistory": {
@@ -275,7 +295,11 @@
       "pending": "Ausstehend",
       "approved": "Freigegeben",
       "declined": "Abgelehnt",
-      "deferred": "Zurückgestellt"
+      "deferred": "Zurückgestellt",
+      "approvedByRing": "Vom Ring freigegeben",
+      "approvedByRingHint": "Die Regeln des Rings geben diesen Patch frei, und der nächste geplante Lauf installiert ihn. Niemand muss entscheiden.",
+      "deferredUntil": "Zurückgestellt bis {{date}}",
+      "deferredUndated": "Zurückgestellt, bis jemand entscheidet"
     },
     "filters": {
       "allSeverities": "Alle Schweregrade",
@@ -298,7 +322,8 @@
       "declineCount": "{{count}} ablehnen",
       "deployCount": "{{count}} bereitstellen",
       "clearSelection": "Auswahl aufheben",
-      "tryAgain": "Erneut versuchen"
+      "tryAgain": "Erneut versuchen",
+      "change": "Ändern"
     },
     "selection": {
       "selected": "{{count}} ausgewählt",
@@ -531,7 +556,8 @@
       "held_version": "Übersprungen: Die diesem Gerät angebotene Version ist gesperrt und wurde daher nicht installiert.",
       "agent_too_old_for_held_package": "Übersprungen: Für dieses Paket ist eine Version gesperrt, und der Agent des Geräts ist zu alt, um zu prüfen, welche Version installiert würde. Aktualisieren Sie den Agent, um es zu installieren.",
       "all_patches_held": "Übersprungen: Alle für dieses Gerät genehmigten Updates sind gesperrt oder benötigen einen neueren Agent, um gesperrte Versionen zu prüfen.",
-      "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln."
+      "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln.",
+      "deferred_by_decision": "Ausgelassen: Jemand hat diesen Patch zurückgestellt; er wartet bis zu seinem Datum oder einer neuen Entscheidung."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",

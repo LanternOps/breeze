@@ -6,6 +6,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import '../../lib/i18n';
 import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead } from '../shared/states';
 import type { PatchJobStatus } from './PatchJobsList';
+import { patchJobName } from './patchJobName';
+import { PATCH_CHIP } from './patchChips';
 
 /**
  * Skip reasons that get a sentence on the device row: an update ring deleted or
@@ -27,6 +29,7 @@ const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'agent_too_old_for_held_package',
   'all_patches_held',
   'held_versions_changed',
+  'deferred_by_decision',
 ]);
 
 /** The two reasons the API records today; any other non-empty string shows a generic line. */
@@ -163,7 +166,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
   };
 
   return (
-    <Drawer open onClose={onClose} title={job?.name ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
+    <Drawer open onClose={onClose} title={(job && patchJobName(job.name)) ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
         <StateRegion label={t('patchJobDetail.title')} className="space-y-5">
         {read.error?.kind === 'notFound' ? (
@@ -220,10 +223,10 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
                         <span
                           className={cn(
                             'shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium',
-                            result.status === 'completed' && 'border-green-500/40 bg-green-500/20 text-green-700',
-                            result.status === 'failed' && 'border-red-500/40 bg-red-500/20 text-red-700',
-                            (result.status === 'running' || result.status === 'queued') && 'border-amber-500/40 bg-amber-500/20 text-amber-700',
-                            (result.status === 'pending' || result.status === 'skipped') && 'border-border bg-muted text-muted-foreground',
+                            result.status === 'completed' && PATCH_CHIP.good,
+                            result.status === 'failed' && PATCH_CHIP.bad,
+                            (result.status === 'running' || result.status === 'queued') && PATCH_CHIP.warn,
+                            (result.status === 'pending' || result.status === 'skipped') && PATCH_CHIP.neutral,
                           )}
                         >
                           {result.status}

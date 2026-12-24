@@ -24,8 +24,10 @@ import { useJwtClaims } from '@/lib/authScope';
 import { CoversCell } from './CoversCell';
 import { ListCutNote } from './ListCutNote';
 import { isCut, mergePage, NO_ROWS, type PagedRows } from './pagedRows';
-import { ErrorState } from '../shared/states/ErrorState';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { LoadingState } from '../shared/states/LoadingState';
+import { readBody } from '../shared/states/useRead';
 import { DeliveryStatusChip, type ReportDeliveryStatus } from './DeliveryStatusChip';
 import { useHashState } from '@/lib/useHashState';
 import { fetchSeriesList } from './series/seriesApi';
@@ -41,7 +43,7 @@ import {
   type ReportsListView,
 } from './series/listModel';
 import type { SeriesDetail } from './series/types';
-import { exportReport, downloadBlob, getBrowserTimezone, type PostureSummary } from './reportExport';
+import { exportReport, downloadBlob, getBrowserTimezone, type PostureSummary, type ReportDeviceGroups } from './reportExport';
 import { serverBrandingFrom } from './serverBranding';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import {
@@ -68,8 +70,9 @@ import {
   type ReportType as SharedReportType
 } from '@breeze/shared';
 import { useTranslation } from 'react-i18next';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
+
+const UNREAD: LoadError = { kind: 'error', retryable: true };
 
 // Derived from the canonical tuple in `@breeze/shared`
 // (`packages/shared/src/reportTypes.ts`) rather than hand-listed. The
@@ -181,7 +184,6 @@ function recipientCountOf(config: Record<string, unknown> | undefined): number {
 
 export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: ReportsListProps) {
   const { t } = useTranslation('reports');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const effectiveTimezone = timezone || getBrowserTimezone();
   // The rows of `GET /reports`, page by page, and the partner-wide rows merged
   // into them (which carry no part of the server's total for the first).
@@ -189,10 +191,13 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   const [partnerWide, setPartnerWide] = useState<Report[]>([]);
   const [runs, setRuns] = useState<PagedRows<ReportRun>>(NO_ROWS);
   const [runsState, setRunsState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [runsError, setRunsError] = useState<LoadError>(UNREAD);
   const [loadingMore, setLoadingMore] = useState<'reports' | 'runs' | null>(null);
   const ownPages = useRef(1);
   const runPages = useRef(1);
   const [loading, setLoading] = useState(true);
+  /** Why the reports could not be read; `error` is of an action on one of them. */
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [error, setError] = useState<string>();
   const [generatingIds, setGeneratingIds] = useState<Set<string>>(new Set());
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -294,9 +299,8 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
   const readOwnPage = useCallback(async (page: number, before: Report[]): Promise<PagedRows<Report>> => {
     const query = [grouped && 'series=exclude', page > 1 && `page=${page}`].filter(Boolean).join('&');
     const response = await fetchWithAuth(query ? `/reports?${query}` : '/reports');
-    if (!response.ok) throw new Error(stableT('reports.reportsList.errors.fetchReports'));
-    return mergePage(before, await response.json());
-  }, [grouped, stableT]);
+    return mergePage(before, await readBody<unknown>(response));
+  }, [grouped]);
 
   // As many pages as were on screen, so a refresh never takes rows away.
   const readOwnPages = useCallback(async (pages: number) => {
@@ -310,6 +314,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
     const isCurrent = () => seq === fetchSeq.current;
     try {
       setLoading(true);
+      setLoadError(null);
       setError(undefined);
       const [ownRows, partnerWideResult, seriesResult] = await Promise.all([
         readOwnPages(ownPages.current),
@@ -337,11 +342,11 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
       if (seriesResult.forbidden) setSeriesForbidden(true);
     } catch (err) {
       if (!isCurrent()) return;
-      setError(err instanceof Error ? err.message : stableT('reports.reportsList.errors.generic'));
+      setLoadError(loadErrorFromThrown(err) ?? UNREAD);
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [stableT, mergePartnerWide, fetchPartnerWideReports, readOwnPages, grouped]);
+  }, [mergePartnerWide, fetchPartnerWideReports, readOwnPages, grouped]);
 
   const loadMoreReports = async () => {
     // A refresh that starts meanwhile wins; this page is then dropped.
@@ -355,9 +360,9 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
       if (seq !== fetchSeq.current) return;
       ownPages.current = pages;
       setOwn(next);
-      setError(undefined);
+      setLoadError(null);
     } catch (err) {
-      if (seq === fetchSeq.current) setError(err instanceof Error ? err.message : t('reports.reportsList.errors.generic'));
+      if (seq === fetchSeq.current) setLoadError(loadErrorFromThrown(err) ?? UNREAD);
     } finally {
       setLoadingMore(null);
     }
@@ -371,8 +376,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
     let list: PagedRows<ReportRun> = NO_ROWS;
     for (let page = 1; page <= pages && (page === 1 || isCut(list)); page++) {
       const response = await fetchWithAuth(`/reports/runs?limit=20${page > 1 ? `&page=${page}` : ''}`, { skipOrgIdInjection: true });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      list = mergePage(list.rows, await response.json());
+      list = mergePage(list.rows, await readBody<unknown>(response));
     }
     return list;
   }, []);
@@ -394,6 +398,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
       console.error('Failed to fetch recent runs:', err);
       if (seq !== runsSeq.current) return;
       runPages.current = shownRunPages.current;
+      setRunsError(loadErrorFromThrown(err) ?? UNREAD);
       setRunsState('failed');
     }
   }, [readRunPages]);
@@ -519,6 +524,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           rows?: unknown[];
           summary?: unknown;
           previous?: { generatedAt?: string | null; summary?: unknown };
+          deviceGroups?: ReportDeviceGroups;
         } | undefined;
         const rows = data?.rows ?? [];
         const saved = await exportReport(rows, {
@@ -528,6 +534,7 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           // #12048: branding the API resolved for the run's org; used only when
           // the partner branding is unreadable here (org-scoped staff).
           serverBranding: serverBrandingFrom(payload.branding),
+          deviceGroups: data?.deviceGroups,
           // The posture / executive-summary covers and the AI org narrative
           // body consume this snapshot; ignored by other report types.
           summary: data?.summary as
@@ -834,20 +841,15 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
     );
   }
 
-  if (error && reports.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchReports}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('reports.reportsList.tryAgain')}
-        </button>
-      </div>
-    );
-  }
+  const loadFailure = loadError && (
+    <LoadErrorState
+      error={loadError}
+      title={t('reports.reportsList.errors.fetchReports')}
+      onRetry={() => void fetchReports()}
+      testId="reports-error"
+    />
+  );
+  if (loadFailure && (reports.length === 0 || loadError?.kind === 'forbidden')) return loadFailure;
 
   return (
     <div className="space-y-6">
@@ -880,6 +882,8 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
           </>
         }
       />
+
+      {loadFailure}
 
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -1039,8 +1043,9 @@ export default function ReportsList({ onEdit, onGenerate, onDelete, timezone }: 
             </p>
           )}
           {runsState === 'failed' && (
-            <ErrorState
+            <LoadErrorState
               testId="reports-runs-error"
+              error={runsError}
               title={t('reports.reportsList.errors.fetchRuns')}
               onRetry={() => {
                 if (runs.rows.length === 0) setRunsState('loading');

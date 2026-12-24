@@ -85,8 +85,11 @@ export interface DeviceListPatchProjection {
   thirdParty: number;
   /** Distinct container (repository, tag) with any replica behind. */
   staleImages: number;
-  /** No outstanding patches and no stale images (pending 0 and staleImages 0). */
-  compliant: boolean;
+  /**
+   * False with an outstanding patch or a stale image, true for a scanned device
+   * with neither. Null when nothing was measured: never scanned.
+   */
+  compliant: boolean | null;
   /**
    * A patch install would take the device: it has a machine-wide pending patch
    * its partner's latest manual decision approves, in any ring. The rule of

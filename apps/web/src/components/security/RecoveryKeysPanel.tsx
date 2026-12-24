@@ -49,11 +49,10 @@ type PanelData = {
   keys: KeyMeta[];
   accessHistory: AccessEvent[];
 };
-function fmt(value: string | null, timezone?: string): string {
-  if (!value) return "-";
+function fmt(value: string | null, notReported: string, timezone?: string): string {
   return formatUserDateTime(
     value,
-    timezone ? { timeZone: timezone, fallback: "-" } : { fallback: "-" },
+    timezone ? { timeZone: timezone, fallback: notReported } : { fallback: notReported },
   );
 }
 type RecoveryKeysPanelProps = { deviceId: string; timezone?: string };
@@ -356,7 +355,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span>
                     {t("securityRecoveryKeysPanel.escrowed", {
-                      time: fmt(k.escrowedAt, timezone),
+                      time: fmt(k.escrowedAt, t("securityDeviceList.notReported"), timezone),
                     })}
                   </span>
                   {revealed[k.id] ? (
@@ -422,7 +421,7 @@ function DeviceRecoveryKeys({ deviceId, timezone }: RecoveryKeysPanelProps) {
               <li key={event.id} data-testid={`recovery-access-${event.id}`}>
                 {event.userName || event.userEmail}{" "}
                 {accessActionLabel(event.action)} ·{" "}
-                {fmt(event.createdAt, timezone)}
+                {fmt(event.createdAt, t("securityDeviceList.notReported"), timezone)}
               </li>
             ))}
           </ul>

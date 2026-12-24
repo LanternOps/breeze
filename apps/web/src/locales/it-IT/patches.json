@@ -17,7 +17,7 @@
       },
       "defer": {
         "label": "Rimanda",
-        "description": "Posticipa la decisione e riesaminala più tardi."
+        "description": "Posticipa la decisione. Nessun anello installa la patch prima della data; dopo, valgono di nuovo le regole dell'anello."
       }
     },
     "notes": {
@@ -27,13 +27,16 @@
     "errors": {
       "partnerLevel": "Le approvazioni delle patch sono gestite a livello di partner",
       "chooseDeferUntil": "Scegli fino a quando rimandare la patch",
-      "updateFailed": "Impossibile aggiornare l'approvazione della patch"
+      "updateFailed": "Impossibile aggiornare l'approvazione della patch",
+      "deferUntilPast": "Scegli un momento futuro. Fino ad allora la patch non viene installata."
     },
     "toast": {
       "approved": "Patch approvata",
       "declined": "Patch rifiutata",
       "declinedAllRings": "Patch rifiutata per tutti gli anelli di aggiornamento",
-      "deferred": "Patch rimandata"
+      "deferred": "Patch rimandata",
+      "unapproved": "Approvazione rimossa. La patch non viene installata finché non è approvata di nuovo.",
+      "unapprovedAllRings": "Approvazione rimossa in tutti gli anelli di aggiornamento. La patch non viene installata finché non è approvata di nuovo."
     },
     "allRings": {
       "label": "Cancella tutte le approvazioni degli anelli",
@@ -72,7 +75,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% conforme",
-      "devices": "{{compliant}} di {{total}} dispositivi",
+      "devices": "{{compliant}} di {{total}} dispositivi analizzati",
       "pendingDevices": "{{count}} con patch in sospeso",
       "approved": "{{count}} approvate",
       "pendingApproval": "{{count}} in attesa di approvazione",
@@ -81,7 +84,10 @@
       "critical": "{{count}} critiche",
       "reboot": "{{count}} riavvii",
       "imagesNotChecked_one": "{{count}} immagine container non verificata",
-      "imagesNotChecked_other": "{{count}} immagini container non verificate"
+      "imagesNotChecked_other": "{{count}} immagini container non verificate",
+      "noneScanned": "Nessun dispositivo è stato ancora analizzato per le patch",
+      "notScanned_one": "{{count}} dispositivo non analizzato",
+      "notScanned_other": "{{count}} dispositivi non analizzati"
     },
     "table": {
       "status": "Stato",
@@ -98,7 +104,8 @@
       "ok": "OK",
       "outstanding": "{{count}} in sospeso",
       "imagesBehind_one": "{{count}} immagine non aggiornata",
-      "imagesBehind_other": "{{count}} immagini non aggiornate"
+      "imagesBehind_other": "{{count}} immagini non aggiornate",
+      "notScanned": "Non analizzato"
     },
     "reboot": {
       "offlineTitle": "Il dispositivo è offline — questo riflette lo stato dell'OS all'ultimo check-in e potrebbe non essere aggiornato.",
@@ -127,7 +134,9 @@
       "messageOne": "{{action}} su {{count}} dispositivo in {{org}}?",
       "messageMany": "{{action}} su {{count}} dispositivi in {{org}}?",
       "messageMultiOrg": "{{action}} su {{count}} dispositivi in {{orgCount}} organizzazioni ({{orgNames}})?",
-      "chosen": "Scelte nella scheda Patch: {{patches}}"
+      "chosen": "Scelte nella scheda Patch: {{patches}}",
+      "leftOut_one": "{{count}} dei {{ticked}} dispositivi selezionati resta escluso: {{reason}}.",
+      "leftOut_other": "{{count}} dei {{ticked}} dispositivi selezionati restano esclusi: {{reason}}."
     },
     "quickFilters": {
       "needsPatches": "Patch in sospeso",
@@ -135,7 +144,8 @@
       "failed": "Installazioni non riuscite",
       "reboot": "Riavvio in sospeso",
       "thirdParty": "Terze parti in sospeso",
-      "compliant": "Conformi"
+      "compliant": "Conformi",
+      "notScanned": "Non analizzato"
     },
     "fields": {
       "compliant": "Conforme alle patch",
@@ -167,6 +177,16 @@
       "notStarted": "{{count}} job patch su {{total}} sono stati creati ma non ancora avviati. Breeze riprova automaticamente.",
       "nothingApproved": "Nessuna patch approvata da installare",
       "busy": "Una scansione o un’installazione di patch è ancora in fase di invio. Attendi che termini."
+    },
+    "held": {
+      "heading": "Le versioni bloccate non vengono installate:",
+      "item_one": "{{title}} (su {{count}} dispositivo)",
+      "item_other": "{{title}} (su {{count}} dispositivi)",
+      "more_one": "e {{count}} altra",
+      "more_other": "e altre {{count}}",
+      "checking": "Verifica delle versioni bloccate...",
+      "failed": "Impossibile verificare le versioni bloccate. Il job le esclude e indica quali sono.",
+      "matching": "Le versioni bloccate non vengono installate. Il job indica ognuna di quelle escluse."
     }
   },
   "patchInstallHistory": {
@@ -275,7 +295,11 @@
       "pending": "In sospeso",
       "approved": "Approvata",
       "declined": "Rifiutata",
-      "deferred": "Rimandata"
+      "deferred": "Rimandata",
+      "approvedByRing": "Approvata dall'anello",
+      "approvedByRingHint": "Le regole dell'anello approvano questa patch e la prossima esecuzione pianificata la installa. Nessuno deve decidere.",
+      "deferredUntil": "Rimandata fino al {{date}}",
+      "deferredUndated": "Rimandata finché qualcuno non decide"
     },
     "filters": {
       "allSeverities": "Tutte le gravità",
@@ -298,7 +322,8 @@
       "declineCount": "Rifiuta {{count}}",
       "deployCount": "Distribuisci {{count}}",
       "clearSelection": "Cancella selezione",
-      "tryAgain": "Riprova"
+      "tryAgain": "Riprova",
+      "change": "Modifica"
     },
     "selection": {
       "selected": "{{count}} selezionate",
@@ -531,7 +556,8 @@
       "held_version": "Saltato: la versione offerta a questo dispositivo è trattenuta, quindi non è stata installata.",
       "agent_too_old_for_held_package": "Saltato: questo pacchetto ha una versione trattenuta e l'agent del dispositivo è troppo vecchio per verificare quale versione installerebbe. Aggiorna l'agent per installarlo.",
       "all_patches_held": "Saltato: tutti gli aggiornamenti approvati per questo dispositivo sono trattenuti oppure richiedono un agent più recente per verificare le versioni trattenute.",
-      "held_versions_changed": "Annullato prima della consegna: una versione di un pacchetto di questa installazione è stata trattenuta dopo l'accodamento. Esegui di nuovo l'installazione per inviare le versioni trattenute attuali."
+      "held_versions_changed": "Annullato prima della consegna: una versione di un pacchetto di questa installazione è stata trattenuta dopo l'accodamento. Esegui di nuovo l'installazione per inviare le versioni trattenute attuali.",
+      "deferred_by_decision": "Ignorata: qualcuno ha rimandato questa patch, che attende la data o una nuova decisione."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Riavvio trattenuto: l’agente è troppo vecchio per sospendere BitLocker. Aggiorna l’agente oppure riavvia il dispositivo senza sospendere BitLocker.",

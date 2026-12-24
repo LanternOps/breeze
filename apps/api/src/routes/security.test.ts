@@ -540,6 +540,13 @@ describe('security routes', () => {
         }
       ]);
 
+      // The completed and dismissed recommendations: none.
+      vi.mocked(db.select).mockReturnValueOnce({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({ orderBy: vi.fn().mockResolvedValue([]) })
+        })
+      } as any);
+
       vi.mocked(listLatestSecurityPosture).mockResolvedValue([
         makePostureRow({
           overallScore: 62,

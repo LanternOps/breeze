@@ -19,7 +19,7 @@ import {
 
 export default function SecurityScansPage() {
   const { t } = useTranslation("security");
-  const [{ tab, group, threat, from }, setHashState] = useHashState<ScansHashState>(
+  const [{ tab, group, threat, from, page }, setHashState] = useHashState<ScansHashState>(
     DEFAULT_SCANS_HASH_STATE,
     parseScansHash,
   );
@@ -45,13 +45,18 @@ export default function SecurityScansPage() {
   );
 
   const selectThreat = useCallback(
-    (threatId: string) => writeState({ tab: "threats", group: null, threat: threatId }),
+    (threatId: string) => writeState({ tab: "threats", group: null, threat: threatId, page }),
+    [writeState, page],
+  );
+
+  const goToThreatsPage = useCallback(
+    (next: number) => writeState({ tab: "threats", group: null, page: next }),
     [writeState],
   );
 
   const closeThreat = () => {
     if (from) void navigateTo(`/security/vulnerabilities${from === "#" ? "" : from}`);
-    else switchTab("threats");
+    else goToThreatsPage(page ?? 1);
   };
 
   return (
@@ -113,6 +118,8 @@ export default function SecurityScansPage() {
             onSelectThreat={selectThreat}
             filters={threatFilters}
             onFiltersChange={setThreatFilters}
+            page={page ?? 1}
+            onPageChange={goToThreatsPage}
           />
         </div>
       )}

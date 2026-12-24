@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { Ban, CheckCircle2, XCircle, type LucideIcon } from 'lucide-react';
+import { Ban, CheckCircle2, Send, XCircle, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { MissingValue } from '../shared/states/MissingValue';
 import type { AuditActionResult } from './AuditLogDetail';
@@ -8,19 +8,26 @@ const RESULT_LOOK: Record<AuditActionResult, { icon: LucideIcon; className: stri
   success: { icon: CheckCircle2, className: 'border-success/30 bg-success/15 text-success-ink' },
   failure: { icon: XCircle, className: 'border-destructive/30 bg-destructive/15 text-destructive-ink' },
   denied: { icon: Ban, className: 'border-warning/30 bg-warning/15 text-warning-ink' },
+  dispatched: { icon: Send, className: 'border-info/30 bg-info/15 text-foreground' },
 };
 
-/** Whether the recorded action succeeded, failed or was denied. */
-export function AuditResultChip({ result }: { result: AuditActionResult | undefined }) {
+/** The word for each result, for the chip and for the filter. */
+export function useAuditResultLabels(): Record<AuditActionResult, string> {
   const { t } = useTranslation('admin');
-  const look = result ? RESULT_LOOK[result] : undefined;
-  if (!result) return <MissingValue reason="notReported" />;
-  if (!look) return <MissingValue reason="unknown" />;
-  const labels: Record<AuditActionResult, string> = {
+  return {
     success: t('audit.auditLogViewer.results.success'),
     failure: t('audit.auditLogViewer.results.failure'),
     denied: t('audit.auditLogViewer.results.denied'),
+    dispatched: t('audit.auditLogViewer.results.dispatched'),
   };
+}
+
+/** Whether the recorded action succeeded, failed, was denied, or was only sent so far. */
+export function AuditResultChip({ result }: { result: AuditActionResult | undefined }) {
+  const labels = useAuditResultLabels();
+  const look = result ? RESULT_LOOK[result] : undefined;
+  if (!result) return <MissingValue reason="notReported" />;
+  if (!look) return <MissingValue reason="unknown" />;
   const Icon = look.icon;
   return (
     <span

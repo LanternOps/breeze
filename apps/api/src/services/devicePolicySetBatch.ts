@@ -11,7 +11,7 @@
  * device. `devicePolicySetBatch.integration.test.ts` compares the two reads.
  *
  * Only for features whose settings are the link itself or are read elsewhere
- * (`monitors`: the attachments; `security`: the inline settings): no settings
+ * (`monitors`: the attachments; `pam`, `security`: the inline settings): no settings
  * table is joined here, so a feature that needs one is not in the type.
  *
  * Runs in the caller's context (RLS applies). For ONE tick: nothing here is
@@ -29,7 +29,7 @@ import {
   type PolicySetRow,
 } from './devicePolicySet';
 
-export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'monitors' | 'security'>;
+export type BatchPolicySetFeatureType = Extract<PolicySetFeatureType, 'monitors' | 'pam' | 'security'>;
 
 export const POLICY_SET_BATCH_SIZE = 500;
 

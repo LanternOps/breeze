@@ -9,6 +9,8 @@ vi.mock('@/lib/navigation', () => ({
 }));
 
 import AlertsFeed from './AlertsFeed';
+import { parseAlertsHash } from '../alerts/alertsHash';
+import { OPEN_ALERT_STATUSES } from './dashboardLinks';
 import type { DashboardQueryState } from '../../hooks/useDashboardQuery';
 import type { AlertRow, AlertsFeedData, AlertsSummary, DeviceStats } from './types';
 
@@ -127,6 +129,15 @@ describe('AlertsFeed row links (ui-flow W03)', () => {
     renderFeed(noOrgId);
     expect(screen.queryByTestId('org-record-link')).toBeNull();
     expect(screen.getByText(/Example organization/)).toBeInTheDocument();
+  });
+
+  it('"View all" opens the open alerts the feed is made of, not the resolved ones', () => {
+    renderFeed(baseRow);
+    const url = new URL(screen.getByRole('link', { name: 'dashboard.alerts.viewAll' }).getAttribute('href')!, 'http://x');
+    expect(url.pathname).toBe('/alerts');
+    expect(url.search).toBe('');
+    expect(parseAlertsHash(url.hash)).toEqual(parseAlertsHash(`#status=${OPEN_ALERT_STATUSES.join(',')}`));
+    expect(parseAlertsHash(url.hash)).not.toEqual(parseAlertsHash(''));
   });
 
   // Where the number leads: countParity.alertsVulns.test.tsx.
