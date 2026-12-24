@@ -1074,8 +1074,12 @@ const mergeContacts: CustomMergeExecutor = async (loser, survivor) => {
 // already has one, then repoint. NEVER delete: the row carries org-owned
 // storage credentials (provider_config) and backup_chains,
 // backup_snapshots and restore_jobs all reference it.
+//
+// The clear runs in `resolve`: the engine moves this table together with the
+// configuration policies that name it, before the walk's `move` pass
+// (LINKED_POLICY_TABLES), and by then the index must have nothing to refuse.
 // ---------------------------------------------------------------------------
-const mergeBackupConfigs: CustomMergeExecutor = async (loser, survivor) => {
+const resolveBackupConfigs: CustomMergeExecutor = async (loser, survivor) => {
   const cleared = await run(sql`
     UPDATE backup_configs AS t
        SET is_default = false, updated_at = now()
@@ -1084,15 +1088,16 @@ const mergeBackupConfigs: CustomMergeExecutor = async (loser, survivor) => {
        AND EXISTS (
          SELECT 1 FROM backup_configs AS s WHERE s.org_id = ${uuid(survivor)} AND s.is_default
        )`);
-  const moved = await run(buildRepoint('backup_configs', loser, survivor));
   return {
-    moved,
+    moved: 0,
     dropped: 0,
     notes: cleared > 0
       ? [`backup_configs: cleared the default flag on ${cleared} backup destination from the merged-away org (credentials kept) — the survivor's default destination was kept`]
       : [],
   };
 };
+const mergeBackupConfigs: CustomMergeExecutor = async (loser, survivor) =>
+  ({ moved: await run(buildRepoint('backup_configs', loser, survivor)), dropped: 0, notes: [] });
 
 // ---------------------------------------------------------------------------
 // trust_pages — UNIQUE(org_id) and a page is an org's PUBLIC identity (spec
@@ -2277,6 +2282,7 @@ export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecut
   // Must run in resolve: both colliding identities are revoked before the
   // move pass repoints, so the canonical partial unique indexes cannot 23505.
   caller_verification_subject_bindings: resolveBindingMerge,
+  backup_configs: resolveBackupConfigs,
   discovered_assets: resolveDiscoveredAssets,
   // Must run in resolve: identical fingerprints are folded while every row is still under the loser, so the
   // move-phase repoint of learned_network_gateways cannot hit its (org_id, gateway_mac, gateway_address) unique.

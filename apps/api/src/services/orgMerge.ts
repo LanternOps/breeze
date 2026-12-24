@@ -45,6 +45,7 @@ import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup, type
 import {
   buildKeepSurvivor,
   buildKeepSurvivorDropCount,
+  buildLinkedPolicyRepoint,
   buildRepoint,
   buildRepointDedupe,
   buildRepointDedupeDropCount,
@@ -1596,6 +1597,14 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         // Two passes, `resolve` before `move` — see MergePolicyPhase for why
         // one pass is not merely slower but wrong.
         for (const phase of ['resolve', 'move'] as const) {
+          if (phase === 'move') {
+            // Policies and what they name move together, ahead of the walk,
+            // which then finds none of these rows left (LINKED_POLICY_TABLES).
+            const linked = await dbModule.db.execute(buildLinkedPolicyRepoint(loser.id, survivor.id)) as unknown as Array<{ name: string; moved: number }>;
+            for (const { name, moved } of linked) {
+              if (moved > 0) summary[name] = { moved, dropped: summary[name]?.dropped ?? 0 };
+            }
+          }
           for (const table of order) {
             const policy = policies.get(table);
             if (!policy) {
