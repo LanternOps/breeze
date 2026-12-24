@@ -3412,7 +3412,28 @@
       "failed_other": "No se pudieron cambiar {{formatted}}",
       "unchanged": "{{formatted}} ya tenían esa configuración",
       "unchanged_one": "{{formatted}} ya tenía esa configuración",
-      "unchanged_other": "{{formatted}} ya tenían esa configuración"
+      "unchanged_other": "{{formatted}} ya tenían esa configuración",
+      "done": {
+        "deleted_one": "{{formatted}} eliminado",
+        "deleted_other": "{{formatted}} eliminados",
+        "enabled_one": "{{formatted}} habilitado",
+        "enabled_other": "{{formatted}} habilitados",
+        "disabled_one": "{{formatted}} deshabilitado",
+        "disabled_other": "{{formatted}} deshabilitados",
+        "moved_one": "{{formatted}} movido a la categoría",
+        "moved_other": "{{formatted}} movidos a la categoría",
+        "deleted": "{{formatted}} eliminados",
+        "enabled": "{{formatted}} habilitados",
+        "disabled": "{{formatted}} deshabilitados",
+        "moved": "{{formatted}} movidos a la categoría"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} de {{total}} eliminados",
+        "enabled": "{{changed}} de {{total}} habilitados",
+        "disabled": "{{changed}} de {{total}} deshabilitados",
+        "moved": "{{changed}} de {{total}} movidos a la categoría"
+      },
+      "namesMore": "{{names}} y {{more}} más"
     }
   },
   "stateParts": {

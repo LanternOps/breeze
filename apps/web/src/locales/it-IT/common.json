@@ -3412,7 +3412,28 @@
       "failed_other": "Impossibile modificare {{formatted}} elementi",
       "unchanged": "{{formatted}} già impostati così",
       "unchanged_one": "{{formatted}} già impostato così",
-      "unchanged_other": "{{formatted}} già impostati così"
+      "unchanged_other": "{{formatted}} già impostati così",
+      "done": {
+        "deleted_one": "{{formatted}} eliminato",
+        "deleted_other": "{{formatted}} eliminati",
+        "enabled_one": "{{formatted}} attivato",
+        "enabled_other": "{{formatted}} attivati",
+        "disabled_one": "{{formatted}} disattivato",
+        "disabled_other": "{{formatted}} disattivati",
+        "moved_one": "{{formatted}} spostato nella categoria",
+        "moved_other": "{{formatted}} spostati nella categoria",
+        "deleted": "{{formatted}} eliminati",
+        "enabled": "{{formatted}} attivati",
+        "disabled": "{{formatted}} disattivati",
+        "moved": "{{formatted}} spostati nella categoria"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} di {{total}} eliminati",
+        "enabled": "{{changed}} di {{total}} attivati",
+        "disabled": "{{changed}} di {{total}} disattivati",
+        "moved": "{{changed}} di {{total}} spostati nella categoria"
+      },
+      "namesMore": "{{names}} e altri {{more}}"
     }
   },
   "stateParts": {

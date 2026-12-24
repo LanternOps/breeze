@@ -3412,7 +3412,28 @@
       "failed_other": "{{formatted}} konnten nicht geändert werden",
       "unchanged": "{{formatted}} bereits so eingestellt",
       "unchanged_one": "{{formatted}} bereits so eingestellt",
-      "unchanged_other": "{{formatted}} bereits so eingestellt"
+      "unchanged_other": "{{formatted}} bereits so eingestellt",
+      "done": {
+        "deleted_one": "{{formatted}} gelöscht",
+        "deleted_other": "{{formatted}} gelöscht",
+        "enabled_one": "{{formatted}} aktiviert",
+        "enabled_other": "{{formatted}} aktiviert",
+        "disabled_one": "{{formatted}} deaktiviert",
+        "disabled_other": "{{formatted}} deaktiviert",
+        "moved_one": "{{formatted}} in die Kategorie verschoben",
+        "moved_other": "{{formatted}} in die Kategorie verschoben",
+        "deleted": "{{formatted}} gelöscht",
+        "enabled": "{{formatted}} aktiviert",
+        "disabled": "{{formatted}} deaktiviert",
+        "moved": "{{formatted}} in die Kategorie verschoben"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} von {{total}} gelöscht",
+        "enabled": "{{changed}} von {{total}} aktiviert",
+        "disabled": "{{changed}} von {{total}} deaktiviert",
+        "moved": "{{changed}} von {{total}} in die Kategorie verschoben"
+      },
+      "namesMore": "{{names}} und {{more}} weitere"
     }
   },
   "stateParts": {

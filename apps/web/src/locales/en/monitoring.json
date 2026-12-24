@@ -44,14 +44,25 @@
       "codeValidationFailed": "The saved settings are no longer valid",
       "deleteConfirm": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
       "deleteConfirm_one": "Delete {{formatted}} monitor? Its alert rule and response automation are removed too.",
-      "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too."
+      "deleteConfirm_other": "Delete {{formatted}} monitors? Their alert rules and response automations are removed too.",
+      "disableTitle_one": "Disable this monitor?",
+      "disableTitle_other": "Disable {{formatted}} monitors?",
+      "disableMessage": "A disabled monitor raises no alerts until it is enabled again.",
+      "attached_one": "{{formatted}} of them is attached to policies: its alerts stop on the devices of those policies.",
+      "attached_other": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies.",
+      "disableTitle": "Disable {{formatted}} monitors?",
+      "attached": "{{formatted}} of them are attached to policies: their alerts stop on the devices of those policies."
     },
     "builtIn": "Built-in",
     "builtInHint": "Provisioned by Breeze. Edit thresholds, disable it, or delete it — it will not come back.",
     "recommended": {
       "title": "Recommended",
       "description": "Attach the built-in monitors to a policy."
-    }
+    },
+    "attachedOne_one": "It is attached to {{formatted}} policy: its alerts stop on the devices of that policy.",
+    "attachedOne_other": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies.",
+    "readOnly": "You do not have permission to change monitors.",
+    "attachedOne": "It is attached to {{formatted}} policies: its alerts stop on the devices of those policies."
   },
   "lifecycle": {
     "autoResolveOn": "On",
@@ -88,7 +99,8 @@
     "errors": {
       "load": "Could not load the lifecycle defaults.",
       "save": "Could not save the lifecycle defaults."
-    }
+    },
+    "readOnlyOrg": "You do not have permission to change these defaults."
   },
   "editor": {
     "attachedToPolicy": "Monitor created and attached to the policy",
