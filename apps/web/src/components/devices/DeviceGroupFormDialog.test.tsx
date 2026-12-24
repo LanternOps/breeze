@@ -15,8 +15,8 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
 }));
 const previewed = vi.hoisted(() => ({ filter: null as unknown }));
 vi.mock('@/hooks/useFilterPreview', () => ({
-  useFilterPreview: (filter: unknown) => {
-    previewed.filter = filter;
+  useFilterPreview: (filter: unknown, options?: { enabled?: boolean }) => {
+    if (options?.enabled) previewed.filter = filter;
     return { preview: null, loading: false, error: null, incomplete: false, refresh: vi.fn() };
   },
 }));
