@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { orgScopeStamp } from '../../../lib/orgScopeStamp';
 import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from './loadError';
 
 export interface Read<T> {
@@ -17,6 +18,8 @@ interface Settled<T> {
   data: T | null;
   error: LoadError | null;
   loadedAt: Date | null;
+  /** The organization in view when the read began: most keys do not name it. */
+  scope: number;
 }
 
 export interface UseReadOptions<T> {
@@ -24,7 +27,8 @@ export interface UseReadOptions<T> {
    * Which data stays when reading the same key again fails: `data` and `error` are then
    * both set, and the page draws a notice above what it keeps (`ReadRegion` does).
    * Answer false for an empty list, which would claim "nothing there" beside the
-   * failure. After a refusal, or when the thing is gone, nothing stays.
+   * failure. After a refusal, when the thing is gone, or once another organization
+   * is in view, nothing stays.
    */
   keepOnFailure?(data: T): boolean;
 }
@@ -55,12 +59,13 @@ export function useRead<T>(key: string | null, load: (key: string, signal: Abort
       return undefined;
     }
     const controller = new AbortController();
+    const scope = orgScopeStamp();
     setLoading(true);
     // Async, so a loader that throws at once is a failed read as well.
     void (async () => loadRef.current(key, controller.signal))().then(
       (data) => {
         if (controller.signal.aborted) return;
-        setSettled({ key, data, error: null, loadedAt: new Date() });
+        setSettled({ key, data, error: null, loadedAt: new Date(), scope });
         setLoading(false);
       },
       (err: unknown) => {
@@ -69,9 +74,9 @@ export function useRead<T>(key: string | null, load: (key: string, signal: Abort
         const error = loadErrorFromThrown(err);
         const gone = error?.kind === 'forbidden' || error?.kind === 'notFound';
         setSettled((prev) =>
-          !gone && prev?.key === key && prev.data !== null && optionsRef.current.keepOnFailure?.(prev.data)
+          !gone && prev?.key === key && prev.scope === orgScopeStamp() && prev.data !== null && optionsRef.current.keepOnFailure?.(prev.data)
             ? { ...prev, error }
-            : { key, data: null, error, loadedAt: null });
+            : { key, data: null, error, loadedAt: null, scope });
         setLoading(error === null);
       },
     );

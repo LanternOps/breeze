@@ -50,8 +50,6 @@ export type RingFeatureUpdates =
   | { mode: 'allow' }
   | { mode: 'pin'; product: 'windows-11' | 'windows-10'; targetVersion: string };
 
-export const DEFAULT_RING_FEATURE_UPDATES: RingFeatureUpdates = { mode: 'block' };
-
 /** Distinct patches a ring holds with no end date, and the devices waiting for them. */
 export type RingHeldCount = { patchCount: number; deviceCount: number };
 

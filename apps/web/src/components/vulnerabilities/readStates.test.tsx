@@ -15,6 +15,7 @@ import VulnerabilityFleetPage from './VulnerabilityFleetPage';
 import { VulnerabilityTable } from './VulnerabilityTable';
 import { DEFAULT_FILTERS } from './VulnEmptyState';
 import { answer, FAULTS, refuse, serve, settle, type Handler } from '../security/readStatesTestKit';
+import { orgScopeChanged } from '../../lib/orgScopeStamp';
 
 beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
@@ -51,6 +52,18 @@ describe.each(TABLES)('%s', (_name, url, row, rowId, testId, table) => {
     routes[url] = good;
     fireEvent.click(retry);
     await waitFor(() => expect(screen.queryByTestId(`${testId}-stale`)).toBeNull());
+  });
+
+  it('takes its rows away when a refresh fails after another organization came into view', async () => {
+    const routes: Record<string, Handler> = { [url]: good };
+    serve(fetchWithAuth, routes);
+    const { rerender } = render(table(DEFAULT_FILTERS, 0));
+    await screen.findAllByTestId(rowId);
+    routes[url] = () => answer({}, 500);
+    orgScopeChanged();
+    rerender(table(DEFAULT_FILTERS, 1));
+    expect(await screen.findByTestId(`${testId}-error-retry`)).toBeInTheDocument();
+    expect(screen.queryAllByTestId(rowId)).toHaveLength(0);
   });
 
   it('takes its rows away after a refused refresh, and rows of other filters after any failure', async () => {

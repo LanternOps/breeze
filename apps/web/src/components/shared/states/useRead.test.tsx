@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ReadRegion } from './ReadRegion';
+import { orgScopeChanged } from '../../../lib/orgScopeStamp';
 import { readBody, useRead } from './useRead';
 
 const res = (status: number, body: unknown) => ({ ok: status < 300, status, json: async () => body }) as Response;
@@ -35,6 +36,25 @@ describe('useRead and ReadRegion', () => {
     await act(async () => answers['/c'](res(200, { name: 'third' })));
     await act(async () => answers['/b'](res(200, { name: 'second' })));
     expect(screen.getByText('third')).toBeInTheDocument();
+  });
+
+  it('drops a failure that comes too late, of another key and of an older read of the same one', async () => {
+    const fail: Array<(r: Response) => void> = [];
+    const get = vi.fn((url: string) => (url === '/slow'
+      ? new Promise<Response>((resolve) => { fail.push(resolve); })
+      : Promise.resolve(res(200, { name: 'there' }))));
+    const { rerender } = render(<Part url="/slow" get={get} keep />);
+    rerender(<Part url="/a" get={get} keep />);
+    expect(await screen.findByText('there')).toBeInTheDocument();
+    await act(async () => fail[0]!(res(403, {})));
+    expect(screen.getByText('there')).toBeInTheDocument();
+
+    rerender(<Part url="/slow" get={get} keep />);
+    fireEvent.click(screen.getByText('refresh'));
+    await act(async () => fail[2]!(res(200, { name: 'newer' })));
+    await act(async () => fail[1]!(res(500, {})));
+    expect(screen.getByText('newer')).toBeInTheDocument();
+    expect(screen.queryByTestId('names-stale')).toBeNull();
   });
 
   it('draws a failure as an error whose Retry reads again', async () => {
@@ -100,6 +120,16 @@ describe('useRead and ReadRegion', () => {
     it.each([[403, 'names-denied'], [404, 'names-error']])('keeps nothing after a %s', async (status, shown) => {
       await start(res(status, {}), { keep: true });
       expect(screen.getByTestId(shown)).toBeInTheDocument();
+      expect(screen.queryByText('first')).toBeNull();
+    });
+
+    it('keeps no data of the organization that was in view before', async () => {
+      const get = vi.fn().mockResolvedValueOnce(res(200, { name: 'first' })).mockResolvedValueOnce(res(500, {}));
+      render(<Part url="/a" get={get} keep />);
+      expect(await screen.findByText('first')).toBeInTheDocument();
+      orgScopeChanged();
+      fireEvent.click(screen.getByText('refresh'));
+      expect(await screen.findByTestId('names-error')).toBeInTheDocument();
       expect(screen.queryByText('first')).toBeNull();
     });
 

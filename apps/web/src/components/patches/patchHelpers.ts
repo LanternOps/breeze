@@ -1,5 +1,7 @@
 import type { Patch, PatchSeverity, PatchApprovalStatus, PatchInstallFailure } from './PatchList';
-import { DEFAULT_RING_FEATURE_UPDATES, type RingFeatureUpdates, type UpdateRingItem } from './UpdateRingList';
+import type { RingFeatureUpdates, UpdateRingItem } from './UpdateRingList';
+
+const DEFAULT_RING_FEATURE_UPDATES: RingFeatureUpdates = { mode: 'block' };
 
 const severityMap: Record<string, PatchSeverity> = {
   critical: 'critical',

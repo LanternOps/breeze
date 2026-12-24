@@ -51,20 +51,6 @@ const listIncidentInputSchema = listIncidentsSchema.omit({ page: true }).extend(
   offset: z.number().int().min(0).default(0),
 });
 
-/**
- * Org axis + exact-device axis + SITE axis, through the shared incident rules
- * (services/incidentAccess.ts) that GET /incidents/:id applies.
- *
- * An incident is reached only when it names at least one device the caller
- * may see. An incident naming no device of its organization (none named, or
- * every named device removed) is not attributable to any site, so a
- * site-restricted session and a device-bound agent run do not reach it here
- * (the REST doors show it to a site-restricted member). Reported as
- * not-found by callers, the same as a missing incident.
- *
- * The incident's device ids and timeline come back as the caller may see
- * them (`scopeIncidentsForCaller`, the narrowing every door applies).
- */
 const MAX_TIMELINE_ENTRIES = 100;
 
 /**
@@ -81,6 +67,20 @@ function newestTimeline(stored: (typeof incidents.$inferSelect)['timeline'] | nu
   };
 }
 
+/**
+ * Org axis + exact-device axis + SITE axis, through the shared incident rules
+ * (services/incidentAccess.ts) that GET /incidents/:id applies.
+ *
+ * An incident is reached only when it names at least one device the caller
+ * may see. An incident naming no device of its organization (none named, or
+ * every named device removed) is not attributable to any site, so a
+ * site-restricted session and a device-bound agent run do not reach it here
+ * (the REST doors show it to a site-restricted member). Reported as
+ * not-found by callers, the same as a missing incident.
+ *
+ * The incident's device ids and timeline come back as the caller may see
+ * them (`scopeIncidentsForCaller`, the narrowing every door applies).
+ */
 async function findIncidentWithAccess(incidentId: string, auth: AuthContext) {
   const [stored] = await db.select().from(incidents)
     .where(and(...incidentAccessConditions(incidentId, auth, { deviceLess: 'hidden' }))).limit(1);

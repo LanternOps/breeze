@@ -8,8 +8,8 @@ import { useTranslation } from 'react-i18next';
  * /orgs/partners fetch errored), so pages can tell a broken context apart from
  * an empty one. The store records the failure in `orgStore.error`; nothing else
  * surfaces it, which is exactly how a fetch failure used to render as a blank
- * page. Retry re-runs the resolution (partners first if we never got them, so
- * the auto-select can follow).
+ * page. Retry reads the organizations again, as the header does when it mounts:
+ * the list of partners is for the platform only, and any other user gets a 403.
  */
 export function OrgLoadFailedState({ error }: { error?: string | null }) {
   const { t } = useTranslation('common');
@@ -20,9 +20,7 @@ export function OrgLoadFailedState({ error }: { error?: string | null }) {
     if (retrying) return;
     setRetrying(true);
     try {
-      const store = useOrgStore.getState();
-      if (store.partners.length === 0) await store.fetchPartners();
-      else await store.fetchOrganizations();
+      await useOrgStore.getState().fetchOrganizations();
     } finally {
       setRetrying(false);
     }

@@ -8,6 +8,7 @@ vi.mock('./auth', () => ({
 import { fetchWithAuth } from './auth';
 import { getCurrentOrganization, MAX_RECENT_ORGS, useOrgStore } from './orgStore';
 import type { ServiceManagementMode } from './orgStore';
+import { orgScopeStamp } from '../lib/orgScopeStamp';
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
@@ -122,12 +123,28 @@ describe('org store', () => {
     expect(useOrgStore.getState().allOrgs).toBe(true);
     expect(useOrgStore.getState().lastOrgId).toBe('org-9');
 
+    useOrgStore.setState({ organizationsFailure: 'denied' });
+
     useOrgStore.getState().clearOrgContext();
 
+    expect(useOrgStore.getState().organizationsFailure).toBeNull();
     // A logout must not leave All-orgs / a stale lastOrgId for the next user.
     expect(useOrgStore.getState().allOrgs).toBe(false);
     expect(useOrgStore.getState().lastOrgId).toBeNull();
     expect(useOrgStore.getState().currentOrgId).toBeNull();
+  });
+
+  it('tells the shared parts when another organization is in view, and only then', () => {
+    let before = orgScopeStamp();
+    const moved = () => { const now = orgScopeStamp(); const up = now > before; before = now; return up; };
+    useOrgStore.getState().selectOrganization('org-1');
+    expect(moved()).toBe(true);
+    useOrgStore.setState({ isLoading: true, sites: [] });
+    expect(moved()).toBe(false);
+    useOrgStore.getState().setOrganization('');
+    expect(moved()).toBe(true);
+    useOrgStore.getState().setOrganization('org-2');
+    expect(moved()).toBe(true);
   });
 
   it('selecting a concrete org records it as lastOrgId and clears All-orgs', () => {

@@ -3,6 +3,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { fetchWithAuth, registerOrgIdProvider } from './auth';
 import { isGlobalScopeRoute } from '../lib/routeScope';
+import { orgScopeChanged } from '../lib/orgScopeStamp';
 import { fetchAllOrganizations } from '../lib/fetchAllOrganizations';
 import { fetchAllPages } from '../lib/fetchAllPages';
 import { sortByDisplayName } from '../lib/sortByDisplayName';
@@ -477,6 +478,10 @@ registerOrgIdProvider(() => {
     return null;
   }
   return useOrgStore.getState().currentOrgId;
+});
+
+useOrgStore.subscribe((now, before) => {
+  if (now.currentOrgId !== before.currentOrgId || now.currentPartnerId !== before.currentPartnerId || now.allOrgs !== before.allOrgs) orgScopeChanged();
 });
 
 // Helper to get current organization details
