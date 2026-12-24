@@ -93,8 +93,8 @@ BEGIN
 
   -- Read again under the locks: a save that was in flight has committed by now,
   -- and it replaced its link's rows, so the ids read before name nothing. Only
-  -- owners that are locked: a policy of any other owner came after the first
-  -- read, and its items are new ones.
+  -- owners that are locked: any other owner had no such item at the first read,
+  -- so what it has now was saved in between.
   SELECT COALESCE(array_agg(a.id ORDER BY a.id), ARRAY[]::uuid[]),
          COALESCE(array_agg(DISTINCT a.feature_link_id ORDER BY a.feature_link_id), ARRAY[]::uuid[])
     INTO changed_rows, changed_links

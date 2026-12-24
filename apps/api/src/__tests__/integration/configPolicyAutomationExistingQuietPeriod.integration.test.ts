@@ -369,6 +369,8 @@ describe('2027-02-28-210000 existing config-policy automations keep their rhythm
 
       const name = `quiet-migration-${crypto.randomUUID().slice(0, 8)}`;
       const migration = migrate(name);
+      // Handled from the start: a failure before the wait is reported below, by its own error.
+      const settled = Promise.allSettled([save, migration]);
       try {
         await vi.waitFor(async () => {
           const [session] = await getTestDb().execute(sql`
@@ -377,7 +379,9 @@ describe('2027-02-28-210000 existing config-policy automations keep their rhythm
           expect(session?.waits).toBe('Lock');
         }, { timeout: 10_000, interval: 50 });
       } finally {
+        // Nothing of this test may still write when the next one starts.
         commit();
+        await settled;
       }
       await save;
       expect(await migration).toEqual({ items: 1, links: 1 });
