@@ -14,6 +14,8 @@ import type { DeviceRow } from '../../lib/deviceList/types';
 import { DeviceListView, type DeviceMatchingHandler } from '../devices/list/DeviceListView';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import type { ActionTargets } from '../shared/list/types';
 import { useListSetChange } from '../shared/list/useListSetChange';
@@ -95,12 +97,12 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
   // --- Summary strip: totals over every device in scope, not the loaded page.
   const [summary, setSummary] = useState<ComplianceSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
-  const [summaryError, setSummaryError] = useState<string>();
+  // It stays while the totals are read again, so that its Retry keeps focus.
+  const [summaryFailure, setSummaryFailure] = useState<LoadError | null>(null);
   const summarySeq = useRef(0);
   const loadSummary = useCallback(async () => {
     const seq = ++summarySeq.current;
     setSummaryLoading(true);
-    setSummaryError(undefined);
     try {
       // The endpoint's own device rows are not used: one is the fewest it sends.
       const params = new URLSearchParams({ limit: '1' });
@@ -111,23 +113,23 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
         void navigateTo('/login', { replace: true });
         return;
       }
-      if (!response.ok) throw new Error(`patch compliance summary failed: ${response.status}`);
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const data = (await response.json())?.data;
       if (seq !== summarySeq.current) return;
       // An answer without the total must not read as an empty fleet.
       if (typeof data?.totalDevices !== 'number') throw new Error('patch compliance summary has no data');
       setSummary(parseComplianceSummary(data));
+      setSummaryFailure(null);
     } catch (err) {
       if (seq !== summarySeq.current) return;
-      console.error('[patches] the compliance summary failed to load', err);
       // Counts of another ring or organization must not stay beside this list.
       setSummary(null);
-      setSummaryError(stableT('patchComplianceView.errors.fetchData'));
+      setSummaryFailure(loadErrorFromThrown(err));
     } finally {
       if (seq === summarySeq.current) setSummaryLoading(false);
     }
     // currentOrgId: fetchWithAuth adds the switcher's organization to the request.
-  }, [ringId, currentOrgId, stableT]);
+  }, [ringId, currentOrgId]);
   useEffect(() => {
     void loadSummary();
   }, [loadSummary]);
@@ -280,11 +282,26 @@ export function PatchComplianceDeviceList({ ringId, onOpenJob, chosenPatchTitles
         onExport={() => void handleExport()}
         onRefresh={refresh}
       />
-      {[summaryError, exportError].filter(Boolean).map((message) => (
-        <div key={message} role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
-          {message}
+      <StateRegion label={t('patchesPage.tabs.compliance')}>
+        {summaryFailure?.kind === 'forbidden' ? (
+          <p role="alert" className="text-sm text-muted-foreground" data-testid="patch-compliance-summary-denied">
+            {t('patchComplianceView.errors.summary')} {t('common:shared.accessDenied.message')}
+          </p>
+        ) : summaryFailure ? (
+          <ReadFailed
+            variant="warning"
+            message={t('patchComplianceView.errors.summary')}
+            onRetry={loadSummary}
+            retrying={summaryLoading}
+            testId="patch-compliance-summary-failed"
+          />
+        ) : null}
+      </StateRegion>
+      {exportError && (
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+          {exportError}
         </div>
-      ))}
+      )}
       {exportSuccess && (
         <div role="status" className="rounded-md border border-green-500/40 bg-green-500/10 px-4 py-2 text-sm text-green-700">
           {exportSuccess}

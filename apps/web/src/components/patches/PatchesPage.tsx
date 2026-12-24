@@ -40,8 +40,9 @@ import { useVendorUpdatesGate } from '../../stores/featuresStore';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
 
@@ -126,7 +127,6 @@ export default function PatchesPage() {
   const { t } = useTranslation('patches');
   const { can, permissions } = usePermissions();
   const canScan = can('devices', 'execute'); // UX gate; POST /patches/scan requires devices.execute
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { organizations } = useOrgStore();
   // Reactive claims, not the one-shot getJwtClaims(): access tokens are never
   // persisted, so on a cold load the store is empty at first paint and only
@@ -291,11 +291,15 @@ export default function PatchesPage() {
   // Data
   const [rings, setRings] = useState<UpdateRingItem[]>([]);
   const [ringsLoading, setRingsLoading] = useState(true);
-  const [ringsError, setRingsError] = useState<string>();
+  const [ringsFailure, setRingsFailure] = useState<LoadError | null>(null);
+  const ringsReadSeq = useRef(0);
   const [patches, setPatches] = useState<Patch[]>([]);
   const [patchesLoading, setPatchesLoading] = useState(true);
-  const [patchesError, setPatchesError] = useState<string>();
-  const [sourceCounts, setSourceCounts] = useState<Record<string, number>>({});
+  const [patchesFailure, setPatchesFailure] = useState<LoadError | null>(null);
+  // The ring whose patches are in `patches`: rows of another ring never stay under a failure.
+  const patchesRing = useRef<string | null>(null);
+  // Null while no count is known, so that a chip never shows a zero nobody sent.
+  const [sourceCounts, setSourceCounts] = useState<Record<string, number> | null>(null);
   // Set when the walk brought back fewer patches than the API reported, i.e.
   // the list on screen is incomplete and the user must be told (#3157). The
   // cause decides the advice: hitting the fetch cap genuinely can't be resolved
@@ -339,24 +343,30 @@ export default function PatchesPage() {
   // ---- Data Fetching ----
 
   const fetchRings = useCallback(async () => {
+    const seq = ++ringsReadSeq.current;
     try {
       setRingsLoading(true);
-      setRingsError(undefined);
       const response = await fetchWithAuth('/update-rings');
+      if (seq !== ringsReadSeq.current) return;
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        throw new Error(t('patchesPage.errors.fetchRings'));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
       const data = await response.json();
+      if (seq !== ringsReadSeq.current) return;
       const ringData = asList(data);
       const normalized = Array.isArray(ringData)
         ? ringData.map((r: Record<string, unknown>) => normalizeRing(r))
         : [];
       setRings(normalized);
+      setRingsFailure(null);
     } catch (err) {
-      setRingsError(err instanceof Error ? err.message : t('patchesPage.errors.fetchRings'));
+      if (seq !== ringsReadSeq.current) return;
+      const failure = loadErrorFromThrown(err);
+      if (failure?.kind === 'forbidden') setRings([]);
+      setRingsFailure(failure);
     } finally {
-      setRingsLoading(false);
+      if (seq === ringsReadSeq.current) setRingsLoading(false);
     }
   }, []);
 
@@ -371,7 +381,7 @@ export default function PatchesPage() {
 
     try {
       setPatchesLoading(true);
-      setPatchesError(undefined);
+      setPatchesFailure(null);
       // Walk every page of the catalog, not just the first. PatchList sorts AND
       // paginates entirely client-side over this array (issue #1316), so
       // whatever isn't fetched here can never be searched, sorted, paged to, or
@@ -411,7 +421,7 @@ export default function PatchesPage() {
         if (isStale()) return;
         if (!response.ok) {
           if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-          throw new Error(stableT('patchesPage.errors.fetchPatches'));
+          throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
         }
         const data = await response.json();
         const patchData = asList(data, 'patches', 'items');
@@ -460,6 +470,7 @@ export default function PatchesPage() {
       // anomaly, and for rows dropped as duplicates.
       const shortOfTotal = reportedTotal !== null && collected.length < reportedTotal;
 
+      patchesRing.current = selectedRingId;
       setPatches(collected);
       setSourceCounts(counts ?? {});
       setPatchesIncomplete(
@@ -469,12 +480,18 @@ export default function PatchesPage() {
       );
     } catch (err) {
       if (isStale()) return;
-      setPatchesError(err instanceof Error ? err.message : stableT('patchesPage.errors.fetchPatches'));
+      const failure = loadErrorFromThrown(err);
+      if (failure?.kind === 'forbidden' || patchesRing.current !== selectedRingId) {
+        setPatches([]);
+        setSourceCounts(null);
+        setPatchesIncomplete(null);
+      }
+      setPatchesFailure(failure);
     } finally {
       // A superseded walk must not clear the spinner the newer walk turned on.
       if (!isStale()) setPatchesLoading(false);
     }
-  }, [selectedRingId, stableT]);
+  }, [selectedRingId]);
 
   useEffect(() => {
     fetchRings();
@@ -525,7 +542,7 @@ export default function PatchesPage() {
     showToast({ type: 'success', message: t('patchesPage.toast.bulkApproved', { count: ids.length }) });
   }, [t]);
 
-  // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError/ringsError
+  // NOTE: bulk-approve/decline and update-ring mutations intentionally use the inline bulkError
   // feedback pattern (aggregate/partial-success semantics + PatchList-owned error UI) rather than
   // runAction's per-call toast; what worked is reported once, with its count. This is a deliberate, valid feedback pattern — not a silent failure.
   // See spec 2026-05-15-ws-a-action-feedback-design.md (targeted scope; sweeping migration is a non-goal).
@@ -812,7 +829,6 @@ export default function PatchesPage() {
       return;
     }
     setRingSubmitting(true);
-    setRingsError(undefined);
     try {
       const url = isEditing ? `/update-rings/${editingRing.id}` : '/update-rings';
       await runAction({
@@ -842,16 +858,10 @@ export default function PatchesPage() {
       setRingModalOpen(false);
       setEditingRing(null);
     } catch (err) {
-      // runAction already toasted (and 401 already redirected). Keep the dialog
-      // open + actionable by also surfacing the message inline in the form area.
-      if (err instanceof ActionError && err.status === 401) return;
-      setRingsError(
-        err instanceof ActionError
-          ? err.message
-          : isEditing
-            ? t('patchesPage.errors.updateRing')
-            : t('patchesPage.errors.createRing')
-      );
+      // runAction already toasted (and 401 already redirected). The dialog stays open.
+      if (!(err instanceof ActionError)) {
+        showToast({ type: 'error', message: isEditing ? t('patchesPage.errors.updateRing') : t('patchesPage.errors.createRing') });
+      }
     } finally {
       setRingSubmitting(false);
     }
@@ -869,8 +879,7 @@ export default function PatchesPage() {
       setSelectedRingId((current) => (current === ring.id ? null : current));
       await fetchRings();
     } catch (err) {
-      if (err instanceof ActionError && err.status === 401) return;
-      setRingsError(err instanceof ActionError ? err.message : t('patchesPage.errors.deleteRing'));
+      if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('patchesPage.errors.deleteRing') });
     }
   };
 
@@ -957,7 +966,6 @@ export default function PatchesPage() {
               type="button"
               onClick={() => {
                 setEditingRing(null);
-                setRingsError(undefined);
                 setRingModalOpen(true);
               }}
               disabled={!canManageRings || partnerWideDenied}
@@ -1003,6 +1011,8 @@ export default function PatchesPage() {
             selectedRingId={selectedRingId}
             onChange={setSelectedRingId}
             loading={ringsLoading}
+            failure={ringsFailure}
+            onRetry={fetchRings}
           />
         </div>
       )}
@@ -1018,30 +1028,30 @@ export default function PatchesPage() {
               {RINGS_ACCESS_HINT}
             </div>
           )}
-          {ringsLoading ? (
-            <div className="flex items-center justify-center py-12">
-              <div className="text-center">
-                <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-                <p className="mt-4 text-sm text-muted-foreground">{t('patchesPage.loadingRings')}</p>
-              </div>
-            </div>
-          ) : ringsError && rings.length === 0 ? (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-              <p className="text-sm text-destructive">{ringsError}</p>
-              <button
-                type="button"
-                onClick={fetchRings}
-                className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                {t('patchesPage.actions.tryAgain')}
-              </button>
-            </div>
+          <StateRegion label={t('patchesPage.tabs.updateRings')} className="space-y-4">
+          {ringsLoading && rings.length === 0 ? (
+            <LoadingState layout="rows" label={t('patchesPage.loadingRings')} testId="update-rings-loading" />
+          ) : ringsFailure && rings.length === 0 ? (
+            <LoadErrorState
+              error={ringsFailure}
+              onRetry={() => void fetchRings()}
+              title={t('patchesPage.errors.fetchRingsSentence')}
+              testId="update-rings-failed"
+            />
           ) : (
+            <>
+            {ringsFailure && (
+              <ReadFailed
+                variant="warning"
+                message={t('patchList.errors.staleList', { message: t('patchesPage.errors.fetchRingsSentence') })}
+                onRetry={fetchRings}
+                testId="update-rings-stale"
+              />
+            )}
             <UpdateRingList
               rings={rings}
               onEdit={(ring) => {
                 setEditingRing(ring);
-                setRingsError(undefined);
                 setRingModalOpen(true);
               }}
               onDelete={handleRingDelete}
@@ -1051,7 +1061,9 @@ export default function PatchesPage() {
                 setActiveTab('patches');
               }}
             />
+            </>
           )}
+          </StateRegion>
         </div>
       )}
 
@@ -1118,8 +1130,11 @@ export default function PatchesPage() {
           <PatchList
             patches={sourceFilter === 'all' ? patches : patches.filter((p) => p.source === sourceFilter)}
             loading={patchesLoading}
-            error={patchesError}
+            error={patchesFailure}
             onRetry={fetchPatches}
+            hostFilter={sourceFilter === 'all' ? undefined : { clear: () => setSourceFilter('all') }}
+            onScan={canScan ? () => void handleScan() : undefined}
+            scanning={scanLoading}
             onReview={handleReview}
             onView={openPatchDetails}
             onDeploy={handleDeploy}
@@ -1166,8 +1181,12 @@ export default function PatchesPage() {
       {/* Read-only patch details (#9544) */}
       {activeTab === 'patches' && (
         <PatchDetailsDrawer
+          patchId={detailsPatchId}
           patch={detailsPatchId ? patches.find((p) => p.id === detailsPatchId) ?? null : null}
           rings={rings}
+          ringsLoading={ringsLoading}
+          ringsFailure={ringsFailure}
+          onRetryRings={fetchRings}
           onClose={closePatchDetails}
         />
       )}

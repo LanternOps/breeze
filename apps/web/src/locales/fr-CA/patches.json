@@ -57,6 +57,7 @@
     "emptyFiltered": "Aucun appareil ne correspond à vos filtres.",
     "errors": {
       "fetchData": "Impossible de récupérer les données de correctifs",
+      "summary": "Impossible de charger les totaux de tous les appareils.",
       "loadPendingPatches": "Impossible de charger les correctifs en attente pour les {{deviceId}}"
     },
     "actions": {
@@ -295,13 +296,16 @@
     "summary": "{{shown}} de {{total}} patchs",
     "searchPlaceholder": "Rechercher des correctifs...",
     "loading": "Chargement des correctifs...",
-    "empty": "Aucun patch trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
+    "emptyTitle": "Aucun correctif pour le moment",
+    "emptyDescription": "Les correctifs apparaissent ici dès qu’un appareil a été analysé à la recherche de mises à jour.",
+    "object": "correctifs",
     "vendorBy": "par {{vendor}}",
     "moreCves": "+{{count}} autres",
     "sortBy": "Trier par {{label}}",
     "errors": {
       "approvePatches": "Impossible d’approuver les correctifs",
       "declinePatches": "Impossible de refuser les correctifs",
+      "loadFailed": "Impossible de charger les correctifs.",
       "staleList": "{{message}} La liste précédemment chargée est affichée; elle peut être obsolète."
     },
     "severity": {
@@ -428,7 +432,6 @@
       "runScan": "Lancer Scan",
       "scanning": "En train de scanner...",
       "newRing": "Nouvel anneau",
-      "tryAgain": "Réessayer",
       "scan": "Analyser",
       "close": "Fermer",
       "saving": "Enregistrement...",
@@ -437,8 +440,7 @@
       "createRing": "Créer un anneau"
     },
     "errors": {
-      "fetchRings": "Impossible de récupérer les anneaux de mise à jour",
-      "fetchPatches": "Impossible de récupérer des correctifs",
+      "fetchRingsSentence": "Impossible de charger les anneaux de mise à jour.",
       "fetchJobs": "Échec de la récupération des tâches de correctifs",
       "partnerLevel": "Les approbations des correctifs sont gérées au niveau du partenaire",
       "approvePatches": "Impossible d’approuver les correctifs",
@@ -767,6 +769,9 @@
   },
   "patchDetails": {
     "unknown": "Inconnu",
+    "heading": "Détails du correctif",
+    "object": "correctif",
+    "loadFailed": "Impossible de charger le correctif.",
     "source": "Origine",
     "packageId": "KB / ID de paquet",
     "severity": "Gravité",

@@ -1,6 +1,10 @@
 import { useTranslation } from 'react-i18next';
 import { isNonWindowsFeatureUpdate } from '@breeze/shared';
+import { fetchWithAuth } from '../../stores/auth';
 import { Drawer } from '../shared/Drawer';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead, type LoadError } from '../shared/states';
+import { normalizePatch } from './patchHelpers';
 import '../../lib/i18n';
 import { formatDateOnly, parseDateOnly } from '../../lib/dateOnly';
 import type { Patch } from './PatchList';
@@ -68,10 +72,25 @@ function formatDate(value: string | Date): string {
 }
 
 type Props = {
+  /** The patch the address names, or null while the drawer is closed. */
+  patchId: string | null;
+  /** That patch in the loaded list; one that is not there is read by its id. */
   patch: Patch | null;
   rings: UpdateRingItem[];
+  ringsLoading?: boolean;
+  ringsFailure?: LoadError | null;
+  onRetryRings?: () => unknown;
   onClose: () => void;
 };
+
+async function readPatch(patchId: string, signal: AbortSignal): Promise<Patch> {
+  const response = await fetchWithAuth(`/patches/${encodeURIComponent(patchId)}`, { signal });
+  // The server refuses an id that no patch can have: a broken link, not a fault.
+  if (response.status === 400) throw { kind: 'notFound', retryable: false } satisfies LoadError;
+  const body = await readBody<Record<string, unknown> | null>(response);
+  if (body?.id !== patchId) throw new Error('patch details: the answer names no such patch');
+  return normalizePatch(body, 0);
+}
 
 function Fact({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
@@ -82,14 +101,39 @@ function Fact({ label, children, testId }: { label: string; children: React.Reac
   );
 }
 
-export default function PatchDetailsDrawer({ patch, rings, onClose }: Props) {
+export default function PatchDetailsDrawer({ patchId, patch: listed, onClose, ...ringProps }: Props) {
   const { t } = useTranslation('patches');
-  if (!patch) return null;
+  const read = useRead(listed ? null : patchId, readPatch);
+  if (!patchId) return null;
 
+  const patch = listed ?? read.data;
+  return (
+    <Drawer open onClose={onClose} title={patch?.title ?? t('patchDetails.heading')} width="max-w-xl" dataTestId="patch-details-drawer">
+      <StateRegion label={t('patchDetails.heading')} className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        {patch ? (
+          <PatchFacts patch={patch} {...ringProps} />
+        ) : read.error?.kind === 'notFound' ? (
+          <NotFoundState object={t('patchDetails.object')} homeHref="#patches" testId="patch-details-not-found" />
+        ) : read.error ? (
+          <LoadErrorState
+            error={read.error}
+            onRetry={read.reload}
+            title={t('patchDetails.loadFailed')}
+            testId="patch-details-failed"
+          />
+        ) : (
+          <LoadingState layout="block" label={t('patchDetails.heading')} testId="patch-details-loading" />
+        )}
+      </StateRegion>
+    </Drawer>
+  );
+}
+
+function PatchFacts({ patch, rings, ringsLoading, ringsFailure, onRetryRings }: Omit<Props, 'patchId' | 'patch' | 'onClose'> & { patch: Patch }) {
+  const { t } = useTranslation('patches');
   const unknown = t('patchDetails.unknown');
   return (
-    <Drawer open onClose={onClose} title={patch.title} width="max-w-xl" dataTestId="patch-details-drawer">
-      <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+    <>
         <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Fact label={t('patchDetails.source')} testId="patch-details-source">{patch.source}</Fact>
           <Fact label={t('patchDetails.packageId')} testId="patch-details-package-id">{patch.packageId || patch.externalId || unknown}</Fact>
@@ -112,7 +156,30 @@ export default function PatchDetailsDrawer({ patch, rings, onClose }: Props) {
         <section>
           <h3 className="text-sm font-semibold">{t('patchDetails.rings.title')}</h3>
           <p className="mt-1 text-xs text-muted-foreground">{t('patchDetails.rings.note')}</p>
-          {rings.length === 0 ? (
+          <StateRegion label={t('patchDetails.rings.title')}>
+          {ringsFailure && rings.length > 0 && (
+            <div className="mt-3">
+              <ReadFailed
+                variant="warning"
+                message={t('patchList.errors.staleList', { message: t('patchesPage.errors.fetchRingsSentence') })}
+                onRetry={() => onRetryRings?.()}
+                testId="patch-details-rings-stale"
+              />
+            </div>
+          )}
+          {rings.length === 0 && ringsLoading ? (
+            <div className="mt-3"><LoadingState layout="block" testId="patch-details-rings-loading" /></div>
+          ) : rings.length === 0 && ringsFailure ? (
+            <div className="mt-3">
+              <LoadErrorState
+                error={ringsFailure}
+                onRetry={() => void onRetryRings?.()}
+                title={t('patchesPage.errors.fetchRingsSentence')}
+                size="sm"
+                testId="patch-details-rings-failed"
+              />
+            </div>
+          ) : rings.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">{t('patchDetails.rings.none')}</p>
           ) : (
             <ul className="mt-3 space-y-2">
@@ -142,8 +209,8 @@ export default function PatchDetailsDrawer({ patch, rings, onClose }: Props) {
               })}
             </ul>
           )}
+          </StateRegion>
         </section>
-      </div>
-    </Drawer>
+    </>
   );
 }

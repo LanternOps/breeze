@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
 import { FilterSelect } from '../shared/FilterSelect';
+import ReadFailed from '../shared/ReadFailed';
+import { EmptyState, LoadErrorState, LoadingState, NoMatchState, StateRegion, type LoadError } from '../shared/states';
 import { formatDateOnly } from '../../lib/dateOnly';
 import { usePatchSelection } from './usePatchSelection';
 import { PatchBulkApproveDialog } from './PatchBulkApproveDialog';
@@ -102,8 +104,14 @@ type PatchListProps = {
   /** Initial rows-per-page; user can change it via the page-size selector. */
   initialPageSize?: number;
   loading?: boolean;
-  error?: string;
-  onRetry?: () => void;
+  /** Why the patches could not be read. */
+  error?: LoadError | null;
+  onRetry?: () => unknown;
+  /** A filter the page applied before passing `patches`. */
+  hostFilter?: { clear(): void };
+  /** The next step while there are no patches at all. */
+  onScan?: () => void;
+  scanning?: boolean;
   /** Loads the devices behind a row's outstanding count (#8728). The Devices
    * column only renders when this is given — the ring view has no count. */
   loadPatchDevices?: LoadPatchDevices;
@@ -209,6 +217,9 @@ export default function PatchList({
   loading,
   error,
   onRetry,
+  hostFilter,
+  onScan,
+  scanning,
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
@@ -266,6 +277,15 @@ export default function PatchList({
       return matchesQuery && matchesSeverity && matchesStatus && matchesOs && matchesSource;
     });
   }, [patches, query, severityFilter, statusFilter, osFilter, sourceFilter]);
+
+  const filtered = query.trim() !== '' || hostFilter !== undefined
+    || [severityFilter, statusFilter, osFilter, sourceFilter].some((value) => value !== 'all');
+  const clearFilters = () => {
+    setQuery('');
+    for (const reset of [setSeverityFilter, setStatusFilter, setOsFilter, setSourceFilter]) reset('all');
+    hostFilter?.clear();
+    setCurrentPage(1);
+  };
 
   const sortedPatches = useMemo(() => {
     if (!sortKey) return filteredPatches;
@@ -580,9 +600,11 @@ export default function PatchList({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h2 className="text-lg font-semibold">{t('patchList.title')}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t('patchList.summary', { shown: filteredPatches.length, total: patches.length })}
-          </p>
+          {!(patches.length === 0 && (loading || error)) && (
+            <p className="text-sm text-muted-foreground">
+              {t('patchList.summary', { shown: filteredPatches.length, total: patches.length })}
+            </p>
+          )}
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center flex-wrap">
           <div className="relative">
@@ -782,49 +804,45 @@ export default function PatchList({
         </div>
       )}
 
-      {/* A failed refresh leaves the PREVIOUS list on screen (PatchesPage only
-          commits `patches` on a fully successful walk). The full-page error
-          state below only renders when there's nothing to show, so without this
-          banner a failed reload — switching rings, hitting Refresh, a mid-walk
-          page failing — would silently display stale rows, potentially from a
-          different ring, with no indication anything went wrong (#3157). */}
+      <StateRegion label={t('patchList.title')}>
+      {/* A failed refresh leaves the previous rows of the same ring on screen, so it says so. */}
       {!loading && error && patches.length > 0 && (
-        <div
-          data-testid="patch-list-stale-error"
-          className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive"
-        >
-          <span>{t('patchList.errors.staleList', { message: error })}</span>
-          {onRetry && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="ml-auto rounded-md border border-destructive/40 px-2 py-1 text-xs font-medium hover:bg-destructive/20"
-            >
-              {t('patchList.actions.tryAgain')}
-            </button>
-          )}
+        <div className="mt-4">
+          <ReadFailed
+            variant="warning"
+            message={t('patchList.errors.staleList', { message: t('patchList.errors.loadFailed') })}
+            onRetry={() => onRetry?.()}
+            testId="patch-list-stale-error"
+          />
         </div>
       )}
 
       {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="text-center">
-            <Loader2 className="mx-auto h-8 w-8 animate-spin text-muted-foreground" />
-            <p className="mt-4 text-sm text-muted-foreground">{t('patchList.loading')}</p>
-          </div>
-        </div>
+        <div className="mt-6"><LoadingState layout="rows" columns={6} label={t('patchList.loading')} testId="patch-list-loading" /></div>
       ) : error && patches.length === 0 ? (
-        <div className="mt-6 rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-          {onRetry && (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              {t('patchList.actions.tryAgain')}
-            </button>
-          )}
+        <div className="mt-6">
+          <LoadErrorState error={error} onRetry={() => onRetry?.()} title={t('patchList.errors.loadFailed')} testId="patch-list-failed" />
+        </div>
+      ) : sortedPatches.length === 0 && filtered ? (
+        <div className="mt-6"><NoMatchState object={t('patchList.object')} onClearFilters={clearFilters} testId="patch-list-no-match" /></div>
+      ) : sortedPatches.length === 0 ? (
+        <div className="mt-6">
+          <EmptyState
+            title={t('patchList.emptyTitle')}
+            description={t('patchList.emptyDescription')}
+            testId="patch-list-empty"
+            action={onScan && (
+              <button
+                type="button"
+                onClick={onScan}
+                disabled={scanning}
+                data-testid="patch-list-empty-scan"
+                className="inline-flex items-center rounded-md border bg-background px-3 text-sm font-medium hover:bg-muted disabled:opacity-50"
+              >
+                {scanning ? t('patchesPage.actions.scanning') : t('patchesPage.actions.runScan')}
+              </button>
+            )}
+          />
         </div>
       ) : (
         <ResponsiveTable
@@ -887,14 +905,7 @@ export default function PatchList({
               </tr>
             </thead>
             <tbody className="divide-y">
-              {paginatedPatches.length === 0 ? (
-                <tr>
-                  <td colSpan={loadPatchDevices ? 9 : 8} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                    {t('patchList.empty')}
-                  </td>
-                </tr>
-              ) : (
-                paginatedPatches.map(patch => {
+              {paginatedPatches.map(patch => {
                   const isSelected = selectedIds.has(patch.id);
 
                   return (
@@ -951,20 +962,12 @@ export default function PatchList({
                       <td className="px-4 py-3">{renderRowActions(patch)}</td>
                     </tr>
                   );
-                })
-              )}
+                })}
             </tbody>
           </table>
           }
           cards={
-            paginatedPatches.length === 0 ? (
-              <DataCard>
-                <p className="py-2 text-center text-sm text-muted-foreground">
-                  {t('patchList.empty')}
-                </p>
-              </DataCard>
-            ) : (
-              paginatedPatches.map(patch => {
+            paginatedPatches.map(patch => {
                 const isSelected = selectedIds.has(patch.id);
                 return (
                   <DataCard key={patch.id} className={isSelected ? 'bg-primary/5' : undefined}>
@@ -1007,10 +1010,10 @@ export default function PatchList({
                   </DataCard>
                 );
               })
-            )
           }
         />
       )}
+      </StateRegion>
 
       {!loading && !(error && patches.length === 0) && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">

@@ -1,6 +1,8 @@
 import { ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion, type LoadError } from '../shared/states';
 
 export type UpdateRing = {
   id: string;
@@ -15,6 +17,9 @@ type RingSelectorProps = {
   selectedRingId: string | null;
   onChange: (ringId: string | null) => void;
   loading?: boolean;
+  /** Why the rings could not be read: without it a choice of "all rings" reads as if there were none. */
+  failure?: LoadError | null;
+  onRetry?: () => unknown;
   className?: string;
 };
 
@@ -23,13 +28,15 @@ export default function RingSelector({
   selectedRingId,
   onChange,
   loading,
+  failure,
+  onRetry,
   className,
 }: RingSelectorProps) {
   const { t } = useTranslation('patches');
   const sorted = [...rings].sort((a, b) => a.ringOrder - b.ringOrder);
 
   return (
-    <div className={cn('flex items-center gap-2', className)}>
+    <StateRegion label={t('ringSelector.label')} className={cn('flex flex-wrap items-center gap-2', className)}>
       <label htmlFor="patch-ring-selector" className="text-sm font-medium text-muted-foreground whitespace-nowrap">
         {t('ringSelector.label')}
       </label>
@@ -54,6 +61,18 @@ export default function RingSelector({
         </select>
         <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
       </div>
-    </div>
+      {failure?.kind === 'forbidden' ? (
+        <p role="alert" className="text-xs text-muted-foreground" data-testid="patch-ring-selector-denied">
+          {t('patchesPage.errors.fetchRingsSentence')} {t('common:shared.accessDenied.message')}
+        </p>
+      ) : failure && onRetry ? (
+        <ReadFailed
+          message={t('patchesPage.errors.fetchRingsSentence')}
+          onRetry={onRetry}
+          retrying={loading}
+          testId="patch-ring-selector-failed"
+        />
+      ) : null}
+    </StateRegion>
   );
 }
