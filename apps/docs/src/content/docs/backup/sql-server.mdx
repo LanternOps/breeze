@@ -99,7 +99,7 @@ For example, with a weekly full backup, daily differentials, and 30 days of rete
 
 Such a backup is removed by the first cleanup after the last backup that needs it has expired. No backup is kept for one that has expired itself, or for a log backup that cannot be restored anyway because a log backup before it is missing.
 
-The newest full backup of a database always stays until the next one has taken its place, however old it is. A copy-only full backup keeps nothing and is not kept: it expires as usual. For a backup made by an older agent that did not report log positions, Breeze goes by time and keeps the newest full backup taken before it, with the log backups since.
+The newest full backup of a database always stays until the next one has taken its place, however old it is. A copy-only full backup keeps nothing and is not kept: it expires as usual. For a backup made by an older agent that did not report log positions, Breeze goes by time: a differential backup keeps the newest full backup taken before it, and a log backup keeps nothing.
 
 ---
 

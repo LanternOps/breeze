@@ -195,14 +195,17 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
     expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
   });
 
-  it('does not hold the backups of an older agent without end while new logs keep coming', async () => {
+  it('holds the logs of an older agent only for a later log that has its positions', async () => {
     await add('F1', 'full', null, { age: 40 });
     await add('L1', 'log', null, { age: 39 });
     await add('F2', 'full', null, { age: 35 });
     await add('L2', 'log', null, { age: 34 });
     await add('L3', 'log', null, { age: 1 });
+    await log('L4', 100, 110, { age: 0.5 });
     expect(await cleanup()).toMatchObject({ deleted: 2, skippedNeededBackup: 2 });
-    expect(await left()).toEqual(['L3', 'L2', 'F2']);
+    expect(await left()).toEqual(['L4', 'L3', 'L2', 'F2']);
+    await getTestDb().delete(backupSnapshots).where(sql`snapshot_id like 'L4--%'`);
+    expect(await cleanup()).toMatchObject({ deleted: 2, skippedNeededBackup: 0 });
   });
 
   it('keeps the newest full backup by its chain, and what the last restore point needs', async () => {

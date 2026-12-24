@@ -25,10 +25,12 @@ import {
  * restored with it and not without it. So another full backup, or a
  * differential on one, takes over for the logs after it; and a differential is
  * not needed while the full backup and all logs are there. A gap in the logs
- * ends the sequence: nothing is held for a backup behind it. For backups of
- * older agents, which do not say their positions, the order in time decides:
- * a differential needs the newest full backup before it, and a log backup that
- * one and every log backup since.
+ * ends the sequence: nothing is held for a backup behind it.
+ *
+ * Backups of older agents do not say their positions. A differential among
+ * them needs the newest full backup before it in time. A log backup among them
+ * needs nothing, because nothing tells what it continues; but between a start
+ * and a later log backup that has its positions it counts, by its time.
  *
  * A copy-only full backup is outside the chain (services/mssqlBackupChain.ts):
  * it is not held, and takes over for nothing.
@@ -118,7 +120,7 @@ function restoredThrough(id: string, ordered: StoredBackup[], fulls: StoredBacku
     }
     reached = backup.last;
     if (backup.id === id) used = true;
-    else if (used) through.push(backup);
+    else if (used && (backup.type !== 'log' || (backup.first !== null && backup.last !== null))) through.push(backup);
   }
   return through;
 }
