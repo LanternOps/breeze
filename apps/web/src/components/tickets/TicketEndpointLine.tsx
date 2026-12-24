@@ -46,7 +46,12 @@ export default function TicketEndpointLine({ deviceId, deviceHostname, endpoint,
   // count (never truncated), then up/down, then who is signed in (cut first).
   const parts: string[] = [];
   if (status) parts.push(tDevices(/* i18n-dynamic */ `deviceList.statuses.full.${status}`));
-  if (device && online && endpoint.session) parts.push(user ? t('ticketFocus.endpoint.userSignedIn', { user }) : t('ticketFocus.endpoint.nobodySignedIn'));
+  if (device && online && endpoint.session) {
+    parts.push(user ? t('ticketFocus.endpoint.userSignedIn', { user })
+      // Not read is not "nobody"; the full panel has the Retry.
+      : endpoint.session.failed ? `${t('ticketFocus.endpoint.signedIn')}: ${t('common:stateParts.missing.unknown')}`
+      : t('ticketFocus.endpoint.nobodySignedIn'));
+  }
   if (device && !online && lastSeen) parts.push(formatTimeAgo(lastSeen));
 
   return (

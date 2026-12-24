@@ -178,6 +178,7 @@ const SPECIAL: Record<string, OrgMergePolicy> = {
   // aborts on 23505 and a dedupe-DELETE would silently destroy a working
   // integration. The executor renames the loser's colliding slug in-grammar and
   // rewrites every child's qualified_name, which embeds it.
+  patch_install_outcomes: { kind: 'custom', note: 'repoint org_id, and with it patch_version_holds.limited_to_org_id of the holds these rows evidenced' },
   tool_sources: { kind: 'custom', note: 'rename a loser source whose slug collides with a survivor source (suffix stays inside tool_sources_slug_chk), rewrite the affected tool_source_tools.qualified_name values, then repoint org_id — so no registration is silently dropped' },
   tool_source_tools: { kind: 'custom', note: 'repoint org_id alongside the parent source; the owner-guard constraint trigger is deferred for the merge transaction, so parent and child may move in separate statements' },
 
@@ -1279,7 +1280,6 @@ const REPOINT_TABLES: readonly string[] = [
   "patch_compliance_reports",
   // Third-party patch outcomes (#14129): plain repoint. Its unique key leads with
   // reported_by_command_id (one device's command), so it cannot collide across orgs.
-  "patch_install_outcomes",
   "patch_jobs",
   "pax8_company_mappings",
   "pax8_contract_line_links",

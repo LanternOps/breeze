@@ -8,6 +8,9 @@ import { deviceLabelWithHostname } from '@/lib/deviceDisplayLabel';
 import ConnectDesktopButton from '../remote/ConnectDesktopButton';
 import { formatIdle } from '../devices/DeviceUserIdleStat';
 import DeviceMenu from '../devices/DeviceMenu';
+import ReadFailed from '../shared/ReadFailed';
+import { MissingValue } from '../shared/states/MissingValue';
+import { StateRegion } from '../shared/states/StateRegion';
 import TicketAlertRow, { type TicketAlertActions } from './TicketAlertRow';
 import { useTicketEndpoint, type TicketEndpoint } from './useTicketEndpoint';
 import { TicketDeviceEditor } from './TicketDeviceEditor';
@@ -62,7 +65,7 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
   // One read of the device, shared with the narrow-width endpoint line when
   // the host supplies it.
   const own = useTicketEndpoint(endpoint ? null : deviceId, canReadDevice);
-  const { state, session, alerts, refreshDevice } = endpoint ?? own;
+  const { state, session, alerts, refreshDevice, retryDevice, refreshSession, refreshAlerts } = endpoint ?? own;
   const record = state.kind === 'ready' ? state.record : undefined;
 
   const editor = !readOnly && (
@@ -97,7 +100,8 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
     : [osName, device.osVersion].filter(Boolean).join(' ');
 
   return (
-    <section className="space-y-2" data-testid="ticket-workbench-device" aria-label={t('common:labels.device')}>
+    <section data-testid="ticket-workbench-device" aria-label={t('common:labels.device')}>
+      <StateRegion label={t('common:labels.device')} className="space-y-2">
       {/* The name on its own line, wrapping to two before any ellipsis; the
           status line carries Remote in. */}
       <a
@@ -155,7 +159,12 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
         </div>
       )}
       {live && state.kind === 'failed' && (
-        <p className="text-xs text-muted-foreground" data-testid="ticket-endpoint-failed">{t('ticketFocus.endpoint.loadFailed')}</p>
+        <ReadFailed
+          message={t('ticketFocus.endpoint.loadFailed')}
+          onRetry={() => retryDevice?.()}
+          testId="ticket-endpoint-failed"
+          retryTestId="ticket-endpoint-retry"
+        />
       )}
 
       {device && (
@@ -168,14 +177,29 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
           )}
           <div className="flex gap-2">
             <dt className="w-20 shrink-0 text-muted-foreground">{t('ticketFocus.endpoint.signedIn')}</dt>
-            <dd className="min-w-0 truncate" data-testid="ticket-endpoint-user">
-              {session === null
-                ? <span className="text-muted-foreground">…</span>
-                : session.value
-                  ? `${session.value.username} · ${formatIdle(session.value, tDevices)}`
-                  : session.failed && device.lastUser
-                    ? t('ticketFocus.endpoint.lastUser', { user: device.lastUser })
-                    : <span className="text-muted-foreground">{t('ticketFocus.endpoint.nobodySignedIn')}</span>}
+            <dd className="min-w-0" data-testid="ticket-endpoint-user">
+              <StateRegion label={t('ticketFocus.endpoint.signedIn')}>
+                <p className="truncate">
+                  {session === null
+                    ? <span className="text-muted-foreground">…</span>
+                    : session.value
+                      ? `${session.value.username} · ${formatIdle(session.value, tDevices)}`
+                      : !session.failed
+                        ? <span className="text-muted-foreground">{t('ticketFocus.endpoint.nobodySignedIn')}</span>
+                        : device.lastUser
+                          ? t('ticketFocus.endpoint.lastUser', { user: device.lastUser })
+                          : <MissingValue reason="unknown" />}
+                </p>
+                {session?.denied && <p className="text-muted-foreground">{t('common:shared.accessDenied.message')}</p>}
+                {session?.failed && !session.denied && (
+                  <ReadFailed
+                    message={t('ticketFocus.endpoint.sessionFailed')}
+                    onRetry={() => refreshSession?.()}
+                    testId="ticket-endpoint-session-failed"
+                    retryTestId="ticket-endpoint-session-retry"
+                  />
+                )}
+              </StateRegion>
             </dd>
           </div>
           {device.uptimeSeconds !== null && online && (
@@ -191,12 +215,19 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
       )}
 
       {device && (
-        <div>
+        <StateRegion label={t('ticketFocus.endpoint.activeAlerts')}>
           <h4 className="text-xs text-muted-foreground">{t('ticketFocus.endpoint.activeAlerts')}</h4>
           {alerts === null ? (
             <div className="mt-1 h-3 w-1/2 animate-pulse rounded bg-muted" />
           ) : alerts === 'failed' ? (
-            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="ticket-endpoint-alerts-failed">{t('ticketFocus.endpoint.alertsFailed')}</p>
+            <ReadFailed
+              message={t('ticketFocus.endpoint.alertsFailed')}
+              onRetry={() => refreshAlerts?.()}
+              testId="ticket-endpoint-alerts-failed"
+              retryTestId="ticket-endpoint-alerts-retry"
+            />
+          ) : alerts === 'denied' ? (
+            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="ticket-endpoint-alerts-denied">{t('common:shared.accessDenied.message')}</p>
           ) : alerts.length === 0 ? (
             <p className="mt-0.5 text-xs text-muted-foreground" data-testid="ticket-endpoint-no-alerts">{t('ticketFocus.endpoint.noAlerts')}</p>
           ) : (
@@ -213,10 +244,11 @@ export default function TicketEndpointPanel({ deviceId, deviceHostname, orgId, h
               ))}
             </ul>
           )}
-        </div>
+        </StateRegion>
       )}
 
       {editor}
+      </StateRegion>
     </section>
   );
 }

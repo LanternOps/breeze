@@ -1885,6 +1885,23 @@ const mergeAutomationResourceBindings: CustomMergeExecutor = async (loser, survi
 });
 
 // ---------------------------------------------------------------------------
+// patch_install_outcomes — the evidence of automatic version holds. A hold
+// limited to the loser follows it, or the moved devices would lose the hold and
+// the survivor's next report would read as a second org's.
+// patch_version_holds is keyed by partner, so this cannot collide.
+// ---------------------------------------------------------------------------
+const mergePatchInstallOutcomes: CustomMergeExecutor = async (loser, survivor) => {
+  await run(sql`
+    UPDATE patch_version_holds SET limited_to_org_id = ${uuid(survivor)}, updated_at = now()
+     WHERE limited_to_org_id = ${uuid(loser)}`);
+  return {
+    moved: await run(sql`UPDATE patch_install_outcomes SET org_id = ${uuid(survivor)} WHERE org_id = ${uuid(loser)}`),
+    dropped: 0,
+    notes: [],
+  };
+};
+
+// ---------------------------------------------------------------------------
 // tool_sources / tool_source_tools — Tool catalog W01 (#5215 / #5216).
 //
 // `tool_sources_org_slug_uq (org_id, slug) WHERE org_id IS NOT NULL` lets two
@@ -2199,6 +2216,7 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   ...autopayMergeExecutors,
   caller_verification_subject_bindings: moveBindings,
   automation_resource_bindings: mergeAutomationResourceBindings,
+  patch_install_outcomes: mergePatchInstallOutcomes,
   tool_sources: mergeToolSources,
   tool_source_tools: mergeToolSourceTools,
   flows: mergeFlows,

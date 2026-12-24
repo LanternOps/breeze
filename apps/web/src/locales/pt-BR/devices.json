@@ -2316,7 +2316,9 @@
     },
     "activePolicies": "Políticas ativas",
     "emptyEvents": "Nenhum evento de periférico registrado para este dispositivo.",
+    "eventsLoadFailed": "Não foi possível carregar os eventos de periféricos",
     "emptyPolicies": "Nenhuma política de periféricos ativa.",
+    "policiesLoadFailed": "Não foi possível carregar as políticas de periféricos",
     "eventTypes": {
       "blocked": "Bloqueado",
       "connected": "Conectado",
@@ -2348,7 +2350,7 @@
     "duration": "Duração: {{duration}}",
     "empty": "Nenhuma execução de playbook encontrada para este dispositivo.",
     "emptyHelp": "Os playbooks podem ser acionados pelo Breeze AI para automatizar tarefas de correção.",
-    "loading": "Carregando histórico de playbooks...",
+    "loadFailed": "Não foi possível carregar o histórico de playbooks",
     "noStepResults": "Nenhum resultado de etapa registrado.",
     "rollbackExecuted": "O rollback foi executado",
     "status": {
@@ -2665,7 +2667,7 @@
     "emptyStatus": "Nenhuma vulnerabilidade com status {{status}} neste dispositivo.",
     "errors": {
       "acceptRisk": "Falha ao aceitar o risco",
-      "load": "Falha ao carregar as vulnerabilidades",
+      "load": "Não foi possível carregar as vulnerabilidades",
       "mitigate": "Falha ao mitigar a vulnerabilidade",
       "reopen": "Falha ao reabrir a vulnerabilidade",
       "scheduleRemediation": "Falha ao agendar a correção"
@@ -2796,6 +2798,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Número de dispositivos: {{total}}. A lista não mostrou todos, por isso podem pertencer a várias organizações.",
     "confirmScriptRun": "Confirmar execução do script",
     "emptyDescription": "Comece adicionando seu primeiro dispositivo. O instalador e a chave de registro são gerados automaticamente.",
+    "filterChoices": {
+      "failed": "Não foi possível carregar estas opções de filtro: {{names}}.",
+      "denied": "Você não tem permissão para ver estas opções de filtro: {{names}}.",
+      "orgs": "organizações",
+      "sites": "locais",
+      "groups": "grupos de dispositivos"
+    },
     "gridView": "Visualização em grade",
     "listView": "Visualização em lista",
     "maintenanceVerb": {
@@ -3748,7 +3757,6 @@
     "empty": "Nenhum script disponível",
     "emptySearch": "Nenhum script corresponde à sua pesquisa",
     "errors": {
-      "fetch": "Falha ao buscar os scripts",
       "load": "Falha ao carregar os scripts"
     },
     "generalCategory": "Geral",
@@ -4348,6 +4356,7 @@
     "targetSitePlaceholder": "Escolha um local",
     "loadingSites": "Carregando locais…",
     "noSites": "Esta organização não tem locais.",
+    "sitesFailed": "Não foi possível carregar os locais desta organização.",
     "noOrgs": "Nenhuma organização pode receber dispositivos.",
     "possession": "Confirmei por outro canal que esta máquina pertence a este cliente",
     "collisionHeading": "Já existe um dispositivo com este nome de host nesse local.",

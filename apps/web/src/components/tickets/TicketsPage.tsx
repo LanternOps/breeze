@@ -26,7 +26,12 @@ import { holds, withCondition } from '../shared/filter/filterGroup';
 import { fieldLookup } from '../shared/filter/fieldLookup';
 import { ticketFilterFields } from './ticketFilterCatalog';
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
+import AccessDenied from '../shared/AccessDenied';
+import { EmptyState } from '../shared/EmptyState';
+import { ErrorState } from '../shared/states/ErrorState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
 import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import TicketBulkBar, { MAX_BULK_TICKETS } from './TicketBulkBar';
 import { TicketFocusStrip, TicketNextOffer } from './TicketFocusStrip';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -156,7 +161,8 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
   const [pageSize, setPageSize] = useState<ListPageSize>(100);
   const [stats, setStats] = useState<{ open: number; unassigned: number; mine: number; breached: number; atRisk?: number } | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  // `title`: what could not be read; under a refused site, that it is the site.
+  const [error, setError] = useState<LoadError & { title: string }>();
   // A site in the hash holds every read until it resolves under its own
   // organization; an unreadable site holds them until the user removes it.
   // The page's own hash naming a site the hook has not taken up yet (Back to a
@@ -177,7 +183,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     routeTicketId,
     access: {
       review: orgScope ? false : reviewOffered ? reviewAvailable && true : siteStatus === 'reading' ? null : false,
-      // Not known: the server decides, and a refusal is shown with Retry.
+      // Not known: the server decides, and a refusal is shown.
       archived: permissions ? canManage : true,
     },
   });
@@ -310,28 +316,32 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
       const res = await fetchWithAuth(`/tickets?${ticketQuery}`);
       if (!res.ok) {
         if (res.status === 401) { void navigateTo(loginPathWithNext(), { replace: true }); return; }
-        // A site-filtered read the server refuses is a state to show, with no
-        // rows; never a reason to read again without the site.
-        if ((res.status === 403 || res.status === 404) && new URLSearchParams(ticketQuery).has('siteId')) {
-          if (seq === fetchSeq.current) { setTickets([]); setLoadedQuery(null); }
-          throw new Error(stableT(res.status === 403 ? 'common:shared.siteScope.forbidden' : 'common:shared.siteScope.notFound'));
-        }
-        throw new Error(stableT('ticketsPage.loadFailed'));
+        throw loadErrorFromStatus(res.status, await res.json().catch(() => null));
       }
       const body = await res.json();
       if (seq !== fetchSeq.current) return;
       // Opening a deep link can mark the thread before this older list response lands.
       // An answer without a list is a failed read, never an empty queue.
-      if (!Array.isArray(body?.data)) throw new Error(stableT('ticketsPage.loadFailed'));
+      if (!Array.isArray(body?.data)) throw new Error('the ticket list came without a list');
       const rows: TicketSummary[] = body.data;
       setTickets(marked.size ? rows.map(row => marked.has(row.id) ? { ...row, unreadReplies: 0 } : row) : rows);
       setTotal(typeof body.pagination?.total === 'number' ? body.pagination.total : null);
       setLoadedQuery(ticketQuery);
     } catch (e) {
       if (seq !== fetchSeq.current) return;
-      // Rows of another list do not come back under this one when it is read again.
-      if (latestRead.current.loadedQuery !== ticketQuery) { setTickets([]); setLoadedQuery(null); }
-      setError(e instanceof Error ? e.message : stableT('ticketsPage.loadFailed'));
+      const failure: LoadError = loadErrorFromThrown(e) ?? { kind: 'error', retryable: true };
+      const refused = failure.kind === 'forbidden' || failure.kind === 'notFound';
+      // Rows of another list do not come back under this one when it is read
+      // again, and none stay under a refusal.
+      if (refused || latestRead.current.loadedQuery !== ticketQuery) { setTickets([]); setLoadedQuery(null); }
+      // A site-filtered read the server refuses is a state to show; never a
+      // reason to read again without the site.
+      const ofSite = refused && new URLSearchParams(ticketQuery).has('siteId');
+      setError({
+        ...failure,
+        title: stableT(!ofSite ? 'ticketsPage.loadFailed'
+          : failure.kind === 'forbidden' ? 'common:shared.siteScope.forbidden' : 'common:shared.siteScope.notFound'),
+      });
     } finally {
       if (seq === fetchSeq.current) {
         readDuringFetch.current = null;
@@ -928,6 +938,9 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
     if (count === 1 && ids?.length === 1) return ` ${t('ticketsPage.itNotOnPage')}`;
     return count > 0 ? ` ${t('ticketsPage.someNotOnPage', { count })}` : '';
   };
+  const listError = (testId: string) => error && (error.kind === 'forbidden' && siteFilter
+    ? <AccessDenied message={error.title} testId={testId} />
+    : <LoadErrorState error={error} title={error.title} onRetry={() => void fetchTickets()} testId={testId} />);
   const pager = (
     <ListPager
       page={page}
@@ -1035,12 +1048,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
         ) : tab === 'archived' ? (
           <div className="flex min-h-0 max-sm:min-h-80 flex-1 flex-col rounded-lg border" data-testid="tickets-archived-pane">
             {error ? (
-              <div className="flex h-full items-center justify-center" data-testid="tickets-archived-error">
-                <div className="text-center">
-                  <p className="text-sm text-muted-foreground">{error}</p>
-                  <button type="button" onClick={() => void fetchTickets()} className="mt-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted">{t('common:actions.retry')}</button>
-                </div>
-              </div>
+              <div className="p-4">{listError('tickets-archived-error')}</div>
             ) : (
               <>
                 <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
@@ -1050,6 +1058,7 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
                     config={config}
                     onRestore={(tk) => void restoreTicket(tk.id)}
                     restoringIds={restoringIds}
+                    onClearFilters={filter || search ? bar.clearFilters : undefined}
                   />
                 </div>
                 {pager}
@@ -1057,23 +1066,22 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
             )}
           </div>
         ) : trueEmpty ? (
-          <div className="flex flex-1 flex-col items-center justify-center text-center" data-testid="tickets-empty">
-            <h2 className="text-base font-medium">{t('ticketsPage.empty.title')}</h2>
-            <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              {t('ticketsPage.empty.description')}
-            </p>
-            <div className="mt-3 flex gap-2">
-              <a href="/tickets/new" className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-primary/90" data-testid="tickets-empty-create">{t('ticketsPage.createTicket')}</a>
-              <a href="/settings/ticketing" className="rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="tickets-empty-settings">{t('ticketsPage.ticketingSettings')}</a>
-            </div>
-          </div>
+          // Only the open tab was read: this never says that there are no tickets at all.
+          <EmptyState
+            headingLevel={2}
+            title={t('ticketsPage.empty.title')}
+            description={t('ticketsPage.empty.description')}
+            testId="tickets-empty"
+            action={(
+              <>
+                <a href="/tickets/new" className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-white hover:bg-primary/90" data-testid="tickets-empty-create">{t('ticketsPage.createTicket')}</a>
+                <button type="button" onClick={() => setTab('closed')} className="ml-2 rounded-md border px-3 text-sm hover:bg-muted" data-testid="tickets-empty-closed">{t('ticketsPage.empty.viewClosed')}</button>
+              </>
+            )}
+            secondary={<a href="/settings/ticketing" className="text-primary-ink hover:underline" data-testid="tickets-empty-settings">{t('ticketsPage.ticketingSettings')}</a>}
+          />
         ) : error ? (
-          <div className="flex flex-1 items-center justify-center" data-testid="tickets-error">
-            <div className="text-center">
-              <p className="text-sm text-muted-foreground">{error}</p>
-              <button type="button" onClick={() => void fetchTickets()} className="mt-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="tickets-error-retry">{t('common:actions.retry')}</button>
-            </div>
-          </div>
+          listError('tickets-error')
         ) : (
           // On a phone the filter bar takes most of the height: the page scrolls instead of the list getting none.
           <div className="flex min-h-0 max-sm:min-h-80 flex-1 flex-col overflow-hidden rounded-lg border">
@@ -1218,25 +1226,25 @@ export default function TicketsPage({ routeTicketId }: Props = {}) {
               />
             ) : (
               <div className="flex h-full items-center justify-center text-sm text-muted-foreground" data-testid="tickets-no-selection">
+                <StateRegion label={t('ticketsPage.title')} className="flex w-full justify-center p-4">
                 {absentNotice ? (
                   <p role="status" data-testid="tickets-deeplink-absent">{t('ticketsPage.ticketNotInView', { number: absentNotice })}</p>
                 ) : lookupFailed ? (
-                  <div role="alert" className="text-center" data-testid="tickets-lookup-failed">
-                    <p>{t('ticketsPage.ticketNotLoaded', { number: lookupFailed })}</p>
-                    <button type="button" onClick={() => setLookupAttempt((n) => n + 1)} className="mt-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="tickets-lookup-failed-retry">{t('common:actions.retry')}</button>
-                  </div>
+                  <ErrorState
+                    title={t('ticketsPage.ticketNotLoaded', { number: lookupFailed })}
+                    onRetry={() => setLookupAttempt((n) => n + 1)}
+                    testId="tickets-lookup-failed"
+                  />
                 ) : error && !loading ? (
                   // The board's error pane is hidden in focus, and a ticket
                   // number cannot resolve without the list: say so here.
-                  <div role="alert" className="text-center" data-testid="tickets-focus-error">
-                    <p>{error}</p>
-                    <button type="button" onClick={() => void fetchTickets()} className="mt-2 rounded-md border px-3 py-1.5 text-sm hover:bg-muted" data-testid="tickets-focus-error-retry">{t('common:actions.retry')}</button>
-                  </div>
+                  listError('tickets-focus-error')
                 ) : (
-                  <div className="w-full max-w-xl animate-pulse space-y-3 p-6" data-testid="tickets-focus-loading">
+                  <div className="w-full max-w-xl animate-pulse space-y-3 p-6" data-state-loading="" data-testid="tickets-focus-loading">
                     <div className="h-5 w-2/3 rounded bg-muted" /><div className="h-4 w-1/3 rounded bg-muted/60" />
                   </div>
                 )}
+                </StateRegion>
               </div>
             )}
           </div>

@@ -2080,6 +2080,7 @@
         },
         "title": "Feuille de temps",
         "selectTechnician": "Technicien sélectionné",
+        "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",
         "previousWeek": "Semaine précédente",
         "weekOf": "Semaine de {{week}}",
@@ -3100,6 +3101,9 @@
     "onedrive": {
       "presetLabel": "Signale un état OneDrive",
       "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une politique de configuration et assignez-la à vos appareils — ils le signaleront au prochain heartbeat après l’application de la politique.",
+      "deviceLoading": "Chargement de l’état OneDrive…",
+      "deviceLoadFailed": "Impossible de charger l’état OneDrive",
+      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
       "tiles": {
         "devicesReporting": "Appareils qui signalent",
         "devicesWithState": "appareils avec un état OneDrive",

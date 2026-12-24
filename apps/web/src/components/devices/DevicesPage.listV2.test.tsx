@@ -377,6 +377,65 @@ describe('DevicesPage — the new list is the default (#13852 W3a4)', () => {
 
 });
 
+describe('DevicesPage: the choices of the filter bar that cannot be read', () => {
+  type Answer = () => Promise<Response>;
+  const ok: Record<string, Answer> = {
+    '/orgs': async () => jsonResponse({ data: [{ id: 'org-1', name: 'Org One' }] }),
+    '/orgs/sites': async () => jsonResponse({ data: [{ id: 'site-1', name: 'Main', orgId: 'org-1' }] }),
+    '/device-groups': async () => jsonResponse({ data: [{ id: 'group-1', name: 'Servers', type: 'static', deviceCount: 1 }] }),
+  };
+  let answers: Record<string, Answer>;
+  const reads = () => urlsFetched().map((url) => url.split('?')[0]!).filter((path) => path in ok);
+
+  beforeEach(() => {
+    setPreview('off');
+    answers = { ...ok };
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(fetchWithAuth).mockImplementation(async (url: string) =>
+      (answers[String(url).split('?')[0]!] ?? (async () => jsonResponse({ data: [] })))());
+  });
+
+  it.each([
+    ['/orgs', 'organizations', 'orgs'],
+    ['/orgs/sites', 'sites', 'sites'],
+    ['/device-groups', 'device groups', 'groups'],
+  ] as const)('a failed read of %s is named, the others stay, and Retry reads only it', async (path, name, option) => {
+    for (const fail of [
+      () => Promise.reject(new TypeError('Failed to fetch')),
+      async () => jsonResponse({}, 500),
+    ] satisfies Answer[]) {
+      answers = { ...ok, [path]: fail };
+      render(<DevicesPage />);
+      const notice = await screen.findByText(new RegExp(`These filter choices could not be loaded: ${name}\\.`));
+      expect(screen.getByTestId('device-list-v2-stub')).toBeInTheDocument();
+      const options = () => listView.props!.toolbarOptions as unknown as Record<string, unknown[]>;
+      for (const other of ['orgs', 'sites', 'groups']) expect(options()[other]).toHaveLength(other === option ? 0 : 1);
+
+      let answer!: () => void;
+      answers = { ...ok, [path]: () => new Promise((resolve) => { answer = () => { void ok[path]!().then(resolve); }; }) };
+      vi.mocked(fetchWithAuth).mockClear();
+      const retry = within(notice).getByRole('button', { name: 'Retry' });
+      retry.focus();
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      await waitFor(() => expect(reads()).toEqual([path]));
+      expect(retry).toHaveFocus();
+      await act(async () => { answer(); });
+      await waitFor(() => expect(screen.queryByText(/could not be loaded/)).toBeNull());
+      expect(options()[option]).toHaveLength(1);
+      expect(document.activeElement).not.toBe(document.body);
+      cleanup();
+    }
+  });
+
+  it('a refused read says that access is missing and offers no Retry', async () => {
+    answers = { ...ok, '/device-groups': async () => jsonResponse({ error: 'Forbidden' }, 403) };
+    render(<DevicesPage />);
+    expect(await screen.findByText("You don't have permission to view these filter choices: device groups.")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});
+
 describe('DevicesPage — device_list_v2 on', () => {
   it('mounts the new list and makes none of the old list\'s fleet reads', async () => {
     setPreview('on');

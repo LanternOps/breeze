@@ -2080,6 +2080,7 @@
         },
         "title": "Timesheet",
         "selectTechnician": "Select technician",
+        "techniciansFailed": "The technicians could not be loaded.",
         "myTimesheet": "My timesheet",
         "previousWeek": "Previous week",
         "weekOf": "Week of {{week}}",
@@ -3100,6 +3101,9 @@
     "onedrive": {
       "presetLabel": "Reporting OneDrive state",
       "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "deviceLoading": "Loading OneDrive state…",
+      "deviceLoadFailed": "The OneDrive state could not be loaded",
+      "deviceEmpty": "No OneDrive state reported yet — the agent reports on its next heartbeat after a policy applies.",
       "tiles": {
         "devicesReporting": "Devices reporting",
         "devicesWithState": "devices with OneDrive state",

@@ -123,7 +123,7 @@ describe('DeviceSecurityTab', () => {
     await screen.findByText('Trojan:Win32/Emotet');
     await screen.findByText(/threats found: 1/i);
 
-    expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/status/${deviceId}`);
+    expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/status/${deviceId}`, expect.anything());
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/threats/${deviceId}?limit=10`);
     expect(fetchWithAuthMock).toHaveBeenCalledWith(`/security/scans/${deviceId}?limit=10`);
     // The TPM key panel (#8318 wave T2) is on the tab, for this device.

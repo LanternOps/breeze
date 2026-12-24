@@ -107,6 +107,15 @@ describe('MonitorsListPage (#5289)', () => {
     expect(navMock).toHaveBeenCalledWith('/alerts/monitors/new');
   });
 
+  it('an empty list says what a monitor is for and offers to create one', async () => {
+    fetchMock.mockImplementation(async () => json({ data: [] }));
+    render(<MonitorsListPage />);
+    const empty = await screen.findByTestId('monitors-list-empty');
+    expect(empty).toHaveTextContent('Create a monitor to watch a condition');
+    fireEvent.click(within(empty).getByRole('button', { name: 'New monitor' }));
+    expect(navMock).toHaveBeenCalledWith('/alerts/monitors/new');
+  });
+
   it('deletes a monitor and refetches the list', async () => {
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       if (init?.method === 'DELETE') return json({}, true, 204);

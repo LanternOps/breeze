@@ -8,8 +8,7 @@
     "allSources": "All sources",
     "currentSource": "Source: {{label}}",
     "sourceMissing": "This source no longer exists. It may have been deleted.",
-    "sourceLoadFailed": "Could not load this source.",
-    "retry": "Try again"
+    "sourceLoadFailed": "Could not load this source."
   },
   "common": {
     "continue": "Continue",
@@ -40,6 +39,7 @@
     "newTitle": "Connect a source",
     "intro": "Enter the help desk's address and an API token for a dedicated, read-only user. The token is stored encrypted and is never shown again.",
     "module": "Help desk",
+    "modulesFailed": "Could not load the supported help desks.",
     "label": "Label",
     "labelPlaceholder": "e.g. Zammad",
     "baseUrl": "Base URL",
@@ -158,6 +158,9 @@
     "groupsTitle": "Groups to categories",
     "groupsHelp": "A group mapped to no category imports its tickets without one.",
     "noCategory": "No category",
+    "categoriesFailed": "Could not load the ticket categories. The mappings can be saved once they have loaded.",
+    "categoriesDenied": "The groups cannot be mapped to categories here. Saving keeps the categories already mapped; other groups import their tickets without one.",
+    "saveNeedsCategories": "Waiting for the ticket categories to load.",
     "prioritiesTitle": "Priorities",
     "priority": {
       "low": "Low",
@@ -234,6 +237,7 @@
     "frozen": "The help desk is frozen: its email channels are stopped and agents no longer work there. Its API stays reachable for the import.",
     "missing": "This run no longer exists.",
     "readFailed": "Could not refresh the run; retrying.",
+    "listFailed": "Could not load the runs of this source. An earlier run may be missing here.",
     "progress": "{{seen}} tickets seen · {{phase}}",
     "state": {
       "queued": "Queued",

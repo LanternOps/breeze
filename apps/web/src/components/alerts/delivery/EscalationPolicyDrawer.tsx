@@ -1,4 +1,6 @@
 import { useId, useState } from 'react';
+import ReadFailed from '../../shared/ReadFailed';
+import { StateRegion } from '../../shared/states/StateRegion';
 import { useDeliveryResource } from './useDeliveryResource';
 import { useTranslation } from 'react-i18next';
 import { Plus, Trash2 } from 'lucide-react';
@@ -110,14 +112,17 @@ export default function EscalationPolicyDrawer({ open, policy, channels, orgId, 
                   <span className="text-sm">{ch.name}</span><span className="text-xs text-muted-foreground">({ch.type})</span>
                 </label>
               ))}
+              <StateRegion label={t('deliveryPage.escalation.notifyUsers')} className="space-y-2">
               <p>{t('deliveryPage.escalation.notifyUsers')}</p>
-              {users.status === 'error' && <div role="alert">{t('deliveryPage.loadFailed')} <button type="button" onClick={users.reload} data-testid={`escalation-step-${i}-users-retry`}>{t('common:actions.retry')}</button></div>}
-              {users.status === 'loading' && <p role="status">{t('deliveryPage.loading')}</p>}
+              {users.error?.kind === 'forbidden' && <p role="alert" data-testid={`escalation-step-${i}-users-refused`}>{t('common:shared.accessDenied.message')}</p>}
+              {users.status === 'error' && users.error?.kind !== 'forbidden' && <ReadFailed message={t('deliveryPage.loadFailed')} onRetry={users.reload} retryTestId={`escalation-step-${i}-users-retry`} />}
+              {users.status === 'loading' && <p role="status" data-state-loading="">{t('deliveryPage.loading')}</p>}
               {users.data.map(user => <label key={user.id} className="flex gap-2">
                 <input type="checkbox" data-testid={`escalation-step-${i}-user-${user.id}`} aria-invalid={step.channelIds.length + step.userIds.length === 0 || undefined} aria-describedby={step.channelIds.length + step.userIds.length === 0 ? `${validationId}-${i}-targets` : undefined} checked={step.userIds.includes(user.id)}
                   onChange={() => setStep(i, { userIds: step.userIds.includes(user.id)
                     ? step.userIds.filter(id => id !== user.id) : [...step.userIds, user.id] })} />{user.name}
               </label>)}
+              </StateRegion>
               {step.channelIds.length + step.userIds.length === 0 && <p id={`${validationId}-${i}-targets`} data-testid={`escalation-step-${i}-targets-error`} className="text-sm text-destructive">{t('deliveryPage.escalation.targetRequired')}</p>}
               <label className="flex gap-2"><input type="checkbox" checked={!!step.renotify}
                 data-testid={`escalation-step-${i}-repeat`}

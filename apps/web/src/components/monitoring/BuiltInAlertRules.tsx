@@ -5,8 +5,11 @@ import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { Switch } from '../pam/ui';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -35,10 +38,11 @@ const MAX_PAGES = 50;
  */
 export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) {
   const { t } = useTranslation(['monitoring', 'common']);
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const organizations = useOrgStore((s) => s.organizations) ?? [];
   const [rows, setRows] = useState<BuiltInRule[]>([]);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
+  // Keeps the section on screen, and focus in it, while Retry reads again.
+  const [retrying, setRetrying] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
 
   // A slower response for a previous org must never overwrite the current one.
@@ -47,14 +51,14 @@ export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) 
   const fetchRules = useCallback(async () => {
     const seq = ++fetchSeq.current;
     try {
-      setError(undefined);
+      setError(null);
       const orgQuery = orgId ? `&orgId=${encodeURIComponent(orgId)}` : '';
       const all: BuiltInRule[] = [];
       for (let page = 1; page <= MAX_PAGES; page++) {
         const response = await fetchWithAuth(
           `/alerts/rules?limit=${PAGE_LIMIT}&systemManaged=true${orgQuery}${page > 1 ? `&page=${page}` : ''}`,
         );
-        if (!response.ok) throw new Error(stableT('monitoring:builtInRules.errors.fetch'));
+        if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
         const data = await response.json();
         const batch: BuiltInRule[] = Array.isArray(data?.data) ? data.data : [];
         all.push(...batch);
@@ -67,13 +71,18 @@ export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) 
       if (seq !== fetchSeq.current) return;
       // Never leave another org's rows (with live switches) under the error.
       setRows([]);
-      setError(err instanceof Error ? err.message : stableT('monitoring:builtInRules.errors.fetch'));
+      setError(loadErrorFromThrown(err));
     }
-  }, [orgId, stableT]);
+  }, [orgId]);
 
   useEffect(() => {
     void fetchRules();
   }, [fetchRules]);
+
+  const retry = () => {
+    setRetrying(true);
+    void fetchRules().finally(() => setRetrying(false));
+  };
 
   const orgName = (id: string | null) => organizations.find((org) => org.id === id)?.name ?? '—';
   // Policy / compliance anchor rules are named `policy-violation:<uuid>` and
@@ -114,7 +123,7 @@ export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) 
     }
   };
 
-  if (!error && rows.length === 0) return null;
+  if (!error && !retrying && rows.length === 0) return null;
 
   return (
     <div className="space-y-2" data-testid="builtin-alert-rules">
@@ -123,13 +132,18 @@ export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) 
         <p className="mt-1 text-xs text-muted-foreground">{t('monitoring:builtInRules.description')}</p>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      {rows.length > 0 && (
+      <StateRegion label={t('monitoring:builtInRules.title')}>
+      {error ? (
+        <LoadErrorState
+          error={error}
+          onRetry={retry}
+          title={t('monitoring:builtInRules.errors.fetch')}
+          size="sm"
+          testId="builtin-alert-rules-error"
+        />
+      ) : rows.length === 0 ? (
+        <LoadingState layout="rows" columns={3} rows={2} testId="builtin-alert-rules-loading" />
+      ) : (
         <div className="overflow-x-auto rounded-md border bg-card shadow-xs">
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/40 text-left text-xs font-medium uppercase text-muted-foreground">
@@ -159,6 +173,7 @@ export default function BuiltInAlertRules({ orgId }: { orgId?: string | null }) 
           </table>
         </div>
       )}
+      </StateRegion>
     </div>
   );
 }
