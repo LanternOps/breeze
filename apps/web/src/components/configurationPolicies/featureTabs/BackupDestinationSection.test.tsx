@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
+import { useAuthStore } from '@/stores/auth';
 import BackupDestinationSection, { destinationPrefixError, emptyConfigForm } from './BackupDestinationSection';
 import { FeatureReadOnlyContext } from './featureEditing';
 
@@ -10,6 +11,10 @@ import { FeatureReadOnlyContext } from './featureEditing';
 // ChangePasswordForm) is `autoComplete="off"` on plain-text secret-ish inputs
 // and `autoComplete="new-password"` on `type="password"` inputs — Chrome
 // respects `new-password` as "do not offer a saved credential here".
+beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'backup', action: '*' }] } as never });
+});
+
 describe('BackupDestinationSection credential autofill (DBT-5)', () => {
   const baseProps = {
     configs: [],
@@ -211,6 +216,13 @@ describe('BackupDestinationSection for a read-only viewer (#12469)', () => {
     const passed = { ...(config as object), enabled: true, lastTest: { status: 'success', reason: null, checkedAt: '2026-12-01T10:00:00.000Z' } };
     render(<BackupDestinationSection {...baseProps} configs={[passed as never]} selectedConfigId="cfg-1" />);
     expect(screen.getByTestId('backup-destination-state')).toHaveTextContent('Active');
+  });
+
+  it('a policy editor whose role may not change backups gets none either', () => {
+    act(() => useAuthStore.setState({ user: { id: 'u', permissions: [{ resource: 'devices', action: '*' }] } as never }));
+    render(<BackupDestinationSection {...baseProps} configs={[config]} selectedConfigId="cfg-1" />);
+    expect(screen.getByText('Primary')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button')).toEqual([]);
   });
 
   it('an editor gets them', () => {

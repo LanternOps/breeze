@@ -300,6 +300,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   };
   const [jobs, setJobs] = useState<BackupJob[]>([]);
   const [loading, setLoading] = useState(true);
+  const [denied, setDenied] = useState(false);
   const [error, setError] = useState<string>();
   const [loadingDetailsId, setLoadingDetailsId] = useState<string | null>(null);
   const [jobDetails, setJobDetails] = useState<Record<string, BackupJobDetails>>({});
@@ -320,6 +321,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth('/backup/jobs');
+      setDenied(response.status === 403);
       if (!response.ok) {
         throw new Error('Failed to fetch backup jobs');
       }
@@ -728,7 +730,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
           rows: filteredJobs,
           // A poll refresh must not blank or dim the rows already drawn.
           loading: loading && jobs.length === 0,
-          error: error && jobs.length === 0 ? { kind: 'network', message: error } : null,
+          error: denied ? { kind: 'forbidden', message: '' } : error && jobs.length === 0 ? { kind: 'network', message: error } : null,
           onRetry: () => void fetchJobs(),
         }}
         getRowId={(job) => job.id}

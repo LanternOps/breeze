@@ -9,7 +9,7 @@ import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
 import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
-import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, TAB_LABELS, useBackupTab } from './BackupTabStrip';
+import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, TAB_LABELS, useBackupTab, type BackupTab } from './BackupTabStrip';
 import { useOverdueRun } from './useOverdueRun';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import {
@@ -26,6 +26,9 @@ import {
 } from './backupDashboardHelpers';
 import { parseRestoreHash, type RestoreHashParams } from './restoreHash';
 import { useTranslation } from 'react-i18next';
+import { usePermissions } from '@/lib/permissions';
+import { mayReadTab } from './backupTabAccess';
+import AccessDenied from '../shared/AccessDenied';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import FeatureGate from '../shared/FeatureGate';
@@ -92,6 +95,12 @@ function HypervRestorePanel({ orgId }: { orgId: string }) {
   );
 }
 
+/** Unknown permissions (still loading) refuse nothing: the server's answer decides. */
+function useMayReadTab(): (tab: BackupTab) => boolean {
+  const { permissions, can } = usePermissions();
+  return (tab) => !permissions || mayReadTab(tab, can);
+}
+
 function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const orgScope = useOrgScope();
@@ -117,6 +126,11 @@ function BackupDashboardInner() {
   useEffect(() => {
     if (linkedJob) setShowAllJobs(true);
   }, [linkedJob]);
+  const mayRead = useMayReadTab();
+  const { permissions, can } = usePermissions();
+  const mayReadOrg = !permissions || can('organizations', 'read');
+  // The overview was refused: reading it again would be refused again.
+  const [denied, setDenied] = useState(false);
   const [nothingBackedUp, setNothingBackedUp] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
@@ -139,6 +153,7 @@ function BackupDashboardInner() {
       setError(undefined);
       setUsageHistoryError(undefined);
       const response = await fetchWithAuth('/backup/dashboard');
+      if (mine === latest.current) setDenied(response.status === 403);
       if (!response.ok) {
         throw new Error('Failed to fetch backup overview');
       }
@@ -372,6 +387,15 @@ function BackupDashboardInner() {
     return Math.round((usedValue / totalValue) * 100);
   };
 
+  if (!mayRead(activeTab) || (!loading && denied && activeTab === 'overview')) {
+    return (
+      <div className="space-y-6">
+        <BackupTabStrip activeTab={activeTab} {...tabs} />
+        <AccessDenied testId="backup-access-denied" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
@@ -453,7 +477,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'profiles' && (
         <Suspense fallback={<TabFallback />}>
-          <BackupProfilesTab />
+          <BackupProfilesTab key={orgId ?? 'none'} />
         </Suspense>
       )}
 
@@ -466,7 +490,8 @@ function BackupDashboardInner() {
       {activeTab === 'hyperv' && orgId && (
         <Suspense fallback={<TabFallback />}>
           <div key={orgId} className="space-y-6">
-            <HypervDashboard orgId={orgId} />
+            {/* The machines ask for organizations:read, the restore below for backup:read. */}
+            {mayReadOrg ? <HypervDashboard orgId={orgId} /> : <AccessDenied testId="backup-hyperv-access-denied" />}
 
             <HypervRestorePanel orgId={orgId} />
           </div>
@@ -500,14 +525,22 @@ function BackupDashboardInner() {
 function BackupAllOrganizations() {
   const { t } = useTranslation('backup');
   const { activeTab, ...tabs } = useBackupTab();
+  const mayRead = useMayReadTab();
   return (
     <div className="space-y-6">
       <BackupTabStrip activeTab={activeTab} {...tabs} />
-      {activeTab === 'overview' ? (
+      {!mayRead(activeTab) ? (
+        <AccessDenied testId="backup-access-denied" />
+      ) : activeTab === 'overview' ? (
         <>
           <BackupHealthOverview orgId={null} />
           <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
         </>
+      ) : activeTab === 'profiles' ? (
+        // Profiles can be for all organizations, so this list needs none chosen.
+        <Suspense fallback={<TabFallback />}>
+          <BackupProfilesTab />
+        </Suspense>
       ) : (
         <OrgRequiredState description={t('backupDashboard.tabNeedsOrganization', { tab: TAB_LABELS[activeTab] })} />
       )}

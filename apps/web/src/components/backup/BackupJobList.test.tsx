@@ -842,6 +842,13 @@ describe('BackupJobList', () => {
     expect(within(row).getByText('Running')).toBeTruthy();
   });
 
+  it('says that access is missing, without Retry, when the jobs are refused', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<BackupJobList />);
+    expect(await screen.findByText(/have permission/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+  });
+
   it.each([
     ['file', 'Files'],
     ['system_image', 'System image'],

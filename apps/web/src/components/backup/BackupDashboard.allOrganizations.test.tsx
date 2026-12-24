@@ -11,12 +11,18 @@ const ONE = { ...ALL, scope: 'org', orgId: 'org-1' };
 const state = vi.hoisted(() => ({ scope: null as unknown }));
 vi.mock('@/hooks/useOrgScope', () => ({ useOrgScope: () => state.scope, getOrgScope: () => state.scope }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health" /> }));
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+const session = vi.hoisted(() => ({ user: {} as Record<string, unknown> }));
+vi.mock('../../stores/auth', () => ({
+  registerOrgIdProvider: vi.fn(),
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) => select(session),
+}));
 
 beforeEach(() => {
   vi.clearAllMocks();
   window.location.hash = '';
   state.scope = ALL;
+  session.user = {};
   vi.mocked(fetchWithAuth).mockImplementation(async () => new Response('{}'));
   useFeaturesStore.setState({ loaded: true, configOk: true, previewFeatures: [] });
   useOrgStore.setState({ organizations: [{ id: 'org-1', name: 'Contoso' }] as never });
@@ -36,6 +42,24 @@ describe('backup tabs with all organizations in view', () => {
     expect(screen.getByTestId('stub-health')).toBeInTheDocument();
     // None of the reads that need an organization went out.
     expect(fetchWithAuth).not.toHaveBeenCalled();
+  });
+
+  it('lists the profiles of all organizations without a choice of one', async () => {
+    session.user = { permissions: [{ resource: '*', action: '*' }] };
+    window.location.hash = '#profiles';
+    render(<BackupDashboard />);
+    expect(await screen.findByText('No backup profiles yet')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-required-state')).toBeNull();
+  });
+
+  it.each([ALL, ONE])('says that access is missing on a tab the role cannot read, and asks for nothing', async (scope) => {
+    state.scope = scope;
+    session.user = { permissions: [{ resource: 'devices', action: 'read' }] };
+    window.location.hash = '#snapshots';
+    render(<BackupDashboard />);
+    expect(await screen.findByTestId('backup-access-denied')).toBeInTheDocument();
+    expect(screen.queryByText(/try again|retry/i)).toBeNull();
+    expect(vi.mocked(fetchWithAuth).mock.calls.map(([url]) => String(url)).filter((url) => url.includes('snapshots'))).toEqual([]);
   });
 
   it('opens the tab of a link, and keeps it through the choice of an organization', async () => {

@@ -608,6 +608,14 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText(/Backup health looks good/)).toBeTruthy();
   });
 
+  it('says that access is missing, without Retry, when the overview is refused', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<BackupDashboard />);
+    expect(await screen.findByTestId('backup-access-denied')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+
   it('gives the full job list the whole row', async () => {
     serveOverview({ totals: { jobs: 1, snapshots: 1 } });
     render(<BackupDashboard />);
