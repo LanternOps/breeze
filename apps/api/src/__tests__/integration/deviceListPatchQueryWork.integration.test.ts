@@ -296,6 +296,19 @@ describe('POST /devices/query: the work of a patch sort and a patch filter', () 
     expect(misses).toEqual([]);
   }, 120_000);
 
+  runDb('the filter for one patch reads that patch\'s row of each device, not its other rows', async () => {
+    const { f } = await seed();
+    const misses: string[] = [];
+    for (const [status, total] of [['pending', DEVICES + 3], ['installed', 0]] as const) {
+      const [row] = await getTestDb().execute<{ patch_id: string }>(sql`
+        SELECT patch_id FROM device_patches WHERE org_id = ${f.p1.orgB}::uuid AND status = ${status}::device_patch_status ORDER BY patch_id LIMIT 1`);
+      const { result, count } = await listPlans(f, filter('patch.missing', 'equals', row!.patch_id));
+      expect(result.pagination.total, status).toBe(total);
+      misses.push(...over(`${status} count patch rows`, rowsRead(count, 'device_patches'), DEVICES + 3));
+    }
+    expect(misses).toEqual([]);
+  }, 120_000);
+
   runDb('a request for one small organization reads that organization\'s rows only', async () => {
     const { f } = await seed();
     const misses: string[] = [];

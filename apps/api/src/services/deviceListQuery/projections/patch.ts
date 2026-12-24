@@ -262,6 +262,24 @@ const compliantField: DeviceListProjectionFilterField = {
   },
 };
 
+const PATCH_ID = z.string().uuid();
+
+/**
+ * The device still needs one patch: `equals` its id. The rule is that of the
+ * number of devices the patch list shows (`loadOutstandingDeviceCounts`): an
+ * outstanding row. That number does not depend on the update ring, so neither
+ * does this field, unlike the counts above.
+ */
+const missingField: DeviceListProjectionFilterField = {
+  deviceReported: true,
+  compile: (operator, value) => {
+    if (operator !== 'equals') throw new FilterValueError(`patch.missing does not take the ${operator} operator`);
+    const patchId = PATCH_ID.safeParse(value);
+    if (!patchId.success) throw new FilterValueError('patch.missing takes the id of one patch');
+    return sql`EXISTS (SELECT 1 ${patchRows({}, listedDevice(), false)} AND ${outstanding()} AND dp.patch_id = ${patchId.data}::uuid)`;
+  },
+};
+
 /** Each unit's interval and its largest amount (about 100 years, so the cutoff stays a valid timestamp). */
 const INTERVAL_UNITS: Record<string, { interval: string; max: number }> = {
   minutes: { interval: '1 minute', max: 100_000 },
@@ -429,6 +447,7 @@ export const patchProjection: DeviceListProjection & {
     'patch.thirdParty': bucketField('thirdParty'),
     'patch.staleImages': staleImagesField,
     'patch.compliant': compliantField,
+    'patch.missing': missingField,
     'patch.lastInstalledAt': timeField('lastInstalledAt', true),
     'patch.lastActivity': timeField('lastActivity', true),
     // `last_checked_at` is stamped by the server when a scan arrives.

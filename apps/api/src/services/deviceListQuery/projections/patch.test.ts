@@ -18,6 +18,7 @@ const COUNT_FIELDS = [
   'patch.critical', 'patch.important', 'patch.os', 'patch.thirdParty', 'patch.staleImages',
 ];
 const TIME_FIELDS = ['patch.lastInstalledAt', 'patch.lastScannedAt', 'patch.lastActivity'];
+const PATCH = '55555555-5555-4555-8555-555555555555';
 
 /** Every leaf the projection can compile, with a value it takes. */
 function everyLeaf(args: unknown): Array<[string, SQL]> {
@@ -141,7 +142,7 @@ describe('patch projection: sort values', () => {
 describe('patch projection: filter fields', () => {
   it('marks every field device-reported except the last scan, which the server stamps', () => {
     const reported = Object.entries(fields).filter(([, f]) => f.deviceReported).map(([name]) => name).sort();
-    const all = [...COUNT_FIELDS, 'patch.compliant', ...TIME_FIELDS];
+    const all = [...COUNT_FIELDS, 'patch.compliant', 'patch.missing', ...TIME_FIELDS];
     expect(Object.keys(fields).sort()).toEqual([...all].sort());
     expect(reported).toEqual(all.filter((f) => f !== 'patch.lastScannedAt').sort());
   });
@@ -228,6 +229,35 @@ describe('patch projection: filter fields', () => {
     }
     for (const [field, operator, value] of refused) {
       expect(() => fields[field]!.compile(operator, value, {}), `${field} ${operator} ${JSON.stringify(value)}`).toThrow(FilterValueError);
+    }
+  });
+});
+
+describe('patch projection: devices missing one patch', () => {
+  const missing = (operator: string, value: unknown, args: unknown = {}) => fields['patch.missing']!.compile(operator, value, args);
+
+  it('is a row of the listed device, in its organization, that is outstanding for that patch', () => {
+    const { sql, params } = render(missing('equals', PATCH));
+    expect(sql).toMatch(/^EXISTS \(SELECT 1 FROM "device_patches" dp WHERE /);
+    expect(sql).toContain('dp.device_id = "devices"."id" AND dp.org_id IS NOT DISTINCT FROM "devices"."org_id"');
+    expect(sql).toContain("dp.status IN ('pending')");
+    expect(sql).toMatch(/dp\.patch_id = \$\d+::uuid/);
+    expect(params).toEqual([PATCH]);
+    expect(sql).not.toContain(PATCH_PROJECTION_ALIAS);
+  });
+
+  it('does not depend on the ring, as the number of devices behind a patch does not', () => {
+    expect(render(missing('equals', PATCH, { ringId: RING }))).toEqual(render(missing('equals', PATCH)));
+  });
+
+  it('takes "equals" one patch id and refuses everything else', () => {
+    const refused: Array<[string, unknown]> = [
+      ['notEquals', PATCH], ['in', [PATCH]], ['isNull', null], ['contains', PATCH],
+      ['equals', 'KB5034441'], ['equals', ''], ['equals', null], ['equals', undefined], ['equals', [PATCH]],
+      ['equals', 7], ['equals', true], ['equals', `${PATCH}' OR true`], ['equals', { id: PATCH }],
+    ];
+    for (const [operator, value] of refused) {
+      expect(() => missing(operator, value), `${operator} ${JSON.stringify(value)}`).toThrow(FilterValueError);
     }
   });
 });
