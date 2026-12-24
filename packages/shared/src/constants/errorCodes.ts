@@ -131,6 +131,8 @@ export const ERROR_CODES = {
   // `MAX_FILTER_CONDITIONS` / `MAX_FILTER_DEPTH` (validators/filterBounds.ts);
   // the answer is 400.
   FILTER_TOO_LARGE: 'FILTER_TOO_LARGE',
+  // An incident has as many notes as it can take; the answer is 400.
+  INCIDENT_NOTE_LIMIT: 'INCIDENT_NOTE_LIMIT',
   // A device group membership request names more devices than
   // `BULK_GROUP_MEMBERSHIP_CAP`; the answer is 400 and nothing was changed.
   TOO_MANY_DEVICES: 'TOO_MANY_DEVICES',

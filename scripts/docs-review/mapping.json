@@ -397,6 +397,13 @@
       ]
     },
     {
+      "pattern": "apps/api/src/routes/incidentWorkflow.ts",
+      "docs": [
+        "features/incident-response.mdx",
+        "reference/api.mdx"
+      ]
+    },
+    {
       "pattern": "apps/api/src/services/aiToolsIncident.ts",
       "docs": [
         "features/ai.mdx",

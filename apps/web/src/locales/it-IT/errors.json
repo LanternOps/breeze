@@ -56,6 +56,7 @@
   "PREFERENCES_TOO_LARGE": "Le preferenze salvate sono troppo grandi (massimo 64 KB)",
   "DASHBOARD_GROUPS_LIMIT": "La dashboard mostra fino a 8 gruppi di dispositivi. Rimuovine prima uno.",
   "FILTER_TOO_LARGE": "Questo filtro ha troppe condizioni o è annidato troppo in profondità",
+  "INCIDENT_NOTE_LIMIT": "Questo incidente ha 500 note e non può riceverne altre.",
   "TOO_MANY_DEVICES": "Troppi dispositivi in una sola richiesta. Inviali in lotti più piccoli.",
   "GROUP_REVISION_CHANGED": "La regola di questo gruppo è cambiata dopo che l'hai caricato, quindi non è stato salvato nulla. Ricarica e riprova.",
   "GROUP_NOT_REVIEWED": "I membri di questo gruppo non sono in revisione, quindi non c'è nulla da ammettere.",

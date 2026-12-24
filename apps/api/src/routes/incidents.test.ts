@@ -9,6 +9,7 @@ vi.mock('../db', () => ({
     transaction: vi.fn(),
   },
 
+  runAfterDbContextCommit: vi.fn((_label: string, work: () => unknown) => { void work(); }),
   runOutsideDbContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
   withDbAccessContext: vi.fn(async (_ctx: unknown, fn: () => Promise<unknown>) => fn()),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()),
@@ -117,7 +118,7 @@ function mockContainmentTransaction(incident: unknown, action: unknown, updatedI
       select: vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue(incident ? [incident] : []),
+            limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(incident ? [incident] : []) }),
           }),
         }),
       }),
@@ -144,7 +145,7 @@ function mockCloseTransaction(incident: unknown, updated: unknown) {
       select: vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue(incident ? [incident] : []),
+            limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(incident ? [incident] : []) }),
           }),
         }),
       }),
@@ -160,9 +161,16 @@ function mockCloseTransaction(incident: unknown, updated: unknown) {
   });
 }
 
-function mockEvidenceTransaction(evidence: unknown) {
+function mockEvidenceTransaction(incident: unknown, evidence: unknown) {
   vi.mocked(db.transaction).mockImplementationOnce(async (callback: any) => {
     const tx = {
+      select: vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(incident ? [incident] : []) }),
+          }),
+        }),
+      }),
       insert: vi.fn().mockReturnValue({
         values: vi.fn().mockReturnValue({
           returning: vi.fn().mockResolvedValue([evidence]),
@@ -533,14 +541,6 @@ describe('incidentRoutes', () => {
   });
 
   it('rejects hash/content mismatch during evidence upload', async () => {
-    vi.mocked(db.select).mockReturnValueOnce(mockSelectSingle({
-      id: '33333333-3333-4333-8333-333333333333',
-      orgId: '22222222-2222-4222-8222-222222222222',
-      title: 'Credential compromise',
-      status: 'analyzing',
-      timeline: [],
-    }));
-
     const res = await app.request('/incidents/33333333-3333-4333-8333-333333333333/evidence', {
       method: 'POST',
       headers: {
@@ -561,14 +561,13 @@ describe('incidentRoutes', () => {
   });
 
   it('stores evidence when content hash is computed server-side', async () => {
-    vi.mocked(db.select).mockReturnValueOnce(mockSelectSingle({
+    mockEvidenceTransaction({
       id: '33333333-3333-4333-8333-333333333333',
       orgId: '22222222-2222-4222-8222-222222222222',
       title: 'Credential compromise',
       status: 'analyzing',
       timeline: [],
-    }));
-    mockEvidenceTransaction({
+    }, {
       id: 'evidence-1',
       evidenceType: 'log',
       storagePath: 's3://incident-evidence/org-1/log.txt',
@@ -707,6 +706,20 @@ describe('incidentRoutes', () => {
     expect(res.status).toBe(403);
   });
 
+  it.each([[[{ name: 'Alex Doe' }], 'Alex Doe'], [[], null]])('GET /incidents/:id names the assignee when the caller can read them (%j)', async (people, expected) => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(mockSelectSingle({
+        id: '33333333-3333-4333-8333-333333333333', orgId: '22222222-2222-4222-8222-222222222222',
+        title: 'Assigned', timeline: [], assignedTo: '88888888-8888-4888-8888-888888888888',
+      }))
+      .mockReturnValueOnce(mockOrderedSelect([]))
+      .mockReturnValueOnce(mockOrderedSelect([]))
+      .mockReturnValueOnce(mockSelectSingle(people[0]));
+    const res = await app.request('/incidents/33333333-3333-4333-8333-333333333333', { method: 'GET' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).incident.assigneeName).toBe(expected);
+  });
+
   it('builds incident report with evidence and action summaries', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(mockSelectSingle({
@@ -806,7 +819,7 @@ describe('incidentRoutes', () => {
     });
 
     function mockLookupTransaction() {
-      const where = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) });
+      const where = vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([]) }) });
       vi.mocked(db.transaction).mockImplementationOnce(async (callback: any) =>
         callback({ select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where }) }) }));
       return where;

@@ -56,6 +56,7 @@
   "PREFERENCES_TOO_LARGE": "Ihre gespeicherten Einstellungen sind zu groß (maximal 64 KB)",
   "DASHBOARD_GROUPS_LIMIT": "Ihr Dashboard zeigt bis zu 8 Gerätegruppen an. Entfernen Sie zuerst eine.",
   "FILTER_TOO_LARGE": "Dieser Filter hat zu viele Bedingungen oder ist zu tief verschachtelt",
+  "INCIDENT_NOTE_LIMIT": "Dieser Vorfall hat 500 Notizen und kann keine weiteren aufnehmen.",
   "TOO_MANY_DEVICES": "Zu viele Geräte in einer Anfrage. Senden Sie sie in kleineren Teilen.",
   "GROUP_REVISION_CHANGED": "Die Regel dieser Gruppe wurde geändert, nachdem Sie sie geladen haben, daher wurde nichts gespeichert. Laden Sie neu und versuchen Sie es erneut.",
   "GROUP_NOT_REVIEWED": "Die Mitglieder dieser Gruppe werden nicht geprüft, daher gibt es nichts zuzulassen.",

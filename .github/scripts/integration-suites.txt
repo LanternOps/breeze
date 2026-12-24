@@ -251,6 +251,9 @@ suite flow sources apps/api/src/services/orgMergeExecutors.ts
 suite flow sources apps/api/src/services/partnerGroupTargets.ts
 suite flow sources apps/api/src/services/partnerWideAccess.ts
 
+# ── incident (core: too few suites for one of their own) ──
+suite core tests apps/api/src/__tests__/integration/incidentWorkflow.integration.test.ts
+
 # ── m365 ──
 suite m365 tests apps/api/src/__tests__/integration/m365[!a-z0-9]*
 suite m365 sources apps/api/src/services/m365*

@@ -56,6 +56,7 @@
   "PREFERENCES_TOO_LARGE": "Your saved preferences are too large (64 KB maximum)",
   "DASHBOARD_GROUPS_LIMIT": "Your dashboard shows up to 8 device groups. Remove one first.",
   "FILTER_TOO_LARGE": "This filter has too many conditions or is nested too deeply",
+  "INCIDENT_NOTE_LIMIT": "This incident has 500 notes, which is as many as it can take.",
   "TOO_MANY_DEVICES": "Too many devices in one request. Send them in smaller batches.",
   "GROUP_REVISION_CHANGED": "This group's rule changed after you loaded it, so nothing was saved. Reload and try again.",
   "GROUP_NOT_REVIEWED": "This group's members are not reviewed, so there is nothing to admit.",

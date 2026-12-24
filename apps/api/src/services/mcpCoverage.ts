@@ -641,6 +641,7 @@ export const MCP_COVERAGE: Readonly<Record<string, McpCoverageEntry>> = {
   'helper/requests.ts': { exempt: 'device_helper', note: 'Requests belong to the authenticated account on this install.' },
   'huntress.ts': { tools: ['get_huntress_status', 'get_huntress_incidents', 'get_huntress_agents', 'sync_huntress_data'] },
   'incidentActions.ts': { tools: ['execute_containment'] },
+  'incidentWorkflow.ts': { exempt: 'tool_in_later_wave', note: 'POST /incidents/:id/status and /:id/notes, mounted by incidents.ts: a person moves the incident along and writes notes; the MCP tool is tracked on #14905.' },
   'incidents.ts': { tools: ['list_incidents', 'create_incident', 'execute_containment', 'collect_evidence', 'get_incident_timeline', 'generate_incident_report'] },
   'installer.ts': { exempt: 'internal_plumbing' },
   'integrations.ts': { exempt: 'vendor_console_admin' },

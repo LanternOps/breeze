@@ -2,7 +2,7 @@ import type { JSX, MouseEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 
-export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow' | 'script' | 'notificationChannel';
+export type EntityKind = 'org' | 'site' | 'device' | 'networkDevice' | 'ticket' | 'alert' | 'policy' | 'flow' | 'incident' | 'script' | 'notificationChannel';
 
 const ENTITY_PATHS: Record<EntityKind, string> = {
   org: '/organizations',
@@ -14,6 +14,7 @@ const ENTITY_PATHS: Record<EntityKind, string> = {
   alert: '/alerts',
   policy: '/configuration-policies',
   flow: '/flows',
+  incident: '/incidents',
   script: '/scripts',
   notificationChannel: '/alerts/delivery',
 };

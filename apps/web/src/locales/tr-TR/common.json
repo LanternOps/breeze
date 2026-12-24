@@ -2617,44 +2617,113 @@
           "user": "Teknisyen",
           "system": "Sistem"
         },
-        "errors": {
-          "notFound": "Olay bulunamadı",
-          "fetchFailed": "Olay getirilemedi"
-        },
-        "loading": "Olay yükleniyor...",
-        "backToIncidents": "← Olaylara geri dön",
-        "tryAgain": "Tekrar deneyin",
+        "backToIncidents": "Olaylara geri dön",
+        "severity": "Önem derecesi",
+        "assignedTo": "Atanan kişi",
         "dates": {
           "detected": "Algılandı",
-          "contained": "Dahil",
+          "contained": "Kontrol altına alındı",
           "resolved": "Çözüldü",
-          "closed": "Kapalı"
+          "closed": "Kapatıldı"
         },
         "tabs": {
+          "overview": "Genel bakış",
           "timeline": "Zaman Çizelgesi",
           "evidence": "Kanıt"
         },
         "status": {
-          "detected": "algılandı",
-          "analyzing": "analiz ediliyor",
-          "contained": "dahil",
-          "recovering": "iyileşiyor",
-          "closed": "kapalı"
+          "detected": "Algılandı",
+          "analyzing": "Analiz ediliyor",
+          "contained": "Kontrol altında",
+          "recovering": "Kurtarılıyor",
+          "closed": "Kapatıldı"
+        },
+        "classification": {
+          "malware": "Kötü amaçlı yazılım",
+          "ransomware": "Fidye yazılımı",
+          "phishing": "Kimlik avı",
+          "data_breach": "Veri ihlali",
+          "unauthorized_access": "Yetkisiz erişim",
+          "denial_of_service": "Hizmet engelleme",
+          "insider_threat": "İç tehdit",
+          "other": "Diğer"
+        },
+        "steps": {
+          "analyzing": "Analizi başlat",
+          "contained": "Kontrol altında olarak işaretle",
+          "containedConfirm": "Bu adım olayın kontrol altında olduğunu kaydeder ve hiçbir cihazda işlem yapmaz. Sonrasında analize geri dönemezsiniz.",
+          "recovering": "Kurtarmayı başlat",
+          "done": "Durum {{status}} olarak değiştirildi",
+          "failed": "Durum değiştirilemedi"
+        },
+        "close": {
+          "action": "Olayı kapat",
+          "notYet": "Bir olay yalnızca kontrol altındayken veya kurtarılırken kapatılabilir.",
+          "already": "Bu olay zaten kapatılmış.",
+          "summaryHelp": "Ne olduğu ve ne yapıldığı, en az 3 karakter. Olayın özetinin yerini alır.",
+          "lessons": "Çıkarılan dersler (isteğe bağlı)",
+          "done": "Olay kapatıldı",
+          "failed": "Olay kapatılamadı"
+        },
+        "note": {
+          "action": "Not ekle",
+          "kind": "Not",
+          "help": "Adınızla birlikte zaman çizelgesine eklenir ve sonradan değiştirilemez.",
+          "done": "Not eklendi",
+          "failed": "Not eklenemedi"
+        },
+        "maybeSaved": "Yanıt gelmedi; metin yine de kaydedilmiş olabilir. Yeniden göndermeden önce bu pencereyi kapatıp zaman çizelgesine bakın. Metin burada kalır.",
+        "report": {
+          "action": "Rapor",
+          "title": "Olay raporu",
+          "classification": "Sınıflandırma",
+          "generated": "Rapor oluşturuldu: {{date}}",
+          "actions": "Toplam {{total}}, {{completed}} tamamlandı, {{failed}} başarısız, {{reversible}} geri alınabilir",
+          "loadFailed": "Rapor yüklenemedi",
+          "download": "Raporu indir",
+          "copy": "Raporu kopyala",
+          "copied": "Rapor kopyalandı",
+          "copyFailed": "Rapor kopyalanamadı. Bunun yerine indirin."
         },
         "summary": "Özet",
+        "lessonsLearned": "Çıkarılan dersler",
         "timeline": {
-          "empty": "Henüz zaman çizelgesi girişi yok."
+          "empty": "Henüz zaman çizelgesi girişi yok.",
+          "statusChanged": "Durum değişti: {{from}} → {{to}}"
         },
         "actions": {
           "empty": "Hiçbir işlem kaydedilmedi.",
           "action": "Eylem",
           "by": "Yazan",
-          "when": "Ne zaman"
+          "when": "Ne zaman",
+          "reversed": "Geri alındı",
+          "reversedAt": "Geri alındı: {{date}}"
+        },
+        "actionType": {
+          "process_kill": "İşlemi sonlandır",
+          "network_isolation": "Ağ yalıtımı",
+          "account_disable": "Hesabı devre dışı bırak",
+          "usb_block": "USB aygıtlarını engelle"
+        },
+        "actionStatus": {
+          "pending": "Bekliyor",
+          "in_progress": "Devam ediyor",
+          "completed": "Tamamlandı",
+          "failed": "Başarısız",
+          "cancelled": "İptal edildi"
         },
         "evidence": {
           "empty": "Kanıt toplanmadı.",
           "collectedBy": "Toplayan",
-          "hash": "Karma"
+          "hash": "Karma",
+          "hashNotCopied": "Karma kopyalanamadı"
+        },
+        "evidenceType": {
+          "file": "Dosya",
+          "log": "Günlük",
+          "screenshot": "Ekran görüntüsü",
+          "memory": "Bellek",
+          "network": "Ağ"
         },
         "affectedDevices": {
           "heading": "Görebildiğiniz etkilenen cihazlar ({{total}})",
@@ -3420,6 +3489,7 @@
       "gone": "{{action}} artık {{name}} için kullanılamıyor.",
       "blocked": "{{action}} çalıştırılmadı: {{reason}}"
     },
+    "incidentObject": "güvenlik olayı",
     "siteObject": "site"
   }
 }

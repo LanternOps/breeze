@@ -2617,44 +2617,113 @@
           "user": "Técnico",
           "system": "Sistema"
         },
-        "errors": {
-          "notFound": "Incidente no encontrado",
-          "fetchFailed": "No se pudo recuperar el incidente"
-        },
-        "loading": "Cargando incidente...",
-        "backToIncidents": "← Volver a incidencias",
-        "tryAgain": "Intentar otra vez",
+        "backToIncidents": "Volver a incidentes",
+        "severity": "Gravedad",
+        "assignedTo": "Asignado a",
         "dates": {
           "detected": "Detectado",
-          "contained": "contenido",
+          "contained": "Contenido",
           "resolved": "Resuelto",
           "closed": "Cerrado"
         },
         "tabs": {
+          "overview": "Resumen general",
           "timeline": "Línea de tiempo",
           "evidence": "Evidencia"
         },
         "status": {
-          "detected": "detectado",
-          "analyzing": "analizando",
-          "contained": "contenido",
-          "recovering": "recuperándose",
-          "closed": "cerrado"
+          "detected": "Detectado",
+          "analyzing": "En análisis",
+          "contained": "Contenido",
+          "recovering": "En recuperación",
+          "closed": "Cerrado"
+        },
+        "classification": {
+          "malware": "Software malicioso",
+          "ransomware": "Secuestro de datos (ransomware)",
+          "phishing": "Suplantación de identidad",
+          "data_breach": "Filtración de datos",
+          "unauthorized_access": "Acceso no autorizado",
+          "denial_of_service": "Denegación de servicio",
+          "insider_threat": "Amenaza interna",
+          "other": "Otro"
+        },
+        "steps": {
+          "analyzing": "Iniciar el análisis",
+          "contained": "Marcar como contenido",
+          "containedConfirm": "Esto registra que el incidente está contenido y no hace nada en ningún dispositivo. Después no podrá volver al análisis.",
+          "recovering": "Iniciar la recuperación",
+          "done": "El estado cambió a {{status}}",
+          "failed": "No se pudo cambiar el estado"
+        },
+        "close": {
+          "action": "Cerrar el incidente",
+          "notYet": "Un incidente solo se puede cerrar cuando está contenido o en recuperación.",
+          "already": "Este incidente ya está cerrado.",
+          "summaryHelp": "Qué ocurrió y qué se hizo, con al menos 3 caracteres. Reemplaza el resumen del incidente.",
+          "lessons": "Qué se aprendió (opcional)",
+          "done": "Incidente cerrado",
+          "failed": "No se pudo cerrar el incidente"
+        },
+        "note": {
+          "action": "Agregar nota",
+          "kind": "Nota",
+          "help": "Aparece en la línea de tiempo con su nombre y no se puede cambiar después.",
+          "done": "Nota agregada",
+          "failed": "No se pudo agregar la nota"
+        },
+        "maybeSaved": "No llegó respuesta, así que es posible que se haya guardado de todos modos. Cierre este cuadro y consulte la línea de tiempo antes de enviarlo de nuevo. El texto se conserva aquí.",
+        "report": {
+          "action": "Informe",
+          "title": "Informe del incidente",
+          "classification": "Clasificación",
+          "generated": "Informe creado el {{date}}",
+          "actions": "{{total}} en total, {{completed}} completadas, {{failed}} con error, {{reversible}} reversibles",
+          "loadFailed": "No se pudo cargar el informe",
+          "download": "Descargar informe",
+          "copy": "Copiar informe",
+          "copied": "Informe copiado",
+          "copyFailed": "No se pudo copiar el informe. Descárguelo en su lugar."
         },
         "summary": "Resumen",
+        "lessonsLearned": "Qué se aprendió",
         "timeline": {
-          "empty": "Aún no hay entradas en la línea de tiempo."
+          "empty": "Aún no hay entradas en la línea de tiempo.",
+          "statusChanged": "El estado cambió de {{from}} a {{to}}"
         },
         "actions": {
           "empty": "No se registraron acciones.",
           "action": "Acción",
           "by": "Por",
-          "when": "Cuando"
+          "when": "Cuando",
+          "reversed": "Revertida",
+          "reversedAt": "Revertida el {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Finalizar proceso",
+          "network_isolation": "Aislamiento de red",
+          "account_disable": "Deshabilitar cuenta",
+          "usb_block": "Bloquear dispositivos USB"
+        },
+        "actionStatus": {
+          "pending": "Pendiente",
+          "in_progress": "En curso",
+          "completed": "Completada",
+          "failed": "Con error",
+          "cancelled": "Cancelada"
         },
         "evidence": {
           "empty": "No se han recopilado pruebas.",
           "collectedBy": "Recogido por",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "No se pudo copiar el hash"
+        },
+        "evidenceType": {
+          "file": "Archivo",
+          "log": "Registro",
+          "screenshot": "Captura de pantalla",
+          "memory": "Memoria",
+          "network": "Red"
         },
         "affectedDevices": {
           "heading": "Dispositivos afectados que puede ver ({{total}})",
@@ -3420,6 +3489,7 @@
       "gone": "{{action}} ya no está disponible para {{name}}.",
       "blocked": "{{action}} no se ejecutó: {{reason}}"
     },
+    "incidentObject": "incidente de seguridad",
     "siteObject": "sitio"
   }
 }
