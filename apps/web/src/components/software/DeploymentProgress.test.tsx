@@ -317,6 +317,28 @@ describe("DeploymentProgress", () => {
     expect(detailCalls).toBe(1);
   });
 
+  it.each([
+    [403, "deployment-progress-error"],
+    [404, "deployment-progress-not-found"],
+  ])("a %i while it polls takes the deployment of another organization away, ends the reads and leaves Back", async (status, testId) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    routeFetch({ detail: detailPayload("in_progress", { pending: 1, total: 1 }), results: { data: [RESULT_COMPLETED], total: 1 } });
+    const onBack = vi.fn();
+    render(<DeploymentProgress deploymentId={DEP_ID} orgId="org-2" onBack={onBack} />);
+    await screen.findByText("Chrome Rollout");
+    fetchMock.mockImplementation(() => Promise.resolve(jsonResponse({}, false, status)));
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEPLOYMENT_POLL_INTERVAL_MS); });
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    expect(screen.queryByText("Chrome Rollout")).toBeNull();
+    const reads = fetchMock.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(DEPLOYMENT_POLL_INTERVAL_MS * 3); });
+    expect(fetchMock.mock.calls).toHaveLength(reads);
+    for (const [url] of fetchMock.mock.calls) expect(new URLSearchParams(String(url).split("?")[1]).get("orgId"), String(url)).toBe("org-2");
+    fireEvent.click(screen.getByTestId("deployment-back"));
+    expect(onBack).toHaveBeenCalled();
+  });
+
   it("stops polling on unmount", async () => {
     vi.useFakeTimers();
     let detailCalls = 0;

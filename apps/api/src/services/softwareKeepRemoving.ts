@@ -33,7 +33,7 @@ import {
 } from '@breeze/shared';
 import { titleKeyIdentity } from '@breeze/shared/validators';
 import { db, withDbTransaction } from '../db';
-import { softwareComplianceStatus, softwarePolicies, type SoftwarePolicyRemediationOptions, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
+import { devices, softwareComplianceStatus, softwarePolicies, type SoftwarePolicyRemediationOptions, type SoftwarePolicyRuleDefinition, type SoftwarePolicyRulesDefinition } from '../db/schema';
 import { scheduleSoftwareComplianceCheck } from '../jobs/softwareComplianceWorker';
 import type { AuthContext } from '../middleware/auth';
 import { bumpApprovalGeneration } from './approvalGeneration';
@@ -215,7 +215,8 @@ const RESTART_WAIT_MS = 100;
 /**
  * Starts the policy's given-up devices again: counter 0, status `none`, for the
  * rows that stand at `gave_up` and no others (`pending` and `in_progress` are an
- * attempt in flight). Answers how many it changed.
+ * attempt in flight). Answers on how many devices that starts something: a
+ * decommissioned device keeps its row, and is reset but not counted.
  *
  * Lock order. The caller holds the policy row FOR UPDATE. The compliance pass
  * writes its audits (a key-share lock on the policy) before its rows, so it and
@@ -235,8 +236,10 @@ export async function restartGivenUpDevices(policyId: string): Promise<number> {
     const changed = await db.update(softwareComplianceStatus)
       .set({ uninstallRemediationAttempts: 0, remediationStatus: 'none' })
       .where(and(givenUp, sql`${softwareComplianceStatus.id} IN (${free})`))
-      .returning({ id: softwareComplianceStatus.id });
-    restarted += changed.length;
+      .returning({
+        inService: sql<boolean>`EXISTS (SELECT 1 FROM ${devices} d WHERE d.id = ${softwareComplianceStatus}.device_id AND d.status <> 'decommissioned')`,
+      });
+    restarted += changed.filter((row) => row.inService).length;
     const held = await db.select({ id: softwareComplianceStatus.id }).from(softwareComplianceStatus).where(givenUp);
     if (held.length === 0) return restarted;
     if (attempt >= RESTART_TRIES) {

@@ -24,7 +24,7 @@ vi.mock('../../jobs/softwareComplianceWorker', async (importOriginal) => ({
 
 import type { KeepRemovingResult, SoftwareRemovalRunResult } from '@breeze/shared';
 import { db, runOutsideDbContext, withSystemDbAccessContext } from '../../db';
-import { softwareComplianceStatus, softwareInventory, softwarePolicies, softwarePolicyAudit } from '../../db/schema';
+import { devices, softwareComplianceStatus, softwareInventory, softwarePolicies, softwarePolicyAudit } from '../../db/schema';
 import { softwareInventoryRoutes } from '../../routes/softwareInventory';
 import { softwareInventoryRemovalRoutes } from '../../routes/softwareInventoryRemoval';
 import { recordSoftwarePolicyAudit } from '../../services/softwarePolicyService';
@@ -95,6 +95,14 @@ describe('Keep removing on another title starts the given-up devices again', () 
     await expect.poll(async () => (await getTestDb().select().from(softwarePolicyAudit)
       .where(and(eq(softwarePolicyAudit.policyId, f.policyId), eq(softwarePolicyAudit.action, 'inventory_keep_removing_on'))))
       .map((row) => row.details as Record<string, unknown>).find((d) => d.softwareName === 'Fresh')).toMatchObject({ devicesRestarted: 2 });
+  });
+
+  it('does not count a decommissioned device, on which nothing starts again; its row is reset all the same', async () => {
+    const f = await seed();
+    const [live, retired] = [await f.device('gave_up', 5), await f.device('gave_up', 5)];
+    await getTestDb().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, retired.deviceId));
+    expect(await f.keep('Fresh')).toMatchObject({ devicesRestarted: 1 });
+    for (const d of [live, retired]) expect(await f.state(d.rowId)).toEqual(['none', 0]);
   });
 
   it('a title that is already armed changes no counter, however it was armed', async () => {

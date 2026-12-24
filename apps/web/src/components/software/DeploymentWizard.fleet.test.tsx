@@ -394,6 +394,23 @@ describe('DeploymentWizard fleet mode', () => {
     expect(screen.queryByText('No software packages available.')).toBeNull();
   });
 
+  it('says that what a search found cannot be used in a fleet deployment, not that nothing matched', async () => {
+    const served = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (url === '/software/catalog') return Promise.resolve(res({ data: [{ id: 'wide', name: 'Wide App', vendor: 'V', orgId: null }], pagination: { total: 120 } }));
+      if (url === '/software/catalog?search=own') return Promise.resolve(res({ data: [{ id: 'own', name: 'Own App', vendor: 'V', orgId: 'o1' }], pagination: { total: 60 } }));
+      if (url === '/software/catalog?search=nothing') return Promise.resolve(res({ data: [], pagination: { total: 0 } }));
+      return served(url, init);
+    });
+    render(<DeploymentWizard />);
+    await screen.findByRole('button', { name: /Wide App/ });
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'own' } });
+    expect(await screen.findByText('No package on this page can be used in a fleet deployment.')).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-package-no-match')).toBeNull();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'nothing' } });
+    expect(await screen.findByTestId('deployment-package-no-match')).toBeInTheDocument();
+  });
+
   it('keeps the submit state until the answer and offers no second submit', async () => {
     let resolve!: (r: Response) => void;
     h.create.mockReturnValue(new Promise<Response>((r) => { resolve = r; }));

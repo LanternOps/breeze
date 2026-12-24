@@ -560,6 +560,9 @@ export default function DeploymentWizard({
   const packageReadFailed = (serverPage ? filteredSoftware : softwareOptions).some(
     (item) => item.readFailed && !(fleetActive && item.orgId !== null),
   );
+  // The server has packages for this page, and a fleet deployment can use none of them.
+  const onlyOrgPackagesHere =
+    fleetActive && packagePage.total !== null && packagePage.total > (serverPage && query.trim() ? 0 : PACKAGE_PAGE_SIZE);
   // Leaving fleet mode (the header moved to one organization) drops what only
   // fleet mode offered: the partner groups, the request id and any result.
   useEffect(() => {
@@ -1347,11 +1350,11 @@ export default function DeploymentWizard({
                 />
               ) : (serverPage && !serverPage.data) || (packagePage.settling && filteredSoftware.length === 0) ? (
                 <LoadingState layout="rows" columns={2} rows={4} testId="deployment-package-page-loading" />
-              ) : filteredSoftware.length === 0 && query.trim() ? (
+              ) : filteredSoftware.length === 0 && query.trim() && !onlyOrgPackagesHere ? (
                 <NoMatchState size="sm" onClearFilters={() => setQuery("")} testId="deployment-package-no-match" />
               ) : filteredSoftware.length === 0 ? (
                 <p className="py-8 text-center text-sm text-muted-foreground">
-                  {fleetActive && packagePage.total !== null && packagePage.total > PACKAGE_PAGE_SIZE
+                  {onlyOrgPackagesHere
                     ? i18n.t("policies:software.deploymentWizard.noFleetPackageOnPage")
                     : i18n.t("policies:software.deploymentWizard.noSoftwarePackagesAvailable")}
                 </p>
