@@ -135,13 +135,13 @@ async function runCippSync(
       };
       const linkRows = rowsOf(await context.db.execute(sql`SELECT contact_id FROM contact_external_links WHERE org_id = ${orgId} AND system = 'cipp' AND external_id = ${upn || String(u.id ?? '')}`));
       if (linkRows.length > 0) {
-        await context.db.execute(sql`UPDATE contacts SET email = ${email}, first_name = ${values.given_name}, last_name = ${values.surname}, department = ${values.department}, company = ${values.company},
+        await context.db.execute(sql`UPDATE contacts SET name = ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, email = ${email}, department = ${values.department}, company = ${values.company},
              office_location = ${values.office_location}, preferred_language = ${values.preferred_language}, about = ${values.about}, active = ${values.active}, licensed = ${values.licensed},
              privileged = ${values.privileged}, employee_id = ${values.employee_id}, updated_at = now() WHERE id = ${linkRows[0].contact_id as string}`);
       } else {
-        const inserted = rowsOf(await context.db.execute(sql`INSERT INTO contacts (org_id, email, first_name, last_name, department, company, office_location,
+        const inserted = rowsOf(await context.db.execute(sql`INSERT INTO contacts (org_id, name, email, department, company, office_location,
              preferred_language, about, active, licensed, privileged, employee_id)
-           VALUES (${orgId}, ${email}, ${values.given_name}, ${values.surname}, ${values.department}, ${values.company},
+           VALUES (${orgId}, ${[values.given_name, values.surname].filter(Boolean).join(' ') || email}, ${email}, ${values.department}, ${values.company},
              ${values.office_location}, ${values.preferred_language}, ${values.about}, ${values.active}, ${values.licensed},
              ${values.privileged}, ${values.employee_id})
            RETURNING id`));
