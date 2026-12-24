@@ -182,7 +182,7 @@ describe('BackupJobList', () => {
     });
 
     it('reads the list again for a job that is newer than the list on screen', async () => {
-      let rows = [partialJob()];
+      let rows: Record<string, unknown>[] = [partialJob()];
       fetchMock.mockImplementation(async (url) => makeJsonResponse(url === '/backup/jobs' ? { data: rows } : runningJob({ status: 'completed' })));
       render(<BackupJobList />);
       await screen.findByText('Gamma Laptop');
