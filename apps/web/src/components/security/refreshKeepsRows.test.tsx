@@ -9,6 +9,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useAuthStore } from '../../stores/auth';
 import DevicePlaybookHistory from '../devices/DevicePlaybookHistory';
 import DnsSecurityEventsTab from '../dnsSecurity/DnsSecurityEventsTab';
 import DnsSecurityPoliciesTab from '../dnsSecurity/DnsSecurityPoliciesTab';
@@ -29,6 +30,7 @@ import { answer, FAULTS, refuse, serve, type Handler } from './readStatesTestKit
 
 beforeEach(() => {
   cleanup();
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
   window.history.replaceState(null, '', '/');
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });

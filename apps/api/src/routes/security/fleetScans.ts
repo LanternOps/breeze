@@ -6,6 +6,7 @@ import { db } from '../../db';
 import { devices, organizations, securityScans } from '../../db/schema';
 import { requirePermission, requireScope } from '../../middleware/auth';
 import { siteScopeCondition } from '../../services/aiToolsSiteScope';
+import { notParkedDeviceCondition } from '../../services/unassignedPool/selectorPredicate';
 import { getPagination } from './helpers';
 import { toScanListItem, undeliveredCommandIds } from './scanListItem';
 import { listFleetScansQuerySchema } from './schemas';
@@ -26,8 +27,9 @@ function heldAt(asOf: Date, state: 'active' | 'ended' | undefined): SQL | undefi
 export const fleetScansRoutes = new Hono();
 
 // The newest scans of all devices the caller may see. The device decides who sees
-// a scan and in which organization, as in the threat list: a decommissioned device
-// has none here, and the scans of a moved device are with its present organization.
+// a scan and in which organization: the devices are those of the device list, so a
+// decommissioned one, a Quick Support session and a parked device have none here, and
+// the scans of a moved device are with its present organization.
 fleetScansRoutes.get(
   '/scans',
   requireScope('organization', 'partner', 'system'),
@@ -45,6 +47,8 @@ fleetScansRoutes.get(
 
     const where = and(
       ne(devices.status, 'decommissioned'),
+      eq(devices.isEphemeral, false),
+      notParkedDeviceCondition(),
       auth.orgCondition(devices.orgId),
       query.orgId ? eq(devices.orgId, query.orgId) : undefined,
       siteScopeCondition(auth, devices.siteId),

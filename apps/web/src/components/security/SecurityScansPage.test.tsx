@@ -60,6 +60,18 @@ describe('SecurityScansPage', () => {
     expect(window.location.search).toBe('');
   });
 
+  it('Back leads to the tab before, on an entry the router knows', async () => {
+    window.history.replaceState({ index: 3, scrollX: 0, scrollY: 0 }, '', window.location.pathname);
+    render(<SecurityScansPage />);
+    fireEvent.click(screen.getByTestId('security-scans-tab-threats'));
+    expect(await screen.findByTestId('security-threat-list')).toBeTruthy();
+    // Without a state the router ignores Back, and the address changes alone.
+    await waitFor(() => expect(window.history.state).toMatchObject({ index: expect.any(Number) }));
+    act(() => window.history.back());
+    expect(await screen.findByTestId('security-scan-manager')).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+
   it('clicking a threat row opens ThreatDetail with a Restore action, and close returns to the list (MSA-3)', async () => {
     window.location.hash = '#threats';
     // ThreatDetail reads the selected threat from /details (#6267 W04-5).

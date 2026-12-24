@@ -8,6 +8,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth: (...args: unknown[]) => fetchWithAuth(...args),
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import SecurityScanManager from './SecurityScanManager';
 
 function ok(body: unknown): Response {
@@ -39,7 +40,10 @@ function mockScans(scans: Array<{ status: string; [key: string]: unknown }>) {
   });
 }
 
-beforeEach(() => fetchWithAuth.mockReset());
+beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+  fetchWithAuth.mockReset();
+});
 
 // #9659
 describe('SecurityScanManager history outcome', () => {

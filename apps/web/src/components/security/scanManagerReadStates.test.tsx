@@ -8,6 +8,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import SecurityScanManager from './SecurityScanManager';
 import { answer, FAULTS, reads, refuse, serve, type Handler } from './readStatesTestKit';
 
@@ -30,7 +31,10 @@ const scan = (id: string, deviceId: string) => ({
 });
 const EMPTY = /No scan history yet|No active scans/;
 
-beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => {
+  useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action: 'execute' }] } } as never);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
 
 describe('Scans: which devices to scan', () => {
   it('says that there are more devices than it shows, and finds one of them by search', async () => {

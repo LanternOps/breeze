@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, Play } from "lucide-react";
 import { fetchWithAuth } from "@/stores/auth";
 import { friendlyFetchError } from "@/lib/utils";
+import { usePermissions } from "@/lib/permissions";
 import { runAction } from "@/lib/runAction";
 import { showToast } from "../shared/Toast";
 import { useDeviceOptions } from "../../hooks/useDeviceOptions";
@@ -16,22 +17,24 @@ import ProgressBar, {
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import FleetScans from "./FleetScans";
 import type { ScansView } from "./scansHash";
-import { useFleetScans } from "./useFleetScans";
+import { useFleetScans, type ChangeScansView } from "./useFleetScans";
 const NO_FILTERS: ScansView = {};
 interface SecurityScanManagerProps {
   /** Filters and pages of the scans, when the address keeps them. */
   view?: ScansView;
-  onViewChange?: (view: ScansView) => void;
+  onViewChange?: ChangeScansView;
 }
 export default function SecurityScanManager({ view: keptView, onViewChange }: SecurityScanManagerProps = {}) {
   const { t } = useTranslation("security");
+  // What POST /security/scan/:deviceId asks for.
+  const canScan = usePermissions().can("devices", "execute");
   const [selectionMode, setSelectionMode] = useState<"single" | "multi">(
     "multi",
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [deviceSearch, setDeviceSearch] = useState("");
   // Searched on the server; a chosen device stays in the options while the search changes.
-  const deviceOptions = useDeviceOptions({ search: deviceSearch, includeIds: selectedIds });
+  const deviceOptions = useDeviceOptions({ search: deviceSearch, includeIds: selectedIds, enabled: canScan });
   const [scanType, setScanType] = useState<"quick" | "full" | "custom">(
     "quick",
   );
@@ -179,155 +182,157 @@ export default function SecurityScanManager({ view: keptView, onViewChange }: Se
         </div>
       )}
 
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1">
-            <h3 className="text-base font-semibold">
-              {t("securitySecurityScanManager.startAScan")}
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              {t("securitySecurityScanManager.devicesSelected", {
-                count: chosenIds.length,
-              })}
-            </p>
-          </div>
-          <div className="inline-flex rounded-md border bg-muted/30 p-1 text-sm">
-            <button
-              type="button"
-              onClick={() => handleSelectMode("single")}
-              className={`rounded-md px-3 py-1 ${selectionMode === "single" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
-            >
-              {t("securitySecurityScanManager.singleSelect")}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectMode("multi")}
-              className={`rounded-md px-3 py-1 ${selectionMode === "multi" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
-            >
-              {t("securitySecurityScanManager.multiSelect")}
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
-          <div className="rounded-md border bg-muted/20 p-4">
-            <p className="text-xs uppercase text-muted-foreground">
-              {t("securitySecurityScanManager.devices")}
-            </p>
-            <DeviceOptionPicker
-              className="mt-3"
-              result={deviceOptions}
-              selectedIds={selectedIds}
-              onSelectedIdsChange={setSelectedIds}
-              search={deviceSearch}
-              onSearchChange={setDeviceSearch}
-              selectionMode={selectionMode === "single" ? "single" : "multiple"}
-              disabled={runningScan}
-            />
-            {moreDevices !== null && deviceOptions.state === "ready" && (
-              <p className="mt-2 text-xs text-muted-foreground" data-testid="scan-devices-more">
-                {t("securitySecurityScanManager.devicesShown", {
-                  shown: deviceOptions.options.length,
-                  total: moreDevices,
+      {canScan && (
+        <div className="rounded-lg border bg-card p-6 shadow-xs" data-testid="scan-start">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold">
+                {t("securitySecurityScanManager.startAScan")}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {t("securitySecurityScanManager.devicesSelected", {
+                  count: chosenIds.length,
                 })}
               </p>
-            )}
+            </div>
+            <div className="inline-flex rounded-md border bg-muted/30 p-1 text-sm">
+              <button
+                type="button"
+                onClick={() => handleSelectMode("single")}
+                className={`rounded-md px-3 py-1 ${selectionMode === "single" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
+              >
+                {t("securitySecurityScanManager.singleSelect")}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMode("multi")}
+                className={`rounded-md px-3 py-1 ${selectionMode === "multi" ? "bg-background shadow-xs" : "text-muted-foreground"}`}
+              >
+                {t("securitySecurityScanManager.multiSelect")}
+              </button>
+            </div>
           </div>
 
-          <div className="rounded-md border bg-muted/20 p-4 lg:col-span-2">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="text-xs uppercase text-muted-foreground">
-                  {t("securitySecurityScanManager.scanType")}
-                </label>
-                <select
-                  value={scanType}
-                  onChange={(event) =>
-                    setScanType(
-                      event.target.value as "quick" | "full" | "custom",
-                    )
-                  }
-                  className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
-                >
-                  <option value="quick">
-                    {t("securitySecurityScanManager.quickScan")}
-                  </option>
-                  <option value="full">
-                    {t("securitySecurityScanManager.fullScan")}
-                  </option>
-                  <option value="custom">
-                    {t("securitySecurityScanManager.customScan")}
-                  </option>
-                </select>
-              </div>
-              {scanType === "custom" && (
+          <div className="mt-4 grid gap-4 lg:grid-cols-3">
+            <div className="rounded-md border bg-muted/20 p-4">
+              <p className="text-xs uppercase text-muted-foreground">
+                {t("securitySecurityScanManager.devices")}
+              </p>
+              <DeviceOptionPicker
+                className="mt-3"
+                result={deviceOptions}
+                selectedIds={selectedIds}
+                onSelectedIdsChange={setSelectedIds}
+                search={deviceSearch}
+                onSearchChange={setDeviceSearch}
+                selectionMode={selectionMode === "single" ? "single" : "multiple"}
+                disabled={runningScan}
+              />
+              {moreDevices !== null && deviceOptions.state === "ready" && (
+                <p className="mt-2 text-xs text-muted-foreground" data-testid="scan-devices-more">
+                  {t("securitySecurityScanManager.devicesShown", {
+                    shown: deviceOptions.options.length,
+                    total: moreDevices,
+                  })}
+                </p>
+              )}
+            </div>
+
+            <div className="rounded-md border bg-muted/20 p-4 lg:col-span-2">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="text-xs uppercase text-muted-foreground">
-                    {t("securitySecurityScanManager.customPath")}
+                    {t("securitySecurityScanManager.scanType")}
                   </label>
-                  <input
-                    type="text"
-                    value={customPath}
-                    onChange={(event) => setCustomPath(event.target.value)}
-                    placeholder={t("securitySecurityScanManager.cData")}
+                  <select
+                    value={scanType}
+                    onChange={(event) =>
+                      setScanType(
+                        event.target.value as "quick" | "full" | "custom",
+                      )
+                    }
                     className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="quick">
+                      {t("securitySecurityScanManager.quickScan")}
+                    </option>
+                    <option value="full">
+                      {t("securitySecurityScanManager.fullScan")}
+                    </option>
+                    <option value="custom">
+                      {t("securitySecurityScanManager.customScan")}
+                    </option>
+                  </select>
+                </div>
+                {scanType === "custom" && (
+                  <div>
+                    <label className="text-xs uppercase text-muted-foreground">
+                      {t("securitySecurityScanManager.customPath")}
+                    </label>
+                    <input
+                      type="text"
+                      value={customPath}
+                      onChange={(event) => setCustomPath(event.target.value)}
+                      placeholder={t("securitySecurityScanManager.cData")}
+                      className="mt-2 h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={startScan}
+                  disabled={!optionsKnown || chosenIds.length === 0 || runningScan}
+                  className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {runningScan ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  {t("securitySecurityScanManager.startScan")}
+                </button>
+                <div className="text-sm text-muted-foreground">
+                  {t(
+                    "securitySecurityScanManager.scansAreQueuedImmediatelyOnSelectedDevices",
+                  )}
+                </div>
+              </div>
+
+              {/* Scan submission progress */}
+              {runningScan && scanProgress.total > 1 && (
+                <div className="mt-4 rounded-md border bg-background p-4 space-y-3">
+                  <ProgressBar
+                    current={scanProgress.completed + scanProgress.failed}
+                    total={scanProgress.total}
+                    label={t("securitySecurityScanManager.submittingScans", { count: scanProgress.total })}
+                    variant={scanProgress.failed > 0 ? "warning" : "default"}
+                  />
+                  <ProgressItemList
+                    items={Array.from(scanProgress.items.entries()).map(
+                      ([deviceId, status]): ProgressItem => {
+                        return {
+                          id: deviceId,
+                          label: scanProgress.names.get(deviceId) ?? deviceId,
+                          status:
+                            status === "running"
+                              ? "running"
+                              : status === "success"
+                                ? "success"
+                                : "failed",
+                        };
+                      },
+                    )}
+                    maxVisible={6}
                   />
                 </div>
               )}
             </div>
-
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={startScan}
-                disabled={!optionsKnown || chosenIds.length === 0 || runningScan}
-                className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {runningScan ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Play className="h-4 w-4" />
-                )}
-                {t("securitySecurityScanManager.startScan")}
-              </button>
-              <div className="text-sm text-muted-foreground">
-                {t(
-                  "securitySecurityScanManager.scansAreQueuedImmediatelyOnSelectedDevices",
-                )}
-              </div>
-            </div>
-
-            {/* Scan submission progress */}
-            {runningScan && scanProgress.total > 1 && (
-              <div className="mt-4 rounded-md border bg-background p-4 space-y-3">
-                <ProgressBar
-                  current={scanProgress.completed + scanProgress.failed}
-                  total={scanProgress.total}
-                  label={t("securitySecurityScanManager.submittingScans", { count: scanProgress.total })}
-                  variant={scanProgress.failed > 0 ? "warning" : "default"}
-                />
-                <ProgressItemList
-                  items={Array.from(scanProgress.items.entries()).map(
-                    ([deviceId, status]): ProgressItem => {
-                      return {
-                        id: deviceId,
-                        label: scanProgress.names.get(deviceId) ?? deviceId,
-                        status:
-                          status === "running"
-                            ? "running"
-                            : status === "success"
-                              ? "success"
-                              : "failed",
-                      };
-                    },
-                  )}
-                  maxVisible={6}
-                />
-              </div>
-            )}
           </div>
         </div>
-      </div>
+      )}
 
       <FleetScans view={view} onViewChange={setView} scans={scans} />
     </div>

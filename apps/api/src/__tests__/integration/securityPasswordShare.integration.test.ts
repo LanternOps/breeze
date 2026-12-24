@@ -10,9 +10,9 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 
-import { devices, organizationUsers, securityPostureSnapshots, securityStatus } from '../../db/schema';
+import { devices, organizationUsers, securityPostureSnapshots, securityStatus, users } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { deviceRoutes } from '../../routes/devices';
 import { securityRoutes } from '../../routes/security';
@@ -32,8 +32,10 @@ type Reading = 'compliant' | 'failing' | 'unreadable' | 'silent';
 const SUMMARY: Record<Exclude<Reading, 'silent'>, unknown> = { compliant: checks(true), failing: checks(false), unreadable: null };
 const FACTOR = { score: 60, confidence: 1 };
 
-async function seed(orgId: string, siteId: string, readings: Reading[], extra: Partial<typeof devices.$inferInsert> = {}) {
-  const rows = await getTestDb().insert(devices).values(readings.map((reading) => ({
+type Db = Pick<ReturnType<typeof getTestDb>, 'insert'>;
+
+async function seed(orgId: string, siteId: string, readings: Reading[], extra: Partial<typeof devices.$inferInsert> = {}, db: Db = getTestDb()) {
+  const rows = await db.insert(devices).values(readings.map((reading) => ({
     orgId, siteId, agentId: randomUUID(), hostname: reading, osType: 'windows' as const, osVersion: '11',
     architecture: 'x86_64', agentVersion: 'test', status: 'online' as const, ...extra,
   }))).returning({ id: devices.id });
@@ -41,7 +43,7 @@ async function seed(orgId: string, siteId: string, readings: Reading[], extra: P
     orgId, deviceId: row.id, provider: 'windows_defender' as const, realTimeProtection: true, firewallEnabled: true,
     encryptionStatus: 'encrypted', passwordPolicySummary: SUMMARY[readings[i] as Exclude<Reading, 'silent'>],
   }]));
-  if (reported.length > 0) await getTestDb().insert(securityStatus).values(reported);
+  if (reported.length > 0) await db.insert(securityStatus).values(reported);
   return rows.map((row) => row.id);
 }
 
@@ -106,6 +108,22 @@ describe('the password card shows the share the Password Policy page shows', () 
     await seed(env.organization.id, env.site.id, ['compliant', 'silent']);
     await seed(env.organization.id, env.site.id, ['failing', 'silent'], { isEphemeral: true });
     await seed(env.organization.id, env.site.id, ['failing'], { status: 'decommissioned' });
+    const { dashboard, tiles } = await readBoth(env.token);
+    expect(tiles).toEqual({ total: 2, compliant: 1, nonCompliant: 0, unknown: 0, notReported: 1 });
+    expect(dashboard.passwordPolicy).toEqual({ ...tiles, compliancePercent: 100 });
+  });
+
+  runDb('for a platform user, without the devices that wait in a holding organization', async () => {
+    const env = await setupTestEnvironment({ scope: 'system', sessionWithSecondFactor: true });
+    await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, env.user.id));
+    await seed(env.organization.id, env.site.id, ['compliant', 'silent']);
+    const holding = await createOrganization({ partnerId: env.partner.id, type: 'unassigned_pool' });
+    const holdingSite = await createSite({ orgId: holding.id });
+    // Only enrollment admission may create a device in a holding org.
+    await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('breeze.parked_device_admission', 'enrollment', true)`);
+      await seed(holding.id, holdingSite.id, ['failing', 'silent'], {}, tx);
+    });
     const { dashboard, tiles } = await readBoth(env.token);
     expect(tiles).toEqual({ total: 2, compliant: 1, nonCompliant: 0, unknown: 0, notReported: 1 });
     expect(dashboard.passwordPolicy).toEqual({ ...tiles, compliancePercent: 100 });

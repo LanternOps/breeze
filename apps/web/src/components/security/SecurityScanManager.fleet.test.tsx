@@ -9,6 +9,7 @@ vi.mock('@/stores/auth', async (importOriginal) => ({
   fetchWithAuth,
 }));
 
+import { useAuthStore } from '@/stores/auth';
 import SecurityScansPage from './SecurityScansPage';
 import { parseScansHash } from './scansHash';
 import { answer, FAULTS, reads, refuse, serve, type Handler } from './readStatesTestKit';
@@ -119,11 +120,32 @@ describe('Scans of all devices', () => {
     });
     render(<SecurityScansPage />);
     await waitFor(() => expect(lastRead(ENDED)).toContain('page=9'));
+    const entries = window.history.length;
     await act(async () => { open(); await gate; });
     await inHistory('pc-60');
     expect(await screen.findByTestId('scan-active-status-s129')).toBeInTheDocument();
     const { page, active: activePage } = parseScansHash(window.location.hash).view!;
     expect([page, activePage]).toEqual([3, 2]);
+    // The pages that are gone keep no entry: Back would only lead here again.
+    expect(window.history.length).toBe(entries);
+  });
+
+  it('Back leads to the page and the filters before', async () => {
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => many(60)), '/devices/options': options });
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    fireEvent.click(screen.getByTestId('scan-history-pager-next'));
+    await inHistory('pc-26');
+    fireEvent.change(screen.getByTestId('scan-filter-state'), { target: { value: 'ended' } });
+    await inHistory('pc-1');
+    act(() => window.history.back());
+    await inHistory('pc-26');
+    expect(screen.getByTestId('scan-filter-state')).toHaveValue('all');
+    expect(new URL(lastRead(ENDED), 'http://x').searchParams.get('asOf')).toBe(AS_OF);
+    act(() => window.history.back());
+    await inHistory('pc-1');
+    act(() => window.history.forward());
+    await inHistory('pc-26');
   });
 
   it('says that nothing fits the device, not that nothing was ever scanned', async () => {
@@ -145,6 +167,19 @@ describe('Scans of all devices', () => {
     routes[ACTIVE] = pages(() => [scan(7, 'running')]);
     fireEvent.click(retry);
     expect(await screen.findByTestId('scan-active-status-s7')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['who may not start one sees them without the form to start one', 'read', false],
+    ['who may start one has the form', 'execute', true],
+  ])('a person %s', async (_name, action, offered) => {
+    useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: 'devices', action }] } } as never);
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => many(1)), '/devices/options': options });
+    render(<SecurityScansPage />);
+    await inHistory('pc-1');
+    expect(screen.queryByTestId('scan-start') !== null).toBe(offered);
+    expect(screen.queryByRole('button', { name: 'Start scan' }) !== null).toBe(offered);
+    expect(reads(fetchWithAuth, '/devices/options')).toBe(offered ? 1 : 0);
   });
 
   it('a refusal says that access is missing', async () => {
@@ -177,6 +212,31 @@ describe('Scans while the page stays open', () => {
     expect(screen.getByText('No active scans.')).toBeInTheDocument();
   });
 
+  it('lets a read of the history finish, and reads it once more for the scans that ended meanwhile', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let active: unknown[] = [scan(1, 'running'), scan(2, 'running')];
+    let ended: unknown[] = [];
+    let open = () => {};
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    serve(fetchWithAuth, {
+      [ACTIVE]: pages(() => active),
+      [ENDED]: async (url, init) => { await gate; return pages(() => ended)(url, init); },
+      '/devices/options': options,
+    });
+    render(<SecurityScansPage />);
+    await screen.findByTestId('scan-active-status-s1');
+    active = [scan(2, 'running')];
+    await tick();
+    active = [];
+    await tick();
+    expect(reads(fetchWithAuth, ENDED)).toBe(1);
+    ended = [scan(1), scan(2)];
+    await act(async () => { open(); await gate; });
+    await inHistory('pc-2');
+    await settleFake();
+    expect(reads(fetchWithAuth, ENDED)).toBe(2);
+  });
+
   it('finds a scan that began and ended between two reads within a minute', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let ended: unknown[] = [];
@@ -186,6 +246,41 @@ describe('Scans while the page stays open', () => {
     ended = [scan(9)];
     await tick(60_000);
     expect(await inHistory('pc-9')).toBeInTheDocument();
+  });
+
+  it('reads no history while only the running scans are shown', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.location.hash = '#scans&state=active';
+    let active: unknown[] = [scan(1, 'running')];
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => active), [ENDED]: pages(() => many(1)), '/devices/options': options });
+    render(<SecurityScansPage />);
+    await screen.findByTestId('scan-active-status-s1');
+    const before = reads(fetchWithAuth, ENDED);
+    active = [];
+    await tick();
+    await tick(60_000);
+    expect(screen.getByText('No active scans.')).toBeInTheDocument();
+    expect(reads(fetchWithAuth, ENDED)).toBe(before);
+
+    fireEvent.change(screen.getByTestId('scan-filter-state'), { target: { value: 'all' } });
+    expect(await inHistory('pc-1')).toBeInTheDocument();
+  });
+
+  it('leaves a failed read with its Retry, until the person asks again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let broken = true;
+    const list: Handler = (url, init) => (broken ? answer({ error: 'x' }, 500) : pages(() => many(1))(url, init));
+    serve(fetchWithAuth, { [ACTIVE]: list, [ENDED]: list, '/devices/options': options });
+    render(<SecurityScansPage />);
+    await screen.findByTestId('security-scan-history-error');
+    await screen.findByTestId('security-scan-active-error');
+    const before = [reads(fetchWithAuth, ACTIVE), reads(fetchWithAuth, ENDED)];
+    broken = false;
+    await tick(60_000);
+    expect([reads(fetchWithAuth, ACTIVE), reads(fetchWithAuth, ENDED)]).toEqual(before);
+
+    fireEvent.click(within(screen.getByTestId('security-scan-history-error')).getByRole('button'));
+    expect(await inHistory('pc-1')).toBeInTheDocument();
   });
 
   it('reads nothing while it is hidden, and at once when it is seen again', async () => {

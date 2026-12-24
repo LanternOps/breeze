@@ -59,11 +59,15 @@ async function readScans(url: string, signal: AbortSignal): Promise<ScansAnswer>
   return { url, rows, total: pagination?.total ?? rows.length, totalPages: pagination?.totalPages ?? 1, asOf: asOf ?? null };
 }
 
-function useScansPage(listKey: string, page: number, asOf: string | undefined, goToPage: (page: number, asOf: string | null) => void) {
+type TurnPage = (page: number, asOf: string | null, replace: boolean) => void;
+
+function useScansPage(listKey: string, page: number, asOf: string | undefined, goToPage: TurnPage, shown = true) {
   const url = `${listKey}${page > 1 ? `&page=${page}` : ''}${asOf ? `&asOf=${encodeURIComponent(asOf)}` : ''}`;
-  const answer = useListRead(url, readScans, { keepOnFailure: (data) => data.rows.length > 0 });
-  // The moment of the list that is shown: a later page is of the same list.
-  const turnTo = (next: number) => goToPage(next, asOf ?? answer.data?.asOf ?? null);
+  const answer = useListRead(shown ? url : null, readScans, { keepOnFailure: (data) => data.rows.length > 0 });
+  // The moment of the list that is shown: a later page is of the same list. A page
+  // past the last one leaves no entry in the history: Back would lead here again.
+  const turnTo = (next: number) =>
+    goToPage(next, asOf ?? answer.data?.asOf ?? null, !answer.busy && answer.data !== null && page > answer.data.totalPages);
   const { read, known } = useListPaging(answer, {
     listKey,
     page,
@@ -80,6 +84,9 @@ function useScansPage(listKey: string, page: number, asOf: string | undefined, g
 /** Whether to read again unasked: not while a read is out, nor in place of an error that has its own Retry. */
 const canRefresh = (read: Read<unknown>) => !read.loading && !(read.error && read.data === null);
 
+/** `replace`: in place of the present entry in the history of the browser. */
+export type ChangeScansView = (view: ScansView, options?: { replace?: boolean }) => void;
+
 export interface FleetScansRead {
   active: ScansPage;
   history: ScansPage;
@@ -92,33 +99,40 @@ export interface FleetScansRead {
  * by pages. Read again while the page is open and seen. A later page of the
  * history stays as it is: it is of the moment its first page was read.
  */
-export function useFleetScans(view: ScansView, onViewChange: (view: ScansView) => void): FleetScansRead {
+export function useFleetScans(view: ScansView, onViewChange: ChangeScansView): FleetScansRead {
   const { device, page = 1, asOf, active: activePage = 1 } = view;
   const list = (state: 'active' | 'ended') =>
     `/security/scans?state=${state}&limit=${SCANS_PAGE_SIZE}${device ? `&deviceId=${encodeURIComponent(device)}` : ''}`;
   // Both lists may turn their page at the same time; the second must not undo the first.
   const latestView = useRef(view);
   latestView.current = view;
-  const change = (pages: Pick<ScansView, 'page' | 'asOf' | 'active'>) => {
+  const change = (pages: Pick<ScansView, 'page' | 'asOf' | 'active'>, replace: boolean) => {
     latestView.current = { ...latestView.current, ...pages };
-    onViewChange(latestView.current);
+    onViewChange(latestView.current, { replace });
   };
-  const active = useScansPage(list('active'), activePage, undefined, (next) =>
-    change({ active: next > 1 ? next : undefined }));
-  const history = useScansPage(list('ended'), page, page > 1 ? asOf : undefined, (next, moment) =>
-    change({ page: next > 1 ? next : undefined, asOf: next > 1 && moment ? moment : undefined }));
+  const active = useScansPage(list('active'), activePage, undefined, (next, _moment, replace) =>
+    change({ active: next > 1 ? next : undefined }, replace));
+  const history = useScansPage(list('ended'), page, page > 1 ? asOf : undefined, (next, moment, replace) =>
+    change({ page: next > 1 ? next : undefined, asOf: next > 1 && moment ? moment : undefined }, replace), view.state !== 'active');
 
   // A running scan that leaves the list has ended: then the history has a new row.
   const running = active.answer.data;
+  // A read that is out is not started anew for it, but once more after its answer.
   const seen = useRef<{ url: string; content: string } | null>(null);
+  const owed = useRef(false);
   const content = running && `${running.total} ${running.rows.map((scan) => scan.id).join()}`;
   const live = page === 1;
+  const historyOut = history.answer.loading;
   useEffect(() => {
-    if (!running || content === null) return;
-    const before = seen.current;
-    seen.current = { url: running.url, content };
-    if (before && before.url === running.url && before.content !== content && live) history.answer.reload();
-  }, [running, content, live]);
+    if (running && content !== null) {
+      const before = seen.current;
+      seen.current = { url: running.url, content };
+      if (before && before.url === running.url && before.content !== content) owed.current = true;
+    }
+    if (!owed.current || historyOut) return;
+    owed.current = false;
+    if (live && canRefresh(history.answer)) history.answer.reload();
+  }, [running, content, live, historyOut]);
 
   const polls = useRef(0);
   const refresh = (all: boolean) => {

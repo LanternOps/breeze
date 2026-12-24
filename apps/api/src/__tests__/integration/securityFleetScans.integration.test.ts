@@ -8,9 +8,9 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import { and, eq } from 'drizzle-orm';
+import { and, arrayContains, eq, sql } from 'drizzle-orm';
 
-import { deviceCommands, devices, organizationUsers, partnerUsers, securityScans } from '../../db/schema';
+import { deviceCommands, devices, organizationUsers, partnerUsers, securityScans, users } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { securityRoutes } from '../../routes/security';
 import { clearPermissionCache } from '../../services/permissions';
@@ -49,10 +49,14 @@ const tokenFor = (user: { id: string; email: string }, roleId: string, scope: 'o
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
-async function addDevices(orgId: string, siteId: string, label: string, count: number, status: 'online' | 'decommissioned' = 'online') {
-  return getTestDb().insert(devices).values(Array.from({ length: count }, (_, i) => ({
+async function addDevices(
+  orgId: string, siteId: string, label: string, count: number,
+  extra: Partial<Pick<typeof devices.$inferInsert, 'status' | 'isEphemeral'>> = {},
+  db: Pick<ReturnType<typeof getTestDb>, 'insert'> = getTestDb(),
+) {
+  return db.insert(devices).values(Array.from({ length: count }, (_, i) => ({
     orgId, siteId, agentId: `${label}-${i}-${randomUUID()}`, hostname: `${label}-${String(i).padStart(2, '0')}`,
-    osType: 'windows' as const, osVersion: '11', architecture: 'x86_64', agentVersion: 'test', status,
+    osType: 'windows' as const, osVersion: '11', architecture: 'x86_64', agentVersion: 'test', status: 'online' as const, ...extra,
   }))).returning({ id: devices.id, orgId: devices.orgId, hostname: devices.hostname });
 }
 
@@ -233,7 +237,7 @@ describe('GET /security/scans', () => {
   });
 
   runDb('leaves out a removed device, and shows a moved one in the organization it is in now', async () => {
-    const [gone] = await addDevices(fleet.two.id, (await createSite({ orgId: fleet.two.id, name: 'x' })).id, 'gone', 1, 'decommissioned');
+    const [gone] = await addDevices(fleet.two.id, (await createSite({ orgId: fleet.two.id, name: 'x' })).id, 'gone', 1, { status: 'decommissioned' });
     await addScans([{ device: gone! }]);
     expect((await call(fleet.tokens.partner, `/scans?deviceId=${gone!.id}`)).body.pagination.total).toBe(0);
 
@@ -245,6 +249,50 @@ describe('GET /security/scans', () => {
     expect(there.data).toHaveLength(1);
     expect(there.data[0]).toMatchObject({ orgId: fleet.two.id, orgName: 'Two' });
     expect((await call(fleet.tokens.org, `/scans?deviceId=${moved.id}`)).body.pagination.total).toBe(0);
+  });
+
+  runDb('shows the devices of the device list: a quarantined one, but no Quick Support session and no parked device', async () => {
+    const { env, one } = fleet;
+    const partnerId = env.partner.id;
+    const [quarantined] = await addDevices(one.id, env.site.id, 'quarantined', 1, { status: 'quarantined' });
+    const [session] = await addDevices(one.id, env.site.id, 'session', 1, { isEphemeral: true });
+    const holding = await createOrganization({ partnerId, name: 'Holding', type: 'unassigned_pool' });
+    const holdingSite = await createSite({ orgId: holding.id });
+    // Only enrollment admission may create a device in a holding org.
+    const [parked] = await getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SELECT set_config('breeze.parked_device_admission', 'enrollment', true)`);
+      return addDevices(holding.id, holdingSite.id, 'parked', 1, {}, tx);
+    });
+    await addScans([quarantined!, session!, parked!].map((device) => ({ device, status: 'running', startedAt: minutesAgo(1) })));
+
+    const platformUser = await createUser({ partnerId, orgId: null, email: `scans-${randomUUID()}@example.com` });
+    await getTestDb().update(users).set({ isPlatformAdmin: true }).where(eq(users.id, platformUser.id));
+    const role = await createRole({ scope: 'system' });
+    await grantRolePermissions(role.id, [{ resource: '*', action: '*' }]);
+    const platform = await createAccessToken({
+      sub: platformUser.id, email: platformUser.email, roleId: role.id, orgId: null, partnerId: null, scope: 'system', mfa: true, aep: 1, mep: 1, sid: randomUUID(),
+    });
+    for (const [caller, token] of Object.entries({ ...fleet.tokens, platform })) {
+      const { status, body } = await call(token, '/scans?state=active');
+      expect(status, caller).toBe(200);
+      expect(body.data.map((item) => item.deviceName), caller).toEqual([quarantined!.hostname]);
+      expect(body.pagination.total, caller).toBe(1);
+    }
+    // The platform user has the scans of every partner.
+    expect((await call(platform, `/scans?orgId=${fleet.foreign.organization.id}`)).body.pagination.total).toBe(31);
+  });
+
+  runDb('a caller limited to no site has nothing to show, with any filter', async () => {
+    const siteUserId = (await getTestDb().select({ id: organizationUsers.userId }).from(organizationUsers)
+      .where(and(eq(organizationUsers.orgId, fleet.one.id), arrayContains(organizationUsers.siteIds, [fleet.env.site.id]))))[0]!.id;
+    await getTestDb().update(organizationUsers).set({ siteIds: [] }).where(eq(organizationUsers.userId, siteUserId));
+    await clearPermissionCache(siteUserId);
+    for (const filters of ['', '&state=active', '&state=ended', `&orgId=${fleet.one.id}`, `&deviceId=${fleet.groups.firstSite[0]!.id}`]) {
+      const { status, body } = await call(fleet.tokens.site, `/scans?limit=5${filters}`);
+      expect(status, filters).toBe(200);
+      expect(body.data, filters).toEqual([]);
+      expect(body.pagination, filters).toMatchObject({ total: 0, totalPages: 1 });
+    }
   });
 
   runDb('a caller without organizations has an empty list, not a failure', async () => {
