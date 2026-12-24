@@ -10,7 +10,7 @@ const currentEntry = (): HistoryEntry => {
   const state: unknown = history.state;
   // Astro numbers its entries. One that a hash link made has no state, so no number.
   const index = state && typeof state === 'object' ? (state as { index?: unknown }).index : null;
-  return { href: location.href, state, index: typeof index === 'number' ? index : null };
+  return { href: document.URL, state, index: typeof index === 'number' ? index : null };
 };
 const samePage = (a: string, b: string) => a.split('#')[0] === b.split('#')[0];
 
