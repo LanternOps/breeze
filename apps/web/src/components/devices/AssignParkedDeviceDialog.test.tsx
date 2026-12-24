@@ -165,7 +165,10 @@ describe('AssignParkedDeviceDialog', () => {
     await chooseDestination(user);
     await user.click(screen.getByTestId('assign-parked-possession'));
     await user.click(screen.getByTestId('assign-parked-submit'));
-    await user.type(await screen.findByTestId('assign-parked-stepup-code'), '123456{Enter}');
+    // An incomplete code is not sent.
+    await user.type(await screen.findByTestId('assign-parked-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await user.type(screen.getByTestId('assign-parked-stepup-code'), '6{Enter}');
     expect(await screen.findByText(/^This code is wrong\./)).toBeInTheDocument();
   });
 

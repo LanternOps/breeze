@@ -89,6 +89,15 @@ describe('CommandPalette — settings come from the catalogue (#8365)', () => {
     expect(settingsTitles()).toContain('Billing');
   });
 
+  it.each([[true, true], [false, false], [undefined, true]])('offers pages that refuse a limited partner user by canManagePartnerWide %s', (canManagePartnerWide, offered) => {
+    act(() => { useAuthStore.setState({ user: { ...useAuthStore.getState().user, canManagePartnerWide } } as never); });
+    open();
+    search('access reviews');
+    expect(settingsTitles().includes('Access Reviews')).toBe(offered);
+    search('ticketing');
+    expect(settingsTitles()).toContain('Ticketing');
+  });
+
   it('does not show the no-results message when only settings match', async () => {
     open();
     search('enrollment');

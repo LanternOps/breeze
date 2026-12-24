@@ -201,6 +201,30 @@ describe('security fleet reads — site ceiling', () => {
     }
   });
 
+  runDb('a run of the visible site is in the trend when one device had a reading, also one that scores as a missing one', async () => {
+    const { env, visible, get } = await seed();
+    await setSiteScope(env.user.id, env.organization.id, [env.site.id]);
+    const gap = { dataGap: 'nothing was sent', evidence: {} };
+    const silent = {
+      patch_compliance: gap, encryption: { ...gap, evidence: { reportedStatus: 'Unknown' } }, av_health: gap, firewall: gap,
+      open_ports: gap, password_policy: gap, os_currency: { evidence: { osVersion: '11' } }, admin_exposure: gap,
+    };
+    const points = async (openPortsScore: number, factors: Record<string, unknown>) => {
+      await getTestDb().update(securityPostureSnapshots).set({
+        overallScore: 65, patchComplianceScore: 100, encryptionScore: 50, avHealthScore: 40, firewallScore: 50,
+        openPortsScore, passwordPolicyScore: 60, osCurrencyScore: 100, adminExposureScore: 70,
+        factorDetails: { ...silent, ...factors },
+      }).where(eq(securityPostureSnapshots.deviceId, visible.id));
+      return (await get('/trends?period=7d')).body.data.dataPoints.length;
+    };
+    expect(await points(60, {})).toBe(0);
+    expect(await points(75, {})).toBe(0);
+    expect(await points(70, {})).toBe(1);
+    expect(await points(60, { patch_compliance: { evidence: {} } })).toBe(1);
+    expect(await points(60, { encryption: { ...gap, evidence: { reportedStatus: 'unsupported' } } })).toBe(1);
+    expect(await points(60, { password_policy: { ...gap, evidence: { failingLeftOut: 1 } } })).toBe(1);
+  });
+
   runDb('an empty site list yields no fleet rows, aggregates or trend points', async () => {
     const { env, get } = await seed();
     await setSiteScope(env.user.id, env.organization.id, []);

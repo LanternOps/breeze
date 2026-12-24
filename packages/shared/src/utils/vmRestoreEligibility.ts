@@ -9,7 +9,8 @@
 // The Hyper-V engine (restore as a VM, instant boot) writes a Windows disk; a
 // backup of another platform is left to the rebuild engine, which checks the
 // platform itself. The recorded disk layout says the platform; a file backup
-// records none, and there the system of the device decides. Neither known: allowed.
+// records none, and there the system of the device decides, as long as the device
+// was not set up again since. Neither known: allowed.
 
 export const SNAPSHOT_NOT_VM_RESTORABLE = 'snapshot_not_vm_restorable';
 
@@ -22,7 +23,7 @@ export type VmRestoreSource = {
   backupKind?: string | null;
   /** Platform of the recorded disk layout; null when the run recorded none. */
   layoutPlatform?: string | null;
-  /** devices.os_type of the device that was backed up; null when the device is not known. */
+  /** System recorded with the backup, else devices.os_type of its device; null when neither is known. */
   deviceOs?: string | null;
   /** A system image run without the whole machine: disk layout and system state, no files. */
   systemStateOnly?: boolean;

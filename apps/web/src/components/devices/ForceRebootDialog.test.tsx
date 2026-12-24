@@ -110,7 +110,10 @@ describe('ForceRebootDialog (#8729)', () => {
     renderDialog();
     await typeHostname('LAPTOP-07');
     await userEvent.click(confirmButton());
-    await userEvent.type(await screen.findByTestId('force-reboot-stepup-code'), '123456{Enter}');
+    // An incomplete code is not sent.
+    await userEvent.type(await screen.findByTestId('force-reboot-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await userEvent.type(screen.getByTestId('force-reboot-stepup-code'), '6{Enter}');
     expect(await screen.findByTestId('force-reboot-error')).toHaveTextContent(/^This code is wrong\./);
   });
 

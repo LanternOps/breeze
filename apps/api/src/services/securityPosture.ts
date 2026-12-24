@@ -292,7 +292,7 @@ function scoreOpenPorts(input: DeviceInput): FactorResult {
 
   if (portCount === 0) {
     return {
-      score: input.deviceStatus === 'online' ? 60 : 75,
+      score: input.deviceStatus === 'online' ? STAND_IN_PORTS_SCORE.online : STAND_IN_PORTS_SCORE.offline,
       confidence: 0.35,
       dataGap: 'No listening-port telemetry available.',
       evidence: { listeningPortCount: 0, riskyPortCount: 0 }
@@ -1261,7 +1261,7 @@ type TrendScoreRow = {
   capturedAt: Date;
   /** Weight across orgs within a day (#9643): the snapshot's device count. */
   devicesAudited: number;
-  /** Devices with a reading, as the run stored it; null for an older or rebuilt run. */
+  /** Devices with a reading, as the run stored it or as its device snapshots say; null for an older run. */
   devicesMeasured?: number | null;
   overallScore: number;
   patchComplianceScore: number;
@@ -1274,10 +1274,13 @@ type TrendScoreRow = {
   adminExposureScore: number;
 };
 
+/** The open ports score of a device that sent no ports, by its status. */
+const STAND_IN_PORTS_SCORE = { online: 60, offline: 75 } as const;
+
 /**
  * The scores a run stores when no device sent anything: `computeDeviceFactors`
  * gives every device the same stand-ins. The open ports one differs by device
- * status and the OS version is known from enrollment, so both are left out.
+ * status, and the OS version is known from enrollment and says nothing.
  */
 const STAND_IN_SCORES = {
   patchComplianceScore: 100,
@@ -1296,8 +1299,34 @@ const STAND_IN_SCORES = {
 function runWasMeasured(row: TrendScoreRow): boolean {
   if (row.devicesAudited === 0 || row.devicesMeasured === 0) return false;
   if (row.devicesMeasured != null) return true;
-  return (Object.keys(STAND_IN_SCORES) as Array<keyof typeof STAND_IN_SCORES>)
-    .some((key) => Number(row[key]) !== STAND_IN_SCORES[key]);
+  const ports = Number(row.openPortsScore);
+  return ports < STAND_IN_PORTS_SCORE.online || ports > STAND_IN_PORTS_SCORE.offline
+    || (Object.keys(STAND_IN_SCORES) as Array<keyof typeof STAND_IN_SCORES>)
+      .some((key) => Number(row[key]) !== STAND_IN_SCORES[key]);
+}
+
+/** A factor with a reading, the rule of `hasSecurityReading`: no data gap, or a gap that still tells something. */
+const MEASURED_FACTOR_PATH = `$.* ? (!exists(@.dataGap) || @.evidence.failingLeftOut > 0
+  || (@.evidence.reportedStatus.type() == "string" && !(@.evidence.reportedStatus like_regex "^unknown$" flag "i")))`;
+
+/**
+ * How many devices of a run had a reading, from their own snapshots: any score
+ * that is no stand-in, or else a factor with a reading (a clean patch scan
+ * scores as a missing one). The scores come first, so the details are read only
+ * for a device that seems silent. Averages would not do: one firewall that is on
+ * and one that is off average to the stand-in.
+ */
+function measuredDevicesInRun(): SQL<number> {
+  const snapshot = securityPostureSnapshots;
+  const otherScore = sql.join(
+    (Object.keys(STAND_IN_SCORES) as Array<keyof typeof STAND_IN_SCORES>)
+      .map((key) => sql`${snapshot[key]} <> ${STAND_IN_SCORES[key]}`),
+    sql` or `,
+  );
+  return sql<number>`count(*) filter (where case
+    when ${otherScore} or ${snapshot.openPortsScore} not in (${STAND_IN_PORTS_SCORE.online}, ${STAND_IN_PORTS_SCORE.offline}) then true
+    else jsonb_path_exists(${snapshot.factorDetails} - 'os_currency', ${MEASURED_FACTOR_PATH}::jsonpath)
+  end)::int`;
 }
 
 /**
@@ -1359,6 +1388,7 @@ async function listSiteScopedTrendRuns(
       orgId: securityPostureSnapshots.orgId,
       capturedAt: securityPostureSnapshots.capturedAt,
       devicesAudited: sql<number>`count(*)::int`,
+      devicesMeasured: measuredDevicesInRun(),
       overallScore: avgScore(securityPostureSnapshots.overallScore),
       patchComplianceScore: avgScore(securityPostureSnapshots.patchComplianceScore),
       encryptionScore: avgScore(securityPostureSnapshots.encryptionScore),

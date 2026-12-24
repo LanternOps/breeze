@@ -3,27 +3,52 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { backupJobs, devices } from '../db/schema';
 import { resolveSnapshotPlatform } from './bareMetalRebuildSchemas';
+import { installStartedAt } from './deviceReattach/evidence';
 
 /**
  * `jobId` and `deviceId` are required: a caller that leaves them out would let a
  * backup of the system state, or of a device that does not run Windows, pass.
  */
-type SnapshotSource = {
+type SnapshotSource = SystemSource & {
   backupType?: string | null;
   metadata?: unknown;
   layoutManifest?: unknown;
   jobId: string | null;
-  deviceId: string | null;
 };
 
-/** The operating system of each of these devices; one that is not found is not in the map. */
-export async function deviceOsTypes(deviceIds: string[]): Promise<Map<string, string>> {
-  if (deviceIds.length === 0) return new Map();
-  const rows = await db
-    .select({ id: devices.id, osType: devices.osType })
+/** Without `timestamp` and `systemStateManifest`, the present system of the device decides. */
+type SystemSource = {
+  deviceId: string | null;
+  timestamp?: Date | null;
+  systemStateManifest?: unknown;
+};
+
+/**
+ * The operating system each of these backups holds, in the same order. The
+ * recorded system state names it; else it is the system of the device, unless
+ * the device was set up again after the backup. Null: not known.
+ */
+export async function backedUpSystems(snapshots: SystemSource[]): Promise<Array<string | null>> {
+  const deviceIds = [...new Set(snapshots.flatMap((snapshot) => snapshot.deviceId ?? []))];
+  const rows = deviceIds.length === 0 ? [] : await db
+    .select({
+      id: devices.id,
+      osType: devices.osType,
+      createdAt: devices.createdAt,
+      enrolledAt: devices.enrolledAt,
+      installEnrolledAt: devices.installEnrolledAt,
+      incarnationStartedAt: devices.incarnationStartedAt,
+    })
     .from(devices)
-    .where(inArray(devices.id, [...new Set(deviceIds)]));
-  return new Map(rows.map((row) => [row.id, row.osType]));
+    .where(inArray(devices.id, deviceIds));
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return snapshots.map(({ deviceId, timestamp, systemStateManifest }) => {
+    const recorded = (systemStateManifest as { platform?: unknown } | null | undefined)?.platform;
+    if (typeof recorded === 'string' && recorded) return recorded;
+    const device = deviceId ? byId.get(deviceId) : undefined;
+    if (!device || (timestamp && timestamp < installStartedAt(device))) return null;
+    return device.osType;
+  });
 }
 
 /**
@@ -58,8 +83,8 @@ export async function snapshotVmRestoreRefusal(
     layoutPlatform: resolveSnapshotPlatform(snapshot.layoutManifest),
   };
   let refusal = vmRestoreRefusal(source, engine);
-  if (!refusal && engine === 'hyperv' && !source.layoutPlatform && snapshot.deviceId) {
-    const deviceOs = (await deviceOsTypes([snapshot.deviceId])).get(snapshot.deviceId);
+  if (!refusal && engine === 'hyperv' && !source.layoutPlatform) {
+    const [deviceOs] = await backedUpSystems([snapshot]);
     refusal = vmRestoreRefusal({ ...source, deviceOs }, engine);
   }
   if (refusal || snapshot.backupType !== 'system_image' || !snapshot.jobId) return refusal;

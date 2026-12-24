@@ -43,6 +43,45 @@ describe('Dialog', () => {
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
   });
 
+  // Most callers hand over a plain `onClose`: closed in the middle of its request,
+  // the window would take the refusal with it.
+  it('stays open on Escape while the pressed button waits for its request', async () => {
+    const onClose = vi.fn();
+    const view = (busy: boolean) => (
+      <Dialog open onClose={onClose} title="Example">
+        <button type="button">Other</button>
+        <button type="button" disabled={busy}>Send</button>
+      </Dialog>
+    );
+    const { rerender } = render(view(false));
+    const send = screen.getByRole('button', { name: 'Send' });
+    const press = () => {
+      send.focus();
+      fireEvent.click(send);
+      send.blur();
+    };
+    press();
+    rerender(view(true));
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    (document.activeElement as HTMLElement).blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Refused: the button works again, and so does Escape.
+    rerender(view(false));
+    screen.getByRole('dialog').focus();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Who has gone on to another control leaves from there.
+    press();
+    rerender(view(true));
+    screen.getByRole('button', { name: 'Other' }).focus();
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Other' }), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
   it('leaves Escape on the page to the dialog on top', () => {
     const below = vi.fn();
     const above = vi.fn();

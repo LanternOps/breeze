@@ -21,8 +21,7 @@ export function QuoteBulkBar({ count, busy, onSetMarkup, onSetCost, onSetTaxable
 }) {
   const { t } = useTranslation('billing');
   // Which inline value editor is open ('markup' | 'cost'), its draft, and an
-  // inline validation error — the same input vocabulary as the row fields
-  // (filterPercentChars allows a leading '-', money chars don't).
+  // inline validation error — the same input vocabulary as the row fields.
   const [input, setInput] = useState<'markup' | 'cost' | null>(null);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);

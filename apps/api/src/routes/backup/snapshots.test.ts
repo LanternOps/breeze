@@ -30,10 +30,10 @@ function chainMock(resolvedValue: unknown = []) {
   return Object.assign(Promise.resolve(resolvedValue), chain);
 }
 
-const deviceOsTypesMock = vi.hoisted(() => vi.fn(async () => new Map<string, string>()));
+const backedUpSystemsMock = vi.hoisted(() => vi.fn(async (): Promise<Array<string | null>> => []));
 vi.mock('../../services/vmRestoreEligibility', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/vmRestoreEligibility')>()),
-  deviceOsTypes: deviceOsTypesMock,
+  backedUpSystems: backedUpSystemsMock,
 }));
 
 const selectMock = vi.fn(() => chainMock([]));
@@ -1166,12 +1166,12 @@ describe('snapshot routes', () => {
     expect(body.data[0].layoutManifest).toBeUndefined();
   });
 
-  it('gives the system the device runs, so Restore as VM can leave out the backups of other systems', async () => {
+  it('gives the system each backup holds, so Restore as VM can leave out the backups of other systems', async () => {
     selectMock.mockReturnValueOnce(chainMock([
       makeSnapshot({ deviceId: 'mac-1' }),
       makeSnapshot({ id: 'snapshot-2', deviceId: 'gone-1' }),
     ]));
-    deviceOsTypesMock.mockResolvedValueOnce(new Map([['mac-1', 'macos']]));
+    backedUpSystemsMock.mockResolvedValueOnce(['macos', null]);
     const res = await app.request('/backup/snapshots', { method: 'GET', headers: { Authorization: 'Bearer token' } });
     expect(res.status).toBe(200);
     const body = await res.json();

@@ -60,7 +60,7 @@ describe('SettingsCatalog', () => {
 
   it('leaves out the pages that refuse a partner user who is limited to some organizations', () => {
     const refused = [
-      '/settings/users', '/settings/roles', '/settings/access-reviews', '/settings/ticketing',
+      '/settings/users', '/settings/roles', '/settings/access-reviews',
       '/settings/connected-apps', '/settings/office-addin-bindings', '/settings/partner#ai-provider',
     ];
     const shown = () => {
@@ -71,11 +71,13 @@ describe('SettingsCatalog', () => {
     };
     // Not known yet: the server's answer decides.
     const offered = shown();
-    expect(offered).toEqual(expect.arrayContaining(['/settings/users', '/settings/roles', '/settings/access-reviews', '/settings/ticketing']));
+    expect(offered).toEqual(expect.arrayContaining(['/settings/users', '/settings/roles', '/settings/access-reviews']));
     state.partnerWide = true;
     expect(shown()).toEqual(offered);
     state.partnerWide = false;
     expect(shown()).toEqual([]);
+    // Ticketing is open to that person in part: the routing rules and forms of an organization.
+    expect(hrefs(render(<SettingsCatalog />).container)).toContain('/settings/ticketing');
     // A user of one organization manages that organization's people there.
     state.scope = 'organization';
     expect(shown()).toEqual(['/settings/users', '/settings/roles', '/settings/access-reviews']);

@@ -211,7 +211,10 @@ describe('TpmKeyPanel (#8318 wave T2)', () => {
       .mockResolvedValueOnce(json(403, { error: 'Step-up required', code: 'STEP_UP_REQUIRED' }));
     mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
     await openStepUp(user);
-    await user.type(await screen.findByTestId('tpm-key-stepup-code'), '123456{Enter}');
+    // An incomplete code is not sent.
+    await user.type(await screen.findByTestId('tpm-key-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await user.type(screen.getByTestId('tpm-key-stepup-code'), '6{Enter}');
     await waitFor(() => expect(screen.getByTestId('tpm-key-error').textContent).toMatch(/^This code is wrong\./));
   });
 

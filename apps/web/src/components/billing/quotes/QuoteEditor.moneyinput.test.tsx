@@ -4,11 +4,13 @@
 // focused, commit + reformat on blur, sanitized keystrokes (no NaN commits),
 // and ch-based width so long values are never clipped.
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import QuoteEditor from './QuoteEditor';
+import { filterMoneyChars, moneyError } from './QuoteLineRows';
 import type { QuoteDetail as QuoteDetailData } from './quoteTypes';
 import { updateLine } from '../../../lib/api/quotes';
+import { LOCALE_STORAGE_KEY } from '../../../lib/appearance';
 
 // Writer permissions so the inline line editor renders (read-only hides it).
 vi.mock('../../../stores/auth', () => ({
@@ -371,5 +373,47 @@ describe('QuoteLineRows — money-formatted price/cost inputs', () => {
     expect(ghostPrice.value).toBe('2500'); // raw while focused
     fireEvent.blur(ghostPrice);
     expect(ghostPrice.value).toBe('$2,500.00'); // formatted once unfocused
+  });
+});
+
+// A dropped decimal comma turned a typed 10,50 into a saved 1050.
+describe('the decimal sign of a typed or pasted amount', () => {
+  afterEach(() => localStorage.clear());
+
+  /** What the field holds after these keys, each one filtered as it is typed. */
+  const type = (keys: string) => [...keys].reduce((value, key) => filterMoneyChars(value + key), '');
+
+  it.each([
+    ['10,50', '10.50'],
+    ['1.234,56', '1234.56'],
+    ['10.50', '10.50'],
+    ['-4,5', '-4.5'],
+    ['10,5,', '10.5'],
+  ])('takes a typed %s in a language with a decimal comma', (keys, amount) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    expect(type(keys)).toBe(amount);
+  });
+
+  it.each([
+    ['1,234.56', '1234.56'],
+    ['1,234', '1234'],
+  ])('takes a typed %s in a language with a decimal point', (keys, amount) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'en');
+    expect(type(keys)).toBe(amount);
+  });
+
+  it.each(['en', 'de-DE'])('reads a pasted amount as it is written (%s)', (locale) => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+    expect(filterMoneyChars('$1,234.56')).toBe('1234.56');
+    expect(filterMoneyChars('1.234.567,89 €')).toBe('1234567.89');
+    expect(filterMoneyChars('1\u202f234,56 €')).toBe('1234.56');
+    expect(filterMoneyChars(' 10,50 €')).toBe('10.50');
+    expect(filterMoneyChars('1,23,456.00')).toBe('123456.00');
+  });
+
+  // 1.234 can be either number, so it is refused for its decimals and not saved as one of them.
+  it('leaves a group of thousands alone to the check', () => {
+    localStorage.setItem(LOCALE_STORAGE_KEY, 'de-DE');
+    expect(moneyError(filterMoneyChars('1.234'), 'below', 'decimals')).toBe('decimals');
   });
 });

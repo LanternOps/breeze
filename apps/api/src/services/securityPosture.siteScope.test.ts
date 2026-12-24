@@ -314,6 +314,19 @@ describe('getSecurityPostureTrend — runs without data', () => {
     expect((await trend()).map((p) => p.timestamp)).toEqual(['2026-09-20']);
   });
 
+  it.each([40, 100])('keeps an older run whose only reading is the open ports (score %s)', async (openPortsScore) => {
+    state.rows = [standIn('2026-09-20T10:00:00Z', { openPortsScore })];
+    expect(await trend()).toHaveLength(1);
+  });
+
+  // Averages over a few devices can meet the stand-ins: one firewall on, one off gives 50.
+  it('counts the measured devices of a site run itself, by their scores and then by their factors', async () => {
+    await trend([SITE]);
+    const selected = vi.mocked(db.select).mock.calls[0]![0] as unknown as { devicesMeasured: never };
+    const { sql: text } = dialect.sqlToQuery(selected.devicesMeasured);
+    expect(text).toMatch(/^count\(\*\) filter \(where .*"firewall_score" <> .*"factor_details" - 'os_currency'.*\)::int$/s);
+  });
+
   it('keeps an older run with any other value, and does not let an unmeasured organization weigh in', async () => {
     state.rows = [
       standIn('2026-09-20T10:00:00Z', { firewallScore: 100, overallScore: 90 }),

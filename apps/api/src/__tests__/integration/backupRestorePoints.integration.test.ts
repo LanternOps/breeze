@@ -150,6 +150,26 @@ describe('snapshotVmRestoreRefusal', () => {
     expect(await refusal(machine)).toBeNull();
     expect(await refusal(windowsFiles)).toBeNull();
   });
+
+  it('refuses no backup of a device from before it was set up again with another system', async () => {
+    const seed = await seedOrg();
+    const mac = await seed.device('online', 'macos');
+    const before = await seed.snapshot(mac.id, { backupType: 'file', timestamp: new Date(Date.now() - 86_400_000) });
+    const since = await seed.snapshot(mac.id, { backupType: 'file', timestamp: new Date(Date.now() + 60_000) });
+    const recorded = await seed.snapshot(mac.id, { backupType: 'file', timestamp: since.timestamp, systemStateManifest: { platform: 'windows' } });
+
+    // The AI tools load the restore point themselves, and must judge it by the same columns.
+    const auth = { orgCondition: () => undefined } as unknown as AuthContext;
+    const both = (id: typeof before) => asOrg(seed.orgId, async () => {
+      const loaded = await loadSnapshotWithSiteAccess(auth, id.id);
+      if ('error' in loaded) throw new Error(loaded.error);
+      return [await snapshotVmRestoreRefusal(id, 'hyperv'), await snapshotVmRestoreRefusal(loaded.snapshot, 'hyperv')]
+        .map((refusal) => refusal?.reason ?? null);
+    });
+    expect(await both(before)).toEqual([null, null]);
+    expect(await both(since)).toEqual(['platform', 'platform']);
+    expect(await both(recorded)).toEqual([null, null]);
+  });
 });
 
 describe('systemStateOnlyJobIds', () => {

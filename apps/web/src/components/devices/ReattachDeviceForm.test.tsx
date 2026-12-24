@@ -148,7 +148,10 @@ describe('ReattachDeviceForm', () => {
     renderForm();
     await fillGates(user);
     await user.click(submitButton());
-    await user.type(await screen.findByTestId('reattach-stepup-code'), '123456{Enter}');
+    // An incomplete code is not sent.
+    await user.type(await screen.findByTestId('reattach-stepup-code'), '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await user.type(screen.getByTestId('reattach-stepup-code'), '6{Enter}');
     expect(await screen.findByText(/^This code is wrong\./)).toBeTruthy();
   });
 

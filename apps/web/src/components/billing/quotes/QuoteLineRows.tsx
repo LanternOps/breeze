@@ -10,7 +10,7 @@ import { fetchWithAuth } from '../../../stores/auth';
 import { useDeviceSetOptions } from './useDeviceSetOptions';
 import ReadFailed from '../../shared/ReadFailed';
 import { runAction, handleActionError } from '../../../lib/runAction';
-import { formatPercent } from '@/lib/i18n/format';
+import { formatNumber, formatPercent } from '@/lib/i18n/format';
 import { uploadQuoteImage, addQuoteImageFromUrl, quoteImageUrl } from '../../../lib/api/quotes';
 import { catalogItemImagePath } from '../../../lib/api/catalog';
 import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
@@ -53,17 +53,29 @@ function describedByIds(...ids: (string | null | undefined | false)[]): string |
 // committing off the RAW decimal string (unchanged commit* functions below);
 // only the rendered `value` and the onChange filter live here.
 
-// Keystroke filter: keep digits, at most one decimal point and a leading '-'.
-// Letters can never be committed. The sign stays although price/cost never go
-// negative: dropping it turned a typed "-4" into a saved 4, so the commit has to
-// see it and refuse it (`moneyError`).
+// Which sign of this amount is the decimal one. Two different signs say it
+// themselves ("1.234,56", "1,234.56"), and one comma before one or two digits is
+// no thousands sign; else the language of the person decides.
+function commaIsDecimal(raw: string): boolean {
+  const beforeDecimals = /\d([.,])\d{3}(?!\1)([.,])/.exec(raw)?.[2];
+  if (beforeDecimals) return beforeDecimals === ',';
+  return /^[^.,]*,\d{1,2}[^\d.,]*$/.test(raw) || formatNumber(1.5).includes(',');
+}
+
+// Keystroke filter: keep digits, at most one decimal sign (as a point) and a
+// leading '-'. Letters can never be committed. The sign stays although price/cost
+// never go negative: dropping it turned a typed "-4" into a saved 4, so the commit
+// has to see it and refuse it (`moneyError`).
 export function filterMoneyChars(raw: string): string {
+  const comma = commaIsDecimal(raw);
+  // The other sign groups thousands: always for a comma, for a point only before the decimal comma.
+  const pointGroups = comma && /\d\.\d{3}[.,]/.test(raw);
   let out = '';
-  let seenDot = false;
+  let seenDecimal = false;
   for (const ch of raw) {
     if (ch === '-' && out === '') out += ch;
     else if (ch >= '0' && ch <= '9') out += ch;
-    else if (ch === '.' && !seenDot) { out += ch; seenDot = true; }
+    else if (!seenDecimal && ((ch === ',' && comma) || (ch === '.' && !pointGroups))) { out += '.'; seenDecimal = true; }
   }
   return out;
 }
