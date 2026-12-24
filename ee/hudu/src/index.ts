@@ -175,14 +175,15 @@ function createRoutes(context: ExtensionRuntimeContext) {
     if (!conn) return c.json({ error: 'no connection' }, 404);
     const apiKey = conn.api_key_encrypted ? context.secrets.decryptForColumn('hudu_connections', 'api_key_encrypted', conn.api_key_encrypted) : '';
     const res = (await fetchJson(huduUrl(conn.base_url, `/asset_passwords/${id}`), apiKey)) as Record<string, unknown>;
+    const p = (res.asset_password as Record<string, unknown> | undefined) ?? res;
     return c.json({
-      id: res.id,
-      name: res.name,
-      username: res.username,
-      password: res.password,
-      otp_secret: res.otp_secret,
-      login_url: res.login_url,
-      company_id: res.company_id,
+      id: p.id,
+      name: p.name,
+      username: p.username,
+      password: p.password,
+      otp_secret: p.otp_secret,
+      login_url: p.login_url,
+      company_id: p.company_id,
     });
   });
 

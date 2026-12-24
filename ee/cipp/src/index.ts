@@ -312,21 +312,22 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.post('/controls/execute', async (c) => {
     const body = z.object({
-      tenantFilter: z.string().min(1),
+      tenantFilter: z.string().min(1).optional(),
       command: z.string().min(1),
       params: z.record(z.string(), z.unknown()).default({}),
     }).parse(await c.req.json());
     const orgId = c.get('auth' as never).orgId as string;
     const conn = await fetchConnection(context, orgId);
     if (!conn) return c.json({ error: 'no connection' }, 404);
+    const tenantFilter = body.tenantFilter ?? String(body.params.tenantFilter ?? '');
     const token = await getCippToken(context, conn);
     const res = await fetch(cippUrl(conn.base_url, `/api/${body.command}`), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...body.params, tenantFilter: body.tenantFilter }),
+      body: JSON.stringify({ ...body.params, tenantFilter }),
     });
     const result = await res.json().catch(() => null);
-    await context.db.execute(sql`INSERT INTO cipp_tech_commands (org_id, tenant_id, command, params, status, result) VALUES (${orgId}, ${body.tenantFilter}, ${body.command}, ${JSON.stringify(body.params)}, ${res.ok ? 'ok' : `http-${res.status}`}, ${JSON.stringify(result)})`);
+    await context.db.execute(sql`INSERT INTO cipp_tech_commands (org_id, tenant_id, command, params, status, result) VALUES (${orgId}, ${tenantFilter}, ${body.command}, ${JSON.stringify(body.params)}, ${res.ok ? 'ok' : `http-${res.status}`}, ${JSON.stringify(result)})`);
     return c.json({ ok: res.ok, status: res.status, result });
   });
 
