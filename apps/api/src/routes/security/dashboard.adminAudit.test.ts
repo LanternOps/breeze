@@ -20,6 +20,11 @@ vi.mock('../../services/securityPosture', () => ({
   getSecurityPostureTrend: vi.fn(async () => []),
 }));
 
+vi.mock('./passwordPolicyShare', async () => ({
+  ...(await vi.importActual<any>('./passwordPolicyShare')),
+  listUnlistedDeviceIds: vi.fn(async () => new Set()),
+}));
+
 vi.mock('./helpers', async () => {
   const actual = await vi.importActual<any>('./helpers');
   const statusRow = (deviceId: string, deviceName: string, deviceDisplayName: string | null) => ({

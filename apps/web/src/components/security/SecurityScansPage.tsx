@@ -15,11 +15,12 @@ import {
   parseScansHash,
   type ScansHashState,
   type ScansTab,
+  type ScansView,
 } from "./scansHash";
 
 export default function SecurityScansPage() {
   const { t } = useTranslation("security");
-  const [{ tab, group, threat, from, page }, setHashState] = useHashState<ScansHashState>(
+  const [{ tab, group, threat, from, page, view }, setHashState] = useHashState<ScansHashState>(
     DEFAULT_SCANS_HASH_STATE,
     parseScansHash,
   );
@@ -36,6 +37,11 @@ export default function SecurityScansPage() {
 
   const switchTab = useCallback(
     (next: ScansTab) => writeState({ tab: next, group: null }),
+    [writeState],
+  );
+
+  const changeView = useCallback(
+    (next: ScansView) => writeState({ tab: "scans", group: null, view: next }),
     [writeState],
   );
 
@@ -95,7 +101,7 @@ export default function SecurityScansPage() {
 
       {tab === "scans" ? (
         <div data-testid="security-scan-manager">
-          <SecurityScanManager />
+          <SecurityScanManager view={view} onViewChange={changeView} />
         </div>
       ) : tab === "sweeps" ? (
         <SweepsPanel group={group} onSelectGroup={selectGroup} />

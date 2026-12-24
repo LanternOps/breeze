@@ -1,0 +1,204 @@
+/** The scans page reads the scans of all devices: by pages, filtered, and again while it is open. */
+import '@/lib/i18n';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { fetchWithAuth } = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
+vi.mock('@/stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/auth')>()),
+  fetchWithAuth,
+}));
+
+import SecurityScansPage from './SecurityScansPage';
+import { answer, FAULTS, reads, refuse, serve, type Handler } from './readStatesTestKit';
+
+const ACTIVE = '/security/scans?state=active';
+const ENDED = '/security/scans?state=ended';
+const DEVICE = '3f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
+const AS_OF = '2026-06-20T10:00:00.000Z';
+
+const scan = (n: number, status = 'completed', extra: Record<string, unknown> = {}) => ({
+  id: `s${n}`, deviceId: `dev-${n}`, deviceName: `pc-${n}`, deviceDisplayName: null, orgId: 'o1', orgName: 'Acme', scanType: 'quick', status,
+  waitingForDevice: false, startedAt: '2026-06-20T00:00:00Z', finishedAt: null, threatsFound: 0, durationSeconds: 3, ...extra,
+});
+/** Serves the pages of `rows()`, as the endpoint does. */
+const pages = (rows: () => unknown[], asOf = AS_OF): Handler => (url) => {
+  const query = new URL(url, 'http://x').searchParams;
+  const [page, limit] = [Number(query.get('page') ?? 1), Number(query.get('limit'))];
+  const all = rows();
+  return answer({
+    data: all.slice((page - 1) * limit, page * limit),
+    pagination: { page, limit, total: all.length, totalPages: Math.max(1, Math.ceil(all.length / limit)) },
+    asOf: query.get('asOf') ?? asOf,
+  });
+};
+const options: Handler = () => answer({
+  data: [{ id: DEVICE, hostname: 'pc-far', displayName: null, osType: 'windows', status: 'online', siteId: 's', orgId: 'o1' }],
+  page: { hasMore: false, nextCursor: null, total: 1, limit: 50 },
+});
+const many = (count: number) => Array.from({ length: count }, (_, i) => scan(i + 1));
+const history = () => screen.getByTestId('scan-history-table');
+/** The device's link in the table; the cards of a narrow screen hold it too. */
+const inHistory = (name: string) => waitFor(() => within(history()).getByRole('link', { name }));
+const lastRead = (prefix: string) => String(fetchWithAuth.mock.calls.filter(([url]) => String(url).startsWith(prefix)).at(-1)![0]);
+
+let visibility: DocumentVisibilityState;
+beforeEach(() => {
+  window.location.hash = '';
+  visibility = 'visible';
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('Scans of all devices', () => {
+  it('shows the scans of devices past the first ones, by pages with the total, and reads no device on its own', async () => {
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => many(60)), '/devices/options': options });
+    render(<SecurityScansPage />);
+    expect(await screen.findByTestId('scan-history-pager-range')).toHaveTextContent('60');
+    expect(within(history()).getByRole('link', { name: 'pc-1' })).toHaveAttribute('href', '/devices/dev-1');
+
+    fireEvent.click(screen.getByTestId('scan-history-pager-last'));
+    expect(await within(history()).findByRole('link', { name: 'pc-60' })).toBeInTheDocument();
+    expect(window.location.hash).toContain('page=3');
+    // The later page is of the list as it was when the first one was read.
+    expect(new URL(lastRead(ENDED), 'http://x').searchParams.get('asOf')).toBe(AS_OF);
+    expect(screen.getByTestId('scan-history-as-of')).toBeInTheDocument();
+    expect(reads(fetchWithAuth, '/security/status')).toBe(0);
+    expect(reads(fetchWithAuth, '/security/scans/')).toBe(0);
+
+    fireEvent.click(screen.getByTestId('scan-history-pager-first'));
+    expect(await within(history()).findByRole('link', { name: 'pc-1' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#scans');
+    expect(lastRead(ENDED)).not.toContain('asOf');
+  });
+
+  it('shows every running scan: the total, its device as a link, and the ones past the first page', async () => {
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => many(30).map((row) => ({ ...row, status: 'running' }))), [ENDED]: pages(() => []), '/devices/options': options });
+    render(<SecurityScansPage />);
+    expect(await screen.findByTestId('scan-active-total')).toHaveTextContent('30');
+    const active = screen.getByTestId('scan-active-list');
+    expect(within(active).getByRole('link', { name: 'pc-1' })).toHaveAttribute('href', '/devices/dev-1');
+    fireEvent.click(screen.getByTestId('scan-active-pager-next'));
+    expect(await within(active).findByRole('link', { name: 'pc-30' })).toBeInTheDocument();
+    expect(window.location.hash).toContain('active=2');
+  });
+
+  it('takes filters and page from the address, and writes them there', async () => {
+    window.location.hash = `#scans&state=ended&device=${DEVICE}&page=2&asOf=${encodeURIComponent(AS_OF)}`;
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => many(60)), '/devices/options': options });
+    render(<SecurityScansPage />);
+    expect(await inHistory('pc-26')).toBeInTheDocument();
+    const query = new URL(lastRead(ENDED), 'http://x').searchParams;
+    expect([query.get('deviceId'), query.get('page'), query.get('asOf')]).toEqual([DEVICE, '2', AS_OF]);
+    expect(screen.queryByTestId('scan-active-list')).toBeNull();
+    expect(await screen.findByTestId('scan-filter-device')).toHaveTextContent('pc-far');
+
+    fireEvent.click(screen.getByTestId('scan-filter-device-clear'));
+    await waitFor(() => expect(window.location.hash).toBe('#scans&state=ended'));
+    fireEvent.change(screen.getByTestId('scan-filter-state'), { target: { value: 'active' } });
+    await waitFor(() => expect(window.location.hash).toBe('#scans&state=active'));
+    expect(await screen.findByTestId('scan-active-list')).toBeInTheDocument();
+    expect(screen.queryByTestId('scan-history-table')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('scan-filter-device'));
+    fireEvent.click(await screen.findByRole('radio', { name: /pc-far/ }));
+    await waitFor(() => expect(window.location.hash).toBe(`#scans&state=active&device=${DEVICE}`));
+  });
+
+  it('says that nothing fits the device, not that nothing was ever scanned', async () => {
+    window.location.hash = `#scans&device=${DEVICE}`;
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => []), '/devices/options': options });
+    render(<SecurityScansPage />);
+    expect(await screen.findByText('No ended scans on this device.')).toBeInTheDocument();
+    expect(screen.getByText('No active scans on this device.')).toBeInTheDocument();
+    expect(screen.queryByText('No scan history yet.')).toBeNull();
+  });
+
+  it.each(FAULTS)('says which part could not be read after %s, and reads it again on Retry', async (_name, fault) => {
+    const routes: Record<string, Handler> = { [ACTIVE]: fault, [ENDED]: pages(() => many(1)), '/devices/options': options };
+    serve(fetchWithAuth, routes);
+    render(<SecurityScansPage />);
+    const retry = await screen.findByTestId('security-scan-active-error-retry');
+    expect(await within(await screen.findByTestId('scan-history-table')).findByRole('link', { name: 'pc-1' })).toBeInTheDocument();
+    expect(screen.queryByText('No active scans.')).toBeNull();
+    routes[ACTIVE] = pages(() => [scan(7, 'running')]);
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('scan-active-status-s7')).toBeInTheDocument();
+  });
+
+  it('a refusal says that access is missing', async () => {
+    serve(fetchWithAuth, { [ACTIVE]: refuse, [ENDED]: refuse, '/devices/options': options });
+    render(<SecurityScansPage />);
+    expect(await screen.findByTestId('security-scan-manager-denied')).toBeInTheDocument();
+  });
+});
+
+describe('Scans while the page stays open', () => {
+  const tick = (ms = 10_000) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  it('reads the running scans every 10 seconds, and the history when one of them ended', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let active: unknown[] = [scan(1, 'queued')];
+    let ended: unknown[] = [];
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => active), [ENDED]: pages(() => ended), '/devices/options': options });
+    render(<SecurityScansPage />);
+    expect(await screen.findByTestId('scan-active-status-s1')).toHaveTextContent('Queued');
+    active = [scan(1, 'running')];
+    await tick();
+    expect(await screen.findByTestId('scan-active-status-s1')).toHaveTextContent('Running');
+    expect(reads(fetchWithAuth, ACTIVE)).toBe(2);
+    expect(reads(fetchWithAuth, ENDED)).toBe(1);
+
+    active = [];
+    ended = [scan(1)];
+    await tick();
+    expect(await within(await screen.findByTestId('scan-history-table')).findByRole('link', { name: 'pc-1' })).toBeInTheDocument();
+    expect(screen.getByText('No active scans.')).toBeInTheDocument();
+  });
+
+  it('finds a scan that began and ended between two reads within a minute', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let ended: unknown[] = [];
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => ended), '/devices/options': options });
+    render(<SecurityScansPage />);
+    await screen.findByText('No scan history yet.');
+    ended = [scan(9)];
+    await tick(60_000);
+    expect(await inHistory('pc-9')).toBeInTheDocument();
+  });
+
+  it('reads nothing while it is hidden, and at once when it is seen again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    serve(fetchWithAuth, { [ACTIVE]: pages(() => []), [ENDED]: pages(() => many(1)), '/devices/options': options });
+    render(<SecurityScansPage />);
+    await screen.findByTestId('scan-history-table');
+    visibility = 'hidden';
+    await tick(120_000);
+    expect(reads(fetchWithAuth, '/security/scans?')).toBe(2);
+    visibility = 'visible';
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); window.dispatchEvent(new Event('focus')); });
+    await settleFake();
+    expect(reads(fetchWithAuth, ACTIVE)).toBe(2);
+    expect(reads(fetchWithAuth, ENDED)).toBe(2);
+  });
+
+  it('keeps the rows, and says so, when a later read fails; a later page is not read again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    window.location.hash = `#scans&page=2&asOf=${encodeURIComponent(AS_OF)}`;
+    const routes: Record<string, Handler> = { [ACTIVE]: pages(() => [scan(99, 'running')]), [ENDED]: pages(() => many(60)), '/devices/options': options };
+    serve(fetchWithAuth, routes);
+    render(<SecurityScansPage />);
+    await screen.findByTestId('scan-active-status-s99');
+    await inHistory('pc-26');
+    const before = reads(fetchWithAuth, ENDED);
+    routes[ACTIVE] = FAULTS[0]![1];
+    await tick();
+    expect(await screen.findByTestId('security-scan-active-stale')).toBeInTheDocument();
+    expect(screen.getByTestId('scan-active-status-s99')).toBeInTheDocument();
+    await tick(120_000);
+    expect(reads(fetchWithAuth, ENDED)).toBe(before);
+  });
+
+  const settleFake = () => act(async () => { await vi.advanceTimersByTimeAsync(50); });
+});

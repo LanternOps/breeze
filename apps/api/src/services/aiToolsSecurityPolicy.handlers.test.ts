@@ -225,6 +225,19 @@ describe('get_security_compliance', () => {
     }
   });
 
+  it('dashboard: the password policy is the share of compliant devices among the measured ones', async () => {
+    h.select.mockImplementation(() => chain([]));
+    h.buildRecs.mockResolvedValue({ recommendations: [], affectedByOrg: new Map() });
+    h.statusMap.mockResolvedValue(new Map());
+    const policy = (pass: boolean) => ({ hasStatusRow: true, passwordPolicySummary: { checks: [{ rule: 'Minimum length', key: 'min_length', pass }] } });
+    h.listStatusRows.mockResolvedValue([
+      statusRow(DEV, policy(true)), statusRow(DEV2, policy(false)), statusRow('d3', policy(false)), statusRow('d4', { hasStatusRow: false }),
+    ]);
+    const out = await run('get_security_compliance', { view: 'dashboard' });
+    expect(out.passwordPolicyCompliance).toBe(33);
+    expect(out.passwordPolicy).toMatchObject({ compliant: 1, nonCompliant: 2, notReported: 1 });
+  });
+
   it('validates view-specific filters and deviceId', async () => {
     expect((await run('get_security_compliance', { view: 'firewall', filter: 'encrypted' })).code).toBe('VALIDATION_ERROR');
     expect((await run('get_security_compliance', { view: 'firewall', deviceId: DEV })).code).toBe('VALIDATION_ERROR');

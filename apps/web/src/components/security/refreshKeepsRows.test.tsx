@@ -81,10 +81,9 @@ const PAGES: Page[] = [
     full: { data: { deviceId: 'd1', deviceName: 'row-kept', provider: { name: 'Defender', vendor: 'M' }, realTimeProtection: true, firewallEnabled: true, encryptionStatus: 'encrypted', status: 'protected', threatsDetected: 0 } },
   },
   {
-    name: 'Scans of the fleet', el: <SecurityScanManager />, url: '/security/status', id: 'security-scan-history',
+    name: 'Scans of the fleet', el: <SecurityScanManager />, url: '/security/scans?state=ended', id: 'security-scan-history',
     others: {
       '/devices/options': () => answer({ data: [{ id: 'd1', hostname: 'pc-1', displayName: null, osType: 'windows', status: 'online', siteId: 's', orgId: 'o' }], page: { hasMore: false, nextCursor: null, total: 1, limit: 50 } }),
-      '/security/scans/d1': () => answer({ data: [{ id: 's1', deviceId: 'd1', deviceName: 'row-kept', scanType: 'quick', status: 'completed', startedAt: at, finishedAt: at, threatsFound: 0, durationSeconds: 3 }] }),
       '/security/scan/d1': ok,
     },
     again: async () => {
@@ -93,7 +92,7 @@ const PAGES: Page[] = [
       await waitFor(() => expect(start).toBeEnabled());
       fireEvent.click(start);
     },
-    full: { data: [{ deviceId: 'd1' }] },
+    full: { data: [{ id: 's1', deviceId: 'd1', deviceName: 'row-kept', scanType: 'quick', status: 'completed', startedAt: at, finishedAt: at, threatsFound: 0, durationSeconds: 3 }] },
   },
   {
     name: 'Findings', el: <FindingsTab />, url: '/sensitive-data/report', id: 'sensitive-findings', others: { '/sensitive-data/remediate': ok },

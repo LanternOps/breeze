@@ -70,8 +70,8 @@ type SecurityOverview = {
     filevaultPartial: number;
     total: number;
   };
-  /** `null` when no device sent a password policy. */
-  passwordCompliance: number | null;
+  /** How many devices comply, as the Password Policy page counts them; null when the answer does not say it. */
+  passwordPolicy: PasswordPolicyShare | null;
   /** `null` when the answer does not say it. */
   totalDevices: number | null;
   adminAudit: {
@@ -85,6 +85,16 @@ type SecurityOverview = {
     timestamp: string;
     score: number;
   }>;
+};
+type PasswordPolicyShare = {
+  compliant: number;
+  /** Compliant and non-compliant devices: the ones whose policy is known. */
+  measured: number;
+  /** Devices that sent a report without a readable password policy. */
+  unknown: number;
+  notReported: number;
+  /** Of the measured devices; null when there is none. */
+  percent: number | null;
 };
 /** How many devices reported their administrators, and how many have an issue. */
 type AdminReporting = {
@@ -137,7 +147,7 @@ const defaultOverview: SecurityOverview = {
     filevaultPartial: 0,
     total: 0,
   },
-  passwordCompliance: null,
+  passwordPolicy: null,
   totalDevices: null,
   adminAudit: {
     defaultAccounts: 0,
@@ -377,6 +387,13 @@ const normalizeAdminAudit = (raw: unknown) => {
     devices,
   };
 };
+const normalizePasswordPolicy = (raw: unknown): PasswordPolicyShare | null => {
+  const record = getRecord(raw);
+  const [compliant, nonCompliant, unknown, notReported] = [record.compliant, record.nonCompliant, record.unknown, record.notReported].map(parseNumber);
+  if (compliant === undefined || nonCompliant === undefined || unknown === undefined || notReported === undefined) return null;
+  const measured = compliant + nonCompliant;
+  return { compliant, measured, unknown, notReported, percent: measured > 0 ? Math.round((compliant / measured) * 100) : null };
+};
 const normalizeOverview = (raw: unknown): SecurityOverview => {
   const record = getRecord(raw);
   const data = isRecord(record.data) ? record.data : record;
@@ -448,16 +465,7 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
     encryptionRecord.deviceCount,
     data.totalDevices,
   );
-  const passwordCompliance = clampScore(
-    pickOptionalNumber(
-      data.passwordPolicyCompliance,
-      data.passwordCompliance,
-      getRecord(data.passwordPolicy).compliance,
-      getRecord(data.passwordPolicy).percentage,
-      getRecord(data.passwordPolicy).score,
-      getRecord(data.password).compliance,
-    ),
-  );
+  const passwordPolicy = normalizePasswordPolicy(data.passwordPolicy);
   const adminAudit = normalizeAdminAudit(
     data.adminAccountAudit ??
       data.adminAccounts ??
@@ -496,7 +504,7 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
       filevaultPartial,
       total: encryptionTotal ?? bitlockerEnabled + filevaultEnabled,
     },
-    passwordCompliance,
+    passwordPolicy,
     totalDevices: parseNumber(data.totalDevices) ?? null,
     adminAudit,
     recommendations,
@@ -682,7 +690,7 @@ export default function SecurityDashboard({
   const encryptionPercent = encryptionTotal
     ? Math.round((encryptionEnabledTotal / encryptionTotal) * 100)
     : 0;
-  const { passwordCompliance } = ovData;
+  const { passwordPolicy } = ovData;
   const sortedRecommendations = useMemo(
     () =>
       [...ovData.recommendations].sort(
@@ -1369,7 +1377,7 @@ export default function SecurityDashboard({
                     {t("securitySecurityDashboard.passwordPolicy")}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {t("securitySecurityDashboard.averageScore")}
+                    {t("securitySecurityDashboard.compliantDevices")}
                   </p>
                 </div>
                 <div className="rounded-full border bg-muted/30 p-2.5">
@@ -1377,26 +1385,52 @@ export default function SecurityDashboard({
                 </div>
               </div>
               <div className="mt-4 space-y-3">
-                {overview && passwordCompliance === null ? (
-                  <NotMeasured testId="security-overview-password-not-measured" />
-                ) : passwordCompliance !== null ? (
+                {passwordPolicy ? (
                   <>
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-3xl font-semibold">
-                        {Math.round(passwordCompliance)}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {t("securitySecurityDashboard.outOf100")}
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-muted">
-                      <div
-                        className={cn(
-                          "h-2 rounded-full bg-emerald-500",
-                          widthPercentClass(passwordCompliance),
-                        )}
-                      />
-                    </div>
+                    {passwordPolicy.percent === null ? (
+                      <p className="text-sm font-medium" data-testid="security-overview-password-not-measured">
+                        {t("securitySecurityDashboard.passwordNoData")}
+                      </p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          <span className="text-3xl font-semibold" data-testid="security-overview-password-percent">
+                            {passwordPolicy.percent}%
+                          </span>
+                          <span className="text-xs text-muted-foreground" data-testid="security-overview-password-measured">
+                            {t("securitySecurityDashboard.passwordCompliantOf", {
+                              count: passwordPolicy.measured,
+                              compliant: formatNumber(passwordPolicy.compliant),
+                              measured: formatNumber(passwordPolicy.measured),
+                            })}
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded-full bg-muted">
+                          <div
+                            className={cn(
+                              "h-2 rounded-full bg-emerald-500",
+                              widthPercentClass(passwordPolicy.percent),
+                            )}
+                          />
+                        </div>
+                      </>
+                    )}
+                    {passwordPolicy.notReported > 0 && (
+                      <p className="text-xs text-muted-foreground" data-testid="security-overview-password-not-reported">
+                        {t("securitySecurityDashboard.passwordNotReported", {
+                          count: passwordPolicy.notReported,
+                          countLabel: formatNumber(passwordPolicy.notReported),
+                        })}
+                      </p>
+                    )}
+                    {passwordPolicy.unknown > 0 && (
+                      <p className="text-xs text-muted-foreground" data-testid="security-overview-password-unknown">
+                        {t("securitySecurityDashboard.passwordUnknown", {
+                          count: passwordPolicy.unknown,
+                          countLabel: formatNumber(passwordPolicy.unknown),
+                        })}
+                      </p>
+                    )}
                   </>
                 ) : (
                   <p className="text-xs text-muted-foreground">
