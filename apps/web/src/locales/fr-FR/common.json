@@ -2080,6 +2080,7 @@
         },
         "title": "Feuille de temps",
         "selectTechnician": "Technicien sélectionné",
+        "techniciansFailed": "Impossible de charger les techniciens.",
         "myTimesheet": "Ma feuille de temps",
         "previousWeek": "Semaine précédente",
         "weekOf": "Semaine de {{week}}",
@@ -2578,8 +2579,6 @@
         "errors": {
           "fetchFailed": "Impossible de récupérer des incidents"
         },
-        "loading": "Incidents de chargement...",
-        "tryAgain": "Réessayer",
         "title": "Réponse de sécurité",
         "description": "Incidents suivis et constats EDR dans vos organisations.",
         "filters": {
@@ -2588,7 +2587,6 @@
           "kindLabel": "Genre"
         },
         "emptyTitle": "Aucun incident trouvé",
-        "emptyFiltered": "Aucun incident ne correspond aux filtres actuels.",
         "emptyDescription": "Aucun incident suivi ni constat EDR n’a encore été enregistré.",
         "table": {
           "title": "Titre",
@@ -3169,6 +3167,9 @@
     "onedrive": {
       "presetLabel": "Signale un état OneDrive",
       "empty": "Aucun appareil ne signale encore d’état OneDrive. Activez la fonctionnalité OneDrive Helper dans une stratégie de configuration et attribuez-la à vos appareils — ils le signaleront au prochain heartbeat après l’application de la stratégie.",
+      "deviceLoading": "Chargement de l’état OneDrive…",
+      "deviceLoadFailed": "Impossible de charger l’état OneDrive",
+      "deviceEmpty": "Aucun état OneDrive signalé pour l’instant — l’agent le signale au prochain heartbeat après l’application d’une politique.",
       "tiles": {
         "devicesReporting": "Appareils qui signalent",
         "devicesWithState": "appareils avec un état OneDrive",

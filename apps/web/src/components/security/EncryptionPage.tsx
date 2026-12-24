@@ -19,6 +19,7 @@ import {
   NotReported,
   Pill,
   SecurityDeviceList,
+  SummaryTiles,
   osQuickFilters,
   quickFilter,
   securityFilterField,
@@ -177,7 +178,8 @@ export function encryptionFilterFields(t: T): FilterFieldDefinition[] {
 
 export default function EncryptionPage() {
   const { t } = useTranslation("security");
-  const { summary, errorKind, error, loading, reload } = useSecurityTiles(ENCRYPTION_TILES, "EncryptionPage");
+  const tiles = useSecurityTiles(ENCRYPTION_TILES, "EncryptionPage");
+  const { summary, errorKind, loading, reload } = tiles;
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   const [details, setDetails] = useState<DeviceRow | null>(null);
@@ -305,6 +307,7 @@ export default function EncryptionPage() {
     <div className="space-y-6" data-testid="encryption-page">
       {header(true)}
 
+      <SummaryTiles label={t("securityEncryptionPage.encryptionStatus")} read={tiles} testId="encryption-summary-error">
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
         <SecurityStatCard
           icon={Lock}
@@ -355,16 +358,7 @@ export default function EncryptionPage() {
         {methodTile("unknown", t("securityEncryptionPage.unknown"))}
         {methodTile("other", t("securityEncryptionPage.other"))}
       </div>
-
-      {error && (
-        <div
-          role="alert"
-          data-testid="encryption-summary-error"
-          className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center"
-        >
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
-      )}
+      </SummaryTiles>
 
       <SecurityDeviceList
         listId={ENCRYPTION_LIST_ID}

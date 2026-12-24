@@ -2080,6 +2080,7 @@
         },
         "title": "Zaman Çizelgesi",
         "selectTechnician": "Teknisyeni seçin",
+        "techniciansFailed": "Teknisyenler yüklenemedi.",
         "myTimesheet": "Zaman çizelgem",
         "previousWeek": "Önceki hafta",
         "weekOf": "{{week}} Haftası",
@@ -2578,8 +2579,6 @@
         "errors": {
           "fetchFailed": "Olaylar getirilemedi"
         },
-        "loading": "Olaylar yükleniyor...",
-        "tryAgain": "Tekrar deneyin",
         "title": "Güvenlik Müdahalesi",
         "description": "Kuruluşlarınız genelinde takip edilen olaylar ve EDR bulguları.",
         "filters": {
@@ -2588,7 +2587,6 @@
           "kindLabel": "Tür"
         },
         "emptyTitle": "Hiçbir olay bulunamadı",
-        "emptyFiltered": "Mevcut filtrelerle eşleşen olay yok.",
         "emptyDescription": "Henüz izlenen bir olay veya EDR bulgusu kaydedilmedi.",
         "table": {
           "title": "Başlık",
@@ -3169,6 +3167,9 @@
     "onedrive": {
       "presetLabel": "OneDrive durumu bildiren",
       "empty": "Henüz OneDrive durumu bildiren cihaz yok. Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın — ilke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "deviceLoading": "OneDrive durumu yükleniyor…",
+      "deviceLoadFailed": "OneDrive durumu yüklenemedi",
+      "deviceEmpty": "Henüz OneDrive durumu bildirilmedi — aracı, bir politika uygulandıktan sonraki ilk heartbeat'te bildirir.",
       "tiles": {
         "devicesReporting": "Bildiren cihazlar",
         "devicesWithState": "OneDrive durumu olan cihazlar",

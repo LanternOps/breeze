@@ -34,7 +34,9 @@ import RunStep from './RunStep';
 import WindowStep from './WindowStep';
 import CloseStep from './CloseStep';
 import MigrationWindowList from './MigrationWindows';
-import { Notice, Panel, buttonPrimary, buttonSecondary } from './importUi';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
+import { ImportReadFailed, Notice, Panel, buttonPrimary, buttonSecondary } from './importUi';
 import { usePartnerOrgs } from './usePartnerOrgs';
 
 /**
@@ -67,14 +69,17 @@ export default function TicketImportPage() {
   const { nameOf } = usePartnerOrgs();
 
   const [modules, setModules] = useState<ImportModule[]>([]);
+  const [modulesError, setModulesError] = useState<LoadError | null>(null);
   const [sources, setSources] = useState<ImportSource[] | null>(null);
-  const [sourcesFailed, setSourcesFailed] = useState(false);
+  const [sourcesError, setSourcesError] = useState<LoadError | null>(null);
   const [detail, setDetail] = useState<ImportSourceDetail | null>(null);
   const [detailMissing, setDetailMissing] = useState(false);
-  const [detailFailed, setDetailFailed] = useState(false);
+  const [detailError, setDetailError] = useState<LoadError | null>(null);
   const [runs, setRuns] = useState<ImportRun[]>([]);
+  const [runsError, setRunsError] = useState<LoadError | null>(null);
   const [windows, setWindows] = useState<MigrationWindow[]>([]);
-  const [windowsFailed, setWindowsFailed] = useState(false);
+  const [windowsRead, setWindowsRead] = useState(false);
+  const [windowsError, setWindowsError] = useState<LoadError | null>(null);
   const [preflights, setPreflights] = useState<Record<string, Preflight>>({});
   // The live test's report from connecting a source here (token_not_read_only, ...), shown until dismissed.
   const [connectReport, setConnectReport] = useState<{ sourceId: string; report: ConnectReport } | null>(null);
@@ -88,30 +93,49 @@ export default function TicketImportPage() {
 
   const allowed = access === 'allowed';
 
+  // Every read is numbered: only its newest answer lands, a failure too.
+  const modulesSeq = useRef(0);
+  const sourcesSeq = useRef(0);
+  const windowsSeq = useRef(0);
+
+  const loadModules = useCallback(async () => {
+    const seq = ++modulesSeq.current;
+    try {
+      const { data } = await readImport<ImportModule[]>('/ticket-imports/modules');
+      if (seq !== modulesSeq.current) return;
+      setModules(data);
+      setModulesError(null);
+    } catch (error) {
+      if (seq === modulesSeq.current) setModulesError(loadErrorFromThrown(error));
+    }
+  }, []);
+
   const loadSources = useCallback(async () => {
+    const seq = ++sourcesSeq.current;
     try {
       const { data } = await readImport<ImportSource[]>('/ticket-imports/sources');
+      if (seq !== sourcesSeq.current) return;
       setSources(data);
-      setSourcesFailed(false);
-    } catch {
-      setSourcesFailed(true);
+      setSourcesError(null);
+    } catch (error) {
+      if (seq === sourcesSeq.current) setSourcesError(loadErrorFromThrown(error));
     }
   }, []);
 
   const loadWindows = useCallback(async () => {
+    const seq = ++windowsSeq.current;
     try {
       const { data } = await readImport<MigrationWindow[]>('/migration-windows');
+      if (seq !== windowsSeq.current) return;
       setWindows(data);
-      setWindowsFailed(false);
-    } catch {
-      setWindowsFailed(true);
+      setWindowsRead(true);
+      setWindowsError(null);
+    } catch (error) {
+      if (seq === windowsSeq.current) setWindowsError(loadErrorFromThrown(error));
     }
   }, []);
 
   const sourceId = hash.sourceId;
-  // Each read is numbered: only the newest answer for the current source lands,
-  // so a slow answer for a source left behind (or an older refresh) never
-  // overwrites a newer one.
   const detailSeq = useRef(0);
   const runsSeq = useRef(0);
   const loadDetail = useCallback(async () => {
@@ -122,11 +146,11 @@ export default function TicketImportPage() {
       if (seq !== detailSeq.current) return;
       setDetail(data);
       setDetailMissing(false);
-      setDetailFailed(false);
+      setDetailError(null);
     } catch (error) {
       if (seq !== detailSeq.current) return;
       if (error instanceof ImportReadError && error.status === 404) setDetailMissing(true);
-      else setDetailFailed(true);
+      else setDetailError(loadErrorFromThrown(error));
     }
   }, [sourceId]);
 
@@ -137,8 +161,10 @@ export default function TicketImportPage() {
       const { data } = await readImport<ImportRun[]>(`/ticket-imports/sources/${sourceId}/runs`);
       if (seq !== runsSeq.current) return;
       setRuns(data);
-    } catch {
-      // The steps keep the runs they have; the next refresh tries again.
+      setRunsError(null);
+    } catch (error) {
+      // The steps keep the runs they have, under a notice.
+      if (seq === runsSeq.current) setRunsError(loadErrorFromThrown(error));
     }
   }, [sourceId]);
 
@@ -146,17 +172,23 @@ export default function TicketImportPage() {
     if (!allowed) return;
     void loadSources();
     void loadWindows();
-    readImport<ImportModule[]>('/ticket-imports/modules').then(({ data }) => setModules(data)).catch(() => setModules([]));
-  }, [allowed, loadSources, loadWindows]);
+    void loadModules();
+  }, [allowed, loadModules, loadSources, loadWindows]);
 
   useEffect(() => {
     setDetail(null);
     setDetailMissing(false);
-    setDetailFailed(false);
+    setDetailError(null);
     setRuns([]);
+    setRunsError(null);
     if (!allowed || !sourceId) return;
     void loadDetail();
     void loadRuns();
+    // What is still on its way for a source left behind is dropped.
+    return () => {
+      detailSeq.current += 1;
+      runsSeq.current += 1;
+    };
   }, [allowed, sourceId, loadDetail, loadRuns]);
 
   const refreshSource = useCallback(() => {
@@ -208,7 +240,7 @@ export default function TicketImportPage() {
   );
 
   const windowList = (
-    <MigrationWindowList windows={windows} loadFailed={windowsFailed} nameOfOrg={nameOf} onChanged={refreshAll} />
+    <MigrationWindowList windows={windows} loadError={windowsError} onRetry={loadWindows} nameOfOrg={nameOf} onChanged={refreshAll} />
   );
 
   // The source list: no source chosen and not connecting a new one.
@@ -224,9 +256,10 @@ export default function TicketImportPage() {
               data-testid="ticket-import-connect-new">{t('sources.connectNew')}</button>
           )}
         >
-          {sourcesFailed && <Notice tone="error" testId="ticket-import-sources-failed">{t('sources.loadFailed')}</Notice>}
-          {sources === null && !sourcesFailed && <p className="text-sm text-muted-foreground">{t('page.loading')}</p>}
-          {sources?.length === 0 && <p className="text-sm text-muted-foreground" data-testid="ticket-import-sources-empty">{t('sources.empty')}</p>}
+          <StateRegion label={t('sources.title')} className="space-y-2">
+          {sourcesError && <ImportReadFailed error={sourcesError} message={t('sources.loadFailed')} onRetry={loadSources} testId="ticket-import-sources-failed" />}
+          {sources === null && !sourcesError && <p className="text-sm text-muted-foreground">{t('page.loading')}</p>}
+          {!sourcesError && sources?.length === 0 && <p className="text-sm text-muted-foreground" data-testid="ticket-import-sources-empty">{t('sources.empty')}</p>}
           {sources && sources.length > 0 && (
             <ul className="divide-y" data-testid="ticket-import-sources-list">
               {sources.map((s) => (
@@ -244,6 +277,7 @@ export default function TicketImportPage() {
               ))}
             </ul>
           )}
+          </StateRegion>
         </Panel>
         {windowList}
       </div>
@@ -253,6 +287,11 @@ export default function TicketImportPage() {
   const currentIndex = Math.max(0, IMPORT_STEPS.indexOf(step ?? 'connect'));
   const toStep = (next: ImportStep) => go({ sourceId, step: next });
 
+  // Without the windows these steps would say that there is none.
+  const windowsUnknown = !windowsRead && windowsError !== null;
+  const needsRuns = step === 'dry-run' || step === 'bulk' || step === 'delta' || step === 'close';
+  const needsWindows = step === 'window' || step === 'bulk' || step === 'delta' || step === 'close';
+
   let body: ReactNode;
   if (sourceId && detailMissing) {
     body = <Notice tone="error" testId="ticket-import-source-missing">{t('page.sourceMissing')}</Notice>;
@@ -260,6 +299,8 @@ export default function TicketImportPage() {
     body = (
       <ConnectStep
         modules={modules}
+        modulesError={modulesError}
+        onRetryModules={loadModules}
         sources={sources ?? []}
         source={null}
         onCreated={(id, report) => {
@@ -271,17 +312,18 @@ export default function TicketImportPage() {
         onDeleted={() => go(DEFAULT_IMPORT_HASH)}
       />
     );
-  } else if (!detail && detailFailed) {
+  } else if (!detail && detailError) {
     body = (
-      <Notice tone="error" testId="ticket-import-source-failed">
-        {t('page.sourceLoadFailed')}{' '}
-        <button type="button" className="font-medium underline underline-offset-2"
-          onClick={() => { setDetailFailed(false); void loadDetail(); void loadRuns(); }}
-          data-testid="ticket-import-source-retry">{t('page.retry')}</button>
-      </Notice>
+      <ImportReadFailed error={detailError} message={t('page.sourceLoadFailed')} onRetry={loadDetail}
+        testId="ticket-import-source-failed" retryTestId="ticket-import-source-retry" />
     );
   } else if (!detail) {
     body = <p className="text-sm text-muted-foreground" data-testid="ticket-import-source-loading">{t('page.loading')}</p>;
+  } else if (needsWindows && windowsUnknown) {
+    body = (
+      <ImportReadFailed error={windowsError} message={t('windows.loadFailed')} onRetry={loadWindows}
+        testId="ticket-import-step-windows-failed" />
+    );
   } else {
     const nameOfOrg = nameOf;
     switch (step) {
@@ -347,7 +389,16 @@ export default function TicketImportPage() {
                 data-testid="ticket-import-connect-report-dismiss">{t('connect.reportDismiss')}</button>
             </Notice>
           )}
-          {body}
+          <StateRegion label={t(/* i18n-dynamic */ STEP_LABEL[step ?? 'connect'])} className="space-y-4">
+            {detail && detailError && (
+              <ImportReadFailed error={detailError} message={t('page.sourceLoadFailed')} onRetry={loadDetail}
+                testId="ticket-import-source-refresh-failed" />
+            )}
+            {detail && needsRuns && runsError && (
+              <ImportReadFailed error={runsError} message={t('run.listFailed')} onRetry={loadRuns} testId="ticket-import-runs-failed" />
+            )}
+            {body}
+          </StateRegion>
         </div>
       </div>
       {windowList}

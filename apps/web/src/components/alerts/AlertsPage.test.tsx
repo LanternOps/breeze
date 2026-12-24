@@ -920,7 +920,7 @@ describe('AlertsPage — dismiss', () => {
 // #12324: the device filter is applied by GET /alerts (`deviceFilter`), not by
 // resolving ids through /filters/preview and filtering the loaded page.
 describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
-  it.each([403, 422, 503])('blocks captured bulk dismiss on %s, hides the previous rows and retries the filtered list', async status => {
+  it.each([403, 422, 503])('blocks captured bulk dismiss on %s, hides the previous rows and offers Retry only where it can help', async status => {
     vi.clearAllMocks();
     let filtered = 0;
     fetchMock.mockImplementation(async (input, init) => {
@@ -952,6 +952,11 @@ describe('AlertsPage complete device filter scope (RMM-QA-153)', () => {
     expect(screen.queryAllByRole('checkbox')).toEqual([]);
     expect(screen.queryByRole('button', { name: /bulk actions/i })).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/alerts/bulk'))).toBe(false);
+    if (status !== 503) {
+      // A refusal, and a filter the server cannot take, would answer the same again.
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      return;
+    }
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await screen.findByText(activeAlert.title);
     expect(screen.queryByText('Organization alert')).not.toBeInTheDocument();

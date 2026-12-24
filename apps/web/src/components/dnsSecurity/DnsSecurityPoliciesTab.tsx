@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Plus, Trash2, ListChecks } from 'lucide-react';
@@ -7,6 +7,8 @@ import { runAction, ActionError } from '../../lib/runAction';
 import { surfaceSyncWarning } from './syncWarning';
 import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { ReadRegion, useRead } from '../shared/states';
+import { readListBody, rowsIn } from '../security/readListBody';
 import AddDnsPolicyModal from './AddDnsPolicyModal';
 
 type PolicyType = 'blocklist' | 'allowlist';
@@ -87,41 +89,15 @@ function PolicySyncState({ policy }: { policy: Policy }) {
 
 export default function DnsSecurityPoliciesTab() {
   const { t } = useTranslation('security');
-  const [policies, setPolicies] = useState<Policy[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [domainDraft, setDomainDraft] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const fetchPolicies = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchWithAuth('/dns-security/policies', { signal });
-      if (!res.ok) {
-        if (res.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        throw new Error(t('dnsSecurityDnsSecurityPoliciesTab.messages.loadHttpError', { status: res.status }));
-      }
-      const body = await res.json();
-      setPolicies((body.data ?? []) as Policy[]);
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : t('dnsSecurityDnsSecurityPoliciesTab.messages.loadFailed'));
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchPolicies(controller.signal);
-    return () => controller.abort();
-  }, [fetchPolicies]);
+  const read = useRead(
+    '/dns-security/policies',
+    async (url, signal) => rowsIn((await readListBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
+  );
 
   /**
    * Apply add/remove changes to a policy's domain list. Both inputs are
@@ -143,7 +119,7 @@ export default function DnsSecurityPoliciesTab() {
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       surfaceSyncWarning(result);
-      await fetchPolicies();
+      read.reload();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return;
       // runAction already surfaced a toast; nothing else inline.
@@ -193,18 +169,14 @@ export default function DnsSecurityPoliciesTab() {
         </button>
       </div>
 
-      {error && (
-        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <div className="flex items-center gap-2 rounded-md border bg-card px-4 py-6 text-sm text-muted-foreground">
-          <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-          {t('dnsSecurityDnsSecurityPoliciesTab.loading')}
-        </div>
-      ) : policies.length === 0 ? (
+      <ReadRegion
+        read={read}
+        label={t('dnsSecurityDnsSecurityPoliciesTab.title')}
+        errorTitle={t('dnsSecurityDnsSecurityPoliciesTab.messages.loadFailed')}
+        layout="rows"
+        testId="dns-policies"
+      >
+        {(policies) => policies.length === 0 ? (
         <div className="rounded-md border border-dashed bg-card px-4 py-8 text-center">
           <ListChecks className="mx-auto h-8 w-8 text-muted-foreground" />
           <p className="mt-2 text-sm font-medium">{t('dnsSecurityDnsSecurityPoliciesTab.empty.title')}</p>
@@ -310,12 +282,13 @@ export default function DnsSecurityPoliciesTab() {
             );
           })}
         </div>
-      )}
+        )}
+      </ReadRegion>
 
       {showAddModal && (
         <AddDnsPolicyModal
           onClose={() => setShowAddModal(false)}
-          onCreated={() => void fetchPolicies()}
+          onCreated={read.reload}
         />
       )}
     </div>

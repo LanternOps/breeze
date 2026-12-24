@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
+import { errorKindOf, HttpError, type LoadErrorKind } from "@/lib/httpError";
 import { ActionError } from "@/lib/runAction";
 import { friendlyFetchError } from "@/lib/utils";
 import AccessDenied from "../../shared/AccessDenied";
+import { NotFoundState } from "../../shared/states";
 import { ConfirmDialog } from "../../shared/ConfirmDialog";
 import { showToast } from "../../shared/Toast";
 import RuleSetBadges from "./RuleSetBadges";
@@ -65,7 +66,7 @@ export default function RuleSetEditor({
   const { t } = useTranslation("security");
   const ownerLabel = useOwnerLabel();
   const [set, setSet] = useState<YaraRuleSetDetail | null>(null);
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
+  const [errorKind, setErrorKind] = useState<LoadErrorKind | "notFound">("none");
   const [loadError, setLoadError] = useState<string>();
   const [lastOutcome, setLastOutcome] = useState<PublishOutcome | null>(null);
   const [dialogRule, setDialogRule] = useState<YaraRuleRow | null | undefined>(undefined);
@@ -90,6 +91,11 @@ export default function RuleSetEditor({
       setRefreshFailed(false);
     } catch (err) {
       console.error("[RuleSetEditor] load:", err);
+      // Deleted, or an address that names no set: also when it was on screen before.
+      if (err instanceof HttpError && err.status === 404) {
+        setErrorKind("notFound");
+        return;
+      }
       if (loadedRef.current && errorKindOf(err) === "other") {
         setRefreshFailed(true);
         return;
@@ -132,6 +138,16 @@ export default function RuleSetEditor({
   );
 
   if (errorKind === "denied") return <AccessDenied testId="rule-set-editor-denied" />;
+  if (errorKind === "notFound") {
+    return (
+      <NotFoundState
+        object={t("detectionRules.ruleSet")}
+        homeHref="/security/detection-rules"
+        homeLabel={t("detectionRules.back")}
+        testId="rule-set-not-found"
+      />
+    );
+  }
   if (!set) {
     return (
       <div data-testid="rule-set-editor" className="py-10">

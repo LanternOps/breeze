@@ -88,10 +88,7 @@ export async function fetchS1Threats(filters: S1ThreatFilters = {}): Promise<{ r
   // "you may not see this" from "this broke, try again" (#2472).
   throwIfNotOk(res);
   const body = await res.json();
-  if (!Array.isArray(body?.data)) {
-    console.warn('[edr] /s1/threats returned non-array data');
-    return { rows: [], total: 0 };
-  }
+  if (!Array.isArray(body?.data)) throw new Error('[edr] /s1/threats: the answer holds no list');
   return { rows: body.data as S1Threat[], total: Number(body?.pagination?.total ?? body.data.length) };
 }
 
@@ -105,10 +102,7 @@ export async function fetchHuntressIncidents(
   // "you may not see this" from "this broke, try again" (#2472).
   throwIfNotOk(res);
   const body = await res.json();
-  if (!Array.isArray(body?.data)) {
-    console.warn('[edr] /huntress/incidents returned non-array data');
-    return { rows: [], total: 0 };
-  }
+  if (!Array.isArray(body?.data)) throw new Error('[edr] /huntress/incidents: the answer holds no list');
   return { rows: body.data as HuntressIncident[], total: Number(body?.total ?? body.data.length) };
 }
 

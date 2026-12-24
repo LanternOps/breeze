@@ -6,6 +6,8 @@ import { CircleDashed, ShieldCheck, ShieldOff, ShieldQuestion } from "lucide-rea
 import { cn, formatNumber } from "@/lib/utils";
 import { loadDeviceListCounts } from "../../lib/deviceList/deviceListClient";
 import AccessDenied from "../shared/AccessDenied";
+import ReadFailed from "../shared/ReadFailed";
+import { StateRegion } from "../shared/states";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 import {
@@ -20,7 +22,7 @@ import {
   providerLabel,
 } from "./antivirusDeviceList";
 import { ANTIVIRUS_PROVIDERS } from "./antivirusProviders";
-import { SecurityDeviceList, useListAccessDenied, useSummaryRead } from "./securityDeviceList";
+import { SecurityDeviceList, SummaryTiles, useListAccessDenied, useSummaryRead } from "./securityDeviceList";
 import { percentOf, reportingDevices, useSecurityListContext, useSecurityTiles } from "./securityTiles";
 
 const LIST_TEST_ID = "antivirus-list";
@@ -46,9 +48,10 @@ type ProviderCounts = Record<string, number>;
 export default function AntivirusPage() {
   const { t } = useTranslation("security");
   // The tiles are tolerated separately from the list: when they fail the list
-  // still renders and the tiles show an em dash (#2472). Only the list's own
-  // 403 ends the page.
-  const { summary: tiles, loading, reload: reloadTiles } = useSecurityTiles(ANTIVIRUS_TILES, "AntivirusPage");
+  // still renders, the tiles show an em dash (#2472) and a notice says why. A
+  // 403 of either ends the page.
+  const tilesRead = useSecurityTiles(ANTIVIRUS_TILES, "AntivirusPage");
+  const { summary: tiles, loading, reload: reloadTiles } = tilesRead;
   const context = useSecurityListContext();
   const providerRequests = useMemo(() => antivirusProviderRequests(context), [context]);
   const readProviders = useCallback(async (signal: AbortSignal) => {
@@ -60,11 +63,12 @@ export default function AntivirusPage() {
     }
     return counts;
   }, [providerRequests]);
-  const { summary: providerCounts, reload: reloadProviders } = useSummaryRead<ProviderCounts>(
+  const providersRead = useSummaryRead<ProviderCounts>(
     `antivirus-providers|${context.scope === "org" ? context.orgId : ""}`,
     readProviders,
     "AntivirusPage.providers",
   );
+  const { summary: providerCounts, reload: reloadProviders } = providersRead;
   const [listDenied, setListDenied] = useListAccessDenied();
   const [listKey, setListKey] = useState(0);
   // The tiles and provider counts; after a bulk action the list reads again on its own.
@@ -92,7 +96,7 @@ export default function AntivirusPage() {
 
   // A 403 is terminal for this user: stop before the summary tiles, whose zeros
   // would tell someone who may not see the data that 0 devices are protected. (#2472)
-  if (listDenied) {
+  if (listDenied || tilesRead.errorKind === "denied") {
     return (
       <div className="space-y-6">
         {header(false)}
@@ -114,6 +118,7 @@ export default function AntivirusPage() {
     <div className="space-y-6" data-testid="antivirus-page">
       {header(true)}
 
+      <SummaryTiles label={t("securityAntivirusPage.antivirusCoverage")} read={tilesRead} testId="antivirus-summary-error">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <SecurityStatCard
           icon={ShieldCheck}
@@ -155,10 +160,22 @@ export default function AntivirusPage() {
           variant={!tiles ? "default" : coveragePercent >= 90 ? "success" : "warning"}
         />
       </div>
+      </SummaryTiles>
 
       {/* The provider breakdown sits above the list as a compact block, and the
           list takes the full width: beside a chart column its toolbar was
           squeezed (#14388). */}
+      <StateRegion label={t("securityAntivirusPage.providerDistribution")} className="empty:hidden">
+      {providersRead.errorKind === "other" && (
+        <ReadFailed
+          variant="warning"
+          message={t("securityAntivirusPage.providersFailed")}
+          onRetry={reloadProviders}
+          retrying={providersRead.loading}
+          testId="antivirus-providers-error"
+          retryTestId="antivirus-providers-error-retry"
+        />
+      )}
       {pieData.length > 0 && (
         <div className="min-w-0 rounded-lg border bg-card p-4 shadow-xs" data-testid="antivirus-provider-breakdown">
           <p className="text-sm font-semibold">{t("securityAntivirusPage.providerDistribution")}</p>
@@ -189,6 +206,7 @@ export default function AntivirusPage() {
           </div>
         </div>
       )}
+      </StateRegion>
 
       <SecurityDeviceList
         listId={ANTIVIRUS_LIST_ID}

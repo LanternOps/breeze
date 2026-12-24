@@ -5,7 +5,8 @@ const { fetchWithAuth } = vi.hoisted(() => ({
   fetchWithAuth: vi.fn()
 }));
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth
 }));
 

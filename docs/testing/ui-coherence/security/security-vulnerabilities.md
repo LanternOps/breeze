@@ -44,7 +44,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 2. Mark: Fail.
 - Evidence: `components/security/VulnerabilitiesPage.tsx:477`; the view is `components/security/ThreatDetail.tsx`, verified in code.
 - Cost: A. Size: M.
-- Fix: link to one threat view with an address of its own. Filed: . Fixed: .
+- Fix: link to one threat view with an address of its own. Filed: . Fixed: #15224.
 - Belongs to: this area.
 
 ### F4. When one of several actions fails, the rest are not tried, and the message does not say which went through.

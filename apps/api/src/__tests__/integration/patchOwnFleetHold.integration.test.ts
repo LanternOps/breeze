@@ -15,8 +15,9 @@ vi.mock('../../services/eventBus', async (importOriginal) => {
 });
 
 import { withSystemDbAccessContext } from '../../db';
-import { patchInstallOutcomes, patchVersionHolds, userNotifications } from '../../db/schema';
+import { organizations, patchInstallOutcomes, patchVersionHolds, userNotifications } from '../../db/schema';
 import { publishEvent } from '../../services/eventBus';
+import { CUSTOM_EXECUTORS } from '../../services/orgMergeCustomExecutors';
 import { loadHeldVersions } from '../../services/patchHolds/resolver';
 import {
   OWN_FLEET_HOLD,
@@ -79,8 +80,9 @@ const missing = (orgId: string, fields: Partial<Row> = {}) =>
 const failed = (orgId: string, fields: Partial<Row> = {}) =>
   outcomeRow(orgId, { outcome: 'unchanged', toVersion: '6.3.9', failureClass: 'installer_failed', ...fields });
 
-function apply(partnerId: string, trigger: StoredOutcome, now?: Date) {
-  return applyOwnFleetHold({ partnerId, key: trigger.key, version: trigger.actedVersion!, trigger, now });
+async function apply(partnerId: string, trigger: StoredOutcome, now?: Date) {
+  const [row] = await getTestDb().select({ orgId: patchInstallOutcomes.orgId }).from(patchInstallOutcomes).where(eq(patchInstallOutcomes.id, trigger.id));
+  return applyOwnFleetHold({ partnerId, orgId: row!.orgId, key: trigger.key, version: trigger.actedVersion!, trigger, now });
 }
 
 const holdsOf = (partnerId: string) =>
@@ -113,6 +115,117 @@ describe('own-fleet automatic hold (#14133 W3a Task 2)', () => {
     [hold] = all;
     expect(hold).toMatchObject({ reasonCode: 'removes_app', damagedDevices: 2 });
     expectExpiresIn(hold!, OWN_FLEET_HOLD.manyDevicesDays);
+  });
+
+  describe('whose devices the hold applies to', () => {
+    const heldFor = async (orgId: string) =>
+      [...(await withSystemDbAccessContext(() => loadHeldVersions(orgId, [{ provider: 'winget', packageId: PKG }]))).values()].flat().map((h) => h.version);
+
+    runDb('one org\'s devices hold the version for that org only, until a second org reports it', async () => {
+      const { partnerId, orgId } = await seedPartner();
+      const sibling = await createOrganization({ partnerId });
+      const third = await createOrganization({ partnerId });
+      expect(await apply(partnerId, await missing(orgId))).toBe('held');
+      expect(await apply(partnerId, await missing(orgId))).toBe('extended');
+      let [hold] = await holdsOf(partnerId);
+      expect(hold).toMatchObject({ limitedToOrgId: orgId, damagedDevices: 2 });
+      expect(await heldFor(orgId)).toEqual([VERSION]);
+      expect(await heldFor(sibling.id)).toEqual([]);
+
+      vi.mocked(publishEvent).mockClear();
+      expect(await apply(partnerId, await missing(sibling.id))).toBe('opened');
+      [hold] = await holdsOf(partnerId);
+      expect(hold).toMatchObject({ limitedToOrgId: null, damagedDevices: 3 });
+      expect(await heldFor(third.id)).toEqual([VERSION]);
+      expect(publishEvent).toHaveBeenCalledTimes(1);
+      // It does not narrow again while it is active.
+      expect(await apply(partnerId, await missing(orgId))).toBe('extended');
+      expect((await holdsOf(partnerId))[0]).toMatchObject({ limitedToOrgId: null });
+    });
+
+    runDb('failures of one org\'s devices hold it for that org only', async () => {
+      const { partnerId, orgId } = await seedPartner();
+      const sibling = await createOrganization({ partnerId });
+      for (let i = 0; i < 4; i++) await failed(orgId);
+      expect(await apply(partnerId, await failed(orgId))).toBe('held');
+      expect((await holdsOf(partnerId))[0]).toMatchObject({ reasonCode: 'fails_to_install', limitedToOrgId: orgId });
+      expect(await heldFor(sibling.id)).toEqual([]);
+    });
+
+    runDb('an active hold opens when another org\'s evidence stands alone', async () => {
+      const { partnerId, orgId } = await seedPartner();
+      const sibling = await createOrganization({ partnerId });
+      await getTestDb().insert(patchVersionHolds).values({
+        partnerId, source: 'winget', packageId: PKG, version: VERSION, state: 'held', origin: 'auto', reasonCode: 'removes_app',
+        expiresAt: new Date(Date.now() + DAY), limitedToOrgId: orgId,
+      });
+      expect(await apply(partnerId, await missing(sibling.id))).toBe('opened');
+      expect((await holdsOf(partnerId))[0]).toMatchObject({ limitedToOrgId: null });
+    });
+
+    runDb('one org alone does not keep a hold going that applies to every org; new damage after it ends is that org\'s own', async () => {
+      const { partnerId, orgId } = await seedPartner();
+      const sibling = await createOrganization({ partnerId });
+      const long = new Date(Date.now() - 40 * DAY);
+      await missing(sibling.id, { createdAt: long });
+      const ends = new Date(Date.now() + DAY);
+      await getTestDb().insert(patchVersionHolds).values({
+        partnerId, source: 'winget', packageId: PKG, version: VERSION, state: 'held', origin: 'auto', reasonCode: 'removes_app', expiresAt: ends,
+      });
+      expect(await apply(partnerId, await missing(orgId))).toBe('none');
+      expect((await holdsOf(partnerId))[0]).toMatchObject({ expiresAt: ends, limitedToOrgId: null });
+      expect(await apply(partnerId, await missing(orgId), new Date(Date.now() + 2 * DAY))).toBe('held');
+      expect((await holdsOf(partnerId))[0]).toMatchObject({ limitedToOrgId: orgId });
+    });
+
+    runDb('one device that moved between orgs takes the hold with it and does not open it', async () => {
+      const { partnerId, orgId } = await seedPartner();
+      const sibling = await createOrganization({ partnerId });
+      const deviceId = randomUUID();
+      expect(await apply(partnerId, await missing(orgId, { deviceId }))).toBe('held');
+      expect(await apply(partnerId, await missing(sibling.id, { deviceId }))).toBe('extended');
+      expect((await holdsOf(partnerId))[0]).toMatchObject({ limitedToOrgId: sibling.id, damagedDevices: 1 });
+    });
+
+    runDb('an org merge moves the limited hold with its evidence, and the next report of the same device keeps it limited', async () => {
+      const { partnerId, orgId } = await seedPartner();
+      const [survivor, bystander] = [await createOrganization({ partnerId }), await createOrganization({ partnerId })];
+      const deviceId = randomUUID();
+      expect(await apply(partnerId, await missing(orgId, { deviceId }))).toBe('held');
+      await getTestDb().insert(patchVersionHolds).values({
+        partnerId, source: 'winget', packageId: 'Other.App', version: '1', origin: 'auto', reasonCode: 'removes_app',
+        expiresAt: new Date(Date.now() + DAY), limitedToOrgId: bystander.id,
+      });
+      const out = await withSystemDbAccessContext(() => CUSTOM_EXECUTORS.patch_install_outcomes!(orgId, survivor.id));
+      expect(out).toEqual({ moved: 1, dropped: 0, notes: [] });
+      const reach = new Map((await holdsOf(partnerId)).map((h) => [h.packageId, h.limitedToOrgId]));
+      expect([reach.get(PKG), reach.get('Other.App')]).toEqual([survivor.id, bystander.id]);
+      expect(await apply(partnerId, await missing(survivor.id, { deviceId }))).toBe('extended');
+      expect((await holdsOf(partnerId)).find((h) => h.packageId === PKG)).toMatchObject({ limitedToOrgId: survivor.id });
+    });
+
+    runDb('one device raises at most ten versions a day', async () => {
+      const { partnerId, orgId } = await seedPartner();
+      const deviceId = randomUUID();
+      const report = async (n: number) => {
+        const row = await missing(orgId, { deviceId, packageId: `Vendor.App${n}` });
+        return holdFromOwnFleetOutcomes({ orgId, deviceId, outcomes: [row] });
+      };
+      for (let n = 1; n <= OWN_FLEET_HOLD.maxVersionsPerDevicePerDay; n++) expect(await report(n)).toEqual(['held']);
+      expect(await report(99)).toEqual([]);
+      expect(await holdsOf(partnerId)).toHaveLength(OWN_FLEET_HOLD.maxVersionsPerDevicePerDay);
+    });
+
+    runDb('deleting the org deletes its hold instead of opening it', async () => {
+      const { partnerId } = await seedPartner();
+      const gone = await createOrganization({ partnerId });
+      await getTestDb().insert(patchVersionHolds).values({
+        partnerId, source: 'winget', packageId: PKG, version: VERSION, state: 'held', origin: 'auto', reasonCode: 'removes_app',
+        expiresAt: new Date(Date.now() + DAY), limitedToOrgId: gone.id,
+      });
+      await getTestDb().delete(organizations).where(eq(organizations.id, gone.id));
+      expect(await holdsOf(partnerId)).toHaveLength(0);
+    });
   });
 
   runDb('4 failing devices of 4 hold nothing', async () => {
@@ -158,7 +271,7 @@ describe('own-fleet automatic hold (#14133 W3a Task 2)', () => {
     }
     expect(await apply(partnerId, await failed(orgId))).toBe('none');
     // A machine's-fault row does not even start an evaluation.
-    expect(await holdFromOwnFleetOutcomes({ orgId, outcomes: [await failed(orgId, { failureClass: 'disk_full' })] }))
+    expect(await holdFromOwnFleetOutcomes({ orgId, deviceId: randomUUID(), outcomes: [await failed(orgId, { failureClass: 'disk_full' })] }))
       .toEqual([]);
     expect(await holdsOf(partnerId)).toHaveLength(0);
   });
@@ -184,7 +297,7 @@ describe('own-fleet automatic hold (#14133 W3a Task 2)', () => {
   runDb('an unbound row never counts and never triggers', async () => {
     const { partnerId, orgId } = await seedPartner();
     const unbound = await missing(orgId, { bound: false });
-    expect(await holdFromOwnFleetOutcomes({ orgId, outcomes: [unbound] })).toEqual([]);
+    expect(await holdFromOwnFleetOutcomes({ orgId, deviceId: randomUUID(), outcomes: [unbound] })).toEqual([]);
     expect(await holdsOf(partnerId)).toHaveLength(0);
     // The unbound device is not a second damaged device.
     expect(await apply(partnerId, await missing(orgId))).toBe('held');
@@ -195,7 +308,7 @@ describe('own-fleet automatic hold (#14133 W3a Task 2)', () => {
 
   runDb('a row without an acted version never triggers', async () => {
     const { partnerId, orgId } = await seedPartner();
-    expect(await holdFromOwnFleetOutcomes({ orgId, outcomes: [await missing(orgId, { actedVersion: null })] })).toEqual([]);
+    expect(await holdFromOwnFleetOutcomes({ orgId, deviceId: randomUUID(), outcomes: [await missing(orgId, { actedVersion: null })] })).toEqual([]);
     expect(await holdsOf(partnerId)).toHaveLength(0);
   });
 
@@ -234,10 +347,10 @@ describe('own-fleet automatic hold (#14133 W3a Task 2)', () => {
     const [expired] = await holdsOf(partnerId);
     expect(expired!.expiresAt!.getTime()).toBeLessThan(Date.now());
 
-    expect(await holdFromOwnFleetOutcomes({ orgId, outcomes: [await outcomeRow(orgId)] })).toEqual([]);
+    expect(await holdFromOwnFleetOutcomes({ orgId, deviceId: randomUUID(), outcomes: [await outcomeRow(orgId)] })).toEqual([]);
     expect((await holdsOf(partnerId))[0]!.expiresAt!.getTime()).toBe(expired!.expiresAt!.getTime());
 
-    const results = await holdFromOwnFleetOutcomes({ orgId, outcomes: [await missing(orgId)] });
+    const results = await holdFromOwnFleetOutcomes({ orgId, deviceId: randomUUID(), outcomes: [await missing(orgId)] });
     expect(results).toEqual(['held']);
     const [again] = await holdsOf(partnerId);
     // Two distinct damaged devices in 30 days.

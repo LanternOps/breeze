@@ -1,10 +1,12 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { Layers, Plus, RefreshCw, Globe } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import PeripheralPolicyForm from "./PeripheralPolicyForm";
 import { FilterSelect } from "../shared/FilterSelect";
 import { useTranslation } from "react-i18next";
-import { useStableT } from '@/lib/i18n/useStableT';
+import { EmptyState } from "../shared/EmptyState";
+import { rowsIn } from "../security/readListBody";
+import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
 
 type PeripheralPolicy = {
   id: string;
@@ -40,10 +42,6 @@ const actionBadge: Record<string, string> = {
 
 export default function PeripheralPoliciesList() {
   const { t } = useTranslation("peripherals");
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [policies, setPolicies] = useState<PeripheralPolicy[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [showForm, setShowForm] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<PeripheralPolicy | null>(
     null,
@@ -53,43 +51,29 @@ export default function PeripheralPoliciesList() {
   const [filterClass, setFilterClass] = useState("");
   const [filterAction, setFilterAction] = useState("");
   const [filterActive, setFilterActive] = useState("");
-  const fetchPolicies = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    try {
-      const params = new URLSearchParams();
-      if (filterClass) params.set("deviceClass", filterClass);
-      if (filterAction) params.set("action", filterAction);
-      if (filterActive) params.set("isActive", filterActive);
-      const qs = params.toString();
-      const response = await fetchWithAuth(
-        `/peripherals/policies${qs ? `?${qs}` : ""}`,
-      );
-      if (!response.ok)
-        throw new Error(stableT("peripheralPoliciesList.errors.fetch"));
-      const json = await response.json();
-      setPolicies(
-        Array.isArray(json.data) ? json.data : Array.isArray(json) ? json : [],
-      );
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : stableT("peripheralPoliciesList.errors.generic"),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [filterClass, filterAction, filterActive, stableT]);
-
-  useEffect(() => {
-    fetchPolicies();
-  }, [fetchPolicies]);
+  const params = new URLSearchParams();
+  if (filterClass) params.set("deviceClass", filterClass);
+  if (filterAction) params.set("action", filterAction);
+  if (filterActive) params.set("isActive", filterActive);
+  const query = params.toString();
+  const read = useRead(`/peripherals/policies${query ? `?${query}` : ""}`, async (url, signal) => {
+    const body = await readBody<PeripheralPolicy[] | { data?: PeripheralPolicy[] }>(await fetchWithAuth(url, { signal }));
+    return Array.isArray(body) ? body : rowsIn(body.data);
+  });
+  const clearFilters = () => {
+    setFilterClass("");
+    setFilterAction("");
+    setFilterActive("");
+  };
+  const openCreate = () => {
+    setEditingPolicy(null);
+    setShowForm(true);
+  };
 
   const handleFormClose = (refresh?: boolean) => {
     setShowForm(false);
     setEditingPolicy(null);
-    if (refresh) fetchPolicies();
+    if (refresh) read.reload();
   };
 
   const handleRowClick = (policy: PeripheralPolicy) => {
@@ -154,17 +138,14 @@ export default function PeripheralPoliciesList() {
         <div className="ml-auto flex gap-2">
           <button
             type="button"
-            onClick={() => fetchPolicies()}
+            onClick={read.reload}
             className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
           >
             <RefreshCw className="h-4 w-4" />
           </button>
           <button
             type="button"
-            onClick={() => {
-              setEditingPolicy(null);
-              setShowForm(true);
-            }}
+            onClick={openCreate}
             className="inline-flex h-9 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
           >
             <Plus className="h-4 w-4" />
@@ -173,23 +154,35 @@ export default function PeripheralPoliciesList() {
         </div>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
       {/* Table */}
-      <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        ) : policies.length === 0 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
-            {t("peripheralPoliciesList.empty")}
-          </div>
+      <ReadRegion
+        read={read}
+        label={t("peripheralPage.tabs.policies")}
+        errorTitle={t("peripheralPoliciesList.errors.fetch")}
+        layout="rows"
+        testId="peripheral-policies"
+      >
+        {(policies) => policies.length === 0 ? (
+          query ? (
+            <NoMatchState onClearFilters={clearFilters} testId="peripheral-policies-no-match" />
+          ) : (
+            <EmptyState
+              title={t("peripheralPoliciesList.empty")}
+              testId="peripheral-policies-none"
+              action={
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  data-testid="peripheral-policies-none-create"
+                  className="rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  {t("peripheralPoliciesList.createPolicy")}
+                </button>
+              }
+            />
+          )
         ) : (
+      <div className="rounded-lg border bg-card shadow-xs">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
@@ -277,8 +270,9 @@ export default function PeripheralPoliciesList() {
               </tbody>
             </table>
           </div>
-        )}
       </div>
+        )}
+      </ReadRegion>
 
       {showForm && (
         <PeripheralPolicyForm

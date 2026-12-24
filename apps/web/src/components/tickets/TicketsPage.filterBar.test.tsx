@@ -723,11 +723,13 @@ describe('the queue tab is in the address', () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes('email-inbound'))).toBe(false);
   });
 
-  it('archived without known permissions is asked for, and a refusal is shown with Retry', async () => {
+  it('archived without known permissions is asked for, and a refusal is shown without Retry', async () => {
     auth.permissions = undefined;
     list = () => json({ error: 'no' }, 403);
     open('/tickets#queue=archived');
-    expect(await screen.findByTestId('tickets-archived-error')).toBeInTheDocument();
+    expect(await screen.findByTestId('tickets-archived-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByText('No archived tickets.')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
     expect(listUrls().map((u) => u.includes('deleted=only'))).toEqual([true]);
   });
 
@@ -878,5 +880,57 @@ describe('what could not be read', () => {
     expect(openTab()).toMatch(/0$/);
     fireEvent.change(screen.getByTestId('tickets-search-input'), { target: { value: 'vpn' } });
     expect(openTab()).not.toMatch(/\d/);
+  });
+});
+
+describe('what an empty or failed queue says (F16, F17)', () => {
+  it('an open tab without tickets says that none is open, and leads to the closed ones', async () => {
+    list = (url) => json({ data: url.includes('statusGroup=open') ? [] : [ticket(1, { status: 'closed' })] });
+    open('/tickets');
+    const empty = await screen.findByTestId('tickets-empty');
+    expect(empty).toHaveTextContent('No open tickets');
+    expect(empty).not.toHaveTextContent('No tickets yet');
+    fireEvent.click(screen.getByRole('button', { name: 'View closed tickets' }));
+    await board();
+    expect(hash()).toContain('queue=closed');
+  });
+
+  it('a filter over the archive without a match is not an empty archive, and Clear shows the rows', async () => {
+    list = (url) => json({ data: url.includes('search=vpn') ? [] : [ticket(1)] });
+    open('/tickets#queue=archived&q=vpn');
+    fireEvent.click(await screen.findByTestId('tickets-archived-no-match-clear-filters'));
+    expect(await screen.findByTestId('ticket-archived-row-tk-1')).toBeInTheDocument();
+  });
+
+  it('an empty archive under a search never reads "No archived tickets"', async () => {
+    list = () => json({ data: [] });
+    open('/tickets#queue=archived&q=vpn');
+    expect(await screen.findByText('No results match')).toBeInTheDocument();
+    expect(screen.queryByText('No archived tickets.')).toBeNull();
+  });
+
+  it('a refused list is no access, without Retry, and not an empty queue', async () => {
+    list = () => json({ error: 'no' }, 403);
+    open('/tickets');
+    expect(await screen.findByTestId('tickets-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+  });
+
+  it.each([
+    ['a 500', () => json({ error: 'x' }, 500)],
+    ['no network', () => Promise.reject(new Error('offline'))],
+  ])('%s says that the tickets failed to load, and Retry reads the list again', async (_name, answer) => {
+    list = answer;
+    open('/tickets');
+    expect(await screen.findByText('Tickets failed to load.')).toBeInTheDocument();
+    expect(screen.queryByText('offline')).toBeNull();
+    expect(screen.queryByTestId('tickets-empty')).toBeNull();
+    const before = listUrls().length;
+    list = () => json({ data: [ticket(1)] });
+    fireEvent.click(screen.getByTestId('tickets-error-retry'));
+    await board();
+    expect(listUrls()).toHaveLength(before + 1);
+    expect(screen.queryByTestId('tickets-error')).toBeNull();
   });
 });

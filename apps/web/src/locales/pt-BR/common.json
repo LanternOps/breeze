@@ -2080,6 +2080,7 @@
         },
         "title": "Folha de Ponto",
         "selectTechnician": "Selecionar técnico",
+        "techniciansFailed": "Não foi possível carregar os técnicos.",
         "myTimesheet": "Minha folha de ponto",
         "previousWeek": "Semana anterior",
         "weekOf": "Semana de {{week}}",
@@ -2578,8 +2579,6 @@
         "errors": {
           "fetchFailed": "Falha ao buscar incidentes"
         },
-        "loading": "Carregando incidentes...",
-        "tryAgain": "Tentar novamente",
         "title": "Resposta de segurança",
         "description": "Incidentes acompanhados e achados de EDR em todas as suas organizações.",
         "filters": {
@@ -2588,7 +2587,6 @@
           "kindLabel": "Tipo"
         },
         "emptyTitle": "Nenhum incidente encontrado",
-        "emptyFiltered": "Nenhum incidente corresponde aos filtros atuais.",
         "emptyDescription": "Nenhum incidente acompanhado ou achado de EDR foi registrado ainda.",
         "table": {
           "title": "Título",
@@ -3169,6 +3167,9 @@
     "onedrive": {
       "presetLabel": "Informa estado do OneDrive",
       "empty": "Nenhum dispositivo informa o estado do OneDrive ainda. Ative o recurso OneDrive Helper em uma política de configuração e atribua-a aos seus dispositivos — eles informarão no próximo heartbeat após a aplicação da política.",
+      "deviceLoading": "Carregando o estado do OneDrive…",
+      "deviceLoadFailed": "Não foi possível carregar o estado do OneDrive",
+      "deviceEmpty": "Nenhum estado do OneDrive informado ainda — o agente informa no próximo heartbeat após a aplicação de uma política.",
       "tiles": {
         "devicesReporting": "Dispositivos informando",
         "devicesWithState": "dispositivos com estado do OneDrive",

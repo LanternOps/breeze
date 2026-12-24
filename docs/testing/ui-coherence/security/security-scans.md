@@ -66,7 +66,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 8. Mark: Partial.
 - Evidence: `components/security/SecurityScanManager.tsx:129` and `:453-471`, verified in code.
 - Cost: A. Size: M.
-- Fix: the shared device picker. Filed: . Fixed: .
+- Fix: the shared device picker. Filed: . Fixed: #15224.
 - Belongs to: this area.
 
 ### F6. The Sweeps tab shows the newest 50 and does not say that there are more.

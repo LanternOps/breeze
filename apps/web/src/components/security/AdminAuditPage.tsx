@@ -1,11 +1,10 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
   CircleDashed,
-  Loader2,
   Search,
   Shield,
   User,
@@ -14,17 +13,20 @@ import {
   cn,
   formatNumber,
   formatSafeDate,
-  friendlyFetchError,
 } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { FilterSelect } from "../shared/FilterSelect";
 import { fetchWithAuth } from "@/stores/auth";
 import AccessDenied from "../shared/AccessDenied";
+import { EmptyState } from "../shared/EmptyState";
+import { NoMatchState, ReadRegion } from "../shared/states";
 import { DeviceCell } from "../shared/list/DeviceCell";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
+import { readListBody } from "./readListBody";
 import { NotReported } from "./securityDeviceList";
+import { useListPaging } from "./useListPaging";
+import { useListRead } from "./useListRead";
 import { MissingValue } from "../shared/states/MissingValue";
 type AdminAccount = {
   username: string;
@@ -61,6 +63,12 @@ type Pagination = {
   total: number;
   totalPages: number;
 };
+type AuditPage = {
+  devices: AdminDevice[];
+  /** Null when the answer carried none: the tiles then show a dash. */
+  summary: Summary | null;
+  pagination: Pagination;
+};
 const issueBadge: Record<string, string> = {
   default_account: "bg-amber-500/15 text-amber-700 border-amber-500/30",
   weak_password: "bg-red-500/15 text-red-700 border-red-500/30",
@@ -68,83 +76,55 @@ const issueBadge: Record<string, string> = {
 };
 export default function AdminAuditPage() {
   const { t } = useTranslation("security");
-  const [devices, setDevices] = useState<AdminDevice[]>([]);
-  const [summary, setSummary] = useState<Summary>({
-    totalDevices: 0,
-    devicesWithIssues: 0,
-    totalAdmins: 0,
-    defaultAccounts: 0,
-    weakPasswords: 0,
-    staleAccounts: 0,
-  });
-  const [pagination, setPagination] = useState<Pagination>({
-    page: 1,
-    limit: 50,
-    total: 0,
-    totalPages: 1,
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [issueFilter, setIssueFilter] = useState("");
   const [osFilter, setOsFilter] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
-  const abortRef = useRef<AbortController | null>(null);
+  const [page, setPage] = useState(1);
   const issueLabels: Record<string, string> = {
     default_account: t("securityAdminAuditPage.default"),
     weak_password: t("securityAdminAuditPage.weakPassword"),
     stale_account: t("securityAdminAuditPage.stale"),
   };
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    const timer = setTimeout(() => {
+      if (search === debouncedSearch) return;
+      setPage(1);
+      setDebouncedSearch(search);
+    }, 300);
     return () => clearTimeout(timer);
-  }, [search]);
-  const fetchData = useCallback(
-    async (page = 1) => {
-      setError(undefined);
-      setErrorKind("none");
-      setLoading(true);
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      try {
-        const params = new URLSearchParams({ page: String(page), limit: "50" });
-        if (debouncedSearch) params.set("search", debouncedSearch);
-        if (issueFilter) params.set("issue", issueFilter);
-        if (osFilter) params.set("os", osFilter);
-        const res = await fetchWithAuth(`/security/admin-audit?${params}`, {
-          signal: controller.signal,
-        });
-        // HttpError (not a bare Error) so a 403 survives the throw and the render
-        // can tell "you may not see this" from "this broke, try again" (#2472).
-        throwIfNotOk(res);
-        const json = await res.json();
-        if (!Array.isArray(json.data))
-          throw new Error(
-            t("securityAdminAuditPage.invalidResponseFromServer"),
-          );
-        setDevices(json.data);
-        if (json.pagination) setPagination(json.pagination);
-        if (json.summary) setSummary(json.summary);
-      } catch (err) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error("[AdminAuditPage] fetch error:", err);
-        const kind = errorKindOf(err);
-        setErrorKind(kind);
-        // 'denied' renders AccessDenied, which supplies its own copy.
-        if (kind === "other") setError(friendlyFetchError(err));
-      } finally {
-        setLoading(false);
-      }
-    },
-    [debouncedSearch, issueFilter, osFilter],
-  );
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
+  }, [search, debouncedSearch]);
+  const params = new URLSearchParams({ page: String(page), limit: "50" });
+  if (debouncedSearch) params.set("search", debouncedSearch);
+  if (issueFilter) params.set("issue", issueFilter);
+  if (osFilter) params.set("os", osFilter);
+  const answer = useListRead<AuditPage>(`/security/admin-audit?${params}`, async (url, signal) => {
+    const json = await readListBody<{ data?: unknown; summary?: Summary; pagination?: Pagination }>(
+      await fetchWithAuth(url, { signal }),
+    );
+    if (!Array.isArray(json.data)) throw new Error("[AdminAuditPage] the answer holds no list");
+    return {
+      devices: json.data as AdminDevice[],
+      summary: json.summary ?? null,
+      pagination: json.pagination ?? { page: 1, limit: 50, total: json.data.length, totalPages: 1 },
+    };
+  });
+  const { read, totalPages } = useListPaging(answer, {
+    listKey: JSON.stringify([debouncedSearch, issueFilter, osFilter]),
+    page,
+    goToPage: setPage,
+    rowsOf: (data: AuditPage) => data.devices.length,
+    pagesOf: (data: AuditPage) => data.pagination.totalPages,
+  });
+  const filtered = Boolean(debouncedSearch || issueFilter || osFilter);
+  const clearFilters = () => {
+    setPage(1);
+    setSearch("");
+    setDebouncedSearch("");
+    setIssueFilter("");
+    setOsFilter("");
+  };
   const toggleExpand = (id: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -153,26 +133,11 @@ export default function AdminAuditPage() {
       return next;
     });
   };
-  if (loading && devices.length === 0) {
-    return (
-      <div className="space-y-6">
-        <SecurityPageHeader
-          title={t("securityAdminAuditPage.adminAccountAudit")}
-          subtitle={t(
-            "securityAdminAuditPage.privilegedAccountReviewAcrossAllDevices",
-          )}
-        />
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-        </div>
-      </div>
-    );
-  }
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the summary tiles: falling through would paint the zeroed `summary`
   // default and tell someone who may not see the data that 0 admin issues exist.
   // Fabricated zeros are worse than an error. (#2472)
-  if (errorKind === "denied") {
+  if (read.error?.kind === "forbidden") {
     return (
       <div className="space-y-6">
         <SecurityPageHeader
@@ -185,11 +150,10 @@ export default function AdminAuditPage() {
       </div>
     );
   }
-  // On a 500/network failure (errorKind "other") the summary is still the zeroed
-  // initial state — show an em dash instead of fabricated zeros. A genuinely
-  // empty 200 tenant keeps its real 0s. Mirrors AntivirusPage (#2485).
-  const hasData = errorKind !== "other";
-  const stat = (value: number) => (hasData ? formatNumber(value) : "—");
+  // Until the answer, and after a failure, a tile shows an em dash, never a
+  // fabricated 0. Mirrors AntivirusPage (#2485).
+  const summary = read.data?.summary ?? null;
+  const stat = (value: number | undefined) => (value === undefined ? "—" : formatNumber(value));
   return (
     <div className="space-y-6">
       <SecurityPageHeader
@@ -197,58 +161,52 @@ export default function AdminAuditPage() {
         subtitle={t(
           "securityAdminAuditPage.privilegedAccountReviewAcrossAllDevices",
         )}
-        loading={loading}
-        onRefresh={() => fetchData(pagination.page)}
+        loading={read.loading}
+        onRefresh={read.reload}
       />
 
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-7">
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.totalDevices")}
-          value={stat(summary.totalDevices)}
+          value={stat(summary?.totalDevices)}
         />
         <SecurityStatCard
           icon={Shield}
           label={t("securityAdminAuditPage.withIssues")}
-          value={stat(summary.devicesWithIssues)}
-          variant={hasData ? "warning" : "default"}
+          value={stat(summary?.devicesWithIssues)}
+          variant={summary ? "warning" : "default"}
         />
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.totalAdmins")}
-          value={stat(summary.totalAdmins)}
+          value={stat(summary?.totalAdmins)}
         />
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.defaultAccts")}
-          value={stat(summary.defaultAccounts)}
-          variant={hasData && summary.defaultAccounts > 0 ? "warning" : "default"}
+          value={stat(summary?.defaultAccounts)}
+          variant={summary && summary.defaultAccounts > 0 ? "warning" : "default"}
         />
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.weakPasswords")}
-          value={stat(summary.weakPasswords)}
-          variant={hasData && summary.weakPasswords > 0 ? "danger" : "default"}
+          value={stat(summary?.weakPasswords)}
+          variant={summary && summary.weakPasswords > 0 ? "danger" : "default"}
         />
         <SecurityStatCard
           icon={User}
           label={t("securityAdminAuditPage.staleAccts")}
-          value={stat(summary.staleAccounts)}
-          variant={hasData && summary.staleAccounts > 0 ? "warning" : "default"}
+          value={stat(summary?.staleAccounts)}
+          variant={summary && summary.staleAccounts > 0 ? "warning" : "default"}
         />
         <SecurityStatCard
           icon={CircleDashed}
           label={t("securityDeviceList.notReported")}
           testId="admin-audit-stat-not-reported"
-          value={summary.notReported === undefined ? "—" : stat(summary.notReported)}
+          value={stat(summary?.notReported)}
         />
       </div>
-
-      {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center">
-          <p className="text-sm text-destructive">{error}</p>
-        </div>
-      )}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="relative w-full lg:w-64">
@@ -264,7 +222,7 @@ export default function AdminAuditPage() {
         <FilterSelect
           label={t("securityAdminAuditPage.issueFilterLabel")}
           value={issueFilter}
-          onChange={(e) => setIssueFilter(e.target.value)}
+          onChange={(e) => { setPage(1); setIssueFilter(e.target.value); }}
           className="h-10"
         >
           <option value="">{t("securityAdminAuditPage.all")}</option>
@@ -287,7 +245,7 @@ export default function AdminAuditPage() {
         <FilterSelect
           label={t("securityAdminAuditPage.osFilterLabel")}
           value={osFilter}
-          onChange={(e) => setOsFilter(e.target.value)}
+          onChange={(e) => { setPage(1); setOsFilter(e.target.value); }}
           className="h-10"
         >
           <option value="">{t("securityAdminAuditPage.allOS")}</option>
@@ -297,7 +255,22 @@ export default function AdminAuditPage() {
         </FilterSelect>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs">
+      <ReadRegion
+        read={read}
+        label={t("securityAdminAuditPage.adminAccountAudit")}
+        errorTitle={t("securityAdminAuditPage.loadFailed")}
+        layout="rows"
+        testId="security-admin-audit"
+      >
+        {({ devices }) => devices.length === 0 ? (
+          filtered ? (
+            <NoMatchState onClearFilters={clearFilters} testId="security-admin-audit-no-match" />
+          ) : (
+            <EmptyState title={t("securityAdminAuditPage.noDevicesFound")} testId="security-admin-audit-none" />
+          )
+        ) : (
+      <div className="space-y-6">
+      <div className="overflow-x-auto rounded-lg border bg-card shadow-xs" aria-busy={read.busy || undefined}>
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
             <tr className="text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -315,17 +288,7 @@ export default function AdminAuditPage() {
             </tr>
           </thead>
           <tbody className="divide-y">
-            {devices.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={5}
-                  className="px-4 py-8 text-center text-sm text-muted-foreground"
-                >
-                  {t("securityAdminAuditPage.noDevicesFound")}
-                </td>
-              </tr>
-            ) : (
-              devices.map((d) => {
+            {devices.map((d) => {
                 const isExpanded = expanded.has(d.deviceId);
                 return (
                   <tr key={d.deviceId}>
@@ -439,7 +402,8 @@ export default function AdminAuditPage() {
                                     {formatSafeDate(a.lastLogin)}
                                   </td>
                                   <td className="py-1 text-muted-foreground">
-                                    {a.passwordAgeDays}d
+                                    {/* No agent sends the age yet, and the server fills in 0: that is not a password set today. */}
+                                    {a.passwordAgeDays > 0 ? `${a.passwordAgeDays}d` : <MissingValue reason="notReported" />}
                                   </td>
                                   <td className="py-1">
                                     {a.issues.length > 0 ? (
@@ -471,33 +435,35 @@ export default function AdminAuditPage() {
                     </td>
                   </tr>
                 );
-              })
-            )}
+              })}
           </tbody>
         </table>
       </div>
+      </div>
+        )}
+      </ReadRegion>
 
-      {pagination.totalPages > 1 && (
+      {totalPages > 1 && (
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">
             {t("securityAdminAuditPage.pageOf", {
-              page: pagination.page,
-              totalPages: pagination.totalPages,
+              page,
+              totalPages,
             })}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pagination.page <= 1}
-              onClick={() => fetchData(pagination.page - 1)}
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityAdminAuditPage.previous")}
             </button>
             <button
               type="button"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => fetchData(pagination.page + 1)}
+              disabled={page >= totalPages}
+              onClick={() => setPage(page + 1)}
               className="rounded-md border px-3 py-1.5 text-sm disabled:opacity-50"
             >
               {t("securityAdminAuditPage.next")}

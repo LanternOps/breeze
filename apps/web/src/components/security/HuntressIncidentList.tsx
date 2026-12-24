@@ -20,7 +20,8 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { DeviceCell, ListPager } from "../shared/list";
-import { ErrorState } from "../shared/states";
+import { ErrorState, StateRegion } from "../shared/states";
+import EdrListEmpty from "./EdrListEmpty";
 import type { ListPageSize } from "@breeze/shared";
 const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const severityBadge: Record<string, string> = {
@@ -185,8 +186,17 @@ export default function HuntressIncidentList() {
     </button>
   );
   // The rows are of another page until its read begins; or the page on screen is
-  // gone, and the pager steps back to the last one.
-  const waiting = loading || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
+  // gone, and the pager steps back to the last one; or another filter has no count yet.
+  const waiting = loading || total === null || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
+  const filtered =
+    query.trim() !== "" || severityFilter !== "all" || statusFilter !== "all";
+  const clearFilters = () => {
+    setQuery("");
+    setSeverityFilter("all");
+    setStatusFilter("all");
+    setPage(1);
+    setTotal(null);
+  };
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the table: `incidents` was reset to [] on failure, so falling through
   // would show a confident "no incidents" all-clear to someone who simply is not
@@ -290,9 +300,22 @@ export default function HuntressIncidentList() {
         </div>
       </div>
 
+      <StateRegion label={t("securityHuntressIncidentList.huntressIncidents")}>
       {error ? (
         <div className="mt-6">
           <ErrorState message={error} onRetry={() => void load()} testId="huntress-error" />
+        </div>
+      ) : !waiting && incidents.length === 0 ? (
+        <div className="mt-6">
+          <EdrListEmpty
+            id="huntress"
+            provider="Huntress"
+            statusUrl="/huntress/status"
+            integrationHref="/integrations#huntress"
+            noneText={t("securityHuntressIncidentList.noHuntressIncidentsFound")}
+            filtered={filtered}
+            onClearFilters={clearFilters}
+          />
         </div>
       ) : (
       <ResponsiveTable
@@ -337,15 +360,6 @@ export default function HuntressIncidentList() {
                         "securityHuntressIncidentList.loadingHuntressIncidents",
                       )}
                     </span>
-                  </td>
-                </tr>
-              ) : incidents.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
-                  >
-                    {t("securityHuntressIncidentList.noHuntressIncidentsFound")}
                   </td>
                 </tr>
               ) : (
@@ -394,12 +408,6 @@ export default function HuntressIncidentList() {
                 {t("securityHuntressIncidentList.loadingHuntressIncidents")}
               </p>
             </DataCard>
-          ) : incidents.length === 0 ? (
-            <DataCard>
-              <p className="py-2 text-center text-sm text-muted-foreground">
-                {t("securityHuntressIncidentList.noHuntressIncidentsFound")}
-              </p>
-            </DataCard>
           ) : (
             incidents.map((incident) => (
               <DataCard
@@ -446,6 +454,7 @@ export default function HuntressIncidentList() {
         }
       />
       )}
+      </StateRegion>
       <ListPager
         page={page}
         pageSize={pageSize}

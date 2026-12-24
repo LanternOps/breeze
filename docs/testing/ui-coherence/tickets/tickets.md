@@ -126,16 +126,16 @@ What the marks without a finding rest on:
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/TicketsPage.tsx:915` tests only the open tab, copy at `:1050`; `components/tickets/TicketArchivedList.tsx:56-62` has one text for both cases while the filters stay on screen (`components/tickets/TicketsPage.tsx:993-994`). Verified in code.
 - Cost: C. Size: S.
-- Fix: `EmptyState` and `NoMatchState`, chosen by whether a filter is set; "No open tickets" for the open tab. Filed: . Fixed: .
+- Fix: `EmptyState` and `NoMatchState`, chosen by whether a filter is set; "No open tickets" for the open tab. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the open tab says "No open tickets" with a link to the closed ones; Archived says that nothing matches, with Clear filters, while a filter or a search is on.
 
 ### F17. Loading, error and no-permission states are hand-written, and a refusal offers Retry
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/TicketsPage.tsx:355-364`, `:1031-1037`, `:1059-1065`; `components/tickets/InboundReviewQueue.tsx:180-217`. Verified in code.
 - Cost: C. Size: S.
-- Fix: the state parts of plan wave S1 with the error mapper. Filed: . Fixed: .
+- Fix: the state parts of plan wave S1 with the error mapper. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: the queue, Archived, the open-ticket pane and the review queue draw the shared states; a refusal says that access is missing and offers no Retry.
 
 ### F18. When organizations fail to load, an inbound email cannot become a ticket and nothing says why
 - Rule: 15. Mark: Partial.
 - Evidence: `components/tickets/InboundReviewQueue.tsx:94-102` swallows the failure; the form then has an empty organization select and a disabled button (`:238-259`). Verified in code.
 - Cost: A. Size: S.
-- Fix: show the failure with Retry beside the select. Filed: . Fixed: .
+- Fix: show the failure with Retry beside the select. Filed: . Fixed: by the failed-reads change for devices, tickets and alerts: Convert says "The organizations could not be loaded." in place of the choice, with Retry.

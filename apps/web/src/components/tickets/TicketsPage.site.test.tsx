@@ -412,8 +412,10 @@ describe('TicketsPage — tickets on this site\'s devices (#14528)', () => {
     expect(screen.getByTestId('tickets-error')).toHaveTextContent(
       code === 403 ? 'You do not have access to this site' : 'This site was not found',
     );
-    fireEvent.click(screen.getByTestId('tickets-error-retry'));
-    await waitFor(() => expect(listUrls().length).toBeGreaterThanOrEqual(2));
+    // The same request would be refused again: removing the site is the way on.
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(listUrls().length).toBeGreaterThan(0);
     for (const u of listUrls()) expect(u).toContain(`siteId=${SITE}`);
     expect(screen.queryByTestId('ticket-row-1')).toBeNull();
   });

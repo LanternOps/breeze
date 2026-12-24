@@ -137,5 +137,5 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `components/dnsSecurity/AddDnsPolicyModal.tsx:156-159`; the error is at `:238-240`, verified in code.
 - Cost: C. Size: S.
-- Fix: the error only. Filed: . Fixed: .
+- Fix: the error only. Filed: . Fixed: #15224.
 - Belongs to: S1.

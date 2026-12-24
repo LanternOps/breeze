@@ -306,6 +306,8 @@
         "detail_one": "{{count}} hallazgo abierto clasificado como crítico",
         "detail_other": "{{count}} hallazgos abiertos calificados como críticos"
       },
+      "label": "Totales de vulnerabilidades",
+      "loadFailed": "No se pudieron cargar los totales de vulnerabilidades.",
       "kev": {
         "label": "exposición KEV",
         "detail": "{{count}} CVE explotados conocidos · {{deviceText}}",

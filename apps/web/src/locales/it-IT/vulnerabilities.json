@@ -306,6 +306,8 @@
         "detail_one": "{{count}} rilevamento aperto con gravità critica",
         "detail_other": "{{count}} rilevamenti aperti con gravità critica"
       },
+      "label": "Totali delle vulnerabilità",
+      "loadFailed": "Impossibile caricare i totali delle vulnerabilità.",
       "kev": {
         "label": "Esposizione KEV",
         "detail": "{{count}} CVE con sfruttamento noto · {{deviceText}}",

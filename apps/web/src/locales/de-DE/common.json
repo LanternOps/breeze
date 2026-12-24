@@ -2080,6 +2080,7 @@
         },
         "title": "Stundenzettel",
         "selectTechnician": "Techniker auswählen",
+        "techniciansFailed": "Die Techniker konnten nicht geladen werden.",
         "myTimesheet": "Mein Stundenzettel",
         "previousWeek": "Vorherige Woche",
         "weekOf": "Woche von {{week}}",
@@ -2578,8 +2579,6 @@
         "errors": {
           "fetchFailed": "Vorfälle konnten nicht abgerufen werden"
         },
-        "loading": "Vorfälle werden geladen...",
-        "tryAgain": "Versuchen Sie es erneut",
         "title": "Sicherheitsreaktion",
         "description": "Verfolgen Sie Vorfälle und EDR-Befunde in all Ihren Organisationen.",
         "filters": {
@@ -2588,7 +2587,6 @@
           "kindLabel": "Art"
         },
         "emptyTitle": "Keine Vorfälle gefunden",
-        "emptyFiltered": "Keine Vorfälle entsprechen den aktuellen Filtern.",
         "emptyDescription": "Es wurden noch keine verfolgten Vorfälle oder EDR-Befunde erfasst.",
         "table": {
           "title": "Titel",
@@ -3169,6 +3167,9 @@
     "onedrive": {
       "presetLabel": "Meldet OneDrive-Status",
       "empty": "Noch keine Geräte melden einen OneDrive-Status. Aktivieren Sie die Funktion OneDrive Helper in einer Konfigurationsrichtlinie und weisen Sie sie Ihren Geräten zu — sie melden sich mit dem nächsten Heartbeat, nachdem die Richtlinie angewendet wurde.",
+      "deviceLoading": "OneDrive-Status wird geladen…",
+      "deviceLoadFailed": "Der OneDrive-Status konnte nicht geladen werden",
+      "deviceEmpty": "Noch kein OneDrive-Status gemeldet — der Agent meldet ihn mit dem nächsten Heartbeat, nachdem eine Richtlinie angewendet wurde.",
       "tiles": {
         "devicesReporting": "Meldende Geräte",
         "devicesWithState": "Geräte mit OneDrive-Status",

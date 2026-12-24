@@ -306,6 +306,8 @@
         "detail_one": "{{count}} open finding rated critical",
         "detail_other": "{{count}} open findings rated critical"
       },
+      "label": "Vulnerability totals",
+      "loadFailed": "The vulnerability totals could not be loaded.",
       "kev": {
         "label": "KEV exposure",
         "detail": "{{count}} known-exploited CVEs · {{deviceText}}",

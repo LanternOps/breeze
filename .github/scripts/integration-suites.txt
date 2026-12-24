@@ -381,6 +381,7 @@ suite patch sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransacti
 suite patch sources apps/api/src/services/devicePatchApprovalView.ts
 suite patch sources apps/api/src/services/deviceStats.ts
 suite patch sources apps/api/src/services/orgMerge.ts
+suite patch sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite patch sources apps/api/src/services/portal/securityReadModel.ts
 
 # ── portal ──
