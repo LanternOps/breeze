@@ -7,7 +7,12 @@ import { usePermissions } from '../../lib/permissions';
 import { ActionError, handleActionError, runAction } from '../../lib/runAction';
 import { fetchWithAuth } from '../../stores/auth';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { LoadingState } from '../shared/states/LoadingState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import '@/lib/i18n';
+import { useUnsavedForm } from './unsavedForms';
 
 const rowSchema = z.object({
   id: z.string().uuid(),
@@ -31,21 +36,24 @@ export default function ImapMailboxCard() {
   const canAdmin = can('ticket_mailbox', 'admin');
   const [available, setAvailable] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [editing, setEditing] = useState<Row | 'new' | null>(null);
+  const [typed, setTyped] = useState(false);
+  useUnsavedForm(editing !== null && typed);
   const [disconnecting, setDisconnecting] = useState<Row | null>(null);
   const [busy, setBusy] = useState(false);
 
   const onUnauthorized = useCallback(() => navigateTo(loginPathWithNext()), []);
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    setLoadError(false);
+    setLoadError(null);
     try {
       const response = await fetchWithAuth('/tickets/mailbox/connections', { signal });
       if (response.status === 401) {
         onUnauthorized();
         return;
       }
-      if (!response.ok) throw new Error('Could not load IMAP mailboxes');
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const data = responseSchema.parse(await response.json());
       if (signal?.aborted) return;
       setAvailable(data.imapAvailable);
@@ -53,8 +61,8 @@ export default function ImapMailboxCard() {
         const parsed = rowSchema.safeParse(row);
         return parsed.success ? [parsed.data] : [];
       }));
-    } catch {
-      if (!signal?.aborted) setLoadError(true);
+    } catch (err) {
+      if (!signal?.aborted) setLoadError(loadErrorFromThrown(err));
     }
   }, [onUnauthorized]);
 
@@ -63,6 +71,12 @@ export default function ImapMailboxCard() {
     void refresh(controller.signal);
     return () => controller.abort();
   }, [refresh]);
+
+  async function retryLoad() {
+    setRetrying(true);
+    await refresh();
+    setRetrying(false);
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,7 +123,7 @@ export default function ImapMailboxCard() {
     }
   }
 
-  if (!available && !rows.length && !loadError) return null;
+  if (!available && !rows.length && !loadError && !retrying) return null;
   const selected = editing === 'new' ? null : editing;
   return (
     <section className="space-y-4 rounded-lg border bg-card p-6 shadow-xs">
@@ -117,7 +131,13 @@ export default function ImapMailboxCard() {
         <h2 className="text-lg font-semibold">{t('imapMailbox.title')}</h2>
         <p className="text-sm text-muted-foreground">{t('imapMailbox.description')}</p>
       </div>
-      {loadError && <p role="alert" className="text-sm text-destructive">{t('imapMailbox.loadFailed')}</p>}
+      <StateRegion label={t('imapMailbox.title')} className="empty:hidden">
+        {loadError ? (
+          <LoadErrorState error={loadError} onRetry={() => void retryLoad()} title={t('imapMailbox.loadFailed')} size="sm" testId="imap-mailbox-error" />
+        ) : retrying ? (
+          <LoadingState layout="block" testId="imap-mailbox-loading" />
+        ) : null}
+      </StateRegion>
       {!available && rows.length > 0 && <p className="text-sm text-muted-foreground">{t('imapMailbox.unavailable')}</p>}
       {rows.map(row => (
         <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
@@ -127,14 +147,14 @@ export default function ImapMailboxCard() {
           </div>
           {canAdmin && (
             <div className="flex gap-2">
-              {available && <button type="button" className={secondary} disabled={busy} onClick={() => setEditing(row)}>{t('imapMailbox.edit')}</button>}
+              {available && <button type="button" className={secondary} disabled={busy} onClick={() => { setEditing(row); setTyped(false); }}>{t('imapMailbox.edit')}</button>}
               {row.status !== 'disabled' && <button type="button" className={secondary} disabled={busy} onClick={() => setDisconnecting(row)}>{t('imapMailbox.disable')}</button>}
             </div>
           )}
         </div>
       ))}
       {canAdmin && available && (editing ? (
-        <form key={selected?.id ?? 'new'} className="grid gap-3 sm:grid-cols-2" onSubmit={(event) => void save(event)}>
+        <form key={selected?.id ?? 'new'} className="grid gap-3 sm:grid-cols-2" onChange={(event) => setTyped(Array.from(event.currentTarget.elements).some((field) => field instanceof HTMLInputElement && field.value !== field.defaultValue))} onSubmit={(event) => void save(event)}>
           <label className="space-y-1 text-sm">{t('imapMailbox.address')}
             <input className={fieldClass} name="mailboxAddress" type="email" required maxLength={254} readOnly={!!selected} defaultValue={selected?.mailboxAddress} />
           </label>
@@ -155,7 +175,7 @@ export default function ImapMailboxCard() {
             <button type="button" className={secondary} disabled={busy} onClick={() => setEditing(null)}>{t('imapMailbox.cancel')}</button>
           </div>
         </form>
-      ) : <button type="button" className={primary} disabled={busy} onClick={() => setEditing('new')}>{t('imapMailbox.add')}</button>)}
+      ) : <button type="button" className={primary} disabled={busy} onClick={() => { setEditing('new'); setTyped(false); }}>{t('imapMailbox.add')}</button>)}
       <ConfirmDialog open={!!disconnecting} onClose={() => setDisconnecting(null)}
         onConfirm={() => { if (disconnecting) void disable(disconnecting); }}
         title={t('imapMailbox.disable')} confirmLabel={t('imapMailbox.disable')}

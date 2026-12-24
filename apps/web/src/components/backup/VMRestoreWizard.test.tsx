@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import VMRestoreWizard from './VMRestoreWizard';
 import { fetchWithAuth } from '../../stores/auth';
 import { clearUnansweredActions } from '../../lib/unansweredActions';
@@ -217,6 +218,48 @@ describe('VMRestoreWizard', () => {
     expect(partial).toHaveTextContent('virtual machine restores require a complete backup');
   });
 
+  describe('with more backups than one screen holds', () => {
+    const many = [
+      ...Array.from({ length: 151 }, (_, i) => ({ id: `s-${i}`, label: null, deviceId: 'dev-a', deviceName: 'SRV-A', createdAt: new Date(Date.UTC(2026, 2, 28, 10) - i * 3_600_000).toISOString() })),
+      { id: 'b-0', label: 'Only one', deviceId: 'dev-b', deviceName: 'SRV-B', createdAt: '2025-01-01T10:00:00Z' },
+    ];
+    beforeEach(() => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (
+        String(input) === '/backup/snapshots' ? makeJsonResponse({ data: many }) : base(input, init)
+      ));
+    });
+
+    it('draws the newest first and more on request, and narrows to one device', async () => {
+      render(<VMRestoreWizard orgId="org-1" />);
+      expect(await screen.findAllByTestId('vm-restore-snapshot')).toHaveLength(12);
+      fireEvent.click(screen.getByTestId('snapshots-show-more'));
+      expect(screen.getAllByTestId('vm-restore-snapshot')).toHaveLength(24);
+
+      fireEvent.change(screen.getByTestId('vm-restore-device'), { target: { value: 'dev-b' } });
+      expect(screen.getAllByTestId('vm-restore-snapshot')).toHaveLength(1);
+      expect(screen.getByText('Only one')).toBeTruthy();
+      expect(screen.queryByTestId('snapshots-show-more')).toBeNull();
+    });
+
+    it('names a chosen snapshot without a label on Review by its time and device', async () => {
+      render(<VMRestoreWizard orgId="org-1" />);
+      fireEvent.click((await screen.findAllByTestId('vm-restore-snapshot'))[1]!);
+      fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+      const review = screen.getByTestId('vm-restore-review-snapshot');
+      expect(review).toHaveTextContent(formatDateTime(many[1]!.createdAt));
+      expect(review).toHaveTextContent('SRV-A');
+      expect(review).not.toHaveTextContent('None selected');
+    });
+
+    it('drops a chosen snapshot of a device that is no longer listed', async () => {
+      render(<VMRestoreWizard orgId="org-1" />);
+      fireEvent.click((await screen.findAllByTestId('vm-restore-snapshot'))[0]!);
+      fireEvent.change(screen.getByTestId('vm-restore-device'), { target: { value: 'dev-b' } });
+      expect(screen.getByTestId('vm-restore-missing')).toHaveTextContent('Choose a snapshot');
+    });
+  });
+
   it('shows CPU, memory and disk chips from the hardware profile the snapshot list sends', async () => {
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => {
@@ -385,6 +428,75 @@ describe('VMRestoreWizard', () => {
     ));
   });
 
+  describe('offers only backups that can become a machine', () => {
+    const mockSnapshots = (rows: unknown[]) => {
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input, init) => (
+        String(input) === '/backup/snapshots' ? makeJsonResponse({ data: rows }) : base(input, init)
+      ));
+    };
+    const at = '2026-03-28T10:00:00Z';
+    const unsuitable = [
+      { id: 'sql-full', label: 'SQL full', createdAt: at, backupType: 'database', backupKind: 'mssql_database' },
+      { id: 'sql-log', label: 'SQL log', createdAt: at, backupType: 'database', backupKind: 'mssql_backup' },
+      { id: 'state', label: 'System state', createdAt: at, backupType: 'system_image', layoutPlatform: 'windows', systemStateOnly: true },
+      { id: 'hv', label: 'Exported machine', createdAt: at, backupType: 'application', backupKind: 'hyperv_export' },
+      { id: 'linux-files', label: 'Linux files', createdAt: at, backupType: 'system_image', layoutPlatform: 'linux', layoutManifestKey: 'k', bareMetalRestorable: false },
+    ];
+
+    it('leaves out SQL Server, Hyper-V and other systems, and says how many', async () => {
+      mockSnapshots([...unsuitable, { id: 'snapshot-1', label: 'Nightly Snapshot', createdAt: at, backupType: 'system_image' }]);
+      render(<VMRestoreWizard orgId="org-1" />);
+      expect(await screen.findByRole('button', { name: /Nightly Snapshot/i })).toBeTruthy();
+      for (const { label } of unsuitable) expect(screen.queryByText(label)).toBeNull();
+      expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^5 backups are not listed/);
+    });
+
+    it('says why the list is empty when no backup can become a machine', async () => {
+      mockSnapshots(unsuitable);
+      render(<VMRestoreWizard orgId="org-1" />);
+      expect(await screen.findByTestId('vm-restore-unsuitable')).toBeTruthy();
+      expect(screen.getByText('No backup here can be restored as a virtual machine.')).toBeTruthy();
+      expect((screen.getByRole('button', { name: /^Continue/i }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it('offers only the rebuild engine for a Linux system', async () => {
+      mockSnapshots([{ id: 'lin', label: 'Linux machine', createdAt: at, backupType: 'system_image', layoutPlatform: 'linux', layoutManifestKey: 'k', bareMetalRestorable: true }]);
+      render(<VMRestoreWizard orgId="org-1" />);
+      fireEvent.click(await screen.findByRole('button', { name: /Linux machine/i }));
+      fireEvent.click(screen.getByRole('button', { name: /2\. Mode/i }));
+      expect(screen.getByTestId('vm-restore-engine-rebuild')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Full Restore/i })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Instant Boot/i })).toBeNull();
+    });
+  });
+
+  it('keeps Continue off without a snapshot and without a host, with the reason beside it', async () => {
+    render(<VMRestoreWizard orgId="org-1" />);
+    const cont = () => screen.getByRole('button', { name: /^Continue/i }) as HTMLButtonElement;
+    await screen.findByRole('button', { name: /Nightly Snapshot/i });
+    expect(cont().disabled).toBe(true);
+    expect(screen.getByTestId('vm-restore-missing').textContent).toBe('Choose a snapshot to continue.');
+
+    fireEvent.click(screen.getByRole('button', { name: /Nightly Snapshot/i }));
+    expect(cont().disabled).toBe(false);
+    expect(screen.queryByTestId('vm-restore-missing')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /3\. Target Host/i }));
+    expect(cont().disabled).toBe(true);
+    expect(screen.getByTestId('vm-restore-missing').textContent).toBe('Choose a target host to continue.');
+    fireEvent.click(await screen.findByRole('radio'));
+    expect(cont().disabled).toBe(false);
+  });
+
+  it('says on Review what is missing before the restore can start', async () => {
+    render(<VMRestoreWizard orgId="org-1" />);
+    await screen.findByRole('button', { name: /Nightly Snapshot/i });
+    fireEvent.click(screen.getByRole('button', { name: /6\. Review/i }));
+    expect((screen.getByRole('button', { name: /Start Full Restore/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('vm-restore-missing').textContent).toBe('Choose a snapshot to continue.');
+  });
+
   it('blocks Continue on the VM Name step until a name is typed, and says why (#7213)', async () => {
     render(<VMRestoreWizard orgId="org-1" />);
     fireEvent.click(await screen.findByRole('button', { name: /Nightly Snapshot/i }));
@@ -425,11 +537,10 @@ describe('VMRestoreWizard', () => {
     const pills = screen.getAllByRole('button', { name: /^\d\. / }).map((b) => b.textContent);
     expect(pills).toEqual(['1. Snapshot', '2. Mode', '3. VM Specs', '4. Review']);
 
-    // Continue is never gated on a VM name the rebuild engine does not take.
-    const cont = screen.getByRole('button', { name: /^Continue/i }) as HTMLButtonElement;
-    expect(cont.disabled).toBe(false);
-    fireEvent.click(cont);
-    fireEvent.click(screen.getByRole('button', { name: /^Continue/i }));
+    // Continue waits for the rebuild host, never for a VM name the engine does not take.
+    expect((screen.getByRole('button', { name: /^Continue/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId('vm-restore-missing').textContent).toBe('Choose a rebuild host to continue.');
+    fireEvent.click(screen.getByRole('button', { name: '4. Review' }));
     expect(screen.getByRole('button', { name: /Start Rebuild/i })).toBeTruthy();
     expect(screen.queryByText(/Enter a VM name/i)).toBeNull();
   });

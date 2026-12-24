@@ -12,7 +12,8 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo
 // Partner scope by default so the ownerScope selector renders.
 type Claims = { scope: string | null; orgId: string | null; partnerId: string | null };
 const getJwtClaims = vi.fn<() => Claims>(() => ({ scope: 'partner', orgId: null, partnerId: 'p1' }));
-vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => getJwtClaims() }));
+const known = vi.hoisted(() => ({ value: true }));
+vi.mock('@/lib/authScope', () => ({ getJwtClaims: () => getJwtClaims(), useJwtClaims: () => (known.value ? { status: 'resolved', claims: getJwtClaims() } : { status: 'unresolved' }) }));
 
 const api = vi.hoisted(() => ({
   listContractTemplates: vi.fn(),
@@ -80,6 +81,7 @@ describe('TemplatesPage — agreement template library', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.location.hash = '';
+    known.value = true;
     getJwtClaims.mockReturnValue({ scope: 'partner', orgId: null, partnerId: 'p1' });
     fetchWithAuth.mockResolvedValue(resp({ data: [{ id: 'org-1', name: 'Acme' }] }));
     api.listContractTemplates.mockResolvedValue(resp({ data: [PARTNER_TEMPLATE, ORG_TEMPLATE] }));
@@ -189,6 +191,17 @@ describe('TemplatesPage — agreement template library', () => {
     fireEvent.click(screen.getByTestId('contract-template-create-submit'));
 
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/agreements/templates/tpl-new'));
+  });
+
+  it('opens the /new dialog once the scope is known, with the partner as the owner', async () => {
+    known.value = false;
+    const { rerender } = render(<TemplatesPage openCreate />);
+    await screen.findByTestId('contract-templates-tab');
+    expect(screen.queryByTestId('contract-template-create-dialog')).toBeNull();
+
+    known.value = true;
+    rerender(<TemplatesPage openCreate />);
+    expect(await screen.findByTestId('contract-template-owner-partner')).toBeChecked();
   });
 
   it('opens the create dialog on mount when openCreate is set (the /new route)', async () => {

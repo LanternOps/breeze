@@ -328,6 +328,7 @@ const BUILT_HREF_ALLOWLIST: Record<string, string> = {
   'components/analytics/ChartWidget.tsx': 'a dashboard chart links to the list it counts, on another page',
   'components/approvals/ApproverAssuranceNotice.tsx': 'the Approvals page links to Settings',
   'components/auth/AccountInactiveScreen.tsx': 'an account address from the server, on another page',
+  'components/auth/NotFoundSignInLink.tsx': 'the sign-in page, no fragment',
   'components/auth/VerifyEmailPage.tsx': 'the sign-in page, no fragment',
   'components/automations/AutomationRunHistory.tsx': 'an automation links to the Devices list',
   'components/billing/shared/DocumentWorkspace.tsx': 'a document links back to its list, no fragment',

@@ -13,7 +13,7 @@ vi.mock('../db', () => {
     update: vi.fn(),
     delete: vi.fn()
   };
-  return { db: dbMock, withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
+  return { db: dbMock, withDbTransactionIfHeld: (fn: () => unknown) => fn(), withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn()) };
 });
 
 import { db } from '../db';

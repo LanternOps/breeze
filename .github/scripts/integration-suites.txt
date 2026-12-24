@@ -167,6 +167,7 @@ suite backup sources apps/api/src/services/agentCommandRelay.ts
 suite backup sources apps/api/src/services/agentWorkExpectation.ts
 suite backup sources apps/api/src/services/aiTools.ts
 suite backup sources apps/api/src/services/aiToolsBackup.ts
+suite backup sources apps/api/src/services/aiToolsBackupShared.ts
 suite backup sources apps/api/src/services/aiToolsHyperv.ts
 suite backup sources apps/api/src/services/aiToolsMssql.ts
 suite backup sources apps/api/src/services/alertConditions/handlers/backupContinuity.ts
@@ -250,6 +251,9 @@ suite flow sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite flow sources apps/api/src/services/orgMergeExecutors.ts
 suite flow sources apps/api/src/services/partnerGroupTargets.ts
 suite flow sources apps/api/src/services/partnerWideAccess.ts
+
+# ── caughtQuery (core: its names span many suites) ──
+suite core tests apps/api/src/__tests__/integration/caughtQueryNameTaken.integration.test.ts
 
 # ── incident (core: too few suites for one of their own) ──
 suite core tests apps/api/src/__tests__/integration/incidentWorkflow.integration.test.ts

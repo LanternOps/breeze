@@ -334,7 +334,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
 
   return (
     <div className="space-y-6">
-      <MaturityBadge feature="backup_hyperv" variant="banner" disclaimer={"Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations."} />
+      <MaturityBadge feature="backup_hyperv" variant="banner" disclaimer={t('hypervDashboard.earlyAccess')} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold text-foreground">{t('hypervDashboard.hyperVBackup')}</h2>

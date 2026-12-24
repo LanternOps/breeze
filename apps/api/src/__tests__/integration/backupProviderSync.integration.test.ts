@@ -36,6 +36,7 @@ import {
   partners,
   sites,
 } from '../../db/schema';
+import { ProviderRequestError } from '../../services/backupProviders/types';
 import { getEventBus } from '../../services/eventBus';
 import { syncConnectionById } from '../../jobs/backupProviderSync';
 
@@ -335,7 +336,7 @@ describe('backup provider sync (real Postgres + Redis)', () => {
 
     // The adapter throws on a partial page, so a caught enumeration error must
     // never look like "every device vanished".
-    listDevices.mockRejectedValueOnce(new Error('cove page 2 of 5 failed'));
+    listDevices.mockRejectedValueOnce(new ProviderRequestError('cove page 2 of 5 failed', { code: 'vendor_error', reauth: false }));
     await expect(syncConnectionById(fixture.connectionId)).rejects.toThrow('cove page 2 of 5 failed');
 
     const after = await withSystemDbAccessContext(async () => {

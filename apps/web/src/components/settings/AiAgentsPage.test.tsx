@@ -28,7 +28,7 @@ const { getJwtClaimsMock, orgState } = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: getJwtClaimsMock };
+  return { ...actual, getJwtClaims: getJwtClaimsMock, useJwtClaims: () => ({ status: 'resolved', claims: getJwtClaimsMock() }) };
 });
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (sel?: (s: typeof orgState.current) => unknown) => (sel ? sel(orgState.current) : orgState.current),
@@ -581,6 +581,23 @@ describe('AiAgentsPage', () => {
 
     await waitFor(() => expect(screen.getByText('Could not load agents.')).toBeInTheDocument());
     expect(screen.queryByTestId('ai-agents-empty')).toBeNull();
+  });
+
+  it('reads the agents again on Retry', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'nope' }, false, 500));
+    render(<AiAgentsPage />);
+    const retry = await screen.findByTestId('ai-agents-error-retry');
+    mockEndpoints();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('ai-agent-edit-a1')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-agents-error')).toBeNull();
+  });
+
+  it('says that access is missing on a 403, without a Retry', async () => {
+    fetchMock.mockResolvedValue(json({ error: 'forbidden' }, false, 403));
+    render(<AiAgentsPage />);
+    expect(await screen.findByTestId('ai-agents-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('ai-agents-error-retry')).toBeNull();
   });
 
   it("disables the 'act' mode option when the API does not list it", async () => {

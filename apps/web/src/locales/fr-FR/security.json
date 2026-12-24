@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Niveau 1 — Lectures"
+        "label": "Niveau 1 — Lectures",
+        "description": "Opérations en lecture seule exécutées automatiquement, sans approbation ni journalisation."
       },
       "tier2": {
-        "label": "Niveau 2 — Agit et journalise"
+        "label": "Niveau 2 — Agit et journalise",
+        "description": "Modifications à faible risque et lectures auditées, toujours consignées dans le journal d’audit. Les lectures s’exécutent automatiquement dans tous les modes d’approbation ; les modifications aussi, sauf avec l’approbation par étape, qui demande une confirmation rapide."
       },
       "tier3": {
-        "label": "Niveau 3 — Demande d’abord"
+        "label": "Niveau 3 — Demande d’abord",
+        "description": "Opérations destructrices ou modificatrices qui exigent l’approbation explicite d’un utilisateur avant leur exécution."
       },
       "tier4": {
-        "label": "Niveau 4 — Bloqué"
+        "label": "Niveau 4 — Bloqué",
+        "description": "Opérations jamais autorisées, comme l’accès aux données d’une autre organisation ou les outils inconnus."
       }
+    },
+    "categories": {
+      "devices": "Appareils et matériel",
+      "network": "Réseau et DNS",
+      "security": "Sécurité et conformité",
+      "alerts": "Alertes et notifications",
+      "files": "Fichiers, disque et registre",
+      "logs": "Journaux et audit",
+      "services": "Services et processus",
+      "scripts": "Scripts et automatisation",
+      "policies": "Politiques de configuration",
+      "fleet": "Opérations du parc",
+      "backup": "Sauvegarde et récupération",
+      "monitoring": "Surveillance et analyse",
+      "remote": "Accès et contrôle à distance",
+      "integrations": "Intégrations",
+      "ticketing": "Gestion des tickets",
+      "billing": "Facturation",
+      "aiGovernance": "Gouvernance de l’IA",
+      "other": "Autres"
+    },
+    "errors": {
+      "device_offline": "L’appareil est hors ligne.",
+      "agent_update_required": "L’agent de l’appareil doit d’abord être mis à jour.",
+      "approval_required": "Cette action nécessite une approbation.",
+      "rate_limited": "La limite de débit a été atteinte.",
+      "invalid_input": "Les données saisies n’étaient pas valides.",
+      "not_found": "Introuvable.",
+      "tool_returned_error": "L’outil a signalé une erreur.",
+      "rbac_denied": "Une autorisation est manquante.",
+      "agent_policy_denied": "La politique de l’agent d’IA ne le permet pas.",
+      "kill_switch_engaged": "Les actions de l’IA sont désactivées.",
+      "external_tool_disabled": "L’outil externe est désactivé."
     }
   },
   "aiRiskAiRiskDashboard": {

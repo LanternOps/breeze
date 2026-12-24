@@ -1083,6 +1083,20 @@ describe('DeviceBackupTab', () => {
       expect(banner.className).not.toMatch(/destructive/);
     });
 
+    it.each([
+      ['Cancelled by user', 'Last backup was cancelled'],
+      ['Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)', 'The last scheduled backup was skipped'],
+    ])('says a run that ended with "%s" did not complete, without a warning colour', async (errorLog, title) => {
+      mockStatusWithVss(null, { status: 'cancelled', errorLog });
+
+      render(<DeviceBackupTab deviceId="device-1" />);
+
+      const banner = await screen.findByTestId('backup-last-job-diagnostic');
+      expect(banner.textContent).toContain(title);
+      expect(banner.textContent).not.toMatch(/completed|2026-12-08T/);
+      expect(banner.className).not.toMatch(/warning|destructive/);
+    });
+
     it('does not frame a historic run as "completed with warnings" over the recoverable index drop note (#11026)', async () => {
       mockStatusWithVss(null, {
         status: 'completed',

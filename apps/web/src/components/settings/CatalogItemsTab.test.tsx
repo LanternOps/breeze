@@ -24,6 +24,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: 'partner' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner' } }),
   loginPathWithNext: () => '/login',
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

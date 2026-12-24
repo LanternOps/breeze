@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { HardDrive, Loader2, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { fetchWithAuth } from "../../stores/auth";
 import { handleActionError, runAction } from "@/lib/runAction";
 import BackupProviderConnectionCard, {
@@ -24,7 +24,8 @@ export default function BackupProvidersIntegration() {
   // The connection/customer routes are requireScope('partner','system'). Gate on
   // the JWT scope — never on useOrgStore().partners.length, which is empty for
   // real partner users (the known anti-pattern called out in IntegrationsPage).
-  const isOrgScoped = getJwtClaims().scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
 
   const [connections, setConnections] = useState<BackupProviderConnection[]>([]);
   const [customers, setCustomers] = useState<Record<string, BackupProviderCustomer[]>>({});

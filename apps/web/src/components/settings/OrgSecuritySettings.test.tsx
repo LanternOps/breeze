@@ -37,13 +37,15 @@ describe('OrgSecuritySettings: session timeout ceiling (#6111)', () => {
     expect(onSave).toHaveBeenCalledWith({ sessionTimeout: 720 });
   });
 
-  it('never submits 0 when the timeout input is cleared', () => {
+  it('removes the stored timeout when the input is cleared, and never submits 0', () => {
     const onSave = vi.fn();
-    const { container } = render(<OrgSecuritySettings orgId={PAGE_ORG} onSave={onSave} />);
+    const { container } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={{ sessionTimeout: 30 }} onSave={onSave} />);
     const input = container.querySelector('input[type="number"][max="720"]') as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: /^save security$/i }));
-    expect(onSave).toHaveBeenCalledWith({ sessionTimeout: 60 });
+    for (const value of ['', '0']) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: /^save security$/i }));
+      expect(onSave).toHaveBeenLastCalledWith({ sessionTimeout: null });
+    }
   });
 });
 
@@ -198,5 +200,79 @@ describe('OrgSecuritySettings: mTLS policy org scoping', () => {
     fireEvent.click(screen.getByRole('button', { name: /save mtls/i }));
     await screen.findByText('nope');
     expect(onFailedSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrgSecuritySettings: limits nobody set', () => {
+  const button = () => screen.getByRole('button', { name: /^save security$/i });
+  const limits = (container: HTMLElement) =>
+    ['32', '365', '720', '10'].map((max) => container.querySelector(`input[type="number"][max="${max}"]`) as HTMLInputElement);
+
+  it('shows "Not set" where nothing is stored, and saves only the limit that was typed', () => {
+    const onSave = vi.fn();
+    const { container } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={{}} onSave={onSave} />);
+    for (const input of limits(container)) {
+      expect(input.value).toBe('');
+      expect(input.placeholder).toBe('Not set');
+    }
+    const complexity = container.querySelector('select') as HTMLSelectElement;
+    expect(complexity.value).toBe('');
+    expect(complexity.selectedOptions[0]!.textContent).toBe('Not set');
+
+    fireEvent.change(limits(container)[0]!, { target: { value: '14' } });
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ minLength: 14 });
+  });
+
+  it('removes a stored limit whose input is emptied, and never saves it as 0', () => {
+    const stored = { minLength: 14, expirationDays: 60, sessionTimeout: 30, maxSessions: 4 };
+    for (const [index, field] of Object.keys(stored).entries()) {
+      const onSave = vi.fn();
+      const { container, unmount } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={stored} onSave={onSave} />);
+      fireEvent.change(limits(container)[index]!, { target: { value: '' } });
+      fireEvent.click(button());
+      expect(onSave).toHaveBeenCalledWith({ [field]: null });
+      unmount();
+    }
+  });
+
+  it('puts a stored complexity back to "Not set" by removing it', () => {
+    const onSave = vi.fn();
+    const { container } = render(<OrgSecuritySettings orgId={PAGE_ORG} security={{ complexity: 'strict' }} onSave={onSave} />);
+    fireEvent.change(container.querySelector('select')!, { target: { value: '' } });
+    fireEvent.click(button());
+    expect(onSave).toHaveBeenCalledWith({ complexity: null });
+  });
+
+  it('still shows the value the partner enforces', () => {
+    const { container } = render(
+      <OrgSecuritySettings
+        orgId={PAGE_ORG} security={{}} onSave={vi.fn()}
+        locked={['security.minLength', 'security.sessionTimeout']}
+        effective={{ minLength: 16, sessionTimeout: 45 }}
+      />,
+    );
+    expect(limits(container).map((input) => input.value)).toEqual(['16', '', '45', '']);
+    expect(screen.getAllByText('Managed by partner')).toHaveLength(2);
+  });
+
+  it('tells the page when a value was put back, for the limits and for the certificate policy', () => {
+    const onDirty = vi.fn();
+    const onMtlsDirty = vi.fn();
+    const { container } = render(
+      <OrgSecuritySettings orgId={PAGE_ORG} security={{ minLength: 12 }} onDirty={onDirty} onMtlsDirty={onMtlsDirty} onSave={vi.fn()} />,
+    );
+    expect(onDirty).not.toHaveBeenCalled();
+    const minLength = limits(container)[0]!;
+    fireEvent.change(minLength, { target: { value: '14' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(minLength, { target: { value: '12' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
+
+    const policy = container.querySelectorAll('select')[1]!;
+    fireEvent.change(policy, { target: { value: 'quarantine' } });
+    expect(onMtlsDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(policy, { target: { value: 'auto_reissue' } });
+    expect(onMtlsDirty).toHaveBeenLastCalledWith(false);
   });
 });

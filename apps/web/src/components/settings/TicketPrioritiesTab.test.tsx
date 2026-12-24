@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TicketPrioritiesTab from './TicketPrioritiesTab';
 import { fetchWithAuth } from '../../stores/auth';
+import { PageWithGuard, asksBeforeLeaving } from './unsavedFormsFixture';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn()
@@ -349,5 +350,18 @@ describe('TicketPrioritiesTab', () => {
       await screen.findByTestId('priorities-save');
       expect(screen.queryByTestId('ticket-priorities-error')).toBeNull();
     });
+  });
+});
+
+describe('TicketPrioritiesTab: leaving the page', () => {
+  it('asks while a name is changed, and not once it is put back', async () => {
+    mockGetPriorities(FETCHED_PRIORITIES);
+    render(<PageWithGuard><TicketPrioritiesTab /></PageWithGuard>);
+    const label = await screen.findByTestId('priority-label-urgent');
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(label, { target: { value: 'Emergency' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(label, { target: { value: 'Critical' } });
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

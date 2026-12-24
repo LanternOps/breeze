@@ -8,6 +8,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { ActionError, runAction, handleActionError } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
+import { Dialog } from '../shared/Dialog';
+import { useDiscardGuard } from './useDiscardGuard';
 import McpToolListModeField from '../shared/McpToolListModeField';
 import type { McpToolListMode } from '@breeze/shared';
 
@@ -151,6 +153,17 @@ export default function ApiKeysPage() {
     setSelectedKey(null);
   };
 
+  const toolListDirty =
+    modalMode === 'view' &&
+    selectedKey !== null &&
+    toolListDraft?.keyId === selectedKey.id &&
+    toolListDraft.mode !== (selectedKey.mcpToolListMode ?? null);
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty: toolListDirty,
+    busy: submitting,
+    onClose: handleCloseModal,
+  });
+
   const handleCloseCreatedKeyModal = () => {
     setCreatedKey(null);
   };
@@ -181,9 +194,11 @@ export default function ApiKeysPage() {
         errorFallback: t('apiKeysPage.failedToCreateAPIKey'),
         onUnauthorized: handleSessionExpired,
       });
+      // The windows change over before the list is read again: closing the first
+      // one later would take the focus out of the window with the new key.
       setCreatedKey(data?.key ?? null);
-      await fetchApiKeys(currentPage);
       handleCloseModal();
+      await fetchApiKeys(currentPage);
     } catch (err) {
       handleActionError(err, t('apiKeysPage.failedToCreateAPIKey'));
     } finally {
@@ -235,9 +250,11 @@ export default function ApiKeysPage() {
         errorFallback: t('apiKeysPage.failedToRotateAPIKey'),
         onUnauthorized: handleSessionExpired,
       });
+      // The windows change over before the list is read again: closing the first
+      // one later would take the focus out of the window with the new key.
       setCreatedKey(data?.key ?? null);
-      await fetchApiKeys(currentPage);
       handleCloseModal();
+      await fetchApiKeys(currentPage);
     } catch (err) {
       handleActionError(err, t('apiKeysPage.failedToRotateAPIKey'));
     } finally {
@@ -371,9 +388,15 @@ export default function ApiKeysPage() {
 
       {/* View Modal */}
       {modalMode === 'view' && selectedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-lg rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('apiKeysPage.aPIKeyDetails')}</h2>
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('apiKeysPage.aPIKeyDetails')}
+          labelledBy="api-key-view-title"
+          dismissOnBackdrop={!toolListDirty}
+          className="max-h-[90vh] overflow-y-auto p-6"
+        >
+            <h2 id="api-key-view-title" className="text-lg font-semibold">{t('apiKeysPage.aPIKeyDetails')}</h2>
             <div className="mt-4 space-y-4">
               <div>
                 <label className="text-xs font-medium uppercase text-muted-foreground">{t('apiKeysPage.name')}</label>
@@ -477,23 +500,28 @@ export default function ApiKeysPage() {
               >
                 {t('apiKeysPage.close')}</button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Rotate Confirmation Modal */}
       {modalMode === 'rotate' && selectedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('apiKeysPage.rotateAPIKey')}</h2>
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('apiKeysPage.rotateAPIKey')}
+          labelledBy="api-key-rotate-title"
+          maxWidth="md"
+          className="p-6"
+        >
+            <h2 id="api-key-rotate-title" className="text-lg font-semibold">{t('apiKeysPage.rotateAPIKey')}</h2>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('apiKeysPage.areYouSureYouWantToRotate')}{' '}
               <span className="font-medium">{selectedKey.name}</span>{t('apiKeysPage.thisWillGenerateANewKeyAndInvalidateTheCurrentOneImmedia')}</p>
             <p className="mt-2 text-sm" data-testid="api-key-rotate-org">
               {t('common:labels.organization')}: <ApiKeyOrganization apiKey={selectedKey} />
             </p>
-            <div className="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
-              <p className="text-xs text-amber-800">
+            <div className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3">
+              <p className="text-xs text-warning-ink">
                 {t('apiKeysPage.anyApplicationsUsingThisKeyWillNeedToBeUpdatedWithTheNew')}</p>
             </div>
             <div className="mt-6 flex justify-end gap-3">
@@ -512,15 +540,20 @@ export default function ApiKeysPage() {
                 {submitting ? t('apiKeysPage.rotating') : t('apiKeysPage.rotateKey')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Revoke Confirmation Modal */}
       {modalMode === 'revoke' && selectedKey && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-          <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-            <h2 className="text-lg font-semibold">{t('apiKeysPage.revokeAPIKey')}</h2>
+        <Dialog
+          open
+          onClose={requestClose}
+          title={t('apiKeysPage.revokeAPIKey')}
+          labelledBy="api-key-revoke-title"
+          maxWidth="md"
+          className="p-6"
+        >
+            <h2 id="api-key-revoke-title" className="text-lg font-semibold">{t('apiKeysPage.revokeAPIKey')}</h2>
             <p className="mt-2 text-sm text-muted-foreground">
               {t('apiKeysPage.areYouSureYouWantToRevoke')}{' '}
               <span className="font-medium">{selectedKey.name}</span>{t('apiKeysPage.thisActionCannotBeUndone')}</p>
@@ -528,7 +561,7 @@ export default function ApiKeysPage() {
               {t('common:labels.organization')}: <ApiKeyOrganization apiKey={selectedKey} />
             </p>
             <div className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 p-3">
-              <p className="text-xs text-destructive">
+              <p className="text-xs text-destructive-ink">
                 {t('apiKeysPage.anyApplicationsUsingThisKeyWillImmediatelyLoseAccess')}</p>
             </div>
             <div className="mt-6 flex justify-end gap-3">
@@ -547,9 +580,10 @@ export default function ApiKeysPage() {
                 {submitting ? t('apiKeysPage.revoking') : t('apiKeysPage.revokeKey')}
               </button>
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
+
+      {discardDialog}
 
       {/* Created Key Modal */}
       <CreatedKeyModal

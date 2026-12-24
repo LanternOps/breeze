@@ -50,7 +50,8 @@ type FitAddonInstance = {
   proposeDimensions: () => { cols: number; rows: number } | undefined;
 };
 
-export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'failed';
+/** `waiting`: the server is ready and has asked the device for a shell; the device has not answered yet. */
+export type ConnectionStatus = 'disconnected' | 'connecting' | 'waiting' | 'connected' | 'reconnecting' | 'failed';
 
 /**
  * One try at starting a new session after the agent moved (agentMoved.ts).
@@ -60,7 +61,8 @@ type RestartAttempt = { settle: (error?: Error) => void };
 
 export type RemoteTerminalProps = {
   deviceId: string;
-  deviceHostname: string;
+  /** Leave out until the name is known. */
+  deviceHostname?: string;
   sessionId?: string;
   onSessionCreated?: (sessionId: string) => void;
   onDisconnect?: () => void;
@@ -104,6 +106,7 @@ function endUnusedSession(sessionId: string): void {
 const statusConfig: Record<ConnectionStatus, { labelKey: string; color: string; icon: typeof Wifi }> = {
   disconnected: { labelKey: 'remoteTerminal.status.disconnected', color: 'text-gray-500', icon: WifiOff },
   connecting: { labelKey: 'remoteTerminal.status.connecting', color: 'text-yellow-500', icon: Loader2 },
+  waiting: { labelKey: 'remoteTerminal.status.waiting', color: 'text-yellow-500', icon: Loader2 },
   connected: { labelKey: 'remoteTerminal.status.connected', color: 'text-green-500', icon: Wifi },
   reconnecting: { labelKey: 'remoteTerminal.status.reconnecting', color: 'text-yellow-500', icon: RefreshCw },
   failed: { labelKey: 'remoteTerminal.status.failed', color: 'text-red-500', icon: WifiOff }
@@ -298,9 +301,9 @@ export default function RemoteTerminal({
       // sees the latest value at the moment init actually runs.
       const hostnameAtInit = deviceHostnameRef.current;
       terminal.writeln(`\x1b[1;34m${tRef.current('remoteTerminal.welcome')}\x1b[0m`);
-      terminal.writeln(`\x1b[90m${tRef.current('remoteTerminal.connectingTo', { hostname: hostnameAtInit })}\x1b[0m`);
+      if (hostnameAtInit) terminal.writeln(`\x1b[90m${tRef.current('remoteTerminal.connectingTo', { hostname: hostnameAtInit })}\x1b[0m`);
       terminal.writeln('');
-      announcedHostnameRef.current = hostnameAtInit;
+      announcedHostnameRef.current = hostnameAtInit ?? null;
 
       // Signal that terminal is ready for connection
       setTerminalReady(true);
@@ -404,6 +407,7 @@ export default function RemoteTerminal({
       // Track whether the server has confirmed the session is ready.
       // We must not send any messages (resize, data) until then.
       let serverReady = false;
+      let deviceAnswered = false;
       // The server now decides admission *before* the HTTP 101 upgrade
       // (401/403/409/429). Browsers never surface that status to the WebSocket
       // API — the only observable signal is an error/close with no preceding
@@ -522,6 +526,16 @@ export default function RemoteTerminal({
         }, LIVENESS_CHECK_INTERVAL_MS);
       };
 
+      // The first output of the shell is the device's answer.
+      const deviceAnswers = () => {
+        if (deviceAnswered) return;
+        deviceAnswered = true;
+        setStatus('connected');
+        setConnectionTime(new Date());
+        terminalRef.current?.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
+        terminalRef.current?.writeln('');
+      };
+
       ws.onmessage = (event) => {
         if (isStale() || attemptDisposed) return;
         lastServerFrameAt = Date.now();
@@ -529,6 +543,7 @@ export default function RemoteTerminal({
           try {
             const message = JSON.parse(event.data);
             if (message.type === 'output' && message.data) {
+              deviceAnswers();
               terminalRef.current.write(message.data);
               setBytesTransferred(prev => ({
                 ...prev,
@@ -544,25 +559,19 @@ export default function RemoteTerminal({
                 ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
               }
             } else if (message.type === 'connected') {
-              // Server has set up the session — now safe to send messages
+              // Server has set up the session — now safe to send messages. It
+              // asks the device for a shell only after this frame.
               serverReady = true;
-              setStatus('connected');
-              setConnectionTime(new Date());
+              setStatus('waiting');
               if (restart) {
                 clearAttemptTimer();
                 // This session is now the server's to end; never reuse it.
                 restartSessionIdRef.current = null;
                 // The next End reports this session's bytes, not the old one's.
                 setBytesTransferred({ sent: 0, received: 0 });
-                terminalRef.current.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
-                terminalRef.current.writeln('');
-                terminalRef.current.focus();
                 restart.settle();
-              } else {
-                terminalRef.current.writeln(`\x1b[1;32m${stableT('remoteTerminal.connectedBang')}\x1b[0m`);
-                terminalRef.current.writeln('');
-                terminalRef.current.focus();
               }
+              terminalRef.current.focus();
 
               // Send initial resize to match actual terminal dimensions
               if (terminalRef.current && ws.readyState === WebSocket.OPEN) {
@@ -575,6 +584,7 @@ export default function RemoteTerminal({
             }
           } catch {
             // If not JSON, write raw data (backwards compatibility)
+            deviceAnswers();
             terminalRef.current.write(event.data);
             setBytesTransferred(prev => ({
               ...prev,
@@ -893,10 +903,11 @@ export default function RemoteTerminal({
   // affects the guard above.
   useEffect(() => {
     if (!terminalReady || !terminalRef.current) return;
-    if (deviceHostname === announcedHostnameRef.current) return;
-    terminalRef.current.writeln(`\x1b[90m${t('remoteTerminal.connectingTo', { hostname: deviceHostname })}\x1b[0m`);
+    if (!deviceHostname || deviceHostname === announcedHostnameRef.current) return;
     announcedHostnameRef.current = deviceHostname;
-  }, [deviceHostname, terminalReady, t]);
+    if (status === 'connected') return; // "Connecting to" is over
+    terminalRef.current.writeln(`\x1b[90m${t('remoteTerminal.connectingTo', { hostname: deviceHostname })}\x1b[0m`);
+  }, [deviceHostname, terminalReady, status, t]);
 
   // Auto-connect exactly once, on initial mount. The attempt flag is only set
   // when the timer actually fires (not when scheduled), so an effect re-run
@@ -973,13 +984,13 @@ export default function RemoteTerminal({
         <div className="flex items-center gap-3">
           <TerminalIcon className="h-5 w-5 text-muted-foreground" />
           <div>
-            <h3 className="text-sm font-semibold">{deviceHostname}</h3>
+            <h3 className="text-sm font-semibold">{deviceHostname ?? t('remoteTerminalPage.title')}</h3>
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <StatusIcon
                 className={cn(
                   'h-3 w-3',
                   statusConfig[status].color,
-                  status === 'connecting' && 'animate-spin',
+                  (status === 'connecting' || status === 'waiting') && 'animate-spin',
                   status === 'reconnecting' && 'animate-spin'
                 )}
               />
@@ -1027,7 +1038,7 @@ export default function RemoteTerminal({
             )}
           </button>
 
-          {status === 'connected' || status === 'reconnecting' ? (
+          {status === 'connected' || status === 'waiting' || status === 'reconnecting' ? (
             <button
               type="button"
               onClick={disconnect}

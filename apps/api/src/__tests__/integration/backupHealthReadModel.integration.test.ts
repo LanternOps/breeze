@@ -182,6 +182,29 @@ async function seedFixture() {
 }
 
 describe('backupHealthReadModel against real policies', () => {
+  runDb('reports runs that failed before they started as the latest, and a skipped occurrence not', async () => {
+    const fx = await seedFixture();
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+    const jobStatus = async () => (await withDbAccessContext(fx.orgContext, () =>
+      listBackupHealthRows({ orgIds: [fx.org.id] }, { page: { limit: 50 } })
+    )).rows.find((row) => row.key === `breeze:${fx.deviceOneId}`)?.status;
+    const insert = (rows: Array<{ status: 'failed' | 'cancelled' | 'pending'; errorLog?: string; createdAt: Date }>) =>
+      withSystemDbAccessContext(async () => {
+        await db.insert(backupJobs).values(rows.map((row) => ({
+          ...row, orgId: fx.org.id, configId: fx.configId, deviceId: fx.deviceOneId,
+        })));
+      });
+
+    await insert([
+      { status: 'cancelled', errorLog: '[scheduler] Skipped: the previous backup is still running', createdAt: later(1) },
+      { status: 'pending', createdAt: later(2) },
+    ]);
+    expect(await jobStatus()).toBe('completed');
+
+    await insert([10, 20, 30].map((m) => ({ status: 'failed' as const, errorLog: 'Device is offline', createdAt: later(m) })));
+    expect(await jobStatus()).toBe('failed');
+  });
+
   runDb('reads one open seed under org RLS and uses the shortest active device grace', async () => {
     const fx = await seedFixture();
     const now = new Date('2026-12-14T00:00:00Z');

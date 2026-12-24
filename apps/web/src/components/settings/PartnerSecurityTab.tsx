@@ -6,6 +6,7 @@ import '@/lib/i18n';
 import FieldLabel from './partnerSettings/FieldLabel';
 import SettingBadge from './partnerSettings/SettingBadge';
 import InheritanceLine from './partnerSettings/InheritanceLine';
+import OrgChoiceSelect from './partnerSettings/OrgChoiceSelect';
 
 type Props = {
   data: InheritableSecuritySettings;
@@ -192,19 +193,9 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
           {limitErrorText('maxSessions')}
         </div>
 
-        <div className="space-y-1 self-end pb-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <label className="flex items-center gap-3">
-              <input
-                type="checkbox"
-                checked={data.requireMfa ?? false}
-                onChange={e => set({ requireMfa: e.target.checked })}
-                className="h-4 w-4 rounded border"
-              />
-              <span className="text-sm font-medium">{t('partnerSecurity.requireMfa')}</span>
-            </label>
-            <SettingBadge fieldId="security.requireMfa" />
-          </div>
+        <div className="space-y-2">
+          <FieldLabel htmlFor="partner-security-require-mfa" fieldId="security.requireMfa">{t('partnerSecurity.requireMfa')}</FieldLabel>
+          <OrgChoiceSelect id="partner-security-require-mfa" value={data.requireMfa} onChange={requireMfa => set({ requireMfa })} />
           <InheritanceLine fieldId="security.requireMfa" />
         </div>
 
@@ -252,8 +243,6 @@ export default function PartnerSecurityTab({ data, onChange, status, statusUnava
           onChange={e => {
             setAllowlistText(e.target.value);
             const lines = parseAllowlistInput(e.target.value);
-            // Explicit [] (not undefined): the API keeps the stored list when
-            // the key is omitted, so clearing must send the empty array.
             set({ ipAllowlist: lines });
           }}
           rows={4}

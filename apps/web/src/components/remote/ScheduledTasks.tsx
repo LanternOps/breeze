@@ -604,7 +604,7 @@ export default function ScheduledTasks({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(propLoading || false);
+  const [loading, setLoading] = useState(propLoading ?? false);
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -1026,7 +1026,8 @@ export default function ScheduledTasks({
       {/* Footer */}
       <div className="px-4 py-2 bg-card border-t text-sm text-muted-foreground flex items-center justify-between">
         <span>
-          {t('scheduledTasks.taskCount', { count: filteredTasks.length })}
+          {/* No count while there is nothing to count: not read yet, or not readable. */}
+          {!loadError && !(loading && tasks.length === 0) && t('scheduledTasks.taskCount', { count: filteredTasks.length })}
           {searchQuery && t('scheduledTasks.matching', { query: searchQuery })}
           {selectedFolder !== '\\' && t('scheduledTasks.inFolder', { folder: selectedFolder })}
           {cut && !loadError && (

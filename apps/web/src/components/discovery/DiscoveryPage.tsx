@@ -1,4 +1,5 @@
 import TopologyEntry from '../topology/TopologyEntry';
+import { usePageHistory } from '@/lib/usePageHistory';
 import MaturityBadge from '../shared/MaturityBadge';
 import type { FeatureKey } from '@breeze/shared';
 import { useCallback, useMemo, useState, useEffect } from 'react';
@@ -150,6 +151,7 @@ function getTabFromHash(): DiscoveryTab {
 }
 
 export default function DiscoveryPage() {
+  usePageHistory();
   const { t } = useTranslation('discovery');
   const [pendingDeleteProfile, setPendingDeleteProfile] = useState<DiscoveryProfile | null>(null);
   const [deletingProfile, setDeletingProfile] = useState(false);

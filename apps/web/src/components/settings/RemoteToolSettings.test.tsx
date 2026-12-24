@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { i18n, loadLocale } from '@/lib/i18n';
 import RemoteToolSettings from './RemoteToolSettings';
 
 const mocks = vi.hoisted(() => ({
@@ -57,6 +58,20 @@ describe('RemoteToolSettings (#3389)', () => {
       'RustDesk',
     ]);
     expect(options.join()).not.toContain('Retired Tool');
+  });
+
+  it('is translated: a German page shows no English text', async () => {
+    respondWith(DIRECTORY);
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<RemoteToolSettings preferences={{ remoteAccessProviderId: 'old' }} />);
+      const select = await screen.findByLabelText('Bevorzugtes Remote-Tool');
+      expect(select.querySelector('option')?.textContent).toBe('Standard der Organisation verwenden (MeshCentral)');
+      expect(screen.getByTestId('remote-tool-settings').textContent).not.toMatch(/Preferred|sessions|organization/);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('saves the chosen provider id', async () => {

@@ -6,6 +6,7 @@ import { runAction, handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
 import RemindersSettingsSection, { reminderDraft, reminderPatch, reminderDraftInvalid, type ReminderDraft } from './RemindersSettingsSection';
 import InheritedField from '../shared/InheritedField';
+import { useUnsavedForm } from '../settings/unsavedForms';
 import { formatDateTime } from '../../lib/dateTimeFormat';
 import { autopayButton } from './autopayUi';
 import { useBillingStepUp, suppressBillingStepUpToast } from './useBillingStepUp';
@@ -157,9 +158,11 @@ export function usePaymentSettings(orgId?: string) {
   const [state, setState] = useState({ scope, view: null as PaymentSettingsView | null, reminders: null as ReminderDraft | null,
     /** bodyKey of the draft as loaded (organization scope only). */
     baseline: null as string | null,
+    /** The draft as loaded, to tell whether anything is unsaved. */
+    loaded: null as string | null,
     affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false });
-  const { view, reminders, baseline, affirmations, error, loading, saving } = state.scope === scope
-    ? state : { view: null, reminders: null, baseline: null, affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false };
+  const { view, reminders, baseline, loaded, affirmations, error, loading, saving } = state.scope === scope
+    ? state : { view: null, reminders: null, baseline: null, loaded: null, affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false };
   const load = useCallback(async () => {
     if (!scope.active) return;
     const request = ++scope.request;
@@ -173,7 +176,8 @@ export function usePaymentSettings(orgId?: string) {
       const nextReminders = reminderDraft(nextView.effective, orgId ? 'org' : 'partner');
       const nextBaseline = orgId && !reminderDraftInvalid(nextReminders)
         ? bodyKey(paymentSettingsBody(nextView, nextReminders, NO_AFFIRMATIONS, true)) : null;
-      if (isCurrent()) setState(current => ({ ...current, view: nextView, reminders: nextReminders, baseline: nextBaseline }));
+      if (isCurrent()) setState(current => ({ ...current, view: nextView, reminders: nextReminders, baseline: nextBaseline,
+        loaded: JSON.stringify([nextView.values, nextReminders]) }));
     } catch {
       if (isCurrent()) setState(current => ({ ...current, view: null, reminders: null, baseline: null, error: true }));
     } finally {
@@ -182,7 +186,7 @@ export function usePaymentSettings(orgId?: string) {
   }, [scope, orgId]);
   useEffect(() => {
     scope.active = true;
-    setState({ scope, view: null, reminders: null, baseline: null, affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false });
+    setState({ scope, view: null, reminders: null, baseline: null, loaded: null, affirmations: { notified: false, cost: false }, error: false, loading: true, saving: false });
     void load();
     return () => { scope.active = false; ++scope.request; };
   }, [scope, load]);
@@ -192,6 +196,8 @@ export function usePaymentSettings(orgId?: string) {
   const feesInvalid = !!view?.autopayEnabled && !!values && feeValuesInvalid(values);
   const attestationIncomplete = !!view?.autopayEnabled && !orgId && affirmations.notified !== affirmations.cost;
   const invalid = !view || !reminders || reminderDraftInvalid(reminders) || autopayInvalid || feesInvalid || attestationIncomplete;
+  const changed = !!view && !!reminders
+    && (affirmations.notified || affirmations.cost || JSON.stringify([view.values, reminders]) !== loaded);
   const save = async (): Promise<PaymentSettingsSaveResult> => {
     if (!scope.active || !view || !reminders || invalid || loading || saving) return 'skipped';
     const body: Record<string, unknown> = paymentSettingsBody(view, reminders, affirmations, !!orgId);
@@ -214,7 +220,7 @@ export function usePaymentSettings(orgId?: string) {
       if (scope.active) setState(current => ({ ...current, saving: false }));
     }
   };
-  return { view, reminders, affirmations, loading, saving, invalid, error, load, save, stepUpPrompt: stepUp.prompt,
+  return { view, reminders, affirmations, loading, saving, invalid, changed, error, load, save, stepUpPrompt: stepUp.prompt,
     setAffirmations: (value: FeeAffirmations) => setState(current =>
       scope.active && current.scope === scope ? { ...current, affirmations: value } : current),
     setReminders: (value: ReminderDraft) => setState(current =>
@@ -273,6 +279,7 @@ export function PaymentFields({ view, setValues, disabled = false }: {
 export default function PaymentsSettingsTab({ orgId }: { orgId?: string }) {
   const model = usePaymentSettings(orgId); const { t } = useTranslation('billing');
   const { can } = usePermissions(); const canManage = can('billing', 'manage');
+  useUnsavedForm(canManage && model.changed);
   if (model.loading) return <p data-testid="autopay-settings-loading">{t('autopay.loading')}</p>;
   if (model.error) return <p role="alert" data-testid="autopay-settings-error">{t('autopay.error')}</p>;
   if (!model.view || !model.reminders) return null;

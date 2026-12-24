@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import TicketCategoriesPage from './TicketCategoriesPage';
@@ -17,6 +18,7 @@ import TimeTrackingSettingsCard from './TimeTrackingSettingsCard';
 import { useJwtClaims } from '../../lib/authScope';
 import { usePermissions } from '../../lib/permissions';
 import { useHashState } from '../../lib/useHashState';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 export const TICKETING_HUB_TABS = [
   'statuses', 'priorities', 'categories', 'routing', 'forms', 'email', 'templates', 'timeTracking',
@@ -53,6 +55,11 @@ const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
   { id: 'templates', labelKey: 'ticketingSettingsTabs.templates' },
 ];
 
+function tabFromHash(hash: string): TicketingHubTab | undefined {
+  const head = hash.split('/')[0] as TicketingHubTab;
+  return (TICKETING_HUB_TABS as readonly string[]).includes(head) ? head : undefined;
+}
+
 /**
  * `/settings/ticketing` — single-level hash tabs, symmetrical with
  * PartnerBillingSettingsPage. Was embedded two-hash-levels deep in the Partner
@@ -66,6 +73,7 @@ const BASE_TABS: Array<{ id: TicketingHubTab; labelKey: string }> = [
  * "not known yet", never "denied" — see the pending placeholder below.
  */
 export default function TicketingSettingsTabs() {
+  usePageHistory();
   const { t } = useTranslation('settings');
   const { can } = usePermissions();
   const canReadMailbox = can('ticket_mailbox', 'read');
@@ -86,13 +94,12 @@ export default function TicketingSettingsTabs() {
   );
   // The hash is `<tab>` or `<tab>/<detail>` (e.g. `priorities/<calendarId>`, the selected
   // business-hours calendar) — only the head segment picks the tab.
-  const [activeTab, setActiveTab] = useHashState<TicketingHubTab>(
-    deepLinkMailbox ? 'email' : 'statuses',
-    (hash) => {
-      const head = hash.split('/')[0] as TicketingHubTab;
-      return (TICKETING_HUB_TABS as readonly string[]).includes(head) ? head : undefined;
-    },
-  );
+  const defaultTab: TicketingHubTab = deepLinkMailbox ? 'email' : 'statuses';
+  const [activeTab, setActiveTab] = useHashState<TicketingHubTab>(defaultTab, tabFromHash);
+  const { register, leaveView, leaveViewDialog } = useUnsavedForms({
+    view: activeTab,
+    viewOf: (hash) => tabFromHash(hash) ?? defaultTab,
+  });
 
   const TABS = [...BASE_TABS, ...(canManagePartnerTicketing ? PARTNER_ONLY_TABS : [])].map((tab) => ({
     ...tab,
@@ -100,11 +107,16 @@ export default function TicketingSettingsTabs() {
   }));
 
   const switchTab = (tab: TicketingHubTab) => {
-    window.location.hash = tab;
-    setActiveTab(tab);
+    const show = () => {
+      window.location.hash = tab;
+      setActiveTab(tab);
+    };
+    if (tab === activeTab) show();
+    else leaveView(show);
   };
 
   return (
+    <UnsavedFormsContext.Provider value={register}>
     <div className="space-y-6">
       <div role="tablist" className="flex flex-wrap gap-1 border-b" data-testid="ticketing-settings-tabs">
         {TABS.map((tab) => (
@@ -163,5 +175,7 @@ export default function TicketingSettingsTabs() {
         <div data-testid="ticketing-tab-panel-timeTracking"><TimeTrackingSettingsCard /></div>
       )}
     </div>
+    {leaveViewDialog}
+    </UnsavedFormsContext.Provider>
   );
 }

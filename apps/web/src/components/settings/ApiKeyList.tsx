@@ -5,6 +5,7 @@ import type { McpGrantableDomain, McpToolListMode, ResolvedMcpToolListMode } fro
 import { FilterSelect } from '../shared/FilterSelect';
 import { EntityLink } from '../shared/EntityLink';
 import { NoMatchState } from '../shared/states/NoMatchState';
+import { STATUS_CHIP } from './statusChip';
 
 export type ApiKeyStatus = 'active' | 'revoked' | 'expired';
 
@@ -59,9 +60,9 @@ type ApiKeyListProps = {
 };
 
 const statusStyles: Record<ApiKeyStatus, string> = {
-  active: 'bg-emerald-500/10 text-emerald-700',
-  revoked: 'bg-destructive/10 text-destructive',
-  expired: 'bg-amber-500/10 text-amber-700'
+  active: STATUS_CHIP.success,
+  revoked: STATUS_CHIP.destructive,
+  expired: STATUS_CHIP.warning
 };
 
 const statusLabelKeys: Record<ApiKeyStatus, string> = {
@@ -102,7 +103,7 @@ export default function ApiKeyList({
   const safeApiKeys = Array.isArray(apiKeys) ? apiKeys : [];
 
   const formatDate = (value: string | null) => {
-    if (!value) return 'Never';
+    if (!value) return t('apiKeysPage.never');
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString();
   };
@@ -112,7 +113,7 @@ export default function ApiKeyList({
   };
 
   const formatScopes = (scopes: string[]) => {
-    if (scopes.length === 0) return 'None';
+    if (scopes.length === 0) return t('common:labels.none');
     if (scopes.length <= 2) return scopes.join(', ');
     return `${scopes.slice(0, 2).join(', ')} +${scopes.length - 2}`;
   };
@@ -208,7 +209,7 @@ export default function ApiKeyList({
                       <span>{apiKey.name}</span>
                       {apiKey.source === 'mcp_provisioning' && (
                         <span
-                          className="inline-flex items-center rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-indigo-700"
+                          className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide', STATUS_CHIP.neutral)}
                           title={t('apiKeyList.mintedByTheMCPAgentBootstrapFlow')}
                         >
                           {t('apiKeyList.mCPProvisioning')}</span>
@@ -228,7 +229,7 @@ export default function ApiKeyList({
                     {apiKey.scopes.some(s => s.startsWith('ai:')) && (
                       <span
                         data-testid={`api-key-mcp-domains-${apiKey.id}`}
-                        className="ml-2 inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-700"
+                        className={cn('ml-2 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium', STATUS_CHIP.neutral)}
                       >
                         {apiKey.mcpDomains
                           ? tc('longTail.mcpDomains.areaCount', { count: apiKey.mcpDomains.length })

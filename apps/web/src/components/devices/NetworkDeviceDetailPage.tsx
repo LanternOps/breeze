@@ -4,6 +4,7 @@
 // on its own.
 
 import { scrollWithinNearest } from '@/lib/scrollWithin';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TopologyEntry from '../topology/TopologyEntry';
 import { ActionError } from '@/lib/runAction';
@@ -43,6 +44,7 @@ import { buildDetailHash, parseDetailHash, type SettingsSection } from './networ
 import { usePageItemName } from '../layout/usePageItemName';
 
 export default function NetworkDeviceDetailPage({ assetId }: NetworkDeviceDetailPageProps) {
+  usePageHistory();
   const { t } = useTranslation('devices');
   const mutations = useNetworkAssetMutations();
   const [approvalBusy, setApprovalBusy] = useState(false);

@@ -47,6 +47,7 @@ import {
   folderCheckState,
   selectedFolderFileTotal,
 } from './folderSelection';
+import { snapshotTitle } from './snapshotCards';
 import RestoreSnapshotStep, {
   SeedRestoreNotice,
   groupSnapshotsByDevice,
@@ -559,7 +560,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
             method: 'POST',
             body: JSON.stringify(requestBody)
           }),
-        errorFallback: 'Failed to start restore',
+        errorFallback: t('restoreWizard.startFailed'),
         friendly: code => {
           if (code === 'private_checkpoint') return t('parts.private');
           if (code === 'checkpoint_selective_only') return t('seedRestore.selective');
@@ -608,7 +609,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
         removePrivatePoint(snapshotId);
         return false;
       }
-      setRestoreError(err instanceof Error ? err.message : 'Failed to start restore');
+      setRestoreError(err instanceof Error ? err.message : t('restoreWizard.startFailed'));
       return false;
     } finally {
       setRestoring(false);
@@ -679,7 +680,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
 
   return (
     <div className="space-y-6">
-      <AlphaBadge variant="banner" disclaimer="File restore with staging and selective paths is in early access. Resume support for interrupted restores is available but has not been extensively tested." />
+      <AlphaBadge variant="banner" disclaimer={t('restoreWizard.earlyAccess')} />
       <div>
         <h2 className="text-xl font-semibold text-foreground">{t('restoreWizard.restoreWizard')}</h2>
         <p className="text-sm text-muted-foreground">
@@ -731,7 +732,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
 
       <div className="rounded-lg border bg-card p-5 shadow-xs">
         <div className="flex flex-wrap gap-2">
-          {['Select snapshot', 'Restore type', 'Select files', 'Destination', 'Review'].map(
+          {[t('restoreWizard.steps.snapshot'), t('restoreWizard.restoreType'), t('restoreWizard.steps.files'), t('restoreWizard.destination'), t('restoreWizard.steps.review')].map(
             (label, index) => (
               <button
                 type="button"
@@ -828,7 +829,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                         onClick={() => openDir(parentDir)}
                         className="rounded-md border px-2 py-1 font-medium text-foreground hover:bg-muted"
                       >
-                        Up
+                        {t('restoreWizard.up')}
                       </button>
                     )}
                     <span data-testid="restore-wizard-current-dir">{browseDir}</span>
@@ -843,10 +844,10 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                   {currentItems.length === 0 ? (currentFailure && !filesLoading ? null : (
                     <div className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
                       {filesLoading
-                        ? 'Loading snapshot contents...'
+                        ? t('restoreWizard.loadingContents')
                         : indexNoticeKind(indexView)
                           ? <SnapshotIndexNotice view={indexView} retrying={retryingIndex} onRetry={() => void retryIndex()} />
-                          : 'No files available for this snapshot.'}
+                          : t('restoreWizard.noFiles')}
                     </div>
                   )) : (
                     currentItems.map((item) => (
@@ -908,7 +909,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                       disabled={filesLoading}
                       className="text-xs font-medium text-primary hover:underline disabled:opacity-60"
                     >
-                      Load more
+                      {t('restoreWizard.loadMore')}
                     </button>
                   )}
                 </div>
@@ -1018,7 +1019,8 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                     </p>
                   ) : null}
                   <p data-testid="restore-review-snapshot" className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    {selectedSnapshot?.label ?? 'No snapshot selected'}
+                    {selectedSnapshot ? snapshotTitle(selectedSnapshot) : t('restoreWizard.noSnapshotSelected')}
+                    {selectedSnapshot?.label && selectedSnapshot.createdAt ? <span>{formatDateTime(selectedSnapshot.createdAt)}</span> : null}
                     <SnapshotIntegrityBadge status={selectedSnapshot?.integrityStatus} />
                   </p>
                   {selectedNeedsConfirmation ? (
@@ -1059,7 +1061,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                   <p className="mt-2 text-xs text-muted-foreground">
                     {destination === 'original'
                       ? t('restoreWizard.stagingFolder')
-                      : `Alternate path: ${alternatePath.trim() || '(none entered)'}`}
+                      : t('restoreWizard.alternatePathReview', { path: alternatePath.trim() || t('restoreWizard.noPathEntered') })}
                   </p>
                   {alternateIsRoot && overwriteOriginals ? (
                     <p data-testid="restore-review-overwrites-originals" className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">
@@ -1112,7 +1114,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                 }
                 className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
-                {restoring ? 'Starting...' : 'Start restore'}
+                {restoring ? t('vMRestoreWizard.starting') : t('restoreWizard.startRestore')}
                 <ArrowRight className="h-4 w-4" />
               </button>
             )}

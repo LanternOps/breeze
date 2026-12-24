@@ -147,9 +147,19 @@ export function phaseWithWait(job: JobPhaseFields, t: TFunction<'backup'>): stri
   return wait == null ? label : `${label} · ${writerWaitLabel(wait, t)}`;
 }
 
+export type PendingPhase = 'waiting_for_device' | 'waiting_for_turn' | 'queued_on_device';
+
+/** What a queued job waits for, in the same words on every page. */
+export function derivePendingPhase(job: { lastKeepaliveAt?: string | null; waitingForDevice?: boolean }): PendingPhase {
+  // A keepalive on a pending job means the device has it and is running
+  // another backup first (one mode at a time per device, #11012).
+  if (job.lastKeepaliveAt) return 'queued_on_device';
+  return job.waitingForDevice ? 'waiting_for_device' : 'waiting_for_turn';
+}
+
 export type ActivePhase =
-  | 'waiting_for_device'
-  | 'queued_on_device'
+  | PendingPhase
+  | 'sent'
   | 'waiting_for_previous_writer'
   | 'waiting_for_previous_run'
   | 'checking'
@@ -177,19 +187,18 @@ export function checkPassBytes(job: CheckPassFields): number | null {
 export function deriveActivePhase(
   job: Pick<
     ActiveBackupJob,
-    'status' | 'lastKeepaliveAt' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'writerPhase' | 'verifiedSize' | 'bytesProcessed'
+    'status' | 'lastKeepaliveAt' | 'lastProgressAt' | 'waitingForDevice' | 'resumedAt' | 'transferredSize' | 'totalSize' | 'writerWaitUntil' | 'writerPhase' | 'verifiedSize' | 'bytesProcessed'
   >,
   now: number = Date.now(),
 ): ActivePhase {
-  if (job.status === 'pending') {
-    // A keepalive on a pending job means the device has it and is running
-    // another backup first (one mode at a time per device, #11012).
-    return job.lastKeepaliveAt ? 'queued_on_device' : 'waiting_for_device';
-  }
+  if (job.status === 'pending') return derivePendingPhase(job);
   if (job.writerPhase === 'waiting_for_previous_writer') return job.writerPhase;
   if (writerWaitRemainingMs(job, now) != null) return 'waiting_for_previous_run';
   if (checkPassBytes(job) != null) return 'checking';
   if (job.resumedAt && !(job.bytesProcessed ?? job.transferredSize)) return 'resuming';
+  // Dispatch marks a job running once it is sent; until the device answers
+  // there is no liveness, progress or size to report.
+  if (!job.lastKeepaliveAt && !job.lastProgressAt && !job.transferredSize && !job.totalSize) return 'sent';
   if (!((job.totalSize ?? 0) > 0)) return 'scanning';
   return 'backing_up';
 }

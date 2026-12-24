@@ -6,6 +6,9 @@ import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import {
   PARTNER_SERVICE_PRINCIPAL_READ_SCOPES,
   PARTNER_SERVICE_PRINCIPAL_SCOPES,
@@ -109,7 +112,7 @@ export default function PartnerServicePrincipalsPage() {
   const currentUserId = useAuthStore((state) => state.user?.id);
   const [principals, setPrincipals] = useState<Principal[]>([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
   const [editing, setEditing] = useState<Principal | 'new' | null>(null);
   const [draft, setDraft] = useState<PrincipalDraft>(EMPTY_DRAFT);
   const [originalDraft, setOriginalDraft] = useState<PrincipalDraft>(EMPTY_DRAFT);
@@ -145,18 +148,18 @@ export default function PartnerServicePrincipalsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    setLoadError(false);
+    setLoadError(null);
     try {
       const response = await fetchWithAuth('/partner-service-principals');
       if (response.status === 401) {
         UNAUTHORIZED();
         return;
       }
-      if (!response.ok) throw new Error('load failed');
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const body = await response.json() as { data?: Principal[] };
       setPrincipals(body.data ?? []);
-    } catch {
-      setLoadError(true);
+    } catch (err) {
+      setLoadError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
@@ -315,10 +318,15 @@ export default function PartnerServicePrincipalsPage() {
   // refresh must never unmount the reveal before the user explicitly closes it.
   const keyReveal = newKey && <div className="fixed inset-0 z-50 grid place-items-center bg-background/80 p-4"><div className="w-full max-w-lg space-y-4 rounded-lg border bg-card p-6 shadow-lg"><h2 className="font-semibold">{t('partnerServicePrincipals.copyNow')}</h2><p className="text-sm text-muted-foreground">{t('partnerServicePrincipals.oneTimeWarning')}</p><pre className="overflow-x-auto rounded bg-muted p-3 text-sm">{newKey}</pre><div className="flex justify-end gap-2"><button data-testid="copy-key" className="inline-flex items-center gap-1.5 rounded border px-3 py-2" onClick={() => void copyKey()}>{copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? t('partnerServicePrincipals.copied') : t('partnerServicePrincipals.copy')}</button><button data-testid="close-key-reveal" className="rounded bg-primary px-3 py-2 text-primary-foreground" onClick={closeReveal}>{t('partnerServicePrincipals.done')}</button></div></div></div>;
 
-  if (loading) return <><p className="py-10 text-center text-muted-foreground">{t('partnerServicePrincipals.loading')}</p>{keyReveal}</>;
-  if (loadError) return <><div className="py-10 text-center"><p>{t('partnerServicePrincipals.loadFailed')}</p><button className="mt-3 rounded border px-3 py-2" onClick={() => void load()}>{t('partnerServicePrincipals.retry')}</button></div>{keyReveal}</>;
+  if (loading || loadError) {
+    return <><StateRegion label={t('partnerServicePrincipals.title')}>
+      {loadError && !loading
+        ? <LoadErrorState error={loadError} onRetry={() => void load()} title={t('partnerServicePrincipals.loadFailed')} testId="service-principals-error" />
+        : <p role="status" data-state-loading="" className="py-10 text-center text-muted-foreground">{t('partnerServicePrincipals.loading')}</p>}
+    </StateRegion>{keyReveal}</>;
+  }
 
-  return <><div className="space-y-6" data-testid="partner-service-principals-page">
+  return <><StateRegion label={t('partnerServicePrincipals.title')}><div className="space-y-6" data-testid="partner-service-principals-page">
     <div className="flex items-start justify-between gap-4">
       <div><h1 className="text-xl font-semibold">{t('partnerServicePrincipals.title')}</h1><p className="text-sm text-muted-foreground">{t('partnerServicePrincipals.description')}</p></div>
       <button data-testid="create-principal" className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground" onClick={openCreate}>{t('partnerServicePrincipals.create')}</button>
@@ -389,5 +397,5 @@ export default function PartnerServicePrincipalsPage() {
       confirmTestId="confirm-principal-action"
       dialogTestId="principal-action-dialog"
     />
-  </div>{keyReveal}</>;
+  </div></StateRegion>{keyReveal}</>;
 }

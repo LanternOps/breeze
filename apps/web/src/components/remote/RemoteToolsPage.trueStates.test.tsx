@@ -14,7 +14,7 @@ vi.mock('@/hooks/useEventStream', () => ({
   useEventStream: () => ({ connected: false, subscribe: vi.fn(), send: vi.fn() }),
 }));
 vi.mock('./ConnectDesktopButton', () => ({ default: () => <button type="button">connect</button> }));
-vi.mock('./RemoteTerminal', () => ({ default: () => <div data-testid="remote-terminal-stub" /> }));
+vi.mock('./RemoteTerminal', () => ({ default: ({ deviceHostname }: { deviceHostname?: string }) => <div data-testid="remote-terminal-stub">{deviceHostname ?? 'no name yet'}</div> }));
 
 vi.mock('@/components/shared/Toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/shared/Toast')>()),
@@ -517,6 +517,76 @@ describe('RemoteToolsPage device', () => {
     fireEvent.click(screen.getByTestId('remote-tools-device-error-retry'));
     expect(await screen.findByRole('link', { name: 'host-real' })).toBeInTheDocument();
     expect(screen.queryByTestId('remote-tools-device-error')).toBeNull();
+  });
+});
+
+describe('RemoteToolsPage while a list is read', () => {
+  const never = () => new Promise<Response>(() => {});
+
+  it.each([
+    ['processes', '/processes', () => screen.getByTestId('processes-tiles')],
+    ['services', '/services', () => screen.getByText(/services on host-1/)],
+  ])('%s: shows no zeros', async (tab, path, counts) => {
+    on((url) => (url.pathname.endsWith(path) ? never() : undefined));
+    open(tab);
+    await screen.findByTestId('remote-device-line');
+    expect(counts()).not.toHaveTextContent('0');
+    expect(screen.queryByText(/Showing 0/)).toBeNull();
+  });
+
+  it('tasks: no "0 tasks"', async () => {
+    on((url) => (url.pathname.endsWith('/tasks') ? never() : undefined));
+    open('tasks');
+    await screen.findByTestId('remote-device-line');
+    expect(screen.queryByText(/^0 task/)).toBeNull();
+  });
+
+  it('gives the terminal the name of the device only once it is read', async () => {
+    let release!: (response: Response) => void;
+    on((url) => (url.pathname === '/devices/device-1' ? new Promise<Response>((resolve) => { release = resolve; }) : undefined));
+    window.location.hash = '#terminal';
+    render(<RemoteToolsPage deviceId="device-1" deviceName="Loading device..." deviceOs="windows" />);
+    expect(await screen.findByTestId('remote-terminal-stub')).toHaveTextContent('no name yet');
+    release(answer({ hostname: 'host-real', osType: 'windows' }));
+    await waitFor(() => expect(screen.getByTestId('remote-terminal-stub')).toHaveTextContent('host-real'));
+  });
+});
+
+describe('RemoteToolsPage dialogs', () => {
+  it('ending a process: a dialog that Escape closes', async () => {
+    on((url) => (url.pathname.endsWith('/processes') ? answer({ data: [{ pid: 7, name: 'calc.exe', user: 'x', cpuPercent: 1, memoryMb: 1 }], meta: { total: 1 } }) : undefined));
+    open('processes');
+    fireEvent.click(await screen.findByTitle('Kill Process'));
+    const dialog = await screen.findByRole('dialog', { name: 'Kill Process' });
+    expect(within(dialog).getByText('calc.exe')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it.each([
+    ['Spooler', 'Stop Service', 'Confirm Action'],
+    ['BreezeAgent', 'Restart Service', 'Confirm Action'],
+  ])('%s, %s: a dialog that Escape closes', async (name, action, title) => {
+    on((url) => (url.pathname.endsWith('/services') ? answer({ data: [{ name, displayName: name, status: 'running', startType: 'auto', account: 'x' }], meta: { total: 1 } }) : undefined));
+    open('services');
+    fireEvent.click(await screen.findByTitle(action));
+    const dialog = await screen.findByRole('dialog', { name: title });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('the details of an event: a dialog that Escape closes', async () => {
+    on((url) => (url.pathname.endsWith('/eventlogs') ? answer({ data: [{ name: 'System', displayName: 'System' }] }) : undefined));
+    on((url) => (url.pathname.endsWith('/events')
+      ? answer({ data: [{ recordId: 5, timeCreated: '2026-05-02T10:00:00Z', level: 'error', source: 'disk', eventId: 11, message: 'Bad block', category: '', user: null, computer: 'pc' }], meta: { hasMore: false } }) : undefined));
+    on((url) => (url.pathname.endsWith('/events/5') ? answer({ error: 'gone' }, 404) : undefined));
+    open('eventlog');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(await screen.findByText('Bad block'));
+    const dialog = await screen.findByRole('dialog', { name: 'Event details' });
+    expect(within(dialog).getByText('Bad block')).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
 

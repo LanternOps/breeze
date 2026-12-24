@@ -19,12 +19,14 @@ vi.mock('@/hooks/useOrgScope', () => ({
     : { ready: true, status: 'resolved', scope: 'org', orgId: scopeState.orgId, org: null, error: null }),
 }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health-overview" /> }));
+/** What the role of the signed-in person allows; undefined until it is known. */
+const person = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   // The overdue run follows the person; the full job list asks for the permission to stop a job.
   useAuthStore: Object.assign(
-    (select: (state: { user: { id: string } }) => unknown) => select({ user: { id: 'u1' } }),
+    (select: (state: { user: { id: string; permissions?: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: person.permissions } }),
     { getState: () => ({ user: { id: 'u1' } }), subscribe: () => () => {} },
   ),
 }));
@@ -615,6 +617,105 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.getByText(/Backup health looks good/)).toBeTruthy();
   });
 
+  it('says that access is missing, without Retry, when the overview is refused', async () => {
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<BackupDashboard />);
+    expect(await screen.findByTestId('backup-access-denied')).toBeTruthy();
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+  });
+
+  it('gives the full job list the whole row', async () => {
+    serveOverview({ totals: { jobs: 1, snapshots: 1 } });
+    render(<BackupDashboard />);
+    const card = await screen.findByTestId('backup-jobs-card');
+    expect(card).toHaveClass('lg:col-span-2');
+    fireEvent.click(within(card).getByRole('button', { name: 'View all' }));
+    expect(card).toHaveClass('lg:col-span-3');
+  });
+
+  it('offers no way to set up a backup to a role that may only read', async () => {
+    person.permissions = [{ resource: 'backup', action: 'read' }, { resource: 'organizations', action: 'read' }];
+    try {
+      serveOverview({
+        overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+        coverage: { protectedDevices: 0, nothingBackedUp: true }, totals: { jobs: 0, snapshots: 0 },
+      });
+      render(<BackupDashboard />);
+      for (const note of await screen.findAllByTestId('backup-nothing-yet')) expect(within(note).queryByRole('link')).toBeNull();
+    } finally {
+      person.permissions = undefined;
+    }
+  });
+
+  it('says nothing is backed up yet, and where to set it up, in place of an all-clear', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: true }, totals: { jobs: 0, snapshots: 0 },
+    });
+    render(<BackupDashboard />);
+    const notes = await screen.findAllByTestId('backup-nothing-yet');
+    expect(notes).toHaveLength(2);
+    for (const note of notes) {
+      expect(note).toHaveTextContent('Nothing is backed up yet');
+      expect(within(note).getByRole('link')).toHaveAttribute('href', '/backup#profiles');
+    }
+    expect(screen.queryByText(/Nothing overdue/)).toBeNull();
+    expect(screen.queryByText(/Backup health looks good/)).toBeNull();
+    expect(screen.getByTestId('backup-stat-devices_covered')).toHaveTextContent('Devices with a restore point');
+  });
+
+  it('opens the profiles when the link to set up a backup is clicked', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: true }, totals: { jobs: 0, snapshots: 0 },
+    });
+    window.history.replaceState({}, '', '/backup');
+    const router = installAstroClientRouterStandIn();
+    try {
+      render(<BackupDashboard />);
+      const [note] = await screen.findAllByTestId('backup-nothing-yet');
+      fireEvent.click(within(note!).getByRole('link'));
+      expect(router.intercepted).toHaveLength(0);
+      await waitFor(() => expect(screen.queryByTestId('backup-nothing-yet')).toBeNull());
+      expect(window.location.hash).toBe('#profiles');
+    } finally {
+      router.uninstall();
+      window.history.replaceState({}, '', '/');
+    }
+  });
+
+  it('does not say that nothing is backed up when the server knows of a backup elsewhere', async () => {
+    serveOverview({
+      overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+      coverage: { protectedDevices: 0, nothingBackedUp: false }, totals: { jobs: 0, snapshots: 0 },
+    });
+    render(<BackupDashboard />);
+    expect(await screen.findByText(/Nothing overdue/)).toBeTruthy();
+    expect(screen.queryByTestId('backup-nothing-yet')).toBeNull();
+  });
+
+  it('shows the reason of a recent job without internal tags, and the site of an overdue device', async () => {
+    serveOverview({
+      overdueDevices: [
+        { id: 'd1', name: 'PC-1', siteName: 'Main office', lastBackup: null },
+        { id: 'd2', name: 'PC-2', lastBackup: null },
+      ],
+      attentionItems: [],
+      recentJobs: [
+        { id: 'j1', deviceName: 'Alpha', status: 'failed', errorLog: '[stale-backup-reaper] No progress for 30 minutes' },
+        { id: 'j2', deviceName: 'Beta', status: 'cancelled', errorLog: 'Skipped: previous run still running (started 2026-12-08T06:02:50.069Z)' },
+      ],
+    });
+    render(<BackupDashboard />);
+    expect(await screen.findByText('No progress for 30 minutes')).toBeTruthy();
+    expect(screen.queryByText(/stale-backup-reaper/)).toBeNull();
+    expect(screen.queryByText(/2026-12-08T06/)).toBeNull();
+    expect(screen.getByText(/Skipped: previous run still running/).closest('[data-testid="backup-recent-job-reason"]')?.className).not.toMatch(/destructive/);
+    expect(screen.getByText('Main office')).toBeTruthy();
+    expect(screen.queryByText(/Unassigned/)).toBeNull();
+  });
+
   it('shows no success rate, not 0%, when nothing finished in 24 hours (F22)', async () => {
     serveOverview({ jobsLast24h: { completed: 0, failed: 0, partial: 0, running: 1, queued: 0 } });
     render(<BackupDashboard />);
@@ -812,7 +913,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    await screen.findByText('Success Rate (24h)');
+    await screen.findByText('Success rate (24h)');
     // 1 completed of (1 completed + 1 partial) = 50%, not 100%.
     expect(screen.getByText('50%')).toBeTruthy();
   });
@@ -1083,7 +1184,7 @@ describe('BackupDashboard usage history chart', () => {
 
     render(<BackupDashboard />);
 
-    await screen.findByText('Success Rate (24h)');
+    await screen.findByText('Success rate (24h)');
     // (1 completed + 1 completed_with_errors) of 2 total = 100%.
     expect(screen.getByText('100%')).toBeTruthy();
   });

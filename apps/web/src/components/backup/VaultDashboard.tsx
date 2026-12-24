@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatBytes, formatTime } from './backupDashboardHelpers';
 import VaultConfigDialog from './VaultConfigDialog';
@@ -65,6 +66,7 @@ export default function VaultDashboard() {
   const { t } = useTranslation('backup');
   const [vaults, setVaults] = useState<Vault[]>([]);
   const [loading, setLoading] = useState(true);
+  const [denied, setDenied] = useState(false);
   const [error, setError] = useState<string>();
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -76,6 +78,7 @@ export default function VaultDashboard() {
     try {
       setError(undefined);
       const response = await fetchWithAuth('/backup/vault');
+      setDenied(response.status === 403);
       if (!response.ok) throw new Error('Failed to fetch vaults');
       const payload = await response.json();
       const data = asList(payload);
@@ -207,6 +210,8 @@ export default function VaultDashboard() {
       </div>
     );
   }
+
+  if (denied) return <AccessDenied testId="vault-access-denied" />;
 
   if (error && vaults.length === 0) {
     return (

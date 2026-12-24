@@ -12,7 +12,7 @@ vi.mock('../../stores/auth', () => ({
 }));
 vi.mock('@/lib/authScope', async () => {
   const actual = await vi.importActual<typeof import('@/lib/authScope')>('@/lib/authScope');
-  return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: 'org-1' }) };
+  return { ...actual, getJwtClaims: () => ({ scope: 'organization', partnerId: null, orgId: 'org-1' }), useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', partnerId: null, orgId: 'org-1' } }) };
 });
 vi.mock('../../stores/orgStore', () => {
   const state = { currentOrgId: 'org-1', allOrgs: false, organizations: h.organizations };

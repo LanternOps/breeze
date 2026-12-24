@@ -22,7 +22,7 @@ import type { ScriptFormBridge } from '@/stores/scriptAiStore';
 import type { OSType } from './ScriptList';
 import { useOrgStore } from '@/stores/orgStore';
 import { useAuthStore } from '@/stores/auth';
-import { getJwtClaims } from '@/lib/authScope';
+import { useJwtClaims } from '@/lib/authScope';
 import {
   scriptSchema, languageOptions, categoryOptions,
   runAsOptions, parameterTypeOptions, severityOptions,
@@ -444,8 +444,8 @@ export default function ScriptForm({
   // don't need to pick; org-scope users always write to their own org and can't
   // re-scope (the backend 403s a non-partner re-scope and forces org on create).
   const { organizations } = useOrgStore();
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const isPartnerScope = jwtScope === 'partner' && !!jwtPartnerId;
+  const jwt = useJwtClaims();
+  const isPartnerScope = jwt.status === 'resolved' && jwt.claims.scope === 'partner' && !!jwt.claims.partnerId;
   const showAvailabilityPicker = isPartnerScope && organizations.length > 1 && !isSystemScript;
 
   const monacoLanguage = useMemo(() => {

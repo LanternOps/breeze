@@ -114,7 +114,7 @@
     "batchMfaRequired": "Aprovar estas solicitações em conjunto exige uma sessão iniciada com autenticação multifator. Aprove cada solicitação separadamente com um código do seu app autenticador, ou saia e entre novamente com o seu segundo fator.",
     "approverScopeRequired": "Esta aprovação afeta todas as organizações do parceiro, portanto exige um aprovador no nível do parceiro com acesso a todas as organizações.",
     "verificationFailed": "A verificação foi cancelada ou falhou. Tente novamente.",
-    "alreadyDecided": "Esta solicitação já foi decidida.",
+    "alreadyDecided": "Esta solicitação já foi decidida ou expirou.",
     "expired": "Esta solicitação expirou antes que fosse possível decidir.",
     "targetRemoved": "O dispositivo, a sessão ou a solicitação a que esta aprovação se referia foi removido.",
     "decisionFailed": "Não foi possível enviar a decisão. Tente novamente.",
@@ -122,7 +122,8 @@
     "batchNotHomogeneous": "Estas solicitações não podem mais ser decididas em conjunto.",
     "batchTooLarge": "Este lote tem solicitações demais para decidir em conjunto. Aprove-as em grupos menores.",
     "batchScopeNotPermitted": "Somente um aprovador no nível do parceiro pode decidir em conjunto solicitações de várias organizações. Decida as solicitações de cada organização separadamente.",
-    "driftedFromBatch": "Esta solicitação mudou e precisa ser decidida individualmente."
+    "driftedFromBatch": "Esta solicitação mudou e precisa ser decidida individualmente.",
+    "notWaiting": "Esta solicitação não está mais aguardando sua decisão."
   },
   "mfaCode": {
     "label": "Código do seu app autenticador",

@@ -114,7 +114,7 @@
     "batchMfaRequired": "Für die gemeinsame Genehmigung dieser Anfragen ist eine mit Multi-Faktor-Authentifizierung angemeldete Sitzung erforderlich. Genehmigen Sie jede Anfrage einzeln mit einem Code aus Ihrer Authenticator-App, oder melden Sie sich ab und mit Ihrem zweiten Faktor erneut an.",
     "approverScopeRequired": "Diese Genehmigung betrifft alle Organisationen des Partners. Sie muss daher von einer genehmigenden Person auf Partnerebene mit Zugriff auf alle Organisationen entschieden werden.",
     "verificationFailed": "Die Überprüfung wurde abgebrochen oder ist fehlgeschlagen. Versuchen Sie es erneut.",
-    "alreadyDecided": "Über diese Anfrage wurde bereits entschieden.",
+    "alreadyDecided": "Über diese Anfrage wurde bereits entschieden, oder sie ist abgelaufen.",
     "expired": "Diese Anfrage ist abgelaufen, bevor eine Entscheidung getroffen wurde.",
     "targetRemoved": "Das Gerät, die Sitzung oder die Anfrage, für die diese Genehmigung bestimmt war, wurde entfernt.",
     "decisionFailed": "Die Entscheidung konnte nicht gesendet werden. Versuchen Sie es erneut.",
@@ -122,7 +122,8 @@
     "batchNotHomogeneous": "Über diese Anfragen kann nicht mehr gemeinsam entschieden werden.",
     "batchTooLarge": "Dieser Stapel enthält zu viele Anfragen, um sie gemeinsam zu entscheiden. Genehmigen Sie sie in kleineren Gruppen.",
     "batchScopeNotPermitted": "Nur eine genehmigende Person auf Partnerebene kann Anfragen aus mehreren Organisationen gemeinsam entscheiden. Entscheiden Sie die Anfragen jeder Organisation einzeln.",
-    "driftedFromBatch": "Diese Anfrage hat sich geändert und muss einzeln entschieden werden."
+    "driftedFromBatch": "Diese Anfrage hat sich geändert und muss einzeln entschieden werden.",
+    "notWaiting": "Diese Anfrage wartet nicht mehr auf Ihre Entscheidung."
   },
   "mfaCode": {
     "label": "Code aus Ihrer Authenticator-App",

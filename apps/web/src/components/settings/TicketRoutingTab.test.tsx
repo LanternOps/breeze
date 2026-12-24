@@ -37,6 +37,7 @@ vi.mock('../../hooks/useDefaultOwnerScope', () => ({
 }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => ({ scope: claimsState.scope, orgId: claimsState.orgId, partnerId: 'p-1' }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: claimsState.scope, orgId: claimsState.orgId, partnerId: 'p-1' } }),
   loginPathWithNext: () => '/login',
 }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));

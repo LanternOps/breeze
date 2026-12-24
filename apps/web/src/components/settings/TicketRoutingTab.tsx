@@ -6,7 +6,7 @@ import type { TicketRoutingRule } from '@breeze/shared';
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useDefaultOwnerScope } from '../../hooks/useDefaultOwnerScope';
-import { getJwtClaims, loginPathWithNext } from '../../lib/authScope';
+import { useJwtClaims, loginPathWithNext } from '../../lib/authScope';
 import { handleActionError, runAction } from '../../lib/runAction';
 import { useHashState } from '../../lib/useHashState';
 import { navigateTo } from '@/lib/navigation';
@@ -38,8 +38,8 @@ export default function TicketRoutingTab() {
   // permission to author partner-wide state.
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide) !== false;
   const showOwnerScope = isPartnerScope && canManagePartnerWide;
-  const claims = getJwtClaims();
-  const forcedOrgId = claims.scope === 'organization' ? claims.orgId ?? null : null;
+  const jwt = useJwtClaims();
+  const forcedOrgId = jwt.status === 'resolved' && jwt.claims.scope === 'organization' ? jwt.claims.orgId : null;
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
   const storeOrgs = useOrgStore((s) => s.organizations);
   const defaultOrgId = forcedOrgId ?? currentOrgId ?? '';

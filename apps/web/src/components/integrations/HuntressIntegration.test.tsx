@@ -20,6 +20,7 @@ vi.mock("../../stores/auth", () => ({
 
 vi.mock("../../lib/authScope", () => ({
   getJwtClaims: vi.fn(),
+  useJwtClaims: () => ({ status: "resolved", claims: getJwtClaims() }),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);

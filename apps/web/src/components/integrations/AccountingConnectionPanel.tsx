@@ -10,7 +10,7 @@ import {
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { navigateTo } from "@/lib/navigation";
-import { loginPathWithNext, getJwtClaims } from "../../lib/authScope";
+import { loginPathWithNext, useJwtClaims } from "../../lib/authScope";
 import { usePermissions } from "../../lib/permissions";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { showToast } from "../shared/Toast";
@@ -125,8 +125,8 @@ export default function AccountingConnectionPanel({ provider, onConnectionChange
   // Full product name — only "connectDescription" has ever said "QuickBooks
   // Online" rather than the shorter brand name (R10).
   const productName = ACCOUNTING_PROVIDER_PRODUCT_NAMES[provider];
-  const claims = getJwtClaims();
-  const isOrgScoped = claims.scope === "organization";
+  const jwt = useJwtClaims();
+  const isOrgScoped = jwt.status === "resolved" && jwt.claims.scope === "organization";
   /**
    * Both direction-of-travel switches are the same authority the invoice-push
    * routes require, and `PATCH /accounting/:provider/settings` now 403s without
