@@ -1096,6 +1096,38 @@ func TestRecoveryLinks_TheFolderOfALateLinkComesEarly(t *testing.T) {
 	})
 }
 
+// Content can come through a link of the machine to a folder that other
+// content brings, also if that has to wait for a link itself. A folder that
+// comes with the backup is not named as a created one.
+func TestRecoveryLinks_ContentWaitsForAFolder(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		for _, recorded := range []bool{false, true} {
+			root := t.TempDir()
+			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+			m := ownersOnMachine(t)
+			m.folder(t, at("system"), systemOwner)
+			m.link(t, at("new"), at("alias"), systemOwner)
+			entries := []ownedEntry{
+				{path: root, mode: 0o755},
+				{path: at("alias/u/x"), content: "x", uid: -1},
+				{path: at("new/u/a"), link: at("system"), uid: testUser},
+				{path: at("new/u/a/y"), content: "y", uid: -1},
+			}
+			if recorded {
+				entries = append(entries, ownedEntry{path: at("alias"), link: at("new")})
+			}
+			res := recoverOwned(t, attested, order(entries)...)
+			if res.Status != "completed" || strings.Contains(strings.Join(res.Warnings, "\n"), "were created") {
+				t.Fatalf("recorded %v: %+v", recorded, res)
+			}
+			wantFile(t, at("new/u/x"), "x")
+			wantFile(t, at("new/u/a/y"), "y")
+			wantNothingIn(t, at("system"))
+		}
+	})
+}
+
 // An empty folder where a link comes late makes room for a file that is
 // recorded under another name of that place.
 func TestRecoveryLinks_AFileWhereALinkComesLate(t *testing.T) {

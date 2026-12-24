@@ -243,6 +243,7 @@ func (r *recoveryLinks) look(parent string) {
 	}
 	r.seenWait = r.mayWait
 	r.seenParent, r.barrier, r.linkToCome, r.passed, r.onWay = parent, "", false, nil, nil
+	var onTheWay []string
 	r.seenFolder, _ = follow(parent, func(place string) error {
 		if r.mayWait && r.toCome(place) {
 			r.linkToCome = true
@@ -252,6 +253,7 @@ func (r *recoveryLinks) look(parent string) {
 		if err != nil || !isLink(place, info) {
 			return nil
 		}
+		onTheWay = append(onTheWay, place)
 		if links := r.belongAt(place); len(links) > 0 && !r.follows(place, r.passes) && !r.replaceAt(place) {
 			leads, _ := os.Readlink(place)
 			r.barrier = fmt.Sprintf("the link %s leads to %s, and content goes through a link only if it belongs to the system or leads to a folder of its owner. To get this content, recover it to another folder", links[0].orig, leads)
@@ -280,6 +282,14 @@ func (r *recoveryLinks) look(parent string) {
 			return nil
 		})
 		r.linkToCome = errors.Is(err, errLinkToCome)
+	}
+	if r.mayWait && r.barrier == "" && !r.linkToCome {
+		// No folder is created through a link that leads nowhere, but another
+		// entry can bring the folder.
+		r.linkToCome = slices.ContainsFunc(onTheWay, func(link string) bool {
+			_, err := os.Stat(link)
+			return os.IsNotExist(err)
+		})
 	}
 }
 
@@ -325,7 +335,8 @@ func (r *recoveryLinks) openWay(f manifestFile) {
 }
 
 // mustWait reports whether the way to the entry f passes a link that is still
-// to come. Without it the entry would end in another place, or nowhere.
+// to come, or one whose folder is. Without it the entry would end in another
+// place, or nowhere.
 func (r *recoveryLinks) mustWait(f manifestFile) bool {
 	_, rt, ok := r.place(f)
 	if !ok || rt.mapped {
