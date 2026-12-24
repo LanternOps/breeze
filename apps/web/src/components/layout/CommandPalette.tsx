@@ -365,6 +365,7 @@ export default function CommandPalette() {
   const recentPages = useRecentsStore((s) => s.pages);
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const permissions = useAuthStore((s) => s.user?.permissions);
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const fullPartnerAccess = useFullPartnerAccess();
   // #11803: the palette searches every customer the user can access. The
@@ -646,8 +647,9 @@ export default function CommandPalette() {
     aiForOfficeEnabled,
     wispEnabled,
     serviceManagementMode,
+    canManagePartnerWide,
     previewFeatures,
-  }), [isPlatformAdmin, permissions, scope, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
+  }), [isPlatformAdmin, permissions, canManagePartnerWide, scope, toolSourcesEnabled, flowsEnabled, aiForOfficeEnabled, wispEnabled, serviceManagementMode, previewFeatures]);
 
   // Pages and settings results are built client-side from the sidebar nav, the
   // settings catalogue (#8365) and the Partner Settings sections (#12210,

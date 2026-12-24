@@ -153,11 +153,11 @@ function restoreTone(status: string): RestoreTone {
 }
 
 const RESTORE_TONES: Record<RestoreTone, { className: string; Icon: typeof CheckCircle2 }> = {
-  success: { className: 'bg-success/10 text-success', Icon: CheckCircle2 },
-  running: { className: 'bg-primary/10 text-primary', Icon: Clock3 },
-  destructive: { className: 'bg-destructive/10 text-destructive', Icon: XCircle },
+  success: { className: 'bg-success/10 text-success-ink', Icon: CheckCircle2 },
+  running: { className: 'bg-primary/10 text-primary-ink', Icon: Clock3 },
+  destructive: { className: 'bg-destructive/10 text-destructive-ink', Icon: XCircle },
   neutral: { className: 'bg-muted text-muted-foreground', Icon: XCircle },
-  warning: { className: 'bg-warning/10 text-warning', Icon: AlertTriangle },
+  warning: { className: 'bg-warning/10 text-warning-ink', Icon: AlertTriangle },
 };
 
 function formatTimestamp(value?: string | null): string {
@@ -688,7 +688,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
       </div>
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -708,14 +708,14 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
         />
       )}
       {restoreError && (
-        <div role="alert" data-testid="restore-refusal" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div role="alert" data-testid="restore-refusal" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {restoreError}
         </div>
       )}
       {restoreSuccess && (
         <div
           data-testid="restore-success-banner"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink"
         >
           <span>{restoreSuccess}</span>
           <button
@@ -978,7 +978,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                   {alternateIsRoot && (
                     <div
                       data-testid="restore-root-target-warning"
-                      className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300"
+                      className="space-y-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-ink"
                     >
                       <p className="flex items-start gap-2">
                         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -1030,7 +1030,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                       className={cn(
                         'mt-2 rounded-md border px-2 py-1.5 text-xs',
                         secondFactorMissing
-                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                          ? 'border-warning/40 bg-warning/10 text-warning-ink'
                           : 'border-muted bg-muted/40 text-muted-foreground'
                       )}
                     >
@@ -1064,7 +1064,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                       : t('restoreWizard.alternatePathReview', { path: alternatePath.trim() || t('restoreWizard.noPathEntered') })}
                   </p>
                   {alternateIsRoot && overwriteOriginals ? (
-                    <p data-testid="restore-review-overwrites-originals" className="mt-2 text-xs font-medium text-amber-800 dark:text-amber-300">
+                    <p data-testid="restore-review-overwrites-originals" className="mt-2 text-xs font-medium text-warning-ink">
                       {t('restoreWizard.reviewOverwritesOriginals')}
                     </p>
                   ) : null}
@@ -1202,7 +1202,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                 </div>
 
                 {latestKnownRestore.errorSummary ? (
-                  <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                  <div className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive-ink">
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>{latestKnownRestore.errorSummary}</span>
@@ -1212,7 +1212,7 @@ export default function RestoreWizard({ orgId, initialSnapshotId, initialSelecte
                 ) : null}
 
                 {Array.isArray(latestKnownRestore.resultDetails?.warnings) && latestKnownRestore.resultDetails.warnings.length > 0 ? (
-                  <div className="rounded-md border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-warning">
+                  <div className="rounded-md border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-warning-ink">
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <div>

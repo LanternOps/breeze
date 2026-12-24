@@ -3,7 +3,6 @@
 // Copied from DeviceList.tsx's local helpers (they are closures there, not
 // exports): metricBar, the battery tooltip, reliability bands, serverHost.
 import type { ReactNode } from 'react';
-import { deviceRoleLabel } from '@breeze/shared';
 import type { TFunction } from 'i18next';
 import { Battery, BatteryCharging, BatteryWarning, Plug } from 'lucide-react';
 import type {
@@ -180,7 +179,7 @@ export function classCell(env: CellEnv, row: DeviceRow): ReactNode {
 /** Type is the asset type of a non-agent row, which the summary does not carry yet. */
 export function typeCell(env: CellEnv, row: DeviceRow): ReactNode {
   if (row.class === 'agent' || !row.assetType) return <span className="whitespace-nowrap">{NOT_APPLICABLE}</span>;
-  return <span className="whitespace-nowrap text-muted-foreground">{deviceRoleLabel(row.assetType)}</span>;
+  return <span className="whitespace-nowrap text-muted-foreground">{getDeviceRoleLabel(row.assetType)}</span>;
 }
 
 export function organizationCell(row: DeviceRow): ReactNode {

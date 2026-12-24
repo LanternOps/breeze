@@ -25,6 +25,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
   const { t } = useTranslation(['common', 'pages', 'settings']);
   const isPlatformAdmin = useAuthStore((s) => s.user?.isPlatformAdmin === true);
   const permissions = useAuthStore((s) => s.user?.permissions);
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide);
   const serviceManagementMode = useOrgStore((s) => s.serviceManagementMode);
   const autopayEnabled = useAutopayEnabled();
   const wispEnabled = useWispEnabled();
@@ -54,6 +55,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
       aiForOfficeEnabled: false,
       wispEnabled,
       serviceManagementMode,
+      canManagePartnerWide,
       loadedExtensions,
       previewFeatures,
     };
@@ -65,7 +67,7 @@ export default function SettingsCatalog({ group }: { group?: SettingsGroup } = {
         description: e.descriptionKey ? t(/* i18n-dynamic */ e.descriptionKey, { defaultValue: '' }) : '',
       }))
       .filter((e) => !q || `${e.title} ${e.description}`.toLowerCase().includes(q));
-  }, [isPlatformAdmin, permissions, scope, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, previewFeatures, group, query, t]);
+  }, [isPlatformAdmin, permissions, canManagePartnerWide, scope, serviceManagementMode, toolSourcesEnabled, flowsEnabled, autopayEnabled, wispEnabled, loadedExtensions, previewFeatures, group, query, t]);
 
   return (
     <div className="space-y-6" data-testid="settings-catalog">

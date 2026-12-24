@@ -1816,7 +1816,8 @@
       "fixedAtFirstSave": "Yöneten ve Dayandığı politika, politika ilk kez kaydedilirken sabitlenir.",
       "fixedNote": "Yöneten ve Dayandığı politika, bu politika ilk kez kaydedilirken sabitlendi.",
       "firstSaveFailed": "Politika Etkin değil olarak kaydedildi ve hiçbir cihaza uygulanmıyor, ancak {{feature}} kaydedilmedi. Aşağıdaki sorunu düzeltip yeniden kaydedin.",
-      "savedInactiveToast": "Etkin değil olarak kaydedildi. Henüz hiçbir cihaza uygulanmıyor."
+      "savedInactiveToast": "Etkin değil olarak kaydedildi. Henüz hiçbir cihaza uygulanmıyor.",
+      "noPermission": "Rolünüz yapılandırma ilkelerini okuyabilir ancak oluşturamaz."
     },
     "activation": {
       "drawerTitle": "Bu politikayı etkinleştir",
@@ -2153,7 +2154,7 @@
       "policySwitchedOnNoCheck": "{{name}} yeniden etkin, ancak cihazlarının denetimi zamanlanmadı. Denetimi listeden başlatın."
     },
     "deploymentList": {
-      "running": "Koşuyor",
+      "running": "Çalışıyor",
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "paused": "Duraklatıldı",
@@ -2161,7 +2162,7 @@
       "deployments": "Dağıtımlar",
       "monitorProgressAndManageDeploymentWorkflows": "İlerlemeyi izleyin ve dağıtım iş akışlarını yönetin.",
       "allStatuses": "Tüm durumlar",
-      "running2": "Koşuyor",
+      "running2": "Çalışıyor",
       "completed2": "Tamamlandı",
       "failed2": "Başarısız",
       "paused2": "Duraklatıldı",

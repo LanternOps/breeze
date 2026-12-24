@@ -6658,7 +6658,7 @@
     "save": "Speichern",
     "cancel": "Abbrechen",
     "responseMinutes": "{{count}}m Antwort",
-    "resolveMinutes": "{{count}}m Entschlossenheit",
+    "resolveMinutes": "Lösung {{count}} Min.",
     "hourlyRate": "{{rate}}/h",
     "categoryCreated": "Kategorie „{{name}}“ erstellt",
     "moveUp": "{{name}} nach oben verschieben",

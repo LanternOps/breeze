@@ -82,6 +82,8 @@ type Snapshot = {
   /** What the backup holds, from GET /backup/snapshots (absent on an older API). */
   backupType?: string | null;
   backupKind?: string | null;
+  /** The system of the device, for a backup that records no platform itself. */
+  deviceOs?: string | null;
   /** The run stored the system state and no files. */
   systemStateOnly?: boolean;
 };
@@ -620,12 +622,12 @@ export default function VMRestoreWizard({ orgId }: { orgId: string }) {
       {unattestedStepUp.prompt}
       {unanswered && !restoring && <RestoreStartUnknown start={unanswered} />}
       {restoreError && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {restoreError}
         </div>
       )}
       {restoreSuccess && (
-        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success">
+        <div className="rounded-md border border-success/40 bg-success/10 px-3 py-2 text-sm text-success-ink">
           {restoreSuccess}
         </div>
       )}

@@ -49,6 +49,7 @@ import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
 import { usePermissions } from '@/lib/permissions';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 import '../../lib/i18n';
@@ -203,6 +204,25 @@ export type BackupOverviewContentProps = {
   readAgain: number;
 };
 
+/** A failing device in the language of the person; null for another item and for an older API. */
+function backupFailingText(item: AttentionItem, t: TFunction<'backup'>): { title: string; description: string } | null {
+  if (item.kind !== 'backup_failing' || !item.problem || !item.at) return null;
+  const count = item.failures ?? 1;
+  const problem = {
+    failed: () => t('deviceBackupTab.lastBackupFailed'),
+    partial: () => t('backupOverviewContent.failing.partial'),
+    file_errors: () => t('backupOverviewContent.failing.fileErrors'),
+    failures: () => t('backupOverviewContent.failing.failures', { count }),
+    unsuccessful: () => t('backupOverviewContent.failing.unsuccessful', { count }),
+  }[item.problem]?.();
+  if (!problem) return null;
+  const date = formatTime(item.at);
+  const when = item.problem === 'file_errors'
+    ? t('backupOverviewContent.failing.completedAt', { date })
+    : t('backupOverviewContent.failing.lastUnsuccessful', { date });
+  return { title: `${item.deviceName}: ${problem}`, description: [item.reason, when].filter(Boolean).join(' · ') };
+}
+
 export default function BackupOverviewContent(props: BackupOverviewContentProps) {
   const { t } = useTranslation('backup');
   const {
@@ -276,7 +296,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
       )}
 
       {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -308,7 +328,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                   <span
                     className={cn(
                       'text-xs font-medium',
-                      changeType === 'positive' && 'text-success',
+                      changeType === 'positive' && 'text-success-ink',
                       changeType === 'negative' && 'text-destructive',
                       changeType === 'neutral' && 'text-muted-foreground'
                     )}
@@ -409,8 +429,8 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         job.status === 'cancelled'
                           ? 'text-muted-foreground'
                           : job.warning || job.status === 'completed'
-                          ? 'border-warning/20 bg-warning/5 text-warning'
-                          : 'border-destructive/20 bg-destructive/5 text-destructive'
+                          ? 'border-warning/20 bg-warning/5 text-warning-ink'
+                          : 'border-destructive/20 bg-destructive/5 text-destructive-ink'
                       )}>
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <BackupFailureCategoryBadge category={job.failureCategory} cause={job.failureCause} skipped={skipped} />
@@ -469,7 +489,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
               })
             )}
             {usageHistoryError ? (
-              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive">
+              <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive-ink">
                 {usageHistoryError}
               </div>
             ) : usageHistory.length === 0 ? (
@@ -579,9 +599,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         className={cn(
                           'h-4 w-4',
                           severity === 'critical' && 'text-destructive',
-                          severity === 'warning' && 'text-warning',
+                          severity === 'warning' && 'text-warning-ink',
                           severity === 'info' && 'text-muted-foreground',
-                          severity === 'success' && 'text-success'
+                          severity === 'success' && 'text-success-ink'
                         )}
                       />
                       {item.kind === 'destination_failing'
@@ -592,7 +612,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                           })
                         : item.kind === 'large_backup_in_parts'
                           ? `${item.deviceName}: ${t('parts.title')}`
-                          : item.title}
+                          : backupFailingText(item, t)?.title ?? item.title}
                     </div>
                     {item.kind === 'destination_failing' ? (
                       <>
@@ -616,7 +636,9 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                       </p>
                     ) : (
                       item.description && (
-                        <p className="mt-1 text-xs text-muted-foreground">{localizeIsoTimestamps(item.description)}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {backupFailingText(item, t)?.description ?? localizeIsoTimestamps(item.description)}
+                        </p>
                       )
                     )}
                   </div>

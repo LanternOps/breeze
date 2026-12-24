@@ -160,6 +160,30 @@
   }
 }
 
+/* The forms plugin paints these fields white, so in the dark theme a field
+   without a background class had nearly white text on white. Tailwind
+   puts the plugin's rule last in this layer, so `html` gives this one the
+   weight to win; a bg-* class, in the utilities layer, still beats both. */
+@layer base {
+  html input:where([type='text']),
+  html input:where(:not([type])),
+  html input:where([type='email']),
+  html input:where([type='url']),
+  html input:where([type='password']),
+  html input:where([type='number']),
+  html input:where([type='date']),
+  html input:where([type='datetime-local']),
+  html input:where([type='month']),
+  html input:where([type='search']),
+  html input:where([type='tel']),
+  html input:where([type='time']),
+  html input:where([type='week']),
+  html select,
+  html textarea {
+    background-color: hsl(var(--background));
+  }
+}
+
 @utility skeleton {
   /* Skeleton loading placeholder */
   @apply animate-pulse rounded bg-muted;

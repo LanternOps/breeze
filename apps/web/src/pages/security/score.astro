@@ -2,12 +2,15 @@
 import DashboardLayout from '../../layouts/DashboardLayout.astro';
 import ScoreDetailPage from '../../components/security/ScoreDetailPage';
 import Breadcrumbs from '../../components/layout/Breadcrumbs';
+import { tServer } from '../../lib/i18n/server';
+
+const locale = Astro.locals.locale;
 ---
 
 <DashboardLayout titleKey="titles.securityScore">
   <Breadcrumbs client:load items={[
-    { label: 'Security', href: '/security' },
-    { label: 'Score' }
+    { label: tServer(locale, 'titles.security'), href: '/security' },
+    { label: tServer(locale, 'titles.securityScore') }
   ]} />
   <ScoreDetailPage client:load />
 </DashboardLayout>

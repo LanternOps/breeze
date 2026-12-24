@@ -13,6 +13,7 @@ import OrgAutopayCard from './OrgAutopayCard';
 import { usePermissions } from '../../lib/permissions';
 import InheritedField from '../shared/InheritedField';
 import { useReportDirty } from '../settings/useReportDirty';
+import { useDiscardGuard } from '../settings/useDiscardGuard';
 
 const UNAUTHORIZED = () => void navigateTo('/login', { replace: true });
 
@@ -271,6 +272,12 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
     }
   }, [changingCurrency, selectedCurrency, currencyCode, orgId, t, closeCurrencyPanel, load]);
 
+  // The change reads the settings again, which replaces what was typed and not saved.
+  const { requestClose: requestCurrencyChange, discardDialog } = useDiscardGuard({
+    dirty: formState !== loadedForm,
+    onClose: () => void confirmCurrencyChange(),
+  });
+
   // Same 0–365 whole-day bounds as the shared validator and the DB CHECK.
   const termsTrimmed = termsDays.trim();
   const termsDaysInvalid = termsTrimmed !== ''
@@ -489,7 +496,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
                 {t('orgBillingSettings.currency.cancel')}
               </button>
               <button
-                type="button" onClick={() => void confirmCurrencyChange()} disabled={changingCurrency}
+                type="button" onClick={requestCurrencyChange} disabled={changingCurrency}
                 data-testid="org-billing-currency-confirm"
                 className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
@@ -641,6 +648,7 @@ export default function OrgBillingSettings({ orgId, onDirty }: Props) {
           {saving ? t('common:states.saving') : t('orgBillingSettings.saveButton')}
         </button>
       </div>
+      {discardDialog}
     </div>
   );
 }

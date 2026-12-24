@@ -638,6 +638,7 @@ const EXEMPT: Record<string, string> = {
   'services/helperPrincipalTokens.ts': 'credential lookup: joins the device bound to one issuance to verify its install, org and ownership epoch; selects no work targets',
   'services/userRiskScoring.ts': 'org-pinned: Devices queried by orgId from job data; upstream org scan requires organizationUsers rows, which holding orgs never have',
   'services/vmRestoreRebuildEngine.ts': 'request path: Human-initiated restore route/AI tool; orgId + rebuildHostDeviceId pre-authorized by caller',
+  'services/vmRestoreEligibility.ts': 'request path: reads the operating system of the devices whose backups a caller names or lists, already limited to the caller\'s org; selects no targets, and only narrows what can be restored',
   'services/vulnerabilityManagementReport.ts': 'org-pinned: Report scoped to one real org via service-deliverable occurrence; holding org has no deliverables',
   'services/vulnerabilityRemediation.ts': 'request path: Operator/AI tool remediates explicit device-finding ids under caller\'s auth org condition',
   'services/warrantyPolicyResolution.ts': 'derived: Caller-supplied deviceId; upstream selector already applies notParkedDeviceCondition',

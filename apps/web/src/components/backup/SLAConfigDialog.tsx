@@ -179,7 +179,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
         </div>
 
         {error && (
-          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <div className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
             {error}
           </div>
         )}
@@ -260,7 +260,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                 onClick={() => setScopeMode('devices')}
                 className={cn(
                   'rounded-md border px-3 py-1.5 text-xs font-medium transition',
-                  scopeMode === 'devices' ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'
+                  scopeMode === 'devices' ? 'border-primary bg-primary/10 text-primary-ink' : 'text-muted-foreground hover:text-foreground'
                 )}
               >
                 {t('sLAConfigDialog.devices')} </button>
@@ -269,7 +269,7 @@ export default function SLAConfigDialog({ config, onClose }: SLAConfigDialogProp
                 onClick={() => setScopeMode('groups')}
                 className={cn(
                   'rounded-md border px-3 py-1.5 text-xs font-medium transition',
-                  scopeMode === 'groups' ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:text-foreground'
+                  scopeMode === 'groups' ? 'border-primary bg-primary/10 text-primary-ink' : 'text-muted-foreground hover:text-foreground'
                 )}
               >
                 {t('sLAConfigDialog.deviceGroups')} </button>

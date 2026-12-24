@@ -673,7 +673,7 @@
       "disabled": "Devre Dışı",
       "queued": "Sıraya alındı",
       "ready": "Hazır",
-      "running": "Koşuyor",
+      "running": "Çalışıyor",
       "unknown": "Bilinmiyor"
     },
     "tabs": {

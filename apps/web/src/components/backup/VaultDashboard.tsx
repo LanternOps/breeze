@@ -11,6 +11,7 @@ import {
   Usb,
   XCircle,
 } from 'lucide-react';
+import { usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
@@ -45,25 +46,29 @@ type Vault = {
   lastSyncError?: string | null;
 };
 
-const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: string; label: string }> = {
-  syncing: { icon: RefreshCw, className: 'text-primary bg-primary/10', label: 'Syncing' },
-  completed: { icon: CheckCircle2, className: 'text-success bg-success/10', label: 'Completed' },
-  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10', label: 'Failed' },
-  never: { icon: Clock, className: 'text-muted-foreground bg-muted', label: 'Never synced' },
-};
+const statusConfig = {
+  syncing: { icon: RefreshCw, className: 'text-primary-ink bg-primary/10', labelKey: 'vaultDashboard.state.syncing' },
+  completed: { icon: CheckCircle2, className: 'text-success-ink bg-success/10', labelKey: 'vaultDashboard.state.completed' },
+  failed: { icon: XCircle, className: 'text-destructive-ink bg-destructive/10', labelKey: 'vaultDashboard.state.failed' },
+  never: { icon: Clock, className: 'text-muted-foreground bg-muted', labelKey: 'vaultDashboard.state.never' },
+} as const satisfies Record<VaultStatus, { icon: typeof CheckCircle2; className: string; labelKey: string }>;
 
-const typeConfig: Record<VaultType, { icon: typeof HardDrive; label: string; className: string }> = {
-  local: { icon: HardDrive, label: 'Local', className: 'bg-primary/10 text-primary' },
+const typeConfig = {
+  local: { icon: HardDrive, labelKey: 'deviceVaultStatus.types.local', className: 'bg-primary/10 text-primary-ink' },
   // A vault saved with the SMB share type before it was refused; the device
   // does not use it.
-  smb: { icon: Server, label: 'SMB (unsupported)', className: 'bg-warning/10 text-warning' },
-  usb: { icon: Usb, label: 'USB', className: 'bg-muted text-muted-foreground' },
-};
+  smb: { icon: Server, labelKey: 'vaultDashboard.smbUnsupported', className: 'bg-warning/10 text-warning-ink' },
+  usb: { icon: Usb, labelKey: 'deviceVaultStatus.types.usb', className: 'bg-muted text-muted-foreground' },
+} as const satisfies Record<VaultType, { icon: typeof HardDrive; className: string; labelKey: string }>;
 
 // ── Component ─────────────────────────────────────────────────────
 
 export default function VaultDashboard() {
   const { t } = useTranslation('backup');
+  const { can } = usePermissions();
+  // As the vault routes ask: a change belongs to the organization, a sync runs a command on the device.
+  const canChange = can('organizations', 'write');
+  const canSync = can('devices', 'execute');
   const [vaults, setVaults] = useState<Vault[]>([]);
   const [loading, setLoading] = useState(true);
   const [denied, setDenied] = useState(false);
@@ -229,9 +234,9 @@ export default function VaultDashboard() {
 
   return (
     <div className="space-y-6">
-      <MaturityBadge feature="backup_local_vault" variant="banner" disclaimer={"Local vault (local disk/USB) caching is in early access. Vault sync, retention, and fallback restore are functional but have not been tested across all storage configurations. Network shares are not supported as vaults."} />
+      <MaturityBadge feature="backup_local_vault" variant="banner" disclaimer={t('vaultDashboard.earlyAccess')} />
       {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -257,13 +262,15 @@ export default function VaultDashboard() {
       {/* Action Bar */}
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">{t('vaultDashboard.localVaults')}</h3>
-        <button
-          type="button"
-          onClick={handleAdd}
-          className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          {t('vaultDashboard.addVault')} </button>
+        {canChange && (
+          <button
+            type="button"
+            onClick={handleAdd}
+            className="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t('vaultDashboard.addVault')} </button>
+        )}
       </div>
 
       {/* Vault Table */}
@@ -286,7 +293,7 @@ export default function VaultDashboard() {
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.status')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.lastSync')}</th>
                   <th className="px-4 py-3 font-medium">{t('vaultDashboard.size')}</th>
-                  <th className="px-4 py-3 font-medium">{t('vaultDashboard.actions')}</th>
+                  {(canChange || canSync) && <th className="px-4 py-3 font-medium">{t('vaultDashboard.actions')}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -316,7 +323,7 @@ export default function VaultDashboard() {
                       <td className="px-4 py-3">
                         <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', tCfg.className)}>
                           <TypeIcon className="h-3 w-3" />
-                          {tCfg.label}
+                          {t(/* i18n-dynamic */ tCfg.labelKey)}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -328,7 +335,7 @@ export default function VaultDashboard() {
                         ) : (
                           <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', sCfg.className)}>
                             <StatusIcon className={cn('h-3 w-3', vault.status === 'syncing' && 'animate-spin')} />
-                            {sCfg.label}
+                            {t(/* i18n-dynamic */ sCfg.labelKey)}
                           </span>
                         )}
                       </td>
@@ -338,45 +345,53 @@ export default function VaultDashboard() {
                       <td data-testid="vault-size" className="px-4 py-3 text-muted-foreground">
                         {formatBytes(vault.sizeBytes, '--')}
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleSync(vault.id)}
-                            disabled={syncingId === vault.id || vault.active === false}
-                            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                          >
-                            {syncingId === vault.id ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <RefreshCw className="h-3 w-3" />
+                      {(canChange || canSync) && (
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-1">
+                            {canSync && (
+                              <button
+                                type="button"
+                                onClick={() => handleSync(vault.id)}
+                                disabled={syncingId === vault.id || vault.active === false}
+                                className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                              >
+                                {syncingId === vault.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="h-3 w-3" />
+                                )}
+                                {t('vaultDashboard.sync')} </button>
                             )}
-                            {t('vaultDashboard.sync')} </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEdit(vault)}
-                            className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
-                          >
-                            {t('vaultDashboard.edit')} </button>
-                          {vault.active === false ? (
-                            <button
-                              type="button"
-                              onClick={() => void setVaultActive(vault.id, true)}
-                              disabled={switchingId !== null}
-                              className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                            >
-                              {t('vaultDashboard.activate')} </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setDeactivating(vault)}
-                              disabled={switchingId !== null}
-                              className="rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
-                            >
-                              {t('vaultDashboard.deactivate')} </button>
-                          )}
-                        </div>
-                      </td>
+                            {canChange && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEdit(vault)}
+                                  className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted"
+                                >
+                                  {t('vaultDashboard.edit')} </button>
+                                {vault.active === false ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => void setVaultActive(vault.id, true)}
+                                    disabled={switchingId !== null}
+                                    className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+                                  >
+                                    {t('vaultDashboard.activate')} </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeactivating(vault)}
+                                    disabled={switchingId !== null}
+                                    className="rounded-md border px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50"
+                                  >
+                                    {t('vaultDashboard.deactivate')} </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}

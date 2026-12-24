@@ -2186,7 +2186,12 @@
     "noManagementToolsDetectedOnThis": "Aucun outil de gestion détecté sur cet appareil.",
     "scanWarnings": "Avertissements de balayage",
     "lastScanned": "Dernier scan :",
-    "scanDuration": "Durée de l’échographie :"
+    "scanDuration": "Durée de l’échographie :",
+    "toolStatus": {
+      "active": "Actif",
+      "installed": "Installé",
+      "unknown": "Inconnu"
+    }
   },
   "deviceMetricsChart": {
     "failedToLoadMetrics": "Impossible de charger les métriques",
@@ -2504,6 +2509,12 @@
       "target": "Cible",
       "type": "Type",
       "vendor": "Fournisseur"
+    },
+    "targets": {
+      "organization": "Organisation",
+      "site": "Site",
+      "group": "Groupe",
+      "device": "Appareil"
     }
   },
   "devicePlaybookHistory": {
@@ -2995,8 +3006,8 @@
       "bulkMaintenanceSuccess_other": "{{count}} appareils {{verb}} mode maintenance",
       "bulkPurgeFailed": "Échec de la suppression définitive : {{reason}}",
       "bulkPurgeNoneDeleted": "Aucun appareil n'a été supprimé. {{reasons}}",
-      "bulkPurgeSkipOther_one": "{{count}} ignoré, motif : {{code}}.",
-      "bulkPurgeSkipOther_other": "{{count}} ignorés, motif : {{code}}.",
+      "bulkPurgeSkipOther_one": "{{count}} ignoré : {{reason}}",
+      "bulkPurgeSkipOther_other": "{{count}} ignorés : {{reason}}",
       "bulkPurgeSkipUninstallNotConfirmed_one": "{{count}} ignoré, car son agent n'a jamais confirmé la désinstallation. Supprimez-le séparément depuis la page de l'appareil.",
       "bulkPurgeSkipUninstallNotConfirmed_other": "{{count}} ignorés, car leurs agents n'ont jamais confirmé la désinstallation. Supprimez-les un par un depuis la page de l'appareil.",
       "commandSent": "{{action}} envoyé à {{hostname}}",
@@ -3141,7 +3152,9 @@
       "removed": "supprimés",
       "invalidRelay": "avec une sélection de relais non valide",
       "policyNotReady": "bloqués par leur politique Wake-on-LAN (non prêts)",
-      "policyLookupFailed": "dont la politique Wake-on-LAN n’a pas pu être vérifiée — réessayer"
+      "policyLookupFailed": "dont la politique Wake-on-LAN n’a pas pu être vérifiée — réessayer",
+      "other": "n’ont pas pu être réveillés",
+      "notAssigned": "pas encore affectés à une organisation"
     },
     "linkGroup": {
       "spansGroups": "Ces appareils font déjà partie de groupes de liaison différents : {{names}}. Sélectionnez des appareils d’un seul groupe au plus, ou dissociez-en un d’abord.",
@@ -3160,6 +3173,24 @@
     "listOptions": {
       "collapseLinked": "Réduire les profils inactifs associés",
       "showRemoved": "Afficher les appareils retirés"
+    },
+    "bulkFailureReasons": {
+      "targetNotFound": "introuvables ou accès refusé",
+      "siteAccessDenied": "dans un site auquel vous n’avez pas accès",
+      "decommissioned": "supprimés",
+      "insertFailed": "n’ont pas pu être mis en file d’attente (erreur du serveur)",
+      "cancelled": "annulés avant que la commande n’atteigne l’appareil",
+      "agentUpgradeRequired": "nécessitent une version plus récente de l’agent",
+      "other": "La commande n’a pas pu être envoyée à l’appareil."
+    },
+    "purgeSkipReasons": {
+      "notFound": "n’est plus dans la liste.",
+      "notRemoved": "n’a pas été retiré au préalable. Seul un appareil retiré peut être supprimé définitivement.",
+      "uninstallPending": "la désinstallation de l’agent est toujours en attente.",
+      "siteAccessDenied": "vous n’avez pas accès au site.",
+      "changed": "l’appareil a changé entre-temps. Rechargez la liste.",
+      "backupProtected": "ses sauvegardes sont protégées.",
+      "other": "l’appareil n’a pas pu être supprimé."
     }
   },
   "filterAddDropdown": {

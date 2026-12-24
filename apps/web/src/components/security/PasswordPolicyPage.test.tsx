@@ -149,7 +149,7 @@ describe('PasswordPolicyPage on the shared device list', () => {
     render(<PasswordPolicyPage />);
     const pill = within(await table()).getByTestId(`password-compliant-${uuid(9)}`);
     expect(pill).toHaveTextContent(/^Unknown$/);
-    expect(pill.className).toContain('slate');
+    expect(pill.className).toContain('bg-muted');
   });
 
   it('no compliance percentage when no device was measured', async () => {

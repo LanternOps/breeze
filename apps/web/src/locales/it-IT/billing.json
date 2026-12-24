@@ -1197,7 +1197,8 @@
         "sectionAddedListStale": "Sezione aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
         "lineAddedListStale": "Riga aggiunta, ma non è stato possibile aggiornare l'elenco. Ricarica la pagina per vederla.",
         "saveExpiry": "Impossibile salvare la data di scadenza.",
-        "saveIntroNotes": "Impossibile salvare le note introduttive."
+        "saveIntroNotes": "Impossibile salvare le note introduttive.",
+        "atMostTwoDecimals": "Usa al massimo 2 decimali."
       },
       "image": {
         "alt": "Immagine del preventivo",

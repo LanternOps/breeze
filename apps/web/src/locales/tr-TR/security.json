@@ -681,7 +681,6 @@
     "medium": "Orta",
     "moreDevices": "+{{count}} daha fazla",
     "networkDefense": "Ağ savunması",
-    "noDataAvailable": "Veri yok",
     "noDevicesReportingYet": "Henüz rapor veren cihaz yok",
     "noRecommendationsRightNowKeepMonitoringFor": "Şu anda öneri yok. Yeni rehberlik için izlemeye devam edin.",
     "noWeakAdminAccountsDetected": "Zayıf yönetici hesabı algılanmadı.",
@@ -1001,8 +1000,8 @@
     "securityTrends": "Güvenlik Trendleri",
     "trend": "Trend",
     "unableToLoadTrendsData": "Trend verileri yüklenemiyor.",
-    "notMeasuredTitle": "Henüz nokta yok",
-    "notMeasuredDescription": "Bu dönemde puan kaydedilmedi. Çizgi ilk okumayla başlar.",
+    "notMeasuredTitle": "Bu dönemde hiçbir cihaz ölçülmedi",
+    "notMeasuredDescription": "Puan, bir cihaz güvenlik verilerini gönderdikten sonra görünür.",
     "value30Days": "30 Gün",
     "value7Days": "7 Gün",
     "value90Days": "90 Gün",
@@ -1768,7 +1767,7 @@
       "fetchScans": "Taramalar getirilemedi"
     },
     "duration": {
-      "running": "Koşuyor..."
+      "running": "Çalışıyor..."
     },
     "heading": "Taramalar",
     "actions": {

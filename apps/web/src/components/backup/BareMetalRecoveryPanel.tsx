@@ -458,7 +458,7 @@ export default function BareMetalRecoveryPanel({ orgId }: BareMetalRecoveryPanel
 
           {active.overdue && (
             <div
-              className="flex items-center gap-2 rounded border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-800"
+              className="flex items-center gap-2 rounded border border-warning/40 bg-warning/15 px-3 py-2 text-sm text-warning-ink"
               data-testid="bare-metal-recovery-overdue-notice"
             >
               <AlertTriangle className="h-4 w-4 shrink-0" />

@@ -29,6 +29,8 @@ import { DeviceCell } from "../shared/list";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { ThreatActionDialog, type ThreatActionRequest } from "./ThreatActionDialog";
 import { claimThreatRequests, releaseThreatRequests, threatRequestKey, useThreatRequests } from "./threatRequests";
+import { SEVERITY_CHIP } from "../shared/chipTones";
+
 type ThreatSeverity = "low" | "medium" | "high" | "critical";
 type ThreatStatus = "active" | "quarantined" | "removed";
 type Threat = {
@@ -45,15 +47,15 @@ type Threat = {
   filePath: string;
 };
 const severityBadge: Record<ThreatSeverity, string> = {
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 const statusBadge: Record<ThreatStatus, string> = {
-  active: "bg-red-500/15 text-red-700 border-red-500/30",
-  quarantined: "bg-amber-500/20 text-amber-800 border-amber-500/40",
-  removed: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+  active: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  quarantined: "bg-warning/15 text-warning-ink border-warning/40",
+  removed: "bg-success/15 text-success-ink border-success/40",
 };
 function formatDetectedAt(value: string, timezone?: string): string {
   const date = new Date(value);

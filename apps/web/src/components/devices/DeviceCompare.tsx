@@ -173,10 +173,11 @@ function ReadProgress({ message }: { message: string }) {
 
 /** Hidden feature (device_compare): the page mounts, and so fetches, only while the server previews it. */
 export default function DeviceCompare(props: DeviceCompareProps = {}) {
+  const { t } = useTranslation("devices");
   return (
     <FeatureGate feature="device_compare" mode="page">
       {/* Inside the gate: the not-found panel must not sit under a Devices / Compare trail. */}
-      <Breadcrumbs items={[{ label: 'Devices', href: '/devices' }, { label: 'Compare' }]} />
+      <Breadcrumbs items={[{ label: t('deviceDetailPage.devices'), href: '/devices' }, { label: t('deviceCompare.deviceComparison') }]} />
       <DeviceCompareContent {...props} />
     </FeatureGate>
   );

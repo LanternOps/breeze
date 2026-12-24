@@ -756,6 +756,20 @@ describe('ScriptAuthoringPage', () => {
       expect(putCalls('/partner/ai/script-policy')[1]).toMatchObject({ stepUpGrant: 'grant-1' });
     });
 
+    it('Enter in the code field saves, and a wrong code is said in words', async () => {
+      mockRoutes({ partner: partnerGetBody(true), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
+      mintStepUpGrant.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+      const { getByTestId } = renderPage();
+      await waitFor(() => expect(getByTestId('script-partner-save')).toBeInTheDocument());
+      fireEvent.click(getByTestId('script-partner-unattended-allowed'));
+      fireEvent.click(getByTestId('script-partner-save'));
+      await waitFor(() => expect(getByTestId('script-partner-stepup')).toBeInTheDocument());
+      const input = within(getByTestId('script-partner-stepup')).getByTestId('approver-stepup-code');
+      fireEvent.change(input, { target: { value: '123456' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => expect(getByTestId('script-partner-error')).toHaveTextContent(/^This code is wrong\./));
+    });
+
     it('binds a widening save of an already-allowed ceiling to the widening delta, and omits the unchanged switch', async () => {
       mockRoutes({ partner: partnerGetBody(true, PARTNER_POLICY_ALLOWED), partnerPutGated: true, usersMe: { mfaMethod: 'totp' }, passkeys: { passkeys: [] } });
       const { getByTestId } = renderPage();

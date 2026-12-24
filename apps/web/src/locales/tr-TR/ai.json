@@ -233,7 +233,7 @@
     "policyRefused": "Organizasyonunuzun onay politikası bu planı onaylamak için daha güçlü bir doğrulama gerektiriyor. Plan hâlâ bekliyor: Onaylar sayfasında onaylayın."
   },
   "aiToolCallCard": {
-    "running": "Koşuyor...",
+    "running": "Çalışıyor...",
     "failed": "Başarısız",
     "approvedRunning": "Onaylandı · çalışıyor",
     "approvedFailed": "Onaylandı · başarısız",
@@ -575,7 +575,7 @@
     "problem": "Sorun",
     "open": "Aç",
     "resolved": "Çözüldü",
-    "resolution": "Çözünürlük",
+    "resolution": "Çözüm",
     "resolutionRequired": "Çözüm için bir çözüm notu gereklidir.",
     "timeMinutes": "Süre (dak)",
     "timeMinutesAria": "Zaman (dakika)",

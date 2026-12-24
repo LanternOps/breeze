@@ -257,7 +257,7 @@ describe('ConfigPolicyList Features column (#2950)', () => {
 
 describe('ConfigPolicyList action buttons (#2950)', () => {
   it('gives each row action an accessible name that names the policy', () => {
-    render(<ConfigPolicyList policies={[orgOwned]} />);
+    render(<ConfigPolicyList policies={[orgOwned]} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
     expect(screen.getByTestId('config-policy-edit-button')).toHaveAccessibleName(
       'Edit: Default Workstation Policy',
@@ -268,7 +268,7 @@ describe('ConfigPolicyList action buttons (#2950)', () => {
   });
 
   it('addresses one row per policy so E2E can target a specific row by testid', () => {
-    render(<ConfigPolicyList policies={[partnerWide, orgOwned]} />);
+    render(<ConfigPolicyList policies={[partnerWide, orgOwned]} onEdit={vi.fn()} onDelete={vi.fn()} />);
 
     const rows = screen.getAllByTestId('config-policy-row');
     expect(rows).toHaveLength(2);

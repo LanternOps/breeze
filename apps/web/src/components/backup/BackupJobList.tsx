@@ -144,23 +144,23 @@ const statusConfig: Record<JobStatus, { icon: typeof CheckCircle2; className: st
   checkpointed: { icon: Save, className: 'text-primary-ink bg-primary/10' },
   completed: {
     icon: CheckCircle2,
-    className: 'text-success bg-success/10'
+    className: 'text-success-ink bg-success/10'
   },
   running: {
     icon: Loader2,
-    className: 'text-primary bg-primary/10'
+    className: 'text-primary-ink bg-primary/10'
   },
   failed: {
     icon: XCircle,
-    className: 'text-destructive bg-destructive/10'
+    className: 'text-destructive-ink bg-destructive/10'
   },
   partial: {
     icon: AlertTriangle,
-    className: 'text-warning bg-warning/10'
+    className: 'text-warning-ink bg-warning/10'
   },
   completed_with_errors: {
     icon: AlertTriangle,
-    className: 'text-warning bg-warning/10'
+    className: 'text-warning-ink bg-warning/10'
   },
   queued: {
     icon: Clock,
@@ -590,7 +590,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
               <span
                 data-testid="backup-job-failed-count"
                 title={t('backupJobList.failedFilesTooltip')}
-                className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning"
+                className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning-ink"
               >
                 <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('backupJobList.failedCount', { count: job.errorCount })}
@@ -605,7 +605,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
               <span
                 data-testid="backup-job-writer-wait"
                 title={t('backupJobList.writerWaitExplain')}
-                className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary"
+                className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-1 text-xs font-medium text-primary-ink"
               >
                 <Clock className="h-3.5 w-3.5" aria-hidden="true" />
                 {waitLabel}
@@ -615,7 +615,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
               <span
                 data-testid="backup-job-stalled"
                 title={t('backupJobList.stalledTooltip', { minutes: stalledMinutes })}
-                className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning"
+                className="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning/10 px-2 py-1 text-xs font-medium text-warning-ink"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
                 {t('backupJobList.stalled')}
@@ -696,7 +696,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
                 className={cn(
                   'inline-flex items-center gap-1 text-xs font-medium',
                   job.errorSeverity === 'error' && 'text-destructive',
-                  job.errorSeverity === 'warning' && 'text-warning',
+                  job.errorSeverity === 'warning' && 'text-warning-ink',
                   job.errorSeverity === 'neutral' && 'text-muted-foreground'
                 )}
               >
@@ -727,7 +727,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       </div>
 
       {error && jobs.length > 0 && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive-ink">
           {error}
         </div>
       )}
@@ -911,7 +911,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
                     data-testid="backup-job-files-not-backed-up"
                     className="mt-4 rounded-md border border-warning/40 bg-warning/10 p-3"
                   >
-                    <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-warning">
+                    <p className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-warning-ink">
                       <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                       {t('backupJobList.filesNotBackedUp', { count: job.errorCount })}
                     </p>
@@ -941,7 +941,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
                     <pre
                       className={cn(
                         'mt-1 whitespace-pre-wrap break-words rounded-md border bg-background px-3 py-2 text-xs',
-                        job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning' : 'text-foreground'
+                        job.errorSeverity === 'warning' && detailText ? 'border-warning/40 text-warning-ink' : 'text-foreground'
                       )}
                     >
                       {detailText ?? 'No error log recorded.'}

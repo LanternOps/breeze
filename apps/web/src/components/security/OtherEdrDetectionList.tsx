@@ -26,21 +26,22 @@ import { edrDetectionToIncident } from "../../lib/incidents";
 import { DeviceCell } from "../shared/list";
 import { severityLabel, threatStatusLabel } from "./securityLabels";
 import { usePromotion } from "./usePromotion";
+import { SEVERITY_CHIP } from "../shared/chipTones";
 
 const PAGE_SIZE = 50;
 
 const severityBadge: Record<string, string> = {
-  info: "bg-slate-500/15 text-slate-700 border-slate-500/30",
-  low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
-  medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
-  high: "bg-orange-500/20 text-orange-700 border-orange-500/40",
-  critical: "bg-red-500/20 text-red-700 border-red-500/40",
+  info: SEVERITY_CHIP.info,
+  low: SEVERITY_CHIP.low,
+  medium: SEVERITY_CHIP.medium,
+  high: SEVERITY_CHIP.high,
+  critical: SEVERITY_CHIP.critical,
 };
 const statusBadge: Record<string, string> = {
-  open: "bg-red-500/15 text-red-700 border-red-500/30",
-  in_progress: "bg-blue-500/15 text-blue-700 border-blue-500/30",
-  mitigated: "bg-amber-500/20 text-amber-800 border-amber-500/40",
-  resolved: "bg-emerald-500/20 text-emerald-700 border-emerald-500/40",
+  open: "bg-destructive/15 text-destructive-ink border-destructive/30",
+  in_progress: "bg-primary/15 text-primary-ink border-primary/30",
+  mitigated: "bg-warning/15 text-warning-ink border-warning/40",
+  resolved: "bg-success/15 text-success-ink border-success/40",
 };
 const neutralBadge = "bg-muted text-muted-foreground border-border";
 
@@ -75,8 +76,8 @@ function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
             className={cn(
               "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
               p.connectionStatus === "connected"
-                ? "bg-emerald-500/20 text-emerald-700 border-emerald-500/40"
-                : "bg-red-500/15 text-red-700 border-red-500/30",
+                ? "bg-success/15 text-success-ink border-success/40"
+                : "bg-destructive/15 text-destructive-ink border-destructive/30",
             )}
           >
             {t(
@@ -305,7 +306,7 @@ export default function OtherEdrDetectionList({
         <div
           role="status"
           data-testid="other-edr-coverage-banner"
-          className="rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-sm text-blue-900 dark:text-blue-200"
+          className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-sm text-primary-ink"
         >
           <div className="flex items-center gap-2 font-medium">
             <Info className="h-4 w-4" />

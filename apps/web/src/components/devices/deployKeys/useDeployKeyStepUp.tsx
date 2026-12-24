@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ActionError, handleActionError } from '../../../lib/runAction';
 import { mintStepUpGrant } from '../../../lib/mfaStepUp';
 import { stepUpErrorMessage } from '../../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../../lib/submitOnEnter';
 import { discoverReauthTier, ReauthDiscoveryError } from '../../../lib/reauthTier';
 import type { ReauthTier } from '../../settings/StepUpPrompt';
 import '../../../lib/i18n';
@@ -169,12 +170,7 @@ export function useDeployKeyStepUp(testIdPrefix: string, introKey = 'deployKeys.
             maxLength={6}
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return;
-              // The key form around this prompt must not be sent instead.
-              event.preventDefault();
-              if (code.length === 6) void confirm();
-            }}
+            onKeyDown={submitOnEnter(code.length === 6, () => void confirm())}
             disabled={busy}
           />
         </label>

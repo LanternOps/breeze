@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { i18n, loadLocale } from '../../lib/i18n';
 import { formatTimeAgo } from '../../lib/formatTime';
 import { fetchWithAuth } from '../../stores/auth';
-import { getDeviceRoleSourceLabel } from '../../lib/deviceRoles';
+import { DEVICE_ROLES, getDeviceRoleLabel, getDeviceRoleSourceLabel } from '../../lib/deviceRoles';
 import { familyLabel } from './anomalyEpisodeSentence';
 import DeviceActivityFeed from './DeviceActivityFeed';
 import DeviceComplianceTab from './DeviceComplianceTab';
@@ -15,6 +15,13 @@ import DeviceHardwareInventory from './DeviceHardwareInventory';
 import DeviceIpHistoryTab from './DeviceIpHistoryTab';
 import DeviceLogsTab from './DeviceLogsTab';
 import DeviceOneDriveTab from './DeviceOneDriveTab';
+import DeviceManagementTab from './DeviceManagementTab';
+import DeviceOverviewState from './DeviceOverviewState';
+import DevicePeripheralsTab from './DevicePeripheralsTab';
+import DeviceTimeSection from './time/DeviceTimeSection';
+import { view as timeView } from './time/fixtures';
+import BackupVerificationTab from '../backup/BackupVerificationTab';
+import DeviceBackupTab from '../backup/DeviceBackupTab';
 import DeviceVaultStatus from '../backup/DeviceVaultStatus';
 import Breadcrumbs from '../layout/Breadcrumbs';
 
@@ -116,9 +123,11 @@ describe('the device record speaks the operator language', () => {
   });
 
   it('Backup vault: states', async () => {
-    answer({ '/backup/vault': { data: [{ id: 'v1', deviceId: 'd1', isActive: true, lastSyncStatus: null, lastSyncAt: null, vaultPath: 'D:/v' }] } });
+    answer({ '/backup/vault': { data: [{ id: 'v1', deviceId: 'd1', isActive: true, lastSyncStatus: null, lastSyncAt: null, vaultPath: 'D:/v', vaultType: 'local' }] } });
     const text = await shown(<DeviceVaultStatus deviceId="d1" />, /Noch nie synchronisiert/);
     expect(text).not.toContain('Never synced');
+    expect(text).toContain('Lokaler Datenträger');
+    expect(text).not.toMatch(/Typ ?local/);
   });
 
   it('OneDrive: states, folders and headings', async () => {
@@ -132,6 +141,75 @@ describe('the device record speaks the operator language', () => {
       expect(document.body).toHaveTextContent(text);
     }
     expect(document.body).not.toHaveTextContent(/Signed in|Desktop|None|Unknown|Reported/);
+  });
+
+  it('Overview: the severity of an open alert', async () => {
+    answer({ '/alerts': { data: [
+      { id: 'a1', title: 'Disk full', severity: 'critical' }, { id: 'a2', title: 'CPU', severity: 'medium' },
+    ] } });
+    const text = await shown(<DeviceOverviewState deviceId="d1" status="online" lastSeen={HOUR_AGO} onOpenTab={vi.fn()} />, /Disk full/);
+    expect(text).toContain('Kritisch');
+    expect(text).toContain('Mittel');
+    expect(text).not.toMatch(/critical|medium/i);
+  });
+
+  it('Backup: how a job was started and what a check was', async () => {
+    const job = { deviceId: 'd1', status: 'completed', startedAt: HOUR_AGO, completedAt: HOUR_AGO, totalSize: 1, errorCount: 0 };
+    answer({
+      '/backup/status/d1': { data: { protected: true, lastSuccessAt: HOUR_AGO } },
+      '/backup/jobs': { data: [{ ...job, id: 'j1', type: 'manual' }, { ...job, id: 'j2', type: 'scheduled' }] },
+    });
+    const text = await shown(<DeviceBackupTab deviceId="d1" />, /Manuell gestartet/);
+    expect(text).toContain('Geplant');
+    expect(text).toContain('Auftragsverlauf');
+    expect(text).not.toMatch(/manual|scheduled|Berufsverlauf/);
+  });
+
+  it('Backup checks: the kind of a check', async () => {
+    const check = { deviceId: 'd1', status: 'passed', startedAt: HOUR_AGO, completedAt: HOUR_AGO, filesVerified: 1, filesFailed: 0, details: {} };
+    answer({ '/backup/verifications': { data: [{ ...check, id: 'v1', verificationType: 'integrity' }, { ...check, id: 'v2', verificationType: 'test_restore' }] } });
+    const text = await shown(<BackupVerificationTab deviceId="d1" />, /Integritätsprüfung/);
+    const cells = Array.from(document.querySelectorAll('tbody')).map((b) => b.textContent).join(' ');
+    expect(cells).toContain('Integritätsprüfung');
+    expect(cells).toContain('Testwiederherstellung');
+    expect(text).not.toMatch(/integrity|test restore|Testen Sie die Wiederherstellung/i);
+  });
+
+  it('Peripherals: the class and the target of a policy', async () => {
+    answer({
+      '/peripherals/devices/d1/effective': { data: [{ id: 'p1', name: 'P', deviceClass: 'all_usb', action: 'block', targetType: 'organization' }] },
+      '/peripherals/activity': { data: [] },
+    });
+    const text = await shown(<DevicePeripheralsTab deviceId="d1" />, /Alle USB-Geräte/);
+    expect(text).toContain('Organisation');
+    expect(text).not.toMatch(/all usb|organization/);
+  });
+
+  it('Management: the state of a tool', async () => {
+    answer({ '/management-posture': { deviceId: 'd1', hostname: 'h', collected: true, posture: {
+      collectedAt: HOUR_AGO, scanDurationMs: 1, identity: { joinType: 'none', azureAdJoined: false, domainJoined: false, workplaceJoined: false, source: 'x' },
+      categories: { rmm: [{ name: 'Tool A', status: 'active' }, { name: 'Tool B', status: 'installed' }] },
+    } } });
+    const text = await shown(<DeviceManagementTab deviceId="d1" />, /Tool A/);
+    expect(text).toContain('Aktiv');
+    expect(text).toContain('Installiert');
+    expect(text).not.toMatch(/active|installed/);
+  });
+
+  it('Time: a value without a word is shown as it was reported, never as a key', async () => {
+    const data = timeView();
+    answer({ '/time': { ...data, status: { ...data.status, sourceKind: 'brand_new_kind' } } });
+    const text = await shown(<DeviceTimeSection deviceId="d1" />, /brand_new_kind/);
+    expect(text).not.toContain('timeSync.values');
+  });
+
+  it('the device roles', () => {
+    expect(getDeviceRoleLabel('workstation')).toBe('Arbeitsplatz');
+    for (const role of DEVICE_ROLES) {
+      expect(getDeviceRoleLabel(role)).toBe(i18n.t(`devices:deviceList.roles.${role}`));
+    }
+    expect(getDeviceRoleLabel('website')).toBe('Website');
+    expect(getDeviceRoleLabel('something_new')).toBe('something_new');
   });
 
   it('shared words: role source, metric names, breadcrumbs', () => {

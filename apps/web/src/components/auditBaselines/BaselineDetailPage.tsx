@@ -109,8 +109,8 @@ export default function BaselineDetailPage({ baselineId }: Props) {
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
                 baseline.isActive
-                  ? 'bg-green-500/15 text-green-700 border-green-500/30'
-                  : 'bg-gray-500/15 text-gray-600 border-gray-500/30'
+                  ? 'bg-success/15 text-success-ink border-success/30'
+                  : 'bg-muted text-foreground/70 dark:text-muted-foreground border-border'
               )}
             >
               {baseline.isActive

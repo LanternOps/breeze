@@ -14,7 +14,7 @@ import { fetchWithAuth } from '../../stores/auth';
 vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => null }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
-  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: null }),
+  useAuthStore: (sel: (s: unknown) => unknown) => sel({ user: { permissions: [{ resource: '*', action: '*' }] } }),
 }));
 vi.mock('../../stores/orgStore', () => {
   const read = () => ({ currentOrgId: 'org-1', organizations: [{ id: 'org-1', name: 'Acme Corp' }] });

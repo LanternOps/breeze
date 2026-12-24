@@ -152,7 +152,7 @@ export default function RuleSetEditor({
     return (
       <div data-testid="rule-set-editor" className="py-10">
         {errorKind === "other" ? (
-          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink">
             <span>{loadError}</span>
             <button
               type="button"
@@ -383,7 +383,7 @@ export default function RuleSetEditor({
         <div
           data-testid="rule-set-refresh-error"
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive-ink"
         >
           <span>{t("detectionRules.editor.refreshFailed")}</span>
           <button
@@ -401,7 +401,7 @@ export default function RuleSetEditor({
         <div
           data-testid="rule-set-publish-banner"
           role="status"
-          className="flex gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800"
+          className="flex gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-sm text-warning-ink"
         >
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="space-y-1">

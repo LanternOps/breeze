@@ -53,7 +53,7 @@
   "slaTimers": {
     "title": "SLA",
     "firstResponse": "İlk yanıt",
-    "resolution": "Çözünürlük",
+    "resolution": "Çözüm",
     "state": {
       "met": "Buluştuk",
       "notMet": "Karşılanılmadı",
@@ -606,7 +606,7 @@
     "source": "Kaynak",
     "dueDate": "Son tarih",
     "waitingOn": "Bekliyoruz",
-    "resolution": "Çözünürlük",
+    "resolution": "Çözüm",
     "linkedAlerts": "Bağlantılı uyarılar",
     "status": {
       "new": "Yeni",

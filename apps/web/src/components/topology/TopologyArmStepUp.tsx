@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next';
 import { ActionError, handleActionError } from '../../lib/runAction';
 import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
+import { submitOnEnter } from '../../lib/submitOnEnter';
 import { discoverReauthTier } from '../../lib/reauthTier';
 import type { ReauthTier } from '../settings/StepUpPrompt';
 
@@ -48,7 +50,7 @@ export function useTopologyArmStepUp(): { arm: (pending: Pending) => Promise<voi
       let grantId: string;
       try {
         grantId = await mintStepUpGrant({ operation: 'topology_arm', resource: pending.resource, reauth: tier === 'passkey' ? { method: 'passkey' } : { method: 'totp', code } });
-      } catch (cause) { if (live.current) setError(cause instanceof Error ? cause.message : t('operations.stepUp.failed')); return; }
+      } catch (cause) { if (live.current) setError(stepUpErrorMessage(t, cause, tier === 'totp', t('operations.stepUp.failed'))); return; }
       if (!live.current) return;
       try { await pending.submit(grantId); if (live.current) setPending(null); }
       catch (cause) { handleActionError(cause, pending.fallback); }
@@ -61,7 +63,8 @@ export function useTopologyArmStepUp(): { arm: (pending: Pending) => Promise<voi
     {tier === 'password' ? <p role="alert" className="text-sm text-destructive">{t('operations.stepUp.noFactor')}</p>
       : tier === 'totp' ? <label className="block text-sm">{t('operations.stepUp.code')}
         <input data-testid="topology-arm-stepup-code" className="mt-1 h-10 w-full rounded border bg-background px-3" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-          value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} disabled={busy} /></label>
+          value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
+          onKeyDown={submitOnEnter(code.length === 6, () => void confirm())} disabled={busy} /></label>
       : <p className="text-xs text-muted-foreground">{t('operations.stepUp.passkey')}</p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className="flex gap-2">

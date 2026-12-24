@@ -324,7 +324,17 @@
     "viewAll": "Mostra tutti",
     "nothingBackedUpYet": "Non è ancora stato eseguito alcun backup.",
     "setUpBackup": "Configura il backup",
-    "success": "Riuscito"
+    "success": "Riuscito",
+    "failing": {
+      "partial": "Ultimo backup completato solo in parte",
+      "fileErrors": "Ultimo backup completato con errori nei file",
+      "failures_one": "{{count}} backup non riuscito",
+      "failures_other": "{{count}} backup non riusciti di seguito",
+      "unsuccessful_one": "{{count}} backup senza esito positivo",
+      "unsuccessful_other": "{{count}} backup senza esito positivo di seguito",
+      "lastUnsuccessful": "Ultimo senza esito positivo: {{date}}",
+      "completedAt": "Completato: {{date}}"
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Caricamento panoramica verifica...",
@@ -535,7 +545,12 @@
     "snapshot": "snapshot",
     "stored": "archiviato",
     "snapshotCount_one": "{{count}} snapshot archiviato",
-    "snapshotCount_other": "{{count}} snapshot archiviati"
+    "snapshotCount_other": "{{count}} snapshot archiviati",
+    "types": {
+      "local": "Disco locale",
+      "usb": "USB",
+      "smb": "Condivisione di rete (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Caricamento chiavi di crittografia...",
@@ -600,7 +615,11 @@
     "discoveryUnreadable": "L'host ha risposto, ma non è stato possibile leggere il suo elenco di macchine virtuali. La tabella non è stata aggiornata.",
     "discoveryFailed": "Il rilevamento non è riuscito. Riprova.",
     "discoveryNoAnswer": "L’host non ha risposto in tempo. La tabella non è stata aggiornata.",
-    "earlyAccess": "Il backup e il ripristino delle VM Hyper-V sono in accesso anticipato. Esportazione, importazione e gestione dei checkpoint funzionano, ma potrebbero non coprire tutte le configurazioni delle VM."
+    "earlyAccess": "Il backup e il ripristino delle VM Hyper-V sono in accesso anticipato. Esportazione, importazione e gestione dei checkpoint funzionano, ma potrebbero non coprire tutte le configurazioni delle VM.",
+    "vmState": {
+      "starting": "In avvio",
+      "stopping": "In arresto"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Controlli alimentazione",
@@ -652,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "I controlli di completamento migrazione sono nascosti finche il backend non li supporta end-to-end.",
     "host": "Host:",
     "backgroundSync": "Sincronizzazione in background",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "I controlli di completamento migrazione restano nascosti finche il backend non supporta un comando di completamento reale."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "I controlli di completamento migrazione restano nascosti finche il backend non supporta un comando di completamento reale.",
+    "booting": "In avvio"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Caricamento istanze SQL Server...",
@@ -1251,7 +1271,15 @@
     "deactivated": "Vault disattivato. Il dispositivo smette di copiarvi quando riceve la modifica.",
     "activate": "Attiva",
     "activated": "Vault attivato. Un dispositivo usa un solo vault alla volta: quello attivo aggiunto più di recente.",
-    "failedToActivate": "Impossibile attivare il vault. Riprova."
+    "failedToActivate": "Impossibile attivare il vault. Riprova.",
+    "earlyAccess": "I vault locali (disco locale/USB) sono in accesso anticipato. Sincronizzazione, conservazione e ripristino di riserva funzionano, ma non sono stati provati con tutte le configurazioni di archiviazione. Le condivisioni di rete non sono supportate come vault.",
+    "state": {
+      "syncing": "Sincronizzazione in corso",
+      "completed": "Completato",
+      "failed": "Non riuscito",
+      "never": "Mai sincronizzato"
+    },
+    "smbUnsupported": "SMB (non supportato)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Caricamento disaster recovery...",
@@ -1874,5 +1902,9 @@
     "vault": "Vault",
     "sla": "SLA",
     "encryption": "Crittografia"
+  },
+  "verificationTypes": {
+    "integrity": "Controllo integrità",
+    "test_restore": "Ripristino di prova"
   }
 }

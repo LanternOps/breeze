@@ -1816,7 +1816,8 @@
       "fixedAtFirstSave": "«Gestito da» e «Basato su» vengono fissati al primo salvataggio del criterio.",
       "fixedNote": "«Gestito da» e «Basato su» sono stati fissati al primo salvataggio di questo criterio.",
       "firstSaveFailed": "Il criterio è stato salvato come Inattivo e non si applica ad alcun dispositivo, ma {{feature}} non è stato salvato. Correggi il problema qui sotto e salva di nuovo.",
-      "savedInactiveToast": "Salvato come Inattivo. Non si applica ancora ad alcun dispositivo."
+      "savedInactiveToast": "Salvato come Inattivo. Non si applica ancora ad alcun dispositivo.",
+      "noPermission": "Il tuo ruolo può leggere i criteri di configurazione, ma non crearli."
     },
     "activation": {
       "drawerTitle": "Attiva questo criterio",

@@ -324,7 +324,17 @@
     "viewAll": "Alle anzeigen",
     "nothingBackedUpYet": "Es ist noch nichts gesichert.",
     "setUpBackup": "Backup einrichten",
-    "success": "Erfolgreich"
+    "success": "Erfolgreich",
+    "failing": {
+      "partial": "Letzte Sicherung nur teilweise abgeschlossen",
+      "fileErrors": "Letzte Sicherung mit Dateifehlern abgeschlossen",
+      "failures_one": "{{count}} fehlgeschlagene Sicherung",
+      "failures_other": "{{count}} fehlgeschlagene Sicherungen in Folge",
+      "unsuccessful_one": "{{count}} nicht erfolgreiche Sicherung",
+      "unsuccessful_other": "{{count}} nicht erfolgreiche Sicherungen in Folge",
+      "lastUnsuccessful": "Zuletzt nicht erfolgreich: {{date}}",
+      "completedAt": "Abgeschlossen: {{date}}"
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Verifizierungsübersicht wird geladen...",
@@ -365,7 +375,7 @@
     "deviceIsOfflineVerificationRequiresAConnectedAgent": "Gerät ist offline. Für die Verifizierung ist ein verbundener Agent erforderlich.",
     "verificationStartsOnlyWhenOnline": "Die Verifizierung startet nur, wenn das Gerät den Status Online hat. Versuchen Sie es dann erneut.",
     "integrityCheck": "Integritätsprüfung",
-    "testRestore": "Testen Sie die Wiederherstellung",
+    "testRestore": "Testwiederherstellung",
     "refresh": "Aktualisieren",
     "verificationHistory": "Verifizierungsverlauf",
     "type": "Typ",
@@ -402,7 +412,7 @@
     "backupsStartOnlyWhenOnline": "Backups starten nur, wenn das Gerät den Status Online hat. Versuchen Sie es dann erneut.",
     "fullLog": "Vollständiges Protokoll",
     "refresh": "Aktualisieren",
-    "jobHistory": "Berufsverlauf",
+    "jobHistory": "Auftragsverlauf",
     "jobsLoadFailed": "Der Auftragsverlauf konnte nicht gelesen werden.",
     "type": "Typ",
     "status": "Status",
@@ -535,7 +545,12 @@
     "snapshot": "Snapshot",
     "stored": "gespeichert",
     "snapshotCount_one": "{{count}} Snapshot gespeichert",
-    "snapshotCount_other": "{{count}} Snapshots gespeichert"
+    "snapshotCount_other": "{{count}} Snapshots gespeichert",
+    "types": {
+      "local": "Lokaler Datenträger",
+      "usb": "USB",
+      "smb": "Netzwerkfreigabe (SMB)"
+    }
   },
   "encryptionKeyList": {
     "loadingEncryptionKeys": "Verschlüsselungsschlüssel werden geladen...",
@@ -600,7 +615,11 @@
     "discoveryUnreadable": "Der Host hat geantwortet, aber seine Liste der virtuellen Maschinen konnte nicht gelesen werden. Die Tabelle wurde nicht aktualisiert.",
     "discoveryFailed": "Die Erkennung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "discoveryNoAnswer": "Der Host hat nicht rechtzeitig geantwortet. Die Tabelle wurde nicht aktualisiert.",
-    "earlyAccess": "Sicherung und Wiederherstellung von Hyper-V-VMs sind im frühen Zugriff. Export, Import und Prüfpunktverwaltung funktionieren, decken aber möglicherweise nicht alle VM-Konfigurationen ab."
+    "earlyAccess": "Sicherung und Wiederherstellung von Hyper-V-VMs sind im frühen Zugriff. Export, Import und Prüfpunktverwaltung funktionieren, decken aber möglicherweise nicht alle VM-Konfigurationen ab.",
+    "vmState": {
+      "starting": "Wird gestartet",
+      "stopping": "Wird beendet"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Energiesteuerung",
@@ -652,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Kontrollen zum Abschluss der Migration werden ausgeblendet, bis das Backend sie durchgängig unterstützt.",
     "host": "Host:",
     "backgroundSync": "Hintergrundsynchronisierung",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Die Steuerungen zum Abschluss der Migration bleiben verborgen, bis das Backend einen echten Abschlussbefehl unterstützt."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Die Steuerungen zum Abschluss der Migration bleiben verborgen, bis das Backend einen echten Abschlussbefehl unterstützt.",
+    "booting": "Wird gestartet"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Instanzen von SQL Server werden geladen...",
@@ -1251,7 +1271,15 @@
     "deactivated": "Tresor deaktiviert. Das Gerät kopiert nicht mehr dorthin, sobald es die Änderung erhält.",
     "activate": "Aktivieren",
     "activated": "Tresor aktiviert. Ein Gerät nutzt immer nur einen Tresor: den zuletzt hinzugefügten aktiven.",
-    "failedToActivate": "Der Tresor konnte nicht aktiviert werden. Bitte versuchen Sie es erneut."
+    "failedToActivate": "Der Tresor konnte nicht aktiviert werden. Bitte versuchen Sie es erneut.",
+    "earlyAccess": "Lokale Tresore (lokaler Datenträger/USB) sind im frühen Zugriff. Synchronisierung, Aufbewahrung und Ausweichwiederherstellung funktionieren, wurden aber nicht mit allen Speicherkonfigurationen getestet. Netzwerkfreigaben werden als Tresor nicht unterstützt.",
+    "state": {
+      "syncing": "Wird synchronisiert",
+      "completed": "Abgeschlossen",
+      "failed": "Fehlgeschlagen",
+      "never": "Nie synchronisiert"
+    },
+    "smbUnsupported": "SMB (nicht unterstützt)"
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Disaster Recovery wird geladen...",
@@ -1874,5 +1902,9 @@
     "vault": "Tresor",
     "sla": "SLA",
     "encryption": "Verschlüsselung"
+  },
+  "verificationTypes": {
+    "integrity": "Integritätsprüfung",
+    "test_restore": "Testwiederherstellung"
   }
 }
