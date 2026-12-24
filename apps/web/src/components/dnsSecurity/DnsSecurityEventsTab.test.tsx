@@ -223,9 +223,9 @@ describe('DnsSecurityEventsTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
     fireEvent.click(screen.getByTestId('dns-events-load-more'));
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/HTTP 500/));
+    expect(await screen.findByRole('alert')).toHaveTextContent('More events could not be loaded');
     expect(screen.getByText('a.example.com')).toBeInTheDocument();
-    expect(screen.getByTestId('dns-events-load-more')).not.toBeDisabled();
+    expect(screen.getByTestId('dns-events-more-retry')).not.toHaveAttribute('aria-disabled');
   });
 
   it('a 401 on Load more redirects to login without an error or new rows', async () => {

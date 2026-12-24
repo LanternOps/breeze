@@ -48,7 +48,7 @@ function asWhenOffline(value: unknown): 'queue' | 'skip' | undefined {
  * server also reads for them. Everything else of a stored action is carried.
  */
 const FORM_FIELDS: Record<ActionType, readonly string[]> = {
-  run_script: ['type', 'scriptId', 'script_id', 'runAs', 'whenOffline'],
+  run_script: ['type', 'scriptId', 'script_id', 'parameters', 'runAs', 'whenOffline'],
   send_notification: ['type', 'notificationChannelId', 'channelId', 'notification_channel_id'],
   create_alert: ['type', 'alertSeverity', 'severity', 'alertMessage', 'message', 'title'],
   execute_command: ['type', 'command', 'whenOffline'],
@@ -67,8 +67,6 @@ function carriedFields(action: ActionFormValues): Record<string, unknown> {
   const carried = Object.fromEntries(
     Object.entries(stored).filter(([key]) => !FORM_FIELDS[action.type].includes(key)),
   );
-  // Parameters are the answers to one script's questions: another script does not take them over.
-  if (action.type === 'run_script' && action.scriptId !== storedScriptId(stored)) delete carried.parameters;
   // An alert stored with the older name of its title.
   if (action.type === 'create_alert' && carried.alertTitle === undefined && asString(stored.title) !== undefined) {
     carried.alertTitle = stored.title;
@@ -119,6 +117,7 @@ export function normalizeActionForForm(value: unknown): ActionFormValues {
     type: 'run_script',
     stored: action,
     scriptId: storedScriptId(action),
+    ...(isPlainRecord(action.parameters) ? { parameters: action.parameters } : {}),
     // #4888 — read the stored run-context override back so opening an
     // automation for edit shows the choice that is actually in effect.
     // Without this the form would render "Script default" for an action that
@@ -136,6 +135,7 @@ export function buildActionPayload(action: ActionFormValues): Record<string, unk
       ...carried,
       type: action.type,
       scriptId: action.scriptId,
+      ...(action.parameters ? { parameters: action.parameters } : {}),
       // #4888 — each field the form edits is named here, so one added to the
       // form must be added here (and to FORM_FIELDS) too, or the choice is
       // dropped between Save and the request. `undefined` is omitted by

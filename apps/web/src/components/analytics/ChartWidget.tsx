@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ResponsiveContainer,
@@ -42,6 +42,8 @@ type ChartWidgetProps = {
   nameKey?: string;
   valueKey?: string;
   height?: number;
+  /** The data could not be read: drawn in place of the chart, which must not say "No data available" then. */
+  failure?: ReactNode;
 };
 
 // Theme-token palette so both light and dark mode resolve per-theme values;
@@ -89,7 +91,8 @@ export default function ChartWidget({
   series,
   nameKey = 'name',
   valueKey = 'value',
-  height = 280
+  height = 280,
+  failure
 }: ChartWidgetProps) {
   const { t } = useTranslation('reports');
   const derivedSeries = useMemo(() => {
@@ -119,7 +122,9 @@ export default function ChartWidget({
         {subtitle && <p className="text-xs text-muted-foreground">{subtitle}</p>}
       </div>
       <div className={`flex flex-1 ${minHeightPxClass(height)}`}>
-        {data.length === 0 ? (
+        {failure ? (
+          <div className="w-full">{failure}</div>
+        ) : data.length === 0 ? (
           <div className="flex w-full items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
             {t('analytics.chartWidget.noData')}
           </div>

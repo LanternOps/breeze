@@ -24,8 +24,10 @@ import { titleRowId, type SoftwareTitleRow } from '../titles/types';
 import {
   knownTitleRemovalSummary,
   resetTitleRemovalSummaryForTests,
+  TitleRemovalNotice,
   TitleRemovalSiteContext,
   TitleRemovalStatus,
+  useTitleRemovalPolling,
 } from './TitleRemovalStatus';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
@@ -167,6 +169,58 @@ describe('TitleRemovalStatus', () => {
     warn.mockRestore();
   });
 
+  describe('the notice above the list', () => {
+    const page = (...names: string[]) => (
+      <>
+        <TitleRemovalNotice />
+        {names.map((name) => <TitleRemovalStatus key={name} row={row({ name })} />)}
+      </>
+    );
+    const NOTICE = 'software-title-removal-failed';
+
+    it.each([
+      ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a server fault', () => Promise.resolve(json({ error: 'boom' }, 500))],
+      ['an answer without data', () => Promise.resolve(json({}))],
+    ])('says once that %s left the status unread, and Retry reads the titles again in one request', async (_name, failure) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchMock.mockImplementationOnce(failure as never);
+      render(page('A', 'B'));
+      const notice = await screen.findByTestId(NOTICE);
+      expect(screen.getAllByTestId(NOTICE)).toHaveLength(1);
+      serveSummaries({ A: summary({ activeRunIds: [RUN], counts: { queued: 5 } }) });
+      const retry = within(notice).getByRole('button');
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(screen.getByTestId(NOTICE)).toBeInTheDocument();
+      expect(await screen.findByText('5 queued')).toBeInTheDocument();
+      expect(screen.queryByTestId(NOTICE)).toBeNull();
+      expect(summaryCalls()).toHaveLength(2);
+      expect(JSON.parse(summaryCalls()[1]![1].body).titles).toHaveLength(2);
+      warn.mockRestore();
+    });
+
+    it('a refusal says that access is missing, without Retry', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchMock.mockResolvedValueOnce(json({ error: 'Permission denied' }, 403));
+      render(page('A'));
+      expect(within(await screen.findByTestId('software-title-removal-denied')).queryByRole('button')).toBeNull();
+      expect(screen.queryByTestId(NOTICE)).toBeNull();
+      warn.mockRestore();
+    });
+
+    it('goes when the titles it is about leave the page', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      fetchMock.mockResolvedValueOnce(json({ error: 'boom' }, 500));
+      const { rerender } = render(page('A'));
+      await screen.findByTestId(NOTICE);
+      serveSummaries({});
+      rerender(page('B'));
+      await waitFor(() => expect(screen.queryByTestId(NOTICE)).toBeNull());
+      warn.mockRestore();
+    });
+  });
+
   it('splits a page above the summary cap and gives each row its own answer', async () => {
     const count = SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES + 2;
     const names = Array.from({ length: count }, (_, i) => `App ${i}`);
@@ -293,6 +347,98 @@ describe('TitleRemovalStatus', () => {
     serveSummaries({ Zoom: summary({ automatic: { queued: 2 } }) });
     render(<TitleRemovalStatus row={row()} />);
     expect(await screen.findByTestId(`software-title-removal-${titleRowId(row())}`)).toHaveTextContent('Automatic:2 queued');
+  });
+
+  it.each([
+    ['on', { keepRemovingEnforced: true, keepRemovingGaveUp: 0 }, 'Keep removing: on'],
+    ['on, from an API that says no more', {}, 'Keep removing: on'],
+    ['on a list that is not active', { keepRemovingInactive: true, keepRemovingEnforced: false }, 'Keep removing: on, but the Default Blocklist is not active, so nothing is removed'],
+    ['on while enforcement is off', { keepRemovingEnforced: false }, 'Keep removing: on, but enforcement is off, so nothing is removed'],
+    ['given up on one device', { keepRemovingEnforced: true, keepRemovingGaveUp: 1 }, 'Keep removing: on, gave up on 1 device'],
+    ['given up on many', { keepRemovingEnforced: true, keepRemovingGaveUp: 1200 }, 'Keep removing: on, gave up on 1,200 devices'],
+  ])('Keep removing says what is true: %s', async (_name, over, text) => {
+    serveSummaries({ Zoom: summary({ keepRemoving: true, ...over }) });
+    render(<TitleRemovalStatus row={row()} />);
+    expect((await screen.findByTestId('software-title-removal-keep')).textContent).toBe(text);
+  });
+
+  describe('while something is under way (every 15 seconds)', () => {
+    const onPoll = vi.fn();
+    const Page = () => {
+      useTitleRemovalPolling(onPoll);
+      return <TitleRemovalStatus row={row()} />;
+    };
+    const setHidden = (hidden: boolean) => Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onPoll.mockReset();
+    });
+    afterEach(() => {
+      setHidden(false);
+      vi.useRealTimers();
+    });
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    it('reads the line and the list again, keeps the line meanwhile, and stops when nothing is under way', async () => {
+      serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 3, running: 4 } }) });
+      render(<Page />);
+      await screen.findByText('3 queued');
+      expect(onPoll).not.toHaveBeenCalled();
+
+      let answer!: (r: Response) => void;
+      fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { answer = resolve; }));
+      await pass(15_100);
+      expect(onPoll).toHaveBeenCalledTimes(1);
+      expect(summaryCalls()).toHaveLength(2);
+      expect(screen.getByText('3 queued')).toBeInTheDocument();
+      answer(json({ data: { [softwareRemovalTitleKey('Zoom', 'Zoom Video')]: summary({ activeRunIds: [RUN], counts: { running: 1, removed: 6 } }) } }));
+      await screen.findByText('6 removed');
+
+      serveSummaries({ Zoom: summary({ keepRemoving: true }) });
+      await pass(15_000);
+      await waitFor(() => expect(screen.queryByText('6 removed')).toBeNull());
+      const calls = summaryCalls().length;
+      await pass(60_000);
+      expect(summaryCalls()).toHaveLength(calls);
+    });
+
+    it.each(['queued', 'running', 'waiting'] as const)('an automatic uninstall that is %s counts as under way', async (state) => {
+      serveSummaries({ Zoom: summary({ automatic: { [state]: 1 } }) });
+      render(<Page />);
+      await screen.findByTestId('software-title-removal-automatic');
+      await pass(15_100);
+      expect(onPoll).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits in a hidden tab and while a dialog is open', async () => {
+      serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 3 } }) });
+      render(<Page />);
+      await screen.findByText('3 queued');
+      setHidden(true);
+      await pass(30_100);
+      setHidden(false);
+      fireEvent.click(screen.getByTestId('software-title-removal-stop'));
+      await pass(30_000);
+      expect(summaryCalls()).toHaveLength(1);
+      expect(onPoll).not.toHaveBeenCalled();
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByTestId('software-title-removal-stop-dialog')).toBeNull());
+      await pass(15_100);
+      expect(onPoll).toHaveBeenCalled();
+    });
+
+    it('a read that fails keeps the last counts on the line, with the notice above', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      serveSummaries({ Zoom: summary({ activeRunIds: [RUN], counts: { queued: 3 } }) });
+      render(<><TitleRemovalNotice /><Page /></>);
+      await screen.findByText('3 queued');
+      fetchMock.mockResolvedValueOnce(json({ error: 'boom' }, 500));
+      await pass(15_100);
+      expect(await screen.findByTestId('software-title-removal-failed')).toBeInTheDocument();
+      expect(screen.getByText('3 queued')).toBeInTheDocument();
+      expect(knownTitleRemovalSummary(ORG, row())).toBeDefined();
+      warn.mockRestore();
+    });
   });
 
   it("Stop removal asks first, then stops the row's active runs and reads the line again", async () => {

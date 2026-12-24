@@ -1,4 +1,4 @@
-import '@/lib/i18n';
+import { i18n, loadLocale } from '@/lib/i18n';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -169,12 +169,12 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
       type: 'success', message: 'Quarantine sent for 2 threats. Each waits for its device.',
     }));
     // The status itself is still what the server says.
-    expect(table().getAllByText('active')).toHaveLength(3);
+    expect(table().getAllByText('Active')).toHaveLength(3);
 
     // The device answered for one of them: only that mark goes away.
     state.rows = [threat('1', 'quarantined'), threat('2'), threat('3')];
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
-    await table().findByText('quarantined');
+    await table().findByText('Quarantined');
     expect(table().getAllByText('Quarantine sent, not confirmed by the device yet')).toHaveLength(1);
   });
 
@@ -192,11 +192,11 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
     }));
     state.rows = [threat('1', 'quarantined')];
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
-    await table().findByText('quarantined');
+    await table().findByText('Quarantined');
     expect(table().getByText('Removal sent, not confirmed by the device yet')).toBeInTheDocument();
     state.rows = [threat('1', 'removed')];
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
-    await table().findByText('removed');
+    await table().findByText('Removed');
     expect(table().queryByText('Removal sent, not confirmed by the device yet')).toBeNull();
   });
 
@@ -360,7 +360,7 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
       expect(screen.getByTestId('threats-selected-count')).toHaveTextContent('2 selected');
       rows[0] = threat('1', 'removed');
       fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
-      await table().findByText('removed');
+      await table().findByText('Removed');
       expect(screen.getByTestId('threats-selected-count')).toHaveTextContent('1 selected');
     });
 
@@ -377,5 +377,33 @@ describe('VulnerabilitiesPage quarantine and remove (F1)', () => {
       expect(posts()).toEqual([]);
       expect(screen.getByTestId('threats-selected-count')).toHaveTextContent('7 selected');
     });
+  });
+});
+
+describe('VulnerabilitiesPage words and dates', () => {
+  afterEach(async () => { await i18n.changeLanguage('en'); });
+
+  const row = { id: 't1', deviceId: 'd1', deviceName: 'HOST-1', name: 'Evil.Exe', category: 'pup', severity: 'high',
+    status: 'quarantined', detectedAt: '2026-09-21T12:00:00Z', filePath: 'C:\\evil.exe' };
+
+  it('writes PUP, and says Not reported for a date that cannot be read', async () => {
+    fetchWithAuth.mockResolvedValue(ok({ ...emptyListPayload, data: [{ ...row, detectedAt: '' }] }));
+    render(<VulnerabilitiesPage />);
+    const table = within(await screen.findByRole('table'));
+    const cell = await table.findByText('PUP');
+    expect(cell.className).not.toContain('capitalize');
+    expect(table.getByText('Not reported')).toBeInTheDocument();
+  });
+
+  it('writes state, severity and date as the language of the console does', async () => {
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    fetchWithAuth.mockResolvedValue(ok({ ...emptyListPayload, data: [row] }));
+    render(<VulnerabilitiesPage />);
+    await screen.findAllByText('Evil.Exe');
+    const table = screen.getByRole('table');
+    expect(table).toHaveTextContent('Hoch');
+    expect(table).not.toHaveTextContent('quarantined');
+    expect(table).toHaveTextContent(/21\.0?9\.2026/);
   });
 });

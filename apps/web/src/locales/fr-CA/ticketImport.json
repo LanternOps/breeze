@@ -9,7 +9,7 @@
     "currentSource": "Source : {{label}}",
     "sourceMissing": "Cette source n'existe plus. Elle a peut-être été supprimée.",
     "sourceLoadFailed": "Impossible de charger cette source.",
-    "retry": "Réessayer"
+    "orgsLoadFailed": "Impossible de charger les organisations. Leurs noms et les choix des correspondances sont absents."
   },
   "common": {
     "continue": "Continuer",
@@ -40,6 +40,7 @@
     "newTitle": "Connecter une source",
     "intro": "Saisissez l'adresse de l'outil d'assistance et un jeton d'API d'un utilisateur dédié en lecture seule. Le jeton est stocké chiffré et n'est plus jamais affiché.",
     "module": "Outil d'assistance",
+    "modulesFailed": "Impossible de charger les outils d'assistance pris en charge.",
     "label": "Libellé",
     "labelPlaceholder": "p. ex. Zammad",
     "baseUrl": "URL de base",
@@ -158,6 +159,9 @@
     "groupsTitle": "Groupes vers catégories",
     "groupsHelp": "Les billets d'un groupe sans catégorie sont importés sans catégorie.",
     "noCategory": "Aucune catégorie",
+    "categoriesFailed": "Impossible de charger les catégories de billets. Les correspondances pourront être enregistrées une fois les catégories chargées.",
+    "categoriesDenied": "Les groupes ne peuvent pas être associés à des catégories ici. L'enregistrement conserve les catégories déjà associées; les autres groupes importent leurs billets sans catégorie.",
+    "saveNeedsCategories": "Les catégories de billets doivent d'abord être chargées.",
     "prioritiesTitle": "Priorités",
     "priority": {
       "low": "Basse",
@@ -234,6 +238,7 @@
     "frozen": "L'outil d'assistance est gelé : ses canaux courriel sont arrêtés et les agents n'y travaillent plus. Son API reste accessible pour l'import.",
     "missing": "Cette exécution n'existe plus.",
     "readFailed": "Impossible d'actualiser l'exécution ; nouvel essai.",
+    "listFailed": "Impossible de charger les exécutions de cette source. Une exécution antérieure peut manquer ici.",
     "progress": "{{seen}} billets lus · {{phase}}",
     "state": {
       "queued": "En file d'attente",

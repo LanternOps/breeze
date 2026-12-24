@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Unterstützung",
     "connect": "Verbinden"
   },
+  "imapMailbox": {
+    "title": "IMAP-Postfächer",
+    "description": "Prüfen und speichern Sie ein selbst gehostetes Support-Postfach. Diese Version importiert keine E-Mails.",
+    "unavailable": "Der Serverbetreiber hat die IMAP-Einrichtung deaktiviert.",
+    "loadFailed": "IMAP-Postfächer konnten nicht geladen werden.",
+    "verified": "Verbindung geprüft",
+    "add": "IMAP-Postfach hinzufügen",
+    "edit": "Verbindung bearbeiten",
+    "address": "Postfachadresse",
+    "host": "IMAP-Hostname",
+    "username": "IMAP-Benutzername",
+    "password": "IMAP-App-Passwort",
+    "folder": "IMAP-Ordner",
+    "save": "Prüfen und speichern",
+    "cancel": "Abbrechen",
+    "saved": "IMAP-Verbindung geprüft und gespeichert.",
+    "saveFailed": "Die IMAP-Verbindung konnte nicht gespeichert werden.",
+    "disable": "Postfach deaktivieren",
+    "disableDescription": "Das gespeicherte App-Passwort wird entfernt. Um die Verbindung wiederherzustellen, müssen Sie es erneut eingeben.",
+    "disabled": "Postfach deaktiviert",
+    "disableFailed": "Das IMAP-Postfach konnte nicht deaktiviert werden."
+  },
   "gmailMailbox": {
     "title": "Google Workspace-Support-Postfach",
     "description": "Verbinden Sie ein Google Workspace-Postfach, damit Kunden-E-Mails zu Tickets werden. Es wird die domänenweite Delegierung verwendet, daher sind keine MX- oder Weiterleitungsänderungen und keine OAuth-Weiterleitung nötig.",
@@ -3495,7 +3517,8 @@
           "preview": "Vorschau",
           "attachToTicket": "Als interne Notiz anhängen",
           "attach": "{{name}} als interne Notiz anhängen",
-          "ticketIdPlaceholder": "Ticket-ID",
+          "chooseTicket": "Ticket, an das die Datei geht",
+          "ticketMissing": "Wählen Sie das Ticket aus, an das die Datei geht.",
           "attachedToTicket": "Als interne Notiz an das Ticket angehängt",
           "attachFailed": "Die Datei konnte nicht an dieses Ticket angehängt werden",
           "attachedButCommentFailed": "Die Datei wurde angehängt, aber die Notiz konnte nicht zum Ticket hinzugefügt werden",
@@ -7949,7 +7972,8 @@
       "email": "Geben Sie eine gültige E-Mail-Adresse ein",
       "nameRequired": "Name ist erforderlich",
       "roleRequired": "Wählen Sie eine Rolle aus",
-      "orgRequired": "Geben Sie mindestens eine Organisation an"
+      "orgRequired": "Geben Sie mindestens eine Organisation an",
+      "siteRequired": "Wählen Sie mindestens einen Standort aus"
     },
     "actions": {
       "sendInvite": "Einladung senden",
@@ -7963,6 +7987,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Rolle auswählen"
+    },
+    "siteAccess": {
+      "title": "Standortzugriff",
+      "all": "Alle Standorte",
+      "selected": "Bestimmte Standorte",
+      "sites": "Standorte",
+      "searchPlaceholder": "Standorte suchen...",
+      "noSites": "Diese Organisation hat keine Standorte.",
+      "noMatches": "Keine Standorte entsprechen Ihrer Suche.",
+      "removeSite": "{{name}} entfernen",
+      "loadError": "Die Standorte konnten nicht geladen werden."
     },
     "orgAccess": {
       "title": "Organisationszugriff",
@@ -7991,7 +8026,13 @@
     "searchLabel": "Benutzer suchen",
     "searchPlaceholder": "Nach Name, E-Mail oder Rolle suchen",
     "count": "{{filtered}} von {{total}} Benutzern",
+    "siteAccess": {
+      "all": "Alle Standorte",
+      "count_one": "{{count}} Standort",
+      "count_other": "{{count}} Standorte"
+    },
     "columns": {
+      "siteAccess": "Standortzugriff",
       "email": "E-Mail",
       "role": "Rolle",
       "lastLogin": "Letzter Login",
@@ -8059,6 +8100,7 @@
       "messageSuffix": "Sie verlieren sofort den Zugriff."
     },
     "toasts": {
+      "noInviteLink": "An {{email}} wurde keine Einladung gesendet: Es konnte kein Einladungslink erstellt werden. Senden Sie die Einladung später erneut.",
       "resendManual": "Die Einladung wurde für {{email}} erneut gesendet, aber die E-Mail konnte nicht gesendet werden. Kopieren Sie den Einladungslink, um ihn manuell zu teilen.",
       "resent": "Einladung erneut an {{email}} gesendet",
       "inviteManual": "Einladung für {{email}} erstellt, aber die E-Mail konnte nicht gesendet werden. Kopieren Sie den Einladungslink, um ihn manuell zu teilen.",

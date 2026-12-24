@@ -14,7 +14,7 @@ import { useAlertActions } from './useAlertActions';
 import AlertsSummary from './AlertsSummary';
 import AlertsTabStrip from './AlertsTabStrip';
 import { CONFIRM_BULK_FROM, severityOrder, type AlertSeverity } from './alertConfig';
-import { ALERTS_LEGACY_KEYS, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, withoutAlertId, withoutSite } from './alertsHash';
+import { ALERTS_LEGACY_KEYS, FIRST_PLACE, alertIdFromHash, foldSeverityParam, hashAcrossOrgSwitch, parseAlertsHash, parseAlertsPlace, withPlace, withoutAlertId, withoutSite, type AlertsPlace } from './alertsHash';
 import { fetchAndApplyPreferences, fetchWithAuth } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import { useOrgIdParamSwitch } from '@/hooks/useOrgIdParamSwitch';
@@ -23,7 +23,11 @@ import { fillDevicePlaceholders, type FilterConditionGroup } from '@breeze/share
 import { UnreadableFilterState } from '../shared/filter/UnreadableFilterState';
 import type { SetListFilter } from '../shared/filter/types';
 import { useListFilterHash } from '../shared/filter/useListFilterHash';
+import { EmptyState } from '../shared/EmptyState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import ReadFailed from '../shared/ReadFailed';
 import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { runAction, ActionError } from '../../lib/runAction';
@@ -97,23 +101,22 @@ const NOTIFICATION_STATUSES = ['sent', 'failed', 'pending'] as const;
 // newest 50 alerts once and filter them in the browser, so any alert outside
 // that window (in the All-organizations view, a device's current alert behind
 // newer alerts from other orgs) could never be shown.
-const ALERTS_PAGE_SIZE = 25;
 /** The longest `search` GET /alerts takes. */
 const MAX_SEARCH_LENGTH = 200;
 
-function alertsListParams(filter: FilterConditionGroup | null, search: string, page: number, siteId: string | undefined): string {
+function alertsListParams(filter: FilterConditionGroup | null, search: string, { page, pageSize }: AlertsPlace, siteId: string | undefined): string {
   const { status, severity, deviceId, startDate, deviceFilter, hideAiNoise } = alertFilterParams(filter, Date.now());
-  const params = Object.entries({ page: String(page), limit: String(ALERTS_PAGE_SIZE), status, severity, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
+  const params = Object.entries({ page: String(page), limit: String(pageSize), status, severity, deviceId, startDate, search, deviceFilter, hideAiNoise, siteId });
   return new URLSearchParams(params.filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
 }
 
 /** `pagination.total` of a GET /alerts body, else the row count. */
-function readListTotal(body: unknown, rowCount: number): number {
+function readListTotal(body: unknown, rowCount: number, pageSize: number): number {
   const total = (body as { pagination?: { total?: unknown } } | null)?.pagination?.total;
   const n = Number(total);
   if (total !== undefined && total !== null && Number.isFinite(n) && n >= 0) return n;
   // A full page with no total may hide later pages; say so rather than guess.
-  if (rowCount >= ALERTS_PAGE_SIZE) console.warn('GET /alerts returned no pagination.total; paging may be incomplete');
+  if (rowCount >= pageSize) console.warn('GET /alerts returned no pagination.total; paging may be incomplete');
   return rowCount;
 }
 
@@ -165,7 +168,7 @@ export default function AlertsPage() {
   // neutral spinner (no false "healthy" flash), and 'error' falls through to
   // the neutral all-clear rather than fabricating a zero-device claim.
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError>();
   const [detailOpen, setDetailOpen] = useState(false);
   const [selectedAlert, setSelectedAlert] = useState<Alert | null>(null);
   const [selectedAlertNotifications, setSelectedAlertNotifications] = useState<NotificationHistory[]>([]);
@@ -176,11 +179,14 @@ export default function AlertsPage() {
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   const [bulkDone, setBulkDone] = useState<readonly string[]>([]);
   const [listTotal, setListTotal] = useState(0);
+  // The filter in its scope that the total is of.
+  const [totalOf, setTotalOf] = useState<string | null>(null);
   // The view (filter, search, page and scope) the rows are of, and the last one
   // whose read failed. Rows of another view stay on screen until the next
   // answer, and nothing acts on them.
   const [loadedView, setLoadedView] = useState<string | null>(null);
   const [failedView, setFailedView] = useState<string | null>(null);
+  const [summaryFailed, setSummaryFailed] = useState(false);
   const [openSeverityCounts, setOpenSeverityCounts] = useState<{ severity: AlertSeverity; count: number }[] | null>(null);
   // Every alert in scope, any status (summary `total`). The default list
   // hides dismissed alerts, so an empty list is not proof the scope has none:
@@ -280,14 +286,36 @@ export default function AlertsPage() {
   // cross-org rows stay legible (mirrors the Devices list).
   const isFleetView = !currentOrgId && allOrgs;
   const scopeKey = `${currentOrgId}:${allOrgs}:${siteId ?? ''}`;
-  // The page of this filter in this scope: any other one starts at page 1, in
-  // the same render, so no request goes out for the old page.
+  const scopeSettled = readsAllowed && !orgScopeResolving && !orgIdParamPending;
+  // The page and size live in the hash. Another filter or scope starts at page 1,
+  // in the same render, so no request goes out for the old page.
   const filterKey = JSON.stringify([filter, filterHash.unreadableFilter ?? null, search, scopeKey]);
-  const [paged, setPaged] = useState({ of: filterKey, page: 1 });
-  const page = paged.of === filterKey ? paged.page : 1;
-  if (paged.of !== filterKey) setPaged({ of: filterKey, page: 1 });
-  const setPage = useCallback((next: number) => setPaged({ of: filterKey, page: next }), [filterKey]);
-  const view = `${page}:${filterKey}`;
+  const [hashPlace, setHashPlace] = useHashState<AlertsPlace>(FIRST_PLACE, parseAlertsPlace);
+  const [placed, setPlaced] = useState<{ of: string; settledScope: string | null }>({ of: filterKey, settledScope: null });
+  const settledScope = scopeSettled ? scopeKey : placed.settledScope;
+  let place = hashPlace;
+  if (placed.of !== filterKey || placed.settledScope !== settledScope) {
+    setPlaced({ of: filterKey, settledScope });
+    if (placed.of !== filterKey) {
+      // The scope that is only being found out on load is the one the page was in.
+      const leftScope = placed.settledScope !== null && placed.settledScope !== scopeKey;
+      // A filter that is changed here takes the page out of the hash; a link may name both.
+      place = leftScope ? { ...hashPlace, page: 1 } : parseAlertsPlace(window.location.hash);
+      setHashPlace(place);
+    }
+  }
+  const { page, pageSize } = place;
+  const setPlace = useCallback((next: AlertsPlace) => {
+    setHashPlace(next);
+    replaceUrl(window.location.pathname + window.location.search + withPlace(window.location.hash, next));
+  }, [setHashPlace]);
+  const hashReady = filterHash.ready;
+  useEffect(() => {
+    // The page that a change of scope left behind is not in the address either.
+    if (!hashReady || JSON.stringify(parseAlertsPlace(window.location.hash)) === JSON.stringify({ page, pageSize })) return;
+    replaceUrl(window.location.pathname + window.location.search + withPlace(window.location.hash, { page, pageSize }));
+  }, [hashReady, page, pageSize, filterKey]);
+  const view = `${page}:${pageSize}:${filterKey}`;
   const rowsCurrent = loadedView === view && !held;
   const listFailed = failedView === view;
   // A refusal was of the filter it was asked with; this one is asked for itself.
@@ -312,13 +340,13 @@ export default function AlertsPage() {
     setListTotal(0);
     setLoading(true);
     setOpenSeverityCounts(null);
+    setSummaryFailed(false);
     setScopeAlertTotal(null);
     // An open drawer holds an alert of the old scope.
     setDetailOpen(false);
     setSelectedAlert(null);
   }
   // Nothing is read for a filter that is held, or before the scope is known.
-  const scopeSettled = readsAllowed && !orgScopeResolving && !orgIdParamPending;
   const listAllowed = filterHash.ready && !held && !waitsForPermissions && !searchTooLong && scopeSettled;
   const alertCorrelationDisabled = mlFlags.isDisabled('ml.alert_correlation.enabled');
 
@@ -350,7 +378,7 @@ export default function AlertsPage() {
       if (!opts?.background) setLoading(true);
       setError(undefined);
       const response = await fetchWithAuth(
-        `/alerts?${alertsListParams(filter, search, page, siteId)}`
+        `/alerts?${alertsListParams(filter, search, { page, pageSize }, siteId)}`
       );
       if (fetchId !== alertsFetchId.current) return; // superseded by a newer fetch; drop
       // About the site only when the request names nothing else that can be refused.
@@ -368,20 +396,25 @@ export default function AlertsPage() {
           void navigateTo('/login', { replace: true });
           return;
         }
-        throw new Error(stableT('alertsPage.failedToFetchAlerts'));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
       const data = await response.json();
       if (fetchId !== alertsFetchId.current) return;
+      // Never "All clear" for an answer without a list.
+      if (![data, data?.data, data?.alerts].some(Array.isArray)) throw new Error('alerts: malformed answer');
       const raw: Record<string, unknown>[] = asList(data, 'alerts');
       setAlerts(normalizeAlertRows(raw, stableT('alertsPage.unknownDevice')));
-      setListTotal(readListTotal(data, raw.length));
+      setListTotal(readListTotal(data, raw.length, pageSize));
+      setTotalOf(filterKey);
       setLoadedView(view);
       setFailedView(null);
     } catch (err) {
       if (fetchId !== alertsFetchId.current) return;
-      console.error('Failed to fetch alerts:', err);
-      setError(err instanceof Error ? err.message : stableT('alertsPage.genericError'));
-      if (rowsOutdated.current) {
+      const loadError = loadErrorFromThrown(err);
+      if (!loadError) return; // the session ended: the login page takes over
+      setError(loadError);
+      // Rows a person may no longer read do not stay under a notice.
+      if (rowsOutdated.current || loadError.kind === 'forbidden') {
         setAlerts([]);
         setListTotal(0);
         setLoadedView(null);
@@ -420,12 +453,14 @@ export default function AlertsPage() {
       const counts = readOpenSeverityCounts(body);
       if (!counts) throw new Error('alerts summary: no openBySeverity');
       setOpenSeverityCounts(counts);
+      setSummaryFailed(false);
       const total = Number((body as { total?: unknown }).total);
       setScopeAlertTotal(Number.isFinite(total) && total >= 0 ? total : null);
     } catch (err) {
       if (fetchId !== summaryFetchId.current) return;
-      // Hide the strip rather than show zeros the server never reported.
+      // Say so rather than show zeros the server never reported.
       console.error('Failed to fetch alert summary:', err);
+      setSummaryFailed(true);
       setOpenSeverityCounts(null);
       setScopeAlertTotal(null);
     }
@@ -511,14 +546,6 @@ export default function AlertsPage() {
   useLayoutEffect(() => {
     activeDetailIdRef.current = null;
   }, [readsAllowed, scopeKey]);
-
-  // A page past the end (its last rows were just resolved or dismissed): go
-  // to the last page that has rows.
-  useEffect(() => {
-    if (loading || !rowsCurrent || alerts.length > 0 || page <= 1 || listTotal === 0) return;
-    const lastPage = Math.max(1, Math.ceil(listTotal / ALERTS_PAGE_SIZE));
-    if (lastPage < page) setPage(lastPage);
-  }, [alerts.length, listTotal, page, setPage, loading, rowsCurrent]);
 
   const actionsBlocked = !rowsCurrent;
   // A site narrows the list, so the empty states' whole-fleet claims do not apply.
@@ -739,20 +766,42 @@ export default function AlertsPage() {
   const noDevices = showEmptyState && noDevicesKnown;
   // Nothing to show yet for this filter: not an empty list, and not the failure of the read before.
   const waitsForRows = loading || waitsForPermissions || (alerts.length === 0 && !rowsCurrent && !listFailed);
-  const retryList = () => void fetchAlerts({ background: true, newView: true });
+  const retryList = () => {
+    void fetchAlerts({ background: true, newView: true });
+    // One notice for both: a failed list leaves out that the numbers failed too.
+    if (summaryFailed) void fetchSummary();
+  };
 
   return (
     <div className="space-y-5">
       {pageHeading}
       {siteChip}
 
-      {!siteHeld && !held && error && !listFailed && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      <StateRegion label={t('alertsPage.alerts')} className="empty:!mt-0">
+        {!siteHeld && !held && error && !listFailed && (
+          <ReadFailed
+            variant="warning"
+            message={t('alertsPage.failedToFetchAlerts')}
+            onRetry={() => fetchAlerts({ background: true })}
+            testId="alerts-refresh-failed"
+            retryTestId="alerts-refresh-retry"
+          />
+        )}
+      </StateRegion>
 
-      {!siteHeld && !held && openSeverityCounts && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} />}
+      <StateRegion label={t('alertsSummary.activeAndAcknowledged')} className="empty:!mt-0">
+        {!siteHeld && !held && summaryFailed && !listFailed && (
+          <ReadFailed
+            variant="warning"
+            message={t('alertsPage.failedToFetchSummary')}
+            onRetry={fetchSummary}
+            testId="alerts-summary-failed"
+            retryTestId="alerts-summary-retry"
+          />
+        )}
+      </StateRegion>
+
+      {!siteHeld && !held && openSeverityCounts && !(listFailed && error?.kind === 'forbidden') && <AlertsSummary alerts={openSeverityCounts} onFilterBySeverity={handleFilterBySeverity} activeSeverity={severityOrder.find((s) => showsCounted(filter, s))} />}
 
       {/* Mounted through loading and errors, so what is being typed or edited is not lost. */}
       {!noDevices && (
@@ -783,56 +832,38 @@ export default function AlertsPage() {
             </button>
           </div>
         ) : waitsForRows ? (
-          <div className="flex items-center justify-center py-12">
+          <div role="status" data-state-loading="" className="flex items-center justify-center py-12">
             <div className="text-center">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
               <p className="mt-4 text-sm text-muted-foreground">{t('alertsPage.loadingAlerts')}</p>
             </div>
           </div>
-        ) : listFailed && deviceFiltered ? (
-          <div role="alert" data-testid="alert-device-filter-error" className="flex items-center gap-3 text-sm">
-            <span>{t('devices:deviceList.advancedFilterFailed')}</span>
-            <button type="button" onClick={retryList} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
-              {t('common:actions.retry')}
-            </button>
-          </div>
-        ) : listFailed && filtersActive ? (
-          <div role="alert" data-testid="alert-list-fetch-error" className="flex items-center gap-3 text-sm">
-            <span>{t('alertsPage.failedToFetchAlerts')}</span>
-            <button type="button" onClick={retryList} className="rounded-md border px-3 py-1.5 font-medium hover:bg-muted">
-              {t('alertsPage.tryAgain')}
-            </button>
-          </div>
-        ) : listFailed ? (
-          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-            <p className="text-sm text-destructive">{error}</p>
-            <button
-              type="button"
-              onClick={() => void fetchAlerts()}
-              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-            >
-              {t('alertsPage.tryAgain')}
-            </button>
-          </div>
+        ) : listFailed && error ? (
+          <LoadErrorState
+            error={error}
+            title={deviceFiltered && error.kind !== 'timeout' ? t('devices:deviceList.advancedFilterFailed') : t('alertsPage.failedToFetchAlerts')}
+            onRetry={retryList}
+            testId={deviceFiltered ? 'alert-device-filter-error' : 'alert-list-fetch-error'}
+          />
         ) : noDevices ? (
           // No devices are enrolled yet, so "all clear" would be a false health
           // signal. Point the user at enrolling their first device instead.
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="rounded-full bg-muted p-4 mb-4">
-              <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noDevicesTitle')}</h2>
-            <p className="text-sm text-muted-foreground max-w-sm mb-4">
-              {t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
-            </p>
-            <a
-              href="/devices#add-device"
-              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
-            >
-              <HardDriveDownload className="h-4 w-4" />
-              {t('alertsPage.installYourFirstDevice')}
-            </a>
-          </div>
+          <EmptyState
+            icon={<HardDriveDownload className="h-7 w-7" />}
+            title={t('alertsPage.noDevicesTitle')}
+            headingLevel={2}
+            description={t('alertsPage.noDevicesInstallAgentToSeeAlerts')}
+            testId="alerts-empty-no-devices"
+            action={(
+              <a
+                href="/devices#add-device"
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 transition"
+              >
+                <HardDriveDownload className="h-4 w-4" />
+                {t('alertsPage.installYourFirstDevice')}
+              </a>
+            )}
+          />
         ) : showEmptyState && deviceStatus === 'loading' ? (
           // Device status not yet known — show a neutral spinner rather than
           // flashing either "no devices" or "your fleet is healthy".
@@ -843,32 +874,30 @@ export default function AlertsPage() {
           // The devices request failed, so we cannot prove the fleet is empty OR
           // healthy. State the one fact we have (no active alerts) and flag the
           // unknown device status instead of asserting all-clear.
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="rounded-full bg-muted p-4 mb-4">
-              <HardDriveDownload className="h-8 w-8 text-muted-foreground" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.noActiveAlerts')}</h2>
-            <p className="text-sm text-muted-foreground max-w-sm">
-              {t('alertsPage.deviceStatusUnavailable')}
-            </p>
-          </div>
+          <EmptyState
+            icon={<HardDriveDownload className="h-7 w-7" />}
+            title={t('alertsPage.noActiveAlerts')}
+            headingLevel={2}
+            description={t('alertsPage.deviceStatusUnavailable')}
+            testId="alerts-empty-device-status-unknown"
+          />
         ) : showEmptyState ? (
-          <div className="flex flex-col items-center justify-center py-16 text-center">
-            <div className="rounded-full bg-success/10 p-4 mb-4">
-              <CheckCircle className="h-8 w-8 text-success" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-1">{t('alertsPage.allClear')}</h2>
-            <p className="text-sm text-muted-foreground max-w-sm mb-4">
-              {t('alertsPage.noActiveAlertsYourFleetIsHealthy')}
-            </p>
-            <a
-              href="/alerts/monitors"
-              className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
-            >
-              <Settings2 className="h-4 w-4" />
-              {t('alertsPage.setUpMonitors')}
-            </a>
-          </div>
+          <EmptyState
+            icon={<CheckCircle className="h-7 w-7 text-success" />}
+            title={t('alertsPage.allClear')}
+            headingLevel={2}
+            description={t('alertsPage.noActiveAlertsYourFleetIsHealthy')}
+            testId="alerts-empty-all-clear"
+            action={(
+              <a
+                href="/alerts/monitors"
+                className="inline-flex items-center gap-1.5 rounded-md border px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
+              >
+                <Settings2 className="h-4 w-4" />
+                {t('alertsPage.setUpMonitors')}
+              </a>
+            )}
+          />
         ) : (
           <AlertList
             alerts={alerts}
@@ -885,10 +914,11 @@ export default function AlertsPage() {
             submittingIds={actions.submittingIds}
             alertCorrelationDisabled={alertCorrelationDisabled}
             showOrgColumn={isFleetView}
-            total={listTotal}
+            total={totalOf === filterKey ? listTotal : null}
             page={page}
-            onPageChange={setPage}
-            pageSize={ALERTS_PAGE_SIZE}
+            onPageChange={(next) => setPlace({ page: next, pageSize })}
+            pageSize={pageSize}
+            onPageSizeChange={(size) => setPlace({ page: 1, pageSize: size })}
             rowsCurrent={rowsCurrent}
             onClearFilters={filter !== null || search !== '' ? clearFilters : undefined}
           />

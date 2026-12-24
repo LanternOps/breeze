@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Assistenza",
     "connect": "Connetti"
   },
+  "imapMailbox": {
+    "title": "Caselle di posta IMAP",
+    "description": "Verifica e salva una casella di assistenza ospitata sul tuo server. Questa versione non importa le email.",
+    "unavailable": "Il gestore del server ha disattivato la configurazione IMAP.",
+    "loadFailed": "Impossibile caricare le caselle di posta IMAP.",
+    "verified": "Connessione verificata",
+    "add": "Aggiungi casella IMAP",
+    "edit": "Modifica connessione",
+    "address": "Indirizzo della casella di posta",
+    "host": "Nome host IMAP",
+    "username": "Nome utente IMAP",
+    "password": "Password per app IMAP",
+    "folder": "Cartella IMAP",
+    "save": "Verifica e salva",
+    "cancel": "Annulla",
+    "saved": "Connessione IMAP verificata e salvata.",
+    "saveFailed": "Impossibile salvare la connessione IMAP.",
+    "disable": "Disattiva casella di posta",
+    "disableDescription": "La password per app salvata verrà rimossa. Per riconnettere la casella, dovrai inserirla di nuovo.",
+    "disabled": "Casella di posta disattivata",
+    "disableFailed": "Impossibile disattivare la casella IMAP."
+  },
   "gmailMailbox": {
     "title": "Casella di assistenza Google Workspace",
     "description": "Collega una casella Google Workspace per trasformare le email dei clienti in ticket. Viene usata la delega a livello di dominio, quindi non servono modifiche MX o di inoltro né reindirizzamenti OAuth.",
@@ -3495,7 +3517,8 @@
           "preview": "Anteprima",
           "attachToTicket": "Allega come nota interna",
           "attach": "Allega {{name}} come nota interna",
-          "ticketIdPlaceholder": "ID ticket",
+          "chooseTicket": "Ticket a cui allegare il file",
+          "ticketMissing": "Scegli il ticket a cui allegare il file.",
           "attachedToTicket": "Allegato al ticket come nota interna",
           "attachFailed": "Impossibile allegare il file a quel ticket",
           "attachedButCommentFailed": "Il file è stato allegato, ma non è stato possibile aggiungere la nota al ticket",
@@ -8002,7 +8025,8 @@
       "email": "Inserisci un indirizzo email valido",
       "nameRequired": "Il nome è obbligatorio",
       "roleRequired": "Seleziona un ruolo",
-      "orgRequired": "Fornisci almeno un'organizzazione"
+      "orgRequired": "Fornisci almeno un'organizzazione",
+      "siteRequired": "Seleziona almeno un sito"
     },
     "actions": {
       "sendInvite": "Invia invito",
@@ -8016,6 +8040,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Scegli un ruolo"
+    },
+    "siteAccess": {
+      "title": "Accesso ai siti",
+      "all": "Tutti i siti",
+      "selected": "Siti specifici",
+      "sites": "Siti",
+      "searchPlaceholder": "Cerca siti...",
+      "noSites": "Questa organizzazione non ha siti.",
+      "noMatches": "Nessun sito corrisponde alla ricerca.",
+      "removeSite": "Rimuovi {{name}}",
+      "loadError": "Impossibile caricare i siti."
     },
     "orgAccess": {
       "title": "Accesso organizzazioni",
@@ -8044,7 +8079,13 @@
     "searchLabel": "Cerca utenti",
     "searchPlaceholder": "Cerca per nome, email o ruolo",
     "count": "{{filtered}} di {{total}} utenti",
+    "siteAccess": {
+      "all": "Tutti i siti",
+      "count_one": "{{count}} sito",
+      "count_other": "{{count}} siti"
+    },
     "columns": {
+      "siteAccess": "Accesso ai siti",
       "email": "email",
       "role": "Ruolo",
       "lastLogin": "Ultimo accesso",
@@ -8112,6 +8153,7 @@
       "messageSuffix": " Perderà immediatamente l'accesso."
     },
     "toasts": {
+      "noInviteLink": "Nessun invito è stato inviato a {{email}}: non è stato possibile creare il link. Reinvia l'invito più tardi.",
       "resendManual": "Invito reinviato per {{email}}, ma l'email non è stata inviata. Copia il link di invito per condividerlo manualmente.",
       "resent": "Invito reinviato a {{email}}",
       "inviteManual": "Invito creato per {{email}}, ma l'email non è stata inviata. Copia il link di invito per condividerlo manualmente.",

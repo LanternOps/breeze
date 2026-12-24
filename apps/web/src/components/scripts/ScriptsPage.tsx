@@ -1,10 +1,11 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { postScriptExecute, isGroupTarget, type ScriptExecuteResult, type ScriptRunTarget } from '@/lib/scriptExecute';
 import { useTranslation } from 'react-i18next';
 import { Plus, Download, Search, Upload, X, Loader2, Check, FileCode, ArrowRight } from 'lucide-react';
 import ScriptList, { type Script, type ScriptLanguage, type OSType } from './ScriptList';
 import { ScriptBundleExportModal, ScriptBundleImportModal } from './ScriptBundleImport';
-import ScriptExecutionModal, { type Site } from './ScriptExecutionModal';
+import ScriptExecutionModal from './ScriptExecutionModal';
+import { useRunSites } from './useRunSites';
 import ExecutionDetails from './ExecutionDetails';
 import type { ScriptExecution } from './ExecutionHistory';
 import type { ScriptParameter } from './ScriptForm';
@@ -16,7 +17,8 @@ import { useOrgStore } from '../../stores/orgStore';
 import { showToast } from '../shared/Toast';
 import { PageHeader } from '../shared/PageHeader';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { readBody, ReadRegion, useRead } from '../shared/states';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState, loadErrorFromStatus, loadErrorFromThrown, LoadingState, readBody, ReadRegion, StateRegion, useRead, type LoadError } from '../shared/states';
 import { cn } from '@/lib/utils';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
@@ -27,7 +29,6 @@ import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 type ModalMode =
   | 'closed'
@@ -64,14 +65,13 @@ export default function ScriptsPage() {
   const { t } = useTranslation('scripts');
   const { can } = usePermissions();
   const canWrite = can('scripts', 'write'); // UX gate; API enforces scripts.write
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [scripts, setScripts] = useState<ScriptWithDetails[]>([]);
-  const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [selectedScript, setSelectedScript] = useState<ScriptWithDetails | null>(null);
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
+  const sites = useRunSites(modalMode === 'execute' ? selectedScript : null);
   const library = useRead(modalMode === 'import-library' ? '/scripts/system-library' : null, loadLibrary);
   const systemScripts = library.data ?? NO_SCRIPTS;
   const [importingId, setImportingId] = useState<string | null>(null);
@@ -89,57 +89,47 @@ export default function ScriptsPage() {
   const targetKey = isPartner ? importTarget : (currentOrgId ?? 'organization');
   const currentOrg = organizations.find(o => o.id === currentOrgId) ?? null;
 
+  // An answer that a newer read has overtaken is dropped.
+  const readSeq = useRef(0);
   const fetchScripts = useCallback(async (opts: { silent?: boolean } = {}) => {
+    const mine = ++readSeq.current;
     try {
-      // `silent` skips the full-page loading state for a background refetch
-      // (e.g. the list refresh after a bundle import) — flipping `loading`
-      // true unmounts the whole page body, including any open modal, which
-      // discards that modal's own state (#6005: the bundle-import success
-      // screen reset to the blank picker because its parent's own refetch
-      // tore it down mid-flight).
-      if (!opts.silent) setLoading(true);
-      setError(undefined);
+      // `silent` keeps the list on screen for a background refetch (e.g. the
+      // refresh after a bundle import, or a retry of one).
+      if (!opts.silent) {
+        setLoading(true);
+        setError(null);
+      }
       // #3301 — walk every page. A bare `/scripts` returns only the first 50,
       // and this page has no pagination controls, so script 51+ was simply
       // unreachable here.
       const { data } = await fetchAllScripts<ScriptWithDetails>();
+      if (mine !== readSeq.current) return;
       setScripts(data);
+      setError(null);
+      setLoading(false);
     } catch (err) {
       // fetchAllScripts throws the failed Response (not an Error), so the 401
       // redirect has to be checked on that shape — an `instanceof Error` test
       // alone would drop the logout and show a generic message instead.
-      if (err instanceof Response) {
-        if (err.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        if (!opts.silent) setError(stableT('scriptsPage.errors.fetch'));
+      if (err instanceof Response && err.status === 401) {
+        void navigateTo('/login', { replace: true });
         return;
       }
-      // A silent (background) refetch must not swap the page for the error
-      // branch either — that would unmount the open import modal (#6005).
-      if (!opts.silent) setError(err instanceof Error ? err.message : stableT('scriptsPage.errors.generic'));
-    } finally {
-      if (!opts.silent) setLoading(false);
-    }
-  }, [stableT]);
-
-  const fetchSites = useCallback(async () => {
-    try {
-      const response = await fetchWithAuth('/orgs/sites');
-      if (response.ok) {
-        const data = await response.json();
-        setSites(asList(data, 'sites'));
-      }
-    } catch {
-      // Silently fail - sites will be empty
+      const failure = err instanceof Response
+        ? loadErrorFromStatus(err.status, await err.json().catch(() => null))
+        : loadErrorFromThrown(err);
+      if (mine !== readSeq.current || !failure) return;
+      // The list on screen stays under a notice, unless the person may no longer see it.
+      if (failure.kind === 'forbidden') setScripts([]);
+      setError(failure);
+      setLoading(false); // not for an ended session: the auth redirect follows, and "none" would be untrue
     }
   }, []);
 
   useEffect(() => {
     fetchScripts();
-    fetchSites();
-  }, [fetchScripts, fetchSites]);
+  }, [fetchScripts]);
 
   const handleRun = async (script: Script) => {
     // Fetch full script details including parameters
@@ -318,32 +308,6 @@ export default function ScriptsPage() {
     return Array.from(cats).sort();
   }, [systemScripts]);
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('scriptsPage.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error && scripts.length === 0) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => void fetchScripts()}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6" data-testid="scripts-page">
       <PageHeader
@@ -396,13 +360,21 @@ export default function ScriptsPage() {
         }
       />
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
+      <StateRegion label={t('scriptsPage.title')} className="space-y-6">
+      {error && scripts.length > 0 && (
+        <ReadFailed
+          variant="warning"
+          message={t('scriptsPage.errors.fetch')}
+          onRetry={() => fetchScripts({ silent: true })}
+          testId="scripts-stale"
+        />
       )}
 
-      {scripts.length === 0 ? (
+      {loading ? (
+        <LoadingState layout="rows" label={t('scriptsPage.loading')} testId="scripts-loading" />
+      ) : error && scripts.length === 0 ? (
+        <LoadErrorState error={error} onRetry={() => void fetchScripts()} title={t('scriptsPage.errors.fetch')} testId="scripts-failed" />
+      ) : scripts.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="rounded-full bg-primary/10 p-4 mb-4">
             <FileCode className="h-8 w-8 text-primary" />
@@ -421,7 +393,7 @@ export default function ScriptsPage() {
       ) : (
         <ScriptList
           scripts={scripts}
-          onRun={handleRun}
+          onRun={can('scripts', 'execute') ? handleRun : undefined}
           onEdit={handleEdit}
           onDuplicate={(script) => void handleDuplicate(script)}
           onDelete={handleDelete}
@@ -430,6 +402,7 @@ export default function ScriptsPage() {
           organizations={organizations}
         />
       )}
+      </StateRegion>
 
       {/* Execute Modal */}
       {modalMode === 'execute' && selectedScript && (

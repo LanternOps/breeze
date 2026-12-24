@@ -81,10 +81,10 @@ const ORG_TOKEN = `h.${btoa(JSON.stringify({ scope: 'organization', orgId: RECOR
 
 const ADMIN_PERMISSIONS = [{ resource: '*', action: '*' }] as Permission[];
 
-function seedAuth(token: string, permissions: Permission[] = ADMIN_PERMISSIONS) {
+function seedAuth(token: string, permissions: Permission[] = ADMIN_PERMISSIONS, canManagePartnerWide?: boolean) {
   useAuthStore.setState({
     tokens: { accessToken: token, expiresAt: Date.now() + 60_000 } as never,
-    user: { id: 'u1', email: 'u@example.com', permissions } as never,
+    user: { id: 'u1', email: 'u@example.com', permissions, canManagePartnerWide } as never,
     isAuthenticated: true,
   });
 }
@@ -814,5 +814,76 @@ describe('OrganizationRecordPage — Service Management mode gate (#5075 W04)', 
 
     expect(screen.getByRole('tab', { name: 'Tickets' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Contracts & Billing' })).toBeTruthy();
+  });
+});
+
+// #12683 spec D1: the tab's routes answer full-partner members only, so nobody else is shown it.
+describe('OrganizationRecordPage — Users tab', () => {
+  const READER = [{ resource: 'organizations', action: 'read' }, { resource: 'users', action: 'read' }] as Permission[];
+  const SYSTEM_TOKEN = `h.${btoa(JSON.stringify({ scope: 'system' }))}.s`;
+  const serve = (org: Record<string, unknown> = ORG_BODY) =>
+    routeFetch({
+      '/summary': () => json(SUMMARY_BODY),
+      [`/orgs/${RECORD_ORG}/users`]: () => json({ data: [] }),
+      [`/orgs/organizations/${RECORD_ORG}`]: () => json(org),
+    });
+  const usersTab = () => screen.queryByRole('tab', { name: 'Users' });
+  const memberReads = () => requestedUrls.filter((url) => url.includes(`/orgs/${RECORD_ORG}/users`));
+
+  it('is there for a full-partner member and reads this organization, not the switcher one', async () => {
+    seedAuth(PARTNER_TOKEN, READER, true);
+    serve();
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Users' }));
+    expect(await screen.findByTestId('org-users-empty')).toHaveTextContent('Acme Dental');
+    expect(window.location.hash).toBe('#users');
+    expect(memberReads()).toHaveLength(1);
+    expect(memberReads()[0]).not.toContain(OTHER_ORG);
+  });
+
+  it.each<[string, string, Permission[], boolean | undefined]>([
+    ['a partner member with selected organizations', PARTNER_TOKEN, ADMIN_PERMISSIONS, false],
+    ['a system session', SYSTEM_TOKEN, ADMIN_PERMISSIONS, true],
+    ['a full-partner member without users:read', PARTNER_TOKEN, READER.slice(0, 1), true],
+  ])('is not there for %s, whose #users link opens Overview without a 403', async (_who, token, permissions, wide) => {
+    seedAuth(token, permissions, wide);
+    serve();
+    window.location.hash = '#users';
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await waitFor(() => expect(window.location.hash).toBe('#overview'));
+    expect(usersTab()).toBeNull();
+    expect(memberReads()).toEqual([]);
+  });
+
+  it('an organization user, who has no record page at all, causes no member read', async () => {
+    seedAuth(ORG_TOKEN, ADMIN_PERMISSIONS, false);
+    serve();
+    window.location.hash = '#users';
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await act(async () => undefined);
+    expect(usersTab()).toBeNull();
+    expect(screen.queryByTestId('org-users-tab')).toBeNull();
+    expect(memberReads()).toEqual([]);
+  });
+
+  it('waits for the answer: a #users link stays, and opens the tab when the member proves to have full access', async () => {
+    seedAuth(PARTNER_TOKEN, READER, undefined);
+    serve();
+    window.location.hash = '#users';
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await screen.findByRole('tab', { name: 'Overview' });
+    expect(usersTab()).toBeNull();
+    expect(window.location.hash).toBe('#users');
+    act(() => seedAuth(PARTNER_TOKEN, READER, true));
+    expect(await screen.findByTestId('org-users-empty')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#users');
+  });
+
+  it('is not there for an archived organization, whose member routes answer 404', async () => {
+    seedAuth(PARTNER_TOKEN, ADMIN_PERMISSIONS, true);
+    serve({ ...ORG_BODY, status: 'archived', archivedAt: '2026-10-01T00:00:00.000Z' });
+    render(<OrganizationRecordPage orgId={RECORD_ORG} />);
+    await screen.findByRole('tab', { name: 'Overview' });
+    expect(usersTab()).toBeNull();
   });
 });

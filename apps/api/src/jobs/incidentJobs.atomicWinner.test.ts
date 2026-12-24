@@ -117,6 +117,17 @@ describe('incident background passes pick a winner in the database', () => {
     expect(updateSets.some((s) => 'timeline' in s)).toBe(false);
   });
 
+  it('escalates with the status the incident has under the lock, not the one from the scan', async () => {
+    selectResults.push([STALE]);
+    updateReturnResults.push([{ id: 'inc-1', status: 'analyzing', timeline: [] }]); // somebody moved it since the scan
+    updateReturnResults.push([]);
+    await __testOnly.runIncidentSlaMonitorPass();
+
+    const appended = updateSets.find((s) => 'timeline' in s) as { timeline: Array<{ metadata: { status: string } }> };
+    expect(appended.timeline.at(-1)!.metadata.status).toBe('analyzing');
+    expect(publishEventMock).toHaveBeenCalledWith('incident.escalated', 'org-1', expect.objectContaining({ status: 'analyzing' }), 'incident-sla-monitor');
+  });
+
   it('publishes incident.escalated only for the pass that won the swap', async () => {
     selectResults.push([STALE]);
     updateReturnResults.push([{ id: 'inc-1' }]);   // won the CAS
@@ -129,6 +140,17 @@ describe('incident background passes pick a winner in the database', () => {
 
     // Two passes over the same stale incident, one page to on-call.
     expect(publishEventMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('appends to the timeline as it is when the swap is won, not as the scan read it', async () => {
+    const note = { at: '2026-08-01T01:00:00.000Z', type: 'note', actor: 'user', summary: 'Written after the scan' };
+    selectResults.push([STALE]);
+    updateReturnResults.push([{ id: 'inc-1', timeline: [note] }]);
+    updateReturnResults.push([]);
+    await __testOnly.runIncidentSlaMonitorPass();
+
+    const append = updateSets.find((s) => 'timeline' in s) as { timeline: { type: string }[] };
+    expect(append.timeline.map((e) => e.type)).toEqual(['note', 'incident_escalated']);
   });
 
   it('releases the claim when the page fails, so the next pass retries it', async () => {

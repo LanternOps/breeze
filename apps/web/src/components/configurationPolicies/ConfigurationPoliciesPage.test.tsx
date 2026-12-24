@@ -451,7 +451,7 @@ describe('ConfigurationPoliciesPage empty state under the switcher org (W03d C4)
     routeFetch(() => page([], 0));
     render(<ConfigurationPoliciesPage />);
     expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPoliciesYet')).toBeInTheDocument();
-    expect(screen.queryByText('xx:policies:configurationPolicies.configPolicyList.noPoliciesFoundTryAdjustingYourSearch')).toBeNull();
+    expect(screen.queryByTestId('config-policies-no-match')).toBeNull();
   });
 
   it('an org the user chose in the filter is a filter', async () => {
@@ -459,7 +459,10 @@ describe('ConfigurationPoliciesPage empty state under the switcher org (W03d C4)
     window.location.hash = `#org=${ORG_B}`;
     routeFetch(() => page([], 0));
     render(<ConfigurationPoliciesPage />);
-    expect(await screen.findByText('xx:policies:configurationPolicies.configPolicyList.noPoliciesFoundTryAdjustingYourSearch')).toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByTestId('config-policies-no-match-clear-filters'));
+    // Clear puts the filter back to following the switcher.
+    await waitFor(() => expect(mainCalls().at(-1)!.get('appliesToOrgId')).toBe(ORG_A));
+    expect(await screen.findByTestId('config-policies-empty')).toBeInTheDocument();
   });
 });
 
@@ -470,11 +473,41 @@ describe('ConfigurationPoliciesPage failures name their cause (review round)', (
     orgState.value = { currentOrgId: ORG_A, organizations: [{ id: ORG_A, name: 'Org A' }, { id: ORG_B, name: 'Org B' }] };
   });
 
-  it('a 403 that is not the org refusal is a plain fetch error, not blamed on the filter', async () => {
+  it('a 403 that is not the org refusal says that access is missing, without Retry, and is not blamed on the filter', async () => {
     routeFetch(() => ({ status: 403, body: { error: 'Permission denied' } }));
     render(<ConfigurationPoliciesPage />);
-    expect(await screen.findByText('xx:policies:configurationPolicies.configurationPoliciesPage.failedToFetchConfigurationPolicies')).toBeInTheDocument();
+    expect(await screen.findByTestId('config-policies-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-failed-retry')).toBeNull();
     expect(screen.queryByTestId('config-policies-org-filter-error')).toBeNull();
+    expect(screen.queryByTestId('config-policies-empty')).toBeNull();
+  });
+
+  it('a refused org filter stands in place of the list, not beside an empty one', async () => {
+    window.location.hash = `#org=${ORG_B}`;
+    routeFetch(() => ({ status: 403, body: { error: 'Access to this organization denied' } }));
+    render(<ConfigurationPoliciesPage />);
+    expect(await screen.findByTestId('config-policies-org-filter-error')).toBeInTheDocument();
+    expect(screen.queryByTestId('config-policies-no-match')).toBeNull();
+    expect(screen.queryByTestId('config-policy-range-summary')).toBeNull();
+    expect(screen.getByTestId('config-policy-org-filter')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a server fault', () => ({ status: 500, body: {} })],
+    ['an answer that is no list', () => ({ status: 200, body: { nope: true } })],
+  ])('%s keeps the header and "New policy", with the error and Retry in place of the list', async (_name, failure) => {
+    let answer: () => { status: number; body: unknown } = failure;
+    routeFetch(() => answer() as never);
+    render(<ConfigurationPoliciesPage />);
+    await screen.findByTestId('config-policies-failed');
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /newPolicy/ })).toHaveAttribute('href', '/configuration-policies/new');
+    expect(screen.queryByTestId('config-policies-empty')).toBeNull();
+    expect(screen.queryByTestId('config-policy-range-summary')).toBeNull();
+    answer = () => page(rows(1), 1) as never;
+    await userEvent.setup().click(screen.getByTestId('config-policies-failed-retry'));
+    expect(await screen.findAllByTestId('config-policy-row')).toHaveLength(1);
+    expect(screen.queryByTestId('config-policies-failed')).toBeNull();
   });
 
   it('a failed read after a good one never shows the previous total', async () => {

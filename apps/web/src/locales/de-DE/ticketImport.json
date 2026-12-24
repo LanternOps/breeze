@@ -9,7 +9,7 @@
     "currentSource": "Quelle: {{label}}",
     "sourceMissing": "Diese Quelle existiert nicht mehr. Sie wurde möglicherweise gelöscht.",
     "sourceLoadFailed": "Diese Quelle konnte nicht geladen werden.",
-    "retry": "Erneut versuchen"
+    "orgsLoadFailed": "Die Organisationen konnten nicht geladen werden. Ihre Namen und die Auswahl in den Zuordnungen fehlen."
   },
   "common": {
     "continue": "Weiter",
@@ -40,6 +40,7 @@
     "newTitle": "Quelle verbinden",
     "intro": "Geben Sie die Adresse des Helpdesks und ein API-Token eines dedizierten, nur lesenden Benutzers ein. Das Token wird verschlüsselt gespeichert und nie wieder angezeigt.",
     "module": "Helpdesk",
+    "modulesFailed": "Die unterstützten Helpdesks konnten nicht geladen werden.",
     "label": "Bezeichnung",
     "labelPlaceholder": "z. B. Zammad",
     "baseUrl": "Basis-URL",
@@ -158,6 +159,9 @@
     "groupsTitle": "Gruppen zu Kategorien",
     "groupsHelp": "Tickets einer Gruppe ohne Kategorie werden ohne Kategorie importiert.",
     "noCategory": "Keine Kategorie",
+    "categoriesFailed": "Die Ticketkategorien konnten nicht geladen werden. Die Zuordnungen lassen sich speichern, sobald sie geladen sind.",
+    "categoriesDenied": "Die Gruppen können hier keinen Kategorien zugeordnet werden. Beim Speichern bleiben bereits zugeordnete Kategorien erhalten; andere Gruppen importieren ihre Tickets ohne Kategorie.",
+    "saveNeedsCategories": "Die Ticketkategorien müssen zuerst geladen werden.",
     "prioritiesTitle": "Prioritäten",
     "priority": {
       "low": "Niedrig",
@@ -234,6 +238,7 @@
     "frozen": "Der Helpdesk ist eingefroren: Seine E-Mail-Kanäle sind gestoppt und die Agenten arbeiten nicht mehr darin. Seine API bleibt für den Import erreichbar.",
     "missing": "Dieser Lauf existiert nicht mehr.",
     "readFailed": "Der Lauf konnte nicht aktualisiert werden; neuer Versuch.",
+    "listFailed": "Die Läufe dieser Quelle konnten nicht geladen werden. Ein früherer Lauf fehlt hier möglicherweise.",
     "progress": "{{seen}} Tickets gelesen · {{phase}}",
     "state": {
       "queued": "In der Warteschlange",

@@ -459,7 +459,7 @@
       "title": "Patch compliance",
       "installed": "Installed",
       "failed": "Failed",
-      "devicesCompliant": "{{compliant}} of {{total}} devices fully patched",
+      "devicesCompliant": "{{compliant}} of {{total}} scanned devices fully patched",
       "criticalPending": "{{count}} critical patches pending",
       "criticalPending_one": "{{count}} critical patch pending",
       "criticalPending_other": "{{count}} critical patches pending",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} devices need patches",
       "viewPendingDevices": "View devices with pending patches",
       "viewFailedDevices": "View devices with failed patches",
-      "viewCriticalDevices": "View devices with critical patches"
+      "viewCriticalDevices": "View devices with critical patches",
+      "noneScanned": "No device was scanned for patches yet",
+      "devicesNotScanned_one": "{{count}} device not scanned",
+      "devicesNotScanned_other": "{{count}} devices not scanned"
     },
     "vuln": {
       "title": "Vulnerabilities",
@@ -544,7 +547,11 @@
       "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here.",
       "conditionRequired": "Add at least one filter condition, or choose another target.",
       "conditionIncompleteNext": "Finish or remove the \"{{field}}\" condition before continuing.",
-      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing."
+      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing.",
+      "selectedGroups_one": "{{count}} group selected",
+      "selectedGroups_other": "{{count}} groups selected",
+      "selectedDevices_one": "{{count}} device selected",
+      "selectedDevices_other": "{{count}} devices selected"
     },
     "preview": {
       "title": "Matching Devices",
@@ -2080,6 +2087,7 @@
         },
         "title": "Timesheet",
         "selectTechnician": "Select technician",
+        "techniciansFailed": "The technicians could not be loaded.",
         "myTimesheet": "My timesheet",
         "previousWeek": "Previous week",
         "weekOf": "Week of {{week}}",
@@ -2220,7 +2228,6 @@
         },
         "errors": {
           "fetchAssets": "Failed to fetch monitoring assets",
-          "generic": "An error occurred",
           "loadDetails": "Failed to load monitoring details",
           "update": "Failed to update",
           "disableMonitoring": "Failed to disable monitoring",
@@ -2234,9 +2241,6 @@
         "everyInterval": "every {{interval}}",
         "lastPolled": "Last polled {{time}}",
         "configureMonitoring": "Configure monitoring",
-        "pauseSnmpPolling": "Pause SNMP polling",
-        "resumeSnmpPolling": "Resume SNMP polling",
-        "disableSnmpMonitoring": "Disable SNMP monitoring",
         "needsOrgSelection": "Network monitoring assets are scoped to a single organization.",
         "loadingAssets": "Loading monitoring assets...",
         "showingAllDiscoveredAssets": "Showing all discovered assets",
@@ -2311,7 +2315,6 @@
         "yesDisable": "Yes, disable",
         "monitoringNotActive": "Monitoring is not active for this asset.",
         "saving": "Saving...",
-        "openSettings": "Settings…",
         "reachability": {
           "responding": "Responding",
           "notResponding": "Not responding",
@@ -2583,8 +2586,6 @@
         "errors": {
           "fetchFailed": "Failed to fetch incidents"
         },
-        "loading": "Loading incidents...",
-        "tryAgain": "Try again",
         "title": "Security Response",
         "description": "Tracked incidents and EDR findings across your organizations.",
         "filters": {
@@ -2593,7 +2594,6 @@
           "kindLabel": "Kind"
         },
         "emptyTitle": "No incidents found",
-        "emptyFiltered": "No incidents match the current filters.",
         "emptyDescription": "No tracked incidents or EDR findings have been recorded yet.",
         "table": {
           "title": "Title",
@@ -2624,13 +2624,9 @@
           "user": "Technician",
           "system": "System"
         },
-        "errors": {
-          "notFound": "Incident not found",
-          "fetchFailed": "Failed to fetch incident"
-        },
-        "loading": "Loading incident...",
-        "backToIncidents": "← Back to incidents",
-        "tryAgain": "Try again",
+        "backToIncidents": "Back to incidents",
+        "severity": "Severity",
+        "assignedTo": "Assigned to",
         "dates": {
           "detected": "Detected",
           "contained": "Contained",
@@ -2638,34 +2634,108 @@
           "closed": "Closed"
         },
         "tabs": {
+          "overview": "Overview",
           "timeline": "Timeline",
           "evidence": "Evidence"
         },
         "status": {
-          "detected": "detected",
-          "analyzing": "analyzing",
-          "contained": "contained",
-          "recovering": "recovering",
-          "closed": "closed"
+          "detected": "Detected",
+          "analyzing": "Analyzing",
+          "contained": "Contained",
+          "recovering": "Recovering",
+          "closed": "Closed"
+        },
+        "classification": {
+          "malware": "Malware",
+          "ransomware": "Ransomware",
+          "phishing": "Phishing",
+          "data_breach": "Data breach",
+          "unauthorized_access": "Unauthorized access",
+          "denial_of_service": "Denial of service",
+          "insider_threat": "Insider threat",
+          "other": "Other"
+        },
+        "steps": {
+          "analyzing": "Start analysis",
+          "contained": "Mark as contained",
+          "containedConfirm": "This records that the incident is contained and does nothing on a device. Afterwards you cannot go back to the analysis.",
+          "recovering": "Start recovery",
+          "done": "Status changed to {{status}}",
+          "failed": "The status could not be changed"
+        },
+        "close": {
+          "action": "Close incident",
+          "notYet": "An incident can be closed only when it is contained or recovering.",
+          "already": "This incident is already closed.",
+          "summaryHelp": "What happened and what was done, in at least 3 characters. It takes the place of the summary on the record.",
+          "lessons": "What was learned (optional)",
+          "done": "Incident closed",
+          "failed": "The incident could not be closed"
+        },
+        "note": {
+          "action": "Add note",
+          "kind": "Note",
+          "help": "It goes on the timeline with your name and cannot be changed later.",
+          "done": "Note added",
+          "failed": "The note could not be added"
+        },
+        "maybeSaved": "No answer came, so this may have been saved all the same. Close this dialog and look at the timeline before you send it again. The text stays here.",
+        "report": {
+          "action": "Report",
+          "title": "Incident report",
+          "classification": "Classification",
+          "generated": "Report created {{date}}",
+          "actions": "{{total}} in total, {{completed}} completed, {{failed}} failed, {{reversible}} reversible",
+          "loadFailed": "The report could not be loaded",
+          "download": "Download report",
+          "copy": "Copy report",
+          "copied": "Report copied",
+          "copyFailed": "The report could not be copied. Download it instead."
         },
         "summary": "Summary",
+        "lessonsLearned": "What was learned",
         "timeline": {
-          "empty": "No timeline entries yet."
+          "empty": "No timeline entries yet.",
+          "statusChanged": "Status changed from {{from}} to {{to}}"
         },
         "actions": {
           "empty": "No actions recorded.",
           "action": "Action",
           "by": "By",
-          "when": "When"
+          "when": "When",
+          "reversed": "Reversed",
+          "reversedAt": "Reversed {{date}}"
+        },
+        "actionType": {
+          "process_kill": "End process",
+          "network_isolation": "Network isolation",
+          "account_disable": "Disable account",
+          "usb_block": "Block USB devices"
+        },
+        "actionStatus": {
+          "pending": "Pending",
+          "in_progress": "In progress",
+          "completed": "Completed",
+          "failed": "Failed",
+          "cancelled": "Cancelled"
         },
         "evidence": {
           "empty": "No evidence collected.",
           "collectedBy": "Collected By",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "The hash could not be copied"
+        },
+        "evidenceType": {
+          "file": "File",
+          "log": "Log",
+          "screenshot": "Screenshot",
+          "memory": "Memory",
+          "network": "Network"
         },
         "affectedDevices": {
           "heading": "Affected devices you can see ({{total}})",
           "none": "There is no affected device that you can see for this incident.",
+          "gone": "Removed, or cannot be shown",
           "shownOfTotal": "Showing {{shown}} of {{total}}",
           "showMore": "Show more"
         }
@@ -3104,6 +3174,9 @@
     "onedrive": {
       "presetLabel": "Reporting OneDrive state",
       "empty": "No devices are reporting OneDrive state yet. Enable the OneDrive Helper feature on a configuration policy and assign it to your devices — they report on the next heartbeat after the policy applies.",
+      "deviceLoading": "Loading OneDrive state…",
+      "deviceLoadFailed": "The OneDrive state could not be loaded",
+      "deviceEmpty": "No OneDrive state reported yet — the agent reports on its next heartbeat after a policy applies.",
       "tiles": {
         "devicesReporting": "Devices reporting",
         "devicesWithState": "devices with OneDrive state",
@@ -3346,7 +3419,28 @@
       "failed_other": "{{formatted}} could not be changed",
       "unchanged": "{{formatted}} already set that way",
       "unchanged_one": "{{formatted}} already set that way",
-      "unchanged_other": "{{formatted}} already set that way"
+      "unchanged_other": "{{formatted}} already set that way",
+      "done": {
+        "deleted_one": "{{formatted}} deleted",
+        "deleted_other": "{{formatted}} deleted",
+        "enabled_one": "{{formatted}} enabled",
+        "enabled_other": "{{formatted}} enabled",
+        "disabled_one": "{{formatted}} disabled",
+        "disabled_other": "{{formatted}} disabled",
+        "moved_one": "{{formatted}} moved to the category",
+        "moved_other": "{{formatted}} moved to the category",
+        "deleted": "{{formatted}} deleted",
+        "enabled": "{{formatted}} enabled",
+        "disabled": "{{formatted}} disabled",
+        "moved": "{{formatted}} moved to the category"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} of {{total}} deleted",
+        "enabled": "{{changed}} of {{total}} enabled",
+        "disabled": "{{changed}} of {{total}} disabled",
+        "moved": "{{changed}} of {{total}} moved to the category"
+      },
+      "namesMore": "{{names}} and {{more}} more"
     }
   },
   "stateParts": {
@@ -3355,7 +3449,8 @@
       "title": "This could not be loaded",
       "timeoutTitle": "This took too long to load",
       "timeoutHint": "Try again in a moment.",
-      "retry": "Retry"
+      "retry": "Retry",
+      "refreshFailed": "This could not be refreshed. What is shown may be out of date."
     },
     "noMatch": {
       "title": "No results match",
@@ -3423,6 +3518,7 @@
       "gone": "{{action}} is no longer available for {{name}}.",
       "blocked": "{{action}} did not run: {{reason}}"
     },
+    "incidentObject": "security incident",
     "siteObject": "site"
   }
 }

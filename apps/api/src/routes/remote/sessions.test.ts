@@ -143,7 +143,7 @@ vi.mock('../../middleware/auth', () => ({
       partnerId: null,
       orgId: 'org-111',
       accessibleOrgIds: ['org-111'],
-      canAccessOrg: (id: string) => id === 'org-111',
+      canAccessOrg: (id: string) => id === 'org-111' || id === c.req.header('x-second-org'),
     });
     // The production parent router runs requirePermission(REMOTE_ACCESS)
     // before these child routes. Seed its resulting live permission context
@@ -735,6 +735,25 @@ describe('remote sessions — site-scope enforcement', () => {
 
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: 'Device not found or access denied', code: ERROR_CODES.ACCESS_DENIED });
+    });
+
+    it('lists one organization of the caller when it is named, in the rows and in the totals', async () => {
+      const ORG = '11111111-1111-4111-8111-111111111111';
+      const { statsWhere, listWhere } = rigSessionHistoryUnrestricted([]);
+      const res = await app.request(`/remote/sessions/history?orgId=${ORG}`, {
+        headers: { Authorization: 'Bearer t', 'x-second-org': ORG },
+      });
+      expect(res.status).toBe(200);
+      expect(reads(statsWhere.mock.calls[0]![0], ORG)).toBe(true);
+      expect(reads(listWhere.mock.calls[0]![0], ORG)).toBe(true);
+    });
+
+    it('answers 403 for an organization that the caller may not use', async () => {
+      const res = await app.request('/remote/sessions/history?orgId=22222222-2222-4222-8222-222222222222', {
+        headers: { Authorization: 'Bearer t' },
+      });
+      expect(res.status).toBe(403);
+      expect(db.select).not.toHaveBeenCalled();
     });
 
     it('returns the device display name next to the hostname (#14589)', async () => {

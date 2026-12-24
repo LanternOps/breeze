@@ -49,24 +49,14 @@
     "checkingAccess": "Checking your access..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Unknown",
     "emptyValue": "—",
-    "searchPlaceholder": "Search devices...",
-    "showing": "Showing {{shown}} of {{total}}",
     "empty": "No devices found.",
-    "emptyFiltered": "No devices match your filters.",
     "errors": {
-      "fetchData": "Failed to fetch patch data",
-      "loadPendingPatches": "Failed to load pending patches for device {{deviceId}}"
+      "summary": "The totals of all devices could not be loaded."
     },
     "actions": {
-      "tryAgain": "Try again",
       "export": "Export",
       "refreshCompliance": "Refresh compliance data",
-      "clear": "Clear",
-      "scan": "Scan",
-      "install": "Install",
-      "installCount": "Install ({{count}})",
       "view": "View"
     },
     "export": {
@@ -82,7 +72,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% compliant",
-      "devices": "{{compliant}} of {{total}} devices",
+      "devices": "{{compliant}} of {{total}} scanned devices",
       "pendingDevices": "{{count}} have pending patches",
       "approved": "{{count}} approved",
       "pendingApproval": "{{count}} pending approval",
@@ -91,51 +81,28 @@
       "critical": "{{count}} critical",
       "reboot": "{{count}} reboot",
       "imagesNotChecked_one": "{{count}} container image not checked",
-      "imagesNotChecked_other": "{{count}} container images not checked"
-    },
-    "filters": {
-      "allDevices": "All Devices ({{count}})",
-      "statusFilterLabel": "Compliance status filter",
-      "pendingPatches": "Pending Patches ({{count}})",
-      "critical": "Critical ({{count}})",
-      "failed": "Failed Installs ({{count}})",
-      "pendingReboot": "Pending Reboot ({{count}})",
-      "thirdPartyPending": "3rd-Party Pending ({{count}})",
-      "compliant": "Compliant ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} selected",
-      "selectAll": "Select all",
-      "deselectAll": "Deselect all",
-      "selectDevice": "Select {{name}}",
-      "deselectDevice": "Deselect {{name}}"
+      "imagesNotChecked_other": "{{count}} container images not checked",
+      "noneScanned": "No device was scanned for patches yet",
+      "notScanned_one": "{{count}} device not scanned",
+      "notScanned_other": "{{count}} devices not scanned"
     },
     "table": {
-      "device": "Device",
       "status": "Status",
       "approved": "Approved",
-      "approvedTitle": "Outstanding patches approved for installation",
       "pendingApproval": "Pending Approval",
-      "pendingApprovalTitle": "Outstanding patches still awaiting approval",
       "failed": "Failed",
-      "failedTitle": "Outstanding patches whose last install attempt failed",
       "osPatches": "OS Patches",
-      "osPatchesTitle": "Outstanding updates from Windows Update, Apple, or Linux package managers",
       "thirdParty": "3rd-Party",
-      "thirdPartyTitle": "Outstanding updates from third-party or custom sources",
       "critical": "Critical",
-      "criticalTitle": "Outstanding patches rated critical severity",
       "lastActivity": "Last Activity",
-      "lastActivityTitle": "Most recent patch install or scan activity",
-      "reboot": "Reboot",
-      "rebootTitle": "OS reports a pending reboot — any cause (Windows updates, CBS, pending file renames); reported by the agent. For offline devices this reflects the state at their last check-in.",
-      "actions": "Actions"
+      "reboot": "Reboot"
     },
     "status": {
       "ok": "OK",
       "outstanding": "{{count}} outstanding",
       "imagesBehind_one": "{{count}} image behind",
-      "imagesBehind_other": "{{count}} images behind"
+      "imagesBehind_other": "{{count}} images behind",
+      "notScanned": "Not scanned"
     },
     "reboot": {
       "offlineTitle": "Device is offline — this reflects the OS state at its last check-in and may be stale.",
@@ -159,7 +126,6 @@
     },
     "confirm": {
       "title": "Confirm fleet action",
-      "selectedOrganization": "the selected organization",
       "scanAction": "Scan for patches",
       "installAction": "Install patches",
       "messageOne": "{{action}} on {{count}} device in {{org}}?",
@@ -167,18 +133,14 @@
       "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?",
       "chosen": "Chosen on the Patches tab: {{patches}}"
     },
-    "pager": {
-      "range": "{{from}}–{{to}} of {{total}}",
-      "previous": "Previous page",
-      "next": "Next page"
-    },
     "quickFilters": {
       "needsPatches": "Pending Patches",
       "critical": "Critical",
       "failed": "Failed Installs",
       "reboot": "Pending Reboot",
       "thirdParty": "3rd-Party Pending",
-      "compliant": "Compliant"
+      "compliant": "Compliant",
+      "notScanned": "Not scanned"
     },
     "fields": {
       "compliant": "Patch compliant",
@@ -214,7 +176,6 @@
   },
   "patchInstallHistory": {
     "title": "Patch Operation History",
-    "loading": "Loading patch history...",
     "empty": "No patch operations found.",
     "emptyValue": "--",
     "unknownPatch": "Unknown patch",
@@ -224,10 +185,8 @@
       "fetchHistory": "Failed to fetch patch history"
     },
     "actions": {
-      "retry": "Retry",
       "refresh": "Refresh",
-      "refreshing": "Refreshing...",
-      "clearFilters": "Clear filters"
+      "refreshing": "Refreshing..."
     },
     "filters": {
       "allTypes": "All Types",
@@ -295,13 +254,16 @@
     "summary": "{{shown}} of {{total}} patches",
     "searchPlaceholder": "Search patches...",
     "loading": "Loading patches...",
-    "empty": "No patches found. Try adjusting your search or filters.",
+    "emptyTitle": "No patches yet",
+    "emptyDescription": "Patches appear here once a device has been scanned for updates.",
+    "object": "patches",
     "vendorBy": "by {{vendor}}",
     "moreCves": "+{{count}} more",
     "sortBy": "Sort by {{label}}",
     "errors": {
       "approvePatches": "Failed to approve patches",
       "declinePatches": "Failed to decline patches",
+      "loadFailed": "The patches could not be loaded.",
       "staleList": "{{message}} Showing the previously loaded list, which may be out of date."
     },
     "severity": {
@@ -428,7 +390,6 @@
       "runScan": "Run Scan",
       "scanning": "Scanning...",
       "newRing": "New Ring",
-      "tryAgain": "Try again",
       "scan": "Scan",
       "close": "Close",
       "saving": "Saving...",
@@ -437,8 +398,7 @@
       "createRing": "Create Ring"
     },
     "errors": {
-      "fetchRings": "Failed to fetch update rings",
-      "fetchPatches": "Failed to fetch patches",
+      "fetchRingsSentence": "The update rings could not be loaded.",
       "fetchJobs": "Failed to fetch patch jobs",
       "partnerLevel": "Patch approvals are managed at the partner level",
       "approvePatches": "Failed to approve patches",
@@ -505,11 +465,14 @@
       "installsAllApproved": "Each device gets all the approved patches it is due, not only this choice.",
       "listNotNarrowed": "The list cannot be filtered by patch, so it also shows devices that do not need this choice.",
       "dismiss": "Forget the chosen patches"
+    },
+    "heldNotice": {
+      "message": "Showing only the pending patches this ring holds indefinitely: they have no release date, so its deferral window never ends. Approve them manually to release them.",
+      "showAll": "Show all patches"
     }
   },
   "patchJobsList": {
     "empty": "No patch jobs yet. Jobs created by policies, update rings, or Breeze AI will appear here.",
-    "loading": "Loading patch jobs...",
     "columns": {
       "name": "Job",
       "status": "Status",
@@ -531,14 +494,10 @@
     "createdBySystem": "System",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Try again",
       "previousPage": "Previous",
       "nextPage": "Next"
     },
-    "pagination": "Page {{page}} of {{totalPages}}",
-    "filters": {
-      "allStatuses": "All statuses"
-    }
+    "pagination": "Page {{page}} of {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Patch job",
@@ -586,12 +545,14 @@
     },
     "errors": {
       "load": "Failed to load patch job"
-    }
+    },
+    "object": "patch job"
   },
   "ringSelector": {
     "label": "Update Ring:",
     "allRings": "All Rings",
-    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)",
+    "unknownRing": "Selected ring (name not loaded)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -704,12 +665,17 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Hold versions that are failing",
-        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it everywhere."
+        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it for that organization, and for all organizations once a second one reports it."
       },
       "restorePrevious": {
         "label": "Put the previous version back when an update removes the app",
         "description": "If an update leaves the app missing, the agent reinstalls the version the device had before."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Pending patches with no release date: {{patches}} (devices waiting: {{devices}})",
+      "explanation": "The hold counts from the release date, so with these settings it never ends for them. They stay held until you approve them manually.",
+      "previewFailed": "The number of patches this ring holds with no end date could not be loaded."
     }
   },
   "updateRingList": {
@@ -732,7 +698,8 @@
       "compliance": "Compliance",
       "updated": "Updated",
       "actions": "Actions",
-      "autoApprove": "Auto-approve"
+      "autoApprove": "Auto-approve",
+      "heldIndefinitely": "Held indefinitely"
     },
     "badges": {
       "manual": "Manual",
@@ -742,7 +709,10 @@
       "appRules_other": "{{count}} app rules",
       "featureUpdatesNewest": "Feature updates: newest",
       "featureUpdatesPinned": "Feature updates: {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} held indefinitely in {{ring}} (devices waiting: {{devices}}). Show these patches.",
+    "heldIndefinitelyHint": "Pending patches with no release date. The ring’s deferral window never ends for them, so they wait for manual approval.",
+    "heldIndefinitelyFailed": "The numbers of patches held indefinitely could not be loaded."
   },
   "ringAppRules": {
     "applicationRules": "Application Rules",
@@ -767,6 +737,9 @@
   },
   "patchDetails": {
     "unknown": "Unknown",
+    "heading": "Patch details",
+    "object": "patch",
+    "loadFailed": "The patch could not be loaded.",
     "source": "Source",
     "packageId": "KB / package ID",
     "severity": "Severity",
@@ -861,7 +834,11 @@
     "loading": "Loading held versions",
     "loadFailed": "Held versions could not be loaded.",
     "refreshFailed": "The list could not be refreshed. Showing the last result.",
-    "description": "Versions Breeze will not install on any device under your partner account.",
+    "description": "Versions Breeze will not install. A version applies to every device under your partner account, unless it says it is held for one organization only.",
+    "onlyFor": "Only for {{organization}}. Held for all if a second organization reports it.",
+    "oneOrganization": "one organization",
+    "holdForAll": "Hold for all",
+    "holdForAllRow": "Hold {{packageId}} {{version}} for all organizations",
     "holdButton": "Hold a version",
     "empty": "No versions are held.",
     "release": "Release",
@@ -891,6 +868,7 @@
       "message": "{{packageId}} {{version}} can be installed again on every device under your partner account."
     },
     "toasts": {
+      "heldForAll": "{{packageId}} {{version}} is now held for all organizations until you release it.",
       "released": "Released {{packageId}} {{version}}",
       "held": "Holding {{packageId}} {{version}}"
     },

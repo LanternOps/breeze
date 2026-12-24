@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Kuruluş kişileri",
+    "contactsFailed": "Kuruluşun kişileri yüklenemedi.",
+    "portalUsersFailed": "Portal kullanıcıları yüklenemedi.",
     "saveContact": "Talep sahibini kuruluş kişisi olarak kaydet",
     "saveContactHint": "Bir e-posta adresi gerektirir. Portal hesabı oluşturulmaz veya davet gönderilmez. Mevcut bir portal hesabına bağlanırsa o hesap bu bileti görebilir.",
     "limitHint": "En fazla 100 kuruluş kişisi listelenir. Başka bir kişi için adını ve e-posta adresini elle girin.",
@@ -381,6 +383,7 @@
     "unknownSender": "(bilinmeyen gönderen)",
     "noSubject": "(konu yok)",
     "selectOrganization": "Kuruluşu seçin…",
+    "orgsFailed": "Kuruluşlar yüklenemedi.",
     "createTicket": "Bilet oluştur",
     "convertToTicket": "bilete dönüştür",
     "dismiss": "Kapat",
@@ -421,12 +424,14 @@
     "requesterEmail": "Talep sahibinin e-postası",
     "deviceOptional": "Cihaz (isteğe bağlı)",
     "category": "Kategori",
+    "categoriesFailed": "Kategoriler yüklenemedi.",
     "priority": "Öncelik",
     "creating": "Oluşturuluyor",
     "createTicket": "Bilet oluştur",
     "creationFailed": "Bilet oluşturma işlemi başarısız oldu. Tekrar dene.",
     "createdToast": "Bilet {{number}} oluşturuldu",
     "startFromForm": "Bir formdan başlayın (isteğe bağlı)",
+    "formsFailed": "Başvuru formları yüklenemedi.",
     "blankTicketOption": "Boş bilet",
     "priorityOptions": {
       "low": "Düşük",
@@ -439,6 +444,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seçin…"
   },
+  "ticketFilters": {
+    "assignee": "Atanan",
+    "assigneeHeld": {
+      "title": "Bu sekme atanan kişiyi zaten belirliyor",
+      "description": "Filtreniz de atanan bir kişi belirtiyor, bu yüzden hiçbir şey yüklenmedi. Listeyi yüklemek için bu koşulu kaldırın. Diğer filtreleriniz ve arama korunur.",
+      "remove": "Atanan filtresini kaldır"
+    },
+    "nameNotKnown": "{{field}}: ad bilinmiyor",
+    "refused": {
+      "nested": "Biletlerle ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "notHere": "Bilet listesi buna göre filtrelenemez"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Okunmamış yanıtlar",
     "waitingForTechnician": "Teknisyen bekleniyor",
@@ -448,13 +467,7 @@
     "reviewQueue": "İnceleme kuyruğu",
     "archived": "Arşivlendi",
     "searchPlaceholder": "Bilet arayın",
-    "filterByPriority": "Önceliğe göre filtrele",
-    "allPriorities": "Tüm öncelikler",
-    "filterByCategory": "Kategoriye göre filtrele",
-    "allCategories": "Tüm kategoriler",
     "assigneeLockedTitle": "Sekme zaten atanan kişiye göre filtreliyor",
-    "filterByAssignee": "Atanana göre filtrele",
-    "allAssignees": "Tüm atananlar",
     "sortTickets": "Biletleri sırala",
     "loadFailed": "Biletler yüklenemedi.",
     "selectAll": "Gösterilen {{count}} öğenin tümünü seç",
@@ -469,6 +482,7 @@
     "clearSelection": "Temizle",
     "noSelection": "Bir bilet seçin. Taşımak için j/k'yi, genişletmek için Enter'ı kullanın.",
     "ticketNotInView": "{{number}} numaralı bilet bu görünümde değil.",
+    "ticketNotLoaded": "{{number}} numaralı bilet yüklenemedi.",
     "ticketNotOnPage": "{{number}} numaralı bilet bu sayfada değil.",
     "movedToClosed": {
       "message": "{{status}} — artık {{tab}} altında",
@@ -476,7 +490,7 @@
     },
     "ticketingSettings": "Biletleme ayarları",
     "assignFailed": "Atama başarısız oldu. Tekrar dene.",
-    "assignedToYou": "Size atandı",
+    "assignedToYou": "{{number}} numaralı bilet size atandı",
     "restoreFailed": "Geri yükleme başarısız oldu. Tekrar dene.",
     "ticketRestored": "Bilet geri yüklendi",
     "tabs": {
@@ -508,8 +522,9 @@
       "closed": "Kapalı"
     },
     "empty": {
-      "title": "Henüz bilet yok",
-      "description": "Biletler müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir. İlkini oluşturun veya biletlerin otomatik olarak açılması için bir uyarı kuralı bağlayın."
+      "title": "Açık bilet yok",
+      "description": "Çözülen ve kapatılan biletler Kapalı sekmesindedir. Yenileri müşteri portalından, uyarı kurallarından ve teknisyenlerden gelir.",
+      "viewClosed": "Kapalı biletleri görüntüle"
     },
     "bulk": {
       "assignToAria": "Toplu atama",
@@ -557,8 +572,6 @@
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
       "confirm": "Biletleri sil"
     },
-    "filterByType": "Türe göre filtrele",
-    "allTypes": "Tüm türler",
     "showMerged": "Birleştirilenleri göster",
     "shortcutsButton": "Kısayollar",
     "announce": {
@@ -661,11 +674,11 @@
       "reopened": "{{number}} yeniden açıldı.",
       "reopenFailed": "Talep yeniden açılamadı.",
       "loading": "Biletler yükleniyor…",
-      "candidatesFailed": "Biletler yüklenemedi. İletişim kutusunu kapatıp tekrar deneyin.",
+      "candidatesFailed": "Biletler yüklenemedi.",
       "noCandidates": "Bu kuruluşta başka açık bilet yok.",
       "noCandidatesAll": "Bu kuruluşta başka talep yok.",
       "previewLoading": "Birleştirme kontrol ediliyor…",
-      "previewFailed": "Bu birleştirme kontrol edilemedi. Yeniden denemek için bileti tekrar seçin.",
+      "previewFailed": "Bu birleştirme kontrol edilemedi.",
       "side": {
         "source": "Bu bilet",
         "survivor": "Hedef",
@@ -1167,11 +1180,13 @@
       "os": "İşletim sistemi",
       "signedIn": "Oturum",
       "nobodySignedIn": "Oturum açan yok",
+      "sessionFailed": "Kimin oturum açtığı yüklenemedi.",
       "lastUser": "Son kullanıcı {{user}}",
       "activeAlerts": "Etkin uyarılar",
       "noAlerts": "Etkin uyarı yok",
       "alertsFailed": "Uyarılar yüklenemedi.",
       "untitledAlert": "Başlıksız uyarı",
+      "alertMenu": "Diğer işlemler: {{title}}",
       "userSignedIn": "{{user}} oturum açtı",
       "alertCount": "{{count}} uyarı",
       "alertCount_one": "{{count}} uyarı",

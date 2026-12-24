@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   installOutcomeEntrySchema,
@@ -386,6 +386,21 @@ async function bindSettled(
     .where(and(eq(deviceCommands.id, parsed.data.commandId), eq(deviceCommands.deviceId, deviceId)))
     .limit(1);
   if (!install || install.type !== 'install_patches') return null;
+  // One settled answer per install and package. A device repeats the check for weeks; only its first
+  // answer about an install says something new.
+  const [settledBefore] = await executor
+    .select({ id: patchInstallOutcomes.id })
+    .from(patchInstallOutcomes)
+    .where(and(
+      eq(patchInstallOutcomes.commandId, install.id),
+      eq(patchInstallOutcomes.deviceId, deviceId),
+      eq(patchInstallOutcomes.kind, 'install'),
+      eq(patchInstallOutcomes.source, verifyRef.key.provider),
+      sql`lower(${patchInstallOutcomes.packageId}) = lower(${verifyRef.key.packageId})`,
+      ne(patchInstallOutcomes.reportedByCommandId, install.id),
+    ))
+    .limit(1);
+  if (settledBefore) return null;
   const installRefs = await boundRefsForCommand(install, executor);
   const k = providerKeyString(verifyRef.key);
   const ref = installRefs.find((r) => providerKeyString(r.key) === k);

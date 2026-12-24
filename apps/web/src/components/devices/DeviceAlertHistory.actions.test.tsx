@@ -64,6 +64,19 @@ const renderIt = async () => {
 };
 const btn = (kind: string, id: string) => screen.queryByTestId(`device-alert-${kind}-${id}`);
 
+describe('DeviceAlertHistory — severity and the tab', () => {
+  it('shows the severity as the Alerts page does, and tells the tab after an action', async () => {
+    h.granted.add('alerts:acknowledge');
+    rows = [{ ...row('a1', 'active'), severity: 'high' }];
+    const onChanged = vi.fn();
+    render(<DeviceAlertHistory deviceId="dev-1" timezone="UTC" onChanged={onChanged} />);
+    expect(within(await screen.findByTestId('device-alert-row-a1')).getByText('High')).toHaveClass('text-orange-700');
+    expect(onChanged).not.toHaveBeenCalled();
+    fireEvent.click(btn('ack', 'a1')!);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  });
+});
+
 describe('DeviceAlertHistory — status + link', () => {
   it('shows a status badge on every row and links the title to /alerts/<id>', async () => {
     await renderIt();
@@ -285,51 +298,41 @@ describe('DeviceAlertHistory — reads that answer out of order', () => {
 });
 
 describe('DeviceAlertHistory — suppressed until, and Dismiss', () => {
-  const withEnds = (answer: () => Response) => {
-    const base = h.fetch.getMockImplementation()!;
-    h.fetch.mockImplementation((url: string, init?: RequestInit) =>
-      url.startsWith('/alerts?') ? Promise.resolve(answer()) : base(url, init));
+  const withEnd = (suppressedUntil: string | null | undefined) => {
+    rows = rows.map((r) => (r.id === 'a4' ? { ...r, suppressedUntil } : { ...r, suppressedUntil: null }));
   };
-  const endReads = () => h.fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.startsWith('/alerts?'));
 
-  it('says until when a suppressed alert is suppressed', async () => {
-    h.granted.add('alerts:read');
-    withEnds(() => json({ data: [{ id: 'a4', suppressedUntil: '2030-05-06T07:08:00Z' }] }));
+  it.each([
+    ['a time', '2030-05-06T07:08:00Z', /^Suppressed until .*2030/],
+    ['no end', null, /^Suppressed with no end date$/],
+  ])('says until when an alert is suppressed: %s', async (_name, until, text) => {
+    withEnd(until);
     await renderIt();
-    const line = await within(screen.getByTestId('device-alert-row-a4')).findByTestId('alert-suppressed-until');
-    expect(line).toHaveTextContent(/^Suppressed until .*2030/);
-    expect(endReads()).toHaveLength(1);
-    expect(endReads()[0]).toContain('deviceId=dev-1');
-    expect(endReads()[0]).toContain('status=suppressed');
+    expect(within(screen.getByTestId('device-alert-row-a4')).getByTestId('alert-suppressed-until')).toHaveTextContent(text);
+    // Only the suppressed alert says so, and the rows need no second read.
+    expect(screen.getAllByTestId('alert-suppressed-until')).toHaveLength(1);
+    expect(h.fetch.mock.calls.filter(([u]) => String(u).startsWith('/alerts?'))).toHaveLength(0);
   });
 
-  it('an alert suppressed again does not show the end of the suppression before', async () => {
+  it('claims nothing when the answer does not carry the end, and does not read it elsewhere', async () => {
     h.granted.add('alerts:read');
+    withEnd(undefined);
+    await renderIt();
+    expect(screen.queryByTestId('alert-suppressed-until')).toBeNull();
+    expect(h.fetch.mock.calls.filter(([u]) => String(u).startsWith('/alerts?'))).toHaveLength(0);
+  });
+
+  it('shows what the action answered until the rows are read again', async () => {
     h.granted.add('alerts:write');
-    let reads = 0;
-    const base = h.fetch.getMockImplementation()!;
-    h.fetch.mockImplementation((url: string, init?: RequestInit) => {
-      if (!url.startsWith('/alerts?')) return base(url, init);
-      reads += 1;
-      // The later reads never answer: what is on screen then is what the page kept.
-      return reads === 1 ? Promise.resolve(json({ data: [{ id: 'a4', suppressedUntil: '2030-05-06T07:08:00Z' }] })) : new Promise(() => {});
-    });
+    withEnd('2030-05-06T07:08:00Z');
     actionResponse = () => json({ status: 'suppressed', suppressedUntil: null });
     await renderIt();
-    const row = screen.getByTestId('device-alert-row-a4');
-    await within(row).findByText(/^Suppressed until .*2030/);
+    const base = h.fetch.getMockImplementation()!;
+    // The later reads never answer: what is on screen then is what the page kept.
+    h.fetch.mockImplementation((url: string, init?: RequestInit) =>
+      (init?.method ?? 'GET') === 'GET' ? new Promise<Response>(() => {}) : base(url, init));
     fireEvent.click(btn('unsuppress', 'a4')!);
-    await waitFor(() => expect(listCalls).toBeGreaterThanOrEqual(2));
     await waitFor(() => expect(within(screen.getByTestId('device-alert-row-a4')).getByTestId('alert-suppressed-until')).toHaveTextContent('Suppressed with no end date'));
-  });
-
-  it('claims nothing when the end could not be read, and asks for none without a suppressed alert', async () => {
-    h.granted.add('alerts:read');
-    withEnds(() => json({ error: 'no' }, false, 500));
-    await renderIt();
-    await waitFor(() => expect(endReads()).toHaveLength(1));
-    expect(screen.queryByTestId('alert-suppressed-until')).toBeNull();
-    expect(screen.queryByText(/Failed to fetch alert history/i)).toBeNull();
   });
 
   it('Dismiss asks with the shared question, then sends', async () => {

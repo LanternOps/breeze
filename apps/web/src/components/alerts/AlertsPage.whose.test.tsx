@@ -57,6 +57,11 @@ beforeEach(() => {
   });
 });
 const rowEl = (n: number) => screen.findByTestId(`alert-row-${make(n).id}`);
+/** Opens the menu of a row and chooses an entry. */
+const pressInMenu = async (n: number, name: string) => {
+  fireEvent.click(within(await rowEl(n)).getByTestId(/^alert-menu-/));
+  fireEvent.click(screen.getByRole('menuitem', { name }));
+};
 
 describe('the way to an alert', () => {
   it('the title links to the alert page and does not open the drawer; the rest of the row does', async () => {
@@ -212,7 +217,7 @@ describe('a request that is still running when the filter changes', () => {
     let answer!: (r: Response) => void;
     bulk = () => new Promise((r) => { answer = r; });
     render(<AlertsPage />);
-    fireEvent.click(within(await rowEl(1)).getByRole('button', { name: /^Resolve: Alert 1$/ }));
+    await pressInMenu(1, 'Resolve');
     fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(posts()).toHaveLength(1));
     const base = fetchMock.getMockImplementation()!;
@@ -228,7 +233,7 @@ describe('a request that is still running when the filter changes', () => {
 
   it('another organization closes an open question about an alert of the first one', async () => {
     const view = render(<AlertsPage />);
-    fireEvent.click(within(await rowEl(1)).getByRole('button', { name: /^Suppress: Alert 1$/ }));
+    await pressInMenu(1, 'Suppress');
     expect(await screen.findByTestId('suppress-confirm')).toBeInTheDocument();
     h.org = { currentOrgId: 'org-a', allOrgs: false };
     view.rerender(<AlertsPage />);

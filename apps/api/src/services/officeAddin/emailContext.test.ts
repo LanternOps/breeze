@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect, pgTable, text } from 'drizzle-orm/pg-core';
 
 const PARTNER_ID = '11111111-1111-4111-8111-111111111111';
 const ORG_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -43,6 +45,8 @@ const { mockDb, mocks } = vi.hoisted(() => ({
   },
 }));
 
+const mailboxProvider = pgTable('ticket_mailbox_connections', { provider: text('provider') }).provider;
+
 vi.mock('../../db', () => ({ db: mockDb }));
 
 vi.mock('../../db/schema', () => ({
@@ -69,6 +73,7 @@ vi.mock('../../db/schema', () => ({
     __table: 'ticketMailboxConnections',
     partnerId: 'ticket_mailbox_connections.partner_id',
     status: 'ticket_mailbox_connections.status',
+    get provider() { return mailboxProvider; },
     id: 'ticket_mailbox_connections.id',
   },
 }));
@@ -312,6 +317,16 @@ describe('buildEmailContext', () => {
     });
     const result = await buildEmailContext(baseInput, makeTech());
     expect(result.inboundPathConfigured).toBe(true);
+  });
+
+  it('only queries delivery-capable providers, excluding setup-only IMAP', async () => {
+    primeDb({ ticketMailboxConnections: [[]], partnerInboundDomains: [[]] });
+    const result = await buildEmailContext(baseInput, makeTech());
+    const where = capturedWhereArgs.find((call) => call.table === 'ticketMailboxConnections');
+    const query = new PgDialect().sqlToQuery(where?.args[0] as SQL);
+    expect(query.sql).toMatch(/"ticket_mailbox_connections"\."provider" in \(\$\d+, \$\d+\)/);
+    expect(query.params.slice(-2)).toEqual(['m365', 'gmail']);
+    expect(result.inboundPathConfigured).toBe(false);
   });
 
   it('inboundPathConfigured is true when the partner has a Mailgun inbound address configured', async () => {

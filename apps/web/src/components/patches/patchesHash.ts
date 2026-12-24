@@ -1,12 +1,13 @@
 // Patches page hash grammar (spec 2026-10-18 §3.2.1):
 //
-//   #<tab>[/<selection>][&status=<compliance status>][&state=<vendor state>][&lane=<vendor>]
+//   #<tab>[/<selection>][&status=<compliance status>][&state=<vendor state>][&lane=<vendor>][&held=<ring id>]
 //
 // Tabs: compliance (default, empty hash), patches (`#patches/<patchId>` opens
 // the details drawer), held-versions, rings, jobs, missing-apps, vendor-updates. `#compliance&status=failed` and
 // `#status=failed` mean the same thing: the compliance tab is the default.
 // `state` and `lane` are a link into the Vendor updates tab (#11074); the tab
 // turns them into its device list's own filter (`vendor.filters`).
+// `#patches&held=<ring id>` lists the patches that ring holds with no end date (#13079).
 // Built on the shared parser/writer in lib/hashParams.ts; writers preserve keys
 // they don't own and parsers ignore unknown keys and invalid values.
 import { OEM_DISPLAY_STATES, OEM_LANES, type OemDisplayState, type OemLane } from '@breeze/shared';
@@ -31,6 +32,7 @@ export type PatchesTab = (typeof PATCHES_TABS)[number];
  */
 export const COMPLIANCE_STATUS_FILTERS = [
   'needs-patches',
+  'not-scanned',
   'compliant',
   'failed',
   'critical',
@@ -38,7 +40,6 @@ export const COMPLIANCE_STATUS_FILTERS = [
   'third-party',
 ] as const;
 export type ComplianceStatusFilter = (typeof COMPLIANCE_STATUS_FILTERS)[number];
-export type ComplianceStatusSelection = ComplianceStatusFilter | 'all';
 
 export const VENDOR_UPDATE_STATES = OEM_DISPLAY_STATES;
 export type VendorUpdateState = OemDisplayState;
@@ -49,7 +50,11 @@ export interface PatchesHashState {
   status: ComplianceStatusFilter | null;
   vendorState: VendorUpdateState | null;
   vendorLane: OemLane | null;
+  /** The ring whose indefinitely held patches the patches tab lists. */
+  heldRingId: string | null;
 }
+
+const RING_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function pickStatus(values: string[] | undefined): ComplianceStatusFilter | null {
   const first = values?.[0];
@@ -66,12 +71,15 @@ function pickFrom<T extends string>(vocabulary: readonly T[], values: string[] |
 /** `hash` may carry the leading `#` or not (useHashState strips it). */
 export function parsePatchesHash(hash: string): PatchesHashState {
   const { tab, selection, params } = parseHashGrammar(hash, PATCHES_TABS);
+  const held = params.held?.[0];
   return {
     tab: tab as PatchesTab | null,
     selection,
     status: pickStatus(params.status),
     vendorState: pickFrom(VENDOR_UPDATE_STATES, params.state),
     vendorLane: pickFrom(OEM_LANES, params.lane),
+    // The tab's own filter: on any other tab it means nothing.
+    heldRingId: tab === 'patches' && held && RING_ID.test(held) ? held : null,
   };
 }
 
@@ -173,11 +181,8 @@ export function encodePatchesHash(state: { status?: ComplianceStatusFilter }): s
   return writeHashKeys('#compliance', { status: state.status ? [state.status] : null }, PATCHES_TABS);
 }
 
-/** Rewrite only `status` (`all` removes it) and keep everything else in `currentHash`. */
-export function mergePatchesHash(currentHash: string, patch: { status: ComplianceStatusSelection }): string {
-  return writeHashKeys(
-    currentHash,
-    { status: patch.status === 'all' ? null : [patch.status] },
-    PATCHES_TABS,
-  );
+/** A patches-tab hash: the open patch's details and the ring whose indefinitely held patches are listed. */
+export function encodePatchListHash(state: { patchId?: string | null; heldRingId?: string | null }): string {
+  const tab = state.patchId ? `#patches/${encodeURIComponent(state.patchId)}` : '#patches';
+  return writeHashKeys(tab, { held: state.heldRingId ? [state.heldRingId] : null }, PATCHES_TABS);
 }

@@ -161,10 +161,14 @@ suite backup sources apps/api/src/jobs/backup*
 # import evidence: owned by another suite and imported by a test here
 suite backup sources apps/api/src/routes/agentWs.ts
 suite backup sources apps/api/src/routes/agents.ts
+suite backup sources apps/api/src/routes/agents/commands.ts
 suite backup sources apps/api/src/routes/devices/moveOrg.ts
 suite backup sources apps/api/src/services/agentCommandRelay.ts
 suite backup sources apps/api/src/services/agentWorkExpectation.ts
+suite backup sources apps/api/src/services/aiTools.ts
 suite backup sources apps/api/src/services/aiToolsBackup.ts
+suite backup sources apps/api/src/services/aiToolsHyperv.ts
+suite backup sources apps/api/src/services/aiToolsMssql.ts
 suite backup sources apps/api/src/services/alertConditions/handlers/backupContinuity.ts
 suite backup sources apps/api/src/services/deviceDeletion.ts
 suite backup sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
@@ -246,6 +250,9 @@ suite flow sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite flow sources apps/api/src/services/orgMergeExecutors.ts
 suite flow sources apps/api/src/services/partnerGroupTargets.ts
 suite flow sources apps/api/src/services/partnerWideAccess.ts
+
+# ── incident (core: too few suites for one of their own) ──
+suite core tests apps/api/src/__tests__/integration/incidentWorkflow.integration.test.ts
 
 # ── m365 ──
 suite m365 tests apps/api/src/__tests__/integration/m365[!a-z0-9]*
@@ -378,6 +385,7 @@ suite patch sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransacti
 suite patch sources apps/api/src/services/devicePatchApprovalView.ts
 suite patch sources apps/api/src/services/deviceStats.ts
 suite patch sources apps/api/src/services/orgMerge.ts
+suite patch sources apps/api/src/services/orgMergeCustomExecutors.ts
 suite patch sources apps/api/src/services/portal/securityReadModel.ts
 
 # ── portal ──
@@ -476,6 +484,7 @@ suite software sources apps/api/src/services/agentCommandRelay.ts
 suite software sources apps/api/src/routes/agents/helpers.ts
 suite software sources apps/api/src/services/deviceDeletion.ts
 suite software sources apps/api/src/services/deviceHierarchy.ts
+suite software sources apps/api/src/services/deviceLifecycle.ts
 suite software sources apps/api/src/services/devicePolicySet.ts
 suite software sources apps/api/src/services/deviceOrgMove/moveDeviceOrgInTransaction.ts
 suite software sources apps/api/src/services/orgMerge.ts

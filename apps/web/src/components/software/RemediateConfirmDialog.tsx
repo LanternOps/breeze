@@ -8,7 +8,14 @@ import {
 import { showToast } from "../shared/Toast";
 import { fetchWithAuth } from "../../stores/auth";
 import { runAction, ActionError } from "@/lib/runAction";
-import { extractApiError } from "@/lib/apiError";
+import {
+  LoadErrorState,
+  LoadingState,
+  StateRegion,
+  loadErrorFromStatus,
+  loadErrorFromThrown,
+  type LoadError,
+} from "../shared/states";
 
 export { TYPED_CONFIRM_THRESHOLD } from "../shared/TypedCountConfirm";
 
@@ -41,7 +48,8 @@ type RemediationPreview = {
 // policy's deviceIds can never be confirmed against this one.
 type PreviewState =
   | { status: "loading" }
-  | { status: "error"; policyId: string; reason: string | null }
+  // A null `error`: the session ended, and the auth redirect takes over.
+  | { status: "error"; policyId: string; error: LoadError | null }
   | { status: "ready"; policyId: string; preview: RemediationPreview };
 
 export interface RemediateConfirmDialogProps {
@@ -88,6 +96,7 @@ export default function RemediateConfirmDialog({
   const [state, setState] = useState<PreviewState>({ status: "loading" });
   const [typedCount, setTypedCount] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const policyId = policy?.id;
 
   useEffect(() => {
@@ -110,23 +119,25 @@ export default function RemediateConfirmDialog({
             res.status,
             data,
           );
-          // Surface the server's reason (audit-only policy, not found, …)
-          // when it gave one; the generic line covers the rest.
-          const reason = res.ok ? null : extractApiError(data, "") || null;
-          setState({ status: "error", policyId, reason });
+          // The error carries the server's reason (audit-only policy, not
+          // found, …) when it gave one.
+          setState({
+            status: "error",
+            policyId,
+            error: res.ok ? { kind: "error", retryable: true } : loadErrorFromStatus(res.status, data),
+          });
           return;
         }
         setState({ status: "ready", policyId, preview: data });
       } catch (err) {
         if (cancelled) return;
-        console.error("[RemediateConfirmDialog] remediation preview failed", err);
-        setState({ status: "error", policyId, reason: null });
+        setState({ status: "error", policyId, error: loadErrorFromThrown(err) });
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [open, policyId]);
+  }, [open, policyId, attempt]);
 
   if (!policy) return null;
 
@@ -189,9 +200,7 @@ export default function RemediateConfirmDialog({
   if (current.status === "loading") {
     message = t("software.remediateConfirm.loading");
   } else if (current.status === "error") {
-    message = current.reason
-      ? t("software.remediateConfirm.previewFailedWithReason", { reason: current.reason })
-      : t("software.remediateConfirm.previewFailed");
+    message = t("software.remediateConfirm.nothingQueued");
   } else if (count === 0) {
     message = t("software.remediateConfirm.nothingToRemove");
   } else {
@@ -222,10 +231,18 @@ export default function RemediateConfirmDialog({
       confirmTestId="confirm-software-remediate"
       dialogTestId="software-remediate-dialog"
     >
-      {current.status === "error" && (
-        <p data-testid="software-remediate-preview-error" className="text-sm text-destructive">
-          {t("software.remediateConfirm.nothingQueued")}
-        </p>
+      <StateRegion label={t("software.remediateConfirm.devicesHeading")}>
+      {current.status === "error" && current.error && (
+        <LoadErrorState
+          error={current.error}
+          onRetry={() => setAttempt((n) => n + 1)}
+          title={t("software.remediateConfirm.previewFailed")}
+          size="sm"
+          testId="software-remediate-preview-error"
+        />
+      )}
+      {current.status === "loading" && (
+        <LoadingState layout="block" label={t("software.remediateConfirm.loading")} testId="software-remediate-loading" />
       )}
       {preview && count === 0 && (
         <p data-testid="software-remediate-empty" className="text-sm text-muted-foreground">
@@ -305,6 +322,7 @@ export default function RemediateConfirmDialog({
           />
         </div>
       )}
+      </StateRegion>
     </ConfirmDialog>
   );
 }

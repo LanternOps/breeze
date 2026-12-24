@@ -103,6 +103,7 @@ func TestHandleCommandHTTPResultSubmission(t *testing.T) {
 				client: server.Client(),
 			}
 			h.accepting.Store(true)
+			awaitTwins(t, h)
 
 			result := h.HandleCommand(websocket.Command{ID: "11111111-2222-3333-4444-555555555555", Type: tt.cmdType})
 			if result.Status != "completed" {

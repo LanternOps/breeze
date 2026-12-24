@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Organisationskontakte",
+    "contactsFailed": "Die Kontakte der Organisation konnten nicht geladen werden.",
+    "portalUsersFailed": "Die Portalbenutzer konnten nicht geladen werden.",
     "saveContact": "Anfragenden als Organisationskontakt speichern",
     "saveContactHint": "Erfordert eine E-Mail-Adresse. Es wird kein Portalkonto erstellt und keine Einladung versendet. Bei Verknüpfung mit einem bestehenden Portalzugang kann dieser das Ticket sehen.",
     "limitHint": "Bis zu 100 Organisationskontakte werden angezeigt. Geben Sie für einen anderen Kontakt Namen und E-Mail-Adresse manuell ein.",
@@ -381,6 +383,7 @@
     "unknownSender": "(unbekannter Absender)",
     "noSubject": "(kein Thema)",
     "selectOrganization": "Organisation auswählen…",
+    "orgsFailed": "Die Organisationen konnten nicht geladen werden.",
     "createTicket": "Ticket erstellen",
     "convertToTicket": "In Ticket umwandeln",
     "dismiss": "Verwerfen",
@@ -421,12 +424,14 @@
     "requesterEmail": "E-Mail des Antragstellers",
     "deviceOptional": "Gerät (optional)",
     "category": "Kategorie",
+    "categoriesFailed": "Die Kategorien konnten nicht geladen werden.",
     "priority": "Priorität",
     "creating": "Erstellen",
     "createTicket": "Ticket erstellen",
     "creationFailed": "Die Ticketerstellung ist fehlgeschlagen. Wiederholen.",
     "createdToast": "Ticket {{number}} erstellt",
     "startFromForm": "Beginnen Sie mit einem Formular (optional)",
+    "formsFailed": "Die Aufnahmeformulare konnten nicht geladen werden.",
     "blankTicketOption": "Leeres Ticket",
     "priorityOptions": {
       "low": "Niedrig",
@@ -439,6 +444,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Wählen Sie…"
   },
+  "ticketFilters": {
+    "assignee": "Beauftragter",
+    "assigneeHeld": {
+      "title": "Diese Registerkarte legt den Beauftragten bereits fest",
+      "description": "Ihr Filter nennt ebenfalls einen Beauftragten, deshalb wurde nichts geladen. Entfernen Sie diese Bedingung, um die Liste zu laden. Ihre anderen Filter und die Suche bleiben erhalten.",
+      "remove": "Beauftragtenfilter entfernen"
+    },
+    "nameNotKnown": "{{field}}: Name nicht bekannt",
+    "refused": {
+      "nested": "Bedingungen für Tickets können nur mit UND und außerhalb einer Gruppe verknüpft werden",
+      "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
+      "notHere": "Die Ticketliste kann hiernach nicht gefiltert werden"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Ungelesene Antworten",
     "waitingForTechnician": "Warten auf Techniker",
@@ -448,13 +467,7 @@
     "reviewQueue": "Prüfwarteschlange",
     "archived": "Archiviert",
     "searchPlaceholder": "Tickets suchen",
-    "filterByPriority": "Nach Priorität filtern",
-    "allPriorities": "Alle Prioritäten",
-    "filterByCategory": "Nach Kategorie filtern",
-    "allCategories": "Alle Kategorien",
     "assigneeLockedTitle": "Die Registerkarte filtert bereits nach Beauftragtem",
-    "filterByAssignee": "Nach Beauftragtem filtern",
-    "allAssignees": "Alle Beauftragten",
     "sortTickets": "Tickets sortieren",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
     "selectAll": "Alle {{count}} angezeigten auswählen",
@@ -469,6 +482,7 @@
     "clearSelection": "Auswahl aufheben",
     "noSelection": "Wählen Sie ein Ticket aus. Verwenden Sie j/k zum Verschieben, Enter zum Erweitern.",
     "ticketNotInView": "Ticket {{number}} ist nicht in dieser Ansicht.",
+    "ticketNotLoaded": "Ticket {{number}} konnte nicht geladen werden.",
     "ticketNotOnPage": "Ticket {{number}} ist nicht auf dieser Seite.",
     "movedToClosed": {
       "message": "{{status}} — jetzt unter {{tab}}",
@@ -476,7 +490,7 @@
     },
     "ticketingSettings": "Ticketing-Einstellungen",
     "assignFailed": "Zuweisung fehlgeschlagen. Wiederholen.",
-    "assignedToYou": "Ihnen zugewiesen",
+    "assignedToYou": "Ticket {{number}} Ihnen zugewiesen",
     "restoreFailed": "Wiederherstellung fehlgeschlagen. Wiederholen.",
     "ticketRestored": "Ticket wiederhergestellt",
     "tabs": {
@@ -508,8 +522,9 @@
       "closed": "Geschlossen"
     },
     "empty": {
-      "title": "Noch keine Tickets",
-      "description": "Tickets kommen vom Kundenportal, von Alarmregeln und von Technikern. Erstellen Sie das erste oder verknüpfen Sie eine Benachrichtigungsregel, um Tickets automatisch zu öffnen."
+      "title": "Keine offenen Tickets",
+      "description": "Gelöste und geschlossene Tickets stehen unter „Geschlossen“. Neue kommen vom Kundenportal, von Alarmregeln und von Technikern.",
+      "viewClosed": "Geschlossene Tickets anzeigen"
     },
     "bulk": {
       "assignToAria": "Massenzuweisung an",
@@ -557,8 +572,6 @@
       "message": "Dadurch werden sie aus allen Warteschlangen ausgeblendet. Ein Administrator kann sie aus dem Archiv wiederherstellen.",
       "confirm": "Tickets löschen"
     },
-    "filterByType": "Nach Typ filtern",
-    "allTypes": "Alle Typen",
     "showMerged": "Zusammengeführte anzeigen",
     "shortcutsButton": "Kürzel",
     "announce": {
@@ -661,11 +674,11 @@
       "reopened": "{{number}} wurde wieder geöffnet.",
       "reopenFailed": "Das Ticket konnte nicht wieder geöffnet werden.",
       "loading": "Tickets werden geladen …",
-      "candidatesFailed": "Tickets konnten nicht geladen werden. Schließen Sie den Dialog und versuchen Sie es erneut.",
+      "candidatesFailed": "Die Tickets konnten nicht geladen werden.",
       "noCandidates": "Diese Organisation hat keine weiteren offenen Tickets.",
       "noCandidatesAll": "Keine anderen Tickets in dieser Organisation.",
       "previewLoading": "Zusammenführung wird geprüft …",
-      "previewFailed": "Diese Zusammenführung konnte nicht geprüft werden. Wählen Sie das Ticket erneut aus, um es noch einmal zu versuchen.",
+      "previewFailed": "Diese Zusammenführung konnte nicht geprüft werden.",
       "side": {
         "source": "Dieses Ticket",
         "survivor": "Das Ziel",
@@ -1167,11 +1180,13 @@
       "os": "Betriebssystem",
       "signedIn": "Angemeldet",
       "nobodySignedIn": "Niemand angemeldet",
+      "sessionFailed": "Wer angemeldet ist, konnte nicht geladen werden.",
       "lastUser": "Letzter Benutzer {{user}}",
       "activeAlerts": "Aktive Warnungen",
       "noAlerts": "Keine aktiven Warnungen",
       "alertsFailed": "Warnungen konnten nicht geladen werden.",
       "untitledAlert": "Warnung ohne Titel",
+      "alertMenu": "Weitere Aktionen: {{title}}",
       "userSignedIn": "{{user}} angemeldet",
       "alertCount": "{{count}} Warnungen",
       "alertCount_one": "{{count}} Warnung",

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import DevicePatchStatusTab from './DevicePatchStatusTab';
 import { fetchWithAuth } from '../../stores/auth';
 
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);
 
 const ok = (payload: unknown): Response =>
@@ -44,6 +44,13 @@ describe('DevicePatchStatusTab container image term (W06)', () => {
     expect(screen.getByText('60% compliant')).toBeTruthy();
     expect(screen.getByTestId('patch-compliance-images-not-checked').textContent).toBe('2 container images not checked');
     expect(screen.getByTestId('patch-compliance-images-behind').textContent).toBe('1 container image behind');
+  });
+
+  it.each(['windows', 'linux'] as const)('a %s device that was never scanned has no percentage and no green check', async (osType) => {
+    serve({ compliancePercent: null, pending: [], installed: [] });
+    render(<DevicePatchStatusTab deviceId={deviceId} osType={osType} />);
+    expect(await screen.findByTestId('patch-compliance-not-scanned')).toHaveTextContent('Not scanned');
+    expect(screen.queryByText(/% compliant/)).toBeNull();
   });
 
   it('a Windows device keeps the API percentage and shows the coverage text', async () => {

@@ -459,7 +459,7 @@
       "title": "Conformità patch",
       "installed": "Installato",
       "failed": "Non riuscito",
-      "devicesCompliant": "{{compliant}} di {{total}} dispositivi completamente aggiornati",
+      "devicesCompliant": "{{compliant}} di {{total}} dispositivi analizzati completamente aggiornati",
       "criticalPending": "{{count}} patch critiche in sospeso",
       "criticalPending_one": "{{count}} patch critica in sospeso",
       "criticalPending_other": "{{count}} patch critiche in sospeso",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} dispositivi necessitano di patch",
       "viewPendingDevices": "Visualizza i dispositivi con patch in sospeso",
       "viewFailedDevices": "Visualizza i dispositivi con patch non riuscite",
-      "viewCriticalDevices": "Visualizza i dispositivi con patch critiche"
+      "viewCriticalDevices": "Visualizza i dispositivi con patch critiche",
+      "noneScanned": "Nessun dispositivo è stato ancora analizzato per le patch",
+      "devicesNotScanned_one": "{{count}} dispositivo non analizzato",
+      "devicesNotScanned_other": "{{count}} dispositivi non analizzati"
     },
     "vuln": {
       "title": "Vulnerabilità",
@@ -544,7 +547,11 @@
       "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni.",
       "conditionRequired": "Aggiungi almeno una condizione di filtro o scegli un'altra destinazione.",
       "conditionIncompleteNext": "Completa o rimuovi la condizione «{{field}}» prima di continuare.",
-      "conditionGroupEmptyNext": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di continuare."
+      "conditionGroupEmptyNext": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di continuare.",
+      "selectedGroups_one": "{{count}} gruppo selezionato",
+      "selectedGroups_other": "{{count}} gruppi selezionati",
+      "selectedDevices_one": "{{count}} dispositivo selezionato",
+      "selectedDevices_other": "{{count}} dispositivi selezionati"
     },
     "preview": {
       "title": "Dispositivi corrispondenti",
@@ -2080,6 +2087,7 @@
         },
         "title": "Scheda attività",
         "selectTechnician": "Seleziona tecnico",
+        "techniciansFailed": "Impossibile caricare i tecnici.",
         "myTimesheet": "La mia scheda attività",
         "previousWeek": "La settimana precedente",
         "weekOf": "Settimana del {{week}}",
@@ -2220,7 +2228,6 @@
         },
         "errors": {
           "fetchAssets": "Impossibile recuperare le risorse di monitoraggio",
-          "generic": "Si è verificato un errore",
           "loadDetails": "Impossibile caricare i dettagli del monitoraggio",
           "update": "Impossibile aggiornare",
           "disableMonitoring": "Impossibile disattivare il monitoraggio",
@@ -2234,9 +2241,6 @@
         "everyInterval": "ogni {{interval}}",
         "lastPolled": "Ultimo polling {{time}}",
         "configureMonitoring": "Configura il monitoraggio",
-        "pauseSnmpPolling": "Metti in pausa il polling SNMP",
-        "resumeSnmpPolling": "Riprendi il polling SNMP",
-        "disableSnmpMonitoring": "Disattiva monitoraggio SNMP",
         "needsOrgSelection": "Le risorse di monitoraggio della rete hanno come ambito una singola organizzazione.",
         "loadingAssets": "Caricamento delle risorse di monitoraggio...",
         "showingAllDiscoveredAssets": "Visualizzazione di tutte le risorse scoperte",
@@ -2311,7 +2315,6 @@
         "yesDisable": "Sì, disabilita",
         "monitoringNotActive": "Il monitoraggio non è attivo per questa risorsa.",
         "saving": "Salvataggio...",
-        "openSettings": "Impostazioni…",
         "reachability": {
           "responding": "Risponde",
           "notResponding": "Non risponde",
@@ -2583,8 +2586,6 @@
         "errors": {
           "fetchFailed": "Impossibile recuperare gli incidenti"
         },
-        "loading": "Caricamento incidenti...",
-        "tryAgain": "Riprova",
         "title": "Risposta di sicurezza",
         "description": "Tieni traccia degli incidenti e dei risultati EDR nelle tue organizzazioni.",
         "filters": {
@@ -2593,7 +2594,6 @@
           "kindLabel": "Tipo"
         },
         "emptyTitle": "Nessun incidente trovato",
-        "emptyFiltered": "Nessun incidente corrisponde ai filtri attuali.",
         "emptyDescription": "Non è stato ancora registrato alcun incidente monitorato o risultato EDR.",
         "table": {
           "title": "Titolo",
@@ -2624,13 +2624,9 @@
           "user": "Tecnico",
           "system": "Sistema"
         },
-        "errors": {
-          "notFound": "Incidente non trovato",
-          "fetchFailed": "Impossibile recuperare l'incidente"
-        },
-        "loading": "Caricamento incidente...",
-        "backToIncidents": "← Torna agli incidenti",
-        "tryAgain": "Riprova",
+        "backToIncidents": "Torna agli incidenti",
+        "severity": "Gravità",
+        "assignedTo": "Assegnato a",
         "dates": {
           "detected": "Rilevato",
           "contained": "Contenuto",
@@ -2638,34 +2634,108 @@
           "closed": "Chiuso"
         },
         "tabs": {
+          "overview": "Panoramica",
           "timeline": "Cronologia",
           "evidence": "Prove"
         },
         "status": {
-          "detected": "rilevato",
-          "analyzing": "in analisi",
-          "contained": "contenuto",
-          "recovering": "in ripristino",
-          "closed": "chiuso"
+          "detected": "Rilevato",
+          "analyzing": "In analisi",
+          "contained": "Contenuto",
+          "recovering": "In ripristino",
+          "closed": "Chiuso"
+        },
+        "classification": {
+          "malware": "Software dannoso",
+          "ransomware": "Attacco ransomware",
+          "phishing": "Attacco di phishing",
+          "data_breach": "Violazione dei dati",
+          "unauthorized_access": "Accesso non autorizzato",
+          "denial_of_service": "Negazione del servizio (DoS)",
+          "insider_threat": "Minaccia interna",
+          "other": "Altro"
+        },
+        "steps": {
+          "analyzing": "Avvia l’analisi",
+          "contained": "Segna come contenuto",
+          "containedConfirm": "Registra che l’incidente è contenuto e non fa nulla sui dispositivi. In seguito non potrai tornare all’analisi.",
+          "recovering": "Avvia il ripristino",
+          "done": "Stato cambiato in {{status}}",
+          "failed": "Impossibile cambiare lo stato"
+        },
+        "close": {
+          "action": "Chiudi l’incidente",
+          "notYet": "Un incidente si può chiudere solo quando è contenuto o in ripristino.",
+          "already": "Questo incidente è già chiuso.",
+          "summaryHelp": "Che cosa è successo e che cosa è stato fatto, in almeno 3 caratteri. Sostituisce il riepilogo dell’incidente.",
+          "lessons": "Che cosa si è imparato (facoltativo)",
+          "done": "Incidente chiuso",
+          "failed": "Impossibile chiudere l’incidente"
+        },
+        "note": {
+          "action": "Aggiungi nota",
+          "kind": "Nota",
+          "help": "Compare nella cronologia con il tuo nome e non si può modificare in seguito.",
+          "done": "Nota aggiunta",
+          "failed": "Impossibile aggiungere la nota"
+        },
+        "maybeSaved": "Non è arrivata alcuna risposta, quindi il testo potrebbe essere stato salvato comunque. Chiudi questa finestra e controlla la cronologia prima di inviarlo di nuovo. Il testo resta qui.",
+        "report": {
+          "action": "Rapporto",
+          "title": "Rapporto sull’incidente",
+          "classification": "Classificazione",
+          "generated": "Rapporto creato il {{date}}",
+          "actions": "{{total}} in totale, {{completed}} completate, {{failed}} non riuscite, {{reversible}} reversibili",
+          "loadFailed": "Impossibile caricare il rapporto",
+          "download": "Scarica il rapporto",
+          "copy": "Copia il rapporto",
+          "copied": "Rapporto copiato",
+          "copyFailed": "Impossibile copiare il rapporto. Scaricalo invece."
         },
         "summary": "Riepilogo",
+        "lessonsLearned": "Che cosa si è imparato",
         "timeline": {
-          "empty": "Nessuna voce nella cronologia ancora."
+          "empty": "Nessuna voce nella cronologia ancora.",
+          "statusChanged": "Stato cambiato da {{from}} a {{to}}"
         },
         "actions": {
           "empty": "Nessuna azione registrata.",
           "action": "Azione",
           "by": "Di",
-          "when": "Quando"
+          "when": "Quando",
+          "reversed": "Annullata",
+          "reversedAt": "Annullata il {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Termina processo",
+          "network_isolation": "Isolamento dalla rete",
+          "account_disable": "Disattiva account",
+          "usb_block": "Blocca dispositivi USB"
+        },
+        "actionStatus": {
+          "pending": "In attesa",
+          "in_progress": "In corso",
+          "completed": "Completata",
+          "failed": "Non riuscita",
+          "cancelled": "Annullata"
         },
         "evidence": {
           "empty": "Nessuna prova raccolta.",
           "collectedBy": "Raccolto da",
-          "hash": "Hash"
+          "hash": "Hash",
+          "hashNotCopied": "Impossibile copiare l’hash"
+        },
+        "evidenceType": {
+          "file": "File",
+          "log": "Registro",
+          "screenshot": "Schermata",
+          "memory": "Memoria",
+          "network": "Rete"
         },
         "affectedDevices": {
           "heading": "Dispositivi interessati che può vedere ({{total}})",
           "none": "Per questo incidente non c'è alcun dispositivo interessato che può vedere.",
+          "gone": "Rimosso o non visualizzabile",
           "shownOfTotal": "Mostrati {{shown}} di {{total}}",
           "showMore": "Mostra altri"
         }
@@ -3104,6 +3174,9 @@
     "onedrive": {
       "presetLabel": "Con stato OneDrive segnalato",
       "empty": "Nessun dispositivo segnala ancora lo stato di OneDrive. Abilita la funzionalità OneDrive Helper in un criterio di configurazione e assegnalo ai tuoi dispositivi: lo segnaleranno al prossimo heartbeat dopo l’applicazione del criterio.",
+      "deviceLoading": "Caricamento dello stato di OneDrive…",
+      "deviceLoadFailed": "Impossibile caricare lo stato di OneDrive",
+      "deviceEmpty": "Nessuno stato di OneDrive segnalato finora: l’agente lo segnala al prossimo heartbeat dopo l’applicazione di un criterio.",
       "tiles": {
         "devicesReporting": "Dispositivi che segnalano",
         "devicesWithState": "dispositivi con stato di OneDrive",
@@ -3346,7 +3419,28 @@
       "failed_other": "Impossibile modificare {{formatted}} elementi",
       "unchanged": "{{formatted}} già impostati così",
       "unchanged_one": "{{formatted}} già impostato così",
-      "unchanged_other": "{{formatted}} già impostati così"
+      "unchanged_other": "{{formatted}} già impostati così",
+      "done": {
+        "deleted_one": "{{formatted}} eliminato",
+        "deleted_other": "{{formatted}} eliminati",
+        "enabled_one": "{{formatted}} attivato",
+        "enabled_other": "{{formatted}} attivati",
+        "disabled_one": "{{formatted}} disattivato",
+        "disabled_other": "{{formatted}} disattivati",
+        "moved_one": "{{formatted}} spostato nella categoria",
+        "moved_other": "{{formatted}} spostati nella categoria",
+        "deleted": "{{formatted}} eliminati",
+        "enabled": "{{formatted}} attivati",
+        "disabled": "{{formatted}} disattivati",
+        "moved": "{{formatted}} spostati nella categoria"
+      },
+      "partialDone": {
+        "deleted": "{{changed}} di {{total}} eliminati",
+        "enabled": "{{changed}} di {{total}} attivati",
+        "disabled": "{{changed}} di {{total}} disattivati",
+        "moved": "{{changed}} di {{total}} spostati nella categoria"
+      },
+      "namesMore": "{{names}} e altri {{more}}"
     }
   },
   "stateParts": {
@@ -3355,7 +3449,8 @@
       "title": "Impossibile caricare questo contenuto",
       "timeoutTitle": "Il caricamento ha richiesto troppo tempo",
       "timeoutHint": "Riprova tra un momento.",
-      "retry": "Riprova"
+      "retry": "Riprova",
+      "refreshFailed": "Impossibile aggiornare questo contenuto. I dati mostrati potrebbero non essere aggiornati."
     },
     "noMatch": {
       "title": "Nessun risultato corrisponde",
@@ -3423,6 +3518,7 @@
       "gone": "{{action}} non è più disponibile per {{name}}.",
       "blocked": "{{action}} non è stato eseguito: {{reason}}"
     },
+    "incidentObject": "incidente di sicurezza",
     "siteObject": "sede"
   }
 }

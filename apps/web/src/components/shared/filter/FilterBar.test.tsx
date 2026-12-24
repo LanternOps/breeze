@@ -69,6 +69,20 @@ describe('FilterBar: the row', () => {
   });
 });
 
+describe('FilterBar: a field that a row can have several times', () => {
+  it('a second choice is a condition of its own', async () => {
+    const groupId: FilterFieldDefinition = {
+      key: 'groupId', label: 'Group', category: 'device', categoryLabel: 'Device', type: 'enum', operators: ['equals', 'in'],
+      enumValues: ['a', 'b'], enumLabels: { a: 'Alpha', b: 'Beta' },
+    };
+    const [alpha, beta] = (['a', 'b'] as const).map((value) => ({ field: 'groupId', operator: 'equals' as const, value }));
+    const seen = show({ fields: [groupId], quickFilters: [] }, { filter: and(beta!) });
+    await userEvent.click(get('add'));
+    await userEvent.click(get('field-groupId'));
+    expect(seen.filter).toEqual(and(beta!, alpha!));
+  });
+});
+
 describe('FilterBar: quick chips', () => {
   it('a quick chip is a toggle with aria-pressed', async () => {
     const seen = show();

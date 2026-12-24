@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Install Homebrew",
-        "message": "Installs Homebrew as the currently signed-in user using a pinned, checksum-verified copy of the official installer. Requires an admin console session with an active or passwordless sudo credential; otherwise the install fails and the error is reported back.",
+        "message": "Installs Homebrew on {{hostname}} as the currently signed-in user using a pinned, checksum-verified copy of the official installer. Requires an admin console session with an active or passwordless sudo credential; otherwise the install fails and the error is reported back.",
         "confirm": "Install Homebrew"
       },
       "restartAgent": {
@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} container image not checked",
       "imagesNotChecked_other": "{{count}} container images not checked",
       "imagesBehind_one": "{{count}} container image behind",
-      "imagesBehind_other": "{{count}} container images behind"
+      "imagesBehind_other": "{{count}} container images behind",
+      "notScanned": "Not scanned"
     },
     "confirm": {
       "install": "Install",
@@ -2316,7 +2317,9 @@
     },
     "activePolicies": "Active Policies",
     "emptyEvents": "No peripheral events recorded for this device.",
+    "eventsLoadFailed": "The peripheral events could not be loaded",
     "emptyPolicies": "No active peripheral policies.",
+    "policiesLoadFailed": "The peripheral policies could not be loaded",
     "eventTypes": {
       "blocked": "Blocked",
       "connected": "Connected",
@@ -2348,7 +2351,7 @@
     "duration": "Duration: {{duration}}",
     "empty": "No playbook executions found for this device.",
     "emptyHelp": "Playbooks can be triggered via Breeze AI to automate remediation tasks.",
-    "loading": "Loading playbook history...",
+    "loadFailed": "The playbook history could not be loaded",
     "noStepResults": "No step results recorded.",
     "rollbackExecuted": "Rollback was executed",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "No {{status}} vulnerabilities on this device.",
     "errors": {
       "acceptRisk": "Accept Risk",
-      "load": "Load",
+      "load": "The vulnerabilities could not be loaded",
       "mitigate": "Mitigate",
       "reopen": "Reopen",
       "scheduleRemediation": "Failed to schedule remediation"
@@ -2797,6 +2800,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Number of devices: {{total}}. The list did not show all of them, so they can belong to several organizations.",
     "confirmScriptRun": "Confirm script run",
     "emptyDescription": "Get started by adding your first device. The installer and enrollment key are generated automatically.",
+    "filterChoices": {
+      "failed": "These filter choices could not be loaded: {{names}}.",
+      "denied": "You don't have permission to view these filter choices: {{names}}.",
+      "orgs": "organizations",
+      "sites": "sites",
+      "groups": "device groups"
+    },
     "gridView": "Grid view",
     "listView": "List view",
     "maintenanceVerb": {
@@ -2857,6 +2867,7 @@
       "runsWhenOnlineNoExpiry": "Runs when the device is online",
       "scriptQueueFailed": "Failed to queue script",
       "scriptOutcomeNotKnown": "The server did not answer, so it is not known whether the script was queued. The list of runs of the script shows it.",
+      "scriptOutcomeNotKnownDevices": "The server did not answer, so it is not known on how many of the {{devices}} devices the script was queued. The list of runs of the script shows it.",
       "openScriptRuns": "Open the list of runs",
       "scriptNotPermitted": "You do not have permission to run scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" queued for {{count}} devices",
@@ -2979,7 +2990,8 @@
     },
     "moreActions": "More actions",
     "listOptions": {
-      "collapseLinked": "Collapse linked inactive profiles"
+      "collapseLinked": "Collapse linked inactive profiles",
+      "showRemoved": "Show removed devices"
     }
   },
   "filterAddDropdown": {
@@ -3358,7 +3370,7 @@
         "resume": "Resume polling",
         "disable": "Disable SNMP monitoring",
         "disableTitle": "Disable SNMP monitoring?",
-        "disableMessage": "Stop SNMP polling for this asset? Network checks remain managed under Monitors.",
+        "disableMessage": "Stop SNMP polling for {{asset}}? Network checks remain managed under Monitors.",
         "checksTitle": "Network checks",
         "noChecks": "No network checks configured.",
         "addCheck": "Add check",
@@ -3767,7 +3779,6 @@
     "empty": "No scripts available",
     "emptySearch": "No scripts match your search",
     "errors": {
-      "fetch": "Failed to fetch scripts",
       "load": "Failed to load scripts"
     },
     "generalCategory": "General",
@@ -4347,6 +4358,7 @@
     "targetSitePlaceholder": "Choose a site",
     "loadingSites": "Loading sites…",
     "noSites": "This organization has no sites.",
+    "sitesFailed": "The sites of this organization could not be loaded.",
     "noOrgs": "No organization can receive devices.",
     "possession": "I confirmed out of band that this machine belongs to this customer",
     "collisionHeading": "A device with this hostname already exists at that site.",
@@ -4413,12 +4425,11 @@
     "never": "Never",
     "none": "None",
     "noDomain": "No reported AD domain",
-    "pageNote": "Groups only the devices on this page: {{shown}} of {{total}} in the report.",
-    "onThisPage": "Devices on this page: {{shown}}",
-    "showDomain": "Show this domain’s devices from all pages",
+    "domainCount": "Domains: {{shown}}, worst health first. The devices of an organization that report no domain are one row.",
+    "openDevices": "{{domain}}, {{name}}: {{shown}}. Show these devices",
+    "readFromPdc": "Read from the PDC",
     "domain": "AD domain",
     "clearDomain": "Show all domains",
-    "pdcContext": "The PDC is pinned for context and may be outside the selected filters or page.",
     "pdcMissing": "PDC not enrolled in your accessible inventory. It may be outside your access.",
     "exportCurrent": "Export current CSV",
     "exportHistory": "Export daily CSV",
@@ -5585,6 +5596,7 @@
       "restore": "Restore",
       "permanentDelete": "Delete permanently",
       "connect": "Connect",
+      "connectWith": "Connect with…",
       "view": "View",
       "edit": "Edit",
       "reasons": {
@@ -5770,6 +5782,9 @@
     "notFoundDetail": "Device not found. It may have been deleted, or the link is out of date.",
     "remoteToolsPolicy": "Remote tools disabled by policy",
     "remoteToolsPolicyNamed": "Remote tools disabled by policy \"{{name}}\"",
+    "checkingState": "Reading the device's present state…",
+    "notPossibleNow": "The device's present state no longer allows this.",
+    "notStarted": "{{action}} was not started for {{hostname}}, because you went on to something else while its state was being read.",
     "actionBusy": "Another action is still being sent. Try again in a moment.",
     "removalPending": "This device is already being removed. Use Undo to stop it."
   }

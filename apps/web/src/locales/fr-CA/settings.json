@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Soutien",
     "connect": "Connecter"
   },
+  "imapMailbox": {
+    "title": "Boîtes aux lettres IMAP",
+    "description": "Vérifiez et enregistrez une boîte aux lettres d’assistance autohébergée. Cette version n’importe pas les courriels.",
+    "unavailable": "L’exploitant du serveur a désactivé la configuration IMAP.",
+    "loadFailed": "Impossible de charger les boîtes aux lettres IMAP.",
+    "verified": "Connexion vérifiée",
+    "add": "Ajouter une boîte aux lettres IMAP",
+    "edit": "Modifier la connexion",
+    "address": "Adresse de la boîte aux lettres",
+    "host": "Nom d’hôte IMAP",
+    "username": "Nom d’utilisateur IMAP",
+    "password": "Mot de passe d’application IMAP",
+    "folder": "Dossier IMAP",
+    "save": "Tester et enregistrer",
+    "cancel": "Annuler",
+    "saved": "Connexion IMAP vérifiée et enregistrée.",
+    "saveFailed": "Impossible d’enregistrer la connexion IMAP.",
+    "disable": "Désactiver la boîte aux lettres",
+    "disableDescription": "Le mot de passe d’application enregistré sera supprimé. Vous devrez le saisir de nouveau pour reconnecter la boîte aux lettres.",
+    "disabled": "Boîte aux lettres désactivée",
+    "disableFailed": "Impossible de désactiver la boîte aux lettres IMAP."
+  },
   "gmailMailbox": {
     "title": "Boîte aux lettres d'assistance Google Workspace",
     "description": "Connectez une boîte aux lettres Google Workspace pour que les courriels des clients deviennent des tickets. La délégation à l'échelle du domaine est utilisée : aucune modification MX ou de transfert, et aucune redirection OAuth.",
@@ -3495,7 +3517,8 @@
           "preview": "Aperçu",
           "attachToTicket": "Joindre comme note interne",
           "attach": "Joindre {{name}} comme note interne",
-          "ticketIdPlaceholder": "ID du billet",
+          "chooseTicket": "Billet auquel joindre le fichier",
+          "ticketMissing": "Choisissez le billet auquel joindre le fichier.",
           "attachedToTicket": "Joint au billet comme note interne",
           "attachFailed": "Impossible de joindre le fichier à ce billet",
           "attachedButCommentFailed": "Le fichier a été joint, mais la note n'a pas pu être ajoutée au billet",
@@ -8002,7 +8025,8 @@
       "email": "Saisissez une adresse courriel valide",
       "nameRequired": "Le nom est requis",
       "roleRequired": "Choisir un rôle",
-      "orgRequired": "Fournir au moins une organisation"
+      "orgRequired": "Fournir au moins une organisation",
+      "siteRequired": "Sélectionnez au moins un site"
     },
     "actions": {
       "sendInvite": "Envoyer une invitation",
@@ -8016,6 +8040,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Choisissez un rôle"
+    },
+    "siteAccess": {
+      "title": "Accès aux sites",
+      "all": "Tous les sites",
+      "selected": "Sites spécifiques",
+      "sites": "Sites",
+      "searchPlaceholder": "Rechercher des sites...",
+      "noSites": "Cette organisation n’a aucun site.",
+      "noMatches": "Aucun site ne correspond à votre recherche.",
+      "removeSite": "Retirer {{name}}",
+      "loadError": "Impossible de charger les sites."
     },
     "orgAccess": {
       "title": "Accès à l’organisation",
@@ -8044,7 +8079,13 @@
     "searchLabel": "Rechercher des utilisateurs",
     "searchPlaceholder": "Rechercher par nom, courriel ou rôle",
     "count": "{{filtered}} d’utilisateurs {{total}}",
+    "siteAccess": {
+      "all": "Tous les sites",
+      "count_one": "{{count}} site",
+      "count_other": "{{count}} sites"
+    },
     "columns": {
+      "siteAccess": "Accès aux sites",
       "email": "Courriel",
       "role": "Rôle",
       "lastLogin": "Dernière connexion",
@@ -8112,6 +8153,7 @@
       "messageSuffix": " Ils perdront immédiatement l’access."
     },
     "toasts": {
+      "noInviteLink": "Aucune invitation n’a été envoyée à {{email}} : le lien n’a pas pu être créé. Renvoyez l’invitation plus tard.",
       "resendManual": "Invitation renvoyée à {{email}}, mais le courriel n’a pas pu être envoyé. Copiez le lien d’invitation pour le transmettre manuellement.",
       "resent": "Invitation envoyée à {{email}}",
       "inviteManual": "Invitation créée pour {{email}}, mais le courriel n’a pas pu être envoyé. Copiez le lien d’invitation pour le transmettre manuellement.",

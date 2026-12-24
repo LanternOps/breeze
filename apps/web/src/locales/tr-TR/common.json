@@ -459,7 +459,7 @@
       "title": "Yama uyumluluğu",
       "installed": "Yüklendi",
       "failed": "Başarısız",
-      "devicesCompliant": "{{total}} cihazdan {{compliant}} tamamen yama uygulandı",
+      "devicesCompliant": "Taranan {{total}} cihazdan {{compliant}} tamamen yama uygulandı",
       "criticalPending": "{{count}} kritik yamalar beklemede",
       "criticalPending_one": "{{count}} kritik yama bekleniyor",
       "criticalPending_other": "{{count}} kritik yamalar beklemede",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} cihazın yamaya ihtiyacı var",
       "viewPendingDevices": "Bekleyen yaması olan cihazları göster",
       "viewFailedDevices": "Başarısız yaması olan cihazları göster",
-      "viewCriticalDevices": "Kritik yaması olan cihazları göster"
+      "viewCriticalDevices": "Kritik yaması olan cihazları göster",
+      "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
+      "devicesNotScanned_one": "{{count}} cihaz taranmadı",
+      "devicesNotScanned_other": "{{count}} cihaz taranmadı"
     },
     "vuln": {
       "title": "Güvenlik Açıkları",
@@ -544,7 +547,11 @@
       "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir.",
       "conditionRequired": "En az bir filtre koşulu ekleyin veya başka bir hedef seçin.",
       "conditionIncompleteNext": "Devam etmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
-      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın."
+      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın.",
+      "selectedGroups_one": "{{count}} grup seçildi",
+      "selectedGroups_other": "{{count}} grup seçildi",
+      "selectedDevices_one": "{{count}} cihaz seçildi",
+      "selectedDevices_other": "{{count}} cihaz seçildi"
     },
     "preview": {
       "title": "Eşleşen Cihazlar",
@@ -2080,6 +2087,7 @@
         },
         "title": "Zaman Çizelgesi",
         "selectTechnician": "Teknisyeni seçin",
+        "techniciansFailed": "Teknisyenler yüklenemedi.",
         "myTimesheet": "Zaman çizelgem",
         "previousWeek": "Önceki hafta",
         "weekOf": "{{week}} Haftası",
@@ -2220,7 +2228,6 @@
         },
         "errors": {
           "fetchAssets": "İzleme varlıkları getirilemedi",
-          "generic": "Bir hata oluştu",
           "loadDetails": "İzleme ayrıntıları yüklenemedi",
           "update": "Güncellenemedi",
           "disableMonitoring": "İzleme devre dışı bırakılamadı",
@@ -2234,9 +2241,6 @@
         "everyInterval": "her {{interval}}",
         "lastPolled": "Son anket yapılan {{time}}",
         "configureMonitoring": "İzlemeyi Yapılandırma",
-        "pauseSnmpPolling": "SNMP oylamayı duraklatın",
-        "resumeSnmpPolling": "SNMP oylamayı sürdürün",
-        "disableSnmpMonitoring": "SNMP izlemeyi devre dışı bırak",
         "needsOrgSelection": "Ağ izleme varlıkları tek bir kuruluş kapsamına alınmıştır.",
         "loadingAssets": "İzleme varlıkları yükleniyor...",
         "showingAllDiscoveredAssets": "Keşfedilen tüm varlıklar gösteriliyor",
@@ -2311,7 +2315,6 @@
         "yesDisable": "Evet, devre dışı bırak",
         "monitoringNotActive": "Bu varlık için izleme etkin değil.",
         "saving": "Kaydediliyor...",
-        "openSettings": "Ayarlar…",
         "reachability": {
           "responding": "Yanıt veriyor",
           "notResponding": "Yanıt vermiyor",
@@ -2583,8 +2586,6 @@
         "errors": {
           "fetchFailed": "Olaylar getirilemedi"
         },
-        "loading": "Olaylar yükleniyor...",
-        "tryAgain": "Tekrar deneyin",
         "title": "Güvenlik Müdahalesi",
         "description": "Kuruluşlarınız genelinde takip edilen olaylar ve EDR bulguları.",
         "filters": {
@@ -2593,7 +2594,6 @@
           "kindLabel": "Tür"
         },
         "emptyTitle": "Hiçbir olay bulunamadı",
-        "emptyFiltered": "Mevcut filtrelerle eşleşen olay yok.",
         "emptyDescription": "Henüz izlenen bir olay veya EDR bulgusu kaydedilmedi.",
         "table": {
           "title": "Başlık",
@@ -2624,48 +2624,118 @@
           "user": "Teknisyen",
           "system": "Sistem"
         },
-        "errors": {
-          "notFound": "Olay bulunamadı",
-          "fetchFailed": "Olay getirilemedi"
-        },
-        "loading": "Olay yükleniyor...",
-        "backToIncidents": "← Olaylara geri dön",
-        "tryAgain": "Tekrar deneyin",
+        "backToIncidents": "Olaylara geri dön",
+        "severity": "Önem derecesi",
+        "assignedTo": "Atanan kişi",
         "dates": {
           "detected": "Algılandı",
-          "contained": "Dahil",
+          "contained": "Kontrol altına alındı",
           "resolved": "Çözüldü",
-          "closed": "Kapalı"
+          "closed": "Kapatıldı"
         },
         "tabs": {
+          "overview": "Genel bakış",
           "timeline": "Zaman Çizelgesi",
           "evidence": "Kanıt"
         },
         "status": {
-          "detected": "algılandı",
-          "analyzing": "analiz ediliyor",
-          "contained": "dahil",
-          "recovering": "iyileşiyor",
-          "closed": "kapalı"
+          "detected": "Algılandı",
+          "analyzing": "Analiz ediliyor",
+          "contained": "Kontrol altında",
+          "recovering": "Kurtarılıyor",
+          "closed": "Kapatıldı"
+        },
+        "classification": {
+          "malware": "Kötü amaçlı yazılım",
+          "ransomware": "Fidye yazılımı",
+          "phishing": "Kimlik avı",
+          "data_breach": "Veri ihlali",
+          "unauthorized_access": "Yetkisiz erişim",
+          "denial_of_service": "Hizmet engelleme",
+          "insider_threat": "İç tehdit",
+          "other": "Diğer"
+        },
+        "steps": {
+          "analyzing": "Analizi başlat",
+          "contained": "Kontrol altında olarak işaretle",
+          "containedConfirm": "Bu adım olayın kontrol altında olduğunu kaydeder ve hiçbir cihazda işlem yapmaz. Sonrasında analize geri dönemezsiniz.",
+          "recovering": "Kurtarmayı başlat",
+          "done": "Durum {{status}} olarak değiştirildi",
+          "failed": "Durum değiştirilemedi"
+        },
+        "close": {
+          "action": "Olayı kapat",
+          "notYet": "Bir olay yalnızca kontrol altındayken veya kurtarılırken kapatılabilir.",
+          "already": "Bu olay zaten kapatılmış.",
+          "summaryHelp": "Ne olduğu ve ne yapıldığı, en az 3 karakter. Olayın özetinin yerini alır.",
+          "lessons": "Çıkarılan dersler (isteğe bağlı)",
+          "done": "Olay kapatıldı",
+          "failed": "Olay kapatılamadı"
+        },
+        "note": {
+          "action": "Not ekle",
+          "kind": "Not",
+          "help": "Adınızla birlikte zaman çizelgesine eklenir ve sonradan değiştirilemez.",
+          "done": "Not eklendi",
+          "failed": "Not eklenemedi"
+        },
+        "maybeSaved": "Yanıt gelmedi; metin yine de kaydedilmiş olabilir. Yeniden göndermeden önce bu pencereyi kapatıp zaman çizelgesine bakın. Metin burada kalır.",
+        "report": {
+          "action": "Rapor",
+          "title": "Olay raporu",
+          "classification": "Sınıflandırma",
+          "generated": "Rapor oluşturuldu: {{date}}",
+          "actions": "Toplam {{total}}, {{completed}} tamamlandı, {{failed}} başarısız, {{reversible}} geri alınabilir",
+          "loadFailed": "Rapor yüklenemedi",
+          "download": "Raporu indir",
+          "copy": "Raporu kopyala",
+          "copied": "Rapor kopyalandı",
+          "copyFailed": "Rapor kopyalanamadı. Bunun yerine indirin."
         },
         "summary": "Özet",
+        "lessonsLearned": "Çıkarılan dersler",
         "timeline": {
-          "empty": "Henüz zaman çizelgesi girişi yok."
+          "empty": "Henüz zaman çizelgesi girişi yok.",
+          "statusChanged": "Durum değişti: {{from}} → {{to}}"
         },
         "actions": {
           "empty": "Hiçbir işlem kaydedilmedi.",
           "action": "Eylem",
           "by": "Yazan",
-          "when": "Ne zaman"
+          "when": "Ne zaman",
+          "reversed": "Geri alındı",
+          "reversedAt": "Geri alındı: {{date}}"
+        },
+        "actionType": {
+          "process_kill": "İşlemi sonlandır",
+          "network_isolation": "Ağ yalıtımı",
+          "account_disable": "Hesabı devre dışı bırak",
+          "usb_block": "USB aygıtlarını engelle"
+        },
+        "actionStatus": {
+          "pending": "Bekliyor",
+          "in_progress": "Devam ediyor",
+          "completed": "Tamamlandı",
+          "failed": "Başarısız",
+          "cancelled": "İptal edildi"
         },
         "evidence": {
           "empty": "Kanıt toplanmadı.",
           "collectedBy": "Toplayan",
-          "hash": "Karma"
+          "hash": "Karma",
+          "hashNotCopied": "Karma kopyalanamadı"
+        },
+        "evidenceType": {
+          "file": "Dosya",
+          "log": "Günlük",
+          "screenshot": "Ekran görüntüsü",
+          "memory": "Bellek",
+          "network": "Ağ"
         },
         "affectedDevices": {
           "heading": "Görebildiğiniz etkilenen cihazlar ({{total}})",
           "none": "Bu olay için görebildiğiniz etkilenen bir cihaz yok.",
+          "gone": "Çıkarıldı veya gösterilemiyor",
           "shownOfTotal": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
           "showMore": "Daha fazla göster"
         }
@@ -3104,6 +3174,9 @@
     "onedrive": {
       "presetLabel": "OneDrive durumu bildiren",
       "empty": "Henüz OneDrive durumu bildiren cihaz yok. Bir yapılandırma ilkesinde OneDrive Helper özelliğini etkinleştirin ve cihazlarınıza atayın — ilke uygulandıktan sonraki ilk heartbeat'te bildirirler.",
+      "deviceLoading": "OneDrive durumu yükleniyor…",
+      "deviceLoadFailed": "OneDrive durumu yüklenemedi",
+      "deviceEmpty": "Henüz OneDrive durumu bildirilmedi — aracı, bir politika uygulandıktan sonraki ilk heartbeat'te bildirir.",
       "tiles": {
         "devicesReporting": "Bildiren cihazlar",
         "devicesWithState": "OneDrive durumu olan cihazlar",
@@ -3346,7 +3419,28 @@
       "failed_other": "{{formatted}} değiştirilemedi",
       "unchanged": "{{formatted}} zaten bu şekilde ayarlı",
       "unchanged_one": "{{formatted}} zaten bu şekilde ayarlı",
-      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı"
+      "unchanged_other": "{{formatted}} zaten bu şekilde ayarlı",
+      "done": {
+        "deleted_one": "{{formatted}} silindi",
+        "deleted_other": "{{formatted}} silindi",
+        "enabled_one": "{{formatted}} etkinleştirildi",
+        "enabled_other": "{{formatted}} etkinleştirildi",
+        "disabled_one": "{{formatted}} devre dışı bırakıldı",
+        "disabled_other": "{{formatted}} devre dışı bırakıldı",
+        "moved_one": "{{formatted}} kategoriye taşındı",
+        "moved_other": "{{formatted}} kategoriye taşındı",
+        "deleted": "{{formatted}} silindi",
+        "enabled": "{{formatted}} etkinleştirildi",
+        "disabled": "{{formatted}} devre dışı bırakıldı",
+        "moved": "{{formatted}} kategoriye taşındı"
+      },
+      "partialDone": {
+        "deleted": "{{total}} öğeden {{changed}} tanesi silindi",
+        "enabled": "{{total}} öğeden {{changed}} tanesi etkinleştirildi",
+        "disabled": "{{total}} öğeden {{changed}} tanesi devre dışı bırakıldı",
+        "moved": "{{total}} öğeden {{changed}} tanesi kategoriye taşındı"
+      },
+      "namesMore": "{{names}} ve {{more}} tane daha"
     }
   },
   "stateParts": {
@@ -3355,7 +3449,8 @@
       "title": "Bu içerik yüklenemedi",
       "timeoutTitle": "Yükleme çok uzun sürdü",
       "timeoutHint": "Birazdan yeniden deneyin.",
-      "retry": "Yeniden dene"
+      "retry": "Yeniden dene",
+      "refreshFailed": "Bu içerik yenilenemedi. Gösterilen bilgiler güncel olmayabilir."
     },
     "noMatch": {
       "title": "Eşleşen sonuç yok",
@@ -3423,6 +3518,7 @@
       "gone": "{{action}} artık {{name}} için kullanılamıyor.",
       "blocked": "{{action}} çalıştırılmadı: {{reason}}"
     },
+    "incidentObject": "güvenlik olayı",
     "siteObject": "site"
   }
 }

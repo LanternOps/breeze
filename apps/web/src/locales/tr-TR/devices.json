@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Homebrew'u yükle",
-        "message": "Homebrew'u, resmi yükleyicinin sabitlenmiş ve sağlama toplamı doğrulanmış bir kopyasını kullanarak o anda oturum açmış kullanıcı olarak yükler. Etkin veya parolasız bir sudo kimlik bilgisine sahip bir yönetici konsol oturumu gerektirir; aksi takdirde yükleme başarısız olur ve hata geri bildirilir.",
+        "message": "{{hostname}} cihazına Homebrew'u, resmi yükleyicinin sabitlenmiş ve sağlama toplamı doğrulanmış bir kopyasını kullanarak o anda oturum açmış kullanıcı olarak yükler. Etkin veya parolasız bir sudo kimlik bilgisine sahip bir yönetici konsol oturumu gerektirir; aksi takdirde yükleme başarısız olur ve hata geri bildirilir.",
         "confirm": "Homebrew'u yükle"
       },
       "restartAgent": {
@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} kapsayıcı imajı denetlenmedi",
       "imagesNotChecked_other": "{{count}} kapsayıcı imajı denetlenmedi",
       "imagesBehind_one": "{{count}} kapsayıcı imajı güncel değil",
-      "imagesBehind_other": "{{count}} kapsayıcı imajı güncel değil"
+      "imagesBehind_other": "{{count}} kapsayıcı imajı güncel değil",
+      "notScanned": "Taranmadı"
     },
     "confirm": {
       "install": "Yükle",
@@ -2316,7 +2317,9 @@
     },
     "activePolicies": "Aktif Politikalar",
     "emptyEvents": "Bu cihaz için kayıtlı çevre birimi olayı yok.",
+    "eventsLoadFailed": "Çevre birimi olayları yüklenemedi",
     "emptyPolicies": "Etkin çevre birimi politikası yok.",
+    "policiesLoadFailed": "Çevre birimi politikaları yüklenemedi",
     "eventTypes": {
       "blocked": "Engellendi",
       "connected": "Bağlandı",
@@ -2348,7 +2351,7 @@
     "duration": "Süre: {{duration}}",
     "empty": "Bu cihaz için oynatma kitabı yürütmesi bulunamadı.",
     "emptyHelp": "Başucu Kitapları, iyileştirme görevlerini otomatikleştirmek için Breeze AI aracılığıyla tetiklenebilir.",
-    "loading": "Başucu kitabı geçmişi yükleniyor...",
+    "loadFailed": "Playbook geçmişi yüklenemedi",
     "noStepResults": "Adım sonucu kaydedilmedi.",
     "rollbackExecuted": "Geri alma gerçekleştirildi",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "Bu cihazda {{status}} güvenlik açığı yok.",
     "errors": {
       "acceptRisk": "Riski Kabul Et",
-      "load": "Yükle",
+      "load": "Güvenlik açıkları yüklenemedi",
       "mitigate": "Azaltma",
       "reopen": "Yeniden aç",
       "scheduleRemediation": "Düzeltme planlanamadı"
@@ -2796,6 +2799,13 @@
     "confirmRunOrgsUnknown": "{{action}}? Cihaz sayısı: {{total}}. Liste hepsini göstermedi, bu nedenle birden fazla kuruluşa ait olabilirler.",
     "confirmScriptRun": "Komut dosyasının çalıştırılmasını onaylayın",
     "emptyDescription": "İlk cihazınızı ekleyerek başlayın. Yükleyici ve kayıt anahtarı otomatik olarak oluşturulur.",
+    "filterChoices": {
+      "failed": "Şu filtre seçenekleri yüklenemedi: {{names}}.",
+      "denied": "Şu filtre seçeneklerini görüntüleme izniniz yok: {{names}}.",
+      "orgs": "kuruluşlar",
+      "sites": "konumlar",
+      "groups": "cihaz grupları"
+    },
     "gridView": "Tablo görünümü",
     "listView": "Liste görünümü",
     "maintenanceVerb": {
@@ -2852,6 +2862,7 @@
       "restored": "Yenilendi",
       "scriptQueueFailed": "Betik kuyruğa alınamadı",
       "scriptOutcomeNotKnown": "Sunucu yanıt vermedi, bu nedenle betiğin kuyruğa alınıp alınmadığı bilinmiyor. Betiğin çalıştırma listesi bunu gösterir.",
+      "scriptOutcomeNotKnownDevices": "Sunucu yanıt vermedi, bu nedenle betiğin {{devices}} cihazdan kaçında kuyruğa alındığı bilinmiyor. Betiğin çalıştırma listesi bunu gösterir.",
       "openScriptRuns": "Çalıştırma listesini aç",
       "scriptNotPermitted": "Betik çalıştırma izniniz yok.",
       "scriptQueuedMany": "\"{{script}}\" betiği {{count}} cihaz için kuyruğa alındı",
@@ -2979,7 +2990,8 @@
     },
     "moreActions": "Diğer işlemler",
     "listOptions": {
-      "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt"
+      "collapseLinked": "Bağlantılı etkin olmayan profilleri daralt",
+      "showRemoved": "Çıkarılan cihazları göster"
     }
   },
   "filterAddDropdown": {
@@ -3006,7 +3018,7 @@
       "tags": "Etiketler",
       "deviceRole": "Cihaz Rolü",
       "lastUser": "Son Kullanıcı",
-      "isHeadless": "Başsız",
+      "isHeadless": "Ekransız",
       "uptimeSeconds": "Çalışma süresi (saniye)",
       "watchdogStatus": "Bekçi Durumu",
       "quarantinedAt": "Karantinaya Alındı",
@@ -3018,7 +3030,7 @@
       "orgId": "Organizasyon",
       "siteId": "Sitesi",
       "groupId": "Cihaz Grubu",
-      "daysSinceLastSeen": "Son Görüldüğünden Bu Yana Geçen Gün Sayısı",
+      "daysSinceLastSeen": "Son bağlantıdan bu yana geçen gün",
       "daysSinceEnrolled": "Kayıttan Bu Yana Geçen Gün Sayısı",
       "patches": {
         "pending": "Yamalara İhtiyaç Var"
@@ -3420,7 +3432,7 @@
         "resume": "Yoklamayı sürdür",
         "disable": "SNMP izlemeyi devre dışı bırak",
         "disableTitle": "SNMP izleme devre dışı bırakılsın mı?",
-        "disableMessage": "Bu varlık için SNMP sorgulaması durdurulsun mu? Ağ denetimleri Monitörler altında yönetilmeye devam eder.",
+        "disableMessage": "{{asset}} için SNMP sorgulaması durdurulsun mu? Ağ denetimleri Monitörler altında yönetilmeye devam eder.",
         "checksTitle": "Ağ kontrolleri",
         "noChecks": "Yapılandırılmış ağ kontrolü yok.",
         "addCheck": "Kontrol ekle",
@@ -3747,7 +3759,6 @@
     "empty": "Kullanılabilir komut dosyası yok",
     "emptySearch": "Aramanızla eşleşen komut dosyası yok",
     "errors": {
-      "fetch": "Komut dosyaları getirilemedi",
       "load": "Komut dosyaları yüklenemedi"
     },
     "generalCategory": "Genel",
@@ -4347,6 +4358,7 @@
     "targetSitePlaceholder": "Bir konum seçin",
     "loadingSites": "Konumlar yükleniyor…",
     "noSites": "Bu kuruluşun konumu yok.",
+    "sitesFailed": "Bu kuruluşun konumları yüklenemedi.",
     "noOrgs": "Cihaz alabilecek kuruluş yok.",
     "possession": "Bu makinenin bu müşteriye ait olduğunu başka bir kanaldan doğruladım",
     "collisionHeading": "Bu konumda aynı ana bilgisayar adına sahip bir cihaz zaten var.",
@@ -4413,12 +4425,11 @@
     "never": "Hiçbir zaman",
     "none": "Yok",
     "noDomain": "Bildirilen AD etki alanı yok",
-    "pageNote": "Yalnızca bu sayfadaki cihazları gruplandırır: rapordaki {{total}} cihazdan {{shown}} tanesi.",
-    "onThisPage": "Bu sayfadaki cihazlar: {{shown}}",
-    "showDomain": "Bu etki alanının tüm sayfalardaki cihazlarını göster",
+    "domainCount": "Etki alanları: {{shown}}, en kötü durumdakiler önce. Bir kuruluşun etki alanı bildirmeyen cihazları tek satırdır.",
+    "openDevices": "{{domain}}, {{name}}: {{shown}}. Bu cihazları göster",
+    "readFromPdc": "PDC’den okundu:",
     "domain": "AD etki alanı",
     "clearDomain": "Tüm etki alanlarını göster",
-    "pdcContext": "PDC, bağlam sağlamak için en üste sabitlenir ve seçilen filtrelerin veya sayfanın dışında kalabilir.",
     "pdcMissing": "PDC, erişebildiğiniz envantere kayıtlı değil. Erişim kapsamınızın dışında olabilir.",
     "exportCurrent": "Güncel CSV’yi dışa aktar",
     "exportHistory": "Günlük CSV’yi dışa aktar",
@@ -5585,6 +5596,7 @@
       "restore": "Geri yükle",
       "permanentDelete": "Kalıcı olarak sil",
       "connect": "Bağlan",
+      "connectWith": "Şununla bağlan…",
       "view": "Görüntüle",
       "edit": "Düzenle",
       "reasons": {
@@ -5770,6 +5782,9 @@
     "notFoundDetail": "Cihaz bulunamadı. Silinmiş olabilir veya bağlantı güncel olmayabilir.",
     "remoteToolsPolicy": "Uzaktan araçlar bir politika nedeniyle devre dışı bırakıldı",
     "remoteToolsPolicyNamed": "Uzaktan araçlar \"{{name}}\" politikası tarafından devre dışı bırakıldı",
+    "checkingState": "Cihazın şu anki durumu okunuyor…",
+    "notPossibleNow": "Cihazın şu anki durumu buna artık izin vermiyor.",
+    "notStarted": "{{hostname}} için {{action}} başlatılmadı, çünkü durumu okunurken başka bir şeye geçtiniz.",
     "actionBusy": "Başka bir işlem hâlâ gönderiliyor. Birazdan yeniden deneyin.",
     "removalPending": "Bu cihaz zaten çıkarılıyor. Durdurmak için \"Geri al\" seçeneğini kullanın."
   }

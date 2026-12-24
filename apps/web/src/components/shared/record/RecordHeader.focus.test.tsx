@@ -191,4 +191,34 @@ describe('RecordHeader: focus after an action', () => {
     expect(front).not.toBeInTheDocument();
     expect(document.body).toHaveFocus();
   });
+
+  it('stays on the button in front while its action is under way, and a press does not start it again', async () => {
+    const run = vi.fn(async () => undefined);
+    const step = (busy: boolean): RecordAction<object> => ({ ...archive(run), primary: true, busy });
+    render(<Page initial={[step(false)]} />);
+    const front = screen.getByTestId('rec-action-archive');
+    front.focus();
+    act(() => setActions([step(true)]));
+    expect(front).toHaveAttribute('aria-busy', 'true');
+    expect(front).toHaveFocus();
+    fireEvent.click(front);
+    expect(run).not.toHaveBeenCalled();
+    act(() => setActions([step(false)]));
+    expect(front).not.toHaveAttribute('aria-busy');
+    fireEvent.click(front);
+    expect(run).toHaveBeenCalledTimes(1);
+    await settle();
+  });
+
+  it('a question that is open when its action comes under way does not start it again', async () => {
+    const run = vi.fn(async () => undefined);
+    const step = (busy: boolean): RecordAction<object> => ({ ...archive(run), primary: true, confirm: 'warning', confirmation: { message: 'Sure?' }, busy });
+    render(<Page initial={[step(false)]} />);
+    fireEvent.click(screen.getByTestId('rec-action-archive'));
+    act(() => setActions([step(true)]));
+    fireEvent.click(screen.getByTestId('rec-confirm'));
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('rec-confirm')).toBeNull();
+  });
 });

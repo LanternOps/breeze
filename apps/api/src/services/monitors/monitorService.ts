@@ -336,7 +336,12 @@ function validateDefinitionShape(args: {
   return { condition: parsed.data as Record<string, unknown>, responses, recurrenceActions };
 }
 
-type MonitorListFilters = { kind?: MonitorKind; enabled?: boolean };
+type MonitorListFilters = {
+  kind?: MonitorKind;
+  enabled?: boolean;
+  /** That organization's monitors, plus its partner's monitors for all organizations. */
+  orgId?: string;
+};
 
 /**
  * The visibility + filter predicate shared by listMonitorDefinitions and
@@ -350,6 +355,11 @@ function listConditions(auth: AuthContext, filters?: MonitorListFilters): SQL | 
   if (filters?.kind) conditions.push(eq(monitorDefinitions.kind, filters.kind));
   if (filters?.enabled !== undefined) {
     conditions.push(eq(monitorDefinitions.enabled, filters.enabled));
+  }
+  if (filters?.orgId) {
+    conditions.push(
+      sql`(${monitorDefinitions.orgId} = ${filters.orgId} OR (${monitorDefinitions.orgId} IS NULL AND ${monitorDefinitions.partnerId} = (SELECT ${organizations.partnerId} FROM ${organizations} WHERE ${organizations.id} = ${filters.orgId})))`,
+    );
   }
   return conditions.length > 0 ? and(...conditions) : undefined;
 }

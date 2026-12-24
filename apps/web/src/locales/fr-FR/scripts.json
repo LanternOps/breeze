@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Impossible de récupérer l’automatisation",
+      "fetch": "Impossible de charger la tâche",
       "generic": "Une erreur est survenue",
-      "save": "Impossible d’enregistrer l’automatisation",
+      "save": "Impossible d’enregistrer la tâche",
       "invalidTarget": "La cible d'appareils n'est pas valide : {{detail}}"
     },
-    "loading": "Chargement de l’automatisation...",
+    "loading": "Chargement de la tâche...",
     "breadcrumb": {
       "automations": "Tâches",
-      "new": "Nouvelle automatisation",
-      "edit": "Modifier l’automatisation"
+      "new": "Nouvelle tâche",
+      "edit": "Modifier la tâche"
     },
     "title": {
-      "create": "Créer une automatisation",
-      "edit": "Modifier l’automatisation"
+      "create": "Créer une tâche",
+      "edit": "Modifier la tâche"
     },
     "description": {
-      "create": "Créez un workflow automatisé avec déclencheurs, conditions et actions.",
-      "edit": "Modifiez la configuration de l’automatisation."
+      "create": "Créez une tâche avec un déclencheur, des conditions et des actions.",
+      "edit": "Modifiez ce que fait la tâche et quand elle s’exécute."
     },
     "managed": {
       "title": "Gérée par un agent IA",
-      "description": "Cette automatisation est maintenue par son agent IA. Configurez plutôt l’agent."
+      "description": "Cette tâche est maintenue par son agent IA. Configurez plutôt l’agent."
     },
     "actions": {
-      "create": "Créer l’automatisation",
+      "create": "Créer la tâche",
       "saveChanges": "Enregistrer les modifications",
       "backToAutomations": "Retour aux tâches"
-    }
+    },
+    "saved": "Tâche « {{name}} » enregistrée"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "La valeur est obligatoire",
-      "nameRequired": "Le nom de l’automatisation est obligatoire",
+      "nameRequired": "Le nom de la tâche est requis",
       "actionRequired": "Au moins une action est obligatoire",
       "failureChannelRequired": "« Arrêter et notifier » nécessite un canal. Choisissez-en un ou sélectionnez une autre option ci-dessus."
     },
@@ -139,13 +140,12 @@
         "label": "Arrêter et notifier",
         "description": "Si une action ne peut pas être lancée sur un appareil, les actions restantes ne s’exécutent pas sur cet appareil et le canal ci-dessous est averti.",
         "alsoNotified": "Également notifiés :",
-        "unknownChannel": "Canal inconnu ({{id}})",
         "removeChannel": "Ne plus notifier {{name}}"
       },
       "meaning": "Seule une action qui ne peut pas être lancée ou envoyée compte comme un échec ; une action ignorée à cause d’une fenêtre de maintenance, d’un système non pris en charge ou d’une version déjà à jour ne compte pas, et ce qu’une action fait ensuite sur l’appareil n’arrête rien et n’avertit personne."
     },
     "actions": {
-      "saveAutomation": "Enregistrer l’automatisation",
+      "saveAutomation": "Enregistrer la tâche",
       "copyUrl": "Copier l’URL",
       "addCondition": "Ajouter une condition",
       "addAction": "Ajouter une action",
@@ -154,12 +154,12 @@
     "scope": {
       "title": "Périmètre",
       "allOrganizations": "Toutes les organisations",
-      "partnerWide": "(automatisation à l’échelle du partenaire)",
+      "partnerWide": "(tâche à l’échelle du partenaire)",
       "organizationOnly": "Cette organisation uniquement",
       "orgUnset": "Avant d’enregistrer, choisissez l’organisation à laquelle appartient cette tâche."
     },
     "fields": {
-      "name": "Nom de l’automatisation",
+      "name": "Nom de la tâche",
       "cronExpression": "Expression cron",
       "eventType": "Type d’événement",
       "webhookUrl": "URL du webhook",
@@ -224,8 +224,17 @@
     "partnerTargetBlocked": "Cette automatisation à l'échelle du partenaire cible des appareils précis ou des groupes d'appareils d'une organisation, ce qui n'est pas pris en charge. Retirez-les ou remplacez la cible par Tous les appareils, les groupes d'appareils du partenaire ou un filtre avancé avant d'enregistrer.",
     "groupsTargetEmpty": "Sélectionnez au moins un groupe d'appareils ou remplacez la cible par Tous les appareils ou un filtre avancé avant d'enregistrer.",
     "channels": {
-      "loadFailed": "Impossible de charger les canaux de notification."
-    }
+      "loadFailed": "Impossible de charger les canaux de notification.",
+      "removedAction": "Ce canal de notification n’existe plus. Choisissez-en un autre ou retirez l’action avant d’enregistrer.",
+      "removedFailure": "Ce canal de notification n’existe plus. Choisissez-en un autre avant d’enregistrer.",
+      "removedOther": "N’existe plus : retirez-le avant d’enregistrer."
+    },
+    "lists": {
+      "reading": "Lecture d’autres entrées : {{shown}} sur {{total}} pour l’instant.",
+      "failedPart": "Seulement {{shown}} entrées sur {{total}} ont pu être lues. Les autres ne sont pas proposées ici.",
+      "changed": "La liste a changé pendant la lecture. Il peut manquer une entrée."
+    },
+    "notInList": "{{name}} (absent de la liste)"
   },
   "automationList": {
     "elevated": "Privilèges élevés",
@@ -235,9 +244,9 @@
       "hoursAgo": "Il y a {{count}} h",
       "daysAgo": "Il y a {{count}} j"
     },
-    "title": "Automatisations",
-    "summary": "{{shown}} sur {{total}} automatisations",
-    "searchPlaceholder": "Rechercher des automatisations...",
+    "title": "Tâches",
+    "summary": "{{shown}} sur {{total}} tâches",
+    "searchPlaceholder": "Rechercher des tâches...",
     "filters": {
       "allTriggers": "Tous les déclencheurs",
       "allStatus": "Tous les statuts",
@@ -254,20 +263,41 @@
       "trigger": "Déclencheur",
       "lastRun": "Dernière exécution"
     },
-    "empty": "Aucune automatisation trouvée. Essayez d’ajuster votre recherche ou vos filtres.",
-    "partnerWideTitle": "Automatisation à l’échelle du partenaire — s’applique à toutes les organisations",
+    "empty": "Aucune tâche trouvée. Essayez d’ajuster votre recherche ou vos filtres.",
+    "read": {
+      "reading": "Lecture des tâches : {{read}} sur {{total}} pour l’instant.",
+      "limit": "Les {{read}} tâches modifiées le plus récemment, sur {{total}}. La recherche, les onglets et les filtres ne portent que sur celles-ci.",
+      "monitors": "{{count}} d’entre elles appartiennent à un moniteur et ne figurent pas ici.",
+      "monitors_one": "{{count}} d’entre elles appartient à un moniteur et ne figure pas ici.",
+      "monitors_other": "{{count}} d’entre elles appartiennent à un moniteur et ne figurent pas ici.",
+      "failed": "Seulement {{read}} tâches sur {{total}} ont pu être lues. La recherche, les onglets et les filtres ne portent que sur celles-ci.",
+      "changed": "La liste a changé pendant la lecture. Il peut manquer une tâche.",
+      "emptySoFar": "Aucun résultat dans les {{read}} tâches lues pour l’instant. La lecture du reste est en cours.",
+      "emptyPart": "Aucun résultat dans les {{read}} tâches lues. Il peut y en avoir un dans les autres."
+    },
+    "partnerWideTitle": "Tâche à l’échelle du partenaire : s’applique à toutes les organisations",
     "allOrgs": "À l’échelle du partenaire",
     "managedByAgent": "Gérée par un agent IA",
-    "managedByAgentHint": "Cette automatisation est maintenue par son agent IA. Configurez plutôt l’agent.",
+    "managedByAgentHint": "Cette tâche est maintenue par son agent IA. Configurez plutôt l’agent.",
     "never": "Jamais",
     "actions": {
       "runNow": "Exécuter maintenant",
-      "runHistory": "Historique d’exécution"
+      "runHistory": "Historique d’exécution",
+      "runNowNamed": "Exécuter « {{name}} » maintenant",
+      "editNamed": "Modifier « {{name}} »",
+      "moreNamed": "Plus d’actions pour « {{name}} »",
+      "enabledNamed": "« {{name}} » est activée"
     },
     "pagination": {
       "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
       "page": "Page {{page}} sur {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} autres déplacées vers Flux",
+    "movedToFlows_one": "{{formatted}} autre déplacée vers Flux",
+    "movedToFlows_other": "{{formatted}} autres déplacées vers Flux",
+    "managedByAgents": "{{formatted}} autres gérées par des agents IA",
+    "managedByAgents_one": "{{formatted}} autre gérée par un agent IA",
+    "managedByAgents_other": "{{formatted}} autres gérées par des agents IA"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -396,25 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Automatisation sans titre"
+      "untitled": "Tâche sans titre"
     },
     "errors": {
-      "fetch": "Impossible de récupérer les automatisations",
+      "fetch": "Impossible de charger les tâches",
       "generic": "Une erreur est survenue",
-      "run": "Impossible d’exécuter l’automatisation",
-      "enable": "Impossible d’activer l’automatisation",
-      "disable": "Impossible de désactiver l’automatisation",
-      "delete": "Impossible de supprimer l’automatisation"
+      "run": "Impossible d’exécuter la tâche",
+      "enable": "Impossible d’activer la tâche",
+      "disable": "Impossible de désactiver la tâche",
+      "delete": "Impossible de supprimer la tâche"
     },
-    "loading": "Chargement des automatisations...",
+    "loading": "Chargement des tâches...",
+    "refreshFailed": "La liste n’a pas pu être relue. Elle montre les tâches telles qu’elles étaient avant.",
+    "link": {
+      "missing": "La tâche de ce lien n’est pas ici. Elle a été supprimée, appartient à un moniteur, ou vous n’y avez pas accès.",
+      "failed": "La tâche de ce lien n’a pas pu être lue."
+    },
     "title": "Tâches",
-    "description": "Automatisations planifiées, à la demande, par webhook et par événement.",
+    "description": "Tâches planifiées, à la demande, par webhook et par événement.",
     "actions": {
-      "new": "Nouvelle automatisation",
+      "new": "Nouvelle tâche",
       "deleting": "Suppression…"
     },
     "deleteDialog": {
-      "title": "Supprimer l’automatisation",
+      "title": "Supprimer la tâche",
       "confirmPrefix": "Voulez-vous vraiment supprimer",
       "confirmSuffix": "Cette action est irréversible."
     },
@@ -432,6 +467,11 @@
       "view": "Voir l’exécution",
       "noAnswer": "Aucune réponse n’a été reçue pour l’exécution de « {{name}} ». Elle a peut-être démarré : consultez son historique d’exécution avant de la relancer.",
       "viewHistory": "Voir l’historique d’exécution"
+    },
+    "toast": {
+      "enabled": "« {{name}} » activée",
+      "disabled": "« {{name}} » désactivée",
+      "deleted": "« {{name}} » supprimée"
     }
   },
   "executionDetails": {
@@ -520,7 +560,7 @@
     "relativeTime": {
       "yesterday": "Hier {{time}}"
     },
-    "searchPlaceholder": "Rechercher...",
+    "searchPlaceholder": "Rechercher dans cette page…",
     "filters": {
       "allStatus": "Tous les statuts",
       "allTime": "Toute la période",
@@ -547,7 +587,6 @@
       "queuedOffline": "En file d'attente — appareil hors ligne",
       "queuedAwaitingPickup": "En file d'attente — en attente de récupération"
     },
-    "summary": "{{shown}} sur {{total}}",
     "headers": {
       "script": "Script",
       "started": "Démarré",
@@ -555,16 +594,16 @@
       "exitCode": "Code de sortie"
     },
     "empty": "Aucune exécution trouvée. Essayez d’ajuster vos filtres.",
+    "pageOnly": {
+      "note": "La recherche, la période, le tri et « Arrêt en cours » ne portent que sur les {{count}} exécutions de cette page : {{shown}} affichées. Les autres statuts sont cherchés dans toutes les exécutions.",
+      "empty": "Aucune exécution de cette page ne correspond. Il peut y en avoir une dans les autres pages."
+    },
     "actions": {
       "viewDetails": "Voir les détails",
       "stop": "Arrêter",
       "forceStop": "Arrêter immédiatement",
       "confirmStopTitle": "Arrêter cette exécution ?",
       "confirmStopMessage": "Breeze demandera à l'appareil d'arrêter {{script}}. Cela peut prendre quelques secondes — « Arrêter immédiatement » ignore le délai de grâce et met fin au processus sur-le-champ."
-    },
-    "pagination": {
-      "showing": "Affichage de {{start}} à {{end}} sur {{total}}",
-      "page": "Page {{page}} sur {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Cette exécution est déjà terminée et ne peut plus être arrêtée.",
@@ -663,7 +702,7 @@
       "created": "Script créé",
       "saved": "Script enregistré"
     },
-    "loading": "Chargement du script...",
+    "object": "script",
     "actions": {
       "backToScripts": "Retour aux scripts",
       "executionHistory": "Historique d’exécution",
@@ -794,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "S'exécute quand l'appareil est en ligne"
+      "runsWhenOnline": "S'exécute quand l'appareil est en ligne",
+      "someRunWhenOnline": "{{formatted}} appareils sur {{total}} ne sont pas en ligne : le script s’y exécutera dès qu’ils le seront",
+      "someRunWhenOnline_one": "{{formatted}} appareil sur {{total}} n’est pas en ligne : le script s’y exécutera dès qu’il le sera",
+      "someRunWhenOnline_other": "{{formatted}} appareils sur {{total}} ne sont pas en ligne : le script s’y exécutera dès qu’ils le seront"
     },
     "targetMode": {
       "label": "Exécuter sur",
@@ -843,7 +885,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
-      "generic": "Une erreur est survenue",
       "fetchExecutions": "Impossible de charger les exécutions",
       "execute": "Impossible d’exécuter un script"
     },
@@ -1202,7 +1243,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
-      "generic": "Une erreur est survenue",
       "execute": "Impossible d’exécuter un script",
       "delete": "Impossible de supprimer un script",
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",
@@ -1353,6 +1393,7 @@
   "scriptProposalDetail": {
     "loading": "Chargement…",
     "loadError": "Impossible de charger cette proposition.",
+    "object": "proposition de script",
     "evidenceErased": "Les preuves de révision de cette proposition ont été effacées (l'organisation source a été fusionnée ou sa période de conservation a expiré). L'exécution de script qui en résulte reste visible dans l'historique de l'appareil.",
     "statusLabel": "Statut",
     "riskTierLabel": "Niveau de risque",

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import {
@@ -36,7 +36,10 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { EntityLink } from '../shared/EntityLink';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { useOrgStore } from '../../stores/orgStore';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { EmptyState } from '../shared/EmptyState';
+import { LoadErrorState } from '../shared/states/LoadErrorState';
+import { StateRegion } from '../shared/states/StateRegion';
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states/loadError';
 
 /** GET /alerts/correlations answers with at most this many groups, the most recent first. */
 const GROUP_LIMIT = 50;
@@ -104,7 +107,6 @@ function EvidenceLinks({ evidenceIds, timeline }: { evidenceIds: string[]; timel
 
 export default function CorrelatedAlertGroups() {
   const { t } = useTranslation('alerts');
-  const stableT = useStableT(t);
   const mlFlags = useMlFeatureFlags();
   const [groups, setGroups] = useState<AlertGroup[]>([]);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
@@ -121,7 +123,7 @@ export default function CorrelatedAlertGroups() {
   const organizationsPending = useOrgStore((state) => !state.organizationsLoaded && !state.error);
   const orgNames = useMemo(() => new Map(organizations.map((org) => [org.id, org.name])), [organizations]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
 
   const summary = useMemo(() => {
     const incidentCount = groups.length;
@@ -167,12 +169,13 @@ export default function CorrelatedAlertGroups() {
         void navigateTo('/login', { replace: true });
         return;
       }
-      if (!response.ok) throw new Error(`alert groups: ${response.status}`);
+      if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       const data = await response.json();
       const nextGroups = (data?.groups ?? data?.data) as AlertGroup[];
       if (!Array.isArray(nextGroups)) throw new Error('alert groups: malformed answer');
       if (read !== newestRead.current) return;
       setGroups(nextGroups);
+      setError(null);
       setRefreshFailed(false);
       setExpandedGroups((previous) => {
         const stillValid = new Set([...previous].filter((id) => nextGroups.some((group) => group.id === id)));
@@ -182,13 +185,14 @@ export default function CorrelatedAlertGroups() {
       });
     } catch (err) {
       if (read !== newestRead.current) return;
-      console.error('[alerts] reading the alert groups failed', err);
-      if (background) setRefreshFailed(true);
-      else setError(stableT('correlatedAlertGroups.loadFailed'));
+      const loadError = loadErrorFromThrown(err);
+      // Groups a person may no longer read do not stay under a notice.
+      if (background && loadError?.kind !== 'forbidden') setRefreshFailed(true);
+      else setError(loadError);
     } finally {
       if (read === newestRead.current) setIsLoading(false);
     }
-  }, [stableT]);
+  }, []);
 
   useEffect(() => {
     if (!mlFlags.loaded) return;
@@ -364,45 +368,46 @@ export default function CorrelatedAlertGroups() {
     setRecorded((prev) => ({ ...prev, [group.id]: [...new Set([...(prev[group.id] ?? []), outcome])] }));
   });
 
+  // One region around every state and the groups, so that Retry keeps focus.
+  const inRegion = (content: ReactNode) => <StateRegion label={t('correlatedAlertGroups.correlatedAlertGroups')}>{content}</StateRegion>;
+  const alertsLink = (
+    <a href="/alerts" className="inline-flex items-center rounded-md border px-4 py-2 text-sm font-medium hover:bg-muted">
+      {t('correlatedAlertGroups.openAlerts')}
+    </a>
+  );
+
   if (isLoading) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
+    return inRegion(
+      <div role="status" data-state-loading="" className="rounded-lg border bg-card p-6 shadow-xs">
         <div className="flex h-48 items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
-      </div>
+      </div>,
     );
   }
 
   if (alertCorrelationDisabled) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex min-h-48 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-          <Brain className="h-8 w-8" />
-          <h2 className="text-base font-semibold text-foreground">{t('correlatedAlertGroups.alertCorrelationDisabled')}</h2>
-          <p className="max-w-md text-sm">
-            {t('correlatedAlertGroups.correlatedAlertGroupsAreHiddenBecauseAlert')}
-          </p>
-        </div>
-      </div>
+    return inRegion(
+      <EmptyState
+        icon={<Brain className="h-7 w-7" />}
+        title={t('correlatedAlertGroups.alertCorrelationDisabled')}
+        headingLevel={2}
+        description={t('correlatedAlertGroups.correlatedAlertGroupsAreHiddenBecauseAlert')}
+        intro={<p className="mx-auto max-w-sm text-sm text-muted-foreground">{t('correlatedAlertGroups.whereSwitchedOn')}</p>}
+        action={alertsLink}
+        testId="alert-groups-disabled"
+      />,
     );
   }
 
   if (error) {
-    return (
-      <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex h-48 flex-col items-center justify-center gap-2 text-muted-foreground">
-          <p>{error}</p>
-          <button
-            type="button"
-            onClick={() => void fetchGroups()}
-            className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
-          >
-            <RefreshCw className="h-4 w-4" />
-            {t('correlatedAlertGroups.retry')}
-          </button>
-        </div>
-      </div>
+    return inRegion(
+      <LoadErrorState
+        error={error}
+        title={t('correlatedAlertGroups.loadFailed')}
+        onRetry={() => void fetchGroups()}
+        testId="alert-groups-error"
+      />,
     );
   }
 
@@ -422,7 +427,7 @@ export default function CorrelatedAlertGroups() {
     <p className="text-xs text-muted-foreground">{t('correlatedAlertGroups.tileScope', { limit: GROUP_LIMIT })}</p>
   );
 
-  return (
+  return inRegion(
     <div className="space-y-5">
       <div className="grid gap-3 sm:grid-cols-4">
         <div className="rounded-md border bg-card px-4 py-3">
@@ -476,9 +481,14 @@ export default function CorrelatedAlertGroups() {
 
         <div className="divide-y">
           {groups.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground">
-              {t('correlatedAlertGroups.noCorrelatedAlertGroupsFound')}
-            </div>
+            <EmptyState
+              variant="plain"
+              icon={<Brain className="h-7 w-7" />}
+              title={t('correlatedAlertGroups.noCorrelatedAlertGroupsFound')}
+              description={t('correlatedAlertGroups.emptyDescription')}
+              action={alertsLink}
+              testId="alert-groups-empty"
+            />
           ) : (
             groups.map(group => {
               const nonDeviceOwner = group.rootCause.ownerKind === 'topology_site' || group.rootCause.ownerKind === 'backup_workload';
@@ -855,6 +865,6 @@ export default function CorrelatedAlertGroups() {
           }}
         />
       )}
-    </div>
+    </div>,
   );
 }

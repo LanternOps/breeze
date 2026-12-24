@@ -1135,3 +1135,35 @@ describe('the timesheet for an approver', () => {
     await waitFor(() => expect(screen.getByTestId('timesheet-edit-save-next')).toBeEnabled());
   });
 });
+
+describe('TimesheetPage — the technicians cannot be read (F10)', () => {
+  function usersAnswer(answer: () => Response) {
+    const base = fetchWithAuth.getMockImplementation()!;
+    let down = true;
+    fetchWithAuth.mockImplementation(async (url: string) => (down && url === '/users' ? answer() : base(url)));
+    return { up: () => { down = false; fetchWithAuth.mockClear(); } };
+  }
+
+  it.each([
+    ['a 500', () => jsonRes({}, 500)],
+    ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+  ])('says so where the choice would be, and Retry brings the choice (%s)', async (_name, answer) => {
+    const server = usersAnswer(answer);
+    render(<TimesheetPage />);
+    expect(await screen.findByText(/The technicians could not be loaded/)).toBeInTheDocument();
+    expect(await screen.findByTestId('timesheet-day-2026-06-08')).toBeInTheDocument();
+    server.up();
+    fireEvent.click(screen.getByTestId('timesheet-technicians-retry'));
+    expect(await screen.findByTestId('timesheet-tech-select')).toBeInTheDocument();
+    expect(screen.queryByText(/The technicians could not be loaded/)).toBeNull();
+    expect(fetchWithAuth.mock.calls.map(([url]) => url)).toEqual(['/users']);
+  });
+
+  it('a role that may not list the users sees no choice and no message', async () => {
+    usersAnswer(() => jsonRes({}, 403));
+    render(<TimesheetPage />);
+    expect(await screen.findByTestId('timesheet-day-2026-06-08')).toBeInTheDocument();
+    expect(screen.queryByTestId('timesheet-tech-select')).toBeNull();
+    expect(screen.queryByTestId('timesheet-technicians-failed')).toBeNull();
+  });
+});

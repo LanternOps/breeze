@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -14,73 +14,47 @@ import {
 import { fetchWithAuth } from "@/stores/auth";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { friendlyFetchError } from "@/lib/utils";
-import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import { runAction } from "@/lib/runAction";
 import { showToast } from "../shared/Toast";
+import { useDeviceOptions } from "../../hooks/useDeviceOptions";
+import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
 import AccessDenied from "../shared/AccessDenied";
+import ReadFailed from "../shared/ReadFailed";
+import { LoadErrorState, LoadingState, MissingValue, StateRegion } from "../shared/states";
 import ProgressBar, {
   ProgressItemList,
   type ProgressItem,
 } from "../shared/ProgressBar";
 import { DeviceCell } from "../shared/list";
-import { deviceDisplayLabel, deviceLabelWithHostname, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
-type DeviceStatus = {
-  deviceId: string;
-  deviceName: string;
-  hostname?: string | null;
-  os: "windows" | "macos" | "linux";
-  status: "protected" | "at_risk" | "unprotected" | "offline";
-};
-type ScanRecord = {
-  id: string;
-  deviceId: string;
-  deviceName: string;
-  deviceDisplayName?: string | null;
-  scanType: "quick" | "full" | "custom";
-  status:
-    | "queued"
-    | "running"
-    | "completed"
-    | "failed"
-    | "timed_out"
-    | "cancelled"
-    | "expired";
-  startedAt: string | null;
-  finishedAt: string | null;
-  threatsFound: number;
-  durationSeconds: number | null;
-};
+import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
+import { scanStatusLabel, scanTypeLabel } from "./securityLabels";
+import { useScanHistory, type ScanRecord } from "./useScanHistory";
+const NO_SCANS: ScanRecord[] = [];
 export default function SecurityScanManager() {
   const { t } = useTranslation("security");
   const [selectionMode, setSelectionMode] = useState<"single" | "multi">(
     "multi",
   );
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [deviceSearch, setDeviceSearch] = useState("");
+  // Searched on the server; a chosen device stays in the options while the search changes.
+  const deviceOptions = useDeviceOptions({ search: deviceSearch, includeIds: selectedIds });
   const [scanType, setScanType] = useState<"quick" | "full" | "custom">(
     "quick",
   );
   const [customPath, setCustomPath] = useState("");
-  const [devices, setDevices] = useState<DeviceStatus[]>([]);
-  const [scans, setScans] = useState<ScanRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const history = useScanHistory();
+  const scans = history.scans ?? NO_SCANS;
   const [runningScan, setRunningScan] = useState(false);
   const [scanProgress, setScanProgress] = useState<{
     completed: number;
     failed: number;
     total: number;
     items: Map<string, "running" | "success" | "failed">;
-  }>({ completed: 0, failed: 0, total: 0, items: new Map() });
+    names: Map<string, string>;
+  }>({ completed: 0, failed: 0, total: 0, items: new Map(), names: new Map() });
+  // Why scans could not be started; a failed read is said in its own place.
   const [error, setError] = useState<string>();
-  const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  // Distinguishes "this fleet has no scan history" from "we could not read it",
-  // and how much of it we could not read (partial reads are the dangerous case:
-  // the table looks complete).
-  const [scanLoad, setScanLoad] = useState({ failed: 0, total: 0 });
-  const abortRef = useRef<AbortController | null>(null);
-  const selectedDevices = useMemo(
-    () => devices.filter((device) => selectedIds.has(device.deviceId)),
-    [devices, selectedIds],
-  );
   const activeScans = useMemo(
     () =>
       scans
@@ -102,133 +76,32 @@ export default function SecurityScanManager() {
         .slice(0, 25),
     [scans],
   );
-  const fetchScansForDevice = useCallback(
-    async (deviceId: string, signal: AbortSignal): Promise<ScanRecord[]> => {
-      const response = await fetchWithAuth(
-        `/security/scans/${deviceId}?limit=10`,
-        { signal },
-      );
-      // Was `if (!response.ok) return []`, which silently turned a failed
-      // per-device scan fetch into "this device has no scan history". Throw so
-      // the settled-result handling below can distinguish a real empty list from
-      // a device whose scans we could not read. (#2472)
-      throwIfNotOk(response);
-      const payload = await response.json();
-      return Array.isArray(payload.data) ? payload.data : [];
-    },
-    [],
-  );
-  const fetchData = useCallback(async () => {
-    setError(undefined);
-    setErrorKind("none");
-    setScanLoad({ failed: 0, total: 0 });
-    setLoading(true);
-    abortRef.current?.abort();
-    const controller = new AbortController();
-    abortRef.current = controller;
-    try {
-      const statusRes = await fetchWithAuth("/security/status?limit=100", {
-        signal: controller.signal,
-      });
-      // HttpError (not a bare Error) so a 403 survives the throw and the render
-      // can tell "you may not see this" from "this broke, try again" (#2472).
-      throwIfNotOk(statusRes);
-      const statusPayload = await statusRes.json();
-      const nextDevices: DeviceStatus[] = Array.isArray(statusPayload.data)
-        ? statusPayload.data.map((item: any) => ({
-            deviceId: item.deviceId,
-            deviceName: deviceDisplayLabel(item.deviceDisplayName, item.deviceName),
-            hostname: deviceSecondaryHostname(deviceDisplayLabel(item.deviceDisplayName, item.deviceName), item.deviceName),
-            os: item.os,
-            status: item.status,
-          }))
-        : [];
-      setDevices(nextDevices);
-      const scanResults = await Promise.allSettled(
-        nextDevices
-          .slice(0, 25)
-          .map((device) =>
-            fetchScansForDevice(device.deviceId, controller.signal),
-          ),
-      );
-      // This run has been superseded by a newer fetchData; its per-device fetches
-      // were aborted, so everything below would be noise attributed to the wrong
-      // run. `Promise.allSettled` never rejects, so the outer AbortError guard
-      // cannot catch this for us.
-      if (controller.signal.aborted) return;
-      // A rejected per-device fetch is NOT "this device has no scans" — but an
-      // ABORTED one is not a failure either, it is just a superseded request.
-      // Count only genuine failures. (#2472)
-      const rejected = scanResults.filter(
-        (r): r is PromiseRejectedResult =>
-          r.status === "rejected" &&
-          !(r.reason instanceof DOMException && r.reason.name === "AbortError"),
-      );
-      if (rejected.length > 0) {
-        console.error(
-          `[SecurityScanManager] ${rejected.length}/${scanResults.length} scan-history fetches failed:`,
-          rejected[0].reason,
-        );
-      }
-      // Surfaced whatever the row count is. Showing only the devices we could read
-      // — with no note that others were unreadable — is a scan-history table that
-      // looks complete and silently isn't.
-      setScanLoad({ failed: rejected.length, total: scanResults.length });
-      const nextScans = scanResults.flatMap((result) =>
-        result.status === "fulfilled" ? result.value : [],
-      );
-      const deduped = new Map<string, ScanRecord>();
-      nextScans.forEach((scan) => deduped.set(scan.id, scan));
-      setScans(
-        Array.from(deduped.values()).sort((a, b) => {
-          const aTime = a.startedAt ? new Date(a.startedAt).getTime() : 0;
-          const bTime = b.startedAt ? new Date(b.startedAt).getTime() : 0;
-          return bTime - aTime;
-        }),
-      );
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      console.error("[SecurityScanManager] fetch error:", err);
-      const kind = errorKindOf(err);
-      setErrorKind(kind);
-      // 'denied' renders AccessDenied, which supplies its own copy.
-      if (kind === "other") setError(friendlyFetchError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [fetchScansForDevice]);
-  useEffect(() => {
-    fetchData();
-    return () => abortRef.current?.abort();
-  }, [fetchData]);
-  const handleSelectDevice = (id: string) => {
-    setSelectedIds((prev) => {
-      if (selectionMode === "single") return new Set([id]);
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
   const handleSelectMode = (mode: "single" | "multi") => {
     setSelectionMode(mode);
-    if (mode === "single" && selectedIds.size > 1) {
-      const first = selectedIds.values().next().value as string | undefined;
-      setSelectedIds(first ? new Set([first]) : new Set());
-    }
+    if (mode === "single") setSelectedIds((ids) => ids.slice(0, 1));
   };
+  // A chosen device can leave the list, and then it cannot be unticked. Until the list is
+  // read it is not known which ones did: the choice stays whole, and no scan starts.
+  const optionsKnown = !["loading", "stale", "error"].includes(deviceOptions.state);
+  const optionIds = new Set(deviceOptions.options.map((device) => device.id));
+  const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
   const startScan = async () => {
-    if (selectedDevices.length === 0) return;
+    if (!optionsKnown || chosenIds.length === 0) return;
+    const deviceIds = chosenIds;
+    const names = new Map(
+      deviceOptions.options.map((device) => [device.id, deviceDisplayLabel(device.displayName, device.hostname)]),
+    );
     setRunningScan(true);
     setError(undefined);
-    const total = selectedDevices.length;
+    const total = deviceIds.length;
     const itemMap = new Map<string, "running" | "success" | "failed">();
-    selectedDevices.forEach((d) => itemMap.set(d.deviceId, "running"));
+    deviceIds.forEach((id) => itemMap.set(id, "running"));
     setScanProgress({
       completed: 0,
       failed: 0,
       total,
       items: new Map(itemMap),
+      names,
     });
     let completedCount = 0;
     let failedCount = 0;
@@ -246,11 +119,11 @@ export default function SecurityScanManager() {
       // per-device ProgressItemList remain the primary feedback surface — a
       // single aggregate success toast fires once rather than once per device.
       await Promise.all(
-        selectedDevices.map(async (device) => {
+        deviceIds.map(async (deviceId) => {
           try {
             await runAction({
               request: () =>
-                fetchWithAuth(`/security/scan/${device.deviceId}`, {
+                fetchWithAuth(`/security/scan/${deviceId}`, {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify(body),
@@ -258,16 +131,17 @@ export default function SecurityScanManager() {
               errorFallback: t("securitySecurityScanManager.scanRequestFailed"),
             });
             completedCount++;
-            itemMap.set(device.deviceId, "success");
+            itemMap.set(deviceId, "success");
           } catch {
             failedCount++;
-            itemMap.set(device.deviceId, "failed");
+            itemMap.set(deviceId, "failed");
           }
           setScanProgress({
             completed: completedCount,
             failed: failedCount,
             total,
             items: new Map(itemMap),
+            names,
           });
         }),
       );
@@ -293,7 +167,7 @@ export default function SecurityScanManager() {
           }),
         );
       }
-      await fetchData();
+      history.reload();
     } catch (err) {
       setError(friendlyFetchError(err));
     } finally {
@@ -350,16 +224,12 @@ export default function SecurityScanManager() {
       label: t("securitySecurityScanManager.scanClean"),
     };
   };
-  const formatDuration = (durationSeconds: number | null): string => {
-    if (!durationSeconds || durationSeconds <= 0) return "-";
+  const formatDuration = (durationSeconds: number | null) => {
+    if (!durationSeconds || durationSeconds <= 0) return <MissingValue reason="notReported" />;
     if (durationSeconds < 60) return `${durationSeconds}s`;
     const minutes = Math.floor(durationSeconds / 60);
     const seconds = durationSeconds % 60;
     return `${minutes}m ${seconds}s`;
-  };
-  const formatTimestamp = (value: string | null): string => {
-    if (!value) return "-";
-    return formatDateTime(value, { fallback: "-" });
   };
   const managerHeader = (
     <div className="flex flex-col gap-2">
@@ -371,12 +241,9 @@ export default function SecurityScanManager() {
       </p>
     </div>
   );
-  const scanHistoryFailed = scanLoad.failed > 0;
-  // The device list is the spine of this panel — without it there is nothing to
-  // scan and no history to show. A 403 is terminal, so stop here rather than
-  // rendering an empty device picker that implies the fleet has no devices.
-  // (#2472)
-  if (errorKind === "denied") {
+  // A 403 is terminal: without the history there is nothing to watch here, and an
+  // empty table would imply that the fleet was never scanned (#2472).
+  if (history.error?.kind === "forbidden") {
     return (
       <div className="space-y-6">
         {managerHeader}
@@ -384,6 +251,7 @@ export default function SecurityScanManager() {
       </div>
     );
   }
+  const moreDevices = deviceOptions.page?.hasMore ? deviceOptions.page.total : null;
   return (
     <div className="space-y-6">
       {managerHeader}
@@ -391,22 +259,6 @@ export default function SecurityScanManager() {
       {error && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
-        </div>
-      )}
-
-      {/* Partial reads are the dangerous case: the history table below renders only
-          the devices we COULD read, which looks complete and silently isn't. Say so
-          regardless of how many rows came back. (#2472) */}
-      {scanHistoryFailed && (
-        <div
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400"
-          data-testid="scan-history-partial-failure"
-          role="status"
-        >
-          {t("securitySecurityScanManager.scanHistoryPartiallyUnavailable", {
-            failed: scanLoad.failed,
-            total: scanLoad.total,
-          })}
         </div>
       )}
 
@@ -418,7 +270,7 @@ export default function SecurityScanManager() {
             </h3>
             <p className="text-sm text-muted-foreground">
               {t("securitySecurityScanManager.devicesSelected", {
-                count: selectedDevices.length,
+                count: chosenIds.length,
               })}
             </p>
           </div>
@@ -445,36 +297,23 @@ export default function SecurityScanManager() {
             <p className="text-xs uppercase text-muted-foreground">
               {t("securitySecurityScanManager.devices")}
             </p>
-            {loading ? (
-              <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                {t("securitySecurityScanManager.loadingDevices")}
-              </div>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {devices.map((device) => (
-                  <label
-                    key={device.deviceId}
-                    className="flex cursor-pointer items-center justify-between rounded-md border bg-background px-3 py-2 text-sm"
-                  >
-                    <div>
-                      <p className="font-medium">{device.deviceName}</p>
-                      {device.hostname && (
-                        <p className="text-xs text-muted-foreground">{device.hostname}</p>
-                      )}
-                      <p className="text-xs capitalize text-muted-foreground">
-                        {device.os} - {device.status.replace("_", " ")}
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(device.deviceId)}
-                      onChange={() => handleSelectDevice(device.deviceId)}
-                      className="h-4 w-4 rounded border-border"
-                    />
-                  </label>
-                ))}
-              </div>
+            <DeviceOptionPicker
+              className="mt-3"
+              result={deviceOptions}
+              selectedIds={selectedIds}
+              onSelectedIdsChange={setSelectedIds}
+              search={deviceSearch}
+              onSearchChange={setDeviceSearch}
+              selectionMode={selectionMode === "single" ? "single" : "multiple"}
+              disabled={runningScan}
+            />
+            {moreDevices !== null && deviceOptions.state === "ready" && (
+              <p className="mt-2 text-xs text-muted-foreground" data-testid="scan-devices-more">
+                {t("securitySecurityScanManager.devicesShown", {
+                  shown: deviceOptions.options.length,
+                  total: moreDevices,
+                })}
+              </p>
             )}
           </div>
 
@@ -524,7 +363,7 @@ export default function SecurityScanManager() {
               <button
                 type="button"
                 onClick={startScan}
-                disabled={selectedDevices.length === 0 || runningScan}
+                disabled={!optionsKnown || chosenIds.length === 0 || runningScan}
                 className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {runningScan ? (
@@ -547,18 +386,15 @@ export default function SecurityScanManager() {
                 <ProgressBar
                   current={scanProgress.completed + scanProgress.failed}
                   total={scanProgress.total}
-                  label={`Submitting scans to ${scanProgress.total} devices...`}
+                  label={t("securitySecurityScanManager.submittingScans", { count: scanProgress.total })}
                   variant={scanProgress.failed > 0 ? "warning" : "default"}
                 />
                 <ProgressItemList
                   items={Array.from(scanProgress.items.entries()).map(
                     ([deviceId, status]): ProgressItem => {
-                      const device = devices.find(
-                        (d) => d.deviceId === deviceId,
-                      );
                       return {
                         id: deviceId,
-                        label: device?.deviceName ?? deviceId,
+                        label: scanProgress.names.get(deviceId) ?? deviceId,
                         status:
                           status === "running"
                             ? "running"
@@ -576,6 +412,49 @@ export default function SecurityScanManager() {
         </div>
       </div>
 
+      <StateRegion label={t("securitySecurityScanManager.scanHistory")} className="space-y-6">
+      {history.scans !== null && history.error && (
+        <ReadFailed
+          variant="warning"
+          message={t("common:stateParts.error.refreshFailed")}
+          onRetry={history.reload}
+          retrying={history.loading}
+          testId="security-scan-history-stale"
+          retryTestId="security-scan-history-stale-retry"
+        />
+      )}
+      {history.scans === null && history.error ? (
+        <LoadErrorState
+          error={history.error}
+          onRetry={history.reload}
+          title={t("securitySecurityScanManager.scanHistoryUnavailable")}
+          size="sm"
+          testId="security-scan-history-error"
+        />
+      ) : history.scans === null ? (
+        <LoadingState layout="rows" columns={5} label={t("securitySecurityScanManager.scanHistory")} testId="security-scan-history-loading" />
+      ) : (
+        <>
+      {/* The tables below hold only the devices we COULD read, which looks
+          complete and silently isn't: said whatever the number of rows (#2472). */}
+      {history.failed > 0 && history.refused && (
+        <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning-foreground dark:text-warning" data-testid="scan-history-partial-failure">
+          {t("securitySecurityScanManager.scanHistoryPartiallyUnavailable", { failed: history.failed, total: history.total })}{" "}
+          {t('common:shared.accessDenied.message')}
+        </p>
+      )}
+      {history.failed > 0 && !history.refused && (
+        <ReadFailed
+          variant="warning"
+          message={t("securitySecurityScanManager.scanHistoryPartiallyUnavailable", {
+            failed: history.failed,
+            total: history.total,
+          })}
+          onRetry={history.retryFailed}
+          testId="scan-history-partial-failure"
+          retryTestId="scan-history-partial-retry"
+        />
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-lg border bg-card p-6 shadow-xs">
           <div className="flex items-center justify-between">
@@ -588,7 +467,7 @@ export default function SecurityScanManager() {
             {activeScans.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {/* "No active scans" is only true if we actually read them. */}
-                {scanHistoryFailed
+                {history.failed > 0
                   ? t("securitySecurityScanManager.scanHistoryUnavailable")
                   : t("securitySecurityScanManager.noActiveScans")}
               </p>
@@ -600,20 +479,18 @@ export default function SecurityScanManager() {
                 >
                   <div className="flex items-center justify-between text-sm font-medium">
                     <span>{deviceLabelWithHostname(scan.deviceDisplayName, scan.deviceName)}</span>
-                    <span className="capitalize">
-                      {t("securitySecurityScanManager.scanTypeLabel", {
-                        type: scan.scanType,
+                    <span>{scanTypeLabel(scan.scanType, t)}</span>
+                  </div>
+                  {scan.startedAt && !scan.waitingForDevice && (
+                    <div className="mt-2 text-xs text-muted-foreground">
+                      {t("securitySecurityScanManager.started", {
+                        time: formatDateTime(scan.startedAt),
                       })}
-                    </span>
-                  </div>
-                  <div className="mt-2 text-xs text-muted-foreground">
-                    {t("securitySecurityScanManager.started", {
-                      time: formatTimestamp(scan.startedAt),
-                    })}
-                  </div>
-                  <div className="mt-2 text-xs text-muted-foreground capitalize">
+                    </div>
+                  )}
+                  <div className="mt-2 text-xs text-muted-foreground" data-testid={`scan-active-status-${scan.id}`}>
                     {t("securitySecurityScanManager.status", {
-                      status: scan.status,
+                      status: scanStatusLabel(scan.waitingForDevice ? "waiting_for_device" : scan.status, t),
                     })}
                   </div>
                 </div>
@@ -658,7 +535,7 @@ export default function SecurityScanManager() {
                       className="px-4 py-6 text-center text-sm text-muted-foreground"
                     >
                       {/* Empty vs unreadable are different facts — say which. */}
-                      {scanHistoryFailed
+                      {history.failed > 0
                         ? t("securitySecurityScanManager.scanHistoryUnavailable")
                         : t("securitySecurityScanManager.noScanHistoryYet")}
                     </td>
@@ -672,8 +549,8 @@ export default function SecurityScanManager() {
                           showOrg={false}
                         />
                       </td>
-                      <td className="px-4 py-3 capitalize text-muted-foreground">
-                        {scan.scanType}
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {scanTypeLabel(scan.scanType, t)}
                       </td>
                       <td className="px-4 py-3">
                         {(() => {
@@ -694,7 +571,7 @@ export default function SecurityScanManager() {
                         })()}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {formatTimestamp(scan.startedAt)}
+                        {formatDateTime(scan.startedAt, { fallback: "" }) || <MissingValue reason="notReported" />}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {formatDuration(scan.durationSeconds)}
@@ -713,6 +590,9 @@ export default function SecurityScanManager() {
           </div>
         </div>
       </div>
+        </>
+      )}
+      </StateRegion>
     </div>
   );
 }

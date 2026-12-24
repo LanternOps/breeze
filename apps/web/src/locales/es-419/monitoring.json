@@ -17,6 +17,7 @@
     "description": "Observe una condición, responda en el dispositivo, notifique y escale cuando siga ocurriendo.",
     "new": "Nuevo monitor",
     "empty": "Aún no hay monitores.",
+    "emptyDescription": "Cree un monitor para vigilar una condición en sus dispositivos y generar una alerta cuando se cumpla.",
     "columns": {
       "name": "Nombre",
       "kind": "Tipo",
@@ -43,14 +44,25 @@
       "codeValidationFailed": "La configuración guardada ya no es válida",
       "deleteConfirm": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
       "deleteConfirm_one": "¿Eliminar {{formatted}} monitor? También se eliminan su regla de alerta y su automatización de respuesta.",
-      "deleteConfirm_other": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta."
+      "deleteConfirm_other": "¿Eliminar {{formatted}} monitores? También se eliminan sus reglas de alerta y automatizaciones de respuesta.",
+      "disableTitle_one": "¿Deshabilitar este monitor?",
+      "disableTitle_other": "¿Deshabilitar {{formatted}} monitores?",
+      "disableMessage": "Un monitor deshabilitado no genera alertas hasta que se vuelva a habilitar.",
+      "attached_one": "{{formatted}} de ellos está adjunto a políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+      "attached_other": "{{formatted}} de ellos están adjuntos a políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+      "disableTitle": "¿Deshabilitar {{formatted}} monitores?",
+      "attached": "{{formatted}} de ellos están adjuntos a políticas: sus alertas se detienen en los dispositivos de esas políticas."
     },
     "builtIn": "Integrado",
     "builtInHint": "Aprovisionado por Breeze. Edita los umbrales, desactívalo o elimínalo; no volverá a aparecer.",
     "recommended": {
       "title": "Recomendados",
       "description": "Adjunte los monitores integrados a una política."
-    }
+    },
+    "attachedOne_one": "Está adjunto a {{formatted}} política: sus alertas se detienen en los dispositivos de esa política.",
+    "attachedOne_other": "Está adjunto a {{formatted}} políticas: sus alertas se detienen en los dispositivos de esas políticas.",
+    "readOnly": "No tiene permiso para cambiar monitores.",
+    "attachedOne": "Está adjunto a {{formatted}} políticas: sus alertas se detienen en los dispositivos de esas políticas."
   },
   "lifecycle": {
     "autoResolveOn": "Activado",
@@ -87,7 +99,8 @@
     "errors": {
       "load": "No se pudieron cargar los valores predeterminados del ciclo de vida.",
       "save": "No se pudieron guardar los valores predeterminados del ciclo de vida."
-    }
+    },
+    "readOnlyOrg": "No tiene permiso para cambiar estos valores predeterminados."
   },
   "editor": {
     "attachedToPolicy": "Monitor creado y adjuntado a la política",
@@ -257,6 +270,7 @@
       "scriptsFailed": "No se pudieron cargar los scripts.",
       "softwareFailed": "No se pudieron cargar los títulos de software.",
       "aiAgentsFailed": "No se pudieron cargar los agentes de IA.",
+      "testDevicesFailed": "No se pudieron cargar los dispositivos.",
       "truncated": "Solo se muestran las primeras {{shown}} entradas.",
       "unknownPolicy": "Política de escalamiento desconocida ({{id}})"
     }
@@ -432,6 +446,7 @@
     "detachConfirm": "¿Separar de {{policy}}?",
     "errors": {
       "loadGroups": "No se pudieron cargar los grupos de dispositivos.",
+      "loadSites": "No se pudieron cargar los sitios.",
       "attach": "No se pudo adjuntar el monitor",
       "detach": "No se pudo separar el monitor",
       "linkedFeature": "Los monitores de esta política provienen de una política de función compartida. Edite esa política o elija otra.",
@@ -547,8 +562,11 @@
       "title": "Aún no hay actividad",
       "body": "Este monitor todavía no ha evaluado ningún dispositivo."
     },
+    "loadFailed": "No se pudo cargar la actividad de este monitor.",
     "episodes": {
       "title": "Episodios",
+      "empty": "Aún no hay episodios en este dispositivo.",
+      "loadFailed": "No se pudieron cargar los episodios de este dispositivo.",
       "endReason": {
         "recovered": "Recuperado",
         "monitorDetached": "Monitor desvinculado"
@@ -583,7 +601,7 @@
       "title": "Políticas con reglas heredadas",
       "loading": "Cargando políticas…",
       "empty": "Ninguna política tiene reglas de alerta en línea, vigilancias ni automatizaciones activadas por alertas.",
-      "error": "No se pudieron cargar las políticas con reglas heredadas. Actualiza para volver a intentarlo."
+      "error": "No se pudieron cargar las políticas con reglas heredadas."
     },
     "title": "Requiere conversión",
     "description": "Las reglas de alerta en línea, las vigilancias de servicios/procesos y las automatizaciones activadas por alertas de esta política aún no se convirtieron en monitores. Convertir retira la fila de origen en su lugar; no se elimina nada.",
@@ -643,6 +661,7 @@
       "undo": "Deshacer",
       "more": "Cargar más",
       "empty": "No hay historial de conversión.",
+      "loadFailed": "No se pudo cargar el historial de conversión.",
       "system": "Sistema",
       "unknownUser": "Usuario desconocido",
       "reverted": "Revertido",

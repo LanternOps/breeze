@@ -182,6 +182,8 @@ export interface CommandResult {
    * before the row is created (device missing/offline, insert failure).
    */
   commandId?: string;
+  /** Set on a `timeout` when no device ever got the command, nor can get it later. Read its exception at `ObservedCommand`. */
+  neverSent?: true;
   /**
    * Where this outcome came from (#12956 W02, R2/R3). Set at every return of
    * the dispatch phase (`dispatchPreparedCommand`, `waitForCommandResult` and
@@ -1117,7 +1119,17 @@ export function terminalCommandAgentStatus(row: { status: string; result: unknow
 }
 
 /** The row `waitForCommandResult` observed, with where its outcome came from. */
-export type ObservedCommand = QueuedCommand & { provenance: 'agent_result' | 'server_outcome' };
+export type ObservedCommand = QueuedCommand & {
+  provenance: 'agent_result' | 'server_outcome';
+  /**
+   * Set when this wait closed the row while it was still `pending`. Every sender
+   * claims the row (`sent`) before a frame can leave and gives it back only when
+   * none did, so no device got the command, and a closed row is never handed out.
+   * Not true of `schedule_reboot`: `releaseStrandedPatchRestart`
+   * (services/patchJobFinalizer.ts) also gives back one that may have arrived.
+   */
+  neverSent?: true;
+};
 
 /**
  * Wait for a command to complete with polling.
@@ -1191,7 +1203,7 @@ async function observeCommandResult(
   // can run from a runOutsideDbContext poll loop — wrap in a system context so
   // the write isn't a contextless bare-pool write (#1375).
   const completedAt = new Date();
-  const [timedOutUpdate] = await withSystemDbAccessContext(() =>
+  const closeAsTimedOut = (open: Array<'pending' | 'sent'>) => withSystemDbAccessContext(() =>
     db
       .update(deviceCommands)
       .set({
@@ -1211,13 +1223,17 @@ async function observeCommandResult(
       })
       .where(and(
         eq(deviceCommands.id, commandId),
-        inArray(deviceCommands.status, ['pending', 'sent']),
+        inArray(deviceCommands.status, open),
       ))
       .returning({
         id: deviceCommands.id,
         status: deviceCommands.status,
       }),
   );
+  // `pending` alone first: only the update itself can tell that no sender had
+  // claimed the row (`neverSent`). `executed_at` is no proof of a delivery.
+  const [closedUnsent] = await closeAsTimedOut(['pending']);
+  const timedOutUpdate = closedUnsent ?? (await closeAsTimedOut(['pending', 'sent']))[0];
 
   const timedOutType = lastObservedCommand?.type;
   if (timedOutUpdate && timedOutType) {
@@ -1246,7 +1262,11 @@ async function observeCommandResult(
   }
   // Usually the timeout marker written above (`server_outcome`); an agent
   // result that landed between the last poll and that write keeps the row.
-  return { ...(timedOutCommand as QueuedCommand), provenance: terminalCommandProvenance(timedOutCommand) };
+  return {
+    ...(timedOutCommand as QueuedCommand),
+    provenance: terminalCommandProvenance(timedOutCommand),
+    ...(closedUnsent ? { neverSent: true as const } : {}),
+  };
 }
 
 /**
@@ -2156,6 +2176,7 @@ async function dispatchPreparedCommand(
       // status already IS the agent's, so its shape is unchanged.
       ...(agentStatus && agentStatus !== finalResult.status ? { agentStatus } : {}),
       commandId: command.id,
+      ...(result.neverSent ? { neverSent: true as const } : {}),
       provenance: result.result ? result.provenance : 'server_outcome' as const,
     };
   });

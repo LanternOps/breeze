@@ -855,4 +855,122 @@ describe('CreateTicketPage', () => {
       expect(screen.getByRole('option', { name: 'Hardware' })).toBeInTheDocument();
     });
   });
+
+  describe('when a list of choices cannot be read', () => {
+    type Answer = () => Response;
+    const failures: Array<[string, Answer]> = [
+      ['a 500', () => makeJsonResponse({ error: 'boom' }, false, 500)],
+      ['no answer', () => { throw new TypeError('Failed to fetch'); }],
+    ];
+    const refused: Answer = () => makeJsonResponse({ error: 'Forbidden' }, false, 403);
+
+    /** The reads whose URL matches `path` fail until `up()`. */
+    function failing(path: RegExp, answer: Answer) {
+      mockOptionsApi();
+      const base = fetchMock.getMockImplementation()!;
+      let down = true;
+      fetchMock.mockImplementation(async (input, init) => (down && path.test(String(input)) ? answer() : base(input, init)));
+      return { up: () => { down = false; fetchMock.mockClear(); } };
+    }
+    const readPaths = () => fetchMock.mock.calls.map(([url]) => String(url));
+    async function openForOrgA() {
+      render(<CreateTicketPage />);
+      await screen.findByRole('option', { name: 'Org A' });
+      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-a' } });
+    }
+    async function submitStillWorks() {
+      fireEvent.change(screen.getByTestId('create-ticket-subject-input'), { target: { value: 'Printer' } });
+      await waitFor(() => expect(screen.getByTestId('create-ticket-submit')).toBeEnabled());
+      fireEvent.click(screen.getByTestId('create-ticket-submit'));
+      await waitFor(() => expect(navigateTo).toHaveBeenCalled());
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each(failures)('categories: said at the field, the ticket can be saved, Retry reads only them (%s)', async (_name, answer) => {
+      const server = failing(/^\/ticket-categories$/, answer);
+      await openForOrgA();
+      expect(await screen.findByText(/Categories could not be loaded/)).toBeInTheDocument();
+      expect(screen.queryByTestId('create-ticket-load-error')).toBeNull();
+      await screen.findByRole('option', { name: 'New user onboarding' });
+      server.up();
+      const retry = screen.getByRole('button', { name: 'Retry' });
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(await screen.findByRole('option', { name: 'Hardware' })).toBeInTheDocument();
+      expect(screen.queryByText(/Categories could not be loaded/)).toBeNull();
+      expect(readPaths()).toEqual(['/ticket-categories']);
+    });
+
+    it('categories: the ticket can be saved without them', async () => {
+      failing(/^\/ticket-categories$/, failures[0]![1]);
+      await openForOrgA();
+      expect(await screen.findByText(/Categories could not be loaded/)).toBeInTheDocument();
+      await submitStillWorks();
+    });
+
+    it('a form picked before the categories arrived still brings its category', async () => {
+      const server = failing(/^\/ticket-categories$/, failures[0]![1]);
+      await openForOrgA();
+      fireEvent.change(await screen.findByTestId('create-ticket-form-picker'), { target: { value: 'form-1' } });
+      server.up();
+      fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.getByTestId('create-ticket-category-input')).toHaveValue('cat-1'));
+    });
+
+    it.each(failures)('intake forms: said where the picker would be, Retry shows it (%s)', async (_name, answer) => {
+      const server = failing(/^\/ticket-forms\/available/, answer);
+      await openForOrgA();
+      expect(await screen.findByText(/Intake forms could not be loaded/)).toBeInTheDocument();
+      server.up();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByTestId('create-ticket-form-picker')).toBeInTheDocument();
+      expect(screen.queryByText(/Intake forms could not be loaded/)).toBeNull();
+      expect(readPaths()).toEqual(['/ticket-forms/available?orgId=org-a']);
+    });
+
+    it.each(failures)('requesters: the missing list is named, the other stays, Retry reads only the missing one (%s)', async (_name, answer) => {
+      const server = failing(/^\/tickets\/requesters/, answer);
+      await openForOrgA();
+      expect(await screen.findByText(/Portal users could not be loaded/)).toBeInTheDocument();
+      expect(await screen.findByRole('option', { name: 'Customer Contact (contact@example.com)' })).toBeInTheDocument();
+      server.up();
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByRole('option', { name: 'Jane Doe (jane@example.com)' })).toBeInTheDocument();
+      expect(screen.queryByText(/Portal users could not be loaded/)).toBeNull();
+      expect(readPaths()).toEqual(['/tickets/requesters?orgId=org-a']);
+    });
+
+    it('forms of the organization chosen before never land under the one chosen now', async () => {
+      const waiting = new Map<string, (res: Response) => void>();
+      mockOptionsApi();
+      const base = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation((input, init) => (String(input).startsWith('/ticket-forms/available')
+        ? new Promise((resolve) => { waiting.set(String(input).split('orgId=')[1]!, resolve); })
+        : base(input, init)));
+      const formOf = (name: string) => makeJsonResponse({ data: [{ id: name, name, description: null, categoryId: null, fields: [], defaultPriority: null, defaultTags: [], titleTemplate: null }] });
+      await openForOrgA();
+      await waitFor(() => expect(waiting.has('org-a')).toBe(true));
+      fireEvent.change(screen.getByTestId('create-ticket-org-input'), { target: { value: 'org-b' } });
+      await waitFor(() => expect(waiting.has('org-b')).toBe(true));
+      await act(async () => waiting.get('org-b')!(formOf('Form of B')));
+      await act(async () => waiting.get('org-a')!(formOf('Form of A')));
+      expect(screen.getByRole('option', { name: 'Form of B' })).toBeInTheDocument();
+      expect(screen.queryByRole('option', { name: 'Form of A' })).toBeNull();
+    });
+
+    it('a refusal names the missing access without Retry, and the ticket can be saved', async () => {
+      failing(/\/contacts\?|^\/ticket-categories$|^\/ticket-forms/, refused);
+      await openForOrgA();
+      expect(await screen.findByText(/Organization contacts could not be loaded\. You don't have permission/)).toBeInTheDocument();
+      expect(await screen.findByText(/Categories could not be loaded\. You don't have permission/)).toBeInTheDocument();
+      expect(await screen.findByText(/Intake forms could not be loaded\. You don't have permission/)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+      await submitStillWorks();
+    });
+  });
 });

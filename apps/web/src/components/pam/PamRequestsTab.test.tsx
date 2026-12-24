@@ -93,7 +93,7 @@ describe('PamRequestsTab', () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeJsonResponse({}, false, 500));
     render(<PamRequestsTab liveTick={0} />);
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent('HTTP 500');
+      expect(screen.getByRole('alert')).toHaveTextContent('Failed to load requests');
     });
   });
 

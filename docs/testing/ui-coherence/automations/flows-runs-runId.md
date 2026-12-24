@@ -87,4 +87,4 @@ Described in the [area page](README.md#shared-faults).
 - Evidence: `components/flows/FlowRunTimeline.tsx:151-153`, verified in code.
 - Cost: C. Size: S.
 - Belongs to: S1.
-- Fix: the shared error state. Filed: . Fixed: .
+- Fix: the shared error state. Filed: . Fixed: #15225.

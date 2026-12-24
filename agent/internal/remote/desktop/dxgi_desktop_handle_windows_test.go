@@ -20,6 +20,7 @@ import (
 
 func assertCapturerCyclesBalance(t *testing.T, initDXGI func(*dxgiCapturer) error) {
 	t.Helper()
+	setSecureDesktop(t, false)
 	f := newFakeDesktops()
 	const captures = 50
 	for i := range captures {
@@ -52,6 +53,7 @@ func TestDXGICapturerDesktopHandleClosedOnGDIFallback(t *testing.T) {
 
 // initDXGI runs while the thread is on the input desktop it opened.
 func TestDXGICapturerDesktopHandleInitRunsOnInputDesktop(t *testing.T) {
+	setSecureDesktop(t, false)
 	f := newFakeDesktops()
 	var during uintptr
 	c := newDXGICapturer(CaptureConfig{}, f, func(*dxgiCapturer) error {
@@ -69,6 +71,7 @@ func TestDXGICapturerDesktopHandleInitRunsOnInputDesktop(t *testing.T) {
 
 // A failed attach leaves the capturer with no handle, and Close closes nothing.
 func TestDXGICapturerDesktopHandleAttachFailure(t *testing.T) {
+	setSecureDesktop(t, false)
 	f := newFakeDesktops()
 	f.openErr = errors.New("no input desktop")
 	ran := false
@@ -87,6 +90,7 @@ func TestDXGICapturerDesktopHandleAttachFailure(t *testing.T) {
 // When the thread cannot be moved back, the capturer still takes the handle;
 // Close's CloseDesktop is refused (the thread is on it) and Close succeeds.
 func TestDXGICapturerDesktopHandleRestoreFailure(t *testing.T) {
+	setSecureDesktop(t, false)
 	f := newFakeDesktops()
 	f.restoreErr = errors.New("busy")
 	c := newDXGICapturer(CaptureConfig{}, f, func(*dxgiCapturer) error { return nil })

@@ -12,6 +12,7 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '@/components/shared/Toast';
 import { row, supply, usageRow } from './printerTestFixtures';
 
+vi.mock('@/lib/permissions', () => ({ usePermissions: () => ({ can: () => true }) }));
 vi.mock('@/stores/auth', () => ({ fetchWithAuth: vi.fn(), registerOrgIdProvider: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 vi.mock('@/lib/downloadBlob', () => ({ downloadBlob: vi.fn() }));
@@ -672,6 +673,51 @@ describe('PrintersPage — Open Web UI', () => {
     });
   };
   const openButton = async () => within(await desktop().findByTestId('printer-row-p-ok')).getByRole('button', { name: 'Open Web UI' });
+
+  it('has the row menu of a network asset, with what the row knows of its polling', async () => {
+    renderPage({ fleet: { ...FLEET, printers: [
+      row({ assetId: 'p-on', name: 'On' }),
+      row({ assetId: 'p-paused', name: 'Paused', state: 'not_reporting', stateReason: 'paused' }),
+      row({ assetId: 'p-new', name: 'New', state: 'not_monitored', supplies: [] }),
+    ] } });
+    const items = async (id: string) => {
+      await userEvent.click(await desktop().findByTestId(`network-row-menu-${id}`));
+      const ids = screen.getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'));
+      await userEvent.keyboard('{Escape}');
+      return ids.map((i) => i!.replace('network-row-', '').replace(`-${id}`, ''));
+    };
+    expect(await items('p-on')).toEqual(['open', 'web-ui', 'settings', 'pause', 'disable']);
+    expect(await items('p-paused')).toEqual(['open', 'web-ui', 'settings', 'resume']);
+    expect(await items('p-new')).toEqual(['open', 'web-ui', 'settings']);
+    expect(vi.mocked(navigateTo)).not.toHaveBeenCalled();
+  });
+
+  it('reads the printers again after a change from the menu and keeps the rows meanwhile', async () => {
+    renderPage();
+    const page = fetchMock.getMockImplementation()!;
+    let reads = 0;
+    let answer!: (r: Response) => void;
+    await userEvent.click(await desktop().findByTestId('network-row-menu-p-ok'));
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      if (init?.method) return Promise.resolve(res({ success: true }));
+      if (url.startsWith('/monitoring/printers') && !url.includes('usage')) { reads += 1; return new Promise((resolve) => { answer = resolve; }); }
+      return page(url, init);
+    });
+    await userEvent.click(screen.getByTestId('network-row-pause-p-ok'));
+    await waitFor(() => expect(reads).toBe(1));
+    expect(desktop().getByTestId('printer-row-p-ok')).toBeInTheDocument();
+    await act(async () => answer(res(withRow({ assetId: 'p-ok', name: 'Front Desk HP', state: 'not_reporting', stateReason: 'paused' }))));
+    await waitFor(() => expect(desktop().queryByTestId('printer-row-p-low')).toBeNull());
+  });
+
+  it('keeps the rows and says so when the read after a change fails', async () => {
+    renderPage();
+    await userEvent.click(await desktop().findByTestId('network-row-menu-p-ok'));
+    fetchMock.mockImplementation((_url: string, init?: RequestInit) => Promise.resolve(init?.method ? res({ success: true }) : res({ error: 'boom' }, 500)));
+    await userEvent.click(screen.getByTestId('network-row-pause-p-ok'));
+    await waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(desktop().getByTestId('printer-row-p-ok')).toBeInTheDocument();
+  });
 
   it('offers it on every row without reading any asset first', async () => {
     renderPage();

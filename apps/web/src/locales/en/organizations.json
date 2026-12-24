@@ -42,7 +42,49 @@
       "service": "Service",
       "documents": "Documents",
       "trust": "Trust Center",
+      "users": "Users",
       "activity": "Activity"
+    },
+    "users": {
+      "loadError": "The organization's users could not be loaded",
+      "rolesError": "The organization's roles could not be loaded. Close this dialog and open it again.",
+      "empty": {
+        "title": "No users yet",
+        "description": "Nobody signs in for {{orgName}} yet. Invite the first person."
+      },
+      "invite": {
+        "title": "Invite user to {{orgName}}",
+        "description": "They will sign in to Breeze for this organization only."
+      },
+      "changeRole": {
+        "title": "Change role",
+        "description": "Choose the new role for {{name}}. Saving it signs them out everywhere."
+      },
+      "remove": {
+        "message": "{{person}} loses access to {{orgName}} and is signed out everywhere. You can invite them again later."
+      },
+      "resetMfa": {
+        "message": "This removes every second factor of {{person}}. They are signed out everywhere, sign in with just their password, and are asked to set up MFA again."
+      },
+      "refusals": {
+        "partnerMember": "This person is on your own team, and a team member can't also be a member of an organization. To invite them here, first remove them from your team in Settings > Users. If they have no other access, removing them also clears their password and MFA.",
+        "otherOrgMember": "This person is already a member of another of your organizations. An account can belong to one organization only: remove them there first, or invite a different email address.",
+        "alreadyMember": "This person is already a member of this organization.",
+        "outsideAccess": "This person also has access outside this organization, for example on your team or in another organization. This change affects their whole account, so it can't be made here. Contact support.",
+        "mfaRequired": "This action requires multi-factor authentication. Please sign in again.",
+        "fullAccessRequired": "Only partner members with access to all organizations can manage these users. Your access may have changed.",
+        "accessChanged": "Your own access changed while this was running, so nothing was saved. Try again.",
+        "memberChanged": "This user changed while this was running, so nothing was saved. Check the list and try again.",
+        "inviteChanged": "This account changed while the invitation was being processed. Try again.",
+        "roleUnavailable": "This role can't be used in this organization. Choose another one.",
+        "roleAboveYours": "This role has permissions that your own role does not have, so you can't give it or manage someone who has it.",
+        "siteUnavailable": "One of the sites you chose isn't in this organization anymore. Choose the sites again.",
+        "permissionDenied": "Your role doesn't allow this action. Ask an administrator of your team.",
+        "memberGone": "This user is no longer a member of this organization.",
+        "orgUnavailable": "This organization can't be managed right now. It may have been suspended or archived.",
+        "mfaNotEnrolled": "This user has no MFA to reset.",
+        "notInvited": "This user has already accepted the invitation."
+      }
     },
     "devices": {
       "noneEnrolled": "No devices enrolled in {{orgName}} yet",
@@ -712,8 +754,9 @@
       "allSub": "{{trial}} trial · {{suspended}} suspended",
       "setupIncomplete": "Setup incomplete",
       "accountMissing": "Account data missing",
-      "openTickets": "Open tickets",
-      "openTicketsSub": "{{count}} SLA breached",
+      "openTickets": "With open tickets",
+      "openTicketsSub": "Tickets: {{open}} open, {{breached}} SLA breached",
+      "denied": "You do not have access to the readiness of these organizations.",
       "pending": "Checking organizations…",
       "partial": "Some organizations could not be checked.",
       "unlinked": "Unlinked",

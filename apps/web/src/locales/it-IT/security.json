@@ -183,10 +183,10 @@
     "defaultAccts": "Account pred.",
     "device": "Dispositivo",
     "enabled": "Abilitato",
-    "invalidResponseFromServer": "Risposta del server non valida",
     "issues": "Problemi",
     "lastLogin": "Ultimo accesso",
     "linux": "Linux",
+    "loadFailed": "Impossibile caricare gli account amministratore",
     "macos": "macOS",
     "next": "Avanti",
     "no": "No",
@@ -227,6 +227,7 @@
     "protected": "Protetto",
     "provider": "Provider",
     "providerDistribution": "Distribuzione provider",
+    "providersFailed": "Impossibile caricare la distribuzione dei provider.",
     "realTime": "In tempo reale",
     "status": "Stato",
     "statusUnknown": "Sconosciuto",
@@ -248,6 +249,7 @@
     "guardianGatekeeper": "Guardian (Gatekeeper)",
     "lastScan": "Ultima scansione",
     "loadingSecurityStatus": "Caricamento stato sicurezza...",
+    "loadFailed": "Impossibile caricare lo stato di sicurezza di questo dispositivo",
     "noDeviceSecurityDataAvailable": "Nessun dato di sicurezza dispositivo disponibile.",
     "policyEnforced": "Criterio applicato",
     "quickScan": "Scansione rapida",
@@ -261,10 +263,14 @@
   },
   "securityDeviceList": {
     "notReported": "Non segnalato",
-    "securityReport": "Report di sicurezza ricevuto"
+    "securityReport": "Report di sicurezza ricevuto",
+    "totalsFailed": "Impossibile caricare i totali."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
+    "connectProvider": "Connetti {{provider}}",
+    "notConnectedTitle": "{{provider}} non è connesso",
+    "notConnectedDescription": "Connetti {{provider}} in Integrazioni per vedere qui i suoi rilevamenti.",
     "huntressIncidents": "Incidenti Huntress",
     "sentineloneThreats": "Minacce SentinelOne",
     "threatsAndIncidentsAcrossYourFleetFrom": "Minacce e incidenti nella tua flotta da SentinelOne e Huntress.",
@@ -275,6 +281,7 @@
     "statusError": "Impossibile verificare la presenza di altri provider EDR.",
     "title": "Rilevamenti di altri EDR",
     "loading": "Caricamento dei rilevamenti...",
+    "loadFailed": "Impossibile caricare i rilevamenti",
     "showing": "Visualizzazione di {{from}}-{{to}} su {{total}}",
     "refresh": "Aggiorna",
     "filters": {
@@ -342,13 +349,25 @@
     "next": "Successivo"
   },
   "securityEdrSummaryPanel": {
-    "edrStatusUnavailable": "Impossibile caricare lo stato EDR. Aggiorna per riprovare.",
+    "edrStatusUnavailable": "Impossibile caricare lo stato EDR",
+    "providerFailed": "Impossibile caricare lo stato di {{provider}}.",
+    "providerDenied": "Non hai accesso allo stato di {{provider}}.",
+    "coverageFailed": "Impossibile caricare la copertura degli agenti di sicurezza.",
+    "coverageDenied": "Non hai accesso alla copertura degli agenti di sicurezza.",
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
     "huntressAgents": "Agent Huntress",
     "huntressOpenIncidents": "Incidenti Huntress aperti",
     "loadingEDRPosture": "Caricamento postura EDR...",
     "sentineloneActiveThreats": "Minacce SentinelOne attive",
-    "sentineloneAgents": "Agent SentinelOne"
+    "sentineloneAgents": "Agent SentinelOne",
+    "highOrCriticalCount_one": "{{count}} alta/critica",
+    "highOrCriticalCount_other": "{{count}} alte/critiche",
+    "infectedCount_one": "{{count}} infetto",
+    "infectedCount_other": "{{count}} infetti",
+    "offlineCount_one": "{{count}} non in linea",
+    "offlineCount_other": "{{count}} non in linea",
+    "unmappedCount_one": "{{count}} non associato",
+    "unmappedCount_other": "{{count}} non associati"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
@@ -430,6 +449,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Acct. admin",
     "commonFailures": "Errori comuni",
+    "commonFailuresFailed": "Impossibile caricare gli errori comuni",
+    "commonFailuresDenied": "Non hai accesso agli errori comuni.",
     "compliance": "Conformità",
     "compliant": "Conforme",
     "current": "Attuale",
@@ -472,13 +493,16 @@
     "hideSteps": "Nascondi passaggi",
     "high": "Alto",
     "impact": "Impatto: {{value}}",
-    "invalidResponseFromServer": "Risposta del server non valida",
     "low": "Basso",
     "markComplete": "Segna come completato",
     "reopen": "Riapri",
     "medium": "Medio",
     "next": "Avanti",
-    "noRecommendationsMatchYourFilters": "Nessuna raccomandazione corrisponde ai filtri.",
+    "loadFailed": "Impossibile caricare le raccomandazioni",
+    "notMeasuredTitle": "Ancora nessun dato",
+    "notMeasuredDescription": "Nessun dispositivo ha inviato dati di sicurezza. Le raccomandazioni compaiono dopo la prima lettura.",
+    "nothingToFixTitle": "Niente da correggere",
+    "nothingToFixDescription": "Non ci sono raccomandazioni per i dispositivi misurati.",
     "open": "Aperto",
     "pageOf": "Pagina {{page}} di {{totalPages}}",
     "passwordPolicy": "Criterio password",
@@ -516,6 +540,8 @@
     "keyRotationQueuedTheNewKeyWill": "Rotazione chiave in coda: la nuova chiave sarà depositata quando l'agent la completerà",
     "macosOnlyRevealsTheFileVaultPersonalRecovery": "macOS mostra la chiave di ripristino personale FileVault solo quando viene ruotata, e la rotazione deve essere autorizzata da un utente abilitato a FileVault (o dalla chiave di ripristino attuale). Le credenziali vengono usate una sola volta e non vengono archiviate.",
     "noRecoveryKeysEscrowed": "Nessuna chiave di ripristino depositata.",
+    "loadFailed": "Impossibile caricare le chiavi di ripristino",
+    "refreshFailed": "Impossibile leggere di nuovo le chiavi di ripristino. L’elenco e gli accessi recenti qui sotto potrebbero non essere aggiornati.",
     "or": "— oppure —",
     "password": "Password",
     "recentAccess": "Accesso recente",
@@ -575,19 +601,20 @@
     "c2": "C+",
     "c3": "C-",
     "category": "Categoria",
-    "dataMayBeOutdated": "I dati potrebbero essere obsoleti: {{error}}",
     "devicesAudited": "Dispositivi sottoposti ad audit",
     "grade": "Voto",
-    "invalidResponseFromServer": "Risposta del server non valida",
     "overallScore": "Punteggio complessivo",
-    "retry": "Riprova",
     "score": "Punteggio",
     "scoreBreakdownByCategory": "Dettaglio punteggio per categoria",
     "securityScore": "Punteggio di sicurezza",
     "status": "Stato",
     "unableToLoadScoreData": "Impossibile caricare i dati del punteggio.",
+    "notMeasuredTitle": "Nessun dispositivo è stato ancora misurato",
+    "notMeasuredDescription": "Il punteggio compare dopo che un dispositivo ha inviato i suoi dati di sicurezza.",
     "weight": "Peso",
-    "weighted": "Ponderato"
+    "weighted": "Ponderato",
+    "noData_one": "{{countLabel}} dispositivo non ha inviato dati",
+    "noData_other": "{{countLabel}} dispositivi non hanno inviato dati"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "Su tutti gli asset",
@@ -732,11 +759,11 @@
     "devicesSelected": "{{count}} dispositivi selezionati",
     "devicesSelected_one": "{{count}} dispositivo selezionato",
     "devicesSelected_other": "{{count}} dispositivi selezionati",
+    "devicesShown": "Visualizzati {{shown}} dispositivi su {{total}}. Usa la ricerca per trovare gli altri.",
     "duration": "Durata",
     "failed": "Fallita",
     "fullScan": "Scansione completa",
     "historyShowsTheLatestCompletedAndFailed": "La cronologia mostra le ultime scansioni completate e fallite.",
-    "loadingDevices": "Caricamento dispositivi...",
     "multiSelect": "Selezione multipla",
     "noActiveScans": "Nessuna scansione attiva.",
     "noScanHistoryYet": "Nessuna cronologia scansioni ancora.",
@@ -766,7 +793,9 @@
     "startedColumn": "Avviata",
     "status": "Stato: {{status}}",
     "status2": "Stato",
-    "type": "Tipo"
+    "type": "Tipo",
+    "submittingScans_one": "Invio della scansione a {{count}} dispositivo...",
+    "submittingScans_other": "Invio delle scansioni a {{count}} dispositivi..."
   },
   "threatActionDialog": {
     "kill": {
@@ -881,7 +910,6 @@
     "detected": "Rilevata",
     "device": "Dispositivo",
     "high": "Alto",
-    "loadingThreats": "Caricamento minacce...",
     "low": "Basso",
     "medium": "Medio",
     "noThreatsFound": "Nessuna minaccia trovata.",
@@ -910,19 +938,18 @@
     "antivirus": "Antivirus",
     "change": "Variazione",
     "currentScore": "Punteggio attuale",
-    "dataMayBeOutdated": "I dati potrebbero essere obsoleti: {{error}}",
     "encryption": "Crittografia",
     "firewall": "Firewall",
-    "invalidResponseFromServer": "Risposta del server non valida",
     "overall": "Complessivo",
     "passwordPolicy": "Criterio password",
     "patchCompliance": "Conformità patch",
     "previousScore": "Punteggio precedente",
-    "retry": "Riprova",
     "scoreMovementOverTime": "Andamento del punteggio nel tempo",
     "securityTrends": "Trend di sicurezza",
     "trend": "Trend",
     "unableToLoadTrendsData": "Impossibile caricare i dati dei trend.",
+    "notMeasuredTitle": "Ancora nessun punto",
+    "notMeasuredDescription": "In questo periodo non è stato registrato alcun punteggio. La linea inizia con la prima lettura.",
     "value30Days": "30 giorni",
     "value7Days": "7 giorni",
     "value90Days": "90 giorni",
@@ -1004,7 +1031,7 @@
     "detectedThreatsAcrossAllDevices": "Minacce rilevate su tutti i dispositivi",
     "device": "Dispositivo",
     "high": "Alto",
-    "invalidResponseFromServer": "Risposta del server non valida",
+    "loadFailed": "Impossibile caricare le minacce",
     "low": "Basso",
     "malware": "Malware",
     "medium": "Medio",
@@ -1015,6 +1042,7 @@
     "pup": "PUP",
     "quarantined": "In quarantena",
     "ransomware": "Ransomware",
+    "refreshFailed": "Impossibile aggiornare le minacce. L'elenco mostra l'ultima risposta.",
     "removed": "Rimossa",
     "searchThreats": "Cerca minacce...",
     "selectAllThreats": "Seleziona tutte le minacce",
@@ -1055,7 +1083,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "Impossibile caricare la cronologia audit (HTTP {{status}})",
       "load": "Impossibile caricare la cronologia audit",
       "exportWithStatus": "Esportazione fallita (HTTP {{status}})",
       "export": "Esportazione fallita"
@@ -1071,11 +1098,6 @@
     "actions": {
       "exporting": "Esportazione…",
       "exportCsv": "Esporta CSV"
-    },
-    "loading": "Caricamento cronologia audit…",
-    "empty": {
-      "title": "Nessuna cronologia corrispondente",
-      "description": "Modifica i filtri per vedere la cronologia delle richieste di elevazione."
     },
     "table": {
       "requested": "Richiesta",
@@ -1130,10 +1152,8 @@
     "recent": {
       "title": "Decisioni recenti",
       "empty": "Nessuna richiesta decisa ancora.",
-      "amongNewest_one": "Nella richiesta più recente",
-      "amongNewest_other": "Tra le {{count}} richieste più recenti",
-      "noneAmongNewest_one": "La richiesta più recente non è ancora stata decisa.",
-      "noneAmongNewest_other": "Nessuna delle {{count}} richieste più recenti è ancora stata decisa."
+      "newest": "{{count}} decisioni recenti, prima l’ultima",
+      "partFailed": "Non è stato possibile leggere alcune decisioni, quindi qui possono mancarne di più recenti."
     },
     "expires": {
       "expired": "scaduta"
@@ -1156,7 +1176,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "Impossibile caricare le richieste (HTTP {{status}})",
       "load": "Impossibile caricare le richieste"
     },
     "filters": {
@@ -1170,11 +1189,9 @@
       "requestCount_one": "{{count}} richiesta",
       "requestCount_other": "{{count}} richieste"
     },
-    "loading": "Caricamento richieste…",
     "empty": {
       "title": "Nessuna richiesta di elevazione",
       "pendingDescription": "Nulla in attesa del tuo intervento. Nuovi prompt UAC, richieste admin JIT e azioni degli strumenti AI vengono accodati qui.",
-      "filteredDescription": "Le richieste che corrispondono ai filtri attuali appariranno qui.",
       "policyPrefix": "Non vedi le richieste attese? L'acquisizione UAC è controllata per dispositivo da",
       "policyLink": "Criteri di configurazione → Accesso privilegiato"
     },
@@ -1299,6 +1316,14 @@
       "toolIgnoreVerdict": "Le regole per azioni degli strumenti non possono usare il verdetto Ignora.",
       "updateRule": "Impossibile aggiornare la regola",
       "createRule": "Impossibile creare la regola",
+      "organizationsFailed": "Impossibile caricare le organizzazioni.",
+      "organizationsDenied": "Non hai accesso all'elenco delle organizzazioni.",
+      "sitesFailed": "Impossibile caricare i siti.",
+      "sitesDenied": "Non hai accesso ai siti di questa organizzazione.",
+      "sitesDeniedWaits": "Senza di essi una nuova regola varrebbe per l'intera organizzazione, quindi non può essere creata qui.",
+      "signerGroupsFailed": "Impossibile caricare i gruppi firmatari.",
+      "signerGroupsDenied": "Non hai accesso ai gruppi firmatari.",
+      "saveWaits": "La regola potrà essere creata al termine del caricamento.",
       "network": "Errore di rete"
     },
     "sections": {
@@ -1329,7 +1354,8 @@
       "none": "— nessuno —",
       "daysNoneEveryDay": "Giorni (nessuno = ogni giorno)",
       "timezoneOptional": "Fuso orario (facoltativo)",
-      "enabled": "Abilitata"
+      "enabled": "Abilitata",
+      "chooseOrganization": "Scegli un'organizzazione"
     },
     "fields": {
       "signer": "Firmatario",
@@ -1378,7 +1404,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "Impossibile aggiornare il verdetto predefinito",
-      "loadWithStatus": "Impossibile caricare le regole (HTTP {{status}})",
       "load": "Impossibile caricare le regole",
       "updateRule": "Impossibile aggiornare la regola",
       "deleteRule": "Impossibile eliminare la regola",
@@ -1407,7 +1432,6 @@
       "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola.",
       "orgRequired": "Il verdetto predefinito è impostato per organizzazione. Selezionane una per vederlo e modificarlo."
     },
-    "loading": "Caricamento regole…",
     "empty": {
       "title": "Nessuna regola PAM ancora",
       "description": "Senza regole, ogni richiesta di elevazione attende una decisione manuale."
@@ -1438,7 +1462,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "Impossibile caricare i gruppi firmatari (HTTP {{status}})",
       "load": "Impossibile caricare i gruppi firmatari",
       "deleteGroup": "Impossibile eliminare il gruppo firmatari"
     },
@@ -1449,7 +1472,6 @@
     "actions": {
       "addSignerGroup": "Aggiungi gruppo firmatari"
     },
-    "loading": "Caricamento gruppi firmatari…",
     "empty": {
       "title": "Nessun gruppo firmatari ancora",
       "description": "Creane uno per riutilizzare un elenco di publisher attendibili in più regole."
@@ -1496,6 +1518,8 @@
   "sensitiveDataCreateScanModal": {
     "errors": {
       "createScan": "Impossibile creare la scansione",
+      "policiesLoadFailed": "Impossibile caricare i criteri.",
+      "policiesDenied": "Non hai accesso ai criteri di scansione.",
       "devicesRequired": "Seleziona almeno un dispositivo",
       "devicesNotReady": "L'elenco dei dispositivi è ancora in caricamento o incompleto. Attendi il completamento e riprova.",
       "devicesLoadFailed": "Impossibile caricare l'elenco dei dispositivi. Usa Riprova nell'elenco dei dispositivi, poi riprova."
@@ -1518,8 +1542,7 @@
       "noDataYet": "Nessun dato ancora"
     },
     "errors": {
-      "fetchDashboard": "Impossibile recuperare la Dashboard",
-      "generic": "Si è verificato un errore"
+      "fetchDashboard": "Impossibile recuperare la Dashboard"
     },
     "stats": {
       "totalFindings": "Rilevamenti totali",
@@ -1535,7 +1558,6 @@
   "sensitiveDataFindingsTab": {
     "errors": {
       "fetchFindings": "Impossibile recuperare i rilevamenti",
-      "generic": "Si è verificato un errore",
       "updateFinding": "Impossibile aggiornare il rilevamento",
       "actionFailed": "Azione fallita"
     },
@@ -1564,7 +1586,14 @@
       "actions": "Azioni"
     },
     "empty": {
-      "noFilterMatches": "Nessun rilevamento corrisponde ai filtri attuali.",
+      "neverScannedTitle": "Non è stato ancora scansionato nulla",
+      "neverScannedDescription": "Avvia una scansione per cercare dati sensibili sui tuoi dispositivi.",
+      "unfinishedTitle": "Nessuna scansione è ancora terminata",
+      "unfinishedDescription": "I rilevamenti compaiono al termine di una scansione. La scheda delle scansioni mostra cosa è in corso e cosa non è riuscito.",
+      "cleanTitle": "Nessun dato sensibile trovato",
+      "cleanDescription": "Le scansioni terminate non hanno trovato nulla che corrisponda alle loro classi di rilevamento.",
+      "scansUnknown": "Non ci sono rilevamenti e Breeze non ha potuto verificare se è stata eseguita una scansione",
+      "goToScans": "Vai alle scansioni",
       "noSearchMatches": "Nessun rilevamento in questa pagina corrisponde alla ricerca."
     },
     "pagination": {
@@ -1580,7 +1609,6 @@
   "sensitiveDataPoliciesTab": {
     "errors": {
       "fetchPolicies": "Impossibile recuperare i criteri",
-      "generic": "Si è verificato un errore",
       "savePolicy": "Impossibile salvare il criterio",
       "saveFailed": "Salvataggio fallito",
       "deletePolicy": "Impossibile eliminare il criterio",
@@ -1684,8 +1712,7 @@
   },
   "sensitiveDataScansTab": {
     "errors": {
-      "fetchScans": "Impossibile recuperare le scansioni",
-      "generic": "Si è verificato un errore"
+      "fetchScans": "Impossibile recuperare le scansioni"
     },
     "duration": {
       "running": "In esecuzione..."
@@ -1816,8 +1843,8 @@
       "createPolicy": "Crea criterio"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Impossibile caricare le integrazioni (HTTP {{status}})",
       "loadIntegrationsFailed": "Impossibile caricare le integrazioni",
+      "integrationsDenied": "Non hai accesso alle integrazioni DNS.",
       "pickIntegrationFirst": "Seleziona prima un'integrazione",
       "createFailed": "Impossibile creare il criterio",
       "createSuccess": "Criterio \"{{name}}\" creato",
@@ -1875,7 +1902,6 @@
       "editRetention": "Dati archiviati"
     },
     "messages": {
-      "loadHttpError": "Impossibile caricare le integrazioni (HTTP {{status}})",
       "loadFailed": "Impossibile caricare le integrazioni",
       "syncFailed": "Impossibile attivare la sincronizzazione per {{name}}",
       "syncQueued": "Sincronizzazione accodata per {{name}}",
@@ -1946,12 +1972,10 @@
       "add": "Aggiungi"
     },
     "messages": {
-      "loadHttpError": "Impossibile caricare i criteri (HTTP {{status}})",
       "loadFailed": "Impossibile caricare i criteri",
       "updateDomainsFailed": "Impossibile aggiornare i domini",
       "domainsUpdated": "Domini aggiornati"
     },
-    "loading": "Caricamento criteri…",
     "empty": {
       "title": "Nessun criterio DNS configurato",
       "description": "Crea una blocklist o allowlist collegata a una delle tue integrazioni DNS."
@@ -1985,8 +2009,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "Eventi query DNS",
     "messages": {
-      "loadHttpError": "Impossibile caricare gli eventi (HTTP {{status}})",
-      "loadFailed": "Impossibile caricare gli eventi"
+      "loadFailed": "Impossibile caricare gli eventi",
+      "loadMoreFailed": "Impossibile caricare altri eventi."
     },
     "loading": "Caricamento…",
     "eventCount_one": "{{shown}} di {{total}} evento",
@@ -2010,7 +2034,6 @@
       "blocked": "bloccata",
       "redirected": "reindirizzata"
     },
-    "loadingEvents": "Caricamento eventi…",
     "empty": {
       "allTitle": "Nessun evento DNS registrato",
       "blockedTitle": "Nessun evento DNS bloccato",
@@ -2048,7 +2071,9 @@
     "activeBaselines": "Baseline attive",
     "pendingRemediations": "Remediation in sospeso",
     "pendingRemediationsTooltip": "Correzioni automatiche in attesa di approvazione. Rivedile prima di applicarle -- alcune modifiche possono influire sul comportamento del sistema.",
-    "notScannedYet": "Nessuna scansione eseguita"
+    "notScannedYet": "Nessuna scansione eseguita",
+    "scanFailed_one": "Scansione non riuscita su {{count}} dispositivo",
+    "scanFailed_other": "Scansione non riuscita su {{count}} dispositivi"
   },
   "cisHardeningCisComplianceTab": {
     "searchPlaceholder": "Cerca hostname o baseline...",
@@ -2077,10 +2102,14 @@
       "high": "alta",
       "critical": "critica"
     },
-    "noFailedFindings": "Nessun rilevamento fallito."
+    "noFailedFindings": "Nessun rilevamento fallito.",
+    "scanFailed": "Scansione non riuscita",
+    "nothingEvaluated": "La scansione non ha valutato alcun controllo.",
+    "noReason": "Il dispositivo non ha indicato alcun motivo."
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baseline",
+    "searchPlaceholder": "Cerca nome della baseline...",
     "actions": {
       "newBaseline": "Nuova baseline",
       "edit": "Modifica",
@@ -2089,6 +2118,9 @@
     "messages": {
       "triggerScanFailed": "Impossibile attivare la scansione",
       "triggerScanQueued": "Scansione in coda per {{name}}",
+      "triggerScanQueuedDevices": "Scansione in coda per {{name}} su {{count}} dispositivi",
+      "triggerScanQueuedDevices_one": "Scansione in coda per {{name}} su {{count}} dispositivo",
+      "triggerScanQueuedDevices_other": "Scansione in coda per {{name}} su {{count}} dispositivi",
       "scanNoneEligible": "Nessuna scansione avviata per {{name}}: nessun dispositivo è idoneo per questa baseline.",
       "scanUnknown": "La risposta non dice se è stata messa in coda una scansione per {{name}}."
     },
@@ -2178,6 +2210,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediation",
+    "searchPlaceholder": "Cerca controllo, dispositivo o baseline...",
     "tooltip": "Correzioni automatiche per controlli CIS falliti. Ognuna deve essere approvata prima dell'esecuzione sul dispositivo di destinazione.",
     "filters": {
       "allStatuses": "Tutti gli stati",
@@ -2293,12 +2326,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossibile recuperare le baseline",
-      "toggleFailed": "Impossibile attivare/disattivare la baseline",
-      "genericError": "Si è verificato un errore"
+      "toggleFailed": "Impossibile attivare/disattivare la baseline"
     },
     "loading": "Caricamento baseline...",
     "actions": {
-      "tryAgain": "Riprova",
       "newBaseline": "Nuova baseline",
       "edit": "Modifica"
     },
@@ -2313,7 +2344,7 @@
       "updated": "Aggiornata",
       "actions": "Azioni"
     },
-    "empty": "Nessuna baseline trovata. Creane una per iniziare.",
+    "emptyHint": "Crea una baseline per confrontarla con i dispositivi e applicarla.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2336,15 +2367,10 @@
       "apply": "Applica"
     },
     "messages": {
-      "fetchFailed": "Impossibile recuperare la baseline",
-      "notFound": "Baseline non trovata",
-      "genericError": "Si è verificato un errore"
+      "fetchFailed": "Impossibile recuperare la baseline"
     },
     "loading": "Caricamento baseline...",
     "backToAuditBaselines": "Torna a Baseline di audit",
-    "actions": {
-      "tryAgain": "Riprova"
-    },
     "breadcrumbs": {
       "auditBaselines": "Baseline di audit",
       "baseline": "Baseline"
@@ -2352,7 +2378,8 @@
     "status": {
       "active": "Attiva",
       "inactive": "Inattiva"
-    }
+    },
+    "object": "baseline"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Dettagli baseline",
@@ -2412,16 +2439,12 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Impossibile recuperare il riepilogo di conformità",
-      "genericError": "Si è verificato un errore"
-    },
-    "loading": "Caricamento dati di conformità...",
-    "actions": {
-      "tryAgain": "Riprova"
+      "fetchFailed": "Impossibile recuperare il riepilogo di conformità"
     },
     "empty": {
       "title": "Nessun dato di conformità ancora",
-      "description": "Attiva una baseline e attendi il prossimo ciclo di valutazione del drift per vedere i risultati qui."
+      "description": "Attiva una baseline e attendi il prossimo ciclo di valutazione del drift per vedere i risultati qui.",
+      "action": "Crea o applica una baseline"
     },
     "cards": {
       "devicesEvaluated": "Dispositivi valutati",
@@ -2508,7 +2531,8 @@
       "devices": "Dispositivi",
       "created": "Creata",
       "expires": "Scade",
-      "actions": "Azioni"
+      "actions": "Azioni",
+      "requestedBy": "Richiesto da"
     },
     "baselineState": {
       "changed": "La baseline è cambiata da quando è stata fatta questa richiesta. Invia una nuova richiesta per applicare le impostazioni attuali.",
@@ -2517,6 +2541,20 @@
     "recordedSettings": {
       "summary": "Impostazioni registrate ({{count}})",
       "target": "Sistema operativo: {{osType}} · Profilo: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Richiesto da: {{name}}",
+      "you": "Tu",
+      "requesterLoading": "Caricamento del nome...",
+      "requesterUnnamed": "Altro utente (nome non disponibile)",
+      "namesLoading": "Caricamento dei nomi dei dispositivi...",
+      "unnamedDevices_one": "{{count}} altro dispositivo il cui nome non può essere mostrato",
+      "unnamedDevices_other": "{{count}} altri dispositivi i cui nomi non possono essere mostrati"
+    },
+    "executeQuestion": {
+      "title_one": "Modificare le impostazioni di sicurezza di {{count}} dispositivo?",
+      "title_other": "Modificare le impostazioni di sicurezza di {{count}} dispositivi?",
+      "message": "Breeze applica ora la baseline “{{baseline}}” a questi dispositivi:"
     }
   },
   "securityScansPage": {
@@ -2725,6 +2763,7 @@
     "subtitle": "Set di regole per le scansioni IOC e il threat hunting. Ogni modifica viene verificata sul server prima che i dispositivi la ricevano.",
     "listHelp": "Collega i set di regole nella scheda Sicurezza di un criterio di configurazione per usarli nelle scansioni IOC.",
     "newRuleSet": "Nuovo set di regole",
+    "ruleSet": "set di regole",
     "back": "Torna ai set di regole",
     "loadFailed": "Impossibile caricare i set di regole.",
     "empty": "Nessun set di regole.",
@@ -2981,8 +3020,39 @@
     "variableWithheld": "impostato dalla variabile del tenant",
     "stale": "Questa richiesta non corrisponde più al suggerimento, al suo script o a un valore letto. Approvarla non ne consentirà l’avvio; chiedi una nuova richiesta."
   },
-  "cisHardeningListCap": {
-    "notice": "Vengono mostrate {{shown}} righe su {{total}}.",
-    "searchHint": "La ricerca e l’ordine riguardano solo queste righe."
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Porte aperte",
+      "osCurrency": "Versione del sistema operativo"
+    },
+    "threatStatus": {
+      "restored": "Ripristinata"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Adware"
+    },
+    "scoreStatus": {
+      "good": "Buono",
+      "warning": "Avviso",
+      "critical": "Critico",
+      "noData": "Nessun dato"
+    },
+    "trend": {
+      "improving": "In miglioramento",
+      "stable": "Stabile",
+      "declining": "In calo"
+    },
+    "scanStatus": {
+      "queued": "In coda",
+      "waitingForDevice": "In attesa del dispositivo"
+    }
+  },
+  "securityPromotion": {
+    "title": "Creare un incidente di sicurezza?",
+    "message": "Breeze crea un incidente di sicurezza in Risposta di sicurezza da questo rilevamento. Sul dispositivo non cambia nulla.",
+    "confirm": "Crea incidente",
+    "created": "L’incidente di sicurezza è stato creato.",
+    "open": "Apri incidente"
   }
 }

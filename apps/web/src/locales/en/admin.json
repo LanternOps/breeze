@@ -1371,7 +1371,9 @@
         "identity": "identity",
         "automation": "automation",
         "asset": "asset"
-      }
+      },
+      "userNotPicked": "Pick the user from the list. The filter is not applied.",
+      "result": "Result"
     },
     "auditLogDetail": {
       "title": "Audit Log Detail",
@@ -1435,7 +1437,8 @@
       "results": {
         "success": "Succeeded",
         "failure": "Failed",
-        "denied": "Denied"
+        "denied": "Denied",
+        "dispatched": "Sent"
       },
       "object": "audit logs",
       "exportCut": "{{total}} lines match. The export writes only the newest {{limit}} and says so in the file. Filter by a shorter date range to get the rest.",

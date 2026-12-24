@@ -1,10 +1,13 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import { RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { fetchWithAuth } from "../../stores/auth";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
 import { FilterSelect } from "../shared/FilterSelect";
 import { useTranslation } from "react-i18next";
-import { useStableT } from '@/lib/i18n/useStableT';
+import { EmptyState } from "../shared/EmptyState";
+import { NoMatchState, ReadRegion, readBody, useRead } from "../shared/states";
+import { rowsIn } from "../security/readListBody";
+import { useListPaging } from "../security/useListPaging";
 
 type PeripheralEvent = {
   id: string;
@@ -40,17 +43,17 @@ function formatDateTime(value?: string) {
   return Number.isNaN(d.getTime()) ? value : formatUserDateTime(d);
 }
 
+interface ActivityPage {
+  events: PeripheralEvent[];
+  total: number;
+}
+
 export default function PeripheralActivityLog({
   deviceId,
   limit: propLimit,
 }: PeripheralActivityLogProps) {
   const { t } = useTranslation("peripherals");
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [events, setEvents] = useState<PeripheralEvent[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
   const [offset, setOffset] = useState(0);
-  const [total, setTotal] = useState(0);
   const limit = propLimit ?? 50;
 
   // Filters
@@ -60,62 +63,45 @@ export default function PeripheralActivityLog({
   const [filterFrom, setFilterFrom] = useState("");
   const [filterTo, setFilterTo] = useState("");
 
-  const fetchEvents = useCallback(async () => {
-    setLoading(true);
-    setError(undefined);
-    try {
-      const params = new URLSearchParams();
-      if (deviceId) params.set("deviceId", deviceId);
-      if (filterEventType) params.set("eventType", filterEventType);
-      if (filterPeripheralType)
-        params.set("peripheralType", filterPeripheralType);
-      if (filterVendor) params.set("vendor", filterVendor);
-      if (filterFrom) params.set("start", new Date(filterFrom).toISOString());
-      if (filterTo)
-        params.set("end", new Date(filterTo + "T23:59:59").toISOString());
-      params.set("limit", String(limit));
-      params.set("offset", String(offset));
-      const response = await fetchWithAuth(
-        `/peripherals/activity?${params.toString()}`,
-      );
-      if (!response.ok)
-        throw new Error(stableT("peripheralActivityLog.errors.fetch"));
-      const json = await response.json();
-      const data = Array.isArray(json.data)
-        ? json.data
-        : Array.isArray(json)
-          ? json
-          : [];
-      setEvents(data);
-      setTotal(json.pagination?.total ?? json.total ?? data.length);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : stableT("peripheralActivityLog.errors.generic"),
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    deviceId,
-    filterEventType,
-    filterPeripheralType,
-    filterVendor,
-    filterFrom,
-    filterTo,
-    limit,
-    offset,
-    stableT,
-  ]);
-
-  useEffect(() => {
-    fetchEvents();
-  }, [fetchEvents]);
+  const filters = [filterEventType, filterPeripheralType, filterVendor, filterFrom, filterTo];
+  const answer = useRead<ActivityPage>(JSON.stringify([deviceId, limit, offset, ...filters]), async (_key, signal) => {
+    const params = new URLSearchParams();
+    if (deviceId) params.set("deviceId", deviceId);
+    if (filterEventType) params.set("eventType", filterEventType);
+    if (filterPeripheralType)
+      params.set("peripheralType", filterPeripheralType);
+    if (filterVendor) params.set("vendor", filterVendor);
+    if (filterFrom) params.set("start", new Date(filterFrom).toISOString());
+    if (filterTo)
+      params.set("end", new Date(filterTo + "T23:59:59").toISOString());
+    params.set("limit", String(limit));
+    params.set("offset", String(offset));
+    const body = await readBody<PeripheralEvent[] | { data?: PeripheralEvent[]; total?: number; pagination?: { total?: number } }>(
+      await fetchWithAuth(`/peripherals/activity?${params.toString()}`, { signal }),
+    );
+    if (Array.isArray(body)) return { events: body, total: body.length };
+    const events = rowsIn(body.data);
+    return { events, total: body.pagination?.total ?? body.total ?? events.length };
+  }, { keepOnFailure: (data) => data.events.length > 0 });
+  const { read, totalPages, known } = useListPaging(answer, {
+    listKey: JSON.stringify([deviceId, limit, ...filters]),
+    page: offset / limit + 1,
+    goToPage: (page) => setOffset((page - 1) * limit),
+    rowsOf: (data: ActivityPage) => data.events.length,
+    pagesOf: (data: ActivityPage) => Math.ceil(data.total / limit),
+  });
+  const total = known?.total ?? 0;
+  const clearFilters = () => {
+    setFilterEventType("");
+    setFilterPeripheralType("");
+    setFilterVendor("");
+    setFilterFrom("");
+    setFilterTo("");
+    setOffset(0);
+  };
 
   const handlePrev = () => setOffset(Math.max(0, offset - limit));
   const handleNext = () => setOffset(offset + limit);
-  const hasNext = offset + limit < total;
   const hasPrev = offset > 0;
 
   return (
@@ -186,29 +172,31 @@ export default function PeripheralActivityLog({
         />
         <button
           type="button"
-          onClick={() => fetchEvents()}
+          onClick={read.reload}
+          aria-label={t("common:actions.refresh")}
           className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted ml-auto"
         >
           <RefreshCw className="h-4 w-4" />
         </button>
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      <div className="rounded-lg border bg-card shadow-xs">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <div className="h-6 w-6 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          </div>
-        ) : events.length === 0 ? (
-          <div className="py-12 text-center text-sm text-muted-foreground">
-            {t("peripheralActivityLog.empty")}
-          </div>
+      <ReadRegion
+        read={read}
+        label={t("peripheralPage.tabs.activity")}
+        errorTitle={t("peripheralActivityLog.errors.fetch")}
+        layout="rows"
+        testId="peripheral-activity"
+      >
+        {({ events }) => (
+          <div className="space-y-4">
+        {events.length === 0 ? (
+          filters.some(Boolean) ? (
+            <NoMatchState onClearFilters={clearFilters} testId="peripheral-activity-no-match" />
+          ) : (
+            <EmptyState title={t("peripheralActivityLog.empty")} testId="peripheral-activity-none" />
+          )
         ) : (
+      <div className="rounded-lg border bg-card shadow-xs">
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y">
               <thead className="bg-muted/40">
@@ -306,11 +294,14 @@ export default function PeripheralActivityLog({
               </tbody>
             </table>
           </div>
-        )}
       </div>
+        )}
+          </div>
+        )}
+      </ReadRegion>
 
       {/* Pagination */}
-      {total > limit && (
+      {totalPages > 1 && (
         <div className="flex items-center justify-between text-sm text-muted-foreground">
           <span>
             {t("peripheralActivityLog.pagination", {
@@ -332,7 +323,7 @@ export default function PeripheralActivityLog({
             <button
               type="button"
               onClick={handleNext}
-              disabled={!hasNext}
+              disabled={offset + limit >= total}
               className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted disabled:opacity-50"
             >
               {t("common:actions.next")} <ChevronRight className="h-3 w-3" />

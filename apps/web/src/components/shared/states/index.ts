@@ -13,4 +13,4 @@ export { loadErrorFromStatus, loadErrorFromThrown, type LoadError, type LoadFail
 export { StateRegion, type StateRegionProps } from './StateRegion';
 export { useDelayedFlag } from './useDelayedFlag';
 export { ReadRegion, type ReadRegionProps } from './ReadRegion';
-export { readBody, useRead, type Read } from './useRead';
+export { readBody, useRead, type Read, type UseReadOptions } from './useRead';

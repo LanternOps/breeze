@@ -9,7 +9,7 @@
     "currentSource": "Kaynak: {{label}}",
     "sourceMissing": "Bu kaynak artık yok. Silinmiş olabilir.",
     "sourceLoadFailed": "Bu kaynak yüklenemedi.",
-    "retry": "Yeniden dene"
+    "orgsLoadFailed": "Kuruluşlar yüklenemedi. Adları ve eşleme seçenekleri eksik."
   },
   "common": {
     "continue": "Devam",
@@ -40,6 +40,7 @@
     "newTitle": "Kaynak bağla",
     "intro": "Yardım masasının adresini ve salt okunur, özel bir kullanıcının API anahtarını girin. Anahtar şifreli saklanır ve bir daha gösterilmez.",
     "module": "Yardım masası",
+    "modulesFailed": "Desteklenen yardım masaları yüklenemedi.",
     "label": "Etiket",
     "labelPlaceholder": "örn. Zammad",
     "baseUrl": "Temel URL",
@@ -158,6 +159,9 @@
     "groupsTitle": "Gruplardan kategorilere",
     "groupsHelp": "Kategorisi olmayan bir grubun biletleri kategorisiz içe aktarılır.",
     "noCategory": "Kategori yok",
+    "categoriesFailed": "Bilet kategorileri yüklenemedi. Eşlemeler, kategoriler yüklendikten sonra kaydedilebilir.",
+    "categoriesDenied": "Gruplar burada kategorilerle eşlenemez. Kaydetme, önceden eşlenen kategorileri korur; diğer gruplar biletlerini kategorisiz içe aktarır.",
+    "saveNeedsCategories": "Önce bilet kategorilerinin yüklenmesi gerekiyor.",
     "prioritiesTitle": "Öncelikler",
     "priority": {
       "low": "Düşük",
@@ -234,6 +238,7 @@
     "frozen": "Yardım masası donduruldu: e-posta kanalları durduruldu ve temsilciler artık orada çalışmıyor. API'si aktarım için erişilebilir kalır.",
     "missing": "Bu çalıştırma artık yok.",
     "readFailed": "Çalıştırma yenilenemedi; yeniden deneniyor.",
+    "listFailed": "Bu kaynağın çalıştırmaları yüklenemedi. Önceki bir çalıştırma burada eksik olabilir.",
     "progress": "{{seen}} bilet okundu · {{phase}}",
     "state": {
       "queued": "Sırada",

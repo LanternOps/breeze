@@ -1,6 +1,8 @@
 {
   "requesterPicker": {
     "contacts": "Contacts de l’organisation",
+    "contactsFailed": "Impossible de charger les contacts de l’organisation.",
+    "portalUsersFailed": "Impossible de charger les utilisateurs du portail.",
     "saveContact": "Enregistrer le demandeur comme contact de l’organisation",
     "saveContactHint": "Une adresse e-mail est requise. Aucun compte de portail ni aucune invitation ne sont créés. Si le contact est lié à un compte de portail existant, ce compte peut voir ce ticket.",
     "limitHint": "Jusqu’à 100 contacts de l’organisation sont affichés. Pour un autre contact, saisissez son nom et son e-mail manuellement.",
@@ -381,6 +383,7 @@
     "unknownSender": "(expéditeur inconnu)",
     "noSubject": "(sans sujet)",
     "selectOrganization": "Organisation sélectionnée...",
+    "orgsFailed": "Impossible de charger les organisations.",
     "createTicket": "Créer un ticket",
     "convertToTicket": "Convertir en ticket",
     "dismiss": "Ignorer",
@@ -421,12 +424,14 @@
     "requesterEmail": "Email du demandeur",
     "deviceOptional": "Appareil (optionnel)",
     "category": "Catégorie",
+    "categoriesFailed": "Impossible de charger les catégories.",
     "priority": "Priorité",
     "creating": "Création",
     "createTicket": "Créer un ticket",
     "creationFailed": "La création de tickets a échoué. Réessayez.",
     "createdToast": "Ticket {{number}} créé",
     "startFromForm": "Commencez par un formulaire (optionnel)",
+    "formsFailed": "Impossible de charger les formulaires d’admission.",
     "blankTicketOption": "Ticket vierge",
     "priorityOptions": {
       "low": "Faible",
@@ -439,6 +444,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Sélectionner..."
   },
+  "ticketFilters": {
+    "assignee": "Assigné",
+    "assigneeHeld": {
+      "title": "Cet onglet détermine déjà l’assigné",
+      "description": "Votre filtre indique aussi un assigné, donc rien n’a été chargé. Retirez cette condition pour charger la liste. Vos autres filtres et la recherche sont conservés.",
+      "remove": "Retirer le filtre d’assigné"
+    },
+    "nameNotKnown": "{{field}} : nom inconnu",
+    "refused": {
+      "nested": "Les conditions sur les tickets ne peuvent être reliées que par ET, en dehors d’un groupe",
+      "twice": "La liste accepte une seule condition sur ce champ",
+      "notHere": "La liste des tickets ne peut pas être filtrée ainsi"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Réponses non lues",
     "waitingForTechnician": "En attente d’un technicien",
@@ -448,13 +467,7 @@
     "reviewQueue": "File d’attente pour les révisions",
     "archived": "Archivé",
     "searchPlaceholder": "Rechercher des tickets",
-    "filterByPriority": "Filtrer par priorité",
-    "allPriorities": "Toutes les priorités",
-    "filterByCategory": "Filtrer par catégorie",
-    "allCategories": "Toutes les catégories",
-    "assigneeLockedTitle": "Tab filtre déjà par assigné",
-    "filterByAssignee": "Filtrer par assigné",
-    "allAssignees": "Tous les assignés",
+    "assigneeLockedTitle": "Cet onglet filtre déjà par assigné",
     "sortTickets": "Trier les tickets",
     "loadFailed": "Les tickets n’ont pas été chargés.",
     "selectAll": "Sélectionner les {{count}} affichés",
@@ -469,6 +482,7 @@
     "clearSelection": "Effacer la sélection",
     "noSelection": "Choisissez un ticket. Utilisez j/k pour naviguer et Entrée pour développer.",
     "ticketNotInView": "Le ticket {{number}} n’est pas dans cette vue.",
+    "ticketNotLoaded": "Le ticket {{number}} n’a pas pu être chargé.",
     "ticketNotOnPage": "Le ticket {{number}} n’est pas sur cette page.",
     "movedToClosed": {
       "message": "{{status}} — désormais sous {{tab}}",
@@ -476,7 +490,7 @@
     },
     "ticketingSettings": "Paramètres de ticketterie",
     "assignFailed": "Assignation échouée. Réessayez.",
-    "assignedToYou": "Vous a été attribué",
+    "assignedToYou": "Le ticket {{number}} vous a été attribué",
     "restoreFailed": "Échec de la restauration. Réessayez.",
     "ticketRestored": "Ticket rétabli",
     "tabs": {
@@ -508,8 +522,9 @@
       "closed": "Fermé"
     },
     "empty": {
-      "title": "Pas encore de tickets",
-      "description": "Les tickets arrivent depuis le portail client, les règles d’alerte et les techniciens. Créez le premier, ou configurez une règle d’alerte pour ouvrir automatiquement les tickets."
+      "title": "Aucun ticket ouvert",
+      "description": "Les tickets résolus et fermés se trouvent sous Fermé. Les nouveaux arrivent depuis le portail client, les règles d’alerte et les techniciens.",
+      "viewClosed": "Afficher les tickets fermés"
     },
     "bulk": {
       "assignToAria": "Assignation en bloc à",
@@ -557,8 +572,6 @@
       "message": "Cela les cache de toutes les files d’attente ; un administrateur peut les restaurer depuis Archivé.",
       "confirm": "Supprimer les tickets"
     },
-    "filterByType": "Filtrer par type",
-    "allTypes": "Tous les types",
     "showMerged": "Afficher les fusionnés",
     "shortcutsButton": "Raccourcis",
     "announce": {
@@ -661,11 +674,11 @@
       "reopened": "{{number}} a été rouvert.",
       "reopenFailed": "Impossible de rouvrir le ticket.",
       "loading": "Chargement des tickets…",
-      "candidatesFailed": "Impossible de charger les tickets. Fermez la boîte de dialogue et réessayez.",
+      "candidatesFailed": "Impossible de charger les tickets.",
       "noCandidates": "Aucun autre ticket ouvert dans cette organisation.",
       "noCandidatesAll": "Aucun autre ticket dans cette organisation.",
       "previewLoading": "Vérification de la fusion…",
-      "previewFailed": "Impossible de vérifier cette fusion. Sélectionnez à nouveau le ticket pour réessayer.",
+      "previewFailed": "Impossible de vérifier cette fusion.",
       "side": {
         "source": "Ce ticket",
         "survivor": "La cible",
@@ -1167,11 +1180,13 @@
       "os": "Système d'exploitation",
       "signedIn": "Connecté",
       "nobodySignedIn": "Personne de connecté",
+      "sessionFailed": "Impossible de charger qui est connecté.",
       "lastUser": "Dernier utilisateur {{user}}",
       "activeAlerts": "Alertes actives",
       "noAlerts": "Aucune alerte active",
       "alertsFailed": "Les alertes n'ont pas pu être chargées.",
       "untitledAlert": "Alerte sans titre",
+      "alertMenu": "Plus d’actions : {{title}}",
       "userSignedIn": "{{user}} connecté",
       "alertCount": "{{count}} alertes",
       "alertCount_one": "{{count}} alerte",

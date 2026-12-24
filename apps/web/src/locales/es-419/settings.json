@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Soporte",
     "connect": "Conectar"
   },
+  "imapMailbox": {
+    "title": "Buzones IMAP",
+    "description": "Verifica y guarda un buzón de soporte alojado en tu propio servidor. Esta versión no importa correos.",
+    "unavailable": "El operador del servidor desactivó la configuración de IMAP.",
+    "loadFailed": "No se pudieron cargar los buzones IMAP.",
+    "verified": "Conexión verificada",
+    "add": "Agregar buzón IMAP",
+    "edit": "Editar conexión",
+    "address": "Dirección del buzón",
+    "host": "Nombre de host IMAP",
+    "username": "Nombre de usuario IMAP",
+    "password": "Contraseña de aplicación IMAP",
+    "folder": "Carpeta IMAP",
+    "save": "Probar y guardar",
+    "cancel": "Cancelar",
+    "saved": "Se verificó y guardó la conexión IMAP.",
+    "saveFailed": "No se pudo guardar la conexión IMAP.",
+    "disable": "Desactivar buzón",
+    "disableDescription": "Se eliminará la contraseña de aplicación guardada. Tendrás que volver a ingresarla para reconectar el buzón.",
+    "disabled": "Buzón desactivado",
+    "disableFailed": "No se pudo desactivar el buzón IMAP."
+  },
   "gmailMailbox": {
     "title": "Buzón de soporte de Google Workspace",
     "description": "Conecta un buzón de Google Workspace para que los correos de los clientes se conviertan en tickets. Se usa la delegación en todo el dominio, así que no hay cambios de MX ni de reenvío, ni redirección OAuth.",
@@ -3495,7 +3517,8 @@
           "preview": "Vista previa",
           "attachToTicket": "Adjuntar como nota interna",
           "attach": "Adjuntar {{name}} como nota interna",
-          "ticketIdPlaceholder": "ID del ticket",
+          "chooseTicket": "Ticket al que va el archivo",
+          "ticketMissing": "Elige el ticket al que va el archivo.",
           "attachedToTicket": "Adjuntado al ticket como nota interna",
           "attachFailed": "No se pudo adjuntar el archivo a ese ticket",
           "attachedButCommentFailed": "Se adjuntó el archivo, pero no se pudo agregar la nota al ticket",
@@ -7949,7 +7972,8 @@
       "email": "Introduzca una dirección de correo electrónico válida",
       "nameRequired": "El nombre es obligatorio",
       "roleRequired": "Seleccione un rol",
-      "orgRequired": "Proporcionar al menos una organización."
+      "orgRequired": "Proporcionar al menos una organización.",
+      "siteRequired": "Seleccione al menos un sitio"
     },
     "actions": {
       "sendInvite": "Enviar invitación",
@@ -7963,6 +7987,17 @@
       "name": "fulana",
       "email": "name@company.com",
       "role": "Elija un rol"
+    },
+    "siteAccess": {
+      "title": "Acceso a sitios",
+      "all": "Todos los sitios",
+      "selected": "Sitios específicos",
+      "sites": "Sitios",
+      "searchPlaceholder": "Buscar sitios...",
+      "noSites": "Esta organización no tiene sitios.",
+      "noMatches": "Ningún sitio coincide con su búsqueda.",
+      "removeSite": "Quitar {{name}}",
+      "loadError": "No se pudieron cargar los sitios."
     },
     "orgAccess": {
       "title": "Acceso a la organización",
@@ -7991,7 +8026,13 @@
     "searchLabel": "Buscar usuarios",
     "searchPlaceholder": "Buscar por nombre, correo electrónico o rol",
     "count": "{{filtered}} de usuarios de {{total}}",
+    "siteAccess": {
+      "all": "Todos los sitios",
+      "count_one": "{{count}} sitio",
+      "count_other": "{{count}} sitios"
+    },
     "columns": {
+      "siteAccess": "Acceso a sitios",
       "email": "Correo electrónico",
       "role": "Rol",
       "lastLogin": "Último inicio de sesión",
@@ -8059,6 +8100,7 @@
       "messageSuffix": "Perderán el acceso inmediatamente."
     },
     "toasts": {
+      "noInviteLink": "No se envió ninguna invitación a {{email}}: no se pudo crear el enlace. Reenvíe la invitación más tarde.",
       "resendManual": "Reenvío de invitación para {{email}} pero no se pudo enviar el correo electrónico. Copie el enlace de invitación para compartirlo manualmente.",
       "resent": "Invitación reenviada a {{email}}",
       "inviteManual": "Invitación creada para {{email}} pero no se pudo enviar el correo electrónico. Copie el enlace de invitación para compartirlo manualmente.",

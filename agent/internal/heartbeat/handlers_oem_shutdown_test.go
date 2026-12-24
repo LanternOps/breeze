@@ -129,6 +129,7 @@ func startAgentProcess(t *testing.T, srv *vendorAPI, root string, setup ...func(
 			return result
 		})
 	h.SetWebSocketClient(ws)
+	awaitTwins(t, h)
 	go ws.Start()
 	t.Cleanup(ws.Stop)
 	return &agentProcess{h: h, ws: ws, answered: answered}

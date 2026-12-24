@@ -1,9 +1,8 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Download, ScrollText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
-import { navigateTo } from '@/lib/navigation';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { csvRow } from '@/lib/csvExport';
 import {
@@ -11,7 +10,6 @@ import {
   type ElevationRequest,
   type ElevationStatus,
   FLOW_LABELS,
-  type Pagination,
   STATUS_LABELS,
   decisionAttribution,
   requestTarget,
@@ -23,7 +21,6 @@ import {
   Pager,
   RiskTierBadge,
   StatusBadge,
-  TableSkeleton,
   btnGhostClass,
   selectClass,
   tableClass,
@@ -35,7 +32,9 @@ import {
   theadRowClass,
   rowClass,
 } from './ui';
-import { useStableT } from '@/lib/i18n/useStableT';
+import ReadFailed from '../shared/ReadFailed';
+import { NoMatchState, ReadRegion } from '../shared/states';
+import { useElevationRequests } from './useLiveRead';
 import { DeviceCell } from '../shared/list';
 import { deviceDisplayLabel } from '../../lib/deviceDisplayLabel';
 import { endOfLocalDayIso, localDateInputValue } from '../../lib/localDate';
@@ -131,95 +130,46 @@ export function buildAuditCsv(rows: ElevationRequest[]): string {
 
 export default function PamAuditTab({ liveTick }: { liveTick: number }) {
   const { t } = useTranslation('security');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
-  const [rows, setRows] = useState<ElevationRequest[]>([]);
-  const [pagination, setPagination] = useState<Pagination>({ page: 1, limit: 50, total: 0 });
   const [status, setStatus] = useState<ElevationStatus | ''>('');
   const [flowType, setFlowType] = useState<ElevationFlowType | ''>('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
-  const buildParams = useCallback(
-    (pageNum: number, limit: number) => {
-      const params = new URLSearchParams();
-      if (status) params.set('status', status);
-      if (flowType) params.set('flowType', flowType);
-      // Whole days where the user is. A bare `new Date('YYYY-MM-DD')` is midnight
-      // UTC, which left the chosen "To" day out.
-      if (from) params.set('from', new Date(`${from}T00:00:00`).toISOString());
-      const toEnd = to ? endOfLocalDayIso(to) : null;
-      if (toEnd) params.set('to', toEnd);
-      params.set('page', String(pageNum));
-      params.set('limit', String(limit));
-      return params;
-    },
-    [status, flowType, from, to],
-  );
-
-  const fetchAudit = useCallback(
-    async (signal?: AbortSignal, opts: { silent?: boolean } = {}) => {
-      if (!opts.silent) setLoading(true);
-      setError(null);
-      try {
-        const res = await fetchWithAuth(`/pam/elevation-requests?${buildParams(page, 50).toString()}`, {
-          signal,
-        });
-        if (!res.ok) {
-          if (res.status === 401) {
-            void navigateTo('/login', { replace: true });
-            return;
-          }
-          throw new Error(
-            stableT('pamPamAuditTab.errors.loadWithStatus', {
-              defaultValue: 'Failed to load audit history (HTTP {{status}})',
-              status: res.status,
-            }),
-          );
-        }
-        const body = await res.json();
-        setRows((body.requests ?? []) as ElevationRequest[]);
-        setPagination((body.pagination ?? { page: 1, limit: 50, total: 0 }) as Pagination);
-      } catch (err) {
-        if (err instanceof Error && err.name === 'AbortError') return;
-        setError(
-          err instanceof Error
-            ? err.message
-            : stableT('pamPamAuditTab.errors.load', { defaultValue: 'Failed to load audit history' }),
-        );
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [buildParams, page, stableT],
-  );
-
-  // liveTick-driven refreshes are silent (rows stay rendered, same contract as
-  // the other tabs); filter/page changes (a new fetchAudit identity) show the
-  // loading state as before.
-  const lastTickRef = useRef(liveTick);
-  useEffect(() => {
-    const silent = liveTick !== lastTickRef.current;
-    lastTickRef.current = liveTick;
-    const controller = new AbortController();
-    void fetchAudit(controller.signal, { silent });
-    return () => controller.abort();
-  }, [fetchAudit, liveTick]);
+  const filters = new URLSearchParams();
+  if (status) filters.set('status', status);
+  if (flowType) filters.set('flowType', flowType);
+  // Whole days where the user is. A bare `new Date('YYYY-MM-DD')` is midnight
+  // UTC, which left the chosen "To" day out.
+  // A date still being typed can be one that no calendar has.
+  const fromStart = from ? new Date(`${from}T00:00:00`) : null;
+  if (fromStart && !Number.isNaN(fromStart.getTime())) filters.set('from', fromStart.toISOString());
+  const toEnd = to ? endOfLocalDayIso(to) : null;
+  if (toEnd) filters.set('to', toEnd);
+  const query = filters.toString();
+  const { read, totalPages } = useElevationRequests(query, page, setPage, liveTick);
+  const matching = read.data?.pagination.total ?? 0;
+  const clearFilters = () => {
+    setPage(1);
+    setStatus('');
+    setFlowType('');
+    setFrom('');
+    setTo('');
+  };
 
   const exportCsv = async () => {
     if (exporting) return;
     setExporting(true);
-    setError(null);
+    setExportError(null);
     try {
       const all: ElevationRequest[] = [];
       let exportPage = 1;
       let total = 0;
       for (;;) {
         const res = await fetchWithAuth(
-          `/pam/elevation-requests?${buildParams(exportPage, 100).toString()}`,
+          `/pam/elevation-requests?${query}${query ? '&' : ''}page=${exportPage}&limit=100`,
         );
         if (!res.ok) {
           throw new Error(
@@ -257,7 +207,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
         });
       }
     } catch (err) {
-      setError(
+      setExportError(
         err instanceof Error
           ? err.message
           : t('pamPamAuditTab.errors.export', { defaultValue: 'Export failed' }),
@@ -266,8 +216,6 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
       setExporting(false);
     }
   };
-
-  const totalPages = Math.max(1, Math.ceil(pagination.total / pagination.limit));
 
   return (
     <div className="space-y-4">
@@ -345,7 +293,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
         <button
           type="button"
           onClick={() => void exportCsv()}
-          disabled={exporting || pagination.total === 0}
+          disabled={exporting || matching === 0}
           data-testid="pam-audit-export-btn"
           className={`ml-auto ${btnGhostClass}`}
         >
@@ -356,27 +304,41 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
         </button>
       </div>
 
-      {pagination.total > EXPORT_MAX_ROWS && (
+      {matching > EXPORT_MAX_ROWS && (
         <p className="text-right text-xs text-muted-foreground" data-testid="pam-audit-export-limit">
           {t('pamPamAuditTab.export.limit', {
             limit: formatNumber(EXPORT_MAX_ROWS),
-            total: formatNumber(pagination.total),
+            total: formatNumber(matching),
           })}
         </p>
       )}
 
-      {error && <ErrorAlert>{error}</ErrorAlert>}
+      {exportError && <ErrorAlert>{exportError}</ErrorAlert>}
 
-      {loading ? (
-        <TableSkeleton label={t('pamPamAuditTab.loading', { defaultValue: 'Loading audit history…' })} />
-      ) : rows.length === 0 ? (
-        <EmptyState
-          icon={ScrollText}
-          title={t('pamPamAuditTab.empty.title', { defaultValue: 'No matching history' })}
-          description={t('pamPamAuditTab.empty.description', {
-            defaultValue: 'Adjust the filters to see elevation request history.',
-          })}
+      <ReadRegion
+        read={read}
+        label={t('pamPamPage.tabs.audit')}
+        errorTitle={t('pamPamAuditTab.errors.load')}
+        layout="rows"
+        testId="pam-audit"
+      >
+        {({ requests: rows }) => (
+      <div className="space-y-4">
+      {read.stale && (
+        <ReadFailed
+          variant="warning"
+          message={t('pamPamAuditTab.errors.load')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId="pam-audit-stale"
+          retryTestId="pam-audit-stale-retry"
         />
+      )}
+
+      {rows.length === 0 && query ? (
+        <NoMatchState onClearFilters={clearFilters} testId="pam-audit-no-match" />
+      ) : rows.length === 0 ? (
+        <EmptyState icon={ScrollText} title={t('pamPamRequestsTab.empty.title')} testId="pam-audit-none" />
       ) : (
         <div className={tableWrapClass}>
           <table className={tableClass}>
@@ -441,6 +403,9 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
           </table>
         </div>
       )}
+      </div>
+        )}
+      </ReadRegion>
 
       <Pager
         page={page}
@@ -451,7 +416,7 @@ export default function PamAuditTab({ liveTick }: { liveTick: number }) {
         nextLabel={t('common:actions.next', { defaultValue: 'Next' })}
         pageLabel={t('pamPamAuditTab.pagination.pageOf', {
           defaultValue: 'Page {{page}} of {{totalPages}}',
-          page: pagination.page,
+          page,
           totalPages,
         })}
       />

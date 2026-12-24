@@ -29,6 +29,7 @@ import "../../lib/i18n";
 import { useDeviceOptions } from '../../hooks/useDeviceOptions';
 import { useOrgScope } from '../../hooks/useOrgScope';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { shownDeviceStatus } from '../../lib/maintenanceResource';
 import FeatureGate from '../shared/FeatureGate';
 import MaturityBadge from '../shared/MaturityBadge';
 import { EntityLink, type EntityLinkTone } from '../shared/EntityLink';
@@ -224,7 +225,7 @@ function DeviceCompareContent({ timezone }: DeviceCompareProps) {
     id: device.id,
     hostname: device.displayName ?? device.hostname,
     os: !device.osType || device.osType === 'unknown' ? null : device.osType,
-    status: device.status as DeviceStatus,
+    status: shownDeviceStatus({ status: device.status as DeviceStatus, maintenanceUntil: device.maintenanceUntil }),
     siteName: device.siteName,
   })), [deviceOptions.options]);
 

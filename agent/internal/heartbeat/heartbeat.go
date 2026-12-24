@@ -1012,6 +1012,9 @@ type Heartbeat struct {
 	// answers tracks what polled commands get answered beside their own results.
 	// Only tests wait for it.
 	answers sync.WaitGroup
+	// twins tracks the REST submissions of results that also go over the
+	// websocket (submitTwin). Only tests wait for it: a stop does not.
+	twins sync.WaitGroup
 
 	// helperScriptsInFlight holds the command id of every script currently
 	// dispatched to a user helper (#9164) — the user-helper counterpart of the
@@ -8550,7 +8553,7 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 		// Not stored first: the disk has just failed, or does not answer.
 		refusal := notRun(acceptanceNotRecordedError)
 		if !isWSDirectOnlyCommand(cmd.Type) {
-			go h.submitTwin(cmd, refusal, resultReceipt{})
+			h.twins.Go(func() { h.submitTwin(cmd, refusal, resultReceipt{}) })
 		}
 		return wsResultOf(cmd, refusal)
 	}
@@ -8587,13 +8590,14 @@ func (h *Heartbeat) HandleCommand(wsCmd websocket.Command) websocket.CommandResu
 	}
 
 	if result.Status != "duplicate" && !handedOff && !isEphemeralCommand(cmd.Type) && !isWSDirectOnlyCommand(cmd.Type) {
-		go h.submitTwin(cmd, result, receipt)
+		h.twins.Go(func() { h.submitTwin(cmd, result, receipt) })
 	}
 
 	return wsResult
 }
 
-// submitTwin sends over REST a result that also goes over the websocket.
+// submitTwin sends over REST a result that also goes over the websocket. Start it
+// with h.twins.Go, so that a test can wait for it.
 func (h *Heartbeat) submitTwin(cmd Command, result tools.CommandResult, receipt resultReceipt) {
 	if err := h.submitCommandResult(cmd.ID, result); err != nil {
 		// The stored copy stays, on a 404 too: some commands sent
@@ -9066,6 +9070,19 @@ func (h *Heartbeat) markCommandSeen(id string) bool {
 	return true
 }
 
+// logPerPiece writes a line about a command. For tunnel_data, one command per
+// piece of a byte stream, it does so once per tunnel every 10 seconds.
+func logPerPiece(cmd Command, write func(msg string, args ...any), msg string) {
+	if cmd.Type != tools.CmdTunnelData {
+		write(msg)
+		return
+	}
+	tunnelID, _ := cmd.Payload["tunnelId"].(string)
+	if ok, held := tunnelLogs.Allow(msg + ":" + tunnelID); ok {
+		write(msg, "tunnelId", tunnelID, "moreSinceLastReport", held)
+	}
+}
+
 // executeCommand runs a command and returns the result.
 // Command dispatch is handled via the handler registry in handlers*.go.
 func (h *Heartbeat) executeCommand(cmd Command) tools.CommandResult {
@@ -9091,13 +9108,13 @@ func (h *Heartbeat) executeCommand(cmd Command) tools.CommandResult {
 		cmd.Type != tools.CmdDesktopStreamStop
 
 	if dedupable && !cmd.admitted && !h.markCommandSeen(cmd.ID) {
-		cmdLog.Debug("skipping duplicate command")
+		logPerPiece(cmd, cmdLog.Debug, "skipping duplicate command")
 		return tools.CommandResult{
 			Status: "duplicate",
 		}
 	}
 
-	cmdLog.Info("processing command")
+	logPerPiece(cmd, cmdLog.Info, "processing command")
 
 	// Past dedupe, so this is the one execution of cmd.ID. Ended by the
 	// caller once the result is handed off (onWSResultHandedOff on the

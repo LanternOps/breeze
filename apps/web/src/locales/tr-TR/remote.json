@@ -844,6 +844,11 @@
       "preparing": "Bağlantı hazırlanıyor ve artık iptal edilemez. Bu pencereyi birazdan kapatabilirsiniz."
     }
   },
+  "connectDevice": {
+    "title": "Bağlan",
+    "chooseTitle": "Şununla bağlan…",
+    "tabHint": "Araç yeni bir sekmede açılır. Sekme açılmadıysa tarayıcınız engellemiştir: bağlanma düğmesine yeniden basın."
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Oturum ayrıntıları",
     "errors": {

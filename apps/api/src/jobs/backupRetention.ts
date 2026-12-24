@@ -35,6 +35,7 @@ import {
   resolveBackupOrphanManifestMaxAgeMs,
 } from '../services/backupGcKnobs';
 import { checkpointRetentionReason, type SeedRetentionReason } from '../services/backupSeedRetention';
+import { chainHoldsSnapshot } from '../services/mssqlBackupChain';
 import { backupHelperSupportsServerBase } from '../services/backupHelperCapabilities';
 import {
   GC_SUPPORTED_KEY_LAYOUTS,
@@ -244,8 +245,7 @@ export type RetentionCleanupResult = {
   // self-heal). Counted separately from skippedPinned so operators can see
   // "how many rows are stuck on identity resolution" distinctly.
   skippedUnresolved: number;
-  // #5421: a row still anchoring an ACTIVE backup_chains row as its
-  // full_snapshot_id. Counted separately from skippedPinned so an operator
+  // #5421: a full backup held by an ACTIVE backup_chains row. Counted separately from skippedPinned so an operator
   // can tell "held by a live chain base" (releases when the next FULL backup
   // runs) apart from "held by an in-flight job/restore/recovery" (releases in
   // minutes). Like every other pin, it is a retry, never a permanent skip.
@@ -552,10 +552,14 @@ async function deleteSnapshotRow(params: {
   //
   // A chain base is not "expired" while dependants exist, so treat the
   // pointer as a retention hold. The hold is bounded and self-releasing: the
-  // chain row is one-per-(device, config, target) and every new FULL backup
-  // re-points `full_snapshot_id` at the new snapshot, releasing the previous
-  // full on the very next run; a chain that goes `is_active = false` (a new
-  // chain type, a broken chain, a removed target) stops holding immediately.
+  // chain row is one-per-(device, config, target) and the next FULL backup
+  // takes the place of the one before it, releasing that on the very next run.
+  // A chain that is broken because a differential names another full keeps its
+  // hold until then: the backups already stored still need this one. A chain
+  // that is `is_active = false` (its full is missing, or an agent was newly
+  // installed) holds nothing. SQL Server results can arrive in any order, so
+  // the chain can hold further fulls beside the one it points at
+  // (services/mssqlBackupChain.ts); the same full backup releases them.
   // Deliberately NOT scoped by orgId: a hold must be maximal. The snapshot's
   // own org already bounds which rows this pass considers, and if a chain row
   // ever carried a mismatched org (data bug, mid-flight org move) the safe
@@ -563,7 +567,7 @@ async function deleteSnapshotRow(params: {
   const [chainPin] = await db
     .select({ id: backupChains.id })
     .from(backupChains)
-    .where(and(eq(backupChains.fullSnapshotId, params.id), eq(backupChains.isActive, true)))
+    .where(chainHoldsSnapshot(params.id, params.deviceId))
     .limit(1);
   if (chainPin) return 'chainBase';
 

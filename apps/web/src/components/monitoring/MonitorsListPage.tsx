@@ -6,10 +6,10 @@ import PendingPoliciesList from './conversion/PendingPoliciesList';
 import LegacyRulesTable from './LegacyRulesTable';
 import BuiltInAlertRules from './BuiltInAlertRules';
 import LifecycleDefaultsCard from './LifecycleDefaultsCard';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { runAction, handleActionError } from '../../lib/runAction';
 import { usePermissions } from '../../lib/permissions';
@@ -46,17 +46,34 @@ export default function MonitorsListPage() {
     // The list writes its own `&key=value` pairs after the view name.
     (hash.split('&')[0] === 'needs-conversion' ? 'needs-conversion' : undefined));
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
+  const organizations = useOrgStore((s) => s.organizations);
+  const canWrite = can('alerts', 'write');
+  // A monitor for all organizations takes partner-wide access on top.
+  const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
   const showView = (next: ListView) => { window.location.hash = next === 'all' ? '' : next; };
   const [ledgerRevision, setLedgerRevision] = useState(0);
   const [rows, setRows] = useState<MonitorRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ListLoadError | null>(null);
 
+  // Only the newest read may fill the list: an answer for the organization chosen before is dropped.
+  const readSeq = useRef(0);
+  const listedOrg = useRef(currentOrgId);
   const fetchMonitors = useCallback(async () => {
+    const seq = ++readSeq.current;
+    if (listedOrg.current !== currentOrgId) {
+      // The rows of the organization chosen before are gone at once, and their ticks with them.
+      listedOrg.current = currentOrgId;
+      setRows([]);
+    }
     try {
       setLoading(true);
       setError(null);
-      const response = await fetchWithAuth('/monitor-definitions');
+      // The organization at the top goes with the request; with all of them chosen, none does.
+      const response = await fetchWithAuth(
+        currentOrgId ? `/monitor-definitions?orgId=${encodeURIComponent(currentOrgId)}` : '/monitor-definitions',
+      );
+      if (seq !== readSeq.current) return;
       if (!response.ok) {
         setError({
           kind: response.status === 403 ? 'forbidden' : 'network',
@@ -65,14 +82,16 @@ export default function MonitorsListPage() {
         return;
       }
       const data = await response.json();
+      if (seq !== readSeq.current) return;
       setRows(Array.isArray(data?.data) ? data.data : []);
       setLedgerRevision((n) => n + 1);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       setError({ kind: 'network', message: err instanceof Error ? err.message : stableT('monitoring:list.errors.fetch') });
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) setLoading(false);
     }
-  }, [stableT]);
+  }, [stableT, currentOrgId]);
 
   useEffect(() => {
     void fetchMonitors();
@@ -117,6 +136,10 @@ export default function MonitorsListPage() {
       onToggle={() => void handleToggleEnabled(row)}
       testId={`monitors-list-enabled-${row.id}`}
       ariaLabel={t('monitoring:list.toggleEnabled', { name: row.name })}
+      disabled={!canWrite || (row.partnerId !== null && !canManagePartnerWide)}
+      title={!canWrite
+        ? t('monitoring:list.readOnly')
+        : row.partnerId !== null && !canManagePartnerWide ? t('monitoring:lifecycleDefaults.readOnly') : undefined}
     />
   );
 
@@ -160,7 +183,12 @@ export default function MonitorsListPage() {
         label: t('monitoring:list.columns.owner'),
         cell: (row) => (
           <span className="inline-flex items-center gap-1.5">
-            <ScopeBadge orgId={row.orgId} partnerId={row.partnerId} isSystem={false} />
+            <ScopeBadge
+              orgId={row.orgId}
+              partnerId={row.partnerId}
+              isSystem={false}
+              orgName={row.orgId ? organizations?.find((org) => org.id === row.orgId)?.name : undefined}
+            />
             {row.builtinKey && <BuiltInBadge label={t('monitoring:list.builtIn')} hint={t('monitoring:list.builtInHint')} />}
           </span>
         ),
@@ -168,8 +196,8 @@ export default function MonitorsListPage() {
       },
       { id: 'enabled', label: t('monitoring:list.columns.enabled'), cell: renderEnabledToggle },
     ],
-    // The cells close over `fetchMonitors` (stable) and the translator.
-    [t, i18n.language],
+    // The cells close over `fetchMonitors`, which follows the organization, and the translator.
+    [t, i18n.language, fetchMonitors, organizations, canWrite, canManagePartnerWide],
   );
   const source = useMemo<ListSource<MonitorRow, never>>(
     () => ({ kind: 'static', rows, loading, error, onRetry: refresh }),
@@ -184,7 +212,7 @@ export default function MonitorsListPage() {
           <h1 className="text-xl font-semibold tracking-tight">{t('monitoring:list.title')}</h1>
           <p className="text-muted-foreground">{t('monitoring:list.description')}</p>
         </div>
-        <button
+        {canWrite && <button
           type="button"
           data-testid="monitors-list-new"
           onClick={() => void navigateTo('/alerts/monitors/new')}
@@ -192,7 +220,7 @@ export default function MonitorsListPage() {
         >
           <Plus className="h-4 w-4" />
           {t('monitoring:list.new')}
-        </button>
+        </button>}
       </div>
 
       <div id="lifecycle">
@@ -229,7 +257,7 @@ export default function MonitorsListPage() {
       ) : (
         <>
           {/* Only after a successful load: a failed read must never read as "nothing deployed". */}
-          {!loading && !error && <RecommendedMonitors rows={rows} onAttached={() => void fetchMonitors()} />}
+          {!loading && !error && can('devices', 'write') && <RecommendedMonitors rows={rows} onAttached={() => void fetchMonitors()} />}
 
           <ObjectList<MonitorRow, never>
             listId="monitors"
@@ -240,8 +268,27 @@ export default function MonitorsListPage() {
             getRowId={rowId}
             getRowLabel={rowName}
             actions={actions}
-            rowSelection={can('alerts', 'write')}
-            states={{ empty: <EmptyState title={t('monitoring:list.empty')} testId="monitors-list-empty" /> }}
+            rowSelection={canWrite}
+            states={{
+              empty: (
+                <EmptyState
+                  title={t('monitoring:list.empty')}
+                  description={t('monitoring:list.emptyDescription')}
+                  testId="monitors-list-empty"
+                  action={canWrite && (
+                    <button
+                      type="button"
+                      data-testid="monitors-list-empty-new"
+                      onClick={() => void navigateTo('/alerts/monitors/new')}
+                      className="flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+                    >
+                      <Plus className="h-4 w-4" />
+                      {t('monitoring:list.new')}
+                    </button>
+                  )}
+                />
+              ),
+            }}
             testId="monitors-list"
           />
 

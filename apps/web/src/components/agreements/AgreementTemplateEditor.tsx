@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, Upload } from 'lucide-react';
 import '@/lib/i18n';
 import { navigateTo } from '@/lib/navigation';
-import { runAction } from '../../lib/runAction';
+import { ActionError, runAction } from '../../lib/runAction';
 import { reportActionError } from '../../lib/reportActionError';
 import { isUnknownOutcome, requireApiAnswer } from '../../lib/unknownOutcome';
 import { fetchWithAuth } from '../../stores/auth';
@@ -21,6 +21,7 @@ import {
   getContractTemplate,
   getTemplateUsage,
   archiveContractTemplate,
+  restoreContractTemplate,
   updateContractTemplate,
   createTemplateVersion,
   uploadTemplateVersion,
@@ -31,8 +32,13 @@ import {
   type TemplateVersionSummary,
   type TemplateUsage,
 } from '../../lib/api/contractTemplates';
+import AgreementText from './AgreementText';
 import ArchiveTemplateDialog from './ArchiveTemplateDialog';
+import TemplateVersionDialog from './TemplateVersionDialog';
 import TemplateDetailsDialog from './TemplateDetailsDialog';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { usePageItemName } from '../layout/usePageItemName';
 import { useUnsavedGuard } from '../settings/partnerSettings/useUnsavedGuard';
@@ -89,6 +95,17 @@ function TemplateEditorBody({ templateId }: Props) {
   // The draft that the publish question names; the request takes this id.
   const [publishAskedFor, setPublishAskedFor] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // `#version=<id>`: the version that is open for reading, beside the editor's own text.
+  const [openVersionId, setOpenVersionId] = useHashState<string | null>(null, (hash) => parseHashGrammar(hash, []).params.version?.[0]);
+  const openVersion = (id: string) => {
+    setOpenVersionId(id);
+    window.location.hash = writeHashKeys(window.location.hash, { version: [id] }, []);
+  };
+  const closeVersion = () => {
+    setOpenVersionId(null);
+    const { pathname, search, hash } = window.location;
+    replaceUrl(`${pathname}${search}${writeHashKeys(hash, { version: null }, [])}`);
+  };
   const [ownerName, setOwnerName] = useState<string>();
   const [archivedNow, setArchivedNow] = useState(false);
   // Spec §6 reciprocal link. Decoration: a failed fetch renders NO line at all —
@@ -229,6 +246,21 @@ function TemplateEditorBody({ templateId }: Props) {
       setArchivedNow(true);
     });
   };
+
+  const restore = () => change(t('contracts.templatesTab.restoreError'), async () => {
+    await runAction({
+      request: () => restoreContractTemplate(templateId),
+      errorFallback: t('contracts.templatesTab.restoreError'),
+      successMessage: t('contracts.templatesTab.restoreSuccess', { name: detail?.name ?? '' }),
+      suppressErrorToast: isUnknownOutcome,
+      parseSuccess: requireApiAnswer,
+      onUnauthorized: UNAUTHORIZED,
+    }).catch((err: unknown) => {
+      // Restored in the meantime: the refusal was said, and the page is read again.
+      if (!(err instanceof ActionError && err.status === 409)) throw err;
+    });
+    await load();
+  });
 
   const archived = detail?.status === 'archived';
   // Un-saved edits in the body buffer. Publishing while dirty would publish the
@@ -415,6 +447,17 @@ function TemplateEditorBody({ templateId }: Props) {
             </span>
           )}
         </div>
+        {archived && (
+          <button
+            type="button"
+            onClick={() => void restore()}
+            disabled={busy}
+            data-testid="agreement-template-restore"
+            className="rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60"
+          >
+            {t('contracts.templatesTab.restore')}
+          </button>
+        )}
         {!archived && (
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -496,9 +539,15 @@ function TemplateEditorBody({ templateId }: Props) {
                   className="rounded-md border px-2 py-1.5 text-xs"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-medium">
+                    <button
+                      type="button"
+                      onClick={() => openVersion(v.id)}
+                      aria-label={t('agreements.templateEditor.version.open', { number: v.versionNumber })}
+                      data-testid={`template-version-open-${v.id}`}
+                      className="min-h-6 rounded-sm font-medium underline underline-offset-4 decoration-border hover:decoration-current focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    >
                       {t('contracts.templateEditor.versionNumber', { number: v.versionNumber })}
-                    </span>
+                    </button>
                     <StatusPill
                       role={v.status === 'published' ? 'success' : 'neutral'}
                       label={t(/* i18n-dynamic */ `contracts.templateEditor.versionStatus.${v.status}`)}
@@ -551,11 +600,7 @@ function TemplateEditorBody({ templateId }: Props) {
             <p className="text-xs text-muted-foreground" data-testid="template-preview-examples">{t('contracts.templateEditor.previewExamples')}</p>
           )}
           {showPreview ? (
-            <div
-              className="prose prose-sm dark:prose-invert max-w-none rounded-md border bg-background p-3"
-              data-testid="template-preview"
-              dangerouslySetInnerHTML={{ __html: previewHtml }}
-            />
+            <AgreementText html={previewHtml} testId="template-preview" />
           ) : (
             <RichTextEditor
               value={body}
@@ -646,6 +691,16 @@ function TemplateEditorBody({ templateId }: Props) {
         confirmTestId="template-publish-confirm"
         dialogTestId="template-publish-question"
       />
+
+      {openVersionId !== null && (
+        <TemplateVersionDialog
+          templateId={templateId}
+          templateName={detail.name}
+          version={detail.versions.find((v) => v.id === openVersionId)}
+          edited={openVersionId === bodyVersion?.id && !startedEmpty}
+          onClose={closeVersion}
+        />
+      )}
 
       <TemplateDetailsDialog
         open={detailsOpen}

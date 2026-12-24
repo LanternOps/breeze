@@ -175,7 +175,7 @@ describe('FlowEnableDialog', () => {
   it.each([
     [409, 'version_conflict', /changed since you opened/i],
     [409, 'already_enabled', /already enabled/i],
-    [422, 'event_dispatch_not_durable', /not durable/i],
+    [422, 'event_dispatch_not_durable', /deliver every event reliably/i],
     [422, 'foreach_concurrency_not_available', /in parallel/i],
     [403, 'delegation_scope_restricted', /limited to some sites/i],
     [403, 'partner_wide_forbidden', /all organizations/i],

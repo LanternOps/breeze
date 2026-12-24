@@ -322,7 +322,8 @@ export default function AutomationTriggerList({
         </p>
       )}
 
-      {allEvents && !isFlow && <EventRateLimitNote className="mt-2" />}
+      {/* The limit is for items with a quiet period. */}
+      {allEvents && !isFlow && quietPeriodMinutes > 0 && <EventRateLimitNote className="mt-2" />}
       {allEvents && isFlow && (
         <p data-testid={`${idPrefix}-flow-rate-limit-note`} className="mt-2 text-xs text-muted-foreground">
           {copy("rateLimitNote")}
@@ -336,7 +337,7 @@ export default function AutomationTriggerList({
             className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
             data-testid="flow-editor-event-unavailable"
           >
-            {w.message}
+            {tFlows("enable.eventNotDurable")}
           </p>
         ))}
 

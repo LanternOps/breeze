@@ -31,41 +31,18 @@ import ActionsEditor, {
   type Script,
   type NotificationChannel,
   type SoftwareCatalogItem,
+  type ActionsEditorProps,
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
 import { useChannelTypeLabel } from './channelTypeLabel';
+import { describeCron } from './describeCron';
 import { buildActionPayload } from './automationActionPayload';
 import { useFormChanged } from './useFormChanged';
+import { actionParameterProblems, withActionAnswers } from './actionParameters';
 
 const ALERT_WORKFLOW_SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'] as const;
 
 type ScriptsT = TFunction<'scripts'>;
-
-// Cron expression helper
-function describeCron(cron: string, t: ScriptsT): string {
-  const parts = cron.trim().split(/\s+/);
-  if (parts.length !== 5) return t('automationForm.cron.invalid');
-
-  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts;
-
-  // Common patterns
-  if (cron === '0 * * * *') return t('automationForm.cron.everyHourAtMinuteZero');
-  if (cron === '*/5 * * * *') return t('automationForm.cron.everyFiveMinutes');
-  if (cron === '*/15 * * * *') return t('automationForm.cron.everyFifteenMinutes');
-  if (cron === '*/30 * * * *') return t('automationForm.cron.everyThirtyMinutes');
-  if (cron === '0 0 * * *') return t('automationForm.cron.everyDayAtMidnight');
-  if (cron === '0 9 * * *') return t('automationForm.cron.everyDayAtNine');
-  if (cron === '0 9 * * 1-5') return t('automationForm.cron.weekdaysAtNine');
-  if (cron === '0 0 * * 0') return t('automationForm.cron.everySundayAtMidnight');
-  if (cron === '0 0 1 * *') return t('automationForm.cron.firstDayEveryMonth');
-
-  // Simple descriptions
-  if (minute === '*' && hour === '*') return t('automationForm.cron.everyMinute');
-  if (minute?.startsWith('*/') && hour === '*') return t('automationForm.cron.everyNMinutes', { count: Number(minute.slice(2)) });
-  if (hour === '*' && minute !== '*') return t('automationForm.cron.everyHourAtMinute', { minute });
-
-  return `${minute} ${hour} ${dayOfMonth} ${month} ${dayOfWeek}`;
-}
 
 // Module scope (not inside `createAutomationSchema`) since `ActionsEditor`
 // needs it too (#5289) and none of its fields validate through `t()` — only
@@ -84,6 +61,8 @@ export const actionSchema = z.object({
     'ai_triage'
   ]),
   scriptId: z.string().optional(),
+  // The answers to what the script asks for.
+  parameters: z.record(z.string(), z.unknown()).optional(),
   // Absent means "use the script's own saved default" — the default MUST
   // stay absent so an existing automation that never set this is
   // byte-identical on save (#4888).
@@ -175,8 +154,15 @@ type AutomationFormProps = {
   notificationChannels?: NotificationChannel[];
   /** The channel list was read whole: a stored channel missing from it is unknown, not just unread. */
   channelsLoaded?: boolean;
+  /**
+   * The channels hold every one this job may name, so a stored one that they
+   * lack does not exist any more. The server then refuses every save.
+   */
+  channelsComplete?: boolean;
   /** Shown under each channel choice: the channel list failed to load (with Retry) or is not complete. */
   channelsNotice?: ReactNode;
+  /** The script and software lists: see `ActionsEditor`. */
+  actionLists?: Pick<ActionsEditorProps, 'scriptsLoaded' | 'softwareLoaded' | 'storedScripts' | 'storedSoftware' | 'scriptsNotice' | 'softwareNotice'>;
   softwareCatalog?: SoftwareCatalogItem[];
   /** Show the ownership-scope selector (create-only, partner-scope users). */
   showOwnerScope?: boolean;
@@ -260,7 +246,9 @@ export default function AutomationForm({
   scripts = [],
   notificationChannels = [],
   channelsLoaded = false,
+  channelsComplete = false,
   channelsNotice,
+  actionLists,
   softwareCatalog = [],
   showOwnerScope = false,
   ownerOrgId,
@@ -390,7 +378,10 @@ export default function AutomationForm({
       if ((condition.type === 'site' || condition.type === 'group') && condition.value) setValue(`conditions.${i}.value`, '');
     });
     values.actions.forEach((action, i) => {
-      if (foreign(action.scriptId)) setValue(`actions.${i}.scriptId`, '');
+      if (foreign(action.scriptId)) {
+        setValue(`actions.${i}.scriptId`, '');
+        setValue(`actions.${i}.parameters`, {});
+      }
       if (foreign(action.notificationChannelId)) setValue(`actions.${i}.notificationChannelId`, '');
       if (foreign(action.catalogId)) setValue(`actions.${i}.catalogId`, '');
     });
@@ -407,7 +398,7 @@ export default function AutomationForm({
   const watchOtherChannelIds = watch('otherFailureChannelIds');
   // Until the whole list is read, a channel it does not hold is named by its id alone.
   const unlistedChannel = (id: string) =>
-    (channelsLoaded ? t('automationForm.failure.notify.unknownChannel', { id }) : id);
+    (channelsLoaded ? t('automationForm.notInList', { name: id }) : id);
   const firstChannelUnlisted = Boolean(watchFailureChannelId)
     && !notificationChannels.some((channel) => channel.id === watchFailureChannelId);
   // A stored zone this browser does not know: it is asked for, not replaced.
@@ -424,7 +415,37 @@ export default function AutomationForm({
         ?? unlistedChannel(id),
     }));
 
+  const removedChannel = (id: string | undefined) =>
+    channelsComplete && Boolean(id) && !notificationChannels.some((channel) => channel.id === id);
+  const firstChannelRemoved = removedChannel(watchFailureChannelId);
+  // Set when Save found a script without a value it needs; the fields then say so until it is there.
+  const [parametersChecked, setParametersChecked] = useState(false);
+  const allScripts = [...scripts, ...(actionLists?.storedScripts ?? [])];
+  const problemsOf = (actions: ActionFormValues[]) => actionParameterProblems(actions, allScripts, t);
+  const parameterProblems = parametersChecked ? problemsOf(watch('actions')) : undefined;
+  /** What the server would refuse, or what would make each run fail: the field that says so, or null. */
+  const heldBy = (values: AutomationFormValues): string | null => {
+    const action = values.actions.findIndex((a) => a.type === 'send_notification' && removedChannel(a.notificationChannelId));
+    if (action >= 0) return `action-${action}-notification-channel`;
+    const [incomplete] = problemsOf(values.actions).keys();
+    if (incomplete !== undefined) {
+      setParametersChecked(true);
+      return `action-${incomplete}-script`;
+    }
+    if (values.onFailure !== 'notify') return null;
+    if (removedChannel(values.notifyOnFailureChannelId)) return 'automation-failure-channel';
+    const other = values.otherFailureChannelIds?.find(removedChannel);
+    return other ? `failure-channel-remove-${other}` : null;
+  };
+
   const isLoading = useMemo(() => loading ?? isSubmitting, [loading, isSubmitting]);
+  // The fields are locked until the refused save is over, and a locked one takes no focus.
+  const [heldField, setHeldField] = useState<{ id: string } | null>(null);
+  useEffect(() => {
+    if (!heldField || isLoading) return;
+    document.getElementById(heldField.id)?.focus();
+    setHeldField(null);
+  }, [heldField, isLoading]);
   // The server refuses a groups target with no group (either owner); say so
   // before saving rather than after.
   const emptyGroupsTargetBlocked = conditionMode === 'advanced'
@@ -434,7 +455,8 @@ export default function AutomationForm({
 
   const cronDescription = useMemo(() => {
     if (!watchCronExpression) return '';
-    return describeCron(watchCronExpression, t);
+    if (watchCronExpression.trim().split(/\s+/).length !== 5) return t('automationForm.cron.invalid');
+    return describeCron(watchCronExpression, t) ?? watchCronExpression;
   }, [t, watchCronExpression]);
 
   const target = conditionMode === 'advanced' ? automationTargetConfig : null;
@@ -473,8 +495,14 @@ export default function AutomationForm({
             return;
           }
         }
+        const held = heldBy(values);
+        if (held) {
+          setHeldField({ id: held });
+          return;
+        }
         await onSubmit?.({
           ...values,
+          actions: withActionAnswers(values.actions, allScripts),
           conditions: conditionMode === 'simple' ? (values.conditions ?? []) : values.conditions,
           targetConfig: conditionMode === 'advanced' ? automationTargetConfig : undefined
         });
@@ -944,6 +972,9 @@ export default function AutomationForm({
           notificationChannels={notificationChannels}
           channelsLoaded={channelsLoaded}
           channelsNotice={channelsNotice}
+          holdsRemovedChannels={channelsComplete}
+          parameterProblems={parameterProblems}
+          {...actionLists}
           softwareCatalog={softwareCatalog}
         />
       </div>
@@ -986,8 +1017,8 @@ export default function AutomationForm({
               id="automation-failure-channel"
               className="h-10 w-full rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
               data-testid="automation-failure-channel"
-              aria-invalid={Boolean(errors.notifyOnFailureChannelId)}
-              aria-describedby={errors.notifyOnFailureChannelId ? 'automation-failure-channel-error' : undefined}
+              aria-invalid={Boolean(errors.notifyOnFailureChannelId) || firstChannelRemoved}
+              aria-describedby={errors.notifyOnFailureChannelId || firstChannelRemoved ? 'automation-failure-channel-error' : undefined}
               {...register('notifyOnFailureChannelId')}
               // Controlled: the channels arrive after the stored choice does.
               value={watchFailureChannelId ?? ''}
@@ -1004,8 +1035,10 @@ export default function AutomationForm({
                 </option>
               ))}
             </select>
-            {errors.notifyOnFailureChannelId && (
-              <p id="automation-failure-channel-error" className="text-sm text-destructive">{errors.notifyOnFailureChannelId.message}</p>
+            {(errors.notifyOnFailureChannelId || firstChannelRemoved) && (
+              <p id="automation-failure-channel-error" data-testid="automation-failure-channel-error" className="text-sm text-destructive">
+                {firstChannelRemoved ? t('automationForm.channels.removedFailure') : errors.notifyOnFailureChannelId?.message}
+              </p>
             )}
             {channelsNotice}
             {otherFailureChannels.length > 0 && (
@@ -1015,8 +1048,10 @@ export default function AutomationForm({
                   {otherFailureChannels.map(({ id, name }) => (
                     <li key={id} className="flex items-center gap-2">
                       <span>{name}</span>
+                      {removedChannel(id) && <span className="text-destructive">{t('automationForm.channels.removedOther')}</span>}
                       <button
                         type="button"
+                        id={`failure-channel-remove-${id}`}
                         aria-label={t('automationForm.failure.notify.removeChannel', { name })}
                         onClick={() =>
                           setValue('otherFailureChannelIds', (watchOtherChannelIds ?? []).filter((other) => other !== id), { shouldDirty: true })

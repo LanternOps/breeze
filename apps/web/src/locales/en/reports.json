@@ -69,7 +69,8 @@
       }
     },
     "chartWidget": {
-      "noData": "No data available"
+      "noData": "No data available",
+      "readFailed": "This data could not be loaded"
     },
     "dashboardGrid": {
       "drag": "Drag",
@@ -1648,6 +1649,9 @@
       "ownerIneligible": "You can't own a report for these organizations: {{list}}",
       "ccTooMany": "Too many internal CC addresses (max {{max}}).",
       "otherOrgs": "other organizations"
+    },
+    "reportExport": {
+      "deviceGroups": "Device groups: {{names}}"
     }
   }
 }

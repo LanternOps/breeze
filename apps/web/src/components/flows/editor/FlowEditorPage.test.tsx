@@ -34,7 +34,7 @@ vi.mock('@/lib/permissions', () => ({
   usePermissions: () => ({ permissions: [], can: (r: string, a: string) => r === 'automations' && (a === 'read' || (a === 'write' && perms.write)) }),
 }));
 const authState = vi.hoisted(() => ({ user: { canManagePartnerWide: false } as { canManagePartnerWide?: boolean } }));
-vi.mock('../../../stores/auth', () => ({
+vi.mock('../../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   useAuthStore: (sel?: (s: unknown) => unknown) => (sel ? sel(authState) : authState),
   getJwtClaims: () => ({ scope: authState.user.canManagePartnerWide ? 'partner' : 'organization', partnerId: 'p1', orgId: null }),
   fetchWithAuth: vi.fn(),
@@ -117,6 +117,36 @@ beforeEach(() => {
   orgs.value = { organizations: [], currentOrgId: 'org-1', organizationsLoaded: true, error: null, fetchOrganizations: vi.fn() };
   api.validateFlowDraftDocument.mockResolvedValue(validation);
   api.getFlow.mockResolvedValue({ flow: flow(), validation });
+});
+
+describe('FlowEditorPage: a flow that could not be read', () => {
+  it.each([
+    ['a server fault', new ActionError('boom', 500)],
+    ['a network error', new TypeError('Failed to fetch')],
+  ])('%s offers a Retry that reads the flow again', async (_name, failure) => {
+    api.getFlow.mockRejectedValueOnce(failure);
+    render(<FlowEditorPage flowId={ID} />);
+    expect(await screen.findByTestId('flow-error')).toHaveTextContent('Could not load flows.');
+    fireEvent.click(screen.getByTestId('flow-error-action'));
+    expect(await screen.findByTestId('mock-form-name')).toHaveTextContent('Nightly cleanup');
+    expect(screen.queryByTestId('flow-error')).toBeNull();
+    expect(api.getFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    api.getFlow.mockRejectedValue(new ActionError('no', 403));
+    render(<FlowEditorPage flowId={ID} />);
+    expect(await screen.findByTestId('flow-forbidden')).toBeInTheDocument();
+    expect(screen.queryByTestId('flow-forbidden-retry')).toBeNull();
+    expect(screen.queryByTestId('flow-error')).toBeNull();
+  });
+
+  it('a missing flow is not found, with a way back', async () => {
+    api.getFlow.mockRejectedValue(new ActionError('gone', 404));
+    render(<FlowEditorPage flowId={ID} />);
+    expect(await screen.findByTestId('flow-not-found')).toBeInTheDocument();
+    expect(screen.getByTestId('flow-not-found-home')).toHaveAttribute('href', '/flows');
+  });
 });
 
 describe('FlowEditorPage', () => {

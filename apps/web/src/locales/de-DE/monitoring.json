@@ -17,6 +17,7 @@
     "description": "Überwachen Sie eine Bedingung, reagieren Sie auf dem Gerät, benachrichtigen Sie und eskalieren Sie, wenn sie wiederholt auftritt.",
     "new": "Neuer Monitor",
     "empty": "Noch keine Monitore.",
+    "emptyDescription": "Erstellen Sie einen Monitor, der eine Bedingung auf Ihren Geräten überwacht und eine Warnung auslöst, wenn sie erfüllt ist.",
     "columns": {
       "name": "Name",
       "kind": "Art",
@@ -43,14 +44,25 @@
       "codeValidationFailed": "Die gespeicherten Einstellungen sind nicht mehr gültig",
       "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
       "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
-      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt."
+      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "disableTitle_one": "Diesen Monitor deaktivieren?",
+      "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
+      "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
+      "attached_one": "{{formatted}} davon ist an Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+      "attached_other": "{{formatted}} davon sind an Richtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien.",
+      "disableTitle": "{{formatted}} Monitore deaktivieren?",
+      "attached": "{{formatted}} davon sind an Richtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien."
     },
     "builtIn": "Integriert",
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
       "title": "Empfohlen",
       "description": "Integrierte Monitore einer Richtlinie zuordnen."
-    }
+    },
+    "attachedOne_one": "Er ist an {{formatted}} Richtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
+    "attachedOne_other": "Er ist an {{formatted}} Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
+    "attachedOne": "Er ist an {{formatted}} Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
   },
   "lifecycle": {
     "autoResolveOn": "Ein",
@@ -87,7 +99,8 @@
     "errors": {
       "load": "Die Lebenszyklus-Standards konnten nicht geladen werden.",
       "save": "Die Lebenszyklus-Standards konnten nicht gespeichert werden."
-    }
+    },
+    "readOnlyOrg": "Sie haben keine Berechtigung, diese Standardwerte zu ändern."
   },
   "editor": {
     "attachedToPolicy": "Monitor erstellt und der Richtlinie zugeordnet",
@@ -257,6 +270,7 @@
       "scriptsFailed": "Die Skripte konnten nicht geladen werden.",
       "softwareFailed": "Die Softwaretitel konnten nicht geladen werden.",
       "aiAgentsFailed": "Die KI-Agenten konnten nicht geladen werden.",
+      "testDevicesFailed": "Die Geräte konnten nicht geladen werden.",
       "truncated": "Nur die ersten {{shown}} Einträge werden aufgeführt.",
       "unknownPolicy": "Unbekannte Eskalationsrichtlinie ({{id}})"
     }
@@ -432,6 +446,7 @@
     "detachConfirm": "Von {{policy}} lösen?",
     "errors": {
       "loadGroups": "Gerätegruppen konnten nicht geladen werden.",
+      "loadSites": "Standorte konnten nicht geladen werden.",
       "attach": "Monitor konnte nicht angehängt werden",
       "detach": "Monitor konnte nicht gelöst werden",
       "linkedFeature": "Die Monitore dieser Richtlinie stammen aus einer gemeinsamen Funktionsrichtlinie. Bearbeiten Sie diese oder wählen Sie eine andere Richtlinie.",
@@ -547,8 +562,11 @@
       "title": "Noch keine Aktivität",
       "body": "Dieser Monitor hat noch kein Gerät ausgewertet."
     },
+    "loadFailed": "Die Aktivität dieses Monitors konnte nicht geladen werden.",
     "episodes": {
       "title": "Episoden",
+      "empty": "Noch keine Episoden auf diesem Gerät.",
+      "loadFailed": "Die Episoden dieses Geräts konnten nicht geladen werden.",
       "endReason": {
         "recovered": "Erholt",
         "monitorDetached": "Monitor getrennt"
@@ -583,7 +601,7 @@
       "title": "Richtlinien mit Altregeln",
       "loading": "Richtlinien werden geladen…",
       "empty": "Keine Richtlinie enthält Inline-Alarmregeln, Überwachungen oder alarmausgelöste Automatisierungen.",
-      "error": "Die Richtlinien mit Legacy-Regeln konnten nicht geladen werden. Zum erneuten Versuch aktualisieren."
+      "error": "Die Richtlinien mit Legacy-Regeln konnten nicht geladen werden."
     },
     "title": "Konvertierung erforderlich",
     "description": "Inline-Alarmregeln, Dienst-/Prozessüberwachungen und alarmausgelöste Automatisierungen dieser Richtlinie wurden noch nicht in Monitore konvertiert. Beim Konvertieren wird die Quellzeile an Ort und Stelle stillgelegt; nichts wird gelöscht.",
@@ -643,6 +661,7 @@
       "undo": "Rückgängig",
       "more": "Mehr laden",
       "empty": "Kein Konvertierungsverlauf.",
+      "loadFailed": "Der Konvertierungsverlauf konnte nicht geladen werden.",
       "system": "Automatisches System",
       "unknownUser": "Unbekannter Benutzer",
       "reverted": "Rückgängig gemacht",

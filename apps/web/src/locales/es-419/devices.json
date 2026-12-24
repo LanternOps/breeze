@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Instalar Homebrew",
-        "message": "Instala Homebrew como el usuario que tiene la sesión iniciada, usando una copia fija y verificada por suma de comprobación del instalador oficial. Requiere una sesión de consola con permisos de administrador y una credencial de sudo activa o sin contraseña; de lo contrario, la instalación falla y el error se informa de vuelta.",
+        "message": "Instala Homebrew en {{hostname}} como el usuario que tiene la sesión iniciada, usando una copia fija y verificada por suma de comprobación del instalador oficial. Requiere una sesión de consola con permisos de administrador y una credencial de sudo activa o sin contraseña; de lo contrario, la instalación falla y el error se informa de vuelta.",
         "confirm": "Instalar Homebrew"
       },
       "restartAgent": {
@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} imagen de contenedor sin verificar",
       "imagesNotChecked_other": "{{count}} imágenes de contenedor sin verificar",
       "imagesBehind_one": "{{count}} imagen de contenedor desactualizada",
-      "imagesBehind_other": "{{count}} imágenes de contenedor desactualizadas"
+      "imagesBehind_other": "{{count}} imágenes de contenedor desactualizadas",
+      "notScanned": "Sin escanear"
     },
     "confirm": {
       "install": "Instalar",
@@ -2316,7 +2317,9 @@
     },
     "activePolicies": "Políticas activas",
     "emptyEvents": "No se registraron eventos periféricos para este dispositivo.",
+    "eventsLoadFailed": "No se pudieron cargar los eventos de periféricos",
     "emptyPolicies": "No hay políticas periféricas activas.",
+    "policiesLoadFailed": "No se pudieron cargar las políticas de periféricos",
     "eventTypes": {
       "blocked": "Bloqueado",
       "connected": "Conectado",
@@ -2348,7 +2351,7 @@
     "duration": "Duración: {{duration}}",
     "empty": "No se encontraron ejecuciones del libro de jugadas para este dispositivo.",
     "emptyHelp": "Los playbooks se pueden activar mediante Breeze AI para automatizar tareas de remediación.",
-    "loading": "Cargando el historial del libro de jugadas...",
+    "loadFailed": "No se pudo cargar el historial de playbooks",
     "noStepResults": "No se registraron resultados de pasos.",
     "rollbackExecuted": "Se ejecutó la reversión",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "No hay vulnerabilidades {{status}} en este dispositivo.",
     "errors": {
       "acceptRisk": "Aceptar el riesgo",
-      "load": "Cargar",
+      "load": "No se pudieron cargar las vulnerabilidades",
       "mitigate": "Mitigar",
       "reopen": "Reabrir",
       "scheduleRemediation": "No se pudo programar la corrección"
@@ -2791,6 +2794,13 @@
     "confirmRunOrgsUnknown": "¿{{action}}? Número de dispositivos: {{total}}. La lista no los mostró todos, por lo que pueden pertenecer a varias organizaciones.",
     "confirmScriptRun": "Confirmar ejecución del script",
     "emptyDescription": "Comience agregando su primer dispositivo. El instalador y la clave de inscripción se generan automáticamente.",
+    "filterChoices": {
+      "failed": "No se pudieron cargar estas opciones de filtro: {{names}}.",
+      "denied": "No tiene permiso para ver estas opciones de filtro: {{names}}.",
+      "orgs": "organizaciones",
+      "sites": "sitios",
+      "groups": "grupos de dispositivos"
+    },
     "gridView": "Vista de cuadrícula",
     "listView": "Vista de lista",
     "maintenanceVerb": {
@@ -2847,6 +2857,7 @@
       "restored": "Restaurado",
       "scriptQueueFailed": "No se pudo poner el script en cola",
       "scriptOutcomeNotKnown": "El servidor no respondió, por lo que no se sabe si el script se puso en cola. La lista de ejecuciones del script lo muestra.",
+      "scriptOutcomeNotKnownDevices": "El servidor no respondió, por lo que no se sabe en cuántos de los {{devices}} dispositivos se puso en cola el script. La lista de ejecuciones del script lo muestra.",
       "openScriptRuns": "Abrir la lista de ejecuciones",
       "scriptNotPermitted": "No tiene permiso para ejecutar scripts.",
       "scriptQueuedMany": "Script \"{{script}}\" en cola para {{count}} dispositivos",
@@ -2979,7 +2990,8 @@
     },
     "moreActions": "Más acciones",
     "listOptions": {
-      "collapseLinked": "Contraer perfiles inactivos vinculados"
+      "collapseLinked": "Contraer perfiles inactivos vinculados",
+      "showRemoved": "Mostrar dispositivos quitados"
     }
   },
   "filterAddDropdown": {
@@ -3006,7 +3018,7 @@
       "tags": "Etiquetas",
       "deviceRole": "Función del dispositivo",
       "lastUser": "Último usuario",
-      "isHeadless": "Sin interfaz",
+      "isHeadless": "Sin pantalla",
       "uptimeSeconds": "Tiempo de actividad (segundos)",
       "watchdogStatus": "Estado de vigilancia",
       "quarantinedAt": "En cuarentena en",
@@ -3018,7 +3030,7 @@
       "orgId": "Organización",
       "siteId": "Sitio",
       "groupId": "Grupo de dispositivos",
-      "daysSinceLastSeen": "Días desde la última vez que lo vimos",
+      "daysSinceLastSeen": "Días desde el último contacto",
       "daysSinceEnrolled": "Días desde que se inscribió",
       "patches": {
         "pending": "Necesita parches"
@@ -3420,7 +3432,7 @@
         "resume": "Reanudar sondeo",
         "disable": "Deshabilitar monitoreo SNMP",
         "disableTitle": "¿Deshabilitar el monitoreo SNMP?",
-        "disableMessage": "¿Detener las consultas SNMP de este activo? Las verificaciones de red se siguen administrando en Monitores.",
+        "disableMessage": "¿Detener las consultas SNMP de {{asset}}? Las verificaciones de red se siguen administrando en Monitores.",
         "checksTitle": "Comprobaciones de red",
         "noChecks": "No hay comprobaciones de red configuradas.",
         "addCheck": "Agregar comprobación",
@@ -3747,7 +3759,6 @@
     "empty": "No hay scripts disponibles",
     "emptySearch": "Ningún script coincide con su búsqueda",
     "errors": {
-      "fetch": "No se pudieron recuperar los scripts",
       "load": "No se pudieron cargar los scripts"
     },
     "generalCategory": "General",
@@ -4347,6 +4358,7 @@
     "targetSitePlaceholder": "Elija un sitio",
     "loadingSites": "Cargando sitios…",
     "noSites": "Esta organización no tiene sitios.",
+    "sitesFailed": "No se pudieron cargar los sitios de esta organización.",
     "noOrgs": "Ninguna organización puede recibir dispositivos.",
     "possession": "Confirmé por otro medio que este equipo pertenece a este cliente",
     "collisionHeading": "Ya existe un dispositivo con este nombre de host en ese sitio.",
@@ -4413,12 +4425,11 @@
     "never": "Nunca",
     "none": "Ninguno",
     "noDomain": "No se informó ningún dominio de AD",
-    "pageNote": "Agrupa solo los dispositivos de esta página: {{shown}} de {{total}} del informe.",
-    "onThisPage": "Dispositivos en esta página: {{shown}}",
-    "showDomain": "Mostrar los dispositivos de este dominio de todas las páginas",
+    "domainCount": "Dominios: {{shown}}, primero los de peor estado. Los dispositivos de una organización que no informan ningún dominio forman una sola fila.",
+    "openDevices": "{{domain}}, {{name}}: {{shown}}. Mostrar estos dispositivos",
+    "readFromPdc": "Leído del PDC",
     "domain": "Dominio de AD",
     "clearDomain": "Mostrar todos los dominios",
-    "pdcContext": "El PDC se muestra fijo como referencia y puede estar fuera de los filtros o la página seleccionados.",
     "pdcMissing": "El PDC no está registrado en el inventario al que tienes acceso. Puede estar fuera de tu alcance de acceso.",
     "exportCurrent": "Exportar CSV actual",
     "exportHistory": "Exportar CSV diario",
@@ -5585,6 +5596,7 @@
       "restore": "Restaurar",
       "permanentDelete": "Eliminar permanentemente",
       "connect": "Conectar",
+      "connectWith": "Conectar con…",
       "view": "Ver",
       "edit": "Editar",
       "reasons": {
@@ -5770,6 +5782,9 @@
     "notFoundDetail": "No se encontró el dispositivo. Es posible que se haya eliminado o que el enlace esté desactualizado.",
     "remoteToolsPolicy": "Herramientas remotas deshabilitadas por una política",
     "remoteToolsPolicyNamed": "Herramientas remotas deshabilitadas por la política \"{{name}}\"",
+    "checkingState": "Leyendo el estado actual del dispositivo…",
+    "notPossibleNow": "El estado actual del dispositivo ya no permite esta acción.",
+    "notStarted": "No se inició {{action}} en {{hostname}} porque pasaste a otra cosa mientras se leía su estado.",
     "actionBusy": "Todavía se está enviando otra acción. Vuelve a intentarlo en un momento.",
     "removalPending": "Este dispositivo ya se está quitando. Usa \"Deshacer\" para detenerlo."
   }

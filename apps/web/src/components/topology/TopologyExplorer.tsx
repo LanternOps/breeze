@@ -27,6 +27,7 @@ import TopologyConfiguration from './TopologyConfiguration';
 import MonitoringPolicyPanel from './MonitoringPolicyPanel';
 import RecentChangesPanel from './RecentChangesPanel';
 import { randomUuid } from '@/lib/randomUuid';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 const sameBoxes = (a: LayoutBox[], b: LayoutBox[]) => a.length === b.length && a.every((box, index) => {
   const other = b[index]!;
@@ -233,7 +234,7 @@ export default function TopologyExplorer({ siteId, siteName, focusNodeId, settin
   const notes = !graph || !render ? [] : [
     ...(overview && render.grouped ? render.site.unlinked.map((id) => <li key={`unlinked:${id}`} data-testid="topology-unlinked-note">{t('grouped.noObservedLink', { network: nodeLabel(id), primary: nodeLabel(render.site.primary) })}</li>) : []),
     ...(overview && render.grouped && !render.siteHasDeclarations && render.nodes.some((node) => node.kind === 'group' || node.kind === 'network') ? [<li key="declare" data-testid="topology-declare-hint">
-      {t('grouped.declareHint', { site: siteLabel })} <a className="text-primary underline underline-offset-4" href="/discovery#profiles">{t('grouped.declareHintLink')}</a></li>] : []),
+      {t('grouped.declareHint', { site: siteLabel })} <a className="text-primary underline underline-offset-4" href="/discovery#profiles" onClick={(event) => claimSamePageHashClick(event)}>{t('grouped.declareHintLink')}</a></li>] : []),
     ...(overview && presence && presence.ignoredDeclarations > 0 ? [<li key="ignored" data-testid="topology-ignored-declarations">{t('grouped.crossSite.ignoredDeclarations', { count: presence.ignoredDeclarations })}</li>] : []),
   ];
   // `data-layout-applied`: a layout result reached the canvas. Browser gates wait on it; the unsaved

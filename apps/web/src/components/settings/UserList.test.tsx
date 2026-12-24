@@ -14,7 +14,7 @@ const base: User = {
 };
 
 function renderRow(user: User) {
-  return render(<UserList users={[user]} currentUserId="admin-1" />);
+  return render(<UserList users={[user]} currentUserId="admin-1" onResetMfa={() => {}} />);
 }
 
 // RMM-QA-166 (D11): the Reset MFA action must key on `mfaProtected` — mfa_enabled
@@ -104,5 +104,53 @@ describe('UserList — whose users these are', () => {
     expect(screen.getByTestId('user-list-title').textContent?.trim()).toBe(title);
     expect(container).toHaveTextContent(text);
     expect(container).not.toHaveTextContent('your organization');
+  });
+});
+
+// #12683 — the list is shared with the organization record, where each action has its own grant.
+describe('UserList — actions follow their handlers', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+  afterEach(() => cleanup());
+
+  const invited: User = { ...base, status: 'invited', mfaProtected: true };
+
+  it('offers none without a handler', () => {
+    render(<UserList users={[invited]} />);
+    for (const id of ['user-list-invite', 'user-edit-user-1', 'user-remove-user-1', 'user-reset-mfa-user-1', 'user-resend-invite-user-1']) {
+      expect(screen.queryByTestId(id), id).toBeNull();
+    }
+  });
+
+  it('offers each one with its handler', () => {
+    const noop = () => {};
+    render(<UserList users={[invited]} onInvite={noop} onEdit={noop} onRemove={noop} onResetMfa={noop} onResendInvite={noop} />);
+    for (const id of ['user-list-invite', 'user-edit-user-1', 'user-remove-user-1', 'user-reset-mfa-user-1', 'user-resend-invite-user-1']) {
+      expect(screen.getByTestId(id), id).toBeInTheDocument();
+    }
+  });
+});
+
+describe('UserList — site access column', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+  afterEach(() => cleanup());
+
+  it('is there only when the rows carry a site reach', () => {
+    render(<UserList users={[base]} />);
+    expect(screen.queryByText('Site access')).toBeNull();
+  });
+
+  it.each([
+    [null, 'All sites'],
+    [['s1'], '1 site'],
+    [['s1', 's2'], '2 sites'],
+    [[], '0 sites'],
+  ])('%j reads "%s"', (siteIds, text) => {
+    render(<UserList users={[{ ...base, siteIds }]} />);
+    expect(screen.getByText('Site access')).toBeInTheDocument();
+    expect(screen.getByTestId('user-sites-user-1')).toHaveTextContent(text);
   });
 });

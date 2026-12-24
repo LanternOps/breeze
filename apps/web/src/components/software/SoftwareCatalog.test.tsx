@@ -3,13 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareCatalog from './SoftwareCatalog';
 import { fetchWithAuth } from '../../stores/auth';
+import { useOrgStore } from '../../stores/orgStore';
 import { putSelection, takeSelection } from '../../lib/selectionHandoff';
 
+const account = vi.hoisted(() => ({ user: undefined as { canManagePartnerWide?: boolean } | undefined }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   registerOrgIdProvider: vi.fn(),
   useAuthStore: Object.assign(
-    (selector: (s: unknown) => unknown) => selector({ tokens: null, user: undefined }),
+    (selector: (s: unknown) => unknown) => selector({ tokens: null, user: account.user }),
     { getState: () => ({ tokens: null }) },
   ),
 }));
@@ -25,9 +27,10 @@ vi.mock('./DeploymentWizard', () => ({
     initialCatalogId?: string;
     initialCatalogName?: string;
     initialDeviceIds?: string[];
+    changedPackage?: { id: string; name: string; vendor: string };
     onViewDeployment?: (id: string) => void;
   }) => (
-    <div data-testid="wizard" data-asked-name={props.initialCatalogName}>
+    <div data-testid="wizard" data-asked-name={props.initialCatalogName} data-changed-name={props.changedPackage?.name}>
       wizard:{props.initialCatalogId ?? 'none'};devices:
       {(props.initialDeviceIds ?? []).join('|') || 'none'}
       <button
@@ -48,28 +51,38 @@ vi.mock('./AddPackageModal', () => ({
   },
 }));
 vi.mock('./SoftwareVersionManager', () => ({
-  default: ({ catalogId, builtinReadOnly }: { catalogId: string; builtinReadOnly?: boolean }) => (
-    <div data-testid="version-manager-probe" data-builtin-readonly={String(Boolean(builtinReadOnly))}>
+  default: ({ catalogId, builtinReadOnly, canWrite }: { catalogId: string; builtinReadOnly?: boolean; canWrite?: boolean }) => (
+    <div data-testid="version-manager-probe" data-builtin-readonly={String(Boolean(builtinReadOnly))} data-can-write={String(canWrite)}>
       versions:{catalogId}
     </div>
   ),
 }));
 vi.mock('./DeploymentList', () => ({
-  default: (props: { onSelectDeployment?: (id: string) => void }) => (
+  default: (props: { onSelectDeployment?: (id: string, orgId?: string) => void }) => (
     <div data-testid="deployment-list-probe">
       <button
         type="button"
         data-testid="select-deployment"
-        onClick={() => props.onSelectDeployment?.('dep-7')}
+        onClick={() => props.onSelectDeployment?.('dep-7', 'org-1')}
       >
         select
       </button>
     </div>
   ),
 }));
+vi.mock('./fleetDeployment/FleetRequestView', () => ({
+  default: (props: { requestId: string; onSelectDeployment?: (id: string, orgId: string) => void }) => (
+    <div data-testid="fleet-request-probe">
+      request:{props.requestId}
+      <button type="button" data-testid="select-fleet-deployment" onClick={() => props.onSelectDeployment?.('dep-9', 'org-2')}>
+        select
+      </button>
+    </div>
+  ),
+}));
 vi.mock('./DeploymentProgress', () => ({
-  default: (props: { deploymentId: string; onBack?: () => void }) => (
-    <div data-testid="deployment-progress-probe">
+  default: (props: { deploymentId: string; orgId?: string; onBack?: () => void }) => (
+    <div data-testid="deployment-progress-probe" data-org={props.orgId}>
       progress:{props.deploymentId}
       <button type="button" data-testid="progress-back" onClick={() => props.onBack?.()}>
         back
@@ -97,6 +110,8 @@ vi.mock('../../lib/permissions', () => ({
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
+// The deployments are read for one organization.
+beforeEach(() => useOrgStore.setState({ currentOrgId: 'org-1', allOrgs: false } as never));
 
 const jsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -525,6 +540,270 @@ describe('SoftwareCatalog delete', () => {
   });
 });
 
+describe('SoftwareCatalog edit', () => {
+  const FULL = { ...ITEM, isManaged: false, websiteUrl: 'https://acme.example', iconUrl: null };
+  let rows: Row[];
+  let answer: (body: Row) => Response | Promise<Response>;
+  const patches = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    .map(([url, init]) => [url, JSON.parse(String(init?.body))]);
+  const dialog = () => screen.getByTestId('edit-package-dialog');
+  const type = (label: string, value: string) =>
+    fireEvent.change(within(dialog()).getByLabelText(label), { target: { value } });
+  const openFromCard = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit TestApp' }));
+    await screen.findByTestId('edit-package-dialog');
+  };
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    showToast.mockReset();
+    account.user = undefined;
+    perms.can = () => true;
+    rows = [FULL];
+    answer = (body) => {
+      rows = [{ ...rows[0], ...body }];
+      return jsonResponse({ data: rows[0] });
+    };
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === 'PATCH'
+        ? answer(JSON.parse(String(init.body)))
+        : jsonResponse(isCatalogRead(url) ? catalogAnswer(url, rows) : { data: null }));
+  });
+
+  it('sends only what was changed, for the organization of the package, and shows it in the list', async () => {
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    expect(screen.getByTestId('edit-package-save')).toBeDisabled();
+    type('Name', '  Test App ');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    expect(await screen.findByText('Test App')).toBeInTheDocument();
+    expect(patches()).toEqual([['/software/catalog/cat-1?orgId=org-1', { name: 'Test App' }]]);
+    expect(screen.queryByTestId('edit-package-dialog')).toBeNull();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success', message: expect.stringContaining('Test App') }));
+  });
+
+  it('leaves a stored text with outer blanks alone until it is changed', async () => {
+    rows = [{ ...FULL, description: 'Stored text\n' }];
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    expect(screen.getByTestId('edit-package-save')).toBeDisabled();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(patches()).toEqual([['/software/catalog/cat-1?orgId=org-1', { name: 'Test App' }]]));
+  });
+
+  it('offers every field of the route, and can empty the texts', async () => {
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Vendor', '');
+    type('Description', 'New text');
+    type('Category', 'media');
+    type('Website', 'https://acme.example/app');
+    type('Icon address', 'https://acme.example/icon.png');
+    fireEvent.click(within(dialog()).getByLabelText('Managed package'));
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(patches()).toEqual([['/software/catalog/cat-1?orgId=org-1', {
+      vendor: '', description: 'New text', category: 'media', websiteUrl: 'https://acme.example/app',
+      iconUrl: 'https://acme.example/icon.png', isManaged: true,
+    }]]));
+  });
+
+  it('shows the new values in the open record at once, before the list is read again', async () => {
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByText('TestApp'));
+    fireEvent.click(await screen.findByTestId('package-edit'));
+    await screen.findByTestId('edit-package-dialog');
+    const reads = listReads().length;
+    const read = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      isCatalogRead(String(url)) ? new Promise<Response>(() => {}) : read(url, init));
+    type('Name', 'Test App');
+    type('Description', 'New text');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    expect(await screen.findByRole('heading', { name: 'Test App' })).toBeInTheDocument();
+    expect(listReads().length).toBe(reads + 1);
+    expect(screen.queryByText('TestApp')).toBeNull();
+    expect(screen.getAllByText('New text')).toHaveLength(2);
+  });
+
+  it('gives an open deploy wizard the new name', async () => {
+    let send: () => void = () => {};
+    const saved = answer;
+    answer = (body) => new Promise<Response>((resolve) => { send = () => resolve(saved(body) as Response); });
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    act(() => {
+      window.location.hash = '#deploy=7d8e6a52-1111-4222-8333-944445555666';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const wizard = await screen.findByTestId('wizard');
+    await act(async () => { send(); });
+    expect(wizard).toHaveAttribute('data-changed-name', 'Test App');
+  });
+
+  it('refuses a missing name and an address that is no web address, and says that an address cannot be removed', async () => {
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', ' ');
+    expect(screen.getByTestId('edit-package-save')).toBeDisabled();
+    expect(dialog()).toHaveTextContent(/Name/);
+    type('Name', 'TestApp');
+    type('Website', 'javascript:alert(1)');
+    expect(dialog()).toHaveTextContent('Enter an address that starts with https:// or http://');
+    expect(screen.getByTestId('edit-package-save')).toBeDisabled();
+    type('Website', '');
+    expect(dialog()).toHaveTextContent(/can be changed, but not removed/);
+    expect(screen.getByTestId('edit-package-save')).toBeDisabled();
+    expect(patches()).toEqual([]);
+  });
+
+  it('says what a new name means for flows, tied to the field, and only while the name differs', async () => {
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    const name = within(dialog()).getByLabelText('Name');
+    expect(name).not.toHaveAccessibleDescription();
+    type('Vendor', 'Other');
+    expect(name).not.toHaveAccessibleDescription();
+    type('Name', 'Test App');
+    expect(name).toHaveAccessibleDescription(/Flows compare this name with the installed software\. While no installed software has the new name, a flow installs the package again on each run\./);
+    type('Name', 'TestApp');
+    expect(name).not.toHaveAccessibleDescription();
+  });
+
+  it('closes beside the dialog and with Escape only while nothing was changed', async () => {
+    render(<SoftwareCatalog />);
+    const beside = () => fireEvent.click(screen.getByRole('dialog').parentElement!);
+    const escape = () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    for (const leave of [beside, escape]) {
+      await openFromCard();
+      type('Description', 'New text');
+      leave();
+      expect(within(dialog()).getByLabelText('Description')).toHaveValue('New text');
+      type('Description', FULL.description as string);
+      leave();
+      expect(screen.queryByTestId('edit-package-dialog')).toBeNull();
+    }
+    await openFromCard();
+    type('Description', 'New text');
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByTestId('edit-package-dialog')).toBeNull();
+  });
+
+  it('stays open while it saves', async () => {
+    let send!: () => void;
+    const saved = answer;
+    answer = (body) => new Promise<Response>((resolve) => { send = () => resolve(saved(body) as Response); });
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('dialog').parentElement!);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(dialog()).toBeInTheDocument();
+    await act(async () => { send(); });
+    expect(screen.queryByTestId('edit-package-dialog')).toBeNull();
+  });
+
+  it('shows what a newer list says, not the saved edit', async () => {
+    answer = (body) => {
+      const mine = { ...rows[0], ...body };
+      // Somebody else changes the package before the list is read again.
+      rows = [{ ...mine, name: 'Newer Name' }];
+      return jsonResponse({ data: mine });
+    };
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    expect(await screen.findByText('Newer Name')).toBeInTheDocument();
+    expect(screen.queryByText('Test App')).toBeNull();
+  });
+
+  it('keeps the typed text and says why when the server refuses', async () => {
+    answer = () => jsonResponse({ error: 'No' }, false, 403);
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(within(dialog()).getByLabelText('Name')).toHaveValue('Test App');
+    expect(screen.getByTestId('edit-package-save')).toBeEnabled();
+  });
+
+  it('says that the result is not known when no answer came, and reads the library again', async () => {
+    answer = () => Promise.reject(new TypeError('Failed to fetch'));
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    const reads = listReads().length;
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringMatching(/not known/i) })));
+    await waitFor(() => expect(listReads().length).toBe(reads + 1));
+  });
+
+  it.each([
+    ['read alone', [], []],
+    ['write', ['write'], ['Add Package', 'Edit TestApp', 'Delete']],
+    ['execute', ['execute'], ['Bulk Deploy', 'Deploy', 'Deploy in the record']],
+  ])('offers what the account may do: %s', async (_name, granted, offered) => {
+    perms.can = (resource, action) => resource === 'devices' && ['read', ...granted].includes(action);
+    render(<SoftwareCatalog />);
+    const card = await screen.findByTestId(/^catalog-card-/);
+    const shown = (name: string, within_: HTMLElement) => within(within_).queryByRole('button', { name }) !== null;
+    const seen = ['Add Package', 'Bulk Deploy'].filter((name) => shown(name, document.body));
+    for (const name of ['Edit TestApp', 'Deploy']) if (shown(name, card)) seen.push(name);
+    fireEvent.click(screen.getByText('TestApp'));
+    const record = await screen.findByRole('dialog');
+    if (shown('Delete', record)) seen.push('Delete');
+    if (shown('Deploy', record)) seen.push('Deploy in the record');
+    expect(seen.sort()).toEqual([...offered].sort());
+    fireEvent.click(within(record).getByRole('button', { name: 'Versions' }));
+    expect(screen.getByTestId('version-manager-probe')).toHaveAttribute('data-can-write', String(granted.includes('write')));
+  });
+
+  it('shows no Edit without the permission to change software', async () => {
+    perms.can = (resource, action) => !(resource === 'devices' && action === 'write');
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByText('TestApp'));
+    await screen.findByRole('dialog');
+    expect(screen.queryByTestId('package-edit')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit TestApp' })).toBeNull();
+  });
+
+  it.each([
+    ['an integration package', { integrationProvider: 'huntress' }],
+    ['a package of an integration this page has no name for', { integrationProvider: 'bitdefender' }],
+    ['a Breeze package', { builtinPackageKey: 'controld_windows' }],
+  ])('shows no Edit for %s', async (_kind, extra) => {
+    rows = [{ ...FULL, orgId: null, partnerId: 'partner-1', ...extra }];
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByText('TestApp'));
+    await screen.findByRole('dialog');
+    expect(screen.queryByTestId('package-edit')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit TestApp' })).toBeNull();
+  });
+
+  it('says why a package shared by all organizations has no Edit, and offers it with the right to change it', async () => {
+    rows = [{ ...FULL, orgId: null, partnerId: 'partner-1' }];
+    account.user = { canManagePartnerWide: false };
+    const { unmount } = render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByText('TestApp'));
+    expect(await screen.findByTestId('package-edit-blocked')).toHaveTextContent(/only be changed by a full-access partner admin/i);
+    expect(screen.queryByTestId('package-edit')).toBeNull();
+    unmount();
+    account.user = { canManagePartnerWide: true };
+    render(<SoftwareCatalog />);
+    await openFromCard();
+    type('Name', 'Test App');
+    fireEvent.click(screen.getByTestId('edit-package-save'));
+    await waitFor(() => expect(patches()).toEqual([['/software/catalog/cat-1', { name: 'Test App' }]]));
+  });
+});
+
 const BUILTIN_ITEM = {
   id: 'builtin-huntress',
   name: 'Huntress EDR Agent',
@@ -712,6 +991,38 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     expect(window.location.hash).toBe('#deployments');
   });
 
+  it('keeps the filters of the deployment list in the address, also after a deployment was opened from it', async () => {
+    routeDeployments();
+    setHash('deployments&status=failed&page=2');
+    render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('select-deployment'));
+    expect(window.location.hash).toBe('#deployment=dep-7&org=org-1');
+    fireEvent.click(await screen.findByTestId('progress-back'));
+    expect(await screen.findByTestId('deployment-list-probe')).toBeInTheDocument();
+    expect(window.location.hash).toBe('#deployments&status=failed&page=2');
+  });
+
+  it('a deployment of a fleet request opens with its organization, again after a reload, and Back returns to the request', async () => {
+    routeDeployments();
+    setHash('fleet-request=req-1');
+    const first = render(<SoftwareCatalog />);
+    fireEvent.click(await screen.findByTestId('select-fleet-deployment'));
+    expect(await screen.findByTestId('deployment-progress-probe')).toHaveTextContent('progress:dep-9');
+    expect(screen.getByTestId('deployment-progress-probe')).toHaveAttribute('data-org', 'org-2');
+
+    // The address alone opens the same deployment.
+    const link = window.location.hash;
+    first.unmount();
+    setHash('');
+    setHash(link.slice(1));
+    render(<SoftwareCatalog />);
+    expect(await screen.findByTestId('deployment-progress-probe')).toHaveAttribute('data-org', 'org-2');
+
+    fireEvent.click(screen.getByTestId('progress-back'));
+    expect(await screen.findByTestId('fleet-request-probe')).toHaveTextContent('request:req-1');
+    expect(window.location.hash).toBe('#fleet-request=req-1');
+  });
+
   it('selecting a deployment in the list navigates to its progress view via the hash', async () => {
     routeDeployments();
     setHash('deployments');
@@ -723,7 +1034,7 @@ describe('SoftwareCatalog deployments tab (hash-driven)', () => {
     expect(await screen.findByTestId('deployment-progress-probe')).toHaveTextContent(
       'progress:dep-7',
     );
-    expect(window.location.hash).toBe('#deployment=dep-7');
+    expect(window.location.hash).toBe('#deployment=dep-7&org=org-1');
   });
 
   it('consumes #deploy=<ids> (#2866): opens the wizard with the devices pre-selected and clears the hash', async () => {

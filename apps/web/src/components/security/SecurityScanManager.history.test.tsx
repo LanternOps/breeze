@@ -104,6 +104,12 @@ describe('SecurityScanManager device display name (#14589)', () => {
   it('names the device by its display name in the pick list and the history', async () => {
     fetchWithAuth.mockImplementation(async (input: unknown) => {
       const url = String(input);
+      if (url.startsWith('/devices/options')) {
+        return ok({
+          data: [{ id: 'dev-1', hostname: 'Workstation 1', displayName: 'Front desk', osType: 'windows', status: 'online', siteId: 's', orgId: 'o' }],
+          page: { hasMore: false, nextCursor: null, total: 1, limit: 50 },
+        });
+      }
       if (url.startsWith('/security/status')) {
         return ok({ data: [{ deviceId: 'dev-1', deviceName: 'Workstation 1', deviceDisplayName: 'Front desk', os: 'windows', status: 'protected' }] });
       }
@@ -115,9 +121,30 @@ describe('SecurityScanManager device display name (#14589)', () => {
     render(<SecurityScanManager />);
 
     await screen.findByTestId('scan-history-outcome');
+    await screen.findByRole('checkbox', { name: /Front desk/ });
     expect(screen.getAllByText('Front desk').length).toBeGreaterThan(0);
     // The hostname is the second line of the history row and of the pick list.
     expect(screen.queryByRole('link', { name: 'Workstation 1' })).toBeNull();
     expect(screen.getAllByText('Workstation 1')).toHaveLength(2);
+  });
+});
+
+describe('SecurityScanManager active scans', () => {
+  it('says that a scan waits for its device, not that it runs', async () => {
+    mockScans([
+      { ...scan('s1', 'running', 0), finishedAt: null, waitingForDevice: true },
+      { ...scan('s2', 'running', 0), finishedAt: null, waitingForDevice: false },
+      { ...scan('s3', 'queued', 0), finishedAt: null, startedAt: null },
+    ]);
+    render(<SecurityScanManager />);
+
+    const waiting = await screen.findByTestId('scan-active-status-s1');
+    expect(waiting).toHaveTextContent('Waiting for the device');
+    expect(waiting).not.toHaveTextContent(/running/i);
+    expect(waiting.parentElement).not.toHaveTextContent('Started');
+    const running = screen.getByTestId('scan-active-status-s2');
+    expect(running).toHaveTextContent('Running');
+    expect(running.parentElement).toHaveTextContent('Started');
+    expect(screen.getByTestId('scan-active-status-s3')).toHaveTextContent('Queued');
   });
 });

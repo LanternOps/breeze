@@ -17,9 +17,9 @@ Open **CIS Benchmarks** from the Security section of the left sidebar. Summary c
 
 | Tab | What it shows |
 |-----|---------------|
-| **Compliance** | Every scanned device with its latest compliance score, searchable and filterable by OS |
-| **Baselines** | Configured baselines (benchmark, level, OS, schedule), with create/edit and an on-demand **Scan** action per baseline |
-| **Remediations** | A read-only, status-filterable log of remediation requests and their approval/execution state |
+| **Compliance** | Every scanned device with its latest compliance score, the lowest first, searchable by device or baseline and filterable by OS |
+| **Baselines** | Configured baselines (benchmark, level, OS, schedule), searchable by name, with create/edit and an on-demand **Scan** action per baseline |
+| **Remediations** | A log of remediation requests, searchable by check, device or baseline and filterable by status, with their approval/execution state |
 
 <Steps>
 1. From the **Baselines** tab, click **New Baseline**.
@@ -30,7 +30,7 @@ Open **CIS Benchmarks** from the Security section of the left sidebar. Summary c
 
 A partner-scope user can own a baseline **partner-wide** so it applies across every organization the partner manages.
 
-Requesting a remediation and approving or rejecting it are API-only today (see [Remediation](#remediation) below) -- the **Remediations** tab surfaces the resulting queue but has no request or decision buttons.
+Requesting a remediation is API-only today (see [Remediation](#remediation) below). The **Remediations** tab lists the resulting queue, and gives people with the `devices:execute` permission **Approve** and **Reject** on each request that waits for a decision. A person can reject their own request but not approve it.
 
 ---
 
@@ -183,6 +183,7 @@ GET /cis/baselines?osType=windows&active=true&limit=50
 | `orgId` | UUID | Filter by organization |
 | `osType` | string | Filter by OS type: `windows`, `macos`, `linux` |
 | `active` | boolean | Filter by active status |
+| `search` | string | Text to find in the baseline name, 1-100 characters, upper and lower case alike |
 | `limit` | integer | Results per page (1-200, default 100) |
 | `offset` | integer | Pagination offset |
 
@@ -214,13 +215,26 @@ Authorization: Bearer <token>
   If `deviceIds` is provided, every device must belong to the baseline's organization and match the baseline's `osType`. The API validates this before enqueuing the scan. The scan is dispatched through BullMQ and runs asynchronously on each target device.
 </Aside>
 
-The response includes the BullMQ job ID for tracking:
+The response includes the BullMQ job ID for tracking and the number of devices the scan was queued for:
 
 ```json
 {
   "message": "CIS scan queued",
   "jobId": "bullmq-job-id",
-  "baselineId": "baseline-uuid"
+  "baselineId": "baseline-uuid",
+  "deviceCount": 12
+}
+```
+
+When no device can be scanned, nothing is queued. The response is still `202`, with `jobId: null` and a reason:
+
+```json
+{
+  "message": "No CIS scan was queued: no device can be scanned with this baseline",
+  "reason": "no_eligible_devices",
+  "jobId": null,
+  "baselineId": "baseline-uuid",
+  "deviceCount": 0
 }
 ```
 
@@ -245,6 +259,8 @@ GET /cis/compliance?orgId=uuid&baselineId=uuid&minScore=0&maxScore=100&limit=100
 | `osType` | string | Filter by OS type: `windows`, `macos`, `linux` |
 | `minScore` | integer | Minimum compliance score (0-100) |
 | `maxScore` | integer | Maximum compliance score (0-100) |
+| `search` | string | Text to find in the device name and the baseline name, 1-100 characters, upper and lower case alike |
+| `sort` | string | `score` gives the lowest score first; without it, the newest result comes first |
 | `limit` | integer | Results per page (1-500, default 200) |
 | `offset` | integer | Pagination offset |
 
@@ -289,7 +305,8 @@ The response includes a summary and per-device results. Only the most recent sca
     "devicesAudited": 45,
     "averageScore": 87,
     "failingDevices": 12,
-    "compliantDevices": 33
+    "compliantDevices": 33,
+    "scanFailedDevices": 1
   },
   "pagination": {
     "limit": 200,
@@ -299,7 +316,9 @@ The response includes a summary and per-device results. Only the most recent sca
 }
 ```
 
-`averageScore` leaves out a scan that evaluated no checks: such a scan is stored with score 100, but nothing was measured. It is `null` when nothing is left to average, for example before the first scan. The page then says **Nothing scanned yet** instead of a score.
+The summary counts **devices**, over the active baselines: a device that fails two baselines is one failing device, and the results of a baseline that is switched off are not counted.
+
+A scan that failed or evaluated no check measured nothing. It is left out of `averageScore`, `devicesAudited` and `failingDevices`; its device is counted in `scanFailedDevices`, and its row has `score: null` and `scanFailure` with the `kind` (`failed` or `nothing_evaluated`) and the `reason`. The page shows **Scan failed** with the reason. `minScore` and `maxScore` match only results with a score. `averageScore` is `null` when nothing is left to average, for example before the first scan. The page then says **Nothing scanned yet** instead of a score.
 
 <Aside type="tip">
   Use the `minScore` and `maxScore` filters to focus on devices that need attention. For example, `maxScore=69` shows all devices with a D or F grade, while `minScore=90` shows only devices with an A grade.
@@ -444,6 +463,7 @@ GET /cis/remediations?status=pending_approval&deviceId=uuid&limit=50
 | `approvalStatus` | string | Filter by approval status: `pending`, `approved`, `rejected` |
 | `deviceId` | UUID | Filter by device |
 | `baselineId` | UUID | Filter by baseline |
+| `search` | string | Text to find in the check ID, the device name and the baseline name, 1-100 characters, upper and lower case alike |
 | `limit` | integer | Results per page (1-200, default 100) |
 | `offset` | integer | Pagination offset |
 

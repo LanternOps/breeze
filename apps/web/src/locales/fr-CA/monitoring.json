@@ -17,6 +17,7 @@
     "description": "Surveillez une condition, réagissez sur l’appareil, notifiez et escaladez lorsqu’elle persiste.",
     "new": "Nouveau moniteur",
     "empty": "Aucun moniteur pour l’instant.",
+    "emptyDescription": "Créez un moniteur pour surveiller une condition sur vos appareils et déclencher une alerte lorsqu’elle est remplie.",
     "columns": {
       "name": "Nom",
       "kind": "Type",
@@ -43,14 +44,25 @@
       "codeValidationFailed": "Les paramètres enregistrés ne sont plus valides",
       "deleteConfirm": "Supprimer {{formatted}} moniteurs? Leurs règles d'alerte et automatisations de réponse sont aussi supprimées.",
       "deleteConfirm_one": "Supprimer {{formatted}} moniteur? Sa règle d'alerte et son automatisation de réponse sont aussi supprimées.",
-      "deleteConfirm_other": "Supprimer {{formatted}} moniteurs? Leurs règles d'alerte et automatisations de réponse sont aussi supprimées."
+      "deleteConfirm_other": "Supprimer {{formatted}} moniteurs? Leurs règles d'alerte et automatisations de réponse sont aussi supprimées.",
+      "disableTitle_one": "Désactiver ce moniteur?",
+      "disableTitle_other": "Désactiver {{formatted}} moniteurs?",
+      "disableMessage": "Un moniteur désactivé ne déclenche aucune alerte tant qu'il n'est pas réactivé.",
+      "attached_one": "{{formatted}} d'entre eux est rattaché à des politiques : ses alertes s'arrêtent sur les appareils de ces politiques.",
+      "attached_other": "{{formatted}} d'entre eux sont rattachés à des politiques : leurs alertes s'arrêtent sur les appareils de ces politiques.",
+      "disableTitle": "Désactiver {{formatted}} moniteurs?",
+      "attached": "{{formatted}} d'entre eux sont rattachés à des politiques : leurs alertes s'arrêtent sur les appareils de ces politiques."
     },
     "builtIn": "Intégré",
     "builtInHint": "Fourni par Breeze. Modifiez les seuils, désactivez-le ou supprimez-le – il ne reviendra pas.",
     "recommended": {
       "title": "Recommandés",
       "description": "Rattachez les moniteurs intégrés à une politique."
-    }
+    },
+    "attachedOne_one": "Il est rattaché à {{formatted}} politique : ses alertes s'arrêtent sur les appareils de cette politique.",
+    "attachedOne_other": "Il est rattaché à {{formatted}} politiques : ses alertes s'arrêtent sur les appareils de ces politiques.",
+    "readOnly": "Vous n’avez pas l’autorisation de modifier les moniteurs.",
+    "attachedOne": "Il est rattaché à {{formatted}} politiques : ses alertes s'arrêtent sur les appareils de ces politiques."
   },
   "lifecycle": {
     "autoResolveOn": "Activé",
@@ -87,7 +99,8 @@
     "errors": {
       "load": "Impossible de charger les valeurs par défaut du cycle de vie.",
       "save": "Impossible d’enregistrer les valeurs par défaut du cycle de vie."
-    }
+    },
+    "readOnlyOrg": "Vous n’avez pas l’autorisation de modifier ces valeurs par défaut."
   },
   "editor": {
     "attachedToPolicy": "Moniteur créé et attaché à la politique",
@@ -257,6 +270,7 @@
       "scriptsFailed": "Impossible de charger les scripts.",
       "softwareFailed": "Impossible de charger les titres logiciels.",
       "aiAgentsFailed": "Impossible de charger les agents IA.",
+      "testDevicesFailed": "Impossible de charger les appareils.",
       "truncated": "Seules les {{shown}} premières entrées sont affichées.",
       "unknownPolicy": "Politique d’escalade inconnue ({{id}})"
     }
@@ -432,6 +446,7 @@
     "detachConfirm": "Détacher de {{policy}}?",
     "errors": {
       "loadGroups": "Impossible de charger les groupes d’appareils.",
+      "loadSites": "Impossible de charger les sites.",
       "attach": "Impossible de joindre le moniteur",
       "detach": "Impossible de détacher le moniteur",
       "linkedFeature": "Les moniteurs de cette politique proviennent d'une politique de fonctionnalité partagée. Modifiez cette politique ou choisissez-en une autre.",
@@ -547,8 +562,11 @@
       "title": "Aucune activité pour le moment",
       "body": "Ce moniteur n’a encore évalué aucun appareil."
     },
+    "loadFailed": "Impossible de charger l’activité de ce moniteur.",
     "episodes": {
       "title": "Épisodes",
+      "empty": "Aucun épisode sur cet appareil pour l’instant.",
+      "loadFailed": "Impossible de charger les épisodes de cet appareil.",
       "endReason": {
         "recovered": "Rétabli",
         "monitorDetached": "Moniteur détaché"
@@ -583,7 +601,7 @@
       "title": "Politiques avec règles héritées",
       "loading": "Chargement des politiques…",
       "empty": "Aucune politique ne porte de règles d'alerte intégrées, de surveillances ou d'automatisations déclenchées par alerte.",
-      "error": "Impossible de charger les politiques avec des règles héritées. Actualisez pour réessayer."
+      "error": "Impossible de charger les politiques avec des règles héritées."
     },
     "title": "Conversion requise",
     "description": "Les règles d'alerte intégrées, les surveillances de services/processus et les automatisations déclenchées par alerte de cette politique n'ont pas encore été converties en moniteurs. La conversion retire la ligne source sur place ; rien n'est supprimé.",
@@ -643,6 +661,7 @@
       "undo": "Annuler",
       "more": "Charger plus",
       "empty": "Aucun historique de conversion.",
+      "loadFailed": "Impossible de charger l’historique des conversions.",
       "system": "Système",
       "unknownUser": "Utilisateur inconnu",
       "reverted": "Annulée",

@@ -74,6 +74,7 @@ function friendly(t: TFunction, issue: FlowIssue): string {
     case 'forward_reference': return t('flowEditor.validation.forwardReference');
     case 'event_unknown': return t('flowEditor.validation.eventUnknown');
     case 'tool_not_found': return t('flowEditor.validation.toolNotFound');
+    case 'event_dispatch_not_durable': return t('enable.eventNotDurable');
     case 'notify_channel_not_owned': return t('flowEditor.validation.channelNotOwned');
     case 'reference_not_owned': return t('flowEditor.validation.referenceNotOwned');
     case 'device_not_owned': return t('flowEditor.validation.deviceNotOwned');

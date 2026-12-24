@@ -68,6 +68,6 @@ describe('FleetDeploymentOutcome', () => {
 
   it('links the software policy hint to software policies', () => {
     render(<FleetDeploymentOutcome organizations={[org('a', 'created')]} onRetry={noop} onViewRequest={noop} onStartNew={noop} />);
-    expect(screen.getByTestId('deployment-fleet-policy-link')).toHaveAttribute('href', '/software#policies');
+    expect(screen.getByTestId('deployment-fleet-policy-link')).toHaveAttribute('href', '/software-policies');
   });
 });

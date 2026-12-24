@@ -3,7 +3,9 @@ import { i18n } from '../lib/i18n';
 import { fetchWithAuth } from '@/stores/auth';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { extractApiError } from '../lib/apiError';
-import { UnknownOutcomeError, isUnknownOutcome } from '../lib/unknownOutcome';
+import { wasNeverSent } from '../lib/neverSent';
+import { scriptOutcomeNotKnown } from '../lib/scriptExecute';
+import { isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
 
@@ -425,7 +427,7 @@ export async function executeScript(
   if (runAs) body.runAs = runAs;
   if (targetSessionId != null) body.targetSessionId = targetSessionId;
 
-  const notKnown = () => new UnknownOutcomeError(i18n.t('devices:devicesPage.toasts.scriptOutcomeNotKnown'));
+  const notKnown = () => scriptOutcomeNotKnown(deviceIds.length);
   let response: Response;
   try {
     response = await fetchWithAuth(`/scripts/${scriptId}/execute`, {
@@ -434,7 +436,7 @@ export async function executeScript(
     });
   } catch (err) {
     // The session could not be renewed: the script was not asked for.
-    if (err instanceof Error && err.name.startsWith('Auth')) throw err;
+    if (wasNeverSent(err)) throw err;
     console.warn('[deviceActions] no answer to a script run', err);
     throw notKnown();
   }

@@ -15,6 +15,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useHashState } from '@/lib/useHashState';
 import { deviceScriptsViewHash, scriptsViewFromHash, type ScriptsView } from '@/lib/deviceScriptsLink';
 import { groupExecutionsByScript, outputExcerpt } from './scriptLatestResults';
+import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
@@ -383,7 +384,8 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
   // is the execution in the confirm dialog; `cancelSubmittingId` the one whose
   // request is in flight.
   const { can } = usePermissions();
-  const canCancel = can('scripts', 'execute');
+  // Asked for by Stop and by Run again.
+  const canRun = can('scripts', 'execute');
   const [confirmingCancel, setConfirmingCancel] = useState<ScriptExecution | null>(null);
   const [cancelSubmittingId, setCancelSubmittingId] = useState<string | null>(null);
 
@@ -521,7 +523,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
   };
 
   // #5318 — one cancel path shared with ScriptExecutionsPage; the API
-  // re-checks scripts:execute, so `canCancel` above is UX only.
+  // re-checks scripts:execute, so `canRun` above is UX only.
   const handleCancel = async (execution: ScriptExecution, graceSeconds: number) => {
     if (!execution.id) return;
     setCancelSubmittingId(execution.id);
@@ -584,7 +586,11 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
       parameters,
       runAs,
       tScripts('scriptExecutionsPage.errors.execute'),
-    );
+    ).catch((err: unknown) => {
+      // It may be running, and the message points to the runs. The message does not wait for them.
+      if (err instanceof UnknownOutcomeError) void fetchHistory(true);
+      throw err;
+    });
 
     if (data.targets.some(target => target.admission === 'admitted')) {
       await fetchHistory(true);
@@ -645,7 +651,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
           </td>
           <td className="px-4 py-3">
             <div className="flex items-center justify-end gap-1">
-              {canCancel && row.raw.id && row.executionStatus
+              {canRun && row.raw.id && row.executionStatus
                 && (CANCELLABLE_STATUSES.has(row.executionStatus) || row.executionStatus === 'cancelling') && (
                 <button
                   type="button"
@@ -867,7 +873,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
         const shownStatus = resolveEffectiveExecutionStatus(selectedStatus, selectedExecution.deliverBy);
         const config = executionDetailStatusConfig[shownStatus];
         const StatusIcon = config.icon;
-        const showStop = canCancel && !!selectedExecution.id
+        const showStop = canRun && !!selectedExecution.id
           && (CANCELLABLE_STATUSES.has(selectedStatus) || selectedStatus === 'cancelling');
         return (
         <Dialog
@@ -1025,7 +1031,7 @@ export default function DeviceScriptHistory({ deviceId, orgId, timezone, highlig
                     : tScripts('executionHistory.actions.stop')}
                 </button>
               )}
-              {selectedExecution.scriptId && (
+              {canRun && selectedExecution.scriptId && (
                 <button
                   type="button"
                   data-testid="device-script-run-again"

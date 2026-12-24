@@ -56,7 +56,7 @@
       "binding_drift": "En pausa porque cambió un script o destino preaprobado.",
       "delegator_inactive": "En pausa porque la persona en cuyo nombre se ejecuta ya no está activa.",
       "org_merged": "En pausa porque la organización se fusionó.",
-      "event_dispatch_not_durable": "En pausa porque la entrega de eventos no es duradera en este servidor."
+      "event_dispatch_not_durable": "En pausa porque este servidor no está configurado para entregar todos los eventos de forma fiable."
     }
   },
   "trigger": {
@@ -116,7 +116,8 @@
       "create_alert": "Generar una alerta"
     },
     "notify": {
-      "channel": "Canal: {{channel}}"
+      "channel": "Canal: {{channel}}",
+      "openDelivery": "Abrir la configuración de entrega"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -147,7 +148,8 @@
       },
       "offlineQueue": "Dispositivos sin conexión: en cola",
       "offlineSkip": "Dispositivos sin conexión: omitidos",
-      "alert": "Gravedad {{severity}}"
+      "alert": "Gravedad {{severity}}",
+      "scriptUnknown": "Un script que se eliminó o que usted no puede ver"
     }
   },
   "issues": {
@@ -205,7 +207,7 @@
     },
     "eventScope": "Los flujos por evento reaccionan a los eventos de la plataforma sin importar qué los causó, incluidas acciones de personas, de otros flujos o de automatizaciones. Revise el filtro del disparador antes de habilitar.",
     "missingPermissions": "Le faltan permisos que necesitan los pasos de este flujo:",
-    "eventNotDurable": "La entrega de eventos no es duradera en este servidor, por lo que los flujos por evento no se pueden habilitar por ahora.",
+    "eventNotDurable": "Este servidor no está configurado para entregar todos los eventos de forma fiable, por lo que un flujo que se inicia con un evento no se puede habilitar por ahora.",
     "confirm": "Habilitar flujo",
     "tier3Heading": "Pasos que requieren aprobación",
     "noTier3": "Ningún paso de este flujo requiere aprobación.",
@@ -247,6 +249,9 @@
   "runs": {
     "empty": "Aún no hay ejecuciones.",
     "emptyFiltered": "Ninguna ejecución coincide con este filtro.",
+    "newer_one": "{{count}} ejecución más reciente no se muestra.",
+    "newer_other": "{{count}} ejecuciones más recientes no se muestran.",
+    "showNewest": "Mostrar las ejecuciones más recientes",
     "status": {
       "queued": "En cola",
       "running": "En ejecución",
@@ -283,12 +288,23 @@
     },
     "filter": {
       "label": "Estado",
-      "all": "Todos los estados"
+      "all": "Todos los estados",
+      "unknown": "Estado desconocido"
     },
-    "loadFailed": "No se pudieron cargar las ejecuciones."
+    "scope": {
+      "limited": "Solo se muestran las ejecuciones de {{org}}.",
+      "limitedUnnamed": "Solo se muestran las ejecuciones de la organización seleccionada.",
+      "all": "Se muestran las ejecuciones de todas tus organizaciones.",
+      "showAll": "Mostrar todas las organizaciones",
+      "showOne": "Mostrar solo {{org}}",
+      "showOneUnnamed": "Mostrar solo la organización seleccionada"
+    },
+    "loadFailed": "No se pudieron cargar las ejecuciones.",
+    "refreshFailed": "No se pudo actualizar la lista. Muestra las ejecuciones de la última lectura."
   },
   "runDetail": {
     "title": "Ejecución del flujo",
+    "object": "ejecución del flujo",
     "back": "Volver a las ejecuciones",
     "awaitingApproval": "Esta ejecución está en pausa hasta que alguien apruebe un paso.",
     "openApprovals": "Abrir aprobaciones",
@@ -378,7 +394,8 @@
     "runStarted": "Ejecución iniciada",
     "runCancelled": "Ejecución cancelada",
     "draftSaved": "Borrador guardado",
-    "draftDeleted": "Borrador eliminado"
+    "draftDeleted": "Borrador eliminado",
+    "saved": "Flujo guardado"
   },
   "disable": {
     "title_one": "Desactivar flujo",
@@ -447,7 +464,6 @@
     "title": "Entregas recientes",
     "empty": "Aún no hay entregas.",
     "loadFailed": "No se pudieron cargar las entregas.",
-    "loadMore": "Cargar más",
     "hidden": "Los ID de entrega y los valores de organización están ocultos con tu nivel de acceso.",
     "columns": {
       "received": "Recibida",
@@ -940,7 +956,8 @@
         "notify": "Notificar",
         "notifyHelp": "Envía un aviso a los canales de abajo por cada dispositivo al que no se pudo enviar el script. Se envían como máximo 20 avisos por ejecución.",
         "notifySummaryHelp": "Envía un aviso a los canales de abajo por cada script que no se pudo enviar a todos los dispositivos, con cuántos dispositivos tuvieron éxito y cuántos fallaron.",
-        "noChannels": "Agrega un canal de notificación para usar Notificar."
+        "noChannels": "Agrega un canal de notificación para usar Notificar.",
+        "channelsFailed": "No se pudieron cargar los canales de notificación."
       },
       "triggers": {
         "triggers": "Desencadenadores",

@@ -481,7 +481,7 @@
       },
       "installHomebrew": {
         "title": "Installer Homebrew",
-        "message": "Installe Homebrew sous le compte de l’utilisateur actuellement connecté, à partir d’une copie figée et vérifiée par somme de contrôle de l’installateur officiel. Nécessite une session console avec des droits d’administrateur et une autorisation sudo active ou sans mot de passe; sinon, l’installation échoue et l’erreur est rapportée.",
+        "message": "Installe Homebrew sur {{hostname}} sous le compte de l’utilisateur actuellement connecté, à partir d’une copie figée et vérifiée par somme de contrôle de l’installateur officiel. Nécessite une session console avec des droits d’administrateur et une autorisation sudo active ou sans mot de passe; sinon, l’installation échoue et l’erreur est rapportée.",
         "confirm": "Installer Homebrew"
       },
       "restartAgent": {
@@ -2096,7 +2096,8 @@
       "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
       "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées",
       "imagesBehind_one": "{{count}} image de conteneur en retard",
-      "imagesBehind_other": "{{count}} images de conteneur en retard"
+      "imagesBehind_other": "{{count}} images de conteneur en retard",
+      "notScanned": "Non analysé"
     },
     "confirm": {
       "install": "Installer",
@@ -2316,7 +2317,9 @@
     },
     "activePolicies": "Politiques actives",
     "emptyEvents": "Aucun événement périphérique enregistré pour cet appareil.",
+    "eventsLoadFailed": "Impossible de charger les événements des périphériques",
     "emptyPolicies": "Aucune politique périphérique active.",
+    "policiesLoadFailed": "Impossible de charger les politiques des périphériques",
     "eventTypes": {
       "blocked": "Bloqué",
       "connected": "Connecté",
@@ -2348,7 +2351,7 @@
     "duration": "Durée : {{duration}}",
     "empty": "Aucune exécution de manuel de jeu trouvée pour cet appareil.",
     "emptyHelp": "Les playbooks peuvent être déclenchés via Breeze AI pour automatiser les tâches de remédiation.",
-    "loading": "Chargement de l’historique du playbook...",
+    "loadFailed": "Impossible de charger l’historique des playbooks",
     "noStepResults": "Aucun résultat de pas enregistré.",
     "rollbackExecuted": "Le retour en arrière a été exécuté",
     "status": {
@@ -2665,7 +2668,7 @@
     "emptyStatus": "Aucune vulnérabilité {{status}} sur cet appareil.",
     "errors": {
       "acceptRisk": "Acceptez le risque",
-      "load": "Charge",
+      "load": "Impossible de charger les vulnérabilités",
       "mitigate": "Atténuer",
       "reopen": "Réouverture",
       "scheduleRemediation": "Échec de la planification de la correction"
@@ -2791,6 +2794,13 @@
     "confirmRunOrgsUnknown": "{{action}} ? Nombre d’appareils : {{total}}. La liste ne les a pas tous affichés ; ils peuvent donc appartenir à plusieurs organisations.",
     "confirmScriptRun": "Confirmer l’exécution du script",
     "emptyDescription": "Commencez par ajouter votre premier appareil. L’installateur et la clé d’inscription sont générés automatiquement.",
+    "filterChoices": {
+      "failed": "Impossible de charger ces choix de filtre : {{names}}.",
+      "denied": "Vous n’avez pas l’autorisation de voir ces choix de filtre : {{names}}.",
+      "orgs": "organisations",
+      "sites": "sites",
+      "groups": "groupes d’appareils"
+    },
     "gridView": "Vue en grille",
     "listView": "Vue de liste",
     "maintenanceVerb": {
@@ -2847,6 +2857,7 @@
       "restored": "Restauré",
       "scriptQueueFailed": "Échec de la mise en file d'attente du script",
       "scriptOutcomeNotKnown": "Le serveur n’a pas répondu ; on ne sait donc pas si le script a été mis en file d’attente. La liste des exécutions du script l’indique.",
+      "scriptOutcomeNotKnownDevices": "Le serveur n’a pas répondu ; on ne sait donc pas sur combien des {{devices}} appareils le script a été mis en file d’attente. La liste des exécutions du script l’indique.",
       "openScriptRuns": "Ouvrir la liste des exécutions",
       "scriptNotPermitted": "Vous n’avez pas l’autorisation d’exécuter des scripts.",
       "scriptQueuedMany": "Script « {{script}} » mis en file d'attente pour {{count}} appareils",
@@ -2979,7 +2990,8 @@
     },
     "moreActions": "Plus d’actions",
     "listOptions": {
-      "collapseLinked": "Réduire les profils inactifs associés"
+      "collapseLinked": "Réduire les profils inactifs associés",
+      "showRemoved": "Afficher les appareils retirés"
     }
   },
   "filterAddDropdown": {
@@ -3018,7 +3030,7 @@
       "orgId": "Organisation",
       "siteId": "Site",
       "groupId": "Groupe de dispositifs",
-      "daysSinceLastSeen": "Jours depuis la dernière fois qu’on a vu",
+      "daysSinceLastSeen": "Jours depuis le dernier contact",
       "daysSinceEnrolled": "Jours depuis son inscription",
       "patches": {
         "pending": "Nécessite des correctifs"
@@ -3420,7 +3432,7 @@
         "resume": "Reprendre les interrogations",
         "disable": "Désactiver la surveillance SNMP",
         "disableTitle": "Désactiver la surveillance SNMP ?",
-        "disableMessage": "Arrêter les interrogations SNMP de cet actif ? Les vérifications réseau restent gérées dans Moniteurs.",
+        "disableMessage": "Arrêter les interrogations SNMP de {{asset}} ? Les vérifications réseau restent gérées dans Moniteurs.",
         "checksTitle": "Contrôles réseau",
         "noChecks": "Aucun contrôle réseau configuré.",
         "addCheck": "Ajouter un contrôle",
@@ -3747,7 +3759,6 @@
     "empty": "Aucun script disponible",
     "emptySearch": "Aucun script ne correspond à votre recherche",
     "errors": {
-      "fetch": "Impossible de récupérer les scripts",
       "load": "Impossible de charger des scripts"
     },
     "generalCategory": "Généralités",
@@ -4347,6 +4358,7 @@
     "targetSitePlaceholder": "Choisissez un site",
     "loadingSites": "Chargement des sites…",
     "noSites": "Cette organisation n'a aucun site.",
+    "sitesFailed": "Impossible de charger les sites de cette organisation.",
     "noOrgs": "Aucune organisation ne peut recevoir d'appareils.",
     "possession": "J'ai confirmé par un autre moyen que cette machine appartient à ce client",
     "collisionHeading": "Un appareil portant ce nom d'hôte existe déjà sur ce site.",
@@ -4413,12 +4425,11 @@
     "never": "Jamais",
     "none": "Aucun",
     "noDomain": "Aucun domaine AD signalé",
-    "pageNote": "Regroupe uniquement les appareils de cette page : {{shown}} sur {{total}} dans le rapport.",
-    "onThisPage": "Appareils sur cette page : {{shown}}",
-    "showDomain": "Afficher les appareils de ce domaine de toutes les pages",
+    "domainCount": "Domaines : {{shown}}, le pire état d’abord. Les appareils d’une organisation qui ne signalent aucun domaine forment une seule ligne.",
+    "openDevices": "{{domain}}, {{name}} : {{shown}}. Afficher ces appareils",
+    "readFromPdc": "Lu sur le PDC",
     "domain": "Domaine AD",
     "clearDomain": "Afficher tous les domaines",
-    "pdcContext": "Le PDC est épinglé à titre de référence et peut se trouver en dehors des filtres ou de la page sélectionnés.",
     "pdcMissing": "Le PDC n’est pas inscrit dans l’inventaire auquel vous avez accès. Il peut se trouver hors de votre périmètre d’accès.",
     "exportCurrent": "Exporter le CSV actuel",
     "exportHistory": "Exporter le CSV quotidien",
@@ -5585,6 +5596,7 @@
       "restore": "Restaurer",
       "permanentDelete": "Supprimer définitivement",
       "connect": "Se connecter",
+      "connectWith": "Se connecter avec…",
       "view": "Afficher",
       "edit": "Modifier",
       "reasons": {
@@ -5770,6 +5782,9 @@
     "notFoundDetail": "Appareil introuvable. Il a peut-être été supprimé, ou le lien n’est plus à jour.",
     "remoteToolsPolicy": "Outils à distance désactivés par une politique",
     "remoteToolsPolicyNamed": "Outils à distance désactivés par la politique « {{name}} »",
+    "checkingState": "Lecture de l’état actuel de l’appareil en cours…",
+    "notPossibleNow": "L’état actuel de l’appareil ne permet plus cette action.",
+    "notStarted": "{{action}} n’a pas été lancé pour {{hostname}}, car vous avez fait autre chose pendant la lecture de son état.",
     "actionBusy": "Une autre action est encore en cours d'envoi. Réessayez dans un instant.",
     "removalPending": "Cet appareil est déjà en cours de retrait. Utilisez « Annuler » pour l’arrêter."
   }

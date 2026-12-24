@@ -2,7 +2,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const fetchWithAuth = vi.fn();
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: (...a: unknown[]) => fetchWithAuth(...a) }));
 const navigateTo = vi.fn();
 vi.mock('@/lib/navigation', () => ({ navigateTo: (...a: unknown[]) => navigateTo(...a) }));
 import IncidentsPage from './IncidentsPage';
@@ -18,6 +18,7 @@ const findingRowWithLink = { ...findingRow, linkOut: 'https://huntress.io/portal
 beforeEach(() => {
   fetchWithAuth.mockReset();
   navigateTo.mockReset();
+  window.history.replaceState(null, '', '/incidents');
 });
 
 describe('IncidentsPage kind-filter select accessible name (#7156)', () => {
@@ -180,8 +181,8 @@ describe('IncidentsPage names the device (F2)', () => {
       ]),
     );
     render(<IncidentsPage />);
-    expect(await screen.findAllByRole('link', { name: 'Front desk' })).toHaveLength(2);
-    expect(screen.getAllByRole('link', { name: 'Front desk' })[0]).toHaveAttribute('href', `/devices/${D1}`);
+    expect(await screen.findAllByRole('link', { name: 'Front desk (WS-1)' })).toHaveLength(2);
+    expect(screen.getAllByRole('link', { name: 'Front desk (WS-1)' })[0]).toHaveAttribute('href', `/devices/${D1}`);
     expect(screen.getByRole('link', { name: 'WS-2' })).toHaveAttribute('href', `/devices/${D2}`);
     const lookups = fetchWithAuth.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/devices/options'));
     expect(lookups).toHaveLength(1);

@@ -8,13 +8,11 @@ import {
   type EdrDetectionStatus,
   type EdrSeverity,
 } from "@breeze/shared";
-import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
-import { ActionError } from "../../lib/runAction";
-import { showToast } from "../shared/Toast";
 import AccessDenied from "../shared/AccessDenied";
+import { ErrorState, MissingValue, StateRegion } from "../shared/states";
 import { FilterSelect } from "../shared/FilterSelect";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
@@ -24,8 +22,10 @@ import {
   type EdrStatusProviderSummary,
   type EdrStatusSummary,
 } from "../../lib/edrProviders";
-import { edrDetectionToIncident, promoteToIncident } from "../../lib/incidents";
+import { edrDetectionToIncident } from "../../lib/incidents";
 import { DeviceCell } from "../shared/list";
+import { severityLabel, threatStatusLabel } from "./securityLabels";
+import { usePromotion } from "./usePromotion";
 
 const PAGE_SIZE = 50;
 
@@ -50,10 +50,8 @@ function badgeClass(value: string, classes: Record<string, string>): string {
     : neutralBadge;
 }
 
-function formatWhen(value: string | null | undefined): string {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : formatDateTime(date);
+function When({ value }: { value: string | null | undefined }) {
+  return <>{formatDateTime(value, { fallback: "" }) || <MissingValue reason="notReported" />}</>;
 }
 
 function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
@@ -118,7 +116,7 @@ function StatusStrip({ p }: { p: EdrStatusProviderSummary }) {
           </dt>
           <dd className="font-medium">
             {p.lastDetectionSyncAt ? (
-              formatWhen(p.lastDetectionSyncAt)
+              <When value={p.lastDetectionSyncAt} />
             ) : (
               <span>{t("securityOtherEdr.never")}</span>
             )}
@@ -156,10 +154,7 @@ export default function OtherEdrDetectionList({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [promotingId, setPromotingId] = useState<string | null>(null);
-  const [alreadyPromoted, setAlreadyPromoted] = useState<Set<string>>(
-    () => new Set(),
-  );
+  const promotion = usePromotion("other-edr");
   const requestSeq = useRef(0);
 
   const providerKeys = useMemo(
@@ -206,30 +201,6 @@ export default function OtherEdrDetectionList({
     void load();
   }, [load]);
 
-  const promote = async (d: EdrDetectionDto) => {
-    setPromotingId(d.id);
-    try {
-      const { id } = await promoteToIncident(edrDetectionToIncident(d), {
-        suppressErrorToast: (s) => s === 409,
-      });
-      navigateTo(`/incidents/${id}`);
-    } catch (err) {
-      if (err instanceof ActionError && err.status === 409) {
-        setAlreadyPromoted((prev) => new Set(prev).add(d.id));
-      } else if (err instanceof ActionError && err.status === 401) {
-        return; // auth redirect handles it
-      } else if (!(err instanceof ActionError)) {
-        showToast({
-          type: "error",
-          message: t("securityOtherEdr.promoteFailed"),
-        });
-      }
-      // other ActionErrors were already toasted by runAction
-    } finally {
-      setPromotingId(null);
-    }
-  };
-
   if (errorKind === "denied") {
     return (
       <div
@@ -259,7 +230,7 @@ export default function OtherEdrDetectionList({
           <p className="text-sm text-muted-foreground">
             {loading
               ? t("securityOtherEdr.loading")
-              : t("securityOtherEdr.showing", { from, to, total })}
+              : !error && t("securityOtherEdr.showing", { from, to, total })}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -350,16 +321,15 @@ export default function OtherEdrDetectionList({
         </div>
       )}
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="other-edr-error"
-        >
-          {error}
-        </div>
-      )}
-
+      <StateRegion label={t("securityOtherEdr.title")}>
+      {error ? (
+        <ErrorState
+          title={t("securityOtherEdr.loadFailed")}
+          message={error}
+          onRetry={() => void load()}
+          testId="other-edr-error"
+        />
+      ) : (
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y">
           <thead className="bg-muted/40">
@@ -376,14 +346,14 @@ export default function OtherEdrDetectionList({
           <tbody className="divide-y">
             {loading ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-sm text-muted-foreground">
+                <td colSpan={7} data-state-loading="" className="px-4 py-8 text-center text-sm text-muted-foreground">
                   <span className="inline-flex items-center gap-2">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     {t("securityOtherEdr.loading")}
                   </span>
                 </td>
               </tr>
-            ) : rows.length === 0 && !error ? (
+            ) : rows.length === 0 ? (
               <tr>
                 <td
                   colSpan={7}
@@ -396,9 +366,7 @@ export default function OtherEdrDetectionList({
                 </td>
               </tr>
             ) : (
-              rows.map((d) => {
-                const promoted = d.promotedIncidentId;
-                return (
+              rows.map((d) => (
                   <tr key={d.id} data-testid={`other-edr-row-${d.id}`} className="text-sm">
                     <td className="px-4 py-3">
                       <span className="inline-flex rounded-full border bg-muted px-2.5 py-1 text-xs font-semibold">
@@ -415,7 +383,7 @@ export default function OtherEdrDetectionList({
                           badgeClass(d.severity, severityBadge),
                         )}
                       >
-                        {t(/* i18n-dynamic */ `securityOtherEdr.severities.${d.severity}`)}
+                        {severityLabel(d.severity, t)}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -425,7 +393,7 @@ export default function OtherEdrDetectionList({
                           badgeClass(d.status, statusBadge),
                         )}
                       >
-                        {t(/* i18n-dynamic */ `securityOtherEdr.statuses.${d.status}`)}
+                        {threatStatusLabel(d.status, t)}
                       </span>
                     </td>
                     <td className="px-4 py-3">
@@ -438,7 +406,7 @@ export default function OtherEdrDetectionList({
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-2">
-                          <span>{deviceDisplayLabel(d.deviceDisplayName, d.deviceName, "-")}</span>
+                          <span>{deviceDisplayLabel(d.deviceDisplayName, d.deviceName, "") || <MissingValue reason="notReported" />}</span>
                           {d.detached && (
                             <span
                               data-testid={`other-edr-detached-${d.id}`}
@@ -451,50 +419,32 @@ export default function OtherEdrDetectionList({
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatWhen(d.detectedAt)}
+                      <When value={d.detectedAt} />
                     </td>
                     <td className="px-4 py-3">
-                      {promoted ? (
-                        <a
-                          href={`/incidents/${promoted}`}
-                          data-testid={`other-edr-promoted-${d.id}`}
-                          className="text-xs font-medium text-primary hover:underline"
-                        >
-                          {t("securityOtherEdr.promoted")}
-                        </a>
-                      ) : alreadyPromoted.has(d.id) ? (
-                        <span
-                          data-testid={`other-edr-already-promoted-${d.id}`}
-                          className="text-xs text-muted-foreground"
-                        >
-                          {t("securityOtherEdr.alreadyPromoted")}
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          data-testid={`other-edr-promote-${d.id}`}
-                          onClick={() => void promote(d)}
-                          disabled={promotingId === d.id}
-                          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-                        >
-                          {promotingId === d.id && (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          )}
-                          {t("securityOtherEdr.promoteToIncident")}
-                        </button>
-                      )}
+                      {promotion.renderAction({
+                        id: d.id,
+                        incidentId: d.promotedIncidentId,
+                        request: () => ({
+                          id: d.id,
+                          threat: d.threatName ?? d.title,
+                          device: deviceDisplayLabel(d.deviceDisplayName, d.deviceName, ""),
+                          input: edrDetectionToIncident(d),
+                        }),
+                      })}
                     </td>
                   </tr>
-                );
-              })
+              ))
             )}
           </tbody>
         </table>
       </div>
+      )}
+      </StateRegion>
 
       <div className="flex items-center justify-between">
         <p className="text-xs text-muted-foreground">
-          {t("securityOtherEdr.showing", { from, to, total })}
+          {!error && t("securityOtherEdr.showing", { from, to, total })}
         </p>
         <div className="flex gap-2">
           <button
@@ -517,6 +467,7 @@ export default function OtherEdrDetectionList({
           </button>
         </div>
       </div>
+      {promotion.dialog}
     </div>
   );
 }

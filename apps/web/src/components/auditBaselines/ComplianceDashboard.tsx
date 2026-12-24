@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Monitor, CheckCircle2, AlertTriangle, BarChart3 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import { EmptyState, readBody, ReadRegion, useRead } from '../shared/states';
+import HashLink from '../shared/HashLink';
 import { useOrgStore } from '../../stores/orgStore';
 
 type BaselineSummary = {
@@ -43,69 +44,48 @@ function scoreBarColor(score: number): string {
   return 'bg-red-500';
 }
 
+async function loadCompliance(url: string): Promise<ComplianceData> {
+  const body = await readBody<ComplianceData | null>(await fetchWithAuth(url));
+  if (typeof body?.totalDevices !== 'number') throw new Error('The compliance summary came without its numbers');
+  return body;
+}
+
 export default function ComplianceDashboard() {
   const { t } = useTranslation('security');
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const [data, setData] = useState<ComplianceData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const read = useRead(`/audit-baselines/compliance?${new URLSearchParams(currentOrgId ? { orgId: currentOrgId } : {})}`, loadCompliance);
+  return (
+    <ReadRegion
+      read={read}
+      label={t('auditBaselinesAuditBaselinesPage.tabs.dashboard')}
+      errorTitle={t('auditBaselinesComplianceDashboard.messages.fetchFailed')}
+      layout="cards"
+      testId="audit-baselines-compliance"
+    >
+      {(data) => <Compliance data={data} />}
+    </ReadRegion>
+  );
+}
 
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(undefined);
-      const params = new URLSearchParams();
-      if (currentOrgId) params.set('orgId', currentOrgId);
-      const response = await fetchWithAuth(`/audit-baselines/compliance?${params.toString()}`);
-      if (!response.ok) throw new Error(t('auditBaselinesComplianceDashboard.messages.fetchFailed'));
-      const json = await response.json();
-      setData(json);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesComplianceDashboard.messages.genericError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [currentOrgId]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  if (loading) {
+function Compliance({ data }: { data: ComplianceData }) {
+  const { t } = useTranslation('security');
+  if (data.totalDevices === 0) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('auditBaselinesComplianceDashboard.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={fetchData}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('auditBaselinesComplianceDashboard.actions.tryAgain')}
-        </button>
-      </div>
-    );
-  }
-
-  if (!data || data.totalDevices === 0) {
-    return (
-      <div className="rounded-lg border bg-card p-8 text-center shadow-xs">
-        <BarChart3 className="mx-auto h-10 w-10 text-muted-foreground" />
-        <h3 className="mt-4 text-sm font-semibold">{t('auditBaselinesComplianceDashboard.empty.title')}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t('auditBaselinesComplianceDashboard.empty.description')}
-        </p>
-      </div>
+      <EmptyState
+        icon={<BarChart3 className="h-7 w-7" />}
+        title={t('auditBaselinesComplianceDashboard.empty.title')}
+        description={t('auditBaselinesComplianceDashboard.empty.description')}
+        action={
+          <HashLink
+            hash="baselines"
+            data-testid="audit-baselines-open-list"
+            className="inline-flex items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:opacity-90"
+          >
+            {t('auditBaselinesComplianceDashboard.empty.action')}
+          </HashLink>
+        }
+        testId="audit-baselines-dashboard-empty"
+      />
     );
   }
 

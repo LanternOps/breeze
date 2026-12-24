@@ -2,9 +2,10 @@
 import '@/lib/i18n';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { expectEntityChoices, pickEntity, pickedEntity } from '../../configurationPolicies/featureTabs/entityPickerTestUtils';
 
 const net = vi.hoisted(() => ({ fetchWithAuth: vi.fn() }));
-vi.mock('../../../stores/auth', async () => ({ ...(await vi.importActual<object>('../../../stores/auth')), fetchWithAuth: net.fetchWithAuth }));
+vi.mock('../../../stores/auth', async () => ({ registerOrgIdProvider: vi.fn(), ...(await vi.importActual<object>('../../../stores/auth')), fetchWithAuth: net.fetchWithAuth }));
 const nav = vi.hoisted(() => ({ navigateTo: vi.fn().mockResolvedValue('soft') }));
 vi.mock('@/lib/navigation', () => nav);
 vi.mock('../../../stores/featuresStore', () => ({ useFlowsGate: () => ({ enabled: true, loaded: true }) }));
@@ -70,10 +71,11 @@ beforeEach(() => {
   });
 });
 
-const fill = async (script = scriptOf(A)) => {
+const script = () => screen.getByTestId('flow-form-action-0-script');
+/** The script's name is the same for each organization: its id tells which one was sent. */
+const fill = async (name = 'Clean') => {
   fireEvent.change(await screen.findByTestId('flow-form-name'), { target: { value: 'Nightly' } });
-  await waitFor(() => expect(screen.getByTestId('flow-form-action-0-script').querySelector(`option[value="${script}"]`)).not.toBeNull());
-  fireEvent.change(screen.getByTestId('flow-form-action-0-script'), { target: { value: script } });
+  await pickEntity(script(), name);
 };
 const save = () => fireEvent.click(screen.getByTestId('flow-editor-save'));
 
@@ -90,7 +92,7 @@ describe('a new flow opened for one organization, and the header goes to another
     await header(B);
     expect(screen.getByTestId('new-record-org-elsewhere')).toHaveTextContent('Acme');
     expect(screen.getByTestId('flow-editor-org')).toHaveValue(A);
-    expect(screen.getByTestId('flow-form-action-0-script')).toHaveValue(scriptOf(A));
+    expect(pickedEntity(script())).toBe('Clean');
     act(() => { document.dispatchEvent(new Event('visibilitychange')); }); // the lists are read again
     await waitFor(() => expect(reads('/scripts')).toEqual([A]));
     expect(reads('/alerts/channels')).toEqual([A]);
@@ -134,8 +136,8 @@ describe('a new flow opened for one organization, and the header goes to another
     fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: B } });
     expect(screen.queryByTestId('new-record-org-elsewhere')).toBeNull();
     expect(await screen.findByTestId('flow-form-target-unset')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByTestId('flow-form-action-0-script')).toHaveValue(''));
-    await fill(scriptOf(B));
+    await waitFor(() => expect(pickedEntity(script())).toBe('Select a script...'));
+    await fill();
     fireEvent.click(screen.getByTestId('flow-form-target-pick-all'));
     save();
     await waitFor(() => expect(created()).toHaveLength(1));
@@ -176,7 +178,7 @@ describe('a new flow opened with all organizations in view', () => {
   it('does not take the organization the header goes to: it still asks', async () => {
     useOrgStore.setState({ currentOrgId: null, allOrgs: true });
     render(<FlowEditorPage />);
-    await fill(SHARED);
+    await fill('Everywhere');
     fireEvent.click(screen.getByTestId('flow-form-target-pick-all'));
     await header(B);
     expect(screen.getByTestId('flow-editor-org')).toHaveValue('');
@@ -189,17 +191,16 @@ describe('a new flow opened with all organizations in view', () => {
     useOrgStore.setState({ currentOrgId: null, allOrgs: true });
     render(<FlowEditorPage />);
     await screen.findByTestId('flow-form-name');
-    const options = () => [...screen.getByTestId('flow-form-action-0-script').querySelectorAll('option')].slice(1).map((o) => o.textContent);
-    await waitFor(() => expect(options()).toEqual(['Everywhere', 'Clean · Acme', 'Clean · Globex']));
+    await expectEntityChoices(script(), ['Everywhere', 'Clean · Acme', 'Clean · Globex']);
     fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: B } });
-    await waitFor(() => expect(options()).toEqual(['Everywhere', 'Clean']));
+    await expectEntityChoices(script(), ['Everywhere', 'Clean']);
     expect(reads('/scripts').at(-1)).toBe(B);
   });
 
   it.each([['siteId', true], ['orgId', true], ['groupId', true], ['osType', false]])('another organization and a filter on %s: unset is %s', async (field, unset) => {
     useOrgStore.setState({ currentOrgId: null, allOrgs: true });
     render(<FlowEditorPage />);
-    await fill(SHARED);
+    await fill('Everywhere');
     fireEvent.change(screen.getByTestId('flow-editor-org'), { target: { value: A } });
     fireEvent.click(screen.getByTestId('flow-editor-tab-document'));
     const doc = document_();
@@ -234,7 +235,7 @@ describe('who a new flow is for, while that is not known', () => {
     right(true);
     useOrgStore.setState({ currentOrgId: null, allOrgs: true });
     render(<FlowEditorPage />);
-    await fill(SHARED);
+    await fill('Everywhere');
     fireEvent.click(screen.getByTestId('flow-form-target-pick-all'));
     save();
     expect(await screen.findByTestId('flow-editor-owner-unset')).toBeInTheDocument();

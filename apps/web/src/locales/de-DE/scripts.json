@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Die Automatisierung konnte nicht abgerufen werden",
+      "fetch": "Der Auftrag konnte nicht geladen werden",
       "generic": "Es ist ein Fehler aufgetreten",
-      "save": "Die Automatisierung konnte nicht gespeichert werden",
+      "save": "Der Auftrag konnte nicht gespeichert werden",
       "invalidTarget": "Das Geräteziel ist ungültig: {{detail}}"
     },
-    "loading": "Automatisierung wird geladen...",
+    "loading": "Auftrag wird geladen...",
     "breadcrumb": {
       "automations": "Aufträge",
-      "new": "Neue Automatisierung",
-      "edit": "Automatisierung bearbeiten"
+      "new": "Neuer Auftrag",
+      "edit": "Auftrag bearbeiten"
     },
     "title": {
-      "create": "Erstellen Sie Automatisierung",
-      "edit": "Automatisierung bearbeiten"
+      "create": "Auftrag erstellen",
+      "edit": "Auftrag bearbeiten"
     },
     "description": {
-      "create": "Erstellen Sie einen automatisierten Workflow mit Auslösern, Bedingungen und Aktionen.",
-      "edit": "Ändern Sie die Automatisierungskonfiguration."
+      "create": "Erstellen Sie einen Auftrag mit Auslöser, Bedingungen und Aktionen.",
+      "edit": "Ändern Sie, was der Auftrag tut und wann er läuft."
     },
     "managed": {
       "title": "Von KI-Agent verwaltet",
-      "description": "Diese Automatisierung wird von ihrem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten."
+      "description": "Dieser Auftrag wird von seinem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten."
     },
     "actions": {
-      "create": "Erstellen Sie Automatisierung",
+      "create": "Auftrag erstellen",
       "saveChanges": "Änderungen speichern",
       "backToAutomations": "Zurück zu Jobs"
-    }
+    },
+    "saved": "Auftrag „{{name}}“ gespeichert"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "Wert ist erforderlich",
-      "nameRequired": "Automatisierungsname ist erforderlich",
+      "nameRequired": "Der Name des Auftrags ist erforderlich",
       "actionRequired": "Es ist mindestens eine Aktion erforderlich",
       "failureChannelRequired": "„Stoppen und benachrichtigen“ braucht einen Kanal. Wählen Sie einen aus oder nehmen Sie oben eine andere Option."
     },
@@ -139,13 +140,12 @@
         "label": "Stoppen und benachrichtigen",
         "description": "Wenn eine Aktion auf einem Gerät nicht gestartet werden kann, laufen die übrigen Aktionen auf diesem Gerät nicht, und der Kanal unten wird informiert.",
         "alsoNotified": "Ebenfalls benachrichtigt:",
-        "unknownChannel": "Unbekannter Kanal ({{id}})",
         "removeChannel": "{{name}} nicht mehr benachrichtigen"
       },
       "meaning": "Nur eine Aktion, die nicht gestartet oder gesendet werden kann, gilt als fehlgeschlagen. Wird eine Aktion wegen eines Wartungsfensters, eines nicht unterstützten Systems oder einer bereits aktuellen Version übersprungen, gilt sie nicht als fehlgeschlagen, und was eine Aktion danach auf dem Gerät tut, stoppt nichts und benachrichtigt niemanden."
     },
     "actions": {
-      "saveAutomation": "Automatisierung speichern",
+      "saveAutomation": "Auftrag speichern",
       "copyUrl": "URL kopieren",
       "addCondition": "Bedingung hinzufügen",
       "addAction": "Aktion hinzufügen",
@@ -154,12 +154,12 @@
     "scope": {
       "title": "Umfang",
       "allOrganizations": "Alle Organisationen",
-      "partnerWide": "(Partnerweite Automatisierung)",
+      "partnerWide": "(partnerweiter Auftrag)",
       "organizationOnly": "Nur diese Organisation",
       "orgUnset": "Wählen Sie vor dem Speichern die Organisation, zu der dieser Auftrag gehört."
     },
     "fields": {
-      "name": "Automatisierungsname",
+      "name": "Name des Auftrags",
       "cronExpression": "Cron-Ausdruck",
       "eventType": "Ereignistyp",
       "webhookUrl": "Webhook URL",
@@ -224,8 +224,17 @@
     "partnerTargetBlocked": "Diese partnerweite Automatisierung zielt auf bestimmte Geräte oder Gerätegruppen einer Organisation, was nicht unterstützt wird. Entfernen Sie diese oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte, die Gerätegruppen des Partners oder einen erweiterten Filter.",
     "groupsTargetEmpty": "Wählen Sie mindestens eine Gerätegruppe aus oder ändern Sie das Ziel vor dem Speichern auf Alle Geräte oder einen erweiterten Filter.",
     "channels": {
-      "loadFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden."
-    }
+      "loadFailed": "Die Benachrichtigungskanäle konnten nicht geladen werden.",
+      "removedAction": "Dieser Benachrichtigungskanal existiert nicht mehr. Wählen Sie einen anderen oder entfernen Sie die Aktion, bevor Sie speichern.",
+      "removedFailure": "Dieser Benachrichtigungskanal existiert nicht mehr. Wählen Sie einen anderen, bevor Sie speichern.",
+      "removedOther": "Existiert nicht mehr: Entfernen Sie ihn vor dem Speichern."
+    },
+    "lists": {
+      "reading": "Weitere Einträge werden gelesen: bisher {{shown}} von {{total}}.",
+      "failedPart": "Nur {{shown}} von {{total}} Einträgen konnten gelesen werden. Die übrigen stehen hier nicht zur Auswahl.",
+      "changed": "Die Liste hat sich beim Lesen geändert. Ein Eintrag kann fehlen."
+    },
+    "notInList": "{{name}} (nicht in der Liste)"
   },
   "automationList": {
     "elevated": "Erhöhte Rechte",
@@ -235,9 +244,9 @@
       "hoursAgo": "Vor {{count}}h",
       "daysAgo": "Vor {{count}}d"
     },
-    "title": "Automatisierungen",
-    "summary": "{{shown}} von {{total}} Automatisierungen",
-    "searchPlaceholder": "Automatisierungen suchen...",
+    "title": "Aufträge",
+    "summary": "{{shown}} von {{total}} Aufträgen",
+    "searchPlaceholder": "Aufträge suchen...",
     "filters": {
       "allTriggers": "Alle Auslöser",
       "allStatus": "Alle Status",
@@ -254,20 +263,41 @@
       "trigger": "Auslöser",
       "lastRun": "Letzter Lauf"
     },
-    "empty": "Keine Automatisierungen gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
-    "partnerWideTitle": "Partnerweite Automatisierung – gilt für jedes Unternehmen",
+    "empty": "Keine Aufträge gefunden. Versuchen Sie, Ihre Suche oder Filter anzupassen.",
+    "read": {
+      "reading": "Aufträge werden gelesen: bisher {{read}} von {{total}}.",
+      "limit": "Die {{read}} zuletzt geänderten von {{total}} Aufträgen. Suche, Tabs und Filter suchen nur in diesen.",
+      "monitors": "{{count}} davon gehören zu einem Monitor und stehen nicht in dieser Liste.",
+      "monitors_one": "{{count}} davon gehört zu einem Monitor und steht nicht in dieser Liste.",
+      "monitors_other": "{{count}} davon gehören zu einem Monitor und stehen nicht in dieser Liste.",
+      "failed": "Nur {{read}} von {{total}} Aufträgen konnten gelesen werden. Suche, Tabs und Filter suchen nur in diesen.",
+      "changed": "Die Liste hat sich beim Lesen geändert. Ein Auftrag kann fehlen.",
+      "emptySoFar": "Kein Treffer in den bisher gelesenen {{read}} Aufträgen. Der Rest wird noch gelesen.",
+      "emptyPart": "Kein Treffer in den {{read}} gelesenen Aufträgen. In den übrigen kann es einen geben."
+    },
+    "partnerWideTitle": "Partnerweiter Auftrag: gilt für jedes Unternehmen",
     "allOrgs": "Partnerweit",
     "managedByAgent": "Von KI-Agent verwaltet",
-    "managedByAgentHint": "Diese Automatisierung wird von ihrem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
+    "managedByAgentHint": "Dieser Auftrag wird von seinem KI-Agenten gepflegt. Konfigurieren Sie stattdessen den Agenten.",
     "never": "Niemals",
     "actions": {
       "runNow": "Jetzt ausführen",
-      "runHistory": "Ausführungsverlauf"
+      "runHistory": "Ausführungsverlauf",
+      "runNowNamed": "„{{name}}“ jetzt ausführen",
+      "editNamed": "„{{name}}“ bearbeiten",
+      "moreNamed": "Weitere Aktionen für „{{name}}“",
+      "enabledNamed": "„{{name}}“ ist aktiviert"
     },
     "pagination": {
       "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
       "page": "Seite {{page}} von {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} weitere nach Abläufe verschoben",
+    "movedToFlows_one": "{{formatted}} weiterer nach Abläufe verschoben",
+    "movedToFlows_other": "{{formatted}} weitere nach Abläufe verschoben",
+    "managedByAgents": "{{formatted}} weitere von KI-Agenten verwaltet",
+    "managedByAgents_one": "{{formatted}} weiterer von einem KI-Agenten verwaltet",
+    "managedByAgents_other": "{{formatted}} weitere von KI-Agenten verwaltet"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -396,25 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Automatisierung ohne Titel"
+      "untitled": "Auftrag ohne Titel"
     },
     "errors": {
-      "fetch": "Automatisierungen konnten nicht abgerufen werden",
+      "fetch": "Die Aufträge konnten nicht geladen werden",
       "generic": "Es ist ein Fehler aufgetreten",
-      "run": "Die Automatisierung konnte nicht ausgeführt werden",
-      "enable": "Die Automatisierung konnte nicht aktiviert werden",
-      "disable": "Die Automatisierung konnte nicht deaktiviert werden",
-      "delete": "Die Automatisierung konnte nicht gelöscht werden"
+      "run": "Der Auftrag konnte nicht ausgeführt werden",
+      "enable": "Der Auftrag konnte nicht aktiviert werden",
+      "disable": "Der Auftrag konnte nicht deaktiviert werden",
+      "delete": "Der Auftrag konnte nicht gelöscht werden"
     },
-    "loading": "Automatisierungen werden geladen...",
+    "loading": "Aufträge werden geladen...",
+    "refreshFailed": "Die Liste konnte nicht erneut gelesen werden. Sie zeigt die Aufträge auf dem früheren Stand.",
+    "link": {
+      "missing": "Der Auftrag aus diesem Link ist nicht hier. Er wurde gelöscht, gehört zu einem Monitor, oder Sie haben keinen Zugriff darauf.",
+      "failed": "Der Auftrag aus diesem Link konnte nicht gelesen werden."
+    },
     "title": "Aufträge",
-    "description": "Geplante, manuelle, Webhook- und ereignisgesteuerte Automatisierungen.",
+    "description": "Geplante, manuelle, Webhook- und ereignisgesteuerte Aufträge.",
     "actions": {
-      "new": "Neue Automatisierung",
+      "new": "Neuer Auftrag",
       "deleting": "Löschen..."
     },
     "deleteDialog": {
-      "title": "Automatisierung löschen",
+      "title": "Auftrag löschen",
       "confirmPrefix": "Sind Sie sicher, dass Sie löschen möchten?",
       "confirmSuffix": "Diese Aktion kann nicht rückgängig gemacht werden."
     },
@@ -432,6 +467,11 @@
       "view": "Lauf anzeigen",
       "noAnswer": "Zum Lauf von „{{name}}“ kam keine Antwort. Er wurde möglicherweise gestartet: Prüfen Sie den Ausführungsverlauf, bevor Sie ihn erneut starten.",
       "viewHistory": "Ausführungsverlauf anzeigen"
+    },
+    "toast": {
+      "enabled": "„{{name}}“ aktiviert",
+      "disabled": "„{{name}}“ deaktiviert",
+      "deleted": "„{{name}}“ gelöscht"
     }
   },
   "executionDetails": {
@@ -520,7 +560,7 @@
     "relativeTime": {
       "yesterday": "Gestern {{time}}"
     },
-    "searchPlaceholder": "Suchen...",
+    "searchPlaceholder": "Diese Seite durchsuchen …",
     "filters": {
       "allStatus": "Alle Status",
       "allTime": "Alle Zeit",
@@ -547,24 +587,23 @@
       "queuedOffline": "In Warteschlange — Gerät offline",
       "queuedAwaitingPickup": "In Warteschlange — wartet auf Abholung"
     },
-    "summary": "{{shown}} von {{total}}",
     "headers": {
       "script": "Skript",
       "started": "Begonnen",
       "duration": "Dauer",
       "exitCode": "Exit-Code"
     },
-    "empty": "Keine Hinrichtungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "empty": "Keine Ausführungen gefunden. Versuchen Sie, Ihre Filter anzupassen.",
+    "pageOnly": {
+      "note": "Suche, Zeitraum, Sortierung und „Wird gestoppt“ gelten nur für die {{count}} Ausführungen auf dieser Seite: {{shown}} angezeigt. Die übrigen Status werden in allen Ausführungen gesucht.",
+      "empty": "Keine Ausführung auf dieser Seite passt. Auf den anderen Seiten kann es eine geben."
+    },
     "actions": {
       "viewDetails": "Details anzeigen",
       "stop": "Stoppen",
       "forceStop": "Sofort stoppen",
       "confirmStopTitle": "Diese Ausführung stoppen?",
       "confirmStopMessage": "Breeze bittet das Gerät, {{script}} zu stoppen. Das kann einige Sekunden dauern — „Sofort stoppen“ überspringt die Karenzzeit und beendet den Prozess sofort."
-    },
-    "pagination": {
-      "showing": "Zeigt {{start}} bis {{end}} von {{total}}",
-      "page": "Seite {{page}} von {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Diese Ausführung ist bereits abgeschlossen und kann nicht mehr gestoppt werden.",
@@ -663,7 +702,7 @@
       "created": "Skript erstellt",
       "saved": "Skript gespeichert"
     },
-    "loading": "Skript wird geladen...",
+    "object": "Skript",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
       "executionHistory": "Ausführungsgeschichte",
@@ -794,7 +833,10 @@
       "linux": "Linux"
     },
     "toasts": {
-      "runsWhenOnline": "Wird ausgeführt, sobald das Gerät online ist"
+      "runsWhenOnline": "Wird ausgeführt, sobald das Gerät online ist",
+      "someRunWhenOnline": "{{formatted}} von {{total}} Geräten sind nicht online: Dort läuft das Skript, sobald sie online sind",
+      "someRunWhenOnline_one": "{{formatted}} von {{total}} Geräten ist nicht online: Dort läuft das Skript, sobald es online ist",
+      "someRunWhenOnline_other": "{{formatted}} von {{total}} Geräten sind nicht online: Dort läuft das Skript, sobald sie online sind"
     },
     "targetMode": {
       "label": "Ausführen auf",
@@ -843,7 +885,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
@@ -856,7 +897,7 @@
     "breadcrumb": {
       "scripts": "Skripte",
       "script": "Skript",
-      "executions": "Hinrichtungen"
+      "executions": "Ausführungen"
     },
     "title": "Ausführungsgeschichte",
     "fields": {
@@ -1202,7 +1243,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Skripte konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "execute": "Skript konnte nicht ausgeführt werden",
       "delete": "Das Skript konnte nicht gelöscht werden",
       "deleteTryAgain": "Das Skript konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",
@@ -1353,6 +1393,7 @@
   "scriptProposalDetail": {
     "loading": "Wird geladen …",
     "loadError": "Dieser Vorschlag konnte nicht geladen werden.",
+    "object": "Skriptvorschlag",
     "evidenceErased": "Die Prüfnachweise dieses Vorschlags wurden gelöscht (die Quellorganisation wurde zusammengeführt oder die Aufbewahrungsfrist ist abgelaufen). Die daraus resultierende Skriptausführung ist weiterhin im Geräteverlauf sichtbar.",
     "statusLabel": "Status",
     "riskTierLabel": "Risikostufe",

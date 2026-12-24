@@ -5188,7 +5188,8 @@ describe('D20 — queued-workload (mssql_backup/hyperv_backup) queue-ack handlin
       };
       vi.mocked(db.select)
         .mockReturnValueOnce(selectOwnedCommandResult([commandRow]) as any)
-        .mockReturnValueOnce(selectOwnedCommandResult([]) as any); // isAgentDeviceStillAuthorized: no row → fail-open
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any) // isAgentDeviceStillAuthorized: no row → fail-open
+        .mockReturnValueOnce(selectOwnedCommandResult([]) as any); // the job the ack is recorded on
       const updateChain = updateResult([{ id: commandId }]);
       vi.mocked(db.update).mockReturnValue(updateChain as any);
 
@@ -5220,14 +5221,36 @@ describe('D20 — queued-workload (mssql_backup/hyperv_backup) queue-ack handlin
       // (all fields optional → vacuous success) and complete the backup job
       // with no snapshot.
       expect(applyBackupCommandResultToJob).not.toHaveBeenCalled();
-      // The device_commands lookup and the Finding #3 lifecycle recheck only —
-      // a THIRD db.select would mean the handler dispatched and tried its own
-      // backupJobs lookup.
-      expect(db.select).toHaveBeenCalledTimes(2);
+      // The device_commands lookup, the Finding #3 lifecycle recheck and the
+      // ack's own job lookup only — a FOURTH db.select would mean the handler
+      // dispatched and tried its own backupJobs lookup.
+      expect(db.select).toHaveBeenCalledTimes(3);
 
       expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
     },
   );
+
+  it('keeps the acknowledgement when recording it on the job fails', async () => {
+    const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);
+    vi.mocked(db.select)
+      .mockReturnValueOnce(selectOwnedCommandResult([{
+        id: commandId, type: 'mssql_backup', payload: { jobId }, deviceId: 'device-123', status: 'sent',
+      }]) as any)
+      .mockReturnValueOnce(selectOwnedCommandResult([]) as any)
+      .mockImplementationOnce(() => { throw new Error('connection lost'); });
+    vi.mocked(db.update).mockReturnValue(updateResult([{ id: commandId }]) as any);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await handlers.onMessage({
+      data: JSON.stringify({ type: 'command_result', commandId, status: 'completed', result: JSON.stringify({ queued: true }) }),
+    } as any, ws as any);
+
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('Failed to record the backup acknowledgement'), expect.any(Error));
+    logged.mockRestore();
+    // Acknowledged to the agent, not parked as a processing failure.
+    expect(db.update).toHaveBeenCalledTimes(1);
+    expect(ws.send).toHaveBeenCalledWith(expect.stringContaining('"ack"'));
+  });
 
   it('a started-ack (legacy async, non-queue) is treated the same as a queued-ack', async () => {
     const { handlers, ws } = await connectedAgent('agent-123', preValidatedAgent);

@@ -28,3 +28,8 @@ it('intersects page filtering with the global organization selection', () => {
     fleetQuery(state, '22222222-2222-4222-8222-222222222222').get('orgId'),
   ).toBe('22222222-2222-4222-8222-222222222222');
 });
+it('keeps "no domain" apart from a named domain', () => {
+  expect(fleetQuery(readFleetHash('noDomain=1'), null).get('noDomain')).toBe('true');
+  expect(readFleetHash('noDomain=1&domain=example.com')).toMatchObject({ domain: 'example.com', noDomain: '' });
+  expect(readFleetHash('noDomain=yes').noDomain).toBe('');
+});

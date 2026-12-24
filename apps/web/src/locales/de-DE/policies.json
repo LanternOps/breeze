@@ -27,16 +27,25 @@
       "complianceStatus": "Compliance-Status",
       "perDeviceEvaluationOfThisPolicyS": "Auswertung der Compliance-Regeln dieser Richtlinie pro Gerät (wird automatisch neu ausgewertet).",
       "coverageNote": "Die Zahlen sind die letzten Ergebnisse der aktuellen Regeln der Richtlinie. Ein Gerät, für das die Richtlinie nicht mehr gilt, behält hier sein letztes Ergebnis.",
+      "coverageMspOwnRules": "Diese Richtlinie wird vom MSP verwaltet: Die Zahlen umfassen die Geräte, die Sie hier sehen können. Geräte von Richtlinien, die diese Regeln erben, zählen mit.",
+      "coverageMspInheritedRules": "Diese Richtlinie wird vom MSP verwaltet: Die Zahlen umfassen die Geräte, die Sie hier sehen können. Die Regeln sind geerbt: Geräte der übergeordneten Richtlinie und der anderen Richtlinien, die sie erben, zählen mit.",
+      "noRulesTitle": "Diese Richtlinie hat keine Compliance-Regeln",
+      "noRulesDescription": "Fügen Sie Regeln in der Funktion „Compliance“ dieser Richtlinie hinzu. Ihre Ergebnisse erscheinen dann hier.",
+      "notEvaluatedTitle": "Noch nichts ausgewertet",
+      "notEvaluatedDescription": "Weisen Sie diese Richtlinie Geräten zu, falls sie noch für keines gilt. Ergebnisse erscheinen hier nach deren nächster Auswertung.",
+      "noneHereTitle": "Keine Ergebnisse auf den Geräten, die Sie hier sehen können",
+      "noneHereDescription": "Weisen Sie ihnen diese Richtlinie zu, falls sie noch nicht für sie gilt. Ergebnisse erscheinen hier nach ihrer nächsten Auswertung.",
+      "statuses": {
+        "compliant": "Konform",
+        "non_compliant": "Nicht konform",
+        "pending": "Ausstehend",
+        "error": "Fehler"
+      },
       "total": "Insgesamt",
-      "compliant": "Konform",
-      "nonCompliant": "Nicht konform",
       "check": "Überprüfen",
       "lastChecked": "Zuletzt überprüft",
-      "noComplianceResultsYetAssignThisPolicy": "Noch keine Compliance-Ergebnisse. Weisen Sie diese Richtlinie Geräten zu und fügen Sie Compliance-Regeln hinzu. Der Status erscheint nach der nächsten Auswertung.",
-      "summary": "Die Liste zeigt die ersten {{shown}} von {{total}} Ergebnissen. Die Zahlen umfassen alle Ergebnisse.",
       "notCollectedProbeLimit": "Nicht erfasst (Abfragelimit)",
-      "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat.",
-      "notAvailableForMspManagedPolicy": "Der Compliance-Status ist hier für eine vom MSP verwaltete Richtlinie nicht verfügbar. Die Ergebnisse eines Geräts für diese Richtlinie finden Sie auf der Registerkarte „Compliance“ des Geräts."
+      "notCollectedProbeLimitHint": "Die Compliance-Abfrageliste dieser Organisation ist voll, daher wird mindestens eine Prüfung hier nicht erfasst. Sie wird erst ausgewertet, gemeldet oder behoben, wenn die Liste wieder Platz hat."
     },
     "configPolicyDetailPage": {
       "archived": "Archiviert",
@@ -79,12 +88,12 @@
       "allStatus": "Alle Status",
       "archived2": "Archiviert",
       "features": "Funktionen",
-      "noPoliciesFoundTryAdjustingYourSearch": "Keine Richtlinien gefunden. Versuchen Sie, Ihre Suche anzupassen.",
       "noPoliciesYet": "Noch keine Konfigurationsrichtlinien. Erstellen Sie eine und legen Sie dann fest, wo sie gilt.",
       "page": "Seite",
       "of2": "von",
       "itsOwningOrganization": "seine Eigentümerorganisation",
       "rangeSummary": "{{from}}-{{to}} von {{total}} Richtlinien",
+      "deviceCountsFailed": "Die Anzahl der Geräte pro Richtlinie konnte nicht gelesen werden.",
       "organizationFilterLabel": "Organisation",
       "allOrganizations": "Alle Organisationen",
       "notAppliedFilterLabel": "Nicht angewendet",
@@ -101,7 +110,6 @@
       "failedToDeletePolicy": "Die Richtlinie konnte nicht gelöscht werden",
       "orgFilterForbidden": "Sie können diese Organisation nicht als Filter verwenden. Wählen Sie eine andere Organisation.",
       "loadingConfigurationPolicies": "Konfigurationsrichtlinien werden geladen...",
-      "tryAgain": "Versuchen Sie es erneut",
       "configurationPolicies": "Konfigurationsrichtlinien",
       "bundleFeatureSettingsIntoReusablePoliciesAnd": "Bündeln Sie Funktionseinstellungen in wiederverwendbaren Richtlinien und weisen Sie sie Ihrer gesamten Hierarchie zu.",
       "breezeDefaults": "Breeze-Standardeinstellungen",
@@ -203,7 +211,7 @@
         "unknownTriggerType": "Diese Automatisierung hat einen Trigger-Typ, den diese Version nicht kennt (\"{{type}}\"). Er bleibt unverändert gespeichert; füge einen Trigger hinzu, um ihn zu ersetzen.",
         "removeLastConfirm": "Auslöser entfernen",
         "quietPeriod": "Ruhezeit (Minuten)",
-        "quietPeriodHelp": "Minuten, die nach einem Lauf auf einem Gerät gewartet werden, bevor ein Auslöser diese Automatisierung dort erneut starten kann. 0 schaltet die Ruhezeit aus.",
+        "quietPeriodHelp": "Ein Gerät führt diese Automatisierung in so vielen Minuten höchstens einmal aus, gezählt ab der geplanten Zeit oder dem Ereignis. 0: Jeder Auslöser startet einen Lauf.",
         "errTriggerLimit": "Eine Automatisierung kann bis zu {{max}} Auslöser haben.",
         "errScheduleLimit": "Eine Automatisierung kann bis zu {{max}} Zeitplan-Auslöser haben.",
         "errCron": "Geben Sie einen Cron-Ausdruck mit fünf Feldern ein, zum Beispiel 0 */6 * * *.",
@@ -825,6 +833,7 @@
         "overrideValue": "Überschreibungswert",
         "overridesLabel": "Überschreibungen:",
         "failedToLoadMonitors": "Überwachungen konnten nicht geladen werden",
+        "monitorsUnread": "Die auswählbaren Überwachungen konnten nicht geladen werden.",
         "createMonitor": "Monitor erstellen",
         "helpText": "Monitordefinitionen finden Sie unter Warnungen > Monitore. Hier legen Sie fest, welche Monitore für diese Richtlinie gelten, und können den Wert eines Monitors überschreiben.",
         "notAttachable": "Dieser Monitor kann dieser Richtlinie nicht zugewiesen werden. Partnereigene Richtlinien können nur partnerweite Monitore verwenden.",
@@ -1221,6 +1230,7 @@
           "chipAll": "Alle ({{count}})",
           "loading": "Gerätestatus wird geladen ...",
           "loadFailed": "Der Gerätestatus konnte nicht geladen werden.",
+          "loadStale": "Der Gerätestatus konnte nicht erneut gelesen werden. Die folgenden Zeilen sind möglicherweise veraltet.",
           "empty": "Keine passenden Geräte unter dieser Richtlinie.",
           "noAttempts": "Keine Aufwecken-Versuche",
           "flagged": "Markiert: {{count}} Zeitüberschreitungen in Folge",
@@ -1393,7 +1403,7 @@
         "gateClosedRefusal": "Eine der ausgewählten Update-Kategorien ist noch nicht verfügbar, daher wurde die Richtlinie nicht gespeichert. Entfernen Sie sie und speichern Sie erneut.",
         "invalid": "Prüfen Sie den Zeitplan: Das Fenster umfasst 1 bis 8 volle Stunden, das Nachholen 0 bis 14 Nächte, und die Startzeit hat das Format HH:MM.",
         "storedInvalid": "Die gespeicherten Einstellungen dieser Richtlinie sind ungültig, daher sind Hersteller-Updates für die betroffenen Geräte ausgeschaltet. Prüfen Sie die Einstellungen unten und speichern Sie, um sie zu korrigieren.",
-        "gatesError": "Die verfügbaren Update-Kategorien konnten nicht geladen werden, daher ist das Speichern deaktiviert. Laden Sie die Seite neu, um es erneut zu versuchen.",
+        "gatesError": "Die verfügbaren Update-Kategorien konnten nicht geladen werden, daher ist das Speichern deaktiviert.",
         "stillGated": "Noch keine Update-Kategorie ist verfügbar, daher installiert diese Richtlinie derzeit nichts. Kategorien werden hier freigeschaltet, sobald ein Hersteller die Validierung abgeschlossen hat.",
         "armingNotice": "Breeze führt das eigene signierte Tool des Herstellers aus und hostet nie Herstellerdateien. Ein Gerät, das sich nach einem BIOS-Update nicht wieder gemeldet hat, löst einen Alarm aus."
       },
@@ -1455,7 +1465,8 @@
         "notInList": "Gespeicherte Auswahl, nicht in dieser Liste",
         "notInFirst": "Gespeicherte Auswahl {{id}}, nicht unter den ersten {{shown}}",
         "nameNotRead": "Gespeicherte Auswahl, ihr Name konnte nicht gelesen werden"
-      }
+      },
+      "linkedPolicyFailed": "Die verknüpfte Richtlinie konnte nicht geladen werden."
     },
     "featureNames": {
       "patch": {
@@ -1965,6 +1976,22 @@
       "issueScriptTooLarge": "Jedes Installationsskript darf höchstens 64 KiB groß sein.",
       "issueArgsUnsupportedForFileType": "Argumente für die stille Installation werden für diesen Installationstyp nicht unterstützt."
     },
+    "editPackageDialog": {
+      "title": "Paket bearbeiten",
+      "editNamed": "{{name}} bearbeiten",
+      "sharedByAll": "Alle Organisationen teilen sich dieses Paket. Die Änderung gilt für jede von ihnen.",
+      "noCategory": "Keine Kategorie",
+      "nameHint": "Abläufe vergleichen diesen Namen mit der installierten Software. Solange keine installierte Software den neuen Namen hat, installiert ein Ablauf das Paket bei jeder Ausführung erneut.",
+      "website": "Website",
+      "icon": "Symboladresse",
+      "iconHint": "Wird mit dem Paket gespeichert. Die Bibliothek zeigt das Symbol noch nicht an.",
+      "managed": "Verwaltetes Paket",
+      "managedHint": "Eine Kennzeichnung für Ihre Unterlagen. Sie installiert und aktualisiert nichts.",
+      "addressInvalid": "Geben Sie eine Adresse ein, die mit https:// oder http:// beginnt",
+      "addressCannotBeRemoved": "Die Adresse kann geändert, aber nicht entfernt werden.",
+      "saved": "„{{name}}“ gespeichert",
+      "failed": "Paket konnte nicht gespeichert werden"
+    },
     "builtinPackageDetail": {
       "website": "Website",
       "checkingSetup": "Setup wird überprüft…",
@@ -2127,7 +2154,8 @@
       "deploymentCancelled": "Bereitstellung abgebrochen",
       "pageOf": "Seite {{page}} von {{pages}}",
       "policyOwned": "Richtliniengesteuert",
-      "policyOwnedTooltip": "Automatisch erstellt durch die Auto-Installations-Remediation einer Softwarerichtlinie"
+      "policyOwnedTooltip": "Automatisch erstellt durch die Auto-Installations-Remediation einer Softwarerichtlinie",
+      "waitingForWindow": "Wartet auf das Wartungsfenster"
     },
     "deploymentProgress": {
       "queued": "In der Warteschlange",
@@ -2177,7 +2205,8 @@
       "managerUnavailableSummary_other": "Auf {{count}} Geräten fehlt der Paketmanager. Das ist eine einmalige Geräteeinrichtung – installieren Sie dort winget (Windows) oder Homebrew (macOS); bis dahin schlägt jede Paketmanager-Bereitstellung darauf fehl.",
       "countedOnThisPage": "Nur auf dieser Seite gezählt.",
       "managerUnavailableNoneOnPage": "Auf dieser Seite fehlt keinem Gerät der Paketmanager. Die anderen Seiten sind nicht mitgezählt.",
-      "deviceOutputTail": "Geräteausgabe (letzte Zeilen)"
+      "deviceOutputTail": "Geräteausgabe (letzte Zeilen)",
+      "object": "Bereitstellung"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} vorausgewähltes Gerät wurde ausgelassen: Es ist unter Quarantäne gestellt.",
@@ -2331,7 +2360,9 @@
         "unnamedDevices_other": "Die Namen von {{count}} Geräten konnten nicht gelesen werden.",
         "unnamedGroups_one": "Der Name von {{count}} Gruppe konnte nicht gelesen werden.",
         "unnamedGroups_other": "Die Namen von {{count}} Gruppen konnten nicht gelesen werden."
-      }
+      },
+      "startInThePast": "Dieser Zeitpunkt liegt in der Vergangenheit. Wählen Sie einen späteren.",
+      "noFleetPackageOnPage": "Kein Paket auf dieser Seite kann für eine Flottenbereitstellung verwendet werden."
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",
@@ -2487,6 +2518,7 @@
       "catalogTab": "Katalog",
       "summaryCompleted7d": "Abgeschlossen (7 Tage)",
       "summaryFailed7d": "Fehlgeschlagen (7 Tage)",
+      "summaryFailedToLoad": "Die Bereitstellungszahlen konnten nicht geladen werden.",
       "categoryFilterLabel": "Kategorie",
       "sourceFilterLabel": "Quelle",
       "allSources": "Alle Quellen",
@@ -2583,10 +2615,8 @@
       "policies2": "Richtlinien"
     },
     "softwareVersionManager": {
-      "failedToFetchSoftwareCatalog": "Der Softwarekatalog konnte nicht abgerufen werden",
       "failedToCreateVersion": "Version konnte nicht erstellt werden",
       "loadingSoftwareVersions": "Softwareversionen werden geladen...",
-      "tryAgain": "Versuchen Sie es erneut",
       "softwareVersionManager": "Softwareversionsmanager",
       "manageVersionHistoryLatestBuildsAndRelease": "Verwalten Sie den Versionsverlauf, die neuesten Builds und Versionshinweise.",
       "addVersion": "Version hinzufügen",
@@ -2623,6 +2653,8 @@
       "architecture2": "Architektur",
       "latest2": "Neueste",
       "noVersionsFound": "Keine Versionen gefunden.",
+      "versionsFailedToLoad": "Die Versionen konnten nicht geladen werden",
+      "versionsStale": "Die Versionen konnten nicht erneut gelesen werden. Die folgenden sind möglicherweise veraltet.",
       "v": "v",
       "whatSNew": "Was ist neu?",
       "selectedReleaseHighlights": "Ausgewählte Release-Highlights.",
@@ -2683,6 +2715,8 @@
       "automatic": "Automatisch:",
       "keepRemovingOn": "Weiter entfernen: an",
       "recentFailures": "{{formatted}} in den letzten 24 Stunden fehlgeschlagen",
+      "region": "Entfernungsstatus",
+      "failedToLoad": "Der Entfernungsstatus konnte nicht gelesen werden.",
       "counts": {
         "queued": "{{formatted}} in Warteschlange",
         "running": "{{formatted}} laufen",
@@ -2695,7 +2729,15 @@
         "cancelled": "{{formatted}} abgebrochen"
       },
       "waitingForWindow": "{{formatted}} warten auf ein Wartungsfenster",
-      "waitingForWindowUntil": "{{formatted}} warten auf ein Wartungsfenster (endet {{time}})"
+      "waitingForWindowUntil": "{{formatted}} warten auf ein Wartungsfenster (endet {{time}})",
+      "listInactive": "Die Standard-Sperrliste ist nicht aktiv: Es wird nichts entfernt, bis sie wieder aktiv ist.",
+      "givenUpRestarted_one": "Die automatische Deinstallation hatte auf {{count}} Gerät aufgegeben und beginnt dort erneut.",
+      "givenUpRestarted_other": "Die automatische Deinstallation hatte auf {{count}} Geräten aufgegeben und beginnt dort erneut.",
+      "keepRemovingNotEnforced": "Weiter entfernen: an, aber die Durchsetzung ist aus, daher wird nichts entfernt",
+      "keepRemovingGaveUp_one": "Weiter entfernen: an, auf {{formatted}} Gerät aufgegeben",
+      "keepRemovingGaveUp_other": "Weiter entfernen: an, auf {{formatted}} Geräten aufgegeben",
+      "notKept": "„Weiter entfernen“ ist nicht aktiviert",
+      "keepRemovingInactive": "Weiter entfernen: an, aber die Standard-Sperrliste ist nicht aktiv, daher wird nichts entfernt"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Fügen Sie eine Bereitstellungszeitvariable ein",
@@ -2729,8 +2771,7 @@
       "modeAllowlist": "Zulassungsliste",
       "modeBlocklist": "Sperrliste",
       "queuedNone": "Nichts wurde in die Warteschlange gestellt: Die Geräte aus der Vorschau benötigen keine Abhilfe mehr oder sie steht bereits aus.",
-      "queuedPartial": "Abhilfe für {{queued}} von {{requested}} Gerät(en) aus der Vorschau in die Warteschlange gestellt; die übrigen benötigen sie nicht mehr oder sie steht bereits aus.",
-      "previewFailedWithReason": "Die Vorschau konnte nicht geladen werden: {{reason}}"
+      "queuedPartial": "Abhilfe für {{queued}} von {{requested}} Gerät(en) aus der Vorschau in die Warteschlange gestellt; die übrigen benötigen sie nicht mehr oder sie steht bereits aus."
     },
     "builtinPackagesPanel": {
       "title": "Integrierte Pakete",
@@ -2775,7 +2816,7 @@
       "review": {
         "title": "Reichweite",
         "loading": "Prüfe, was diese Anfrage erreichen würde…",
-        "failed": "Die Reichweite dieser Anfrage konnte nicht geprüft werden. Gehen Sie zurück und versuchen Sie es erneut."
+        "failed": "Die Reichweite dieser Anfrage konnte nicht geprüft werden."
       },
       "outcome": {
         "title": "Flottenbereitstellungsanfrage",
@@ -2898,18 +2939,22 @@
       "stopFailed": "Die Entfernung konnte nicht gestoppt werden",
       "summaryFailed": "Der Fortschritt der Entfernung konnte nicht gelesen werden.",
       "replacesWaiting_one": "Auf {{count}} Gerät wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
-      "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht."
+      "replacesWaiting_other": "Auf {{count}} Geräten wartet eine automatische Deinstallation auf das Ende eines Wartungsfensters. Diese Entfernung ersetzt sie und wartet nicht.",
+      "allSkipped": "Alle Geräte mit dieser Anwendung wurden übersprungen. Die Gründe stehen unten."
     },
     "cancelDeployment": {
       "title": "{{name}} abbrechen?",
-      "waiting_one": "{{count}} Gerät hat noch kein Ergebnis. Es wird als abgebrochen angezeigt, und eine noch nicht gesendete Installation wird nicht mehr gesendet.",
-      "waiting_other": "{{count}} Geräte haben noch kein Ergebnis. Sie werden als abgebrochen angezeigt, und noch nicht gesendete Installationen werden nicht mehr gesendet.",
+      "waiting_one": "{{count}} Gerät steht noch aus. Es wird abgebrochen, und eine noch nicht gesendete Installation wird nicht mehr gesendet.",
+      "waiting_other": "{{count}} Geräte stehen noch aus. Sie werden abgebrochen, und noch nicht gesendete Installationen werden nicht mehr gesendet.",
       "started": "Eine Installation, die bereits an ein Gerät gesendet wurde oder dort begonnen hat, wird nicht gestoppt: Sie läuft zu Ende, und ihr Ergebnis wird hier nicht erfasst.",
       "confirm": "Bereitstellung abbrechen",
       "keep": "Bereitstellung beibehalten",
       "nothingEnded": "Es wurde nichts abgebrochen: Die Bereitstellung war bereits beendet.",
       "nothingAllStarted": "Es wurde nichts abgebrochen: Alle noch offenen Installationen wurden bereits gestartet.",
-      "notKnown": "Der Server hat nicht geantwortet. Daher ist nicht bekannt, ob die Bereitstellung abgebrochen wurde. Ihr Status wird neu gelesen."
+      "notKnown": "Der Server hat nicht geantwortet. Daher ist nicht bekannt, ob die Bereitstellung abgebrochen wurde. Ihr Status wird neu gelesen.",
+      "running_one": "{{count}} Gerät führt die Installation bereits aus und wird nicht abgebrochen.",
+      "running_other": "{{count}} Geräte führen die Installation bereits aus und werden nicht abgebrochen.",
+      "nonePending": "Es steht kein Gerät mehr aus, daher gibt es nichts mehr abzubrechen."
     },
     "switchOnPolicy": {
       "forAll": "Sie gilt für die Geräte aller Organisationen Ihres Partners, denen eine Konfigurationsrichtlinie sie zuweist, sofern dort nicht eine andere Softwarerichtlinie Vorrang hat.",
@@ -2928,11 +2973,28 @@
       "versionLimits": "Eine Version außerhalb der Grenzen auf ihrer Liste gilt als nicht auf der Liste.",
       "approvesRequests": "Sie genehmigt automatisch Anfragen, die Programme auf ihrer Liste als Administrator auszuführen.",
       "deniesRequests": "Sie lehnt automatisch Anfragen ab, die Programme auf ihrer Liste als Administrator auszuführen."
+    },
+    "installRefusal": {
+      "decommissioned": "Das Gerät ist außer Betrieb genommen, daher wurde ihm nichts gesendet.",
+      "quarantined": "Das Gerät ist in Quarantäne, daher wurde ihm nichts gesendet.",
+      "offline": "Das Gerät war offline, daher wurde ihm nichts gesendet.",
+      "notFound": "Das Gerät wurde nicht gefunden, daher wurde ihm nichts gesendet.",
+      "unassigned": "Das Gerät ist noch keiner Organisation zugewiesen, daher wurde ihm nichts gesendet.",
+      "tenantInactive": "Die Organisation oder der Partner des Geräts ist nicht aktiv, daher wurde ihm nichts gesendet.",
+      "trustDenied": "Das Partnerkonto darf keine Befehle auf Geräten ausführen, daher wurde diesem Gerät nichts gesendet.",
+      "deviceNotEligible": "Das Gerät konnte keine Installationen mehr annehmen, als es an der Reihe war, daher wurde ihm nichts gesendet.",
+      "movedOrganization": "Das Gerät wurde in eine andere Organisation verschoben, daher wurde ihm nichts gesendet.",
+      "requesterInactive": "Das Benutzerkonto, das die Bereitstellung erstellt hat, ist nicht mehr aktiv, daher wurde dem Gerät nichts gesendet."
     }
   },
   "policyRecord": {
     "object": "Konfigurationsrichtlinie",
     "changingState": "Der Richtlinienstatus wird gerade geändert.",
     "unsavedKept": "Ihre nicht gespeicherten Änderungen bleiben erhalten."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Die Microsoft 365-Verbindung konnte nicht gelesen werden.",
+    "librariesFailed": "Die SharePoint-Bibliotheken konnten nicht gelesen werden.",
+    "label": "SharePoint-Bibliotheken"
   }
 }

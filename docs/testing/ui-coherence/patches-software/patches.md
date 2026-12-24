@@ -59,7 +59,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: The error is drawn only on the Update rings tab (`components/patches/PatchesPage.tsx:969-979`); the selector gets no error (`:942-947`), and the drawer reads an empty list as "none" (`components/patches/PatchDetailsDrawer.tsx:115-116`, rings passed at `components/patches/PatchesPage.tsx:1093-1097`), verified in code.
 - Cost: A. Size: S.
 - Belongs to: S1.
-- Fix: pass the read error to the selector and the drawer, and draw the shared error state with Retry. Filed: . Fixed: .
+- Fix: pass the read error to the selector and the drawer, and draw the shared error state with Retry. Filed: . Fixed: #15225.
 
 ### F3. Approving or declining many patches starts on the first click, while approving one patch asks first and says that it covers every organization.
 - Rule: 9. Mark: Partial.
@@ -87,7 +87,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/patches/PatchesPage.tsx:1091-1098` hands the drawer nothing, and the drawer then draws nothing (`components/patches/PatchDetailsDrawer.tsx:87`), verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: open the drawer with a "not found" state, as the job drawer has. Filed: . Fixed: .
+- Fix: open the drawer with a "not found" state, as the job drawer has. Filed: . Fixed: #15225.
 
 ### F7. Search, severity, status, OS, source, sort, page and the chosen ring are lost on reload and are not in a link.
 - Rule: 12. Mark: Partial.
@@ -129,7 +129,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: One text for both cases: `components/patches/PatchList.tsx:849-854` and `:919-924`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: the shared states: "no patches yet, run a scan" and "nothing matches, clear the filters". Filed: . Fixed: .
+- Fix: the shared states: "no patches yet, run a scan" and "nothing matches, clear the filters". Filed: . Fixed: #15225.
 
 ### F13. The number of devices behind a patch opens a small popup of names; those devices cannot be selected or installed on together, or opened as a list.
 - Rule: 5. Mark: Partial.
@@ -157,7 +157,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/patches/PatchComplianceDeviceList.tsx:268-272`; `components/patches/HeldVersionsTab.tsx:159-161`, verified in code.
 - Cost: B. Size: S.
 - Belongs to: S1.
-- Fix: the shared error state. Filed: . Fixed: .
+- Fix: the shared error state. Filed: . Fixed: #15225.
 
 ### F17. In a patch job the device names and patch titles are plain text, so the technician looks up each failed device by hand.
 - Rule: 2. Mark: Partial.

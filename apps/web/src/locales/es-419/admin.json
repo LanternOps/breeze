@@ -1371,7 +1371,9 @@
         "identity": "identidad",
         "automation": "automatización",
         "asset": "activo"
-      }
+      },
+      "userNotPicked": "Seleccione el usuario de la lista. El filtro no se aplica.",
+      "result": "Resultado"
     },
     "auditLogDetail": {
       "title": "Detalle del registro de auditoría",
@@ -1435,7 +1437,8 @@
       "results": {
         "success": "Correcta",
         "failure": "Con error",
-        "denied": "Denegada"
+        "denied": "Denegada",
+        "dispatched": "Enviada"
       },
       "object": "registros de auditoría",
       "exportCut": "Coinciden {{total}} líneas. La exportación escribe solo las {{limit}} más recientes y lo indica en el archivo. Filtre por un período más corto para obtener el resto.",

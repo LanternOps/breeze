@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"log/slog"
@@ -284,9 +285,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		} else if c.gdiFallback != nil {
 			c.settleFallbackLocked(onSecure)
 		}
-		if onSecure != wasSecure {
-			c.desktopSwitchFlag.Store(true)
-		}
+		c.noteDesktopCheckLocked(onSecure, wasSecure)
 		if inputDesk != 0 {
 			procCloseDesktop.Call(inputDesk)
 		}
@@ -309,6 +308,7 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 	// Release current capture resources
 	c.releaseDXGI()
 	c.closeGDIFallbackLocked()
+	c.startedOnFallback = false // the session is told below in any case
 
 	// Switch thread to new desktop
 	ret, _, switchErrno := procSetThreadDesktop.Call(inputDesk)
@@ -366,6 +366,23 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 		c.gdiNoFrameCount = 0
 	}
 	return true
+}
+
+// errSecureDesktopShown is why a capturer starts on the GDI fallback although
+// nobody tried DXGI.
+var errSecureDesktopShown = errors.New("a secure desktop is shown")
+
+// onSecureDesktop is a variable for tests.
+var onSecureDesktop = OnSecureInputDesktop
+
+// noteDesktopCheckLocked tells the session what a desktop check found, if it
+// has to know. The start on the fallback counts for one check only: each signal
+// releases held input. Caller holds c.mu.
+func (c *dxgiCapturer) noteDesktopCheckLocked(onSecure, wasSecure bool) {
+	if desktopCheckSignals(onSecure, wasSecure, c.startedOnFallback) {
+		c.desktopSwitchFlag.Store(true)
+	}
+	c.startedOnFallback = false
 }
 
 // settleFallbackLocked brings an active fallback in line with the desktop the
@@ -478,6 +495,7 @@ func (c *dxgiCapturer) ForceReattach() {
 
 	c.secureDesktopFlag.Store(onSecure)
 	c.desktopSwitchFlag.Store(true)
+	c.startedOnFallback = false
 
 	if onSecure {
 		c.setGDIFallbackLocked(c.newGDIFallbackLocked())

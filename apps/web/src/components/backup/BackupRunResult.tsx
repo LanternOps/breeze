@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import '../../lib/i18n';
@@ -6,14 +7,28 @@ const REASONS = [
   'offline', 'already_running', 'broken_profile', 'no_config', 'create_failed', 'dispatch_failed', 'request_failed', 'seed_not_due',
 ] as const;
 type RunReason = (typeof REASONS)[number];
+export const isRunReason = (reason: unknown): reason is RunReason => (REASONS as readonly unknown[]).includes(reason);
 
 /** Devices that share one reason for not starting. `names` can be shorter than `count`. */
 export type NotStartedGroup = { reason: string; count: number; names: string[] };
 export type BackupRunOutcome = {
   started: number;
   notStarted: NotStartedGroup[];
-  /** "Run overdue" only: the overdue devices without a new backup, and how many of them the page does not list. */
-  overdue?: { notStarted: number; notListed: number };
+  /**
+   * "Run overdue" only, in devices: how many started (the names of those where
+   * only some of the jobs did) and were refused, the names of those that gave no
+   * answer, how many were never asked because the run `ended` early, and how
+   * many more are overdue than the run was for.
+   */
+  overdue?: {
+    started: number;
+    partly: string[];
+    refused: number;
+    unknown: string[];
+    notSent: number;
+    left: number;
+    ended?: 'stopped' | 'signedOut' | 'sessionPending' | 'mfa' | 'outage' | 'timeUp';
+  };
 };
 /** `leftOut` is absent when the API only counts. */
 export type RunAllPreview = {
@@ -74,8 +89,8 @@ export function NotStartedList({ groups }: { groups: readonly NotStartedGroup[] 
   return (
     <ul className="list-disc pl-5">
       {groups.map((group) => {
-        const reason = (REASONS as readonly string[]).includes(group.reason)
-          ? t(/* i18n-dynamic */ `backupOverviewContent.run.reason.${group.reason as RunReason}`)
+        const reason = isRunReason(group.reason)
+          ? t(/* i18n-dynamic */ `backupOverviewContent.run.reason.${group.reason}`)
           : group.reason;
         const names = group.names.slice(0, NAMES_SHOWN);
         const more = group.names.length - names.length;
@@ -91,16 +106,49 @@ export function NotStartedList({ groups }: { groups: readonly NotStartedGroup[] 
   );
 }
 
+const noneAsked = ({ overdue }: BackupRunOutcome) =>
+  Boolean(overdue && overdue.started + overdue.refused + overdue.unknown.length + overdue.notSent === 0);
+const isUncertain = ({ overdue }: BackupRunOutcome) =>
+  Boolean(overdue && (overdue.left > 0 || overdue.notSent > 0 || overdue.unknown.length > 0 || overdue.partly.length > 0));
+
+/** Every device was asked and every one started. */
+export const startedAll = (outcome: BackupRunOutcome) => outcome.notStarted.length === 0 && !isUncertain(outcome);
+
+/** What became of the devices of "Run overdue": the same words in the box and in the message for a page that was left. */
+export function overdueText(outcome: BackupRunOutcome, t: TFunction): string {
+  const { overdue } = outcome;
+  if (!overdue) return '';
+  const { started, refused, notSent, left, ended } = overdue;
+  if (noneAsked(outcome)) return left > 0 ? t('backup:backupOverviewContent.run.noneReady') : t('backup:backupOverviewContent.run.noneOverdue');
+  const counts = { started, refused, unknown: overdue.unknown.length };
+  return [
+    ended && t(/* i18n-dynamic */ `backup:backupOverviewContent.run.ended.${ended}`),
+    ended ? t('backup:backupOverviewContent.run.overdueDevicesEnded', { ...counts, notSent }) : t('backup:backupOverviewContent.run.overdueDevices', counts),
+    left > 0 && t('backup:backupOverviewContent.run.overdueLeft', { count: left }),
+  ].filter(Boolean).join(' ');
+}
+
+/** The devices that started only some of their jobs, by name. */
+export function partlyText({ overdue }: BackupRunOutcome, t: TFunction): string {
+  const names = overdue?.partly ?? [];
+  if (names.length === 0) return '';
+  const more = names.length - NAMES_SHOWN;
+  return `${t('backup:backupOverviewContent.run.partly', { count: names.length })} ${names.slice(0, NAMES_SHOWN).join(', ')}`
+    + (more > 0 ? ` ${t('backup:backupOverviewContent.run.more', { count: more })}` : '');
+}
+
 /** What a run started and what it did not, with the reason. Green only when nothing was left out. */
 export default function BackupRunResult({ outcome, testId }: { outcome: BackupRunOutcome; testId: string }) {
   const { t } = useTranslation('backup');
   const { started, notStarted, overdue } = outcome;
-  const tone = notStarted.length === 0 && !overdue?.notListed
+  const uncertain = isUncertain(outcome);
+  const none = noneAsked(outcome);
+  const tone = notStarted.length === 0 && !uncertain
     ? started > 0 ? 'success' : 'neutral'
     // A backup that already runs is no failure of this one.
-    : !overdue?.notListed && notStarted.every((group) => group.reason === 'already_running')
+    : !uncertain && notStarted.every((group) => group.reason === 'already_running')
       ? started > 0 ? 'success' : 'neutral'
-      : started > 0 ? 'warning' : 'destructive';
+      : started > 0 || none || overdue?.unknown.length || overdue?.ended === 'stopped' ? 'warning' : 'destructive';
 
   return (
     <div
@@ -116,14 +164,20 @@ export default function BackupRunResult({ outcome, testId }: { outcome: BackupRu
       )}
     >
       <p className="font-medium">
-        {started > 0
-          ? t('backupOverviewContent.run.started', { count: started })
-          : t('backupOverviewContent.run.noneStarted')}
+        {started > 0 && t('backupOverviewContent.run.started', { count: started })}
+        {started === 0 && (none ? overdueText(outcome, t) : t('backupOverviewContent.run.noneStarted'))}
       </p>
-      {overdue && overdue.notStarted > 0 && (
-        <p className="mt-1">
-          {t('backupOverviewContent.run.overdueNotStarted', { count: overdue.notStarted })}
-          {overdue.notListed > 0 && ` ${t('backupOverviewContent.run.overdueNotListed', { count: overdue.notListed })}`}
+      {overdue && !none && <p className="mt-1">{overdueText(outcome, t)}</p>}
+      {overdue && overdue.partly.length > 0 && (
+        <p className="mt-1" data-testid="backup-run-partly">
+          {partlyText(outcome, t)}
+        </p>
+      )}
+      {overdue && overdue.unknown.length > 0 && (
+        <p className="mt-1" data-testid="backup-run-unknown">
+          {t('backupOverviewContent.run.unknown', { count: overdue.unknown.length })}
+          {` ${overdue.unknown.slice(0, NAMES_SHOWN).join(', ')}`}
+          {overdue.unknown.length > NAMES_SHOWN && ` ${t('backupOverviewContent.run.more', { count: overdue.unknown.length - NAMES_SHOWN })}`}
         </p>
       )}
       {notStarted.length > 0 && (

@@ -49,24 +49,14 @@
     "checkingAccess": "Vérification de votre accès..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Inconnu",
     "emptyValue": "—",
-    "searchPlaceholder": "Rechercher des appareils...",
-    "showing": "Affichage de {{shown}} sur {{total}}",
     "empty": "Aucun appareil trouvé.",
-    "emptyFiltered": "Aucun appareil ne correspond à vos filtres.",
     "errors": {
-      "fetchData": "Impossible de récupérer les données de correctifs",
-      "loadPendingPatches": "Impossible de charger les correctifs en attente pour les {{deviceId}}"
+      "summary": "Impossible de charger les totaux de tous les appareils."
     },
     "actions": {
-      "tryAgain": "Réessayer",
       "export": "Exporter",
       "refreshCompliance": "Actualiser les données de conformité",
-      "clear": "Effacer",
-      "scan": "Analyser",
-      "install": "Installer",
-      "installCount": "Installer ({{count}})",
       "view": "Afficher"
     },
     "export": {
@@ -82,7 +72,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}} % conforme",
-      "devices": "{{compliant}} de {{total}} dispositifs",
+      "devices": "{{compliant}} appareils analysés sur {{total}}",
       "pendingDevices": "{{count}} ont des correctifs en attente",
       "approved": "{{count}} approuvé",
       "pendingApproval": "{{count}} en attente d’approbation",
@@ -91,51 +81,28 @@
       "critical": "{{count}} critique",
       "reboot": "{{count}} redémarrage",
       "imagesNotChecked_one": "{{count}} image de conteneur non vérifiée",
-      "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées"
-    },
-    "filters": {
-      "allDevices": "Tous les appareils ({{count}})",
-      "statusFilterLabel": "Filtrer par état de conformité",
-      "pendingPatches": "Correctifs en attente ({{count}})",
-      "critical": "Critique ({{count}})",
-      "failed": "Installations échouées ({{count}})",
-      "pendingReboot": "Redémarrage en attente ({{count}})",
-      "thirdPartyPending": "En attente de tiers ({{count}})",
-      "compliant": "Docile ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} sélectionné",
-      "selectAll": "Sélectionner tout",
-      "deselectAll": "Désélectionner tout",
-      "selectDevice": "Sélectionner {{name}}",
-      "deselectDevice": "Désélectionner {{name}}"
+      "imagesNotChecked_other": "{{count}} images de conteneur non vérifiées",
+      "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
+      "notScanned_one": "{{count}} appareil non analysé",
+      "notScanned_other": "{{count}} appareils non analysés"
     },
     "table": {
-      "device": "Dispositif",
       "status": "Statut",
       "approved": "Approuvé",
-      "approvedTitle": "Correctifs en cours approuvés pour l’installation",
       "pendingApproval": "En attente d’approbation",
-      "pendingApprovalTitle": "Les correctifs en attente sont encore en attente d’approbation",
       "failed": "Échecs",
-      "failedTitle": "Correctifs en attente dont la dernière tentative d’installation a échoué",
       "osPatches": "Correctifs OS",
-      "osPatchesTitle": "Mises à jour en attente de Windows Update, Apple, ou Linux gestionnaires de paquets",
       "thirdParty": "Troisième Parti",
-      "thirdPartyTitle": "Mises à jour en attente provenant de sources tierces ou personnalisées",
       "critical": "Critique",
-      "criticalTitle": "Les correctifs exceptionnels évalués comme étant de gravité critique",
       "lastActivity": "Dernière activité",
-      "lastActivityTitle": "Dernière installation de patch ou activité de scan",
-      "reboot": "Redémarrage",
-      "rebootTitle": "OS signale un redémarrage imminent — toute cause (Windows mises à jour, CBS, renommages de fichiers en attente) ; signalé par l’agent. Pour les appareils hors ligne, cela reflète l’état lors de leur dernier check-in.",
-      "actions": "Actions"
+      "reboot": "Redémarrage"
     },
     "status": {
       "ok": "OK",
       "outstanding": "{{count}} exceptionnel",
       "imagesBehind_one": "{{count}} image en retard",
-      "imagesBehind_other": "{{count}} images en retard"
+      "imagesBehind_other": "{{count}} images en retard",
+      "notScanned": "Non analysé"
     },
     "reboot": {
       "offlineTitle": "L’appareil est hors ligne — cela reflète l’état du système d’exploitation lors de son dernier check-in et peut être obsolète.",
@@ -159,7 +126,6 @@
     },
     "confirm": {
       "title": "Confirmez l’action de la flotte",
-      "selectedOrganization": "L’organisation sélectionnée",
       "scanAction": "Scanner pour des patchs",
       "installAction": "Installer les correctifs",
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
@@ -167,18 +133,14 @@
       "messageMultiOrg": "{{action}} sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
       "chosen": "Sélection de l’onglet Correctifs : {{patches}}"
     },
-    "pager": {
-      "range": "{{from}}–{{to}} sur {{total}}",
-      "previous": "Page précédente",
-      "next": "Page suivante"
-    },
     "quickFilters": {
       "needsPatches": "Correctifs en attente",
       "critical": "Critique",
       "failed": "Installations échouées",
       "reboot": "Redémarrage en attente",
       "thirdParty": "En attente de tiers",
-      "compliant": "Conforme"
+      "compliant": "Conforme",
+      "notScanned": "Non analysé"
     },
     "fields": {
       "compliant": "Conforme aux correctifs",
@@ -214,7 +176,6 @@
   },
   "patchInstallHistory": {
     "title": "Historique des opérations Patch",
-    "loading": "Chargement de l’historique des patchs...",
     "empty": "Aucune opération de patch trouvée.",
     "emptyValue": "--",
     "unknownPatch": "Correctif inconnu",
@@ -224,10 +185,8 @@
       "fetchHistory": "Impossible de récupérer l’historique des correctifs"
     },
     "actions": {
-      "retry": "Réessayer",
       "refresh": "Actualiser",
-      "refreshing": "Rafraîchissant...",
-      "clearFilters": "Effacer les filtres"
+      "refreshing": "Rafraîchissant..."
     },
     "filters": {
       "allTypes": "Tous types",
@@ -295,13 +254,16 @@
     "summary": "{{shown}} de {{total}} patchs",
     "searchPlaceholder": "Rechercher des correctifs...",
     "loading": "Chargement des correctifs...",
-    "empty": "Aucun patch trouvé. Essayez d’ajuster votre recherche ou vos filtres.",
+    "emptyTitle": "Aucun correctif pour le moment",
+    "emptyDescription": "Les correctifs apparaissent ici dès qu’un appareil a été analysé à la recherche de mises à jour.",
+    "object": "correctifs",
     "vendorBy": "par {{vendor}}",
     "moreCves": "+{{count}} autres",
     "sortBy": "Trier par {{label}}",
     "errors": {
       "approvePatches": "Impossible d’approuver les correctifs",
       "declinePatches": "Impossible de refuser les correctifs",
+      "loadFailed": "Impossible de charger les correctifs.",
       "staleList": "{{message}} La liste précédemment chargée est affichée ; elle peut être obsolète."
     },
     "severity": {
@@ -428,7 +390,6 @@
       "runScan": "Lancer Scan",
       "scanning": "En train de scanner...",
       "newRing": "Nouvel anneau",
-      "tryAgain": "Réessayer",
       "scan": "Analyser",
       "close": "Fermer",
       "saving": "Enregistrement...",
@@ -437,8 +398,7 @@
       "createRing": "Créer un anneau"
     },
     "errors": {
-      "fetchRings": "Impossible de récupérer les anneaux de mise à jour",
-      "fetchPatches": "Impossible de récupérer des correctifs",
+      "fetchRingsSentence": "Impossible de charger les anneaux de mise à jour.",
       "fetchJobs": "Échec de la récupération des tâches de correctifs",
       "partnerLevel": "Les approbations des correctifs sont gérées au niveau du partenaire",
       "approvePatches": "Impossible d’approuver les correctifs",
@@ -505,11 +465,14 @@
       "installsAllApproved": "Chaque appareil reçoit tous les correctifs approuvés prévus pour lui, et pas uniquement cette sélection.",
       "listNotNarrowed": "La liste ne peut pas être filtrée par correctif : elle affiche donc aussi des appareils qui n’ont pas besoin de cette sélection.",
       "dismiss": "Oublier les correctifs sélectionnés"
+    },
+    "heldNotice": {
+      "message": "Seuls les correctifs en attente que cet anneau retient indéfiniment sont affichés : ils n’ont pas de date de publication, donc le report ne se termine jamais. Approuvez-les manuellement pour les libérer.",
+      "showAll": "Afficher tous les correctifs"
     }
   },
   "patchJobsList": {
     "empty": "Aucune tâche de correctif pour le moment. Les tâches créées par des politiques, des anneaux de mise à jour ou Breeze AI apparaîtront ici.",
-    "loading": "Chargement des tâches de correctifs...",
     "columns": {
       "name": "Tâche",
       "status": "Statut",
@@ -531,14 +494,10 @@
     "createdBySystem": "Système",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Réessayer",
       "previousPage": "Précédent",
       "nextPage": "Suivant"
     },
-    "pagination": "Page {{page}} sur {{totalPages}}",
-    "filters": {
-      "allStatuses": "Tous les statuts"
-    }
+    "pagination": "Page {{page}} sur {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Tâche de correctif",
@@ -586,12 +545,14 @@
     },
     "errors": {
       "load": "Échec du chargement de la tâche de correctif"
-    }
+    },
+    "object": "tâche de correctif"
   },
   "ringSelector": {
     "label": "Anneau de mise à jour :",
     "allRings": "Tous les anneaux",
-    "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)",
+    "unknownRing": "Anneau sélectionné (nom non chargé)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -704,12 +665,17 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Suspendre les versions défaillantes",
-        "description": "Lorsqu'une version supprime une application ou échoue à s'installer sur plusieurs appareils, Breeze cesse de l'installer partout."
+        "description": "Lorsqu'une version supprime une application ou échoue à s'installer sur plusieurs appareils, Breeze cesse de l'installer dans cette organisation, puis dans toutes les organisations dès qu'une deuxième le signale."
       },
       "restorePrevious": {
         "label": "Remettre la version précédente quand une mise à jour supprime l'application",
         "description": "Si une mise à jour laisse l'application manquante, l'agent réinstalle la version que l'appareil avait auparavant."
       }
+    },
+    "heldIndefinitely": {
+      "count": "Correctifs en attente sans date de publication : {{patches}} (appareils en attente : {{devices}})",
+      "explanation": "La retenue se compte à partir de la date de publication ; avec ces paramètres, elle ne se termine donc jamais pour eux. Ils restent retenus jusqu’à ce que vous les approuviez manuellement.",
+      "previewFailed": "Le nombre de correctifs que cet anneau retient sans date de fin n’a pas pu être chargé."
     }
   },
   "updateRingList": {
@@ -732,7 +698,8 @@
       "compliance": "Conformité",
       "updated": "Mise à jour",
       "actions": "Actions",
-      "autoApprove": "Approbation auto"
+      "autoApprove": "Approbation auto",
+      "heldIndefinitely": "Retenus indéfiniment"
     },
     "badges": {
       "manual": "Manuelle",
@@ -742,7 +709,10 @@
       "appRules_other": "{{count}} règles d'application",
       "featureUpdatesNewest": "Mises à jour de fonctionnalités : la plus récente",
       "featureUpdatesPinned": "Mises à jour de fonctionnalités : {{release}}"
-    }
+    },
+    "heldIndefinitely": "{{patches}} retenus indéfiniment dans {{ring}} (appareils en attente : {{devices}}). Afficher ces correctifs.",
+    "heldIndefinitelyHint": "Correctifs en attente sans date de publication. Le report de l’anneau ne se termine jamais pour eux : ils attendent une approbation manuelle.",
+    "heldIndefinitelyFailed": "Impossible de charger le nombre de correctifs retenus indéfiniment."
   },
   "ringAppRules": {
     "applicationRules": "Règles d’application",
@@ -767,6 +737,9 @@
   },
   "patchDetails": {
     "unknown": "Inconnu",
+    "heading": "Détails du correctif",
+    "object": "correctif",
+    "loadFailed": "Impossible de charger le correctif.",
     "source": "Origine",
     "packageId": "KB / ID de paquet",
     "severity": "Gravité",
@@ -861,7 +834,11 @@
     "loading": "Chargement des versions suspendues",
     "loadFailed": "Impossible de charger les versions suspendues.",
     "refreshFailed": "Impossible d'actualiser la liste. Le dernier résultat est affiché.",
-    "description": "Versions que Breeze n'installera sur aucun appareil de votre compte partenaire.",
+    "description": "Versions que Breeze n'installera pas. Une version concerne tous les appareils de votre compte partenaire, sauf s'il est indiqué qu'elle est suspendue pour une seule organisation.",
+    "onlyFor": "Uniquement pour {{organization}}. Suspendue pour toutes si une deuxième organisation la signale.",
+    "oneOrganization": "une seule organisation",
+    "holdForAll": "Suspendre pour toutes",
+    "holdForAllRow": "Suspendre {{packageId}} {{version}} pour toutes les organisations",
     "holdButton": "Suspendre une version",
     "empty": "Aucune version suspendue.",
     "release": "Lever",
@@ -891,6 +868,7 @@
       "message": "{{packageId}} {{version}} pourra de nouveau être installée sur tous les appareils de votre compte partenaire."
     },
     "toasts": {
+      "heldForAll": "{{packageId}} {{version}} est désormais suspendue pour toutes les organisations jusqu'à ce que vous la libériez.",
       "released": "Suspension levée pour {{packageId}} {{version}}",
       "held": "Suspension de {{packageId}} {{version}}"
     },

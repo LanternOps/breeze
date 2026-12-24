@@ -881,6 +881,10 @@ function applyToolSpecificCompaction(
     return compactSystemCleanupPayload(parsed, stats);
   }
 
+  if (toolName === 'get_incident_timeline' || toolName === 'generate_incident_report') {
+    return keepNewestTimelineEntries(parsed, stats, config);
+  }
+
   const looksLikeCommandResult = (
     'status' in parsed &&
     (
@@ -908,6 +912,17 @@ function applyToolSpecificCompaction(
   }
 
   return parsed;
+}
+
+/** The timeline is in the order of time, and the generic cut keeps the head of a list: here the tail is what matters. */
+function keepNewestTimelineEntries(payload: Record<string, unknown>, stats: CompactStats, config: CompactConfig): Record<string, unknown> {
+  const entries = asArray(payload.timeline);
+  const dropped = entries.length - config.maxArrayItems;
+  if (dropped <= 0) return payload;
+  stats.arraysTruncated += 1;
+  stats.arrayItemsDropped += dropped;
+  const older = typeof payload.olderTimelineEntries === 'number' ? payload.olderTimelineEntries : 0;
+  return { ...payload, timeline: entries.slice(dropped), olderTimelineEntries: older + dropped };
 }
 
 function compactFleetPayload(payload: Record<string, unknown>, stats: CompactStats): Record<string, unknown> {

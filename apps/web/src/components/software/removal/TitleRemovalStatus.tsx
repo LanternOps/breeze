@@ -15,14 +15,17 @@
  * One request per page: each row asks for its title and the requests made
  * in the same turn go out as one `POST /software-inventory/removals/summary`
  * per organization and site (chunks of SOFTWARE_REMOVAL_SUMMARY_MAX_TITLES).
- * While the answer loads, and when it fails, the line is absent: a missing
- * answer is never drawn as zero counts, and the list works without it.
+ * While the first answer loads, and when it fails, the line is absent: a missing
+ * answer is never drawn as zero counts, and the list works without it. A failure
+ * is said once, above the list (`TitleRemovalNotice`). While something is under
+ * way the lines are read again every 15 seconds (`useTitleRemovalPolling`); the
+ * last counts stay until the next answer.
  *
  * Under a site (the inventory's site scope chip, `TitleRemovalSiteContext`,
  * #14786) the counts cover only that site's devices, and Stop is offered only
  * for a removal wholly inside it (`services/softwareRemoval/summary.ts`).
  */
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   SOFTWARE_REMOVAL_AUTOMATIC_STATES,
@@ -43,6 +46,9 @@ import { ActionError, runAction } from '../../../lib/runAction';
 import { formatDateTime } from '../../../lib/dateTimeFormat';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
+import ReadFailed from '../../shared/ReadFailed';
+import { StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../../shared/states';
+import { keepRemovingState } from './keepRemovingResult';
 import { ConfirmDialog } from '../../shared/ConfirmDialog';
 import { parseListHash, writeListHash } from '../../shared/list/useListHashState';
 import { SOFTWARE_APP_DEVICES_HASH_PREFIX, writeDrawerHash } from '../softwareDeviceList';
@@ -54,6 +60,12 @@ import { titleRowId, type SoftwareTitleKey, type SoftwareTitleRow } from '../tit
 
 type Answer = SoftwareRemovalTitleSummary | null;
 
+/** `error`: why there is no summary; null with a null summary when the title has none, or the session ended. */
+interface Read {
+  summary: Answer;
+  error: LoadError | null;
+}
+
 /** The site the titles list is scoped to (`SoftwareInventory.tsx` provides it); null = no site. */
 export const TitleRemovalSiteContext = createContext<string | null>(null);
 
@@ -62,7 +74,7 @@ interface Waiter {
   siteId: string | null;
   title: SoftwareTitleKey;
   seq: number;
-  resolve(answer: Answer): void;
+  resolve(read: Read): void;
 }
 
 /** The last answer per organization, site and title, for the row actions (`knownTitleRemovalSummary`). */
@@ -88,6 +100,59 @@ function subscribe(listener: () => void): () => void {
 export function useTitleRemovalSummaryVersion(): number {
   return useSyncExternalStore(subscribe, () => version, () => version);
 }
+
+/** The rows on screen whose last read failed, each with the way to read it again. */
+const failedRows = new Map<object, { error: LoadError; read(): Promise<void> }>();
+let failedVersion = 0;
+const failedListeners = new Set<() => void>();
+
+function subscribeFailed(listener: () => void): () => void {
+  failedListeners.add(listener);
+  return () => failedListeners.delete(listener);
+}
+
+function setRowFailure(row: object, failure: { error: LoadError; read(): Promise<void> } | null): void {
+  if (failure) failedRows.set(row, failure);
+  else if (!failedRows.delete(row)) return;
+  failedVersion += 1;
+  for (const listener of failedListeners) listener();
+}
+
+/** The rows on screen: whether the last read found something under way, and how to read again. */
+const shownRows = new Map<object, { busy: boolean; read(): Promise<void> }>();
+
+const POLL_MS = 15_000;
+
+/** A removal of the title is not settled: a person's or an automatic one. */
+function underWay(summary: SoftwareRemovalTitleSummary): boolean {
+  const { counts, stoppedCounts, finishedCounts, automatic } = summary;
+  return [
+    counts.queued, counts.running, counts.uninstalled,
+    ...Object.values(stoppedCounts ?? {}), ...Object.values(finishedCounts ?? {}),
+    automatic?.queued, automatic?.running, automatic?.waiting,
+  ].some((n) => (n ?? 0) > 0);
+}
+
+/**
+ * While a title on screen has a removal under way, reads every status line
+ * again each 15 seconds and calls `refreshList` for the rows. Not in a hidden
+ * tab, and not while a dialog is open.
+ */
+export function useTitleRemovalPolling(refreshList: () => void): void {
+  const latest = useRef(refreshList);
+  latest.current = refreshList;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.hidden || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const rows = [...shownRows.values()];
+      if (!rows.some((row) => row.busy)) return;
+      latest.current();
+      for (const row of rows) void row.read();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, []);
+}
+
 /** Requests made this turn, by `scopeKey(organization, site)`. */
 let queued = new Map<string, Waiter[]>();
 let flushScheduled = false;
@@ -119,12 +184,14 @@ export function resetTitleRemovalSummaryForTests(): void {
   known.clear();
   keepAllowed.clear();
   newest.clear();
+  failedRows.clear();
+  shownRows.clear();
   queued = new Map();
   flushScheduled = false;
 }
 
-/** The title's removal summary, batched with every other title asked for in the same turn; null when it could not be read. */
-function requestTitleRemovalSummary(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): Promise<Answer> {
+/** The title's removal summary, batched with every other title asked for in the same turn. */
+function requestTitleRemovalSummary(orgId: string | null, siteId: string | null, title: SoftwareTitleKey): Promise<Read> {
   return new Promise((resolve) => {
     const batch = scopeKey(orgId, siteId);
     const seq = ++requestSeq;
@@ -154,22 +221,23 @@ function flush(): void {
       const keys = new Set(chunk.map((t) => softwareRemovalTitleKey(t.name, t.vendor)));
       const mine = waiters.filter((w) => keys.has(softwareRemovalTitleKey(w.title.name, w.title.vendor)));
       void readSummaries(orgId, siteId, chunk).then((answer) => {
-        const data = answer?.data ?? null;
+        const data = answer.data;
         let changed = false;
-        const allowed = answer?.keepRemovingAllowed;
+        const allowed = answer.keepRemovingAllowed;
         if (allowed !== undefined && keepAllowed.get(scopeKey(orgId, siteId)) !== allowed) {
           keepAllowed.set(scopeKey(orgId, siteId), allowed);
           changed = true;
         }
         for (const w of mine) {
-          const answer = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
+          const summary = data?.[softwareRemovalTitleKey(w.title.name, w.title.vendor)] ?? null;
           const key = knownKey(orgId, w.title, siteId);
           if (newest.get(key) === w.seq) {
-            if (answer) known.set(key, answer);
-            else known.delete(key);
+            // A failed read says nothing about the title: the last answer stays.
+            if (summary) known.set(key, summary);
+            else if (!answer.error) known.delete(key);
             changed = true;
           }
-          w.resolve(answer);
+          w.resolve({ summary, error: answer.error });
         }
         if (changed) {
           version += 1;
@@ -184,7 +252,7 @@ async function readSummaries(
   orgId: string | null,
   siteId: string | null,
   titles: SoftwareTitleKey[],
-): Promise<{ data: SoftwareRemovalSummary; keepRemovingAllowed: boolean | undefined } | null> {
+): Promise<{ data: SoftwareRemovalSummary | null; keepRemovingAllowed?: boolean; error: LoadError | null }> {
   try {
     const res = await fetchWithAuth('/software-inventory/removals/summary', {
       method: 'POST',
@@ -198,14 +266,14 @@ async function readSummaries(
     const body = (await res.json().catch(() => null)) as Partial<SoftwareRemovalSummaryResponse> | null;
     if (!res.ok || !body?.data) {
       console.warn('[TitleRemovalStatus] the removal summary failed', res.status);
-      return null;
+      return { data: null, error: res.ok ? { kind: 'error', retryable: true } : loadErrorFromStatus(res.status, body) };
     }
     // An answer without the flag leaves Keep and Stop removing as they were.
     const allowed = typeof body.keepRemovingAllowed === 'boolean' ? body.keepRemovingAllowed : undefined;
-    return { data: body.data, keepRemovingAllowed: allowed };
+    return { data: body.data, keepRemovingAllowed: allowed, error: null };
   } catch (err) {
     console.warn('[TitleRemovalStatus] the removal summary failed', err);
-    return null;
+    return { data: null, error: loadErrorFromThrown(err) };
   }
 }
 
@@ -307,21 +375,34 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
   const siteId = useContext(TitleRemovalSiteContext);
   const { can } = usePermissions();
   const [summary, setSummary] = useState<Answer>(null);
-  const [reads, setReads] = useState(0);
+  const readAgain = useRef<() => Promise<void>>(async () => {});
   const [stopOpen, setStopOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
   const { name, vendor } = row;
 
   useEffect(() => {
     let live = true;
+    const self = {};
+    const read = async () => {
+      const answer = await requestTitleRemovalSummary(orgId, siteId, { name, vendor });
+      if (!live) return;
+      // A failed re-read keeps the last counts; the notice above the list says it failed.
+      if (!answer.error) {
+        setSummary(answer.summary);
+        shownRows.set(self, { busy: answer.summary !== null && underWay(answer.summary), read });
+      }
+      setRowFailure(self, answer.error && { error: answer.error, read });
+    };
+    shownRows.set(self, { busy: false, read });
+    readAgain.current = read;
     setSummary(null);
-    void requestTitleRemovalSummary(orgId, siteId, { name, vendor }).then((answer) => {
-      if (live) setSummary(answer);
-    });
+    void read();
     return () => {
       live = false;
+      shownRows.delete(self);
+      setRowFailure(self, null);
     };
-  }, [orgId, siteId, name, vendor, reads]);
+  }, [orgId, siteId, name, vendor]);
 
   if (!summary) return null;
   const title = { name, vendor };
@@ -376,7 +457,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
       setStopping(false);
     }
     // Read the line again either way: a refused request after an earlier chunk was stopped still changed it.
-    setReads((n) => n + 1);
+    void readAgain.current();
   };
 
   return (
@@ -427,7 +508,7 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
       )}
       {summary.keepRemoving && (
         <p className="text-muted-foreground" data-testid="software-title-removal-keep">
-          {t('software.titleRemoval.keepRemovingOn')}
+          {keepRemovingState(summary)}
         </p>
       )}
       {canStop && (
@@ -457,6 +538,34 @@ export function TitleRemovalStatus({ row }: { row: SoftwareTitleRow }) {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Says once, above the list, that the removal status of titles on screen could
+ * not be read. Retry reads only those titles again, in one request, and the
+ * notice stays until they are answered.
+ */
+export function TitleRemovalNotice() {
+  const { t } = useTranslation('policies');
+  useSyncExternalStore(subscribeFailed, () => failedVersion, () => failedVersion);
+  const failed = [...failedRows.values()];
+  const fault = failed.some((row) => row.error.kind !== 'forbidden');
+  return (
+    <StateRegion label={t('software.titleRemoval.region')}>
+      {failed.length === 0 ? null : fault ? (
+        <ReadFailed
+          variant="warning"
+          message={t('software.titleRemoval.failedToLoad')}
+          onRetry={() => Promise.all(failed.map((row) => row.read()))}
+          testId="software-title-removal-failed"
+        />
+      ) : (
+        <p role="alert" className="text-sm text-muted-foreground" data-testid="software-title-removal-denied">
+          {t('software.titleRemoval.failedToLoad')} {t('common:shared.accessDenied.message')}
+        </p>
+      )}
+    </StateRegion>
   );
 }
 

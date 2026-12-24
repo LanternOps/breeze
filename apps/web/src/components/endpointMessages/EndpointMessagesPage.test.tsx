@@ -235,6 +235,35 @@ describe('EndpointMessagesPage', () => {
     expect(screen.queryByTestId('endpoint-message-resend')).toBeNull();
   });
 
+  it('a refused list says "Access denied" for the page, without Retry', async () => {
+    route({ 'GET /endpoint-messages?': () => json({ error: 'Forbidden' }, 403) });
+    render(<EndpointMessagesPage />);
+    expect(await screen.findByTestId('endpoint-messages-no-access')).toHaveTextContent('Access denied');
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('any other failure of the list has Retry, which reads again', async () => {
+    let status = 500;
+    route({ 'GET /endpoint-messages?': () => json({ items: [item()], nextCursor: null }, status) });
+    render(<EndpointMessagesPage />);
+    const retry = await screen.findByTestId('endpoint-messages-error-retry');
+    status = 200;
+    await userEvent.click(retry);
+    expect(await screen.findByTestId('endpoint-message-row-m1')).toBeInTheDocument();
+    expect(screen.queryByTestId('endpoint-messages-error')).toBeNull();
+  });
+
+  it.each([[403, 'Access denied', 0], [500, 'could not', 1]])('a message whose read answers %i', async (status, words, retries) => {
+    window.history.replaceState(null, '', '/endpoint-messages#m1');
+    route({
+      'GET /endpoint-messages/m1': () => json({}, status),
+      'GET /endpoint-messages?': () => json({ items: [item()], nextCursor: null }),
+    });
+    render(<EndpointMessagesPage />);
+    expect(await screen.findByTestId('endpoint-message-error')).toHaveTextContent(new RegExp(words, 'i'));
+    expect(screen.queryAllByTestId('endpoint-message-error-retry')).toHaveLength(retries);
+  });
+
   it('shows a no-access notice and makes no requests without endpoint_messages:read', async () => {
     granted.clear();
     render(<EndpointMessagesPage />);

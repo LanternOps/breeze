@@ -1948,6 +1948,28 @@
     "namePlaceholder": "Suporte",
     "connect": "Conectar"
   },
+  "imapMailbox": {
+    "title": "Caixas de correio IMAP",
+    "description": "Verifique e salve uma caixa de suporte hospedada no seu próprio servidor. Esta versão não importa e-mails.",
+    "unavailable": "O operador do servidor desativou a configuração de IMAP.",
+    "loadFailed": "Não foi possível carregar as caixas de correio IMAP.",
+    "verified": "Conexão verificada",
+    "add": "Adicionar caixa de correio IMAP",
+    "edit": "Editar conexão",
+    "address": "Endereço da caixa de correio",
+    "host": "Nome do host IMAP",
+    "username": "Nome de usuário IMAP",
+    "password": "Senha de aplicativo IMAP",
+    "folder": "Pasta IMAP",
+    "save": "Testar e salvar",
+    "cancel": "Cancelar",
+    "saved": "Conexão IMAP verificada e salva.",
+    "saveFailed": "Não foi possível salvar a conexão IMAP.",
+    "disable": "Desativar caixa de correio",
+    "disableDescription": "A senha de aplicativo salva será removida. Você terá que informá-la novamente para reconectar a caixa.",
+    "disabled": "Caixa de correio desativada",
+    "disableFailed": "Não foi possível desativar a caixa de correio IMAP."
+  },
   "gmailMailbox": {
     "title": "Caixa de suporte do Google Workspace",
     "description": "Conecte uma caixa de correio do Google Workspace para que os e-mails dos clientes virem tickets. É usada a delegação em todo o domínio, então não há alterações de MX ou encaminhamento nem redirecionamento OAuth.",
@@ -3495,7 +3517,8 @@
           "preview": "Visualizar",
           "attachToTicket": "Anexar como nota interna",
           "attach": "Anexar {{name}} como nota interna",
-          "ticketIdPlaceholder": "ID do chamado",
+          "chooseTicket": "Chamado que receberá o arquivo",
+          "ticketMissing": "Escolha o chamado que receberá o arquivo.",
           "attachedToTicket": "Anexado ao chamado como nota interna",
           "attachFailed": "Não foi possível anexar o arquivo a esse chamado",
           "attachedButCommentFailed": "O arquivo foi anexado, mas não foi possível adicionar a nota ao chamado",
@@ -8012,7 +8035,8 @@
       "email": "Insira um endereço de e-mail válido",
       "nameRequired": "O nome é obrigatório",
       "roleRequired": "Selecione uma função",
-      "orgRequired": "Forneça pelo menos uma organização"
+      "orgRequired": "Forneça pelo menos uma organização",
+      "siteRequired": "Selecione pelo menos um local"
     },
     "actions": {
       "sendInvite": "Enviar convite",
@@ -8026,6 +8050,17 @@
       "name": "Jane Smith",
       "email": "name@company.com",
       "role": "Escolha uma função"
+    },
+    "siteAccess": {
+      "title": "Acesso aos locais",
+      "all": "Todos os locais",
+      "selected": "Locais específicos",
+      "sites": "Locais",
+      "searchPlaceholder": "Pesquisar locais...",
+      "noSites": "Esta organização não tem locais.",
+      "noMatches": "Nenhum local corresponde à sua pesquisa.",
+      "removeSite": "Remover {{name}}",
+      "loadError": "Não foi possível carregar os locais."
     },
     "orgAccess": {
       "title": "Acesso à organização",
@@ -8054,7 +8089,13 @@
     "searchLabel": "Pesquisar usuários",
     "searchPlaceholder": "Pesquise por nome, e-mail ou função",
     "count": "{{filtered}} de usuários {{total}}",
+    "siteAccess": {
+      "all": "Todos os locais",
+      "count_one": "{{count}} local",
+      "count_other": "{{count}} locais"
+    },
     "columns": {
+      "siteAccess": "Acesso aos locais",
       "email": "E-mail",
       "role": "Função",
       "lastLogin": "Último login",
@@ -8122,6 +8163,7 @@
       "messageSuffix": "Eles perderão o acesso imediatamente."
     },
     "toasts": {
+      "noInviteLink": "Nenhum convite foi enviado para {{email}}: não foi possível criar o link. Reenvie o convite mais tarde.",
       "resendManual": "O convite foi reenviado para {{email}}, mas não foi possível enviar o e-mail. Copie o link do convite para compartilhar manualmente.",
       "resent": "Convite reenviado para {{email}}",
       "inviteManual": "Convite criado para {{email}}, mas não foi possível enviar o e-mail. Copie o link do convite para compartilhar manualmente.",

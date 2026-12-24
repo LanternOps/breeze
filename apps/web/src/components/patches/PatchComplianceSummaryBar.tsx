@@ -1,6 +1,7 @@
 import { AlertTriangle, FileText, Loader2, RefreshCw, RotateCcw, Shield } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
+import { patchDevicePercent } from '../dashboard/PatchComplianceCard';
 import { toNumber } from './patchHelpers';
 
 /**
@@ -10,8 +11,8 @@ import { toNumber } from './patchHelpers';
 export type ComplianceSummary = {
   totalDevices: number;
   compliantDevices: number;
-  /** compliant / total, the same figure the dashboard KPI shows. */
-  devicePercent: number;
+  /** compliant / scanned, the same figure the dashboard KPI shows. Null when no device was scanned. */
+  devicePercent: number | null;
   /** Outstanding patch totals across all devices. */
   criticalPatches: number;
   approvedPatches: number;
@@ -24,6 +25,7 @@ export type ComplianceSummary = {
     all: number;
     compliant: number;
     needsPatches: number;
+    notScanned: number;
     failed: number;
     critical: number;
     reboot: number;
@@ -34,13 +36,13 @@ export type ComplianceSummary = {
 export const EMPTY_SUMMARY: ComplianceSummary = {
   totalDevices: 0,
   compliantDevices: 0,
-  devicePercent: 0,
+  devicePercent: null,
   criticalPatches: 0,
   approvedPatches: 0,
   unapprovedPatches: 0,
   failedPatches: 0,
   imagesNotChecked: 0,
-  counts: { all: 0, compliant: 0, needsPatches: 0, failed: 0, critical: 0, reboot: 0, thirdParty: 0 },
+  counts: { all: 0, compliant: 0, needsPatches: 0, notScanned: 0, failed: 0, critical: 0, reboot: 0, thirdParty: 0 },
 };
 
 /** The summary fields of `GET /patches/compliance` (`data`). */
@@ -50,14 +52,14 @@ export function parseComplianceSummary(data: any): ComplianceSummary {
   const totals = data.outstandingTotals ?? {};
   const totalDevices = toNumber(data.totalDevices ?? 0);
   const compliantDevices = toNumber(data.compliantDevices ?? 0);
+  const notScanned = toNumber(counts.notScanned ?? data.notScannedDevices ?? 0);
   return {
     totalDevices,
     compliantDevices,
-    // Same derivation as the dashboard card's fallback, so the two never
-    // disagree if the field is ever absent.
-    devicePercent: typeof data.devicePercent === 'number'
-      ? data.devicePercent
-      : totalDevices > 0 ? Math.round((compliantDevices / totalDevices) * 100) : 0,
+    // The dashboard card's own derivation, so the two never disagree.
+    devicePercent: patchDevicePercent({
+      devicePercent: data.devicePercent, compliantDevices, totalDevices, notScannedDevices: notScanned,
+    }),
     criticalPatches: toNumber(totals.critical ?? 0),
     approvedPatches: toNumber(totals.approved ?? 0),
     unapprovedPatches: toNumber(totals.unapproved ?? 0),
@@ -67,6 +69,7 @@ export function parseComplianceSummary(data: any): ComplianceSummary {
       all: toNumber(counts.all ?? data.totalDevices ?? 0),
       compliant: toNumber(counts.compliant ?? data.compliantDevices ?? 0),
       needsPatches: toNumber(counts.needsPatches ?? 0),
+      notScanned,
       failed: toNumber(counts.failed ?? data.failedDevices ?? 0),
       critical: toNumber(counts.critical ?? 0),
       reboot: toNumber(counts.reboot ?? 0),
@@ -88,23 +91,34 @@ export interface PatchComplianceSummaryBarProps {
 /** The compliance tab's summary strip: the totals of every device in scope, the report export and Refresh. */
 export function PatchComplianceSummaryBar({ summary, loading, exporting, canExport, onExport, onRefresh }: PatchComplianceSummaryBarProps) {
   const { t } = useTranslation('patches');
-  const nonCompliantCount = summary.totalDevices - summary.compliantDevices;
+  const { notScanned } = summary.counts;
+  const measuredDevices = summary.totalDevices - notScanned;
+  const nonCompliantCount = measuredDevices - summary.compliantDevices;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
         {/* The device % from the API, the same figure the dashboard KPI
-            shows. An empty fleet has no percentage: the table's empty state
-            speaks instead of claiming 0% or 100% of nothing. */}
-        {summary.totalDevices > 0 && (
+            shows, over the devices that sent a scan. An empty fleet has no
+            percentage: the table's empty state speaks instead of claiming 0%
+            or 100% of nothing. */}
+        {summary.devicePercent !== null && (
           <>
             <span className="flex items-center gap-1.5 font-semibold" data-testid="patch-compliance-device-percent">
               <Shield className="h-4 w-4 text-muted-foreground" />
               {t('patchComplianceView.summary.compliantPercent', { percent: summary.devicePercent })}
             </span>
             <span className="text-muted-foreground">
-              {t('patchComplianceView.summary.devices', { compliant: summary.compliantDevices, total: summary.totalDevices })}
+              {t('patchComplianceView.summary.devices', { compliant: summary.compliantDevices, total: measuredDevices })}
             </span>
           </>
+        )}
+        {summary.totalDevices > 0 && summary.devicePercent === null && (
+          <span className="text-muted-foreground" data-testid="patch-compliance-none-scanned">{t('patchComplianceView.summary.noneScanned')}</span>
+        )}
+        {notScanned > 0 && (
+          <span className="text-muted-foreground" data-testid="patch-compliance-not-scanned">
+            {t('patchComplianceView.summary.notScanned', { count: notScanned })}
+          </span>
         )}
         {nonCompliantCount > 0 && (
           <span className="flex items-center gap-1 text-orange-600">

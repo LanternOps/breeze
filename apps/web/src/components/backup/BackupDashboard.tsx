@@ -1,13 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Database, HardDrive, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
+import { replaceUrl } from '@/lib/replaceUrl';
 import { useHashState } from '@/lib/useHashState';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { fetchWithAuth } from '../../stores/auth';
 import BackupHealthOverview from './BackupHealthOverview';
 import BackupOverviewContent from './BackupOverviewContent';
-import { type BackupRunOutcome, groupNotStarted, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
+import { type BackupRunOutcome, parseRunAllOutcome, type RunAllPreview } from './BackupRunResult';
 import { handleActionError, runAction } from '../../lib/runAction';
+import { ALL_TABS, BackupTabStrip, ENCRYPTION_TAB, TAB_LABELS, useBackupTab } from './BackupTabStrip';
+import { useOverdueRun } from './useOverdueRun';
 import BackupVerificationOverview from './BackupVerificationOverview';
 import {
   type AttentionItem,
@@ -26,9 +30,8 @@ import { useTranslation } from 'react-i18next';
 import { OrgRequiredGate } from '../shared/OrgRequiredGate';
 import { OrgRequiredState } from '../shared/OrgRequiredState';
 import FeatureGate from '../shared/FeatureGate';
-import MaturityBadge from '../shared/MaturityBadge';
-import type { FeatureKey } from '@breeze/shared';
 import { useFeatureAvailable } from '../../lib/featureMaturity';
+import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import '../../lib/i18n';
 
 const MssqlDashboard = lazy(() => import('./MssqlDashboard'));
@@ -42,53 +45,6 @@ const RecoveryBootstrapTab = lazy(() => import('./RecoveryBootstrapTab'));
 const SnapshotBrowser = lazy(() => import('./SnapshotBrowser'));
 const RestoreWizard = lazy(() => import('./RestoreWizard'));
 const BackupProfilesTab = lazy(() => import('./BackupProfilesTab'));
-
-type BackupTab = 'overview' | 'verification' | 'profiles' | 'snapshots' | 'restore' | 'mssql' | 'hyperv' | 'vault' | 'sla' | 'encryption' | 'recovery-bootstrap';
-
-const ALL_TABS: BackupTab[] = ['overview', 'verification', 'profiles', 'snapshots', 'restore', 'mssql', 'hyperv', 'vault', 'sla', 'encryption', 'recovery-bootstrap'];
-
-const TAB_LABELS: Record<BackupTab, string> = {
-  overview: 'Overview',
-  verification: 'Verification',
-  profiles: 'Profiles',
-  snapshots: 'Snapshots',
-  restore: 'Restore',
-  mssql: 'SQL Server',
-  hyperv: 'Hyper-V',
-  vault: 'Vault',
-  sla: 'SLA',
-  encryption: 'Encryption',
-  'recovery-bootstrap': 'Recovery Bootstrap',
-};
-
-/** Tabs whose feature carries the Beta label. Tabs without a registry key carry none. */
-const TAB_FEATURE: Partial<Record<BackupTab, FeatureKey>> = {
-  mssql: 'backup_mssql',
-  hyperv: 'backup_hyperv',
-  'recovery-bootstrap': 'backup_bare_metal',
-  sla: 'backup_sla',
-  vault: 'backup_local_vault',
-};
-
-function renderTabBadge(tab: BackupTab) {
-  const feature = TAB_FEATURE[tab];
-  return feature ? <MaturityBadge feature={feature} /> : null;
-}
-
-function isValidTab(hash: string): hash is BackupTab {
-  return ALL_TABS.includes(hash as BackupTab);
-}
-
-// The restore tab's hash can carry a `?snapshot=…&paths=…` query (#6456), so
-// the tab match has to look only at the segment before it.
-function tabFromHash(hash: string): BackupTab | undefined {
-  const base = hash.split('?')[0];
-  return isValidTab(base) ? base : undefined;
-}
-
-// Client-side encryption is a hidden feature in the feature maturity registry:
-// its tab is offered only while the server previews it.
-const ENCRYPTION_TAB: BackupTab = 'encryption';
 
 function TabFallback() {
   const { t } = useTranslation('backup');
@@ -141,18 +97,7 @@ function BackupDashboardInner() {
   const { t } = useTranslation('backup');
   const orgScope = useOrgScope();
   const orgId = orgScope.scope === 'org' ? orgScope.orgId : null;
-  // SSR-safe hash tab (#2421): starts at the default, adopts the hash post-mount.
-  const [hashTab, setActiveTab] = useHashState<BackupTab>('overview', tabFromHash);
-  const encryption = useFeatureAvailable('backup_client_encryption');
-  const visibleTabs = useMemo(
-    () => (encryption.available ? ALL_TABS : ALL_TABS.filter((tab) => tab !== ENCRYPTION_TAB)),
-    [encryption.available],
-  );
-  // A #encryption deep link while the feature is hidden lands on the overview
-  // (as an unknown hash would). Until /config settles it stays put, so a
-  // previewed deep link does not flash the overview first.
-  const activeTab: BackupTab =
-    hashTab === ENCRYPTION_TAB && encryption.settled && !encryption.available ? 'overview' : hashTab;
+  const { activeTab, ...tabs } = useBackupTab();
   const [restoreHashParams] = useHashState<RestoreHashParams | null>(
     null,
     (h) => parseRestoreHash(h)
@@ -168,6 +113,18 @@ function BackupDashboardInner() {
   const [overdueUnknown, setOverdueUnknown] = useState(false);
   const [attentionUnknown, setAttentionUnknown] = useState(false);
   const [showAllJobs, setShowAllJobs] = useState(false);
+  // A link that names a job (`#overview&job=<id>`) needs the full list, which opens it.
+  const [linkedJob, setLinkedJob] = useHashState<string | null>(null, (h) => parseHashGrammar(h, ALL_TABS).params.job?.[0]);
+  useEffect(() => {
+    if (linkedJob) setShowAllJobs(true);
+  }, [linkedJob]);
+  const changeShowAllJobs = (show: boolean) => {
+    setShowAllJobs(show);
+    if (show) return;
+    // Without the full list no job is open, so the address names none.
+    setLinkedJob(null);
+    replaceUrl(`${window.location.pathname}${window.location.search}${writeHashKeys(window.location.hash, { job: null }, ALL_TABS)}`);
+  };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   // The API cuts both lists; these say how many there are in all.
@@ -176,13 +133,16 @@ function BackupDashboardInner() {
   const [runAllPreview, setRunAllPreview] = useState<RunAllPreview | null>(null);
   const [runAllLoading, setRunAllLoading] = useState(false);
   const [runAllResult, setRunAllResult] = useState<BackupRunOutcome>();
-  const [runOverdueLoading, setRunOverdueLoading] = useState(false);
-  const [runOverdueResult, setRunOverdueResult] = useState<BackupRunOutcome>();
   const runAllDialogRef = useRef<HTMLDialogElement>(null);
 
+  // Once there is something to show, the overview is read again behind it.
+  const shown = useRef(false);
+  const [reads, setReads] = useState(0);
+  const latest = useRef(0);
   const fetchOverview = useCallback(async () => {
+    const mine = ++latest.current;
     try {
-      setLoading(true);
+      if (!shown.current) setLoading(true);
       setError(undefined);
       setUsageHistoryError(undefined);
       const response = await fetchWithAuth('/backup/dashboard');
@@ -190,6 +150,7 @@ function BackupDashboardInner() {
         throw new Error('Failed to fetch backup overview');
       }
       const payload = await response.json();
+      if (mine !== latest.current) return; // a newer read answers for this one
       const overview = payload?.data ?? payload ?? {};
 
       const attentionFailed = overview.attentionError === true;
@@ -273,26 +234,40 @@ function BackupDashboardInner() {
         }
 
         const usagePayload = await usageResponse.json();
+        if (mine !== latest.current) return;
         setUsageHistory(parseUsageHistory(usagePayload));
       } catch (usageErr) {
+        if (mine !== latest.current) return;
         setUsageHistory([]);
         setUsageHistoryError(
           usageErr instanceof Error ? usageErr.message : 'Usage history is currently unavailable'
         );
       }
+      shown.current = true;
     } catch (err) {
       console.error('[BackupDashboard] fetchOverview:', err);
+      if (mine !== latest.current) return;
       // What an earlier read found no longer says that all is well now.
       setAttentionUnknown(true);
       setOverdueUnknown(true);
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
-      setLoading(false);
+      if (mine === latest.current) {
+        setLoading(false);
+        setReads((n) => n + 1);
+      }
     }
   }, []);
 
   useEffect(() => {
     fetchOverview();
+  }, [fetchOverview]);
+
+  // The overview was read when the page opened, so a job begun since is not in it.
+  // The full list reads the jobs itself.
+  const seeJobs = useCallback(() => {
+    setShowAllJobs(true);
+    void fetchOverview();
   }, [fetchOverview]);
 
   const handleRunAllClick = useCallback(async () => {
@@ -337,54 +312,7 @@ function BackupDashboardInner() {
     setRunAllPreview(null);
   }, []);
 
-  const handleRunOverdueClick = useCallback(async () => {
-    const targets = overdueDevices.filter((device): device is OverdueDevice & { id: string } => Boolean(device.id));
-
-    setRunOverdueLoading(true);
-    setRunOverdueResult(undefined);
-    setError(undefined);
-
-    let started = 0;
-    let devicesStarted = 0;
-    const notStarted: Array<{ name: string; reason: string }> = [];
-    try {
-      for (const { id, name } of targets) {
-        try {
-          // runaction-exempt: one request per device; the result box below reports every outcome together.
-          const response = await fetchWithAuth(`/backup/jobs/run/${id}`, { method: 'POST' });
-          if (response.status === 401) return; // the auth redirect handles it
-          const body = await response.json().catch(() => null);
-          if (response.ok) {
-            // One job per kind of data the device backs up.
-            devicesStarted += 1;
-            started += typeof body?.jobCount === 'number' ? body.jobCount : 1;
-            continue;
-          }
-          // A refusal over one part of the backup can come after the others started.
-          const startedAnyway = Array.isArray(body?.jobIds) ? body.jobIds.length : 0;
-          if (startedAnyway > 0) {
-            devicesStarted += 1;
-            started += startedAnyway;
-            continue;
-          }
-          notStarted.push({ name, reason: body?.code ?? body?.error ?? 'request_failed' });
-        } catch (err) {
-          // Keep going, and keep what already started: the jobs exist.
-          console.error('[BackupDashboard] handleRunOverdueClick:', err);
-          notStarted.push({ name, reason: 'request_failed' });
-        }
-      }
-      const total = Math.max(overdueTotal, targets.length);
-      setRunOverdueResult({
-        started,
-        notStarted: groupNotStarted(notStarted),
-        overdue: { notStarted: total - devicesStarted, notListed: total - targets.length },
-      });
-      await fetchOverview();
-    } finally {
-      setRunOverdueLoading(false);
-    }
-  }, [fetchOverview, overdueDevices, overdueTotal]);
+  const overdueRun = useOverdueRun(fetchOverview, orgId, activeTab === 'overview');
 
   const hasData = useMemo(
     () =>
@@ -450,42 +378,20 @@ function BackupDashboardInner() {
     return Math.round((usedValue / totalValue) * 100);
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <div className="text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('backupDashboard.loadingBackupOverview')}</p>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="flex gap-1 overflow-x-auto border-b">
-        {visibleTabs.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => {
-              setActiveTab(tab);
-              window.location.hash = tab === 'overview' ? '' : tab;
-            }}
-            className={cn(
-              'flex shrink-0 items-center gap-1.5 border-b-2 px-4 py-2 text-sm font-medium transition-colors',
-              activeTab === tab
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground'
-            )}
-          >
-            {TAB_LABELS[tab]}
-            {renderTabBadge(tab)}
-          </button>
-        ))}
-      </div>
+      <BackupTabStrip activeTab={activeTab} {...tabs} />
 
-      {activeTab === 'overview' && error && !hasData && (
+      {activeTab === 'overview' && loading && (
+        <div className="flex items-center justify-center py-16">
+          <div className="text-center">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+            <p className="mt-4 text-sm text-muted-foreground">{t('backupDashboard.loadingBackupOverview')}</p>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'overview' && !loading && error && !hasData && (
         <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
           <p className="text-sm text-destructive">{error}</p>
           <button
@@ -497,7 +403,7 @@ function BackupDashboardInner() {
         </div>
       )}
 
-      {activeTab === 'overview' && !(error && !hasData) && (
+      {activeTab === 'overview' && !loading && !(error && !hasData) && (
         <BackupOverviewContent
           stats={stats}
           recentJobs={recentJobs}
@@ -509,26 +415,25 @@ function BackupDashboardInner() {
           overdueUnknown={overdueUnknown}
           attentionUnknown={attentionUnknown}
           showAllJobs={showAllJobs}
-          setShowAllJobs={setShowAllJobs}
+          setShowAllJobs={changeShowAllJobs}
           error={error}
           overdueTotal={overdueTotal}
           attentionTotal={attentionTotal}
           runAllResult={runAllResult}
           runAllLoading={runAllLoading}
           runAllPreview={runAllPreview}
-          runOverdueResult={runOverdueResult}
-          runOverdueLoading={runOverdueLoading}
+          overdueRun={overdueRun}
           runAllDialogRef={runAllDialogRef}
           handleRunAllClick={handleRunAllClick}
           handleRunAllConfirm={handleRunAllConfirm}
           handleRunAllCancel={handleRunAllCancel}
-          handleRunOverdueClick={handleRunOverdueClick}
           resolveChangeType={resolveChangeType}
           resolveStatIcon={resolveStatIcon}
           resolveJobStatus={resolveJobStatus}
           resolveProviderPercent={resolveProviderPercent}
           fetchOverview={fetchOverview}
           healthOrgId={orgId}
+          readAgain={reads}
         />
       )}
 
@@ -559,7 +464,7 @@ function BackupDashboardInner() {
 
       {activeTab === 'mssql' && (
         <Suspense fallback={<TabFallback />}>
-          <MssqlDashboard key={orgId ?? 'none'} orgId={orgId ?? undefined} />
+          <MssqlDashboard key={orgId ?? 'none'} orgId={orgId ?? undefined} onSeeJobs={seeJobs} />
         </Suspense>
       )}
 
@@ -596,23 +501,43 @@ function BackupDashboardInner() {
   );
 }
 
+/** All organizations in view: the health of the fleet, and the tabs that each need one organization. */
+function BackupAllOrganizations() {
+  const { t } = useTranslation('backup');
+  const { activeTab, ...tabs } = useBackupTab();
+  return (
+    <div className="space-y-6">
+      <BackupTabStrip activeTab={activeTab} {...tabs} />
+      {activeTab === 'overview' ? (
+        <>
+          <BackupHealthOverview orgId={null} />
+          <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
+        </>
+      ) : (
+        <OrgRequiredState description={t('backupDashboard.tabNeedsOrganization', { tab: TAB_LABELS[activeTab] })} />
+      )}
+    </div>
+  );
+}
+
 // The backup APIs are per-organization (they 400 on an org-less request), so
 // the gate resolves loading/error/empty/fleet before the data component — with
 // all its fetch effects — ever mounts without an org.
 export default function BackupDashboard() {
-  const { t } = useTranslation('backup');
   const scope = useOrgScope();
+  // A link to a tab still means that tab once an organization is chosen from the
+  // view of all. Registered here, because the choice changes the view before the
+  // switch asks what to keep. Between two organizations nothing is kept: the hash
+  // can name a snapshot of the first.
+  const cameFromAll = useRef(false);
+  if (scope.status === 'resolved' && scope.scope === 'all') cameFromAll.current = true;
+  useEffect(() => keepHashAcrossOrgSwitch(() => (cameFromAll.current ? window.location.hash : null)), []);
   // The org gate renders OrgRequiredState for scope 'all' (OrgRequiredGate.tsx:40),
   // which would hide the very view all-organizations mode exists to show. The
   // fleet view needs no org — and /backup/dashboard and /backup/usage-history
   // both 400 without one — so it is resolved before the gate.
   if (scope.status === 'resolved' && scope.scope === 'all') {
-    return (
-      <div className="space-y-6">
-        <BackupHealthOverview orgId={null} />
-        <OrgRequiredState description={t('backupDashboard.tabsNeedOrganization')} />
-      </div>
-    );
+    return <BackupAllOrganizations />;
   }
   return (
     <OrgRequiredGate>

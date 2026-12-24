@@ -576,7 +576,7 @@ The AI can ask to lift an isolation with `release_containment`:
 | `execute_containment` | 3 | Isolate a supported device from the network through the isolation service (off by default behind `NETWORK_ISOLATION_ENABLED`), or kill a process. Account disable and USB block remain unimplemented. Needs both `devices.execute` and `alerts.write`, because it also records the action on the incident |
 | `release_containment` | 3 | Lift a device's network isolation through the isolation service. Four-eyes, needs `devices.execute`, and names the isolation episode to release. Works with `NETWORK_ISOLATION_ENABLED` off, like the console release |
 | `collect_evidence` | 3 | Collect forensic evidence from a device (logs, processes, connections). Evidence without a screenshot runs at Tier 2; a request that includes a screenshot needs approval |
-| `get_incident_timeline` | 1 | View the full timeline of an incident |
+| `get_incident_timeline` | 1 | View the timeline of an incident: the newest 100 entries, and how many came before them |
 | `generate_incident_report` | 1 | Generate a structured report with action and evidence summaries |
 
 See [Incident Response](/features/incident-response/) for the full workflow.

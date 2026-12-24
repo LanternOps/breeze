@@ -13,7 +13,7 @@ import { Dialog } from '@/components/shared/Dialog';
 import type { ActionMenuItem } from '@/components/shared/ActionMenu';
 import { showToast } from '@/components/shared/Toast';
 import { useFocusAfterAction } from '@/components/shared/record/useFocusAfterAction';
-import { ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
+import { AccessDenied, ErrorState, LoadingState, StateRegion } from '@/components/shared/states';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
 import { useOrgStore } from '@/stores/orgStore';
 import { useJwtClaims } from '@/lib/authScope';
@@ -140,6 +140,7 @@ export default function OrganizationsBoardPage() {
   const [organizations, setOrganizations] = useState<BoardOrganization[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('closed');
   const [targetOrg, setTargetOrg] = useState<Organization | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -189,6 +190,8 @@ export default function OrganizationsBoardPage() {
         setError(undefined);
         const list = await fetchAllOrganizations<BoardOrganization>(async (page, limit) => {
           const response = await fetchWithAuth(`/orgs/organizations?page=${page}&limit=${limit}`);
+          setDenied(response.status === 403);
+          if (response.status === 403) return null;
           if (!response.ok) {
             if (response.status === 401) {
               // Idempotent: either no-ops into the redirect fetchWithAuth already
@@ -378,7 +381,7 @@ export default function OrganizationsBoardPage() {
               key,
               count: counts.openTickets,
               atLeast: figuresPartial,
-              sub: readinessKnown ? t('orgBoard.band.openTicketsSub', { count: checkedFigure(counts.slaBreached) }) : null,
+              sub: readinessKnown ? t('orgBoard.band.openTicketsSub', { open: checkedFigure(counts.openTicketTotal), breached: checkedFigure(counts.slaBreached) }) : null,
               subTone: counts.slaBreached > 0 ? 'destructive' : 'muted',
               pressed,
               onPress,
@@ -565,6 +568,8 @@ export default function OrganizationsBoardPage() {
   // ---- Render ----
   const initialLoading = loading && organizations.length === 0;
 
+  if (denied) return <AccessDenied testId="org-board-denied" />;
+
   if (error && organizations.length === 0) {
     return (
       <div data-testid="org-board-error" className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
@@ -670,9 +675,9 @@ export default function OrganizationsBoardPage() {
     const uncheckedNotice = omitted.failed > 0 && (
       <ErrorState
         testId="org-board-unchecked"
-        title={t('orgBoard.unchecked.title', { count: omitted.failed })}
+        title={readiness.denied ? t('orgBoard.band.denied') : t('orgBoard.unchecked.title', { count: omitted.failed })}
         hint={t('orgBoard.unchecked.hint')}
-        onRetry={readiness.retry}
+        onRetry={readiness.denied ? undefined : readiness.retry}
       />
     );
     if (filteredRows.length === 0) {
@@ -765,7 +770,7 @@ export default function OrganizationsBoardPage() {
         </div>
       )}
 
-      <RollupBand cells={bandCells} status={readiness.status} onRetry={readiness.retry} connectors={readiness.connectors} />
+      <RollupBand cells={bandCells} status={readiness.status} onRetry={readiness.retry} denied={readiness.denied} connectors={readiness.connectors} />
 
       {/* Toolbar: search · filter chips · lens · sort */}
       <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 shadow-xs lg:flex-row lg:items-center lg:justify-between">

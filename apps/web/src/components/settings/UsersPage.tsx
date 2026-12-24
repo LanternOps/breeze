@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import UserList, { type User } from './UserList';
 import UserInviteForm, { type RoleOption } from './UserInviteForm';
+import { showInviteDelivery, type InviteDelivery } from './inviteDelivery';
+import { toUserRow } from './userRow';
 import OrgAccessFields, { type OrgAccessLevel } from './OrgAccessFields';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
@@ -82,22 +84,6 @@ export default function UsersPage() {
     window.addEventListener('hashchange', applyHash);
     return () => window.removeEventListener('hashchange', applyHash);
   }, []);
-  // Shared toast helper (auto-dismisses). Only the manual-invite-link toast is
-  // sticky (duration 0) so the admin can still copy the link (#9603).
-  const addToast = useCallback((type: 'success' | 'warning' | 'error', message: string, inviteUrl?: string) => {
-    if (inviteUrl) {
-      showToast({
-        type,
-        message,
-        duration: 0,
-        copyValue: inviteUrl,
-        copyLabel: t('usersPage.toasts.copyLink'),
-        copiedLabel: t('usersPage.toasts.copied'),
-      });
-      return;
-    }
-    showToast({ type, message });
-  }, [t]);
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -117,25 +103,9 @@ export default function UsersPage() {
         throw new Error(t('usersPage.errors.fetchUsers'));
       }
       const data = await response.json();
-      const rows = (data.data ?? []).map((u: Record<string, unknown>) => ({
-        id: u.id as string,
-        name: (u.name as string) || '',
-        email: (u.email as string) || '',
-        role: (u.roleName as string) || '',
-        status: (u.status as string) || 'pending',
-        lastLogin: u.lastLoginAt
-          ? new Date(u.lastLoginAt as string).toLocaleDateString()
-          : t('usersPage.never'),
-        mfaEnabled: Boolean(u.mfaEnabled),
-        mfaProtected: Boolean(u.mfaProtected ?? u.mfaEnabled),
-        // #5690 — omitted entirely (undefined) on a legacy payload with no
-        // mfaStatus field, so UserList hides the column rather than mislabel it.
-        mfaStatus: u.mfaStatus as User['mfaStatus'],
-        mfaEnrollmentDeadline: (u.mfaEnrollmentDeadline as string | null | undefined) ?? null,
-        // #7034 — present only on partner-scope rows.
-        orgAccess: u.orgAccess as User['orgAccess'],
-        orgIds: (u.orgIds as string[] | null | undefined) ?? null,
-      }));
+      const rows = (data.data ?? []).map((u: Record<string, unknown>) =>
+        toUserRow(u, at => (at ? new Date(at).toLocaleDateString() : t('usersPage.never')))
+      );
       setUsers(rows);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('usersPage.errors.generic'));
@@ -210,7 +180,7 @@ export default function UsersPage() {
 
       await fetchUsers();
       handleCloseModal();
-      addToast('success', t('usersPage.toasts.mfaReset', { email: selectedUser.email }));
+      showToast({ type: 'success', message: t('usersPage.toasts.mfaReset', { email: selectedUser.email }) });
     } catch (err) {
       // runAction toasted the failure; the confirmation modal stays open.
       handleActionError(err, t('usersPage.errors.resetMfa'));
@@ -221,7 +191,7 @@ export default function UsersPage() {
 
   const handleResendInvite = async (user: User) => {
     try {
-      const body = await runAction<{ inviteEmailSent?: boolean; inviteUrl?: string } | null>({
+      const body = await runAction<InviteDelivery>({
         request: () =>
           fetchWithAuth('/users/resend-invite', {
             method: 'POST',
@@ -231,15 +201,7 @@ export default function UsersPage() {
         onUnauthorized: handleSessionExpired,
       });
 
-      if (body?.inviteEmailSent === false) {
-        addToast(
-          'warning',
-          t('usersPage.toasts.resendManual', { email: user.email }),
-          body.inviteUrl
-        );
-      } else {
-        addToast('success', t('usersPage.toasts.resent', { email: user.email }));
-      }
+      showInviteDelivery(t, 'resend', user.email, body);
     } catch (err) {
       handleActionError(err, t('usersPage.errors.resendInvite'));
     }
@@ -270,7 +232,7 @@ export default function UsersPage() {
           .filter(Boolean);
       }
 
-      const body = await runAction<{ inviteEmailSent?: boolean; inviteUrl?: string } | null>({
+      const body = await runAction<InviteDelivery>({
         request: () =>
           fetchWithAuth('/users/invite', {
             method: 'POST',
@@ -283,15 +245,7 @@ export default function UsersPage() {
       await fetchUsers();
       handleCloseModal();
 
-      if (body?.inviteEmailSent === false) {
-        addToast(
-          'warning',
-          t('usersPage.toasts.inviteManual', { email: values.email }),
-          body.inviteUrl
-        );
-      } else {
-        addToast('success', t('usersPage.toasts.inviteSent', { email: values.email }));
-      }
+      showInviteDelivery(t, 'invite', values.email, body);
     } catch (err) {
       handleActionError(err, t('usersPage.errors.sendInvite'));
     } finally {

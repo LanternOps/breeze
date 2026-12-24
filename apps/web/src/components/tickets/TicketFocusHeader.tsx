@@ -10,7 +10,7 @@ import { activeStatusesByCore, type TicketConfig } from '../../lib/ticketConfigA
 import SlaChip from './SlaChip';
 import WantsPersonChip from './WantsPersonChip';
 import { nameInitials, NEUTRAL_CHIP_TEXT, statusConfig, priorityConfig, ticketDisplayNumber, type TicketDetail, type TicketPriority, type TicketStatus } from './ticketConfig';
-import { PRIORITY_OPTIONS, STATUS_OPTIONS, translatedPriorityLabel, type UserOption } from './ticketWorkbenchTypes';
+import { PRIORITY_OPTIONS, STATUS_OPTIONS, assignableUsers, translatedPriorityLabel, type UserOption } from './ticketWorkbenchTypes';
 
 interface Props {
   ticket: TicketDetail;
@@ -246,12 +246,13 @@ export default function TicketFocusHeader({
               aria-label={t('ticketWorkbench.assignee')}
             >
               <option value="">{t('ticketWorkbench.unassigned')}</option>
-              {ticket.assignedTo && !assignees.some((u) => u.id === ticket.assignedTo) && (
-                // Assignee exists but is RLS-invisible to this caller (partner staff seen
-                // from org scope) — show a redacted label instead of pretending unassigned.
-                <option value={ticket.assignedTo}>{ticket.assigneeName ?? t('ticketWorkbench.mspStaff')}</option>
+              {ticket.assignedTo && !assignableUsers(assignees).some((u) => u.id === ticket.assignedTo) && (
+                // The assignee is not offered: they can no longer sign in, or they are
+                // RLS-invisible to this caller (partner staff seen from org scope). Show
+                // the name or a redacted label instead of pretending unassigned.
+                <option value={ticket.assignedTo}>{assigneeLabel}</option>
               )}
-              {assignees.map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
+              {assignableUsers(assignees).map((u) => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
             </select>
             </span>
           ) : ticket.assignedTo ? (
