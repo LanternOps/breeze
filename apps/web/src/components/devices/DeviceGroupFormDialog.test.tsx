@@ -342,6 +342,15 @@ describe('DeviceGroupFormDialog for a user limited to sites', () => {
     expect(screen.queryByTestId('group-form-sites-error')).toBeNull();
   });
 
+  it('says that access is missing, without Retry, when the server refuses the sites', async () => {
+    mockFetch.mockImplementation(async (url) => String(url).startsWith('/orgs/sites')
+      ? response({ error: 'Insufficient permissions' }, 403) : response({ data: [], total: 0 }));
+    open();
+    const refused = await screen.findByTestId('group-form-sites-error');
+    expect(refused).toHaveTextContent('Access denied');
+    expect(within(refused).queryByRole('button')).toBeNull();
+  });
+
   it('does not ask a user who may use every site', async () => {
     serveSites(false);
     open();

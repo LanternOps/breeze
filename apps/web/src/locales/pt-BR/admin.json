@@ -933,7 +933,7 @@
       "admin.device.approve": "Dispositivo aprovado",
       "admin.device.deny": "Dispositivo recusado",
       "monitor.check.queue": "Verificação de monitor na fila",
-      "agent.heartbeat.state_change": "Estado da conexão alterado",
+      "agent.heartbeat.state_change": "Estado do dispositivo alterado",
       "agent.mtls.renewed": "Certificado do agente renovado",
       "agent.mtls.quarantined": "Dispositivo em quarentena: certificado",
       "agent.recovery_keys.submit": "Chaves de recuperação armazenadas",

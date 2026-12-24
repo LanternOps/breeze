@@ -933,7 +933,7 @@
       "admin.device.approve": "Gerät genehmigt",
       "admin.device.deny": "Gerät abgelehnt",
       "monitor.check.queue": "Überwachungsprüfung eingereiht",
-      "agent.heartbeat.state_change": "Verbindungsstatus geändert",
+      "agent.heartbeat.state_change": "Gerätestatus geändert",
       "agent.mtls.renewed": "Agent-Zertifikat erneuert",
       "agent.mtls.quarantined": "Gerät unter Quarantäne gestellt: Zertifikat",
       "agent.recovery_keys.submit": "Wiederherstellungsschlüssel hinterlegt",

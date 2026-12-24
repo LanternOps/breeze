@@ -1,3 +1,4 @@
+import { useEffect, useReducer } from 'react';
 import { isInMaintenance } from '../../lib/maintenanceResource';
 import type { Device, DeviceStatus } from './deviceTypes';
 
@@ -26,6 +27,24 @@ export function showsMaintenance(device: Pick<Device, 'status' | 'maintenanceUnt
 export function maintenanceEnd(device: Pick<Device, 'maintenanceUntil'>, now: number = Date.now()): string | null {
   const until = device.maintenanceUntil ? new Date(device.maintenanceUntil).getTime() : NaN;
   return until > now ? device.maintenanceUntil! : null;
+}
+
+/** The longest wait a browser timer holds; a longer one would fire at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * Draws the component again when the maintenance window ends. The page does not
+ * read the device again by itself, so without this it would show maintenance,
+ * and offer to end it, for as long as it stays open.
+ */
+export function useRedrawAtMaintenanceEnd({ maintenanceUntil }: Pick<Device, 'maintenanceUntil'>): void {
+  const [, redraw] = useReducer((drawn: number) => drawn + 1, 0);
+  useEffect(() => {
+    const left = maintenanceUntil ? new Date(maintenanceUntil).getTime() - Date.now() : NaN;
+    if (!(left > 0)) return;
+    const timer = setTimeout(redraw, Math.min(left + 100, MAX_TIMER_MS));
+    return () => clearTimeout(timer);
+  }, [maintenanceUntil]);
 }
 
 /**

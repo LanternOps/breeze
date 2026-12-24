@@ -41,6 +41,7 @@ import { useDeviceFilterFields } from "../filters/useDeviceFilterFields";
 import { firstIncompleteRuleEntry } from "@/lib/filterConditionCompleteness";
 import { useFilterPreview } from "../../hooks/useFilterPreview";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
+import { loadErrorFromStatus, loadErrorFromThrown, type LoadError } from "../shared/states/loadError";
 import { GroupOwnerScopeField } from "./GroupOwnerScopeField";
 import { membershipBatches } from "./bulkGroupMembership";
 import { legacyRulesToFilterConditions } from "./filterMigration";
@@ -232,7 +233,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   const [orgSites, setOrgSites] = useState<{ id: string; name: string }[] | null>(null);
   // The server creates a group for a user limited to sites only in one of them.
   const [limitedToSites, setLimitedToSites] = useState(false);
-  const [sitesFailed, setSitesFailed] = useState(false);
+  const [sitesError, setSitesError] = useState<LoadError | null>(null);
   const [sitesAttempt, setSitesAttempt] = useState(0);
   const [siteId, setSiteId] = useState("");
   // Membership on an existing static group is edited against the server's own
@@ -402,7 +403,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
   useEffect(() => {
     setOrgSites(null);
     setLimitedToSites(false);
-    setSitesFailed(false);
+    setSitesError(null);
     setSiteId("");
     if (!open || isPartnerForm || !formOrgId) return;
     let active = true;
@@ -415,7 +416,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
           `/orgs/sites?orgId=${encodeURIComponent(formOrgId)}&limit=${SITE_PAGE}&page=${page}`,
           { skipOrgIdInjection: true },
         );
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        if (!response.ok) throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
         const body = await response.json() as { limitedToSites?: boolean } | null;
         limited = body?.limitedToSites === true;
         const rows = asList<{ id: string; name: string }>(body, "sites");
@@ -426,7 +427,7 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
       setOrgSites(all);
       setLimitedToSites(limited);
       if (limited && all.length === 1) setSiteId(all[0]!.id);
-    })().catch(() => { if (active) setSitesFailed(true); });
+    })().catch((err: unknown) => { if (active) setSitesError(loadErrorFromThrown(err)); });
     return () => { active = false; };
   }, [open, isPartnerForm, formOrgId, sitesAttempt]);
 
@@ -741,9 +742,9 @@ export function DeviceGroupFormDialog(props: DeviceGroupFormDialogProps) {
               </select>
             </div>
           )}
-          {mode === "create" && sitesFailed && (
+          {mode === "create" && sitesError && (
             <LoadErrorState
-              error={{ kind: "error", retryable: true }}
+              error={sitesError}
               title={t("changeSiteModal.failedToLoadSites")}
               onRetry={() => setSitesAttempt((n) => n + 1)}
               size="sm"

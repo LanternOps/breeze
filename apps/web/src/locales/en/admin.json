@@ -933,7 +933,7 @@
       "admin.device.approve": "Approved a device",
       "admin.device.deny": "Denied a device",
       "monitor.check.queue": "Queued a monitor check",
-      "agent.heartbeat.state_change": "Connection state changed",
+      "agent.heartbeat.state_change": "Device state changed",
       "agent.mtls.renewed": "Agent certificate renewed",
       "agent.mtls.quarantined": "Quarantined device: certificate",
       "agent.recovery_keys.submit": "Escrowed recovery keys",

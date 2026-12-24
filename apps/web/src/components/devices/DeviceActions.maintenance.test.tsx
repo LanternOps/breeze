@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DeviceActions from './DeviceActions';
 import type { Device } from './deviceTypes';
 
@@ -19,6 +19,7 @@ const item = (name: RegExp) => screen.getByRole('menuitem', { name });
 
 describe('a device in maintenance that is connected', () => {
   beforeEach(() => vi.clearAllMocks());
+  afterEach(() => { vi.useRealTimers(); });
 
   it('keeps Run script, Remote Tools, Power and Refresh usable in the first minute', async () => {
     render(<DeviceActions device={base({})} onAction={vi.fn()} />);
@@ -36,6 +37,16 @@ describe('a device in maintenance that is connected', () => {
     await openMore();
     expect(item(/^end maintenance$/i)).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /^start maintenance$/i })).toBeNull();
+  });
+
+  it('offers to start it again when the window ends while the page stays open', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    render(<DeviceActions device={base({ status: 'online' })} onAction={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('device-actions-menu'));
+    expect(item(/^end maintenance$/i)).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(3_600_000 + 1_000); });
+    expect(item(/^start maintenance$/i)).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /^end maintenance$/i })).toBeNull();
   });
 
   it('gives the real reason when the device is not connected', () => {

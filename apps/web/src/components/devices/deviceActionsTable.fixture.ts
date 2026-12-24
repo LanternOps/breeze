@@ -30,6 +30,8 @@ const REMOVED = 'Device is removed';
 
 /** Needs a device that is connected now, which one in maintenance (last seen just now) is. */
 const LIVE: Offer = { online: null, isolated: null, offline: OFFLINE, silent: OFFLINE, maintenance: null, decommissioned: REMOVED };
+/** The server takes it only while the stored status is `online`, which maintenance replaces until the next report. */
+const STORED_ONLINE: Offer = { ...LIVE, maintenance: MAINTENANCE };
 const always = (reason: string | null): Offer =>
   ({ online: reason, isolated: reason, offline: reason, silent: reason, maintenance: reason, decommissioned: reason });
 const without = (offer: Offer, ...states: StateId[]): Offer =>
@@ -40,21 +42,20 @@ export const ACTION_TABLE: ActionRow[] = [
   { label: 'Run script', permissions: ['scripts:execute'], offer: { online: null, isolated: null, maintenance: null, decommissioned: REMOVED } },
   { label: 'Run script when online', permissions: ['scripts:execute'], offer: { offline: null, silent: null } },
   {
-    // The server starts a live session only while the stored status is `online`.
-    label: 'Connect Desktop', permissions: ['remote:access'], offer: { ...LIVE, maintenance: MAINTENANCE },
+    label: 'Connect Desktop', permissions: ['remote:access'], offer: STORED_ONLINE,
     withoutPermission: "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
   },
   { label: 'Remote Tools', permissions: ['devices:execute'], offer: LIVE },
   // A wide screen lists Reboot in the Power menu, and in More when that menu does not open.
   { label: 'Reboot', permissions: ['devices:execute'], offer: LIVE },
-  { label: 'Force reboot now', permissions: ['devices:execute'], offer: LIVE, power: true },
+  { label: 'Force reboot now', permissions: ['devices:execute'], offer: STORED_ONLINE, power: true },
   { label: 'Reboot in safe mode', permissions: ['devices:execute'], offer: LIVE, power: true },
   { label: 'Shut down', permissions: ['devices:execute'], offer: LIVE, power: true },
   { label: 'Isolate from network…', permissions: ['devices:execute'], offer: { ...without(always(null), 'isolated'), decommissioned: 'This device’s lifecycle status prevents a new isolation.' } },
   { label: 'Release isolation…', permissions: ['devices:execute'], offer: { isolated: null } },
   { label: 'Start chat', permissions: ['endpoint_messages:send', 'tickets:write'], offer: without(always(null), 'decommissioned') },
   { label: 'Refresh', permissions: ['devices:execute'], offer: LIVE },
-  { label: 'Run vendor updates', permissions: ['devices:execute'], offer: LIVE },
+  { label: 'Run vendor updates', permissions: ['devices:execute'], offer: STORED_ONLINE },
   { label: 'Deploy software', permissions: ['devices:execute'], offer: always(null) },
   { label: 'Install Homebrew', permissions: ['devices:execute'], offer: always(null), os: 'macos' },
   { label: 'Clear Sessions', permissions: ['devices:read', 'remote:access'], offer: always(null) },

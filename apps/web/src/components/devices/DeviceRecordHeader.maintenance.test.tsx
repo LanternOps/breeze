@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { useDeviceHeader } from './DeviceRecordHeader';
@@ -52,6 +52,16 @@ describe('maintenance in the record header', () => {
 
   it('shows nothing once the window is over', () => {
     render(<Header device={read({ maintenanceUntil: '2026-06-29T09:00:00.000Z', maintenanceReason: 'x' })} />);
+    expect(screen.queryByTestId('device-maintenance-badge')).toBeNull();
+    expect(screen.queryByTestId('device-maintenance-window')).toBeNull();
+  });
+
+  it('takes maintenance away when the window ends while the page stays open', () => {
+    vi.useFakeTimers({ now: NOW });
+    render(<Header device={read({ maintenanceUntil: LATER, maintenanceReason: 'x' })} />);
+    act(() => { vi.advanceTimersByTime(3 * 3_600_000); });
+    expect(screen.getByTestId('device-maintenance-badge')).toBeInTheDocument();
+    act(() => { vi.advanceTimersByTime(3_600_000 + 1_000); });
     expect(screen.queryByTestId('device-maintenance-badge')).toBeNull();
     expect(screen.queryByTestId('device-maintenance-window')).toBeNull();
   });

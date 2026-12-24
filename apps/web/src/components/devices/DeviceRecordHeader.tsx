@@ -11,7 +11,7 @@ import PossibleReplacementBanner from "./PossibleReplacementBanner";
 import RebootScheduledBadge from "./RebootScheduledBadge";
 import ReinstalledBadge from "./ReinstalledBadge";
 import UninstallStateBadge from "./UninstallStateBadge";
-import { connectionStatus, maintenanceEnd, showsMaintenance } from "./deviceConnection";
+import { connectionStatus, maintenanceEnd, showsMaintenance, useRedrawAtMaintenanceEnd } from "./deviceConnection";
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatOsLabel } from "./formatOsLabel";
 import { DeviceIsolationBadge } from "./networkIsolation/IsolationBadge";
@@ -74,6 +74,7 @@ export function useDeviceHeader(
       ? t("deviceDetails.offlineLastSeen", { ago: formatTimeAgo(device.lastSeen) })
       : t(/* i18n-dynamic */ `deviceList.statuses.full.${connection}`);
   // Beside the connection state, never instead of it: a heartbeat says "online" all through the window.
+  useRedrawAtMaintenanceEnd(device);
   const inMaintenance = showsMaintenance(device);
   const maintenanceUntil = inMaintenance ? maintenanceEnd(device) : null;
 

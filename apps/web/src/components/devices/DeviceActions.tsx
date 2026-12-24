@@ -4,7 +4,7 @@ import { usePermissions } from "../../lib/permissions";
 import { ChevronDown, MoreHorizontal, Power, Wrench } from "lucide-react";
 import type { OemLane } from "@breeze/shared";
 import type { Device } from "./deviceTypes";
-import { connectionStatus, withConnection } from "./deviceConnection";
+import { connectionStatus, useRedrawAtMaintenanceEnd, withConnection } from "./deviceConnection";
 import ConnectDesktopButton, { type ConnectDesktopItem } from "../remote/ConnectDesktopButton";
 import { ActionMenu } from "../shared/ActionMenu";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
@@ -123,6 +123,10 @@ const ASKED_ENTRY: Partial<Record<ModalType, DeviceRegistryActionId>> = {
   reboot_safe_mode: "reboot-safe-mode",
   maintenance: "maintenance-off",
 };
+/** What the server refuses with "not online" until a device in maintenance has reported again. */
+const NEEDS_STORED_ONLINE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
+  "connect-desktop", "force-reboot", "vendor-updates",
+]);
 /** Actions whose question is asked here and waits for the device's state itself. */
 const ASKS_HERE: ReadonlySet<DeviceRegistryActionId> = new Set<DeviceRegistryActionId>([
   "reboot", "reboot-safe-mode", "shutdown", "maintenance-off", "decommission", "clear-sessions", "install-homebrew",
@@ -357,11 +361,12 @@ function DeviceRecordActions({
   const isPhone = useMediaQuery("(max-width: 767px)");
 
   const asksForVendorLane = vendorLanePossible && menuWanted;
-  // Maintenance refuses no command. The connection state decides, as it does once the device reports again.
+  useRedrawAtMaintenanceEnd(device);
+  // Maintenance refuses no queued command. The connection state decides, as it does once the device reports again.
   const connection = connectionStatus(device);
   const online = connection === "online";
   const offlineTitle = deviceLiveSessionReason(connection, t);
-  // Connect Desktop is the exception: the server starts a live session only while the stored status is `online`.
+  // `NEEDS_STORED_ONLINE` are the exception: the server takes them only while the stored status is `online`.
   // Remote tools open; one that needs such a session says so itself until the next heartbeat.
   const sessionTitle = deviceLiveSessionReason(device.status, t);
   const facts: DeviceRecordFacts = {
@@ -382,7 +387,7 @@ function DeviceRecordActions({
     .filter(({ id }) => id !== "isolation" || isolationMenu.item)
     // See "Left online-only on purpose" above.
     .map((entry) => (POWER_IDS.includes(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: offlineTitle } : entry))
-    .map((entry) => (entry.id === "connect-desktop" && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
+    .map((entry) => (NEEDS_STORED_ONLINE.has(entry.id) && !entry.disabledReason ? { ...entry, disabledReason: sessionTitle } : entry));
   const record = new Map(entries.map((entry) => [entry.id, entry]));
   const deviceName = deviceLabelWithHostname(device.displayName, device.hostname);
   const checking = menuOnly?.checking ?? false;

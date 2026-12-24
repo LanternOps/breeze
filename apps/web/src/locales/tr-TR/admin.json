@@ -933,7 +933,7 @@
       "admin.device.approve": "Cihaz onaylandı",
       "admin.device.deny": "Cihaz reddedildi",
       "monitor.check.queue": "İzleme denetimi kuyruğa alındı",
-      "agent.heartbeat.state_change": "Bağlantı durumu değişti",
+      "agent.heartbeat.state_change": "Cihaz durumu değişti",
       "agent.mtls.renewed": "Aracı sertifikası yenilendi",
       "agent.mtls.quarantined": "Cihaz karantinaya alındı: sertifika",
       "agent.recovery_keys.submit": "Kurtarma anahtarları saklandı",

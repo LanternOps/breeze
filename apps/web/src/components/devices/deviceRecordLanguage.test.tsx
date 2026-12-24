@@ -58,7 +58,7 @@ describe('the device record speaks the operator language', () => {
       event({ id: 'e2', action: 'agent.heartbeat.state_change', message: 'agent › heartbeat › state change', category: 'agent', result: 'denied', initiatedBy: 'agent' }),
     ], pagination: { page: 1, limit: 50, total: 2 } } });
     const text = await shown(<DeviceEventLogViewer deviceId="d1" />, /Ada/);
-    for (const word of ['Alle Kategorien', 'Alle Auslöser', 'Zeitplan', 'Verweigert', 'Gerät aus einer anderen Organisation übernommen', 'Verbindungsstatus geändert', formatTimeAgo(HOUR_AGO)]) {
+    for (const word of ['Alle Kategorien', 'Alle Auslöser', 'Zeitplan', 'Verweigert', 'Gerät aus einer anderen Organisation übernommen', 'Gerätestatus geändert', formatTimeAgo(HOUR_AGO)]) {
       expect(text).toContain(word);
     }
     expect(text).not.toMatch(/All categories|All sources|Schedule|Denied|h ago|move org|state change/);

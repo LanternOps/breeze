@@ -293,4 +293,8 @@ describe('the activities of a device record', () => {
     const en = auditActions('en');
     expect(codes.filter((code) => !en[code])).toEqual([]);
   });
+
+  it('names the state change of a heartbeat for all it holds, a new hostname as well as the connection', () => {
+    expect(auditActions('en')['agent.heartbeat.state_change']).toBe('Device state changed');
+  });
 });
