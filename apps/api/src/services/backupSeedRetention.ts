@@ -13,6 +13,7 @@ import { resolveBackupPublishMarginMs, resolveBackupRestorePinLingerMs } from '.
 import { disableJitForIndexReads, snapshotIndexEntries } from './backupSnapshotIndexEntries';
 import { laterSeriesSql } from './backupSeedBlock';
 import { completeBackupSql } from './backupSeedProtection';
+import { chainHoldsSnapshot } from './mssqlBackupChain';
 
 type Checkpoint = Pick<typeof backupSnapshots.$inferSelect,
   'id' | 'orgId' | 'deviceId' | 'configId' | 'jobId' | 'seedSeriesId' | 'seedOrdinal' |
@@ -148,9 +149,7 @@ function heldOrPinned(now: Date) {
       or(inArray(recoveryTokens.status, ['active', 'authenticated']),
         and(isNull(recoveryTokens.completedAt), gt(recoveryTokens.expiresAt, linger))),
     ))),
-    exists(query.select({ id: backupChains.id }).from(backupChains).where(and(
-      eq(backupChains.fullSnapshotId, backupSnapshots.id), eq(backupChains.isActive, true),
-    ))),
+    exists(query.select({ id: backupChains.id }).from(backupChains).where(chainHoldsSnapshot(backupSnapshots.id, backupSnapshots.deviceId))),
   );
 }
 
