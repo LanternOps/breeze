@@ -660,7 +660,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Fehlschlagende Versionen sperren",
-        "description": "Wenn eine Version eine App entfernt oder sich auf mehreren Geräten nicht installieren lässt, installiert Breeze sie nirgends mehr."
+        "description": "Wenn eine Version eine App entfernt oder sich auf mehreren Geräten nicht installieren lässt, installiert Breeze sie in dieser Organisation nicht mehr und in keiner Organisation mehr, sobald eine zweite sie meldet."
       },
       "restorePrevious": {
         "label": "Vorherige Version zurückspielen, wenn ein Update die App entfernt",
