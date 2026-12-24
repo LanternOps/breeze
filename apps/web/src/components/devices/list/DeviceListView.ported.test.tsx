@@ -893,7 +893,7 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
     expect(emitted).toContain('run-script');
   });
 
-  it('keeps wake on the ungated side: it is enabled for an offline device', async () => {
+  it('gates wake on removed only: it is enabled for an offline device', async () => {
     const wake = vi.fn();
     serve([summary(1, { status: 'offline' }), summary(2, { status: 'offline' })]);
     renderView({ handlers: { wake } });
@@ -903,8 +903,7 @@ describe('ported: bulk actions are all classified by the status gate (#2465)', (
     expect(isDisabled(control)).toBe(false);
     fireEvent.click(control);
     await waitFor(() => expect(wake).toHaveBeenCalledTimes(1));
-    expect(INTENTIONALLY_UNGATED_BULK_ACTIONS.has('wake')).toBe(true);
-    expect(DECOMMISSION_BLOCKED_BULK_ACTIONS.has('wake')).toBe(false);
+    expect(DECOMMISSION_BLOCKED_BULK_ACTIONS.has('wake')).toBe(true);
   });
 
   it('never classifies an action as both gated and exempt, and the three policy sets are pairwise disjoint', () => {

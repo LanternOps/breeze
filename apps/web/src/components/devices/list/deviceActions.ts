@@ -518,18 +518,21 @@ function deviceIdOf(rowId: string): string {
 
 /**
  * Deploy software's `run`: stores the selection for the deploy wizard and
- * opens it on `#deploy=@<nonce>`. Ticked rows go as the agents' device ids;
+ * opens it on `#deploy=@<nonce>`. Ticked rows go as the eligible device ids;
  * "all matching" goes as its captured query and exclusions. When the browser
  * refuses storage, a selection an old link could carry goes in the hash
  * instead; anything larger says it could not be carried.
  */
-function deploySoftwareHandoff(t: DeviceTranslation): DeviceActionHandler {
+function deploySoftwareHandoff(t: DeviceTranslation, eligible: (facts: RowFacts) => Verdict): DeviceActionHandler {
   return async (targets) => {
     const selection: HandoffSelection<DeviceListQuery> =
       targets.mode === 'ids'
         ? {
             mode: 'ids',
-            ids: targets.ids.filter((_, i) => targets.facts[i]?.class === 'agent').map(deviceIdOf),
+            ids: targets.ids.filter((_, i) => {
+              const facts = targets.facts[i];
+              return facts !== undefined && eligible(facts) === true;
+            }).map(deviceIdOf),
           }
         : { mode: 'matching', query: targets.query, excluded: targets.excluded };
     if (selection.mode === 'ids' && selection.ids.length === 0) {
@@ -628,7 +631,7 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
       ...(spec.recordHint ? { recordHint: spec.recordHint } : {}),
       ...(spec.visibleFor ? { visibleFor: spec.visibleFor } : {}),
       confirm: confirmFor(id),
-      run: id === 'deploy-software' ? deploySoftwareHandoff(t) : handler,
+      run: id === 'deploy-software' ? deploySoftwareHandoff(t, eligible) : handler,
       surfaces: withRecord(id, spec.surfaces),
     });
   }

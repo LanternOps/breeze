@@ -12,7 +12,7 @@
  * request check (`validateDeviceListFilter`) treats both as the catalog
  * fields they are.
  */
-import { and, inArray, sql } from 'drizzle-orm';
+import { and, sql } from 'drizzle-orm';
 import type { FilterOperator, FilterValue } from '@breeze/shared';
 import { alerts, devices } from '../../db/schema';
 import { alertTopologySiteGate } from '../../routes/alerts/helpers';
@@ -22,9 +22,15 @@ import { applyOperator } from '../filterEngine';
 import type { ProjectionLeafCompiler } from './projections/compile';
 import type { DeviceListPermissions } from './scope';
 
+/**
+ * Literals, not bind parameters: the planner uses the partial index
+ * `idx_alerts_open_critical` only where it can see that these values are its own.
+ */
+const OPEN_ALERTS = sql.raw(OPEN_ALERT_STATUSES.map((status) => `'${status}'`).join(', '));
+
 const criticalAlerts = (permissions: DeviceListPermissions): ProjectionLeafCompiler => (operator, value) => {
   const open = sql`EXISTS (SELECT 1 FROM ${alerts} WHERE ${alerts.deviceId} = ${devices.id} AND ${alerts.severity} = 'critical' AND ${and(
-    inArray(alerts.status, [...OPEN_ALERT_STATUSES]),
+    sql`${alerts.status} IN (${OPEN_ALERTS})`,
     alertTopologySiteGate(permissions?.allowedSiteIds),
   )})`;
   // The engine's yes/no polarity (`buildConditionSQL`).

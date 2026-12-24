@@ -9,13 +9,16 @@
  */
 import './setup';
 import { describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
-import { withSystemDbAccessContext } from '../../db';
+import { eq, sql } from 'drizzle-orm';
+import { db, withSystemDbAccessContext } from '../../db';
 import { alerts, devices } from '../../db/schema';
+import { compileDeviceListFilter } from '../../services/deviceListQuery/filter';
+import { listFilterFields } from '../../services/deviceListQuery/listFields';
 import { queryDeviceStats, queryFleetDeviceStats } from '../../services/deviceStats';
 import { evaluateFilter, withFilterStatementTimeout } from '../../services/filterEngine';
+import { resolveOrgSummary } from '../../services/orgSummary';
 import { getTestDb } from './setup';
-import { idsOf, insertDevices, listQuery, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
+import { idsOf, insertDevices, listQuery, orgCaller, partnerCaller, seedTwoPartners, type Caller } from './deviceListQuery.fixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 const HOUR = 3_600_000;
@@ -94,6 +97,10 @@ describe('a device in maintenance on the Devices list', () => {
     expect(fleet).toMatchObject(expected);
     expect(fleet.groups!.rows).toContainEqual({ key: 'maintenance', count: 3 });
 
+    // The organization page's device strip, which opens this list.
+    const summary = await withSystemDbAccessContext(() => resolveOrgSummary({ scope: 'system', canAccessOrg: () => true }, f.p1.orgA, () => true));
+    expect(summary!.devices).toMatchObject({ total: 7, online: 2, maintenance: 3, offline: 1, quarantined: 1 });
+
     const csv = await (await caller.post({ query: listQuery({ filter: status('equals', 'maintenance'), sort: { key: 'hostname', dir: 'asc' } }), columns: ['status'] }, '/query/export')).text();
     expect(csv.split('\n')).toEqual([
       '"Device","Hostname","Status"',
@@ -101,7 +108,7 @@ describe('a device in maintenance on the Devices list', () => {
     ]);
   });
 
-  runDb('End maintenance for all matching takes it; Start maintenance still takes every device', async () => {
+  runDb('End maintenance for all matching takes it; Start maintenance takes every device that is not removed', async () => {
     const { ids, caller } = await seed();
     const query = listQuery({ includeDecommissioned: true });
     const off = await (await caller.post({ query, action: 'maintenance-off' }, '/query/targets')).json() as { eligibleIds: string[]; skipped: Record<string, number> };
@@ -109,7 +116,7 @@ describe('a device in maintenance on the Devices list', () => {
     expect(off.skipped).toEqual({ status: 3, decommissioned: 1 });
     const pre = await (await caller.post({ query, actions: ['maintenance-off', 'maintenance-on'], countOnly: true }, '/query/targets')).json() as { counts: Record<string, { eligible: number }> };
     expect(pre.counts['maintenance-off']!.eligible).toBe(4);
-    expect(pre.counts['maintenance-on']!.eligible).toBe(8);
+    expect(pre.counts['maintenance-on']!.eligible).toBe(7);
   });
 
   runDb('does not change what a stored rule matches', async () => {
@@ -118,6 +125,49 @@ describe('a device in maintenance on the Devices list', () => {
       evaluateFilter(status('equals', value) as never, { orgId: f.p1.orgA }))).deviceIds);
     expect(await stored('online')).toEqual(new Set([ids.leased, ids.expired, ids.plain]));
     expect(await stored('maintenance')).toEqual(new Set([ids.set]));
+  });
+});
+
+describe('"all matching" while removed devices are shown', () => {
+  const targets = async (caller: Caller, action: string, query: Record<string, unknown>, excluded: string[] = []) => {
+    const res = await caller.post({ query: listQuery(query), action, excluded }, '/query/targets');
+    expect(res.status).toBe(200);
+    const body = await res.json() as { eligibleIds: string[]; eligibleCount: number };
+    expect(body.eligibleCount).toBe(body.eligibleIds.length);
+    return new Set(body.eligibleIds);
+  };
+
+  runDb('Wake, Start maintenance and Deploy software leave removed devices out, which the API refuses', async () => {
+    const { ids, caller } = await seed();
+    const shown = { includeDecommissioned: true };
+    const live = new Set(Object.values(ids).filter((id) => id !== ids.removed));
+    expect(await targets(caller, 'maintenance-on', shown)).toEqual(live);
+    expect(await targets(caller, 'deploy-software', shown)).toEqual(live);
+    // Wake also skips the connected ones, by the state their heartbeat wrote.
+    expect(await targets(caller, 'wake', shown)).toEqual(new Set([ids.leasedOffline, ids.off, ids.set, ids.quarantined]));
+    for (const action of ['maintenance-on', 'deploy-software', 'wake']) {
+      expect(await targets(caller, action, { ...shown, filter: status('equals', 'decommissioned') }), action).toEqual(new Set());
+    }
+  });
+
+  runDb('Restore and Delete permanently take removed devices only, only when shown, inside the filter, the unticked rows and the caller\'s sites', async () => {
+    const { f, ids, caller } = await seed();
+    const [other, elsewhere] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, hostname: 'removed-too', status: 'decommissioned' },
+      { orgId: f.p1.orgA, siteId: f.p1.siteA2, hostname: 'removed-elsewhere', status: 'decommissioned' },
+    ]) as [string, string];
+    await insertDevices([{ orgId: f.p2.orgC, siteId: f.p2.siteC1, hostname: 'removed-foreign', status: 'decommissioned' }]);
+    const limited = await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]);
+    const shown = { includeDecommissioned: true };
+    for (const action of ['restore', 'permanent-delete']) {
+      expect(await targets(caller, action, {}), action).toEqual(new Set());
+      expect(await targets(caller, action, shown), action).toEqual(new Set([ids.removed, other, elsewhere]));
+      expect(await targets(caller, action, shown, [`agent:${other}`]), action).toEqual(new Set([ids.removed, elsewhere]));
+      expect(await targets(caller, action, { ...shown, filter: status('equals', 'maintenance') }), action).toEqual(new Set());
+      expect(await targets(caller, action, { ...shown, filter: status('in', ['online', 'decommissioned']) }), action).toEqual(new Set([ids.removed, other, elsewhere]));
+      expect(await targets(caller, action, { ...shown, search: 'removed-too' }), action).toEqual(new Set([other]));
+      expect(await targets(limited, action, shown), action).toEqual(new Set([ids.removed, other]));
+    }
   });
 });
 
@@ -135,5 +185,53 @@ describe('the Critical filter on the Devices list', () => {
     expect(await matching(caller, critical('no'))).toEqual(new Set([resolved, high]));
     const stored = await withSystemDbAccessContext(() => evaluateFilter(critical('yes') as never, { orgId: f.p1.orgA }));
     expect(stored.deviceIds).toEqual([active]);
+  });
+
+  runDb('a caller limited to a site reads and counts no alert that belongs to another site', async () => {
+    const f = await seedTwoPartners();
+    const at = { orgId: f.p1.orgA, siteId: f.p1.siteA1 };
+    const [own, otherSites, none] = await insertDevices([at, at, at]) as [string, string, string];
+    const alert = { orgId: f.p1.orgA, status: 'active' as const, severity: 'critical' as const, title: 'fixture alert' };
+    await getTestDb().insert(alerts).values([
+      { ...alert, deviceId: own },
+      { ...alert, deviceId: otherSites, ownerKind: 'topology_site' as const, topologySiteId: f.p1.siteA2, topologySourceKey: `topology:${'a'.repeat(64)}` },
+    ]);
+    const critical = (value: string) => ({ operator: 'AND', conditions: [{ field: 'alerts.critical', operator: 'equals', value }] });
+    for (const [caller, yes] of [
+      [await partnerCaller(f.p1.id), [own, otherSites]],
+      [await orgCaller(f.p1.id, f.p1.orgA, [f.p1.siteA1]), [own]],
+    ] as const) {
+      const no = [own, otherSites, none].filter((id) => !yes.includes(id));
+      expect(await matching(caller, critical('yes'))).toEqual(new Set(yes));
+      expect(await matching(caller, critical('no'))).toEqual(new Set(no));
+      const counted = await caller.post({ query: listQuery(), counts: [{ key: 'yes', filter: critical('yes') }, { key: 'no', filter: critical('no') }] }, '/query/counts');
+      expect(await counted.json()).toMatchObject({ counts: { yes: yes.length, no: no.length } });
+    }
+  });
+
+  // Closed alerts are kept for a year or more. Read through a device's whole
+  // history, 10,000 devices with 15 closed alerts each ran into the list's
+  // statement budget (503).
+  runDb('reads the open critical alerts only, whatever history the devices have', async () => {
+    const f = await seedTwoPartners();
+    const at = { orgId: f.p1.orgA, siteId: f.p1.siteA1 };
+    const ids = await insertDevices(Array.from({ length: 40 }, () => at));
+    // As a real fleet's: the devices' alerts interleaved, of every severity, most of them closed.
+    const severities = ['critical', 'high', 'medium', 'low'] as const;
+    await getTestDb().insert(alerts).values(Array.from({ length: 24 }, (_, i) => ids.map((deviceId) => ({
+      orgId: f.p1.orgA, deviceId, status: i === 0 ? 'acknowledged' as const : i === 1 ? 'active' as const : 'resolved' as const,
+      severity: severities[i % 4]!, title: 'fixture alert',
+    }))).flat());
+    await getTestDb().execute(sql`ANALYZE ${alerts}`);
+    for (const value of ['yes', 'no']) {
+      const filter = { operator: 'AND', conditions: [{ field: 'alerts.critical', operator: 'equals', value }] } as never;
+      const plan = await withSystemDbAccessContext(async () => {
+        // On this few rows a whole-table or bitmap read is cheap; on a real table it is not.
+        await db.execute(sql`SELECT set_config('enable_seqscan', 'off', true), set_config('enable_bitmapscan', 'off', true)`);
+        const rows = await db.execute(sql`EXPLAIN SELECT ${devices.id} FROM ${devices} WHERE ${compileDeviceListFilter(filter, listFilterFields(new Map(), undefined))}`);
+        return (rows as unknown as Array<Record<string, string>>).map((row) => row['QUERY PLAN']).join('\n');
+      });
+      expect(plan, value).toContain('idx_alerts_open_critical');
+    }
   });
 });

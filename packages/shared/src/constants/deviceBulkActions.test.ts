@@ -50,6 +50,16 @@ describe('DEVICE_BULK_ACTIONS', () => {
     expect(DEVICE_BULK_ACTIONS['maintenance-off']).toMatchObject({ inMaintenance: true, excludeStatuses: ['decommissioned'] });
     expect(Object.entries(DEVICE_BULK_ACTIONS).filter(([, limits]) => limits.inMaintenance).map(([id]) => id)).toEqual(['maintenance-off']);
   });
+  it('wake, start maintenance and deploy software skip removed devices, which the API refuses', () => {
+    expect([...DEVICE_BULK_ACTIONS.wake.excludeStatuses].sort()).toEqual(['decommissioned', 'online']);
+    expect(DEVICE_BULK_ACTIONS['maintenance-on'].excludeStatuses).toEqual(['decommissioned']);
+    expect(DEVICE_BULK_ACTIONS['deploy-software'].excludeStatuses).toEqual(['decommissioned']);
+  });
+  it('restore and permanent delete skip every status but removed', () => {
+    for (const id of ['restore', 'permanent-delete'] as const) {
+      expect([...DEVICE_BULK_ACTIONS[id].excludeStatuses].sort(), id).toEqual(DEVICE_STATUSES.filter((status) => status !== 'decommissioned').sort());
+    }
+  });
   it('patch install takes at most 100 devices; patch scan keeps 500', () => {
     expect(DEVICE_BULK_ACTIONS['patch-install'].maxTargets).toBe(100);
     expect(DEVICE_BULK_ACTIONS['patch-scan'].maxTargets).toBe(500);

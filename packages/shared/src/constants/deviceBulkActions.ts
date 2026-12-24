@@ -113,16 +113,16 @@ export const DEVICE_BULK_ACTIONS: Record<DeviceBulkActionId, DeviceBulkActionLim
   lock: { ...command(), lockable: true },
   'send-message': command(),
   'run-script': command(),
-  'deploy-software': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
+  'deploy-software': command(),
   // End maintenance acts only on a device in maintenance and Wake has nothing to
   // do for one already online. Both skip the rest, so "all matching" counts the
   // same devices the ticked-row menu does (#14307).
-  'maintenance-on': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], matching: true },
+  'maintenance-on': command(),
   'maintenance-off': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: ['decommissioned'], inMaintenance: true, matching: true },
   'move-site': { minTargets: 1, maxTargets: 100, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
   'add-to-group': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
   'remove-from-group': { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: [], sameOrg: true, matching: true },
-  wake: { minTargets: 1, maxTargets: 500, classes: ['agent'], excludeStatuses: ['online'], matching: true },
+  wake: { ...command(), excludeStatuses: ['online', 'decommissioned'] },
   'link-multiboot': { minTargets: 2, maxTargets: 10, classes: ['agent'], excludeStatuses: [], matching: false },
   'link-vm-host': { minTargets: 2, maxTargets: 10, classes: ['agent'], excludeStatuses: [], matching: false },
   decommission: command(),

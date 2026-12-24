@@ -400,7 +400,8 @@ describe('the list\'s own reading of two shared fields', () => {
   it('Critical counts the open alerts the Attention column counts, acknowledged ones included', () => {
     const yes = where([{ field: 'alerts.critical', operator: 'equals', value: 'yes' }]);
     expect(yes.sql).toMatch(/EXISTS \(SELECT 1 FROM "alerts" WHERE "alerts"\."device_id" = "devices"\."id" AND "alerts"\."severity" = 'critical'/);
-    expect(yes.params).toEqual(expect.arrayContaining(['active', 'acknowledged']));
+    // Literals: with bind parameters the planner could not use the index of the open critical alerts.
+    expect(yes.sql).toContain(`"alerts"."status" IN ('active', 'acknowledged')`);
     expect(yes.sql).not.toContain('NOT (EXISTS');
     for (const condition of [
       { field: 'alerts.critical', operator: 'equals', value: 'no' },

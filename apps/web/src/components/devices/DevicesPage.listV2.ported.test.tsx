@@ -509,7 +509,21 @@ describe('preview port: maintenance', () => {
     expect(toasts().some((toast) => toast.type === 'success' && /maintenance mode/i.test(toast.message ?? ''))).toBe(false);
   });
 
-  it('flags every offline device into maintenance with no decommissioned-skip gate', async () => {
+  it('leaves a removed device out of Start maintenance and says so first', async () => {
+    vi.mocked(deviceActions.bulkEnterMaintenanceMode).mockResolvedValue({
+      succeeded: [DEV_1, DEV_2].map((deviceId) => ({ deviceId, action: 'enable', maintenanceUntil: 'x' })),
+      failed: [],
+    } as never);
+    await mount(boundaryFleet());
+    await bulk('maintenance-on', boundaryFleet());
+    fireEvent.click(await screen.findByTestId('confirm-decommissioned-skip'));
+    await submitMaintenanceDialog();
+
+    await waitFor(() => expect(deviceActions.bulkEnterMaintenanceMode).toHaveBeenCalledTimes(1));
+    expect([...vi.mocked(deviceActions.bulkEnterMaintenanceMode).mock.calls[0][0].deviceIds].sort()).toEqual([DEV_1, DEV_2].sort());
+  });
+
+  it('flags every offline device into maintenance without a skip question', async () => {
     vi.mocked(deviceActions.bulkEnterMaintenanceMode).mockResolvedValue({
       succeeded: [DEV_1, DEV_2].map((deviceId) => ({ deviceId, action: 'enable', maintenanceUntil: 'x' })),
       failed: [],
@@ -866,14 +880,14 @@ describe('preview port: bulk agent commands gated on removed only (#2465) and co
     });
   });
 
-  it('does not skip or gate bulk Wake on device status: confirm only', async () => {
+  it('bulk Wake skips only the removed device, then asks its own confirm', async () => {
     vi.mocked(deviceActions.requestBulkWakeCommand).mockResolvedValue(jsonResponse({ succeeded: [], failed: [] }));
     await mount(boundaryFleet());
     await bulk('wake', boundaryFleet());
+    fireEvent.click(await screen.findByTestId('confirm-decommissioned-skip'));
     fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
     await waitFor(() => expect(deviceActions.requestBulkWakeCommand).toHaveBeenCalledTimes(1));
-    expect(screen.queryByTestId('confirm-decommissioned-skip')).toBeNull();
-    expect([...(vi.mocked(deviceActions.requestBulkWakeCommand).mock.calls[0][0] as string[])].sort()).toEqual([DEV_1, DEV_2, DEV_3].sort());
+    expect([...(vi.mocked(deviceActions.requestBulkWakeCommand).mock.calls[0][0] as string[])].sort()).toEqual([DEV_1, DEV_2].sort());
   });
 
   it('sends exactly one bulk command when the confirm button is double-clicked', async () => {
@@ -1588,6 +1602,16 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
   it('says nothing about skipped devices when every ticked device locks', async () => {
     await mount([win()]);
     await bulk('lock', [win()]);
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent('Lock skips');
+  });
+
+  it.each(['lock', 'reboot'])('a Lock that skipped devices and was cancelled leaves no note in the next window (%s)', async (next) => {
+    await mount([win(), mac()]);
+    await bulk('lock', [win(), mac()]);
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Lock skips');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await bulk(next, [win()]);
     expect(await screen.findByRole('dialog')).not.toHaveTextContent('Lock skips');
   });
 

@@ -62,8 +62,10 @@ function namesRemovedStatus(group: FilterConditionGroup): boolean {
   return group.conditions.some((condition) => {
     if ('conditions' in condition) return namesRemovedStatus(condition);
     if (condition.field !== 'status') return false;
-    if (condition.operator === 'equals') return condition.value === 'decommissioned';
-    return condition.operator === 'in' && Array.isArray(condition.value) && (condition.value as unknown[]).includes('decommissioned');
+    if (condition.operator !== 'equals' && condition.operator !== 'in') return false;
+    // The API reads a one-item list where one value is expected as that value.
+    const values: unknown[] = Array.isArray(condition.value) ? condition.value : [condition.value];
+    return values.includes('decommissioned');
   });
 }
 

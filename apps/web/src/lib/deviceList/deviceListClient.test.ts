@@ -359,6 +359,8 @@ describe('a filter that names the removed status', () => {
   it('asks for removed devices: is, in, inside a group, and in a preset', () => {
     expect(query(and(status('equals', 'decommissioned'))).includeDecommissioned).toBe(true);
     expect(query(and(status('in', ['online', 'decommissioned']))).includeDecommissioned).toBe(true);
+    // A one-item list where one value is expected: the server reads it as that value.
+    expect(query(and(status('equals', ['decommissioned']))).includeDecommissioned).toBe(true);
     const nested = and(cond('hostname') as never, { operator: 'OR', conditions: [status('equals', 'offline'), status('equals', 'decommissioned')] } as never);
     expect(query(nested).includeDecommissioned).toBe(true);
     expect(query(cond('hostname'), and(status('equals', 'decommissioned'))).includeDecommissioned).toBe(true);
@@ -366,7 +368,7 @@ describe('a filter that names the removed status', () => {
 
   it('does not for another status, an exclusion, or the word in another field', () => {
     for (const leaf of [
-      status('equals', 'offline'), status('in', ['online', 'offline']), status('notEquals', 'decommissioned'),
+      status('equals', 'offline'), status('equals', ['offline']), status('in', ['online', 'offline']), status('notEquals', 'decommissioned'),
       status('notIn', ['decommissioned']), { field: 'hostname', operator: 'equals', value: 'decommissioned' } as never,
     ]) expect('includeDecommissioned' in query(and(leaf))).toBe(false);
   });

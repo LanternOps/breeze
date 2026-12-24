@@ -209,10 +209,10 @@ describe('device action registry', () => {
   });
 
   it('agrees with the server limits on which statuses each action skips', () => {
-    // Wake and Disable maintenance skip by a single status rule, not by the
-    // removed-device gating sets; their limits are asserted in the shared package
-    // and on the row verdicts below (#14307).
-    for (const id of BULK_IDS.filter((x) => x !== 'wake' && x !== 'maintenance-off')) {
+    // Disable maintenance skips by its own rule, not by the removed-device gating
+    // sets; its limits are asserted in the shared package and on the row verdicts
+    // below, as is Wake's skip of online devices (#14307).
+    for (const id of BULK_IDS.filter((x) => x !== 'maintenance-off')) {
       const gid = gatingActionId(id);
       const skips = DEVICE_BULK_ACTIONS[id].excludeStatuses;
       expect({ id, skipsRemoved: skips.includes('decommissioned') })
@@ -278,7 +278,7 @@ describe('appliesTo', () => {
   });
 
   it('leaves ungated actions available for removed agents', () => {
-    for (const id of ['wake', 'maintenance-on', 'move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
+    for (const id of ['move-site', 'add-to-group', 'remove-from-group', 'compare'] as const) {
       expect({ id, r: action(id).appliesTo(row({ status: 'decommissioned' })) }).toEqual({ id, r: true });
     }
   });
@@ -483,13 +483,14 @@ describe('deploy-software hand-off', () => {
     const deploy = action('deploy-software', build({ handlers }));
     const agents = Array.from({ length: 3 }, (_, i) => row({ id: `dev-${i}` }));
     const network = row({ id: 'net-1', class: 'network' });
-    const rows = [...agents, network];
+    const removed = row({ id: 'gone', status: 'decommissioned' });
+    const rows = [...agents, network, removed];
     await deploy.run({ mode: 'ids', ids: rows.map((r) => r.rowId), facts: rows.map(deviceRowFacts) });
 
     expect(handlers['deploy-software']).not.toHaveBeenCalled();
     expect(nav.navigateTo).toHaveBeenCalledTimes(1);
     const nonce = nonceOf(nav.navigateTo.mock.calls[0]![0] as string);
-    // Device ids, not row ids, and the network asset is not a deploy target.
+    // Device ids, not row ids; a network asset and a removed device are no deploy targets.
     expect(takeSelection(nonce)).toEqual({ mode: 'ids', ids: ['dev-0', 'dev-1', 'dev-2'] });
   });
 
@@ -685,6 +686,13 @@ describe('status skips for Wake and Disable maintenance', () => {
       reason: t('deviceListV2.actions.reasons.alreadyOnline'),
     });
     expect(wake.appliesTo(row({ status: 'offline' }))).toBe(true);
+  });
+
+  it('counts a removed device as skipped for Wake, Start maintenance and Deploy software, with the reason', () => {
+    for (const id of ['wake', 'maintenance-on', 'deploy-software'] as const) {
+      expect(action(id).appliesTo(row({ status: 'decommissioned' })), id).toEqual({ reason: t('deviceActions.unavailable.decommissioned') });
+      expect(action(id).appliesTo(row({ status: 'offline' })), id).toBe(true);
+    }
   });
 
   it('counts a device outside maintenance as skipped for Disable maintenance', () => {
