@@ -61,7 +61,7 @@ A patch whose source published no severity, and that the agent cannot rate, is s
 | **`pending`** | Not yet reviewed; patch will not be deployed until approved |
 | **`approved`** | Cleared for deployment; eligible for inclusion in patch jobs |
 | **`rejected`** | Explicitly declined via `POST /patches/:id/decline` — will not be installed. Non-destructive; can be reversed by approving the patch at any time. |
-| **`deferred`** | Postponed until the `deferUntil` date; returns to `pending` automatically when that date is reached |
+| **`deferred`** | Postponed until the `deferUntil` date. Until then no ring approves the patch by itself. When the date is reached, the ring's own rules count again |
 
 ### Device Patch Status
 
@@ -90,6 +90,7 @@ The **Approval** column on a device's **Patches** tab shows what the next schedu
 | **Approved** | A technician approved the patch, either for all rings or for this device's ring. |
 | **Auto-approved** | The device's update ring approves the patch, through a category rule or the ring's auto-approve settings. The next scheduled run installs it. |
 | **Auto-approves *date*** | The ring will approve the patch once its deferral window ends on that date. The window is measured from the patch's release date. A third-party app or Linux package with no release date is measured from when the device first reported it (Linux package managers never report a release date). A Windows or macOS update with no release date has no fallback. If neither date is usable, the badge reads **Deferred** and the patch stays held until you approve it by hand. |
+| **Deferred until *date*** | A technician deferred the patch. No scheduled run installs it before that date. **Deferred until somebody decides** means the deferral has no date. |
 | **Pending Approval** | Nothing approves the patch. The ring does not cover it, or no valid ring applies to the device. Approve it by hand to install it. |
 | **Excluded by policy** | The patch policy's sources, the ring's category filter, or an app block or pin rule keeps the patch out of scheduled runs. |
 
@@ -249,7 +250,15 @@ POST /patches/:id/defer
 }
 ```
 
-A deferred patch returns to `pending` status automatically when the `deferUntil` date is reached. No manual action is required to reactivate it.
+A deferral makes the patch wait. Until the `deferUntil` date, an update ring does not approve the patch by itself, an earlier approval in the same scope does not count, and scheduled patch jobs skip it, including jobs that were already queued. A deferral for one ring holds the patch in that ring; one made for all rings holds it everywhere. When a ring and all rings have different decisions, the newest one counts.
+
+When the date is reached, the deferral ends by itself: the ring's own rules and any earlier approval count again. To end it sooner, approve or decline the patch.
+
+A deferral that was saved without a date has no end. The patch waits until somebody approves or declines it, and the list shows **Deferred until somebody decides**.
+
+A technician can still install a deferred patch on one device if it has a manual approval, as for any other patch that waits.
+
+The patch list shows **Deferred until** with the date and time.
 
 ### Bulk Approval
 
@@ -305,7 +314,7 @@ From v0.133.0, **Patches → Compliance** lists devices with the same list contr
 
 When the selection is over the limit, the action is disabled and says why: narrow the filter or select fewer devices. Both actions need `devices:execute` and an MFA-verified session. **Install patches** is unavailable on a row with no approved patches to install.
 
-**Install patches** uses the same approval rule as **Install** on a device's **Patches** tab: it takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
+**Install patches** uses the same approval rule as **Install** on a device's **Patches** tab: it takes only pending patches a technician approved. A patch that the ring only auto-approves is left for the next scheduled run. Breeze creates one patch job per organization. Each device then installs under its own update ring, so the job can still skip a patch the ring blocks, and the install never restarts the device. When one of the approved patches is a held version (see the **Held versions** tab of the Patches page), the confirmation names it (up to five, and the number of the rest), and the job records it as **skipped** for each device with the reason `held_version`. The confirmation also says how many of the selected devices are left out, and why. The result banner shows how many devices were queued and how many were skipped and why, with a **View results** link to each organization's job.
 
 Skipped devices join no job:
 

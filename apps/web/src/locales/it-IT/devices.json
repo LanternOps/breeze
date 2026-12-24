@@ -2231,7 +2231,11 @@
       "autoApprovedUserScopeTitle": "{{ring}} approva questa patch, ma è un'installazione per utente che Breeze non può ancora applicare.",
       "otherRingApprovalTitle": "Questa patch ha un'approvazione manuale per un altro anello di aggiornamento, che non si applica a {{ring}}. Le esecuzioni pianificate la saltano qui; il pulsante Installa la accetta comunque.",
       "held": "Bloccata",
-      "heldUntil": "Bloccata fino al {{date}}"
+      "heldUntil": "Bloccata fino al {{date}}",
+      "decisionDeferredUntil": "Rimandata fino al {{date}}",
+      "decisionDeferredUntilTitle": "Qualcuno ha rimandato questa patch. Nessuna esecuzione pianificata la installa prima del {{date}}; dopo, valgono di nuovo le regole dell'anello di aggiornamento.",
+      "decisionDeferredNoDate": "Rimandata finché qualcuno non decide",
+      "decisionDeferredNoDateTitle": "Qualcuno ha rimandato questa patch senza data, quindi le esecuzioni pianificate la saltano finché non viene approvata o rifiutata."
     },
     "installPatchRingManagedTitle": "{{name}} è gestita dall'anello di aggiornamento {{ring}} e si installa con la prossima esecuzione pianificata delle patch. Installarla ora richiede un'approvazione manuale.",
     "heldInstall": {

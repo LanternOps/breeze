@@ -2231,7 +2231,11 @@
       "autoApprovedUserScopeTitle": "{{ring}} bu yamayı onaylıyor, ancak bu, Breeze'in henüz uygulayamadığı kullanıcı başına bir yükleme.",
       "otherRingApprovalTitle": "Bu yamanın farklı bir güncelleme halkası için el ile onayı var ve bu onay {{ring}} için geçerli değil. Zamanlanmış çalıştırmalar burada onu atlar; Yükle düğmesi ise yine de kabul eder.",
       "held": "Bekletiliyor",
-      "heldUntil": "{{date}} tarihine kadar bekletiliyor"
+      "heldUntil": "{{date}} tarihine kadar bekletiliyor",
+      "decisionDeferredUntil": "{{date}} tarihine kadar ertelendi",
+      "decisionDeferredUntilTitle": "Biri bu yamayı erteledi. {{date}} tarihinden önce hiçbir zamanlanmış çalıştırma onu yüklemez; sonrasında güncelleme halkasının kendi kuralları yeniden geçerli olur.",
+      "decisionDeferredNoDate": "Biri karar verene kadar ertelendi",
+      "decisionDeferredNoDateTitle": "Biri bu yamayı tarih vermeden erteledi; onaylanana veya reddedilene kadar zamanlanmış çalıştırmalar onu atlar."
     },
     "installPatchRingManagedTitle": "{{name}}, {{ring}} güncelleme halkası tarafından yönetilir ve bir sonraki zamanlanmış yama çalıştırmasıyla yüklenir. Şimdi yüklemek için el ile onay gerekir.",
     "heldInstall": {

@@ -2231,7 +2231,11 @@
       "autoApprovedUserScopeTitle": "{{ring}} genehmigt diesen Patch, aber es handelt sich um eine Installation pro Benutzer, die Breeze noch nicht anwenden kann.",
       "otherRingApprovalTitle": "Dieser Patch hat eine manuelle Genehmigung für einen anderen Update-Ring, die für {{ring}} nicht gilt. Geplante Läufe überspringen ihn hier; die Schaltfläche „Installieren“ akzeptiert ihn trotzdem.",
       "held": "Gesperrt",
-      "heldUntil": "Gesperrt bis {{date}}"
+      "heldUntil": "Gesperrt bis {{date}}",
+      "decisionDeferredUntil": "Zurückgestellt bis {{date}}",
+      "decisionDeferredUntilTitle": "Jemand hat diesen Patch zurückgestellt. Vor dem {{date}} installiert ihn kein geplanter Lauf; danach gelten wieder die Regeln des Updaterings.",
+      "decisionDeferredNoDate": "Zurückgestellt, bis jemand entscheidet",
+      "decisionDeferredNoDateTitle": "Jemand hat diesen Patch ohne Datum zurückgestellt; geplante Läufe überspringen ihn, bis er freigegeben oder abgelehnt wird."
     },
     "installPatchRingManagedTitle": "{{name}} wird vom Update-Ring {{ring}} verwaltet und mit dem nächsten geplanten Patch-Lauf installiert. Für eine sofortige Installation ist eine manuelle Genehmigung erforderlich.",
     "heldInstall": {

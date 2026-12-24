@@ -2231,7 +2231,11 @@
       "autoApprovedUserScopeTitle": "{{ring}} approuve ce correctif, mais il s'agit d'une installation par utilisateur que Breeze ne peut pas encore appliquer.",
       "otherRingApprovalTitle": "Ce correctif a une approbation manuelle pour un autre anneau de mise à jour, qui ne s'applique pas à {{ring}}. Les exécutions planifiées l'ignorent ici; le bouton Installer l'accepte quand même.",
       "held": "Suspendue",
-      "heldUntil": "Suspendue jusqu'au {{date}}"
+      "heldUntil": "Suspendue jusqu'au {{date}}",
+      "decisionDeferredUntil": "Reporté jusqu'au {{date}}",
+      "decisionDeferredUntilTitle": "Quelqu'un a reporté ce correctif. Aucune exécution planifiée ne l'installe avant le {{date}}; ensuite, les règles de l'anneau de mise à jour s'appliquent de nouveau.",
+      "decisionDeferredNoDate": "Reporté jusqu'à ce que quelqu'un décide",
+      "decisionDeferredNoDateTitle": "Quelqu'un a reporté ce correctif sans date: les exécutions planifiées l'ignorent jusqu'à ce qu'il soit approuvé ou refusé."
     },
     "installPatchRingManagedTitle": "{{name}} est géré par l'anneau de mise à jour {{ring}} et s'installe lors de la prochaine exécution planifiée des correctifs. L'installer maintenant nécessite une approbation manuelle.",
     "heldInstall": {

@@ -1101,6 +1101,27 @@ describe('DevicePatchStatusTab', () => {
     expect(installAuto.getAttribute('aria-label')).toContain('next scheduled patch run');
   });
 
+  it('a patch somebody deferred says so, not that the ring approves it on that date', async () => {
+    const deferred = (id: string, holdUntil: string | null) => ({
+      id, title: id, source: 'microsoft', category: 'security', status: 'pending', approvalStatus: 'deferred', installFailure: null,
+      effectiveApproval: { state: 'deferred', reason: 'deferred_by_decision', holdUntil },
+    });
+    fetchWithAuthMock.mockResolvedValue(makeJsonResponse({ data: {
+      compliancePercent: 0,
+      approvalEvaluation: { available: true, ring: { id: 'ring-1', name: 'Workstations Ring' } },
+      pending: [deferred('dated', '2099-10-07T12:00:00.000Z'), deferred('undated', null)], installed: [],
+    } }));
+    render(<DevicePatchStatusTab deviceId={deviceId} osType="windows" timezone="UTC" />);
+    const date = new Date('2099-10-07T12:00:00.000Z').toLocaleDateString([], { timeZone: 'UTC' });
+    const dated = await screen.findByTestId('device-patch-dated-approval');
+    expect(dated).toHaveTextContent(`Deferred until ${date}`);
+    expect(dated.getAttribute('title')).toContain('Somebody deferred this patch');
+    expect(screen.getByTestId('device-patch-undated-approval')).toHaveTextContent('Deferred until somebody decides');
+    // Nothing here is compliant: no green check beside "0% compliant".
+    expect(screen.getByText('0% compliant')).toBeInTheDocument();
+    expect(screen.queryByTestId('device-patch-compliant-check')).toBeNull();
+  });
+
   // #11073, spec 4.6: says who owns it, not that a policy blocked it.
   it('shows a patch a vendor lane delivers as managed by Vendor updates', async () => {
     fetchWithAuthMock.mockResolvedValue(

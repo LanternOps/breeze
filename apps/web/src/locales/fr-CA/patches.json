@@ -17,7 +17,7 @@
       },
       "defer": {
         "label": "Reporter",
-        "description": "Reporter la décision pour la réexaminer ultérieurement."
+        "description": "Reporter la décision. Aucun anneau n'installe le correctif avant la date; ensuite, les règles de l'anneau s'appliquent de nouveau."
       }
     },
     "notes": {
@@ -27,13 +27,16 @@
     "errors": {
       "partnerLevel": "Les approbations des correctifs sont gérées au niveau du partenaire",
       "chooseDeferUntil": "Choisissez la date jusqu’à laquelle reporter le correctif",
-      "updateFailed": "Impossible de mettre à jour l’approbation des correctifs"
+      "updateFailed": "Impossible de mettre à jour l’approbation des correctifs",
+      "deferUntilPast": "Choisissez un moment à venir. D'ici là, le correctif n'est pas installé."
     },
     "toast": {
       "approved": "Correctif approuvé",
       "declined": "Correctif refusé",
       "declinedAllRings": "Correctif refusé pour tous les anneaux de mise à jour",
-      "deferred": "Correctif reporté"
+      "deferred": "Correctif reporté",
+      "unapproved": "Approbation retirée. Le correctif n'est pas installé tant qu'il n'est pas approuvé de nouveau.",
+      "unapprovedAllRings": "Approbation retirée dans tous les anneaux de mise à jour. Le correctif n'est pas installé tant qu'il n'est pas approuvé de nouveau."
     },
     "allRings": {
       "label": "Effacer toutes les approbations d’anneaux",
@@ -166,7 +169,9 @@
       "messageOne": "{{action}} sur {{count}} appareil dans {{org}} ?",
       "messageMany": "{{action}} sur {{count}} appareils dans {{org}} ?",
       "messageMultiOrg": "{{action}} sur {{count}} appareils à travers {{orgCount}} organisations ({{orgNames}}) ?",
-      "chosen": "Choisis dans l’onglet Correctifs : {{patches}}"
+      "chosen": "Choisis dans l’onglet Correctifs : {{patches}}",
+      "leftOut_one": "{{count}} des {{ticked}} appareils cochés est laissé de côté: {{reason}}.",
+      "leftOut_other": "{{count}} des {{ticked}} appareils cochés sont laissés de côté: {{reason}}."
     },
     "pager": {
       "range": "{{from}}–{{to}} sur {{total}}",
@@ -211,6 +216,16 @@
       "notStarted": "{{count}} tâches de correctifs sur {{total}} ont été créées, mais pas encore démarrées. Breeze réessaie automatiquement.",
       "nothingApproved": "Aucun correctif approuvé à installer",
       "busy": "Une analyse ou une installation de correctifs est encore en cours d’envoi. Attendez qu’elle se termine."
+    },
+    "held": {
+      "heading": "Les versions suspendues ne sont pas installées:",
+      "item_one": "{{title}} (sur {{count}} appareil)",
+      "item_other": "{{title}} (sur {{count}} appareils)",
+      "more_one": "et {{count}} autre",
+      "more_other": "et {{count}} autres",
+      "checking": "Recherche des versions suspendues...",
+      "failed": "Les versions suspendues n'ont pas pu être vérifiées. La tâche les laisse de côté et les indique.",
+      "matching": "Les versions suspendues ne sont pas installées. La tâche indique chacune de celles qu'elle laisse de côté."
     }
   },
   "patchInstallHistory": {
@@ -322,7 +337,11 @@
       "pending": "En attente",
       "approved": "Approuvé",
       "declined": "Refusé",
-      "deferred": "Reporté"
+      "deferred": "Reporté",
+      "approvedByRing": "Approuvé par l'anneau",
+      "approvedByRingHint": "Les règles de l'anneau approuvent ce correctif et la prochaine exécution planifiée l'installe. Personne n'a à décider.",
+      "deferredUntil": "Reporté jusqu'au {{date}}",
+      "deferredUndated": "Reporté jusqu'à ce que quelqu'un décide"
     },
     "filters": {
       "allSeverities": "Tous les niveaux de gravité",
@@ -345,7 +364,8 @@
       "declineCount": "Déclin {{count}}",
       "deployCount": "Déploiement {{count}}",
       "clearSelection": "Effacer la sélection",
-      "tryAgain": "Réessayer"
+      "tryAgain": "Réessayer",
+      "change": "Modifier"
     },
     "selection": {
       "selected": "{{count}} sélectionné",
@@ -456,7 +476,8 @@
       "checkRingLinks": "Impossible de vérifier quelles politiques utilisent cet anneau; rien n’a été supprimé",
       "declineResult": "Refusés : {{declined}}. Échecs : {{failed}}.",
       "declineStopped": "Non envoyés : {{notSent}}. Arrêt, car le serveur n’a pas répondu plusieurs fois de suite.",
-      "declineNotKnown": "Sans réponse, donc résultat inconnu : {{unknown}}."
+      "declineNotKnown": "Sans réponse, donc résultat inconnu : {{unknown}}.",
+      "fetchJobsSentence": "Impossible de charger les tâches de correctifs."
     },
     "toast": {
       "ringSaved": "Anneau de mise à jour enregistré",
@@ -583,7 +604,8 @@
       "held_version": "Ignoré : la version proposée à cet appareil est retenue, alors elle n'a pas été installée.",
       "agent_too_old_for_held_package": "Ignoré : ce paquet a une version retenue et l'agent de l'appareil est trop ancien pour vérifier quelle version serait installée. Mettez l'agent à jour pour l'installer.",
       "all_patches_held": "Ignoré : toutes les mises à jour approuvées pour cet appareil sont retenues ou nécessitent un agent plus récent pour vérifier les versions retenues.",
-      "held_versions_changed": "Annulé avant la livraison : une version d'un paquet de cette installation a été retenue après sa mise en file d'attente. Relancez l'installation pour envoyer les versions retenues actuelles."
+      "held_versions_changed": "Annulé avant la livraison : une version d'un paquet de cette installation a été retenue après sa mise en file d'attente. Relancez l'installation pour envoyer les versions retenues actuelles.",
+      "deferred_by_decision": "Ignoré: quelqu'un a reporté ce correctif, qui attend sa date ou une nouvelle décision."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Redémarrage retenu : l’agent est trop ancien pour suspendre BitLocker. Mettez l’agent à jour ou redémarrez l’appareil sans suspendre BitLocker.",

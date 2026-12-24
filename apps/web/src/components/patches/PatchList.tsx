@@ -52,6 +52,10 @@ export type Patch = {
   os: string;
   releaseDate: string;
   approvalStatus: PatchApprovalStatus;
+  /** When a deferral ends (ISO); null on a deferred patch: it waits until somebody decides. */
+  deferUntil?: string | null;
+  /** Pending only in the sense that nobody decided: the listed ring's own rules approve it. */
+  approvedByRing?: boolean;
   description?: string;
   vendor?: string | null;
   cveIds?: string[];
@@ -107,13 +111,16 @@ type PatchListProps = {
   /** Why the patches could not be read. */
   error?: LoadError | null;
   onRetry?: () => unknown;
+  /** The search text, when the page keeps it (in the address). Without it the list keeps its own. */
+  search?: string;
+  onSearchChange?: (search: string) => void;
   /** A filter the page applied before passing `patches`. */
   hostFilter?: { clear(): void };
   /** The next step while there are no patches at all. */
   onScan?: () => void;
   scanning?: boolean;
   /** Loads the devices behind a row's outstanding count (#8728). The Devices
-   * column only renders when this is given — the ring view has no count. */
+   * column only renders when this is given. */
   loadPatchDevices?: LoadPatchDevices;
 };
 
@@ -183,12 +190,20 @@ const approvalRank: Record<PatchApprovalStatus, number> = {
   declined: 3
 };
 
+/**
+ * The listed ring's own rules approve it. Not the same as an approval: Deploy
+ * takes only patches a person approved, the ring's go with the scheduled run.
+ */
+const isApprovedByRing = (patch: Patch): boolean => patch.approvalStatus === 'pending' && patch.approvedByRing === true;
+/** The status a row stands for in the filter and the sort. */
+const listedStatus = (patch: Patch): PatchApprovalStatus => (isApprovedByRing(patch) ? 'approved' : patch.approvalStatus);
+
 function compareBySort(a: Patch, b: Patch, key: SortKey): number {
   switch (key) {
     case 'severity':
       return severityRank[a.severity] - severityRank[b.severity];
     case 'approvalStatus':
-      return approvalRank[a.approvalStatus] - approvalRank[b.approvalStatus];
+      return approvalRank[listedStatus(a)] - approvalRank[listedStatus(b)];
     case 'releaseDate': {
       const at = new Date(a.releaseDate).getTime();
       const bt = new Date(b.releaseDate).getTime();
@@ -217,13 +232,17 @@ export default function PatchList({
   loading,
   error,
   onRetry,
+  search,
+  onSearchChange,
   hostFilter,
   onScan,
   scanning,
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
-  const [query, setQuery] = useState('');
+  const [ownQuery, setOwnQuery] = useState('');
+  const query = search ?? ownQuery;
+  const setQuery = onSearchChange ?? setOwnQuery;
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [osFilter, setOsFilter] = useState<string>('all');
@@ -270,7 +289,7 @@ export default function PatchList({
           : patch.title.toLowerCase().includes(normalizedQuery) ||
             patch.description?.toLowerCase().includes(normalizedQuery);
       const matchesSeverity = severityFilter === 'all' ? true : patch.severity === severityFilter;
-      const matchesStatus = statusFilter === 'all' ? true : patch.approvalStatus === statusFilter;
+      const matchesStatus = statusFilter === 'all' ? true : listedStatus(patch) === statusFilter;
       const matchesOs = osFilter === 'all' ? true : patch.os === osFilter;
       const matchesSource = sourceFilter === 'all' ? true : patch.source === sourceFilter;
 
@@ -491,13 +510,25 @@ export default function PatchList({
   };
 
   const renderApprovalBadge = (patch: Patch) => {
-    const approval = approvalConfig[patch.approvalStatus];
+    const byRing = isApprovedByRing(patch);
+    const approval = approvalConfig[listedStatus(patch)];
     const ApprovalIcon = approval.icon;
+    const label = byRing
+      ? t('patchList.approval.approvedByRing')
+      : patch.approvalStatus !== 'deferred'
+        ? t(/* i18n-dynamic */ approval.labelKey)
+        : patch.deferUntil
+          ? t('patchList.approval.deferredUntil', { date: formatDateTime(patch.deferUntil) })
+          : t('patchList.approval.deferredUndated');
     const failure = patch.installFailure;
     const approvalBadge = (
-      <span className={cn('inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium', approval.color)}>
-        <ApprovalIcon className="h-3.5 w-3.5" />
-        {t(/* i18n-dynamic */ approval.labelKey)}
+      <span
+        data-testid={`patch-row-${patch.id}-approval`}
+        title={byRing ? t('patchList.approval.approvedByRingHint') : undefined}
+        className={cn('inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium', approval.color)}
+      >
+        <ApprovalIcon className="h-3.5 w-3.5 shrink-0" />
+        {label}
       </span>
     );
     if (!failure) return approvalBadge;
@@ -518,7 +549,7 @@ export default function PatchList({
           {t('patchList.installFailure.badgeDevices', { count: failure.deviceCount })}
         </span>
         <span className="break-words text-xs text-muted-foreground">{reason}</span>
-        {patch.approvalStatus !== 'pending' && approvalBadge}
+        {listedStatus(patch) !== 'pending' && approvalBadge}
       </span>
     );
   };
@@ -581,7 +612,8 @@ export default function PatchList({
           className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted"
         >
           <Eye className="h-3.5 w-3.5" />
-          {t('patchList.actions.review')}
+          {/* A ring's own approval waits for nobody; a person can still overrule it. */}
+          {isApprovedByRing(patch) ? t('patchList.actions.change') : t('patchList.actions.review')}
         </button>
       )}
       <button

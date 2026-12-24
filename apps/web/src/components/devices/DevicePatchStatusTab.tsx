@@ -394,6 +394,13 @@ function getEffectiveApprovalBadge(
           : t('devicePatchStatusTab.approval.autoApprovedTitle', { ring }),
       };
     case 'deferred': {
+      // A person's deferral, not the ring's window: the date promises no approval.
+      if (effective.reason === 'deferred_by_decision') {
+        const until = effective.holdUntil ? formatDate(effective.holdUntil, timezone) : null;
+        return until
+          ? { label: t('devicePatchStatusTab.approval.decisionDeferredUntil', { date: until }), className: APPROVAL_BADGE_CLASS.info, title: t('devicePatchStatusTab.approval.decisionDeferredUntilTitle', { date: until }) }
+          : { label: t('devicePatchStatusTab.approval.decisionDeferredNoDate'), className: APPROVAL_BADGE_CLASS.info, title: t('devicePatchStatusTab.approval.decisionDeferredNoDateTitle') };
+      }
       if (!effective.holdUntil) {
         return { label: t('devicePatchStatusTab.approval.deferred'), className: APPROVAL_BADGE_CLASS.info, title: t('devicePatchStatusTab.approval.deferredNoDateTitle', { ring }) };
       }
@@ -1160,7 +1167,7 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
     // The ring handles it on schedule; installing it NOW still needs a manual
     // approval (the install endpoint's gate is manual-only).
     const state = patch.effectiveApproval?.state;
-    if (state === 'auto_approved' || state === 'deferred') {
+    if (state === 'auto_approved' || (state === 'deferred' && patch.effectiveApproval?.reason !== 'deferred_by_decision')) {
       return t('devicePatchStatusTab.installPatchRingManagedTitle', {
         name: patchName,
         ring: approvalRingName ?? t('devicePatchStatusTab.approval.unnamedRing'),
@@ -1663,7 +1670,10 @@ export default function DevicePatchStatusTab({ deviceId, timezone, osType }: Dev
             <p className="text-sm text-muted-foreground">{t('devicePatchStatusTab.compliance.description')}</p>
           </div>
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <CheckCircle className="h-4 w-4 text-green-500" />
+            {/* A green check says "all done": only then. */}
+            {compliancePercent >= 100
+              ? <CheckCircle className="h-4 w-4 text-green-500" data-testid="device-patch-compliant-check" />
+              : <AlertTriangle className="h-4 w-4 text-warning-strong" />}
             {t('devicePatchStatusTab.compliance.compliant', { percent: compliancePercent })}
           </div>
         </div>

@@ -968,7 +968,8 @@
         "rebootPreviewPostponeUntil": "Adiar até as {{time}}",
         "rebootPreviewDeadline": "Adiar nunca leva a reinicialização para depois das {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "O anel vinculado a esta política é mantido."
+        "linkedRingKept": "O anel vinculado a esta política é mantido.",
+        "updateRingsDenied": "Você não tem acesso aos anéis de atualização. Seu provedor de serviços os gerencia."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Vincular política de periféricos",

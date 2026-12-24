@@ -968,7 +968,8 @@
         "rebootPreviewPostponeUntil": "Rinvia alle {{time}}",
         "rebootPreviewDeadline": "Posticipare non sposta mai il riavvio oltre le {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "L'anello collegato a questo criterio viene mantenuto."
+        "linkedRingKept": "L'anello collegato a questo criterio viene mantenuto.",
+        "updateRingsDenied": "Non hai accesso agli anelli di aggiornamento. Li gestisce il tuo fornitore di servizi."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Collega criterio periferiche",

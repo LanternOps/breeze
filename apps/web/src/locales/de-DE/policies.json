@@ -968,7 +968,8 @@
         "rebootPreviewPostponeUntil": "Verschieben bis {{time}}",
         "rebootPreviewDeadline": "Durch Verschieben wird der Neustart nie später als {{time}} durchgeführt.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "Der mit dieser Richtlinie verknüpfte Ring bleibt erhalten."
+        "linkedRingKept": "Der mit dieser Richtlinie verknüpfte Ring bleibt erhalten.",
+        "updateRingsDenied": "Sie haben keinen Zugriff auf die Updateringe. Ihr Dienstleister verwaltet sie."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Link-Peripherierichtlinie",

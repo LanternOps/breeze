@@ -2231,7 +2231,11 @@
       "autoApprovedUserScopeTitle": "{{ring}} approves this patch, but it is a per-user install that Breeze cannot apply yet.",
       "otherRingApprovalTitle": "This patch has a manual approval for a different update ring, which does not apply to {{ring}}. Scheduled runs skip it here; the Install button still accepts it.",
       "held": "Held",
-      "heldUntil": "Held until {{date}}"
+      "heldUntil": "Held until {{date}}",
+      "decisionDeferredUntil": "Deferred until {{date}}",
+      "decisionDeferredUntilTitle": "Somebody deferred this patch. No scheduled run installs it before {{date}}; after that the update ring's own rules count again.",
+      "decisionDeferredNoDate": "Deferred until somebody decides",
+      "decisionDeferredNoDateTitle": "Somebody deferred this patch without a date, so scheduled runs skip it until it is approved or declined."
     },
     "installPatchRingManagedTitle": "{{name}} is handled by update ring {{ring}} and installs with the next scheduled patch run. Installing it now requires a manual approval.",
     "heldInstall": {

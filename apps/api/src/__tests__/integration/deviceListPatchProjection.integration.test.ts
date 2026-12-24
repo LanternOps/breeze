@@ -76,6 +76,14 @@ async function approve(partnerId: string, patchId: string, ringId: string | null
   await getTestDb().insert(patchApprovals).values({ partnerId, patchId, ringId, status, approvedAt: status === 'approved' ? new Date() : null });
 }
 
+async function defer(partnerId: string, patchId: string, ringId: string | null, days: number | null) {
+  const later = new Date(Date.now() + 60_000);
+  await getTestDb().insert(patchApprovals).values({
+    partnerId, patchId, ringId, status: 'deferred', updatedAt: later,
+    deferUntil: days === null ? null : new Date(Date.now() + days * 86_400_000),
+  });
+}
+
 async function ring(partnerId: string, kind: 'ring' | 'legacy' = 'ring'): Promise<string> {
   const [row] = await getTestDb().insert(patchPolicies).values({ partnerId, kind, name: `Ring ${randomUUID().slice(0, 6)}` })
     .returning({ id: patchPolicies.id });
@@ -202,6 +210,25 @@ describe('POST /devices/query: patch projection', () => {
     await devicePatch({ deviceId: device!, orgId: f.p1.orgA, patchId: await catalogPatch('apple', 'unknown'), reportedSeverity: 'important' });
     const value = (await ok(await partnerCaller(f.p1.id), { include: include() })).patch[device!]!;
     expect(value).toMatchObject({ pending: 3, critical: 1, important: 1, os: 2, thirdParty: 1 });
+  });
+
+  runDb('an approval deferred since does not count until its date; another ring\'s deferral changes nothing', async () => {
+    const f = await seedTwoPartners();
+    const [device] = await insertDevices([{ orgId: f.p1.orgA, siteId: f.p1.siteA1 }]);
+    const [ringId, other] = [await ring(f.p1.id), await ring(f.p1.id)];
+    const [running, undated, over, elsewhere] = await Promise.all(Array.from({ length: 4 }, () => catalogPatch()));
+    for (const patchId of [running!, undated!, over!, elsewhere!]) {
+      await devicePatch({ deviceId: device!, orgId: f.p1.orgA, patchId });
+      await approve(f.p1.id, patchId, ringId);
+    }
+    await defer(f.p1.id, running!, null, 3);
+    await defer(f.p1.id, undated!, null, null);
+    await defer(f.p1.id, over!, null, -1);
+    await defer(f.p1.id, elsewhere!, other, 3);
+    const partner = await partnerCaller(f.p1.id);
+    // The ring's view holds the patches approved for it; without a ring, the two deferred ones await approval.
+    expect((await ok(partner, { include: include({ ringId }) })).patch[device!]).toMatchObject({ pending: 2, approved: 2 });
+    expect((await ok(partner, { include: include() })).patch[device!]).toMatchObject({ pending: 4, approved: 2, awaitingApproval: 2 });
   });
 
   runDb('a ring counts only its exact approvals, never awaiting approval or images; foreign and unknown rings are 404', async () => {
@@ -457,6 +484,9 @@ describe('POST /devices/query: patch projection', () => {
         if (k % 3 === 0) await approve(f.p1.id, patchId, ringId);
         else if (k % 3 === 1) await approve(f.p1.id, patchId, null);
         if (k === 2) await failedJob(f.p1.orgA, deviceId, patchId);
+        // Approved, then deferred: one with days to go, one whose date has passed.
+        if (k === 3) await defer(f.p1.id, patchId, null, 3);
+        if (k === 4) await defer(f.p1.id, patchId, ringId, -1);
       }
       if (i === 1) await image(deviceId, f.p1.orgA, 'nginx', '1', 'behind');
     }

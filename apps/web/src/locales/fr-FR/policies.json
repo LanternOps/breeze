@@ -968,7 +968,8 @@
         "rebootPreviewPostponeUntil": "Reporter à {{time}}",
         "rebootPreviewDeadline": "Reporter ne repousse jamais le redémarrage après {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "L'anneau lié à cette politique est conservé."
+        "linkedRingKept": "L'anneau lié à cette politique est conservé.",
+        "updateRingsDenied": "Vous n'avez pas accès aux anneaux de mise à jour. Votre prestataire de services les gère."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Politique de périphériques de lien",

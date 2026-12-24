@@ -111,7 +111,9 @@ export function normalizePatch(raw: Record<string, unknown>, index: number): Pat
     firstSeenAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : undefined,
     category: typeof raw.category === 'string' && raw.category.trim() ? raw.category : null,
     installFailure: readInstallFailure(raw.installFailure),
-    // #8728: only GET /patches supplies it; the ring list leaves it undefined.
+    deferUntil: typeof raw.deferUntil === 'string' && raw.deferUntil ? raw.deferUntil : null,
+    approvedByRing: raw.approvedByRing === true,
+    // #8728: devices in the caller's scope that still need the patch.
     outstandingDeviceCount: typeof raw.outstandingDeviceCount === 'number' ? raw.outstandingDeviceCount : undefined,
     externalId: typeof raw.externalId === 'string' && raw.externalId.trim() ? raw.externalId : undefined,
     version: typeof raw.version === 'string' && raw.version.trim() ? raw.version : null,

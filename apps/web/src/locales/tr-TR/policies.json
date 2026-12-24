@@ -968,7 +968,8 @@
         "rebootPreviewPostponeUntil": "{{time}} saatine ertele",
         "rebootPreviewDeadline": "Erteleme, yeniden başlatmayı hiçbir zaman {{time}} saatinden sonraya taşımaz.",
         "rebootPreviewOk": "Tamam",
-        "linkedRingKept": "Bu politikaya bağlı halka korunur."
+        "linkedRingKept": "Bu politikaya bağlı halka korunur.",
+        "updateRingsDenied": "Güncelleme halkalarına erişiminiz yok. Bunları hizmet sağlayıcınız yönetir."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Bağlantı Çevre Birimi Politikası",

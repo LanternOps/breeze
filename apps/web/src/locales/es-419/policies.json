@@ -968,7 +968,8 @@
         "rebootPreviewPostponeUntil": "Aplazar hasta las {{time}}",
         "rebootPreviewDeadline": "Posponer nunca retrasa el reinicio más allá de las {{time}}.",
         "rebootPreviewOk": "Aceptar",
-        "linkedRingKept": "Se conserva el anillo vinculado a esta política."
+        "linkedRingKept": "Se conserva el anillo vinculado a esta política.",
+        "updateRingsDenied": "No tiene acceso a los anillos de actualización. Los administra su proveedor de servicios."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Política de enlace periférico",

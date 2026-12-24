@@ -9,6 +9,7 @@ import { navigateTo } from '@/lib/navigation';
 import '../../lib/i18n';
 import { useStableT } from '@/lib/i18n/useStableT';
 import type { PatchJobStatus } from './PatchJobsList';
+import { patchJobName } from './patchJobName';
 
 /**
  * Skip reasons that get a sentence on the device row: an update ring deleted or
@@ -30,6 +31,7 @@ const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'agent_too_old_for_held_package',
   'all_patches_held',
   'held_versions_changed',
+  'deferred_by_decision',
 ]);
 
 /** The two reasons the API records today; any other non-empty string shows a generic line. */
@@ -187,7 +189,7 @@ export default function PatchJobDetail({ jobId, onClose }: PatchJobDetailProps) 
   };
 
   return (
-    <Drawer open onClose={onClose} title={job?.name ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
+    <Drawer open onClose={onClose} title={(job && patchJobName(job.name)) ?? t('patchJobDetail.title')} width="max-w-xl" dataTestId="patch-job-detail-drawer">
       <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
         {loading && (
           <div className="flex items-center justify-center py-12">

@@ -968,7 +968,8 @@
         "rebootPreviewPostponeUntil": "Postpone until {{time}}",
         "rebootPreviewDeadline": "Postponing never moves the restart later than {{time}}.",
         "rebootPreviewOk": "OK",
-        "linkedRingKept": "The ring linked to this policy is kept."
+        "linkedRingKept": "The ring linked to this policy is kept.",
+        "updateRingsDenied": "You don't have access to the update rings. Your service provider manages them."
       },
       "peripheralControlTab": {
         "linkPeripheralPolicy": "Link Peripheral Policy",

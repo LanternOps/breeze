@@ -17,7 +17,7 @@
       },
       "defer": {
         "label": "Aplazar",
-        "description": "Posponga la decisión y revise más tarde."
+        "description": "Posponga la decisión. Ningún anillo instala el parche antes de la fecha; después vuelven a contar las reglas del anillo."
       }
     },
     "notes": {
@@ -27,13 +27,16 @@
     "errors": {
       "partnerLevel": "Las aprobaciones de parches se gestionan a nivel de socio",
       "chooseDeferUntil": "Elija cuándo se debe aplazar el parche hasta",
-      "updateFailed": "No se pudo actualizar la aprobación del parche"
+      "updateFailed": "No se pudo actualizar la aprobación del parche",
+      "deferUntilPast": "Elija un momento futuro. Hasta entonces el parche no se instala."
     },
     "toast": {
       "approved": "Parche aprobado",
       "declined": "Parche rechazado",
       "declinedAllRings": "Parche rechazado en todos los anillos de actualización",
-      "deferred": "Parche diferido"
+      "deferred": "Parche diferido",
+      "unapproved": "Aprobación retirada. El parche no se instala hasta que se apruebe de nuevo.",
+      "unapprovedAllRings": "Aprobación retirada en todos los anillos de actualización. El parche no se instala hasta que se apruebe de nuevo."
     },
     "allRings": {
       "label": "Borrar todas las aprobaciones de anillos",
@@ -166,7 +169,9 @@
       "messageOne": "{{action}} en el dispositivo {{count}} en {{org}}?",
       "messageMany": "{{action}} en dispositivos {{count}} en {{org}}?",
       "messageMultiOrg": "¿{{action}} en dispositivos {{count}} en organizaciones {{orgCount}} ({{orgNames}})?",
-      "chosen": "Elegidos en la pestaña Parches: {{patches}}"
+      "chosen": "Elegidos en la pestaña Parches: {{patches}}",
+      "leftOut_one": "{{count}} de los {{ticked}} dispositivos marcados queda fuera: {{reason}}.",
+      "leftOut_other": "{{count}} de los {{ticked}} dispositivos marcados quedan fuera: {{reason}}."
     },
     "pager": {
       "range": "{{from}}–{{to}} de {{total}}",
@@ -211,6 +216,16 @@
       "notStarted": "{{count}} de {{total}} trabajos de parches se crearon, pero aún no se iniciaron. Breeze los reintenta automáticamente.",
       "nothingApproved": "No hay parches aprobados para instalar",
       "busy": "Todavía se está enviando un escaneo o una instalación de parches. Espere a que termine."
+    },
+    "held": {
+      "heading": "Las versiones retenidas no se instalan:",
+      "item_one": "{{title}} (en {{count}} dispositivo)",
+      "item_other": "{{title}} (en {{count}} dispositivos)",
+      "more_one": "y {{count}} más",
+      "more_other": "y {{count}} más",
+      "checking": "Comprobando versiones retenidas...",
+      "failed": "No se pudieron comprobar las versiones retenidas. El trabajo las omite e indica cuáles son.",
+      "matching": "Las versiones retenidas no se instalan. El trabajo indica cada una que omite."
     }
   },
   "patchInstallHistory": {
@@ -322,7 +337,11 @@
       "pending": "Pendiente",
       "approved": "Aprobado",
       "declined": "Rechazado",
-      "deferred": "Diferido"
+      "deferred": "Diferido",
+      "approvedByRing": "Aprobado por el anillo",
+      "approvedByRingHint": "Las reglas del anillo aprueban este parche y la próxima ejecución programada lo instala. Nadie tiene que decidir.",
+      "deferredUntil": "Diferido hasta {{date}}",
+      "deferredUndated": "Diferido hasta que alguien decida"
     },
     "filters": {
       "allSeverities": "Todas las gravedades",
@@ -345,7 +364,8 @@
       "declineCount": "Rechazar {{count}}",
       "deployCount": "Implementar {{count}}",
       "clearSelection": "Borrar selección",
-      "tryAgain": "Intentar otra vez"
+      "tryAgain": "Intentar otra vez",
+      "change": "Cambiar"
     },
     "selection": {
       "selected": "{{count}} seleccionado",
@@ -456,7 +476,8 @@
       "checkRingLinks": "No se pudo comprobar qué políticas usan este anillo; no se eliminó nada",
       "declineResult": "Rechazados: {{declined}}. Con error: {{failed}}.",
       "declineStopped": "Sin enviar: {{notSent}}. Se detuvo porque el servidor no respondió varias veces seguidas.",
-      "declineNotKnown": "Sin respuesta, por lo que no se sabe: {{unknown}}."
+      "declineNotKnown": "Sin respuesta, por lo que no se sabe: {{unknown}}.",
+      "fetchJobsSentence": "No se pudieron cargar los trabajos de parches."
     },
     "toast": {
       "ringSaved": "Anillo de actualización guardado",
@@ -583,7 +604,8 @@
       "held_version": "Omitido: la versión ofrecida a este dispositivo está retenida, por lo que no se instaló.",
       "agent_too_old_for_held_package": "Omitido: este paquete tiene una versión retenida y el agente del dispositivo es demasiado antiguo para comprobar qué versión instalaría. Actualice el agente para instalarlo.",
       "all_patches_held": "Omitido: todas las actualizaciones aprobadas para este dispositivo están retenidas o necesitan un agente más reciente para comprobar las versiones retenidas.",
-      "held_versions_changed": "Cancelado antes de la entrega: una versión de un paquete de esta instalación fue retenida después de ponerse en cola. Ejecute la instalación de nuevo para enviar las versiones retenidas actuales."
+      "held_versions_changed": "Cancelado antes de la entrega: una versión de un paquete de esta instalación fue retenida después de ponerse en cola. Ejecute la instalación de nuevo para enviar las versiones retenidas actuales.",
+      "deferred_by_decision": "Omitido: alguien difirió este parche, así que espera hasta su fecha o una nueva decisión."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicio retenido: el agente es demasiado antiguo para suspender BitLocker. Actualice el agente o reinicie el dispositivo sin suspender BitLocker.",

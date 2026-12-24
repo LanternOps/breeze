@@ -350,6 +350,53 @@ describe('PatchComplianceView: Scan and Install on ticked rows', () => {
     expect(screen.queryByTestId(`${LIST}-bulk`)).toBeNull();
   });
 
+  it('the confirmation says why ticked devices are left out', async () => {
+    serve();
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    [1, 2, 3].forEach(tick);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    expect(await screen.findByTestId('patch-install-left-out'))
+      .toHaveTextContent('2 of the 3 ticked devices are left out: No approved patches to install.');
+  });
+
+  it('the confirmation names up to five held versions and the number of the rest', async () => {
+    const held = [1, 2, 3, 4, 5].map((n) => ({ patchId: `p${n}`, title: `App ${n}`, version: n === 1 ? null : `${n}.0`, deviceCount: n === 1 ? 2 : 1 }));
+    const server = serve({ other: (url) => (url === '/patches/install/preview' ? json({ data: { heldTotal: 8, held } }) : undefined) });
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    const note = await screen.findByTestId('patch-install-held');
+    expect(note).toHaveTextContent('Held versions are not installed:');
+    expect(within(note).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'App 1 (on 2 devices)', 'App 2 2.0 (on 1 device)', 'App 3 3.0 (on 1 device)', 'App 4 4.0 (on 1 device)', 'App 5 5.0 (on 1 device)', 'and 3 more',
+    ]);
+    expect(callsTo(server, '/patches/install/preview')[0].body).toEqual({ deviceIds: [uuid(1)] });
+    expect(callsTo(server, '/patches/install')).toHaveLength(0);
+  });
+
+  it('says that held versions could not be checked, and still lets the install go', async () => {
+    serve({ other: (url) => (url === '/patches/install/preview' ? json({ error: 'x' }, 500) : undefined) });
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-install`));
+    expect(await screen.findByTestId('patch-install-held')).toHaveTextContent('Held versions could not be checked');
+    expect(screen.getByTestId('confirm-fleet-action')).toBeEnabled();
+  });
+
+  it('a scan asks nothing about held versions', async () => {
+    const server = serve();
+    render(<PatchComplianceView ringId={null} />);
+    await table();
+    tick(1);
+    fireEvent.click(await screen.findByTestId(`${LIST}-bulk-action-patch-scan`));
+    await screen.findByTestId('confirm-fleet-action');
+    expect(screen.queryByTestId('patch-install-held')).toBeNull();
+    expect(callsTo(server, '/patches/install/preview')).toHaveLength(0);
+  });
+
   it('repeats the patches chosen with Deploy in the install confirmation, never in the scan one', async () => {
     serve();
     render(<PatchComplianceView ringId={null} chosenPatchTitles={['Alpha Update', 'Beta Update']} />);

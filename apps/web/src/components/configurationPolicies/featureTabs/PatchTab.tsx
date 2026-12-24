@@ -267,6 +267,8 @@ export default function PatchTab({
   // Only a successful load can say a linked ring is missing from the list.
   const [ringsLoaded, setRingsLoaded] = useState(false);
   const [ringsFailed, setRingsFailed] = useState(false);
+  // Rings belong to the partner: an organization user is refused by design.
+  const [ringsDenied, setRingsDenied] = useState(false);
   const [settings, setSettings] = useState<PatchDeploymentSettings>(() => ({
     ...defaults,
     ...settingsFromInline(effectiveLink?.inlineSettings),
@@ -293,6 +295,7 @@ export default function PatchTab({
   const fetchRings = useCallback(async () => {
     setRingsLoading(true);
     setRingsFailed(false);
+    setRingsDenied(false);
     // A stale list must not mark a linked (or just-created) ring unavailable.
     setRingsLoaded(false);
     try {
@@ -300,6 +303,10 @@ export default function PatchTab({
       // fetchWithAuth doesn't throw on 4xx/5xx — without this the picker would
       // silently show an empty list (indistinguishable from "no rings") and a
       // linked ring would blank out.
+      if (response.status === 403) {
+        setRingsDenied(true);
+        return;
+      }
       if (!response.ok) throw new Error(`/update-rings answered ${response.status}`);
       const payload = await response.json();
       const raw = Array.isArray(payload.data)
@@ -529,6 +536,13 @@ export default function PatchTab({
             <Loader2 className="h-4 w-4 animate-spin" />
             {i18n.t(
               "policies:configurationPolicies.featureTabs.patchTab.loadingRings",
+            )}
+          </div>
+        ) : ringsDenied ? (
+          <div role="status" data-testid="patch-rings-denied" className="mt-2 rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
+            <p>{i18n.t("policies:configurationPolicies.featureTabs.patchTab.updateRingsDenied")}</p>
+            {selectedRingId && (
+              <p>{i18n.t("policies:configurationPolicies.featureTabs.patchTab.linkedRingKept")}</p>
             )}
           </div>
         ) : ringsFailed ? (

@@ -8,7 +8,8 @@ import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import { asList } from '@/lib/asList';
 import '../../lib/i18n';
-import { useStableT } from '@/lib/i18n/useStableT';
+import { LoadErrorState, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { patchJobName } from './patchJobName';
 
 export type PatchJobStatus = 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled';
 
@@ -56,21 +57,20 @@ type PatchJobsListProps = {
 
 export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
   const { t } = useTranslation('patches');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [jobs, setJobs] = useState<PatchJobRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<LoadError | null>(null);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
 
   const fetchJobs = useCallback(async (requestedPage: number) => {
     try {
       setLoading(true);
-      setError(undefined);
+      setError(null);
       const response = await fetchWithAuth(`/patches/jobs?page=${requestedPage}&limit=${JOBS_PAGE_LIMIT}`);
       if (!response.ok) {
         if (response.status === 401) { void navigateTo('/login', { replace: true }); return; }
-        throw new Error(stableT('patchesPage.errors.fetchJobs'));
+        throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
       }
       const data = await response.json();
       const rows = asList(data, 'jobs', 'items');
@@ -79,11 +79,11 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
       setTotal(Number(pagination.total) || 0);
     } catch (err) {
       setJobs([]);
-      setError(err instanceof Error ? err.message : stableT('patchesPage.errors.fetchJobs'));
+      setError(loadErrorFromThrown(err));
     } finally {
       setLoading(false);
     }
-  }, [stableT]);
+  }, []);
 
   useEffect(() => {
     void fetchJobs(page);
@@ -115,16 +115,12 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
 
   if (error && jobs.length === 0) {
     return (
-      <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-        <p className="text-sm text-destructive">{error}</p>
-        <button
-          type="button"
-          onClick={() => void fetchJobs(page)}
-          className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-        >
-          {t('patchJobsList.actions.tryAgain')}
-        </button>
-      </div>
+      <LoadErrorState
+        error={error}
+        onRetry={() => void fetchJobs(page)}
+        title={t('patchesPage.errors.fetchJobsSentence')}
+        testId="patch-jobs-failed"
+      />
     );
   }
 
@@ -160,7 +156,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
                   onClick={() => onSelectJob(job.id)}
                   className="cursor-pointer transition hover:bg-muted/40"
                 >
-                  <td className="max-w-xs truncate px-4 py-3 font-medium">{job.name}</td>
+                  <td className="max-w-xs truncate px-4 py-3 font-medium">{patchJobName(job.name)}</td>
                   <td className="px-4 py-3">
                     <span className={cn('inline-flex w-fit items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
                       {t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}
@@ -181,7 +177,7 @@ export default function PatchJobsList({ onSelectJob }: PatchJobsListProps) {
             {jobs.map((job) => (
               <DataCard key={job.id} onClick={() => onSelectJob(job.id)}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-medium">{job.name}</span>
+                  <span className="min-w-0 truncate font-medium">{patchJobName(job.name)}</span>
                   <span className={cn('inline-flex shrink-0 items-center rounded-full border px-2.5 py-1 text-xs font-medium', STATUS_STYLES[job.status])}>
                     {t(/* i18n-dynamic */ `patchJobsList.status.${job.status}`)}
                   </span>

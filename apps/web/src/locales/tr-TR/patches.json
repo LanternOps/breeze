@@ -17,7 +17,7 @@
       },
       "defer": {
         "label": "Ertele",
-        "description": "Kararı erteleyin ve daha sonra tekrar ziyaret edin."
+        "description": "Kararı erteleyin. Tarihten önce hiçbir halka yamayı yüklemez; sonrasında halkanın kendi kuralları yeniden geçerli olur."
       }
     },
     "notes": {
@@ -27,13 +27,16 @@
     "errors": {
       "partnerLevel": "Yama onayları iş ortağı düzeyinde yönetilir",
       "chooseDeferUntil": "Yamanın ne zamana kadar erteleneceğini seçin",
-      "updateFailed": "Yama onayı güncellenemedi"
+      "updateFailed": "Yama onayı güncellenemedi",
+      "deferUntilPast": "Gelecekte bir zaman seçin. O zamana kadar yama yüklenmez."
     },
     "toast": {
       "approved": "Yama onaylandı",
       "declined": "Yama reddedildi",
       "declinedAllRings": "Yama tüm güncelleme halkaları için reddedildi",
-      "deferred": "Yama ertelendi"
+      "deferred": "Yama ertelendi",
+      "unapproved": "Onay kaldırıldı. Yama yeniden onaylanana kadar yüklenmez.",
+      "unapprovedAllRings": "Onay tüm güncelleme halkalarında kaldırıldı. Yama yeniden onaylanana kadar yüklenmez."
     },
     "allRings": {
       "label": "Tüm halka onaylarını temizle",
@@ -166,7 +169,9 @@
       "messageOne": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
       "messageMany": "{{action}}: {{org}} içindeki {{count}} cihazda uygulansın mı?",
       "messageMultiOrg": "{{action}}, {{orgNames}} dahil {{orgCount}} kuruluşta bulunan {{count}} cihazda uygulansın mı?",
-      "chosen": "Yamalar sekmesinde seçilenler: {{patches}}"
+      "chosen": "Yamalar sekmesinde seçilenler: {{patches}}",
+      "leftOut_one": "İşaretlenen {{ticked}} cihazdan {{count}} tanesi dışarıda bırakılıyor: {{reason}}.",
+      "leftOut_other": "İşaretlenen {{ticked}} cihazdan {{count}} tanesi dışarıda bırakılıyor: {{reason}}."
     },
     "pager": {
       "range": "{{from}}–{{to}} / {{total}}",
@@ -211,6 +216,16 @@
       "notStarted": "{{total}} yama işinden {{count}} tanesi oluşturuldu ancak henüz başlatılmadı. Breeze otomatik olarak yeniden dener.",
       "nothingApproved": "Kurulacak onaylı yama yok",
       "busy": "Bir yama taraması veya kurulumu hâlâ gönderiliyor. Bitmesini bekleyin."
+    },
+    "held": {
+      "heading": "Bekletilen sürümler yüklenmez:",
+      "item_one": "{{title}} ({{count}} cihazda)",
+      "item_other": "{{title}} ({{count}} cihazda)",
+      "more_one": "ve {{count}} tane daha",
+      "more_other": "ve {{count}} tane daha",
+      "checking": "Bekletilen sürümler denetleniyor...",
+      "failed": "Bekletilen sürümler denetlenemedi. İş bunları dışarıda bırakır ve hangileri olduğunu belirtir.",
+      "matching": "Bekletilen sürümler yüklenmez. İş, dışarıda bıraktığı her sürümü belirtir."
     }
   },
   "patchInstallHistory": {
@@ -322,7 +337,11 @@
       "pending": "Beklemede",
       "approved": "Onaylandı",
       "declined": "Reddedildi",
-      "deferred": "Ertelendi"
+      "deferred": "Ertelendi",
+      "approvedByRing": "Halka tarafından onaylandı",
+      "approvedByRingHint": "Halkanın kendi kuralları bu yamayı onaylar ve bir sonraki zamanlanmış çalıştırma onu yükler. Kimsenin karar vermesi gerekmez.",
+      "deferredUntil": "{{date}} tarihine kadar ertelendi",
+      "deferredUndated": "Biri karar verene kadar ertelendi"
     },
     "filters": {
       "allSeverities": "Tüm Önem Dereceleri",
@@ -345,7 +364,8 @@
       "declineCount": "Reddet {{count}}",
       "deployCount": "Dağıtın {{count}}",
       "clearSelection": "Seçimi temizle",
-      "tryAgain": "Tekrar deneyin"
+      "tryAgain": "Tekrar deneyin",
+      "change": "Değiştir"
     },
     "selection": {
       "selected": "{{count}} seçildi",
@@ -456,7 +476,8 @@
       "checkRingLinks": "Bu halkayı hangi ilkelerin kullandığı denetlenemedi; hiçbir şey silinmedi",
       "declineResult": "Reddedilen: {{declined}}. Başarısız: {{failed}}.",
       "declineStopped": "Gönderilmeyen: {{notSent}}. Sunucu art arda birkaç kez yanıt vermediği için durduruldu.",
-      "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}."
+      "declineNotKnown": "Yanıt yok, bu nedenle sonucu bilinmeyen: {{unknown}}.",
+      "fetchJobsSentence": "Yama işleri yüklenemedi."
     },
     "toast": {
       "ringSaved": "Güncelleme halkası kaydedildi",
@@ -583,7 +604,8 @@
       "held_version": "Atlandı: bu cihaza sunulan sürüm tutuluyor, bu yüzden yüklenmedi.",
       "agent_too_old_for_held_package": "Atlandı: bu paketin tutulan bir sürümü var ve cihazın aracısı hangi sürümü yükleyeceğini denetleyemeyecek kadar eski. Yüklemek için aracıyı güncelleyin.",
       "all_patches_held": "Atlandı: bu cihaz için onaylanan tüm güncellemeler tutuluyor veya tutulan sürümleri denetlemek için daha yeni bir aracı gerektiriyor.",
-      "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın."
+      "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın.",
+      "deferred_by_decision": "Atlandı: biri bu yamayı erteledi; tarihine veya yeni bir karara kadar bekler."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",

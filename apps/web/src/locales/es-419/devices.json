@@ -2231,7 +2231,11 @@
       "autoApprovedUserScopeTitle": "{{ring}} aprueba este parche, pero es una instalación por usuario que Breeze aún no puede aplicar.",
       "otherRingApprovalTitle": "Este parche tiene una aprobación manual para otro anillo de actualización, que no se aplica a {{ring}}. Las ejecuciones programadas lo omiten aquí; el botón Instalar sí lo acepta.",
       "held": "Retenida",
-      "heldUntil": "Retenida hasta {{date}}"
+      "heldUntil": "Retenida hasta {{date}}",
+      "decisionDeferredUntil": "Diferido hasta {{date}}",
+      "decisionDeferredUntilTitle": "Alguien difirió este parche. Ninguna ejecución programada lo instala antes del {{date}}; después vuelven a contar las reglas del anillo de actualización.",
+      "decisionDeferredNoDate": "Diferido hasta que alguien decida",
+      "decisionDeferredNoDateTitle": "Alguien difirió este parche sin fecha, así que las ejecuciones programadas lo omiten hasta que se apruebe o se rechace."
     },
     "installPatchRingManagedTitle": "{{name}} lo gestiona el anillo de actualización {{ring}} y se instala en la próxima ejecución programada de parches. Instalarlo ahora requiere una aprobación manual.",
     "heldInstall": {

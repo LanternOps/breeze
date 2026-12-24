@@ -24,7 +24,8 @@ type PatchApprovalModalProps = {
    * "Unapprove" row action to open straight into 'decline' (#5585). */
   initialAction?: PatchApprovalAction;
   onClose: () => void;
-  onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string) => void | Promise<void>;
+  /** `deferUntil` (ISO) comes with a deferral only. */
+  onSubmit?: (patchId: string, action: PatchApprovalAction, notes: string, deferUntil?: string) => void | Promise<void>;
   loading?: boolean;
   /** Set when the viewer is a partner user the API refuses approvals for
    *  (org access is not "all", #14047; or a role without devices:execute,
@@ -57,7 +58,9 @@ function getDefaultDeferUntil(): string {
   const date = new Date();
   date.setDate(date.getDate() + 7);
   date.setHours(9, 0, 0, 0);
-  return date.toISOString().slice(0, 16);
+  // The field speaks the user's own time, not UTC.
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
 export default function PatchApprovalModal({
@@ -172,6 +175,7 @@ export default function PatchApprovalModal({
       // Map actions to API endpoints: approve, decline, or defer
       const endpoint = action === 'approve' ? 'approve' : action === 'decline' ? 'decline' : 'defer';
       const declineAllRings = action === 'decline' && allRings;
+      let deferUntilIso: string | undefined;
       const body: Record<string, unknown> = { note: notes };
       // allRings and ringId are mutually exclusive on the API — clearing every
       // ring approval supersedes whatever scope this modal opened in (#5585).
@@ -186,16 +190,24 @@ export default function PatchApprovalModal({
         if (!deferUntil.trim()) {
           throw new Error(t('patchApprovalModal.errors.chooseDeferUntil'));
         }
-        body.deferUntil = new Date(deferUntil).toISOString();
+        const until = new Date(deferUntil);
+        // A deferral that is over the moment it is made does nothing.
+        if (!(until.getTime() > Date.now())) throw new Error(t('patchApprovalModal.errors.deferUntilPast'));
+        deferUntilIso = until.toISOString();
+        body.deferUntil = deferUntilIso;
       }
 
       const successMessage =
         action === 'approve'
           ? t('patchApprovalModal.toast.approved')
           : action === 'decline'
-            ? declineAllRings
-              ? t('patchApprovalModal.toast.declinedAllRings')
-              : t('patchApprovalModal.toast.declined')
+            ? isUnapprove
+              ? declineAllRings
+                ? t('patchApprovalModal.toast.unapprovedAllRings')
+                : t('patchApprovalModal.toast.unapproved')
+              : declineAllRings
+                ? t('patchApprovalModal.toast.declinedAllRings')
+                : t('patchApprovalModal.toast.declined')
             : t('patchApprovalModal.toast.deferred');
 
       // Surface success/failure via runAction (toast + HTTP-200 {success:false}
@@ -212,7 +224,7 @@ export default function PatchApprovalModal({
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
 
-      await onSubmit?.(patch.id, action, notes);
+      await (deferUntilIso ? onSubmit?.(patch.id, action, notes, deferUntilIso) : onSubmit?.(patch.id, action, notes));
     } catch (err) {
       // 401 already redirected; ActionError was already toasted by runAction —
       // mirror it inline so it's visible in the modal. A pre-request throw (e.g.

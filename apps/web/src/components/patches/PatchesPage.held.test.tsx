@@ -69,7 +69,43 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
     fireEvent.click(screen.getByTestId('patches-held-clear'));
     await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${RING}/patches?limit=200`));
     expect(screen.queryByTestId('patches-held-notice')).not.toBeInTheDocument();
+    // The ring stays chosen, and stays in the address.
+    expect(window.location.hash).toBe(`#patches&ring=${RING}`);
+  });
+
+  it('keeps the chosen ring and the search text in the address, and reads both on a reload', async () => {
+    window.history.replaceState({}, '', '/patches#patches');
+    const first = render(<PatchesPage />);
+    await screen.findByRole('option', { name: /Pilot/ });
+    fireEvent.change(screen.getByLabelText('Update Ring:'), { target: { value: OTHER } });
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'edge, beta' } });
+    expect(window.location.hash).toBe(`#patches&ring=${OTHER}&q=edge%2C%20beta`);
+
+    first.unmount();
+    fetchMock.mockClear();
+    render(<PatchesPage />);
+    await waitFor(() => expect(ringPatchCalls().at(-1)).toBe(`/update-rings/${OTHER}/patches?limit=200`));
+    expect(await screen.findByRole('searchbox')).toHaveValue('edge, beta');
+    expect(screen.getByLabelText('Update Ring:')).toHaveValue(OTHER);
+  });
+
+  it('the ring goes with the user to Compliance and back; All Rings leaves the address clean', async () => {
+    window.history.replaceState({}, '', `/patches#patches&ring=${OTHER}`);
+    render(<PatchesPage />);
+    await waitFor(() => expect(screen.getByLabelText('Update Ring:')).toHaveValue(OTHER));
+    fireEvent.click(screen.getByTestId('patch-tab-compliance'));
+    expect(window.location.hash).toBe(`#ring=${OTHER}`);
+    fireEvent.click(screen.getByTestId('patch-tab-patches'));
+    expect(window.location.hash).toBe(`#patches&ring=${OTHER}`);
+    fireEvent.change(screen.getByLabelText('Update Ring:'), { target: { value: '' } });
     expect(window.location.hash).toBe('#patches');
+  });
+
+  it('shows the Devices column in the list of one ring too', async () => {
+    window.history.replaceState({}, '', `/patches#patches&ring=${OTHER}`);
+    render(<PatchesPage />);
+    await waitFor(() => expect(ringPatchCalls()).not.toHaveLength(0));
+    expect(await screen.findByRole('columnheader', { name: 'Devices' })).toBeInTheDocument();
   });
 
   it('opens from a link, and the details drawer keeps the filter', async () => {
