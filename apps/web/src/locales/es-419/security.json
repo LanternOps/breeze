@@ -1063,7 +1063,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "No se pudo cargar el historial de auditoría (HTTP {{status}})",
       "load": "No se pudo cargar el historial de auditoría",
       "exportWithStatus": "Error al exportar (HTTP {{status}})",
       "export": "Exportación fallida"
@@ -1079,11 +1078,6 @@
     "actions": {
       "exporting": "Exportando…",
       "exportCsv": "Exportar CSV"
-    },
-    "loading": "Cargando historial de auditoría…",
-    "empty": {
-      "title": "No hay historial coincidente",
-      "description": "Ajuste los filtros para ver el historial de solicitudes de elevación."
     },
     "table": {
       "requested": "Solicitado",
@@ -1162,7 +1156,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "No se pudieron cargar las solicitudes (HTTP {{status}})",
       "load": "No se pudieron cargar las solicitudes"
     },
     "filters": {
@@ -1176,11 +1169,9 @@
       "requestCount_one": "solicitud {{count}}",
       "requestCount_other": "solicitudes {{count}}"
     },
-    "loading": "Cargando solicitudes…",
     "empty": {
       "title": "No hay solicitudes de elevación",
       "pendingDescription": "Nada esperándote. Aquí se ponen en cola nuevas indicaciones de UAC, solicitudes de administrador de JIT y acciones de la herramienta AI.",
-      "filteredDescription": "Las solicitudes que coincidan con los filtros actuales aparecerán aquí.",
       "policyPrefix": "¿No ves las solicitudes esperadas? La captura UAC se controla por dispositivo mediante",
       "policyLink": "Políticas de configuración → Acceso privilegiado"
     },
@@ -1305,6 +1296,13 @@
       "toolIgnoreVerdict": "Las reglas de acción de herramienta no pueden utilizar el veredicto Ignorar.",
       "updateRule": "No se pudo actualizar la regla",
       "createRule": "No se pudo crear la regla",
+      "organizationsFailed": "No se pudieron cargar las organizaciones.",
+      "organizationsDenied": "No tiene acceso a la lista de organizaciones.",
+      "sitesFailed": "No se pudieron cargar los sitios.",
+      "sitesDenied": "No tiene acceso a los sitios de esta organización.",
+      "signerGroupsFailed": "No se pudieron cargar los grupos de firmantes.",
+      "signerGroupsDenied": "No tiene acceso a los grupos de firmantes.",
+      "saveWaits": "La regla se podrá crear cuando se hayan cargado.",
       "network": "error de red"
     },
     "sections": {
@@ -1384,7 +1382,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "No se pudo actualizar el veredicto predeterminado",
-      "loadWithStatus": "No se pudieron cargar las reglas (HTTP {{status}})",
       "load": "No se pudieron cargar las reglas",
       "updateRule": "No se pudo actualizar la regla",
       "deleteRule": "No se pudo eliminar la regla",
@@ -1413,7 +1410,6 @@
       "help": "Veredicto cuando una elevación no coincide con ninguna política o regla.",
       "orgRequired": "El veredicto predeterminado se define por organización. Selecciona una para verlo y cambiarlo."
     },
-    "loading": "Cargando reglas…",
     "empty": {
       "title": "Aún no hay reglas PAM",
       "description": "Sin reglas, cada solicitud de elevación espera una decisión manual."
@@ -1444,7 +1440,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "No se pudieron cargar los grupos de firmantes (HTTP {{status}})",
       "load": "No se pudieron cargar los grupos de firmantes",
       "deleteGroup": "No se pudo eliminar el grupo de firmantes"
     },
@@ -1455,7 +1450,6 @@
     "actions": {
       "addSignerGroup": "Agregar grupo de firmantes"
     },
-    "loading": "Cargando grupos de firmantes…",
     "empty": {
       "title": "Aún no hay grupos de firmantes",
       "description": "Cree uno para reutilizar una lista de editores de confianza en varias reglas."

@@ -1,5 +1,5 @@
 import '@/lib/i18n';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { fetchWithAuth } from '../../stores/auth';
@@ -9,12 +9,15 @@ import { navigateTo } from '@/lib/navigation';
 import { showToast } from '../shared/Toast';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
+import ReadFailed from '../shared/ReadFailed';
+import { ReadRegion } from '../shared/states';
+import { readListBody } from '../security/readListBody';
+import { useLiveRead } from './useLiveRead';
 import { type PamSignerGroup } from './types';
 import {
   DialogHeader,
   EmptyState,
   ErrorAlert,
-  TableSkeleton,
   btnGhostClass,
   btnOutlineClass,
   btnOutlineDestructiveClass,
@@ -29,7 +32,6 @@ import {
   theadRowClass,
   rowClass,
 } from './ui';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 /**
  * Manage reusable signer groups (trusted-publisher catalog). A group is a named
@@ -38,58 +40,22 @@ import { useStableT } from '@/lib/i18n/useStableT';
  */
 export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number }) {
   const { t } = useTranslation('security');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { can } = usePermissions();
   const canManage = can('pam', 'manage_policy');
-  const [groups, setGroups] = useState<PamSignerGroup[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<PamSignerGroup | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PamSignerGroup | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchGroups = useCallback(async (signal?: AbortSignal, { silent = false }: { silent?: boolean } = {}) => {
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchWithAuth('/pam/signer-groups', { signal });
-      if (!res.ok) {
-        if (res.status === 401) {
-          void navigateTo('/login', { replace: true });
-          return;
-        }
-        throw new Error(
-          stableT('pamPamSignerGroupsTab.errors.loadWithStatus', {
-            defaultValue: 'Failed to load signer groups (HTTP {{status}})',
-            status: res.status,
-          }),
-        );
-      }
-      const body = await res.json();
-      const list = ((body.signerGroups ?? []) as PamSignerGroup[]).slice();
-      list.sort((a, b) => a.name.localeCompare(b.name));
-      setGroups(list);
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-      setError(
-        err instanceof Error
-          ? err.message
-          : stableT('pamPamSignerGroupsTab.errors.load', { defaultValue: 'Failed to load signer groups' }),
-      );
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [stableT]);
-
-  const lastTickRef = useRef(liveTick);
-  useEffect(() => {
-    const silent = liveTick !== lastTickRef.current;
-    lastTickRef.current = liveTick;
-    const controller = new AbortController();
-    void fetchGroups(controller.signal, { silent });
-    return () => controller.abort();
-  }, [fetchGroups, liveTick]);
+  const read = useLiveRead(
+    '/pam/signer-groups',
+    async (url, signal) => {
+      const body = await readListBody<{ signerGroups?: PamSignerGroup[] }>(await fetchWithAuth(url, { signal }));
+      return (body.signerGroups ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    },
+    (list) => list.length > 0,
+    liveTick,
+  );
 
   const confirmDelete = async () => {
     if (!deleteTarget || deleting) return;
@@ -107,7 +73,7 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
         }),
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
-      void fetchGroups();
+      read.reload();
     } catch (err) {
       // A 409 ("used by N rule(s)") is surfaced by runAction's toast — just
       // don't re-toast it here.
@@ -148,14 +114,27 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
         )}
       </div>
 
-      {error && <ErrorAlert>{error}</ErrorAlert>}
-
-      {loading ? (
-        <TableSkeleton
-          rows={3}
-          label={t('pamPamSignerGroupsTab.loading', { defaultValue: 'Loading signer groups…' })}
+      <ReadRegion
+        read={read}
+        label={t('pamPamPage.tabs.signerGroups')}
+        errorTitle={t('pamPamSignerGroupsTab.errors.load')}
+        layout="rows"
+        testId="pam-signer-groups"
+      >
+        {(groups) => (
+      <div className="space-y-4">
+      {read.stale && (
+        <ReadFailed
+          variant="warning"
+          message={t('pamPamSignerGroupsTab.errors.load')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId="pam-signer-groups-stale"
+          retryTestId="pam-signer-groups-stale-retry"
         />
-      ) : groups.length === 0 ? (
+      )}
+
+      {groups.length === 0 ? (
         <EmptyState
           icon={ShieldCheck}
           title={t('pamPamSignerGroupsTab.empty.title', { defaultValue: 'No signer groups yet' })}
@@ -237,6 +216,9 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
           </table>
         </div>
       )}
+      </div>
+        )}
+      </ReadRegion>
 
       <ConfirmDialog
         open={deleteTarget !== null}
@@ -264,7 +246,7 @@ export default function PamSignerGroupsTab({ liveTick = 0 }: { liveTick?: number
           onSaved={() => {
             setCreating(false);
             setEditing(null);
-            void fetchGroups();
+            read.reload();
           }}
         />
       )}

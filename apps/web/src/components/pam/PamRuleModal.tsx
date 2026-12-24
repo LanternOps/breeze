@@ -2,6 +2,9 @@ import '@/lib/i18n';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from '../shared/Dialog';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion, useRead, type Read } from '../shared/states';
+import { readListBody } from '../security/readListBody';
 import { fetchWithAuth } from '../../stores/auth';
 import { fetchAllSites } from '../../lib/fetchAllSites';
 import { fetchAllOrganizationsFrom } from '../../lib/fetchAllOrganizations';
@@ -143,7 +146,6 @@ export default function PamRuleModal({
   const [matchSignerGroupId, setMatchSignerGroupId] = useState(
     rule?.matchSignerGroupId ?? seedExec?.matchSignerGroupId ?? '',
   );
-  const [signerGroups, setSignerGroups] = useState<PamSignerGroup[]>([]);
   const [matchHash, setMatchHash] = useState(rule?.matchHash ?? seedExec?.matchHash ?? '');
   const [matchPathGlob, setMatchPathGlob] = useState(rule?.matchPathGlob ?? seedExec?.matchPathGlob ?? '');
   const [matchParentImage, setMatchParentImage] = useState(
@@ -178,13 +180,13 @@ export default function PamRuleModal({
   // Org/site scoping. On edit the org is fixed (PATCH has no orgId); on create
   // partner-scoped users with >1 accessible org must pick one or the API 400s
   // ("orgId is required for this scope" — resolveOrgIdForWrite).
-  const [orgs, setOrgs] = useState<NamedOption[]>([]);
-  const [orgsLoaded, setOrgsLoaded] = useState(false);
-  // Seed the org from the originating request so a rule-from-request keeps the
-  // request's org. This initial value wins over the orgs-load default because
-  // that effect only fills an empty selection (`prev || items[0]`).
-  const [selectedOrgId, setSelectedOrgId] = useState(seed?.orgId ?? '');
-  const [sites, setSites] = useState<NamedOption[]>([]);
+  const orgsRead = useRead('/orgs/organizations', (url, signal) =>
+    fetchAllOrganizationsFrom<NamedOption>(url, { signal }));
+  const orgs = orgsRead.data ?? [];
+  // The org of the originating request wins, so a rule-from-request keeps it;
+  // otherwise the first of several.
+  const [chosenOrgId, setSelectedOrgId] = useState(seed?.orgId ?? '');
+  const selectedOrgId = chosenOrgId || (orgs.length > 1 ? orgs[0]!.id : '');
   const [siteId, setSiteId] = useState(rule?.siteId ?? seed?.siteId ?? '');
   // Surfaced when a seeded site can't survive the selected org (cross-org
   // request → org-wide fallback), so the scope change isn't silent.
@@ -213,62 +215,41 @@ export default function PamRuleModal({
     t('pamPamRuleModal.days.sat', { defaultValue: 'Sat' }),
   ];
 
+  // Sites and signer groups must belong to the rule's org. Explicit
+  // `organizationId` wins over the ambient orgId fetchWithAuth may inject (see
+  // routes/orgs.ts, #723). A new rule has no org before the organizations were
+  // read; after a refusal the server decides, as it does for a single org.
+  const orgKnown = isEdit || orgsRead.data !== null || orgsRead.error?.kind === 'forbidden';
+  const optionsOrgId = rule ? rule.orgId : selectedOrgId;
+  const orgQuery = (name: string) => (optionsOrgId ? `?${name}=${encodeURIComponent(optionsOrgId)}` : '');
+  const sitesRead = useRead(orgKnown ? `/orgs/sites${orgQuery('organizationId')}` : null, (url, signal) =>
+    fetchAllSites<NamedOption>(url, { signal }));
+  const sites = sitesRead.data;
   useEffect(() => {
-    fetchAllOrganizationsFrom<NamedOption>('/orgs/organizations')
-      .then((items) => {
-        setOrgs(items.map((o) => ({ id: o.id, name: o.name })));
-        if (!isEdit && items.length > 1) {
-          setSelectedOrgId((prev) => prev || items[0]!.id);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setOrgsLoaded(true));
-  }, [isEdit]);
+    if (!sites || !siteId || sites.some((s) => s.id === siteId)) return;
+    // The seeded site doesn't belong to the selected org — fall back to
+    // org-wide and tell the user rather than silently re-scoping.
+    if (!isEdit && siteId === (seed?.siteId ?? '')) {
+      setSiteScopeNotice(
+        t('pamPamRuleModal.notices.siteScopeReset', {
+          defaultValue:
+            "The site from the original request isn't available in the selected organization — scope reset to org-wide.",
+        }),
+      );
+    }
+    setSiteId('');
+  }, [sites]);
 
-  // Sites must belong to the rule's org. Explicit `organizationId` wins over
-  // the ambient orgId fetchWithAuth may inject (see routes/orgs.ts, #723).
-  const sitesOrgId = rule ? rule.orgId : selectedOrgId;
-  useEffect(() => {
-    if (!isEdit && !orgsLoaded) return;
-    const query = sitesOrgId ? `?organizationId=${encodeURIComponent(sitesOrgId)}` : '';
-    fetchAllSites<NamedOption>(`/orgs/sites${query}`)
-      .then((items) => {
-        setSites(items.map((s) => ({ id: s.id, name: s.name })));
-        setSiteId((prev) => {
-          if (prev && !items.some((s) => s.id === prev)) {
-            // The seeded site doesn't belong to the selected org — fall back to
-            // org-wide and tell the user rather than silently re-scoping.
-            if (!isEdit && prev === (seed?.siteId ?? '')) {
-              setSiteScopeNotice(
-                t('pamPamRuleModal.notices.siteScopeReset', {
-                  defaultValue:
-                    "The site from the original request isn't available in the selected organization — scope reset to org-wide.",
-                }),
-              );
-            }
-            return '';
-          }
-          return prev;
-        });
-      })
-      .catch(() => {});
-  }, [isEdit, orgsLoaded, sitesOrgId]);
-
-  // Signer groups belong to the rule's org (same scoping as sites). A selected
-  // group that no longer belongs to the org is left as-is for display; the
+  // A selected group that no longer belongs to the org is left as-is; the
   // server rejects a cross-org reference on submit.
-  useEffect(() => {
-    if (!isEdit && !orgsLoaded) return;
-    const query = sitesOrgId ? `?orgId=${encodeURIComponent(sitesOrgId)}` : '';
-    fetchWithAuth(`/pam/signer-groups${query}`)
-      .then(async (res) => {
-        if (res.ok) {
-          const data = await res.json();
-          setSignerGroups((data.signerGroups ?? []) as PamSignerGroup[]);
-        }
-      })
-      .catch(() => {});
-  }, [isEdit, orgsLoaded, sitesOrgId]);
+  const groupsRead = useRead(orgKnown ? `/pam/signer-groups${orgQuery('orgId')}` : null, async (url, signal) =>
+    (await readListBody<{ signerGroups?: PamSignerGroup[] }>(await fetchWithAuth(url, { signal }))).signerGroups ?? []);
+  const signerGroups = groupsRead.data ?? [];
+
+  // Without the sites, "no site" is not a choice: the new rule would cover the
+  // whole organization. An edited rule keeps the scope it has.
+  const waitsForOrgs = !orgKnown;
+  const waitsForSites = !isEdit && !siteId && sites === null;
 
   // Reset days/tz when the time window is fully cleared so stale values don't
   // invisibly resurface if a start/end is re-entered later. Safe on mount: a
@@ -464,7 +445,7 @@ export default function PamRuleModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || waitsForOrgs || waitsForSites) return;
     setError(null);
 
     const built = buildCriteria();
@@ -490,7 +471,7 @@ export default function PamRuleModal({
       siteId: siteId || null,
       // Create only: the server resolves the org when omitted; multi-org
       // partner users must send an explicit choice. PATCH never carries orgId.
-      ...(!isEdit && orgs.length > 1 && selectedOrgId ? { orgId: selectedOrgId } : {}),
+      ...(!isEdit && (orgs.length > 1 || orgsRead.error) && selectedOrgId ? { orgId: selectedOrgId } : {}),
       timeWindow,
       approvalDurationMinutes: approvalDuration
         ? Number.parseInt(approvalDuration, 10) || null
@@ -597,6 +578,14 @@ export default function PamRuleModal({
               className={inputClass}
             />
           </div>
+          <StateRegion label={t('pamPamRuleModal.form.organization')} className="empty:hidden">
+          <OptionsFailed
+            read={orgsRead}
+            failed={t('pamPamRuleModal.errors.organizationsFailed')}
+            denied={t('pamPamRuleModal.errors.organizationsDenied')}
+            note={isEdit ? undefined : t('pamPamRuleModal.errors.saveWaits')}
+            testId="pam-rule-orgs"
+          />
           {orgs.length > 1 && (
             <div>
               <label htmlFor={orgSelectId} className="mb-1 block text-sm font-medium">
@@ -631,13 +620,15 @@ export default function PamRuleModal({
               )}
             </div>
           )}
-          <div>
+          </StateRegion>
+          <StateRegion label={t('pamPamRuleModal.form.scope')}>
             <label htmlFor={siteSelectId} className="mb-1 block text-sm font-medium">
               {t('pamPamRuleModal.form.scope', { defaultValue: 'Scope' })}
             </label>
             <select
               id={siteSelectId}
               value={siteId}
+              disabled={sites === null}
               onChange={(e) => {
                 setSiteId(e.target.value);
                 setSiteScopeNotice(null);
@@ -646,20 +637,30 @@ export default function PamRuleModal({
               className={inputClass}
             >
               <option value="">
-                {t('pamPamRuleModal.form.orgWideAllSites', { defaultValue: 'Org-wide (all sites)' })}
+                {waitsForSites
+                  ? sitesRead.error ? '—' : t('common:states.loading')
+                  : t('pamPamRuleModal.form.orgWideAllSites', { defaultValue: 'Org-wide (all sites)' })}
               </option>
-              {sites.map((s) => (
+              {sites === null && siteId && <option value={siteId}>{siteId}</option>}
+              {(sites ?? []).map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
             </select>
+            <OptionsFailed
+              read={sitesRead}
+              failed={t('pamPamRuleModal.errors.sitesFailed')}
+              denied={t('pamPamRuleModal.errors.sitesDenied')}
+              note={waitsForSites ? t('pamPamRuleModal.errors.saveWaits') : undefined}
+              testId="pam-rule-sites"
+            />
             {siteScopeNotice && (
               <p className="mt-1 text-xs text-muted-foreground" data-testid="pam-rule-site-scope-notice">
                 {siteScopeNotice}
               </p>
             )}
-          </div>
+          </StateRegion>
         </div>
 
         <div className="space-y-3 border-t pt-3">
@@ -737,7 +738,7 @@ export default function PamRuleModal({
                 onToggleNegate={toggleNegate}
                 negateLabel={t('pamPamRuleModal.form.negate', { defaultValue: 'Negate (does not match)' })}
               />
-              <div>
+              <StateRegion label={t('pamPamRuleModal.fields.signerGroup')}>
                 <label htmlFor={signerGroupSelectId} className="mb-1 block text-sm font-medium">
                 {t('pamPamRuleModal.fields.signerGroup', { defaultValue: 'Signer group' })}
                 </label>
@@ -753,13 +754,22 @@ export default function PamRuleModal({
                   className={inputClass}
                 >
                   <option value="">{t('pamPamRuleModal.form.none', { defaultValue: '— none —' })}</option>
+                  {matchSignerGroupId && !signerGroups.some((g) => g.id === matchSignerGroupId) && (
+                    <option value={matchSignerGroupId}>{matchSignerGroupId}</option>
+                  )}
                   {signerGroups.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.name}
                     </option>
                   ))}
                 </select>
-              </div>
+                <OptionsFailed
+                  read={groupsRead}
+                  failed={t('pamPamRuleModal.errors.signerGroupsFailed')}
+                  denied={t('pamPamRuleModal.errors.signerGroupsDenied')}
+                  testId="pam-rule-signer-groups"
+                />
+              </StateRegion>
               <Field label={t('pamPamRuleModal.fields.sha256Hash', { defaultValue: 'SHA-256 hash' })} value={matchHash} onChange={setMatchHash} placeholder={t('pamPamRuleModal.placeholders.hexChars', { defaultValue: '64 hex chars' })} testId="pam-rule-hash" negateKey="hash" negated={negate.has('hash')} onToggleNegate={toggleNegate} negateLabel={t('pamPamRuleModal.form.negate', { defaultValue: 'Negate (does not match)' })} />
               <Field label={t('pamPamRuleModal.fields.pathGlob', { defaultValue: 'Path glob' })} value={matchPathGlob} onChange={setMatchPathGlob} placeholder={t('pamPamRuleModal.placeholders.programFilesGlob', { defaultValue: 'C:\\Program Files\\**' })} testId="pam-rule-path" negateKey="pathGlob" negated={negate.has('pathGlob')} onToggleNegate={toggleNegate} negateLabel={t('pamPamRuleModal.form.negate', { defaultValue: 'Negate (does not match)' })} />
               <Field label={t('pamPamRuleModal.fields.parentImage', { defaultValue: 'Parent image' })} value={matchParentImage} onChange={setMatchParentImage} placeholder={t('pamPamRuleModal.placeholders.explorer', { defaultValue: 'explorer.exe' })} testId="pam-rule-parent" negateKey="parentImage" negated={negate.has('parentImage')} onToggleNegate={toggleNegate} negateLabel={t('pamPamRuleModal.form.negate', { defaultValue: 'Negate (does not match)' })} />
@@ -934,7 +944,7 @@ export default function PamRuleModal({
           </button>
           <button
             type="submit"
-            disabled={submitting || !name.trim()}
+            disabled={submitting || !name.trim() || waitsForOrgs || waitsForSites}
             data-testid="pam-rule-submit"
             className={btnPrimaryClass}
           >
@@ -947,6 +957,34 @@ export default function PamRuleModal({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+/** Says under a choice that its options could not be read. */
+function OptionsFailed({ read, failed, denied, note, testId }: {
+  read: Read<unknown>;
+  failed: string;
+  denied: string;
+  /** What it means for the form. */
+  note?: string;
+  testId: string;
+}) {
+  if (!read.error) return null;
+  return (
+    <div className="mt-1">
+      {read.error.kind === 'forbidden' ? (
+        <p role="alert" className="text-xs text-destructive" data-testid={`${testId}-denied`}>
+          {denied}
+        </p>
+      ) : (
+        <ReadFailed
+          message={note ? `${failed} ${note}` : failed}
+          onRetry={read.reload}
+          testId={`${testId}-failed`}
+          retryTestId={`${testId}-retry`}
+        />
+      )}
+    </div>
   );
 }
 

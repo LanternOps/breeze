@@ -1063,7 +1063,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "Impossible de charger l’historique d’audit (HTTP {{status}})",
       "load": "Impossible de charger l’historique d’audit",
       "exportWithStatus": "Échec de l’exportation (HTTP {{status}})",
       "export": "Échec de l’exportation"
@@ -1079,11 +1078,6 @@
     "actions": {
       "exporting": "Exporter...",
       "exportCsv": "Exporter au format CSV"
-    },
-    "loading": "Chargement de l’historique d’audit...",
-    "empty": {
-      "title": "Aucun historique correspondant",
-      "description": "Ajustez les filtres pour voir l’historique des demandes d’altitude."
     },
     "table": {
       "requested": "Demandé",
@@ -1162,7 +1156,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "Impossible de charger les requêtes (HTTP {{status}})",
       "load": "Impossible de charger les requêtes"
     },
     "filters": {
@@ -1176,11 +1169,9 @@
       "requestCount_one": "{{count}} demande",
       "requestCount_other": "{{count}} demandes"
     },
-    "loading": "Demandes de chargement...",
     "empty": {
       "title": "Aucune demande d’élévation",
       "pendingDescription": "Rien ne t’attend. Nouvelles invites UAC, demandes d’administration JIT et actions d’outils IA en file d’attente ici.",
-      "filteredDescription": "Les requêtes correspondant aux filtres actuels apparaîtront ici.",
       "policyPrefix": "Ne pas voir les demandes attendues ? La capture UAC est contrôlée par chaque dispositif par",
       "policyLink": "Politiques de configuration → accès privilégié"
     },
@@ -1305,6 +1296,13 @@
       "toolIgnoreVerdict": "Les règles d’action d’outil ne peuvent pas utiliser le verdict Ignorer.",
       "updateRule": "Impossible de mettre à jour la règle",
       "createRule": "Impossible de créer une règle",
+      "organizationsFailed": "Impossible de charger les organisations.",
+      "organizationsDenied": "Vous n'avez pas accès à la liste des organisations.",
+      "sitesFailed": "Impossible de charger les sites.",
+      "sitesDenied": "Vous n'avez pas accès aux sites de cette organisation.",
+      "signerGroupsFailed": "Impossible de charger les groupes de signataires.",
+      "signerGroupsDenied": "Vous n'avez pas accès aux groupes de signataires.",
+      "saveWaits": "La règle pourra être créée une fois le chargement terminé.",
       "network": "Erreur réseau"
     },
     "sections": {
@@ -1384,7 +1382,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "Impossible de mettre à jour le verdict par défaut",
-      "loadWithStatus": "Impossible de charger les règles (HTTP {{status}})",
       "load": "Impossible de charger les règles",
       "updateRule": "Impossible de mettre à jour la règle",
       "deleteRule": "Impossible de supprimer la règle",
@@ -1413,7 +1410,6 @@
       "help": "Verdict lorsqu’une élévation ne correspond à aucune politique ou règle.",
       "orgRequired": "Le verdict par défaut est défini par organisation. Sélectionnez-en une pour le voir et le modifier."
     },
-    "loading": "Règles de chargement...",
     "empty": {
       "title": "Pas encore de règles PAM",
       "description": "Sans règles, chaque demande d’élévation attend une décision manuelle."
@@ -1444,7 +1440,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "Impossible de charger les groupes de signataires (HTTP {{status}})",
       "load": "Impossible de charger les groupes de signataires",
       "deleteGroup": "Impossible de supprimer le groupe de signataires"
     },
@@ -1455,7 +1450,6 @@
     "actions": {
       "addSignerGroup": "Ajouter un groupe de signataires"
     },
-    "loading": "Chargement des groupes de signataires...",
     "empty": {
       "title": "Pas encore de groupes de signataires",
       "description": "Créez-en une pour réutiliser une liste d’éditeurs de confiance à travers plusieurs règles."

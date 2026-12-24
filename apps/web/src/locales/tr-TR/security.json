@@ -1063,7 +1063,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "Denetim geçmişi yüklenemedi (HTTP {{status}})",
       "load": "Denetim geçmişi yüklenemedi",
       "exportWithStatus": "Dışa aktarma başarısız oldu (HTTP {{status}})",
       "export": "Dışa aktarma başarısız oldu"
@@ -1079,11 +1078,6 @@
     "actions": {
       "exporting": "Dışa aktarılıyor…",
       "exportCsv": "CSV'yi dışa aktar"
-    },
-    "loading": "Denetim geçmişi yükleniyor…",
-    "empty": {
-      "title": "Eşleşme geçmişi yok",
-      "description": "Yükseltme isteği geçmişini görmek için filtreleri ayarlayın."
     },
     "table": {
       "requested": "İstendi",
@@ -1162,7 +1156,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "İstekler yüklenemedi (HTTP {{status}})",
       "load": "İstekler yüklenemedi"
     },
     "filters": {
@@ -1176,11 +1169,9 @@
       "requestCount_one": "{{count}} isteği",
       "requestCount_other": "{{count}} istekler"
     },
-    "loading": "İstekler yükleniyor…",
     "empty": {
       "title": "Yükseltme isteği yok",
       "pendingDescription": "Seni bekleyen hiçbir şey yok. Yeni UAC istemleri, JIT yönetici istekleri ve AI aracı eylemleri burada sıraya giriyor.",
-      "filteredDescription": "Mevcut filtrelerle eşleşen istekler burada görünecektir.",
       "policyPrefix": "Beklenen istekleri göremiyor musunuz? UAC yakalama, cihaz başına şu şekilde kontrol edilir:",
       "policyLink": "Yapılandırma Politikaları → Ayrıcalıklı Erişim"
     },
@@ -1305,6 +1296,13 @@
       "toolIgnoreVerdict": "Araç eylemi kuralları Yoksay kararını kullanamaz.",
       "updateRule": "Kural güncellenemedi",
       "createRule": "Kural oluşturulamadı",
+      "organizationsFailed": "Kuruluşlar yüklenemedi.",
+      "organizationsDenied": "Kuruluş listesine erişiminiz yok.",
+      "sitesFailed": "Siteler yüklenemedi.",
+      "sitesDenied": "Bu kuruluşun sitelerine erişiminiz yok.",
+      "signerGroupsFailed": "İmzalayan grupları yüklenemedi.",
+      "signerGroupsDenied": "İmzalayan gruplarına erişiminiz yok.",
+      "saveWaits": "Yüklendiklerinde kural oluşturulabilir.",
       "network": "Ağ hatası"
     },
     "sections": {
@@ -1384,7 +1382,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "Varsayılan karar güncellenemedi",
-      "loadWithStatus": "Kurallar yüklenemedi (HTTP {{status}})",
       "load": "Kurallar yüklenemedi",
       "updateRule": "Kural güncellenemedi",
       "deleteRule": "Kural silinemedi",
@@ -1413,7 +1410,6 @@
       "help": "Bir yükseklik hiçbir politika veya kuralla eşleşmediğinde karar verin.",
       "orgRequired": "Varsayılan karar kuruluş başına ayarlanır. Görmek ve değiştirmek için bir kuruluş seçin."
     },
-    "loading": "Kurallar yükleniyor…",
     "empty": {
       "title": "Henüz PAM kuralı yok",
       "description": "Kurallar olmadan, her yükseltme talebi manuel bir karar bekler."
@@ -1444,7 +1440,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "İmzalayan grupları yüklenemedi (HTTP {{status}})",
       "load": "İmzalayan grupları yüklenemedi",
       "deleteGroup": "İmzalayan grubu silinemedi"
     },
@@ -1455,7 +1450,6 @@
     "actions": {
       "addSignerGroup": "İmzalayan grubu ekle"
     },
-    "loading": "İmzalayan grupları yükleniyor…",
     "empty": {
       "title": "Henüz imzalayan grubu yok",
       "description": "Güvenilir yayıncı listesini birden çok kuralda yeniden kullanmak için bir tane oluşturun."

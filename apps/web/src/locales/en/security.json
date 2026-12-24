@@ -1063,7 +1063,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "Failed to load audit history (HTTP {{status}})",
       "load": "Failed to load audit history",
       "exportWithStatus": "Export failed (HTTP {{status}})",
       "export": "Export failed"
@@ -1079,11 +1078,6 @@
     "actions": {
       "exporting": "Exporting…",
       "exportCsv": "Export CSV"
-    },
-    "loading": "Loading audit history…",
-    "empty": {
-      "title": "No matching history",
-      "description": "Adjust the filters to see elevation request history."
     },
     "table": {
       "requested": "Requested",
@@ -1162,7 +1156,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "Failed to load requests (HTTP {{status}})",
       "load": "Failed to load requests"
     },
     "filters": {
@@ -1176,11 +1169,9 @@
       "requestCount_one": "{{count}} request",
       "requestCount_other": "{{count}} requests"
     },
-    "loading": "Loading requests…",
     "empty": {
       "title": "No elevation requests",
       "pendingDescription": "Nothing waiting on you. New UAC prompts, JIT admin requests, and AI tool actions queue here.",
-      "filteredDescription": "Requests matching the current filters will appear here.",
       "policyPrefix": "Not seeing expected requests? UAC capture is controlled per device by",
       "policyLink": "Configuration Policies → Privileged Access"
     },
@@ -1305,6 +1296,13 @@
       "toolIgnoreVerdict": "Tool-action rules cannot use the Ignore verdict.",
       "updateRule": "Failed to update rule",
       "createRule": "Failed to create rule",
+      "organizationsFailed": "The organizations could not be loaded.",
+      "organizationsDenied": "You do not have access to the list of organizations.",
+      "sitesFailed": "The sites could not be loaded.",
+      "sitesDenied": "You do not have access to the sites of this organization.",
+      "signerGroupsFailed": "The signer groups could not be loaded.",
+      "signerGroupsDenied": "You do not have access to the signer groups.",
+      "saveWaits": "The rule can be created once they are loaded.",
       "network": "Network error"
     },
     "sections": {
@@ -1384,7 +1382,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "Failed to update default verdict",
-      "loadWithStatus": "Failed to load rules (HTTP {{status}})",
       "load": "Failed to load rules",
       "updateRule": "Failed to update rule",
       "deleteRule": "Failed to delete rule",
@@ -1413,7 +1410,6 @@
       "help": "Verdict when an elevation matches no policy or rule.",
       "orgRequired": "The default verdict is set per organization. Select one to see and change it."
     },
-    "loading": "Loading rules…",
     "empty": {
       "title": "No PAM rules yet",
       "description": "Without rules, every elevation request waits for a manual decision."
@@ -1444,7 +1440,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "Failed to load signer groups (HTTP {{status}})",
       "load": "Failed to load signer groups",
       "deleteGroup": "Failed to delete signer group"
     },
@@ -1455,7 +1450,6 @@
     "actions": {
       "addSignerGroup": "Add signer group"
     },
-    "loading": "Loading signer groups…",
     "empty": {
       "title": "No signer groups yet",
       "description": "Create one to reuse a trusted-publisher list across multiple rules."

@@ -5,7 +5,7 @@ import PamRuleModal from './PamRuleModal';
 import { fetchWithAuth } from '../../stores/auth';
 import type { PamRuleDraft, PamRuleNegateKey } from './types';
 
-vi.mock('../../stores/auth', () => ({
+vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
 }));
 

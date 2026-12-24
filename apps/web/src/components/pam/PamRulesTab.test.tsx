@@ -542,6 +542,7 @@ describe('PamRulesTab', () => {
     fireEvent.change(screen.getByTestId('pam-rule-signer'), {
       target: { value: 'Microsoft Corporation' },
     });
+    await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
     fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
     await waitFor(() => {
@@ -570,6 +571,7 @@ describe('PamRulesTab', () => {
     await openCreateModal();
 
     fireEvent.change(screen.getByTestId('pam-rule-name'), { target: { value: 'No criteria' } });
+    await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
     fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
     await waitFor(() => {
@@ -611,6 +613,7 @@ describe('PamRulesTab', () => {
       fireEvent.change(screen.getByTestId('pam-rule-name'), {
         target: { value: 'Business hours v2' },
       });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {
@@ -642,6 +645,7 @@ describe('PamRulesTab', () => {
       fireEvent.change(screen.getByTestId('pam-rule-window-timezone'), {
         target: { value: 'Europe/Berlin' },
       });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {
@@ -665,6 +669,7 @@ describe('PamRulesTab', () => {
       fireEvent.change(screen.getByTestId('pam-rule-signer'), { target: { value: 'Acme Corp' } });
       fireEvent.change(screen.getByTestId('pam-rule-window-start'), { target: { value: '08:00' } });
       fireEvent.change(screen.getByTestId('pam-rule-window-end'), { target: { value: '18:00' } });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {
@@ -685,6 +690,7 @@ describe('PamRulesTab', () => {
       fireEvent.change(screen.getByTestId('pam-rule-window-end'), { target: { value: '' } });
       fireEvent.change(screen.getByTestId('pam-rule-window-start'), { target: { value: '09:00' } });
       fireEvent.change(screen.getByTestId('pam-rule-window-end'), { target: { value: '17:00' } });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {
@@ -703,6 +709,7 @@ describe('PamRulesTab', () => {
       fireEvent.change(screen.getByTestId('pam-rule-name'), { target: { value: 'Half window' } });
       fireEvent.change(screen.getByTestId('pam-rule-signer'), { target: { value: 'Acme Corp' } });
       fireEvent.change(screen.getByTestId('pam-rule-window-start'), { target: { value: '08:00' } });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {
@@ -731,6 +738,7 @@ describe('PamRulesTab', () => {
       fireEvent.change(screen.getByTestId('pam-rule-name'), { target: { value: 'HQ rule' } });
       fireEvent.change(screen.getByTestId('pam-rule-signer'), { target: { value: 'Acme Corp' } });
       fireEvent.change(screen.getByTestId('pam-rule-site'), { target: { value: 'site-1' } });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {
@@ -786,6 +794,7 @@ describe('PamRulesTab', () => {
 
       fireEvent.change(screen.getByTestId('pam-rule-name'), { target: { value: 'Beta rule' } });
       fireEvent.change(screen.getByTestId('pam-rule-signer'), { target: { value: 'Acme Corp' } });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {
@@ -818,6 +827,7 @@ describe('PamRulesTab', () => {
       expect(screen.queryByTestId('pam-rule-org')).toBeNull();
 
       fireEvent.change(screen.getByTestId('pam-rule-name'), { target: { value: 'Renamed' } });
+      await waitFor(() => expect(screen.getByTestId('pam-rule-submit')).toBeEnabled());
       fireEvent.click(screen.getByTestId('pam-rule-submit'));
 
       await waitFor(() => {

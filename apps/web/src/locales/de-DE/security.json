@@ -1063,7 +1063,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "Audit-Verlauf konnte nicht geladen werden (HTTP {{status}})",
       "load": "Der Prüfverlauf konnte nicht geladen werden",
       "exportWithStatus": "Export fehlgeschlagen (HTTP {{status}})",
       "export": "Der Export ist fehlgeschlagen"
@@ -1079,11 +1078,6 @@
     "actions": {
       "exporting": "Exportieren…",
       "exportCsv": "CSV exportieren"
-    },
-    "loading": "Prüfverlauf wird geladen…",
-    "empty": {
-      "title": "Kein passender Verlauf",
-      "description": "Filter anpassen, um den Verlauf der Rechteerhöhungsanfragen anzuzeigen."
     },
     "table": {
       "requested": "Angefordert",
@@ -1162,7 +1156,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "Anfragen konnten nicht geladen werden (HTTP {{status}})",
       "load": "Anfragen konnten nicht geladen werden"
     },
     "filters": {
@@ -1176,11 +1169,9 @@
       "requestCount_one": "{{count}} Anfrage",
       "requestCount_other": "{{count}} Anfragen"
     },
-    "loading": "Anfragen werden geladen…",
     "empty": {
       "title": "Keine Rechteerhöhungsanfragen",
       "pendingDescription": "Keine ausstehenden Aktionen. Neue UAC-Eingabeaufforderungen, JIT-Administratoranfragen und KI-Tool-Aktionen werden hier angezeigt.",
-      "filteredDescription": "Hier werden Anfragen angezeigt, die den aktuellen Filtern entsprechen.",
       "policyPrefix": "Erwartete Anfragen werden nicht angezeigt? Die Erfassung von UAC wird pro Gerät gesteuert durch",
       "policyLink": "Konfigurationsrichtlinien → Privilegierter Zugriff"
     },
@@ -1305,6 +1296,13 @@
       "toolIgnoreVerdict": "Tool-Aktionsregeln können das Ignorieren-Urteil nicht verwenden.",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "createRule": "Regel konnte nicht erstellt werden",
+      "organizationsFailed": "Die Organisationen konnten nicht geladen werden.",
+      "organizationsDenied": "Sie haben keinen Zugriff auf die Liste der Organisationen.",
+      "sitesFailed": "Die Standorte konnten nicht geladen werden.",
+      "sitesDenied": "Sie haben keinen Zugriff auf die Standorte dieser Organisation.",
+      "signerGroupsFailed": "Die Unterzeichnergruppen konnten nicht geladen werden.",
+      "signerGroupsDenied": "Sie haben keinen Zugriff auf die Unterzeichnergruppen.",
+      "saveWaits": "Die Regel kann erstellt werden, sobald sie geladen sind.",
       "network": "Netzwerkfehler"
     },
     "sections": {
@@ -1384,7 +1382,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "Das Standardurteil konnte nicht aktualisiert werden",
-      "loadWithStatus": "Regeln konnten nicht geladen werden (HTTP {{status}})",
       "load": "Regeln konnten nicht geladen werden",
       "updateRule": "Die Regel konnte nicht aktualisiert werden",
       "deleteRule": "Die Regel konnte nicht gelöscht werden",
@@ -1413,7 +1410,6 @@
       "help": "Entscheidung, wenn eine Rechteerhöhung keiner Richtlinie oder Regel entspricht.",
       "orgRequired": "Das Standardurteil wird pro Organisation festgelegt. Wählen Sie eine aus, um es anzuzeigen und zu ändern."
     },
-    "loading": "Regeln werden geladen…",
     "empty": {
       "title": "Noch keine PAM-Regeln",
       "description": "Ohne Regeln wartet jede Rechteerhöhungsanfrage auf eine manuelle Entscheidung."
@@ -1444,7 +1440,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "Unterzeichnergruppen konnten nicht geladen werden (HTTP {{status}})",
       "load": "Unterzeichnergruppen konnten nicht geladen werden",
       "deleteGroup": "Unterzeichnergruppe konnte nicht gelöscht werden"
     },
@@ -1455,7 +1450,6 @@
     "actions": {
       "addSignerGroup": "Unterzeichnergruppe hinzufügen"
     },
-    "loading": "Unterzeichnergruppen werden geladen…",
     "empty": {
       "title": "Noch keine Unterzeichnergruppen",
       "description": "Erstellen Sie einen, um eine Liste vertrauenswürdiger Herausgeber über mehrere Regeln hinweg wiederzuverwenden."

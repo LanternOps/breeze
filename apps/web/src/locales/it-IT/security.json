@@ -1063,7 +1063,6 @@
   },
   "pamPamAuditTab": {
     "errors": {
-      "loadWithStatus": "Impossibile caricare la cronologia audit (HTTP {{status}})",
       "load": "Impossibile caricare la cronologia audit",
       "exportWithStatus": "Esportazione fallita (HTTP {{status}})",
       "export": "Esportazione fallita"
@@ -1079,11 +1078,6 @@
     "actions": {
       "exporting": "Esportazione…",
       "exportCsv": "Esporta CSV"
-    },
-    "loading": "Caricamento cronologia audit…",
-    "empty": {
-      "title": "Nessuna cronologia corrispondente",
-      "description": "Modifica i filtri per vedere la cronologia delle richieste di elevazione."
     },
     "table": {
       "requested": "Richiesta",
@@ -1162,7 +1156,6 @@
   },
   "pamPamRequestsTab": {
     "errors": {
-      "loadWithStatus": "Impossibile caricare le richieste (HTTP {{status}})",
       "load": "Impossibile caricare le richieste"
     },
     "filters": {
@@ -1176,11 +1169,9 @@
       "requestCount_one": "{{count}} richiesta",
       "requestCount_other": "{{count}} richieste"
     },
-    "loading": "Caricamento richieste…",
     "empty": {
       "title": "Nessuna richiesta di elevazione",
       "pendingDescription": "Nulla in attesa del tuo intervento. Nuovi prompt UAC, richieste admin JIT e azioni degli strumenti AI vengono accodati qui.",
-      "filteredDescription": "Le richieste che corrispondono ai filtri attuali appariranno qui.",
       "policyPrefix": "Non vedi le richieste attese? L'acquisizione UAC è controllata per dispositivo da",
       "policyLink": "Criteri di configurazione → Accesso privilegiato"
     },
@@ -1305,6 +1296,13 @@
       "toolIgnoreVerdict": "Le regole per azioni degli strumenti non possono usare il verdetto Ignora.",
       "updateRule": "Impossibile aggiornare la regola",
       "createRule": "Impossibile creare la regola",
+      "organizationsFailed": "Impossibile caricare le organizzazioni.",
+      "organizationsDenied": "Non hai accesso all'elenco delle organizzazioni.",
+      "sitesFailed": "Impossibile caricare i siti.",
+      "sitesDenied": "Non hai accesso ai siti di questa organizzazione.",
+      "signerGroupsFailed": "Impossibile caricare i gruppi firmatari.",
+      "signerGroupsDenied": "Non hai accesso ai gruppi firmatari.",
+      "saveWaits": "La regola potrà essere creata al termine del caricamento.",
       "network": "Errore di rete"
     },
     "sections": {
@@ -1384,7 +1382,6 @@
   "pamPamRulesTab": {
     "errors": {
       "updateDefaultVerdict": "Impossibile aggiornare il verdetto predefinito",
-      "loadWithStatus": "Impossibile caricare le regole (HTTP {{status}})",
       "load": "Impossibile caricare le regole",
       "updateRule": "Impossibile aggiornare la regola",
       "deleteRule": "Impossibile eliminare la regola",
@@ -1413,7 +1410,6 @@
       "help": "Verdetto quando un'elevazione non corrisponde ad alcun criterio o regola.",
       "orgRequired": "Il verdetto predefinito è impostato per organizzazione. Selezionane una per vederlo e modificarlo."
     },
-    "loading": "Caricamento regole…",
     "empty": {
       "title": "Nessuna regola PAM ancora",
       "description": "Senza regole, ogni richiesta di elevazione attende una decisione manuale."
@@ -1444,7 +1440,6 @@
   },
   "pamPamSignerGroupsTab": {
     "errors": {
-      "loadWithStatus": "Impossibile caricare i gruppi firmatari (HTTP {{status}})",
       "load": "Impossibile caricare i gruppi firmatari",
       "deleteGroup": "Impossibile eliminare il gruppo firmatari"
     },
@@ -1455,7 +1450,6 @@
     "actions": {
       "addSignerGroup": "Aggiungi gruppo firmatari"
     },
-    "loading": "Caricamento gruppi firmatari…",
     "empty": {
       "title": "Nessun gruppo firmatari ancora",
       "description": "Creane uno per riutilizzare un elenco di publisher attendibili in più regole."
