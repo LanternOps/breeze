@@ -522,6 +522,16 @@ describe('dispatchDeviceCommand (#5128 W1)', () => {
     expect(sendMock.mock.calls[0]![0]).toBe('agent-after-reattach');
   });
 
+  it('pushes the payload the claim narrowed, not the one it queued', async () => {
+    selectReturning(deviceRow('online'));
+    claimMock.mockResolvedValue({ status: 'claimed', id: 'cmd-1', executedAt: new Date(), agentId: 'agent-1', payload: { kept: true } });
+    sendMock.mockReturnValue(true);
+    await dispatchDeviceCommand({ deviceId: DEVICE, type: 'refresh_inventory', payload: { kept: true, leftOut: true } });
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sendMock.mock.calls[0]![1]).toMatchObject({ payload: { kept: true } });
+    expect(sendMock.mock.calls[0]![1].payload).not.toHaveProperty('leftOut');
+  });
+
   it('a push the claim cancels is reported as cancelled with its reason, not queued_live', async () => {
     selectReturning(deviceRow('online'));
     claimMock.mockResolvedValue({ status: 'cancelled', id: 'cmd-1', reason: 'device_moved_org' });

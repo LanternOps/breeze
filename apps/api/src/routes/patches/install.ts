@@ -7,6 +7,7 @@ import { captureException } from '../../services/sentry';
 import { PERMISSIONS } from '../../services/permissions';
 import {
   insertBulkPatchInstallJobs,
+  loadBulkInstallDeferredPatches,
   loadBulkInstallHeldPatches,
   planBulkPatchInstall,
   type BulkInstallDevice,
@@ -37,11 +38,11 @@ async function reachDevices(c: Context, auth: AuthContext, requested: string[]) 
 
 const uniqueIds = (ids: string[]) => [...new Set(ids.map((id) => id.toLowerCase()))];
 
-/** How many held patches the confirmation names; the rest is a number. */
-const PREVIEW_HELD_LIMIT = 5;
+/** How many held patches, and how many deferred ones, the confirmation names; the rest is a number. */
+const PREVIEW_NAMED_LIMIT = 5;
 
 // POST /patches/install/preview - What the install below would leave out for a
-// version hold, for its confirmation. Reads only; POST because the device ids
+// version hold or a deferral, for its confirmation. Reads only; POST because the device ids
 // do not fit a query string.
 installRoutes.post(
   '/install/preview',
@@ -50,8 +51,17 @@ installRoutes.post(
   zValidator('json', bulkInstallSchema),
   async (c) => {
     const { reachable } = await reachDevices(c, c.get('auth'), uniqueIds(c.req.valid('json').deviceIds));
-    const held = await loadBulkInstallHeldPatches(await planBulkPatchInstall(reachable));
-    return c.json({ data: { heldTotal: held.length, held: held.slice(0, PREVIEW_HELD_LIMIT) } });
+    const plan = await planBulkPatchInstall(reachable);
+    const held = await loadBulkInstallHeldPatches(plan);
+    const deferred = await loadBulkInstallDeferredPatches(plan);
+    return c.json({
+      data: {
+        heldTotal: held.length,
+        held: held.slice(0, PREVIEW_NAMED_LIMIT),
+        deferredTotal: deferred.length,
+        deferred: deferred.slice(0, PREVIEW_NAMED_LIMIT),
+      },
+    });
   }
 );
 
