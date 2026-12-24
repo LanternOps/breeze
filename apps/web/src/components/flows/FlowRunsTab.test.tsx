@@ -333,6 +333,105 @@ describe('FlowRunsTab pages', () => {
     expect(shown()).toEqual(['r3']);
   });
 
+  it('a filter chosen and left again before it answered loads anew, without the rows of before', async () => {
+    serve({ runs: ledger(120) });
+    await show();
+    await press('flow-runs-load-more');
+    api.listFlowRuns.mockImplementationOnce(() => new Promise(() => {}));
+    choose('failed');
+    const wait = deferred();
+    api.listFlowRuns.mockImplementationOnce(() => wait.promise);
+    choose('');
+    expect(shown()).toEqual([]);
+    await settle(400);
+    expect(screen.getByTestId('flow-runs-loading')).toBeTruthy();
+  });
+
+  it('Load more while the list is read again adds the page after that', async () => {
+    const store = { runs: ledger(120) };
+    store.runs[0]!.status = 'running';
+    const answer = serve(store);
+    await show();
+    const wait = deferred();
+    api.listFlowRuns.mockImplementationOnce(() => wait.promise);
+    await settle(10_000);
+    await press('flow-runs-load-more');
+    expect(shown()).toHaveLength(50);
+    await act(async () => { wait.resolve(answer('f1', { limit: 50 })); });
+    await settle();
+    expect(shown()).toEqual(names(120, 21));
+  });
+
+  it('Retry while the list is read again still brings every page that was asked for', async () => {
+    const store = { runs: ledger(150) };
+    store.runs[0]!.status = 'running';
+    const answer = serve(store);
+    window.history.replaceState(null, '', '/flows/f1#runs&page=3');
+    api.listFlowRuns
+      .mockImplementationOnce(async (f: string, p: Params) => answer(f, p))
+      .mockRejectedValueOnce(new ActionError('boom', 500));
+    await show();
+    const wait = deferred();
+    api.listFlowRuns.mockImplementationOnce(() => wait.promise);
+    await settle(10_000);
+    await press('flow-runs-load-more');
+    await act(async () => { wait.resolve(answer('f1', { limit: 50 })); });
+    await settle();
+    expect(shown()).toEqual(names(150, 1));
+    expect(window.location.hash).toBe('#runs&page=3');
+  });
+
+  it('shows the new runs when every loaded one has left the filter', async () => {
+    const store = { runs: ledger(80, 'running') };
+    serve(store);
+    window.history.replaceState(null, '', '/flows/f1#runs&status=running&page=2');
+    await show();
+    expect(shown()).toHaveLength(80);
+    for (const r of store.runs) r.status = 'completed';
+    store.runs = [...ledger(83, 'running').slice(0, 3), ...store.runs];
+    await settle(10_000);
+    expect(shown()).toEqual(names(83, 81));
+    expect(screen.queryByTestId('flow-runs-empty')).toBeNull();
+    expect(screen.queryByTestId('flow-runs-newer')).toBeNull();
+    expect(window.location.hash).toBe('#runs&status=running');
+  });
+
+  it('a first page that failed for a moment comes by itself', async () => {
+    serve({ runs: ledger(3) });
+    api.listFlowRuns.mockRejectedValueOnce(new ActionError('boom', 500));
+    await show();
+    expect(screen.getByTestId('flow-runs-error')).toBeTruthy();
+    await settle(10_000);
+    expect(shown()).toEqual(['r3', 'r2', 'r1']);
+  });
+
+  it('stops reading again when the server refuses it for good, and offers no Retry', async () => {
+    const store = { runs: ledger(3) };
+    store.runs[0]!.status = 'running';
+    serve(store);
+    await show();
+    api.listFlowRuns.mockReset();
+    api.listFlowRuns.mockRejectedValue(new ActionError('gone', 404));
+    await settle(60_000);
+    expect(api.listFlowRuns).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('flow-runs-refresh-error')).toBeTruthy();
+    expect(screen.queryByTestId('flow-runs-refresh-error-retry')).toBeNull();
+  });
+
+  it('an answer after the tab is left changes nothing', async () => {
+    const answer = serve({ runs: ledger(120) });
+    const wait = deferred();
+    api.listFlowRuns.mockImplementationOnce(() => wait.promise);
+    window.history.replaceState(null, '', '/flows/f1#runs&page=9');
+    const view = await show();
+    view.unmount();
+    window.history.replaceState(null, '', '/flows/f1');
+    await act(async () => { wait.resolve(answer('f1', { limit: 50 })); });
+    await settle(60_000);
+    expect(api.listFlowRuns).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('');
+  });
+
   it('the filter is in the address, starts at the first page and survives a reload', async () => {
     const store = { runs: [...ledger(120), ...ledger(60, 'failed').map((r) => ({ ...r, id: `r${key(r.id) + 200}` }))] };
     serve(store);
@@ -400,6 +499,17 @@ describe('FlowRunsTab pages', () => {
     await settle();
     expect(api.listFlowRuns).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('flow-runs-scope').textContent).toContain('Bolt Ltd');
+  });
+
+  it('says that all runs are shown while the list of organizations is not there, with the way back', async () => {
+    serve({ runs: ledger(3) });
+    org.state = { organizations: [], currentOrgId: 'org-1' };
+    window.history.replaceState(null, '', '/flows/f1#runs&orgs=all');
+    await show('partner');
+    expect(api.listFlowRuns.mock.lastCall![1]).toMatchObject({ allOrgs: true });
+    expect(screen.getByTestId('flow-runs-scope').textContent).toContain('The runs of all organizations are shown.');
+    await press('flow-runs-scope-toggle');
+    expect(window.location.hash).toBe('#runs');
   });
 
   it('offers no way to all organizations to a viewer who has only one', async () => {

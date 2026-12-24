@@ -39,10 +39,10 @@ async function seed() {
       }).returning({ id: flowRuns.id });
       return row!.id;
     });
-  const list = (f: Omit<ListFlowRunsFilter, 'flowId'>, orgId?: string) =>
+  const list = (f: Omit<ListFlowRunsFilter, 'flowId'>, orgId?: string, auth = {} as AuthContext) =>
     withDbAccessContext(orgId ? orgContext(orgId, partner.id) : partnerContext(partner.id, [orgA.id, orgB.id]), () =>
-      // No orgCondition: the row policies alone decide here.
-      listFlowRuns({} as AuthContext, { flowId: flow.flowId, ...f }));
+      // Without an orgCondition the row policies alone decide.
+      listFlowRuns(auth, { flowId: flow.flowId, ...f }));
   return { orgA: orgA.id, orgB: orgB.id, run, list };
 }
 
@@ -107,6 +107,11 @@ describe('listFlowRuns pages (real Postgres)', () => {
     const own = await s.list({ cursor: { ...at(all.startCursor) } }, s.orgA);
     expect(own.total).toBe(2);
     expect(ids(own)).not.toContain(other);
+    // The caller's own reach holds for a page, its total and what is newer.
+    const reach = { orgCondition: (column: never) => eq(column, s.orgA as never) } as unknown as AuthContext;
+    const reached = await s.list({ cursor: { ...at(all.nextCursor) } }, undefined, reach);
+    expect(reached).toMatchObject({ total: 2, newer: 0 });
+    expect(ids(reached)).not.toContain(other);
   });
 
   runDb('limit and offset work as before', async () => {

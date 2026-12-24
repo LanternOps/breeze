@@ -30,11 +30,11 @@ interface View {
   /** A further page failed; what is loaded stays. */
   moreError: boolean;
   /** Reading again failed; what is loaded stays and may be old. */
-  refreshFailed: boolean;
+  refreshError: LoadError | null;
 }
 
 const LOADING: View = {
-  runs: [], total: null, newer: 0, hasMore: false, loadingMore: false, error: null, moreError: false, refreshFailed: false,
+  runs: [], total: null, newer: 0, hasMore: false, loadingMore: false, error: null, moreError: false, refreshError: null,
 };
 
 interface Page {
@@ -64,7 +64,12 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
   const loaded = useRef(page);
   const controls = useRef({ loadMore: () => {}, retry: () => {} });
 
+  const startedKey = useRef(key);
+
   useEffect(() => {
+    // What an earlier query left is not the answer to this one, also when it is chosen again.
+    if (startedKey.current !== key) setSettled({ key, view: LOADING });
+    startedKey.current = key;
     if (status === null) return undefined;
     let stopped = false;
     let busy = false;
@@ -77,7 +82,7 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
     let newer = 0;
     let error: LoadError | null = null;
     let moreError = false;
-    let refreshFailed = false;
+    let refreshError: LoadError | null = null;
     let target = Math.min(latest.current.page, MAX_RESTORED_PAGES);
     loaded.current = latest.current.page;
 
@@ -89,7 +94,7 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       setSettled({
         key,
         view: {
-          runs: pages.flatMap((p) => p.runs), total, newer, hasMore, error, moreError, refreshFailed,
+          runs: pages.flatMap((p) => p.runs), total, newer, hasMore, error, moreError, refreshError,
           loadingMore: hasMore && !moreError && target > pages.length,
         },
       });
@@ -115,10 +120,17 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
         }
       }
       if (!head) return;
+      // Down to one page: it follows the newest run again.
+      const toTop = many && fresh.length === 1 && head.newer > 0;
+      if (toTop) {
+        head = await read(null);
+        if (stopped) return;
+        fresh[0] = { runs: head.runs, next: head.nextCursor ?? null };
+      }
       pages = fresh;
       total = head.total;
-      newer = many ? head.newer : 0;
-      if (!many) start = head.startCursor;
+      newer = many && !toTop ? head.newer : 0;
+      if (!many || toTop) start = head.startCursor;
     };
 
     const work = async () => {
@@ -130,14 +142,14 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       if (refreshDue && pages.length > 0) {
         try {
           await refresh();
-          refreshFailed = false;
+          refreshError = null;
         } catch (err) {
           console.error('[useFlowRunPages] could not read the runs again', err);
-          refreshFailed = true;
+          refreshError = loadErrorFromThrown(err);
         }
       }
       refreshDue = false;
-      while (!stopped && pages.length < target && (pages.length === 0 || next() !== null)) {
+      while (!stopped && !moreError && pages.length < target && (pages.length === 0 || next() !== null)) {
         const before = pages.reduce((n, p) => n + p.runs.length, 0);
         try {
           const res = await read(next());
@@ -168,17 +180,15 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
       }
       show();
       // A failed list is not "no runs": keep trying while trying can help.
-      if (pages.some(isActive) || refreshFailed || error?.retryable) {
+      const failure = error ?? refreshError;
+      if (failure ? failure.retryable : pages.some(isActive)) {
         if (document.hidden) wantsPoll = true; // resumes from the visibilitychange handler
         else timer = setTimeout(poll, POLL_MS);
       }
     };
     const poll = () => {
       refreshDue = true;
-      // A further page that failed waits for its own Retry.
-      const wanted = target;
-      if (moreError) target = pages.length;
-      void work().finally(() => { if (moreError) target = Math.max(target, wanted); });
+      void work();
     };
     const onVisibility = () => {
       if (!document.hidden && wantsPoll) poll();
@@ -186,8 +196,8 @@ export function useFlowRunPages(query: FlowRunsQuery, page: number, onPage: (pag
 
     controls.current = {
       loadMore: () => {
-        // After a failure the pages that were asked for then, else one more.
-        target = moreError ? Math.max(target, pages.length + 1) : pages.length + 1;
+        // After a failure, the pages that were asked for then.
+        target = Math.max(target, pages.length + 1);
         moreError = false;
         show();
         void work();

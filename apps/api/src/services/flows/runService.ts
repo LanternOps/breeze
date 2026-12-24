@@ -967,13 +967,14 @@ export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Pr
   const where = conditions.length > 0 ? and(...conditions) : undefined;
   const onward = f.cursor ? runsFromCursor(f.cursor) : undefined;
 
-  const rows = await db
+  const read = await db
     .select({ ...SUMMARY_COLUMNS, createdAtKey })
     .from(flowRuns)
     .where(and(where, onward))
     .orderBy(desc(flowRuns.createdAt), desc(flowRuns.id))
-    .limit(limit)
+    .limit(limit + 1) // the one after the page says that there is a next page
     .offset(offset);
+  const rows = read.slice(0, limit);
   const [count] = await db
     .select({
       n: sql<number>`count(*)::int`,
@@ -982,8 +983,10 @@ export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Pr
     .from(flowRuns)
     .where(where);
   const pubs = await loadPublications(rows, false);
-  const total = Number(count?.n ?? 0);
-  const newer = onward ? Number((count as { newer?: number } | undefined)?.newer ?? 0) : Math.min(offset, total);
+  const counted = Number(count?.n ?? 0);
+  const newer = onward ? Number((count as { newer?: number } | undefined)?.newer ?? 0) : Math.min(offset, counted);
+  // The count is a second read: never less than what the first one found.
+  const total = Math.max(counted, newer + read.length);
   const first = rows[0];
   const last = rows[rows.length - 1];
   return {
@@ -991,7 +994,7 @@ export async function listFlowRuns(auth: AuthContext, f: ListFlowRunsFilter): Pr
     total,
     newer,
     startCursor: first ? encodeFlowRunsCursor({ t: first.createdAtKey, id: first.id, from: true }) : null,
-    nextCursor: last && newer + rows.length < total ? encodeFlowRunsCursor({ t: last.createdAtKey, id: last.id }) : null,
+    nextCursor: last && read.length > limit ? encodeFlowRunsCursor({ t: last.createdAtKey, id: last.id }) : null,
   };
 }
 

@@ -60,8 +60,9 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
   );
   const rows = list.runs;
   // The server gives an organization's own user that organization's runs, whatever is asked.
-  const reachesAll = jwt.status === 'resolved' && jwt.claims.scope !== 'organization' && organizations.length > 1;
-  const showingAll = allOrgs && reachesAll;
+  const ownOrgOnly = jwt.status === 'resolved' && jwt.claims.scope === 'organization';
+  const showingAll = allOrgs && !ownOrgOnly;
+  const canSwitch = showingAll || (jwt.status === 'resolved' && !ownOrgOnly && organizations.length > 1);
   const orgName = (id: string) => organizations.find((o) => o.id === id)?.name ?? id;
   const chip = (r: FlowRunSummaryDto, testId = true) => (
     <span className={statusChipClass(r.status)} data-testid={testId ? `flow-run-status-${r.id}` : undefined}>
@@ -88,8 +89,8 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
     if (list.loading) return <LoadingState layout="rows" columns={showOrg ? 5 : 4} testId="flow-runs-loading" />;
     return (
       <>
-        {list.refreshFailed && (
-          <ErrorState size="sm" title={t('runs.refreshFailed')} onRetry={list.retry} testId="flow-runs-refresh-error" />
+        {list.refreshError && (
+          <ErrorState size="sm" title={t('runs.refreshFailed')} onRetry={list.refreshError.retryable ? list.retry : undefined} testId="flow-runs-refresh-error" />
         )}
         {list.newer > 0 && <NewerRuns count={list.newer} onShow={list.showNewest} />}
         {rows.length === 0 ? (
@@ -168,7 +169,7 @@ export function FlowRunsTab({ flowId, ownerScope }: { flowId: string; ownerScope
       {showOrg && headerOrgId && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="flow-runs-scope">
           {showingAll ? t('runs.scope.all') : t('runs.scope.limited', { org: orgName(headerOrgId) })}
-          {reachesAll && (
+          {canSwitch && (
             <button type="button" className={LINK_BUTTON} onClick={() => update({ allOrgs: !allOrgs })} data-testid="flow-runs-scope-toggle">
               {showingAll ? t('runs.scope.showOne', { org: orgName(headerOrgId) }) : t('runs.scope.showAll')}
             </button>
