@@ -946,6 +946,36 @@ func TestRecoveryLinks_ALateLinkBehindALateLinkComesBack(t *testing.T) {
 	})
 }
 
+// A late link that gives way becomes a folder also when all content for it
+// comes through another link, which leads nowhere until then.
+func TestRecoveryLinks_ALateLinkBecomesAFolderBehindAnotherName(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		for _, content := range []string{"a", "s/a"} {
+			root := t.TempDir()
+			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+			m := ownersOnMachine(t)
+			m.folder(t, at("d1/s"), systemOwner)
+			m.folder(t, at("system"), systemOwner)
+			m.link(t, at("mid"), at("alias"), systemOwner)
+			m.link(t, at("d1"), at("mid"), systemOwner)
+			for run := 1; run <= 2; run++ {
+				res := recoverOwned(t, attested, order([]ownedEntry{
+					{path: root, mode: 0o755},
+					{path: at("alias/" + content), content: "x", uid: -1},
+					{path: at("mid"), link: at("system"), uid: testUser},
+				})...)
+				if res.Status != "completed" || !strings.Contains(linkNotes(res), at("mid")) {
+					t.Fatalf("%s, run %d: %+v", content, run, res)
+				}
+				wantFile(t, at("alias/"+content), "x")
+				wantFile(t, at("mid/"+content), "x")
+				wantNothingIn(t, at("system"))
+			}
+		}
+	})
+}
+
 // An empty folder where a link comes late makes room for a file that is
 // recorded under another name of that place.
 func TestRecoveryLinks_AFileWhereALinkComesLate(t *testing.T) {

@@ -126,8 +126,15 @@ func (r *recoveryLinks) uses(f manifestFile) {
 	dest := filepath.Clean(rt.path)
 	if parent := filepath.Dir(dest); parent != r.seenParent || r.seenFolder == "" {
 		r.look(parent)
+		givesWay := false
 		for folder := r.seenFolder; folder != filepath.Dir(folder); folder = filepath.Dir(folder) {
-			mark(folder)
+			givesWay = mark(folder) || givesWay
+		}
+		if givesWay && r.barrier == "" && !r.refused(dest) {
+			// The link becomes a folder. The path of the entry can lead there
+			// through another link, and no folder can be created through one
+			// that leads nowhere. An error shows when the entry is written.
+			_ = mkdirAllFn(r.seenFolder, 0o750)
 		}
 	}
 	name := filepath.Base(dest)
