@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import '@/lib/i18n';
 
@@ -53,7 +53,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   h.scope = oneOrg('org-1');
   h.fleet = { eligible: false, active: false };
-  useOrgStore.setState({ organizations: ORGS } as never);
+  useOrgStore.setState({ organizations: ORGS, organizationsLoaded: true, organizationsFailure: null } as never);
 });
 
 const version = (id: string, number: string) => ({
@@ -299,6 +299,63 @@ describe.each([
     h.scope = oneOrg('org-1');
     rerender(page());
     await waitFor(() => expect(readsOf(/^\/software\/deployments[?/]/)).toBe(1));
+  });
+});
+
+describe('DeploymentList on "All organizations" before, and without, a list of them', () => {
+  const show = (state: Record<string, unknown>) => {
+    h.scope = allOrgs;
+    useOrgStore.setState({ organizations: [], organizationsLoaded: false, ...state } as never);
+    render(<DeploymentList />);
+  };
+
+  it('loads while the list is on its way', async () => {
+    show({});
+    expect(await screen.findByTestId('deployment-list-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('deployment-list-needs-org')).toBeNull();
+  });
+
+  it('says that the organizations could not be loaded, with Retry', () => {
+    show({ organizationsFailure: 'failed' });
+    expect(screen.queryByTestId('deployment-list-needs-org')).toBeNull();
+    expect(within(screen.getByTestId('org-load-failed-state')).getByRole('button')).toBeInTheDocument();
+  });
+
+  it('says that access is missing after a refusal, without Retry', () => {
+    show({ organizationsFailure: 'denied' });
+    const said = screen.getByTestId('org-load-failed-state');
+    expect(said).toHaveTextContent(/permission/);
+    expect(within(said).queryByRole('button')).toBeNull();
+  });
+});
+
+describe('DeploymentList refresh', () => {
+  const row = { id: 'd-1', name: 'Kept', scheduleType: 'immediate', createdAt: '2026-01-01T00:00:00Z', status: 'completed', counts: { pending: 0, inProgress: 0, completed: 1, failed: 0, cancelled: 0, total: 1 } };
+  const good: Answer = () => Promise.resolve(res({ data: [row], pagination: { total: 1 } }));
+
+  it.each(FAULTS)('keeps its rows under a notice after %s', async (_name, fault) => {
+    let answer = good;
+    serve(/^\/software\/deployments\?/, () => answer());
+    const { rerender } = render(<DeploymentList refreshToken={0} />);
+    await screen.findByText('Kept');
+    answer = fault;
+    rerender(<DeploymentList refreshToken={1} />);
+    const retry = await screen.findByTestId('deployment-list-stale-retry');
+    expect(screen.getByText('Kept')).toBeInTheDocument();
+    answer = good;
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByTestId('deployment-list-stale')).toBeNull());
+  });
+
+  it('takes its rows away after a refusal', async () => {
+    let answer = good;
+    serve(/^\/software\/deployments\?/, () => answer());
+    const { rerender } = render(<DeploymentList refreshToken={0} />);
+    await screen.findByText('Kept');
+    answer = refused;
+    rerender(<DeploymentList refreshToken={1} />);
+    expect(await screen.findByTestId('deployment-list-error')).toBeInTheDocument();
+    expect(screen.queryByText('Kept')).toBeNull();
   });
 });
 

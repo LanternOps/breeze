@@ -318,6 +318,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         throw new Error('Failed to fetch backup jobs');
       }
       const payload = await response.json();
+      if (!hasList(payload)) throw new Error('Failed to fetch backup jobs');
       const data = asList(payload);
       const now = Date.now();
 
@@ -360,7 +361,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
 
       setSpeeds(nextSpeeds);
       setJobs(nextJobs);
-      if (linked && hasList(payload)) setLookedFor(linked);
+      if (linked) setLookedFor(linked);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {

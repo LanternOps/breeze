@@ -16,8 +16,7 @@ export interface PartnerOrgs {
 export function usePartnerOrgs(): PartnerOrgs {
   const organizations = useOrgStore((s) => s.organizations);
   const fetchOrganizations = useOrgStore((s) => s.fetchOrganizations);
-  const failed = useOrgStore((s) => s.organizations.length === 0 && Boolean(s.error));
-  const denied = useOrgStore((s) => Boolean(s.organizationsDenied));
+  const failure = useOrgStore((s) => (s.organizations.length === 0 ? s.organizationsFailure : null));
   useEffect(() => {
     if (organizations.length === 0) void fetchOrganizations();
   }, [organizations.length, fetchOrganizations]);
@@ -30,8 +29,8 @@ export function usePartnerOrgs(): PartnerOrgs {
     return {
       orgs,
       nameOf: (id: string) => names.get(id) ?? id,
-      error: failed ? { kind: denied ? 'forbidden' : 'error', retryable: !denied } : null,
+      error: failure ? { kind: failure === 'denied' ? 'forbidden' : 'error', retryable: failure !== 'denied' } : null,
       reload: fetchOrganizations,
     };
-  }, [organizations, failed, denied, fetchOrganizations]);
+  }, [organizations, failure, fetchOrganizations]);
 }

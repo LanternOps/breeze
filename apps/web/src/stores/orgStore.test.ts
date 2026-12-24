@@ -35,6 +35,7 @@ describe('org store', () => {
       partners: [],
       organizations: [],
       organizationsLoaded: false,
+      organizationsFailure: null,
       sites: [],
       isLoading: false,
       error: null,
@@ -43,13 +44,19 @@ describe('org store', () => {
     });
   });
 
-  it('fetchOrganizations tells a refusal from a fault, and forgets it on the next read', async () => {
+  it('fetchOrganizations tells a refusal from a fault, and forgets it only when a read succeeds', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ error: 'Forbidden' }, false, 403));
     await useOrgStore.getState().fetchOrganizations();
-    expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsDenied: true });
+    expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsFailure: 'denied' });
     fetchWithAuthMock.mockResolvedValueOnce(makeResponse({}, false, 500));
     await useOrgStore.getState().fetchOrganizations();
-    expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsDenied: false });
+    expect(useOrgStore.getState()).toMatchObject({ error: 'Failed to fetch organizations', organizationsFailure: 'failed' });
+    // Neither the start of another read nor one of the partners takes it away.
+    fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ data: [], pagination: { total: 0 } }));
+    const again = useOrgStore.getState().fetchOrganizations();
+    expect(useOrgStore.getState()).toMatchObject({ error: null, organizationsFailure: 'failed' });
+    await again;
+    expect(useOrgStore.getState()).toMatchObject({ organizationsLoaded: true, organizationsFailure: null });
   });
 
   it('fetchOrganizations auto-selects first org and loads its sites', async () => {

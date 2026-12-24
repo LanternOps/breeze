@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { fetchMock, toastMock, authState, claimsState, orgStore } = vi.hoisted(() => ({
-  orgStore: { organizations: [] as unknown[], error: null as string | null, organizationsDenied: false, fetchOrganizations: vi.fn() },
+  orgStore: { organizations: [] as unknown[], organizationsFailure: null as string | null, fetchOrganizations: vi.fn() },
   fetchMock: vi.fn(),
   toastMock: vi.fn(),
   authState: { canManagePartnerWide: true as boolean | undefined },
@@ -50,7 +50,7 @@ function setHash(hash: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(orgStore, {
-    organizations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Acme', status: 'active' }], error: null, organizationsDenied: false,
+    organizations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Acme', status: 'active' }], organizationsFailure: null,
   });
   authState.canManagePartnerWide = true;
   claimsState.value = { status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: '1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9' } };
@@ -290,7 +290,7 @@ describe('TicketImportPage — a read that failed is said', () => {
 });
 
 describe('TicketImportPage — the organizations could not be read', () => {
-  const lose = (denied: boolean) => Object.assign(orgStore, { organizations: [], error: 'Failed to fetch organizations', organizationsDenied: denied });
+  const lose = (denied: boolean) => Object.assign(orgStore, { organizations: [], organizationsFailure: denied ? 'denied' : 'failed' });
 
   it('says it on the list and on a step, and Retry reads them again', async () => {
     lose(false);

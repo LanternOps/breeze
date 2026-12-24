@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 export function OrgLoadFailedState({ error }: { error?: string | null }) {
   const { t } = useTranslation('common');
   const [retrying, setRetrying] = useState(false);
+  const denied = useOrgStore((s) => s.organizationsFailure === 'denied');
 
   const retry = async () => {
     if (retrying) return;
@@ -35,9 +36,9 @@ export function OrgLoadFailedState({ error }: { error?: string | null }) {
       <AlertTriangle className="h-8 w-8 text-destructive" aria-hidden="true" />
       <h2 className="mt-3 text-base font-semibold">{t('layout.orgLoadFailed.title')}</h2>
       <p className="mt-1 max-w-md text-sm text-muted-foreground">
-        {error || t('layout.orgLoadFailed.description')}
+        {denied ? t('shared.accessDenied.message') : error || t('layout.orgLoadFailed.description')}
       </p>
-      <button
+      {!denied && <button
         type="button"
         onClick={() => void retry()}
         disabled={retrying}
@@ -49,7 +50,7 @@ export function OrgLoadFailedState({ error }: { error?: string | null }) {
           <RefreshCw className="h-3.5 w-3.5" />
         )}
         {t('layout.orgLoadFailed.retry')}
-      </button>
+      </button>}
     </div>
   );
 }

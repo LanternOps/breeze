@@ -303,6 +303,15 @@ describe('FlowFormView', () => {
     await waitFor(() => expect(fetchWithAuth.mock.calls.some(([u]) => /^\/scripts\?.*includeSystem=true/.test(u))).toBe(true));
   });
 
+  it('offers a Retry that can be pressed in a flow that is only read, and nothing else', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    fetchWithAuth.mockImplementation(async (url: string) => (url.startsWith('/scripts') ? json({ data: [] }) : new Response('{}', { status: 500 })));
+    render(<FlowFormView values={base} onChange={vi.fn()} partnerWide={false} issues={[]} readOnly />);
+    expect(await screen.findByTestId('flow-form-onfailure-channels-retry')).toBeEnabled();
+    for (const mode of ['stop', 'continue', 'notify']) expect(screen.getByTestId(`flow-form-onfailure-${mode}`)).toBeDisabled();
+    errSpy.mockRestore();
+  });
+
   it('read-only renders every field disabled', () => {
     render(<FlowFormView values={{ ...base, name: 'x' }} onChange={vi.fn()} partnerWide={false} issues={[]} readOnly />);
     expect(screen.getByTestId('flow-form-name')).toBeDisabled();

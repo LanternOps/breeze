@@ -364,8 +364,8 @@
     "highOrCriticalCount_other": "{{count}} hoch/kritisch",
     "infectedCount_one": "{{count}} infiziert",
     "infectedCount_other": "{{count}} infiziert",
-    "offlineCount_one": "{{count}} offline",
-    "offlineCount_other": "{{count}} offline",
+    "offlineCount_one": "{{count}} ist offline",
+    "offlineCount_other": "{{count}} sind offline",
     "unmappedCount_one": "{{count}} nicht zugeordnet",
     "unmappedCount_other": "{{count}} nicht zugeordnet"
   },

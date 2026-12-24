@@ -101,8 +101,13 @@ interface OrgState {
   enrollmentDefaults: ResolvedEnrollmentDefaults | null;
   isLoading: boolean;
   error: string | null;
-  /** The last read of the organizations was refused (403): reading again cannot help. */
-  organizationsDenied: boolean;
+  /**
+   * How the last read of the organizations ended without them: `denied` is a
+   * refusal (403), which reading again cannot help. It stays until a read
+   * succeeds, also while a new one runs, and unlike `error` it is never set or
+   * cleared by the reads of partners and sites.
+   */
+  organizationsFailure: 'denied' | 'failed' | null;
   /**
    * Flips true the first time `fetchOrganizations` completes successfully this
    * session (never persisted — resets each load). Lets consumers tell "the org
@@ -167,7 +172,7 @@ export const useOrgStore = create<OrgState>()(
       enrollmentDefaults: null,
       isLoading: false,
       error: null,
-      organizationsDenied: false,
+      organizationsFailure: null,
       organizationsLoaded: false,
       serviceManagementMode: 'native',
       recentOrgIds: [],
@@ -278,7 +283,8 @@ export const useOrgStore = create<OrgState>()(
       fetchOrganizations: async () => {
         const { currentPartnerId } = get();
 
-        set({ isLoading: true, error: null, organizationsDenied: false });
+        set({ isLoading: true, error: null });
+        let denied = false;
         try {
           // Walk every page (#3446): the server clamps limit to 100, so a
           // single request truncates past-100 tenants. This store feeds the
@@ -290,7 +296,7 @@ export const useOrgStore = create<OrgState>()(
               `/orgs/organizations?page=${page}&limit=${limit}${partnerParam}`
             );
             if (!response.ok) {
-              if (response.status === 403) set({ organizationsDenied: true });
+              denied = response.status === 403;
               throw new Error('Failed to fetch organizations');
             }
             return response.json();
@@ -302,6 +308,7 @@ export const useOrgStore = create<OrgState>()(
           set({
             organizations,
             isLoading: false,
+            organizationsFailure: null,
             // The list has now resolved for this session; a still-null org from
             // here on means "zero orgs", not "not loaded yet".
             organizationsLoaded: true
@@ -324,6 +331,7 @@ export const useOrgStore = create<OrgState>()(
         } catch (error) {
           set({
             error: error instanceof Error ? error.message : 'Failed to fetch organizations',
+            organizationsFailure: denied ? 'denied' : 'failed',
             isLoading: false
           });
         }
@@ -399,6 +407,7 @@ export const useOrgStore = create<OrgState>()(
           partners: [],
           organizations: [],
           organizationsLoaded: false,
+          organizationsFailure: null,
           sites: [],
           enrollmentDefaults: null,
           error: null,
