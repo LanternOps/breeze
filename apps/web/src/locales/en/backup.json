@@ -1734,7 +1734,8 @@
     "legalHold": "Retention cleanup is blocked by this snapshot's legal hold.",
     "policyLegalHold": "Retention cleanup is blocked by a legal hold set in a policy that applies to this device. Releasing the hold on this snapshot alone does not lift it.",
     "immutable": "Retention cleanup is blocked by this snapshot's immutability window.",
-    "lastRestorePoint": "Retention keeps this snapshot past its expiry because it is the last restore point for this device and configuration.",
+    "lastRestorePoint": "Retention keeps this snapshot past its expiry so that this device and configuration always have a restore point.",
+    "lastComplete": "Retention keeps this snapshot past its expiry until a newer complete backup made by a backup policy can take its place, or until no backup policy covers this data.",
     "unknown": "Retention cleanup is currently blocked for this snapshot."
   },
   "restoreStartUnknown": {

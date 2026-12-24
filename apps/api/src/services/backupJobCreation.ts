@@ -5,6 +5,7 @@ import { backupJobs, devices } from '../db/schema';
 import { progressiveSeedingEnabledForOrg } from './backupProgressiveSeedingFlag';
 import type { CheckAlerts } from './backupSeedContinuation';
 import { backupHelperSupportsQueue } from './backupHelperCapabilities';
+import { isOnDemandTarget, type SelectionIdentity } from './backupSelection';
 
 export const ACTIVE_BACKUP_JOB_STATUSES = ['pending', 'running'] as const;
 
@@ -66,14 +67,6 @@ async function withBackupJobLock<T>(lockKey: string, fn: (tx: Tx) => Promise<T>)
   });
 }
 
-type SelectionIdentity = {
-  orgId: string;
-  deviceId: string;
-  configId: string;
-  featureLinkId: string | null;
-  backupMode?: BackupModeValue | null;
-};
-
 /**
  * Advisory-lock key of one backup selection: every path that decides whether
  * the selection already has an active job holds it while it decides and
@@ -85,9 +78,6 @@ export function selectionLockKey(input: SelectionIdentity, helperQueues: boolean
     ? `selection:${input.orgId}:${input.deviceId}:${input.configId}:${input.featureLinkId ?? 'legacy'}:${input.backupMode ?? 'legacy'}`
     : `selection:${input.orgId}:${input.deviceId}:${input.backupMode ?? 'legacy'}`;
 }
-
-/** A backup of one database or machine started by hand (ON_DEMAND_BACKUP_TARGETS). */
-const isOnDemandTarget = () => sql<boolean>`(${backupJobs.modeTargets} -> 'onDemand' IS NOT NULL)`;
 
 /**
  * The rows that count as this selection's active job.
