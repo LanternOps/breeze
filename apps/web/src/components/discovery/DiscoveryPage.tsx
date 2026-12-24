@@ -6,10 +6,10 @@ import { Plus, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import DiscoveryProfileList, { type DiscoveryProfile, type DiscoveryProfileStatus } from './DiscoveryProfileList';
+import { parseSimpleCron } from '@/lib/simpleCron';
 import DiscoveryProfileForm, { type DiscoveryProfileFormValues, type ScanAgentOption } from './DiscoveryProfileForm';
 import {
   newProfileBody,
-  parseSimpleCron,
   profilePatch,
   profileToForm,
   storedProfileFacts,

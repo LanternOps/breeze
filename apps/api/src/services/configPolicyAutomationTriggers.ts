@@ -81,6 +81,47 @@ export interface LiveItemTriggers {
   quietPeriodMinutes: number;
 }
 
+/**
+ * Which live item each item of an update is, by position: the live item's key,
+ * or null for an item the save stores as a new one. A sent `itemKey` (compared
+ * in lower case) counts when it is a live item's and not used twice; an item
+ * without such a key is the live item of the same name when that name is unique
+ * on both sides and the live item is not taken. The save
+ * (normalizeConfigPolicyAutomationSettings) and the device-acting gate both
+ * ask here, so the gate judges an item against the one the save will keep.
+ */
+export function matchLiveAutomationItems(
+  items: ReadonlyArray<{ itemKey?: unknown; name: string }>,
+  live: ReadonlyArray<{ itemKey: string; name: string }>,
+): Array<string | null> {
+  const liveKeys = new Set(live.map((item) => item.itemKey));
+  const used = new Set<string>();
+  const byKey = items.map((item) => {
+    const sent = typeof item.itemKey === 'string' ? item.itemKey.toLowerCase() : null;
+    if (!sent || !liveKeys.has(sent) || used.has(sent)) return null;
+    used.add(sent);
+    return sent;
+  });
+  const uniqueNames = (list: ReadonlyArray<{ name: string }>) => {
+    const counts = new Map<string, number>();
+    for (const { name } of list) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return (name: string) => counts.get(name) === 1;
+  };
+  const uniqueIncoming = uniqueNames(items);
+  const uniqueLive = uniqueNames(live);
+  return items.map((item, index) => {
+    if (byKey[index]) return byKey[index]!;
+    if (!uniqueIncoming(item.name) || !uniqueLive(item.name)) return null;
+    const named = live.find((candidate) => candidate.name === item.name)!.itemKey;
+    return used.has(named) ? null : named;
+  });
+}
+
+/** The name the save stores for an item. */
+export function automationItemName(item: Record<string, unknown>, index: number): string {
+  return String(item.name ?? `Automation ${index + 1}`);
+}
+
 const LEGACY_FIELDS = ['triggerType', 'cronExpression', 'timezone', 'eventType'] as const;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -357,11 +398,11 @@ export function resolveItemTriggers(
  * (routes/configurationPolicies/automationExecuteGate.ts): the legacy fields
  * as sent (projected from the list when none are sent), the trigger list's
  * schedules and events (ids and order ignored), and the quiet period (60 when
- * absent, so an absent value over a stored other one reads as a change: the
- * gate errs toward asking). Built from the item as sent, with no stored state,
- * so both ways of describing a trigger are in it: a change to either changes
- * the signature. `null` when `triggers` is not a list of
- * schedule or event entries (such an item never saves).
+ * absent, as a new item gets; for an update the gate first fills in the value
+ * the save keeps). Built from the item, with no stored state, so both ways of
+ * describing a trigger are in it: a change to either changes the signature.
+ * `null` when `triggers` is not a list of schedule or event entries (such an
+ * item never saves).
  */
 export function automationItemTriggerSignature(item: Record<string, unknown>): Record<string, unknown> | null {
   let shapes: TriggerShape[];

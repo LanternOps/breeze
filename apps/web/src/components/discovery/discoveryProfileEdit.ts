@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { CRON_DAYS, parseSimpleCron } from '@/lib/simpleCron';
 import {
   defaultAlertSettings,
   type DiscoveryProfileFormValues,
@@ -58,46 +59,6 @@ const fallbackSchedule: DiscoverySchedule = {
   timezone: 'UTC',
 };
 
-const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-function wholeNumber(field: string, min: number, max: number): number | null {
-  if (!/^\d{1,2}$/.test(field)) return null;
-  const value = Number(field);
-  return value >= min && value <= max ? value : null;
-}
-
-function dayName(field: string): string | null {
-  const index = wholeNumber(field, 0, 7);
-  if (index !== null) return DAYS[index % 7]!;
-  return DAYS.find((day) => day.slice(0, 3).toUpperCase() === field.toUpperCase()) ?? null;
-}
-
-type SimpleCron =
-  | { cadence: 'daily'; time: string }
-  | { cadence: 'weekly'; time: string; dayOfWeek: string }
-  | { cadence: 'monthly'; time: string; dayOfMonth: string };
-
-/** A cron expression that means exactly one of the form's cadences; null for any other. */
-export function parseSimpleCron(cron: string | undefined): SimpleCron | null {
-  const parts = (cron ?? '').trim().split(/\s+/);
-  if (parts.length !== 5) return null;
-  const minute = wholeNumber(parts[0]!, 0, 59);
-  const hour = wholeNumber(parts[1]!, 0, 23);
-  if (minute === null || hour === null || parts[3] !== '*') return null;
-  const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-  const anyDayOfMonth = parts[2] === '*' || parts[2] === '?';
-  const anyDayOfWeek = parts[4] === '*' || parts[4] === '?';
-
-  if (anyDayOfMonth && anyDayOfWeek) return { cadence: 'daily', time };
-  if (anyDayOfMonth) {
-    const dayOfWeek = dayName(parts[4]!);
-    return dayOfWeek ? { cadence: 'weekly', time, dayOfWeek } : null;
-  }
-  // The form offers the days that every month has.
-  const dayOfMonth = anyDayOfWeek ? wholeNumber(parts[2]!, 1, 28) : null;
-  return dayOfMonth === null ? null : { cadence: 'monthly', time, dayOfMonth: String(dayOfMonth) };
-}
-
 /** `stored` when the form has no fields that say the same. */
 export function scheduleToForm(schedule: ApiDiscoverySchedule | null | undefined): DiscoverySchedule {
   if (!schedule || schedule.type === 'manual') return { ...fallbackSchedule, cadence: 'manual' };
@@ -131,7 +92,7 @@ export function formScheduleToApi(schedule: DiscoverySchedule): ApiDiscoverySche
   const at = `${(minute ?? '00').padStart(2, '0')} ${(hour ?? '00').padStart(2, '0')}`;
   let cron = `${at} * * *`;
   if (schedule.cadence === 'weekly') {
-    const dayIndex = DAYS.findIndex((day) => day === schedule.dayOfWeek);
+    const dayIndex = CRON_DAYS.findIndex((day) => day === schedule.dayOfWeek);
     cron = `${at} * * ${dayIndex >= 0 ? dayIndex : 1}`;
   }
   if (schedule.cadence === 'monthly') {

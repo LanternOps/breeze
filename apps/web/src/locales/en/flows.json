@@ -116,7 +116,8 @@
       "create_alert": "Raise an alert"
     },
     "notify": {
-      "channel": "Channel: {{channel}}"
+      "channel": "Channel: {{channel}}",
+      "openDelivery": "Open delivery settings"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "No runs yet.",
     "emptyFiltered": "No runs match this filter.",
+    "newer_one": "{{count}} newer run is not shown.",
+    "newer_other": "{{count}} newer runs are not shown.",
+    "showNewest": "Show the newest runs",
     "status": {
       "queued": "Queued",
       "running": "Running",
@@ -283,9 +287,19 @@
     },
     "filter": {
       "label": "Status",
-      "all": "All statuses"
+      "all": "All statuses",
+      "unknown": "Unknown status"
     },
-    "loadFailed": "Could not load runs."
+    "scope": {
+      "limited": "Only the runs of {{org}} are shown.",
+      "limitedUnnamed": "Only the runs of the selected organization are shown.",
+      "all": "The runs of all your organizations are shown.",
+      "showAll": "Show all organizations",
+      "showOne": "Show only {{org}}",
+      "showOneUnnamed": "Show only the selected organization"
+    },
+    "loadFailed": "Could not load runs.",
+    "refreshFailed": "The list could not be updated. It shows the runs as last read."
   },
   "runDetail": {
     "title": "Flow run",
@@ -447,7 +461,6 @@
     "title": "Recent deliveries",
     "empty": "No deliveries yet.",
     "loadFailed": "Could not load deliveries.",
-    "loadMore": "Load more",
     "hidden": "Delivery IDs and organization values are hidden with your access.",
     "columns": {
       "received": "Received",

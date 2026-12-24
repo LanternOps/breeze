@@ -37,6 +37,7 @@ const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), ...toast }));
 
 import { ActionError } from '@/lib/runAction';
+import { useAuthStore } from '../../stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
 import FlowDetailPage from './FlowDetailPage';
 
@@ -91,6 +92,17 @@ beforeEach(() => {
   api.getFlow.mockResolvedValue(flow());
   api.listFlowRuns.mockResolvedValue({ runs: [], total: 0 });
   api.listWebhookDeliveries.mockResolvedValue({ deliveries: [], identifiersHidden: false });
+});
+
+describe('Created in Breeze AI', () => {
+  it('is text, also for the creator of the flow: the answer does not say whose chat it is', async () => {
+    perms.list = [{ resource: 'automations', action: '*' }, { resource: 'ai_sessions', action: 'use' }];
+    useAuthStore.setState({ user: { id: 'u-1' } as never });
+    api.getFlow.mockResolvedValue(flow({ aiSessionId: 's-1', createdByUserId: 'u-1' }));
+    await open();
+    expect(screen.getByText('Created in Breeze AI').closest('button, a')).toBeNull();
+    useAuthStore.setState({ user: null });
+  });
 });
 
 describe('states', () => {

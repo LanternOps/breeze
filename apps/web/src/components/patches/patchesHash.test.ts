@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import {
   PATCHES_TABS,
+  encodePatchListHash,
   encodePatchesHash,
   mergePatchesHash,
   orgAgnosticPatchesHash,
@@ -223,5 +224,26 @@ describe('the Held versions tab (#14134)', () => {
   it('is not mistaken for the patches tab and takes no selection', () => {
     expect(parsePatchesHash('#patches')).toMatchObject({ tab: 'patches' });
     expect(parsePatchesHash('#held-versions')).toMatchObject({ tab: 'held-versions', selection: null });
+  });
+});
+
+describe('the held filter (#13079)', () => {
+  const ring = '11111111-1111-4111-8111-111111111111';
+
+  it('round-trips the ring, with and without an open patch', () => {
+    expect(encodePatchListHash({ heldRingId: ring })).toBe(`#patches&held=${ring}`);
+    expect(parsePatchesHash(encodePatchListHash({ heldRingId: ring, patchId: 'p1' })))
+      .toMatchObject({ tab: 'patches', selection: 'p1', heldRingId: ring });
+    expect(encodePatchListHash({})).toBe('#patches');
+  });
+
+  it('is only a filter of the patches tab, and only for a ring id', () => {
+    expect(parsePatchesHash(`#compliance&held=${ring}`).heldRingId).toBeNull();
+    expect(parsePatchesHash('#patches&held=../devices').heldRingId).toBeNull();
+    expect(parsePatchesHash('#patches').heldRingId).toBeNull();
+  });
+
+  it('does not follow an organization switch', () => {
+    expect(orgAgnosticPatchesHash(`#patches&held=${ring}`)).toBe('patches');
   });
 });

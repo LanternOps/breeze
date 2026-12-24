@@ -6,6 +6,9 @@ export interface FlowStepNames {
   channels: ReadonlyMap<string, string>;
 }
 
+/** The step kinds whose input names a library script by `scriptId`. */
+export const SCRIPT_TOOLS: ReadonlySet<string> = new Set(['run_script_on_targets', 'run_script']);
+
 function warnUnlessDenied(reason: unknown) {
   // A viewer without read access to the list falls back to ids by design.
   if (!isDenied(reason)) console.warn('[useFlowStepNames] showing ids; could not load names', reason);
@@ -18,7 +21,7 @@ const toMap = (rows: ReadonlyArray<{ id: string; name: string }>) => new Map(row
  * Flows pages. A list is requested only when a step references it; a failed load leaves ids (display-only).
  */
 export function useFlowStepNames(steps: ReadonlyArray<{ tool: string }>): FlowStepNames {
-  const scripts = useFlowLookup('scripts', steps.some((s) => s.tool === 'run_script_on_targets'), warnUnlessDenied);
+  const scripts = useFlowLookup('scripts', steps.some((s) => SCRIPT_TOOLS.has(s.tool)), warnUnlessDenied);
   const channels = useFlowLookup('channels', steps.some((s) => s.tool === 'notify'), warnUnlessDenied);
   return useMemo(() => ({ scripts: toMap(scripts.rows), channels: toMap(channels.rows) }), [scripts.rows, channels.rows]);
 }
