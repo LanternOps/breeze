@@ -5852,7 +5852,8 @@
       "groupHidden": "Kuralı, cihazların kendileri hakkında bildirdiği değerleri kullanabilen bir cihaz grubu tarafından seçildi.",
       "projectionFields": {
         "softwareInstalled": "Uygulama yüklü",
-        "softwareVersion": "Uygulama sürümü"
+        "softwareVersion": "Uygulama sürümü",
+        "patchMissing": "Eksik yama"
       },
       "requestFailed": "Eşleşen cihazlar yüklenemedi. Yeniden deneyin."
     },

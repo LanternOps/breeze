@@ -560,7 +560,7 @@ export default function PatchList({
     );
   };
 
-  const renderDevicesCell = (patch: Patch) => {
+  const renderDevicesCell = (patch: Patch, testId?: string) => {
     const count = patch.outstandingDeviceCount ?? 0;
     if (!loadPatchDevices || count === 0) {
       return (
@@ -579,6 +579,7 @@ export default function PatchList({
         patchTitle={patch.title}
         count={count}
         loadDevices={loadPatchDevices}
+        testId={testId}
       />
     );
   };
@@ -988,7 +989,7 @@ export default function PatchList({
                           <span className="2xl:hidden">{patch.source} · {patch.os}</span>
                           {loadPatchDevices && (patch.outstandingDeviceCount ?? 0) > 0 && (
                             <span className="min-[1400px]:hidden">
-                              {t('patchList.outstandingDevices.badge', { count: patch.outstandingDeviceCount ?? 0 })}
+                              {renderDevicesCell(patch, `patch-row-${patch.id}-devices-compact`)}
                             </span>
                           )}
                         </div>

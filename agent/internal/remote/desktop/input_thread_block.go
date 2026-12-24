@@ -176,8 +176,14 @@ func (t *inputThread) lift() error {
 
 // release lifts the block on its thread and records only a confirmed result.
 func (w *inputWorker) release() error {
+	if w.confirmedOff() {
+		return nil // by the call before; to ask again would block for a moment
+	}
 	if !w.os.BlockInput(false) {
 		w.os.SyncDesktop(true) // TRUE needs the current input desktop
+		if w.retired() {
+			return errInputThreadRetired // its end lifts what it holds
+		}
 		if !w.os.BlockInput(true) {
 			if w.holds {
 				return errReleaseUnconfirmed
@@ -198,6 +204,12 @@ func (w *inputWorker) release() error {
 	}
 	w.t.block.lifted = true
 	return nil
+}
+
+func (w *inputWorker) confirmedOff() bool {
+	w.t.mu.Lock()
+	defer w.t.mu.Unlock()
+	return w.t.cur == w && w.t.block.lifted
 }
 
 // checkBlock runs regularly while the block is on. On the normal desktop it

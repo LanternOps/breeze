@@ -367,7 +367,8 @@
       "error": "Impossible de charger la liste des appareils.",
       "showing": "{{shown}} sur {{total}} affichés",
       "loadMore": "En charger plus",
-      "lastChecked": "Dernière vérification : {{when}}"
+      "lastChecked": "Dernière vérification : {{when}}",
+      "openAsList": "Ouvrir en liste"
     },
     "disambiguator": {
       "version": "Version du paquet {{version}}",
@@ -488,7 +489,7 @@
       "neededBy": "Encore nécessaire pour",
       "howTo": "Sélectionnez les appareils dans la liste ci-dessous, puis cliquez sur « {{action}} ».",
       "installsAllApproved": "Chaque appareil reçoit tous les correctifs approuvés prévus pour lui, et pas uniquement cette sélection.",
-      "listNotNarrowed": "La liste ne peut pas être filtrée par correctif : elle affiche donc aussi des appareils qui n’ont pas besoin de cette sélection.",
+      "listShowsAll": "La liste ci-dessous affiche tous les appareils. Pour voir uniquement ceux qui ont besoin d’un correctif, ouvrez son nombre d’appareils et choisissez « {{action}} ».",
       "dismiss": "Oublier les correctifs sélectionnés"
     },
     "heldNotice": {
@@ -826,7 +827,44 @@
     "app": "{{name}} {{fromVersion}} → {{failedVersion}}",
     "appNoPrevious": "{{name}} → {{failedVersion}}",
     "appCount_one": "{{count}} application",
-    "appCount_other": "{{count}} applications"
+    "appCount_other": "{{count}} applications",
+    "actions": {
+      "reinstall": "Réinstaller"
+    },
+    "confirm": {
+      "reinstall_one": "Réinstaller {{apps}} sur {{count}} appareil ?",
+      "reinstall_other": "Réinstaller {{apps}} sur {{count}} appareils ?",
+      "recheck_one": "Revérifier {{apps}} sur {{count}} appareil ?",
+      "recheck_other": "Revérifier {{apps}} sur {{count}} appareils ?",
+      "dismiss_one": "Ignorer l’alerte concernant {{apps}} sur {{count}} appareil ?",
+      "dismiss_other": "Ignorer les alertes concernant {{apps}} sur {{count}} appareils ?",
+      "reinstallNote": "Chaque appareil retrouve la version qu’il avait avant la mise à jour. L’application est installée en arrière-plan ; sur un appareil hors ligne, dès qu’il est de nouveau en ligne.",
+      "choose": "Il manque plusieurs applications à un appareil sélectionné. Choisissez les applications :",
+      "chooseFirst": "Choisissez au moins une application.",
+      "reading": "Lecture des applications manquantes…",
+      "nothing": "Il n’y a rien à faire sur les appareils sélectionnés."
+    },
+    "leftOut": {
+      "unread_one": "{{count}} appareil n’a pas pu être lu et est exclu : {{names}}.",
+      "unread_other": "{{count}} appareils n’ont pas pu être lus et sont exclus : {{names}}.",
+      "closed_one": "Il ne manque plus d’application à {{count}} appareil.",
+      "closed_other": "Il ne manque plus d’application à {{count}} appareils.",
+      "noPrevious": "Exclue, car la version antérieure à la mise à jour est inconnue : {{names}}. Ouvrez l’appareil pour installer la dernière version.",
+      "sent": "Exclue, car déjà envoyée depuis cette page : {{names}}. L’appareil signalera le résultat. Pour renvoyer, rechargez cette page."
+    },
+    "result": {
+      "reinstall_one": "Réinstallation mise en file d’attente sur {{count}} appareil. L’appareil signalera le résultat.",
+      "reinstall_other": "Réinstallation mise en file d’attente sur {{count}} appareils. Les appareils signaleront les résultats.",
+      "recheck_one": "Revérification mise en file d’attente sur {{count}} appareil. L’appareil signalera le résultat.",
+      "recheck_other": "Revérification mise en file d’attente sur {{count}} appareils. Les appareils signaleront les résultats.",
+      "dismiss_one": "Ignorée sur {{count}} appareil.",
+      "dismiss_other": "Ignorées sur {{count}} appareils.",
+      "failed": "Non effectué sur : {{names}}",
+      "unknown": "Aucune réponse n’est arrivée pour ces appareils. L’action a peut-être déjà été effectuée, donc rien n’a été renvoyé. Vérifiez d’abord les appareils :",
+      "busy": "La dernière action est encore en cours d’envoi. Attendez qu’elle se termine.",
+      "left_one": "{{count}} action sur des applications manquantes a échoué ou est restée sans réponse. Ouvrez « {{tab}} » pour voir quelles applications manquent encore.",
+      "left_other": "{{count}} actions sur des applications manquantes ont échoué ou sont restées sans réponse. Ouvrez « {{tab}} » pour voir quelles applications manquent encore."
+    }
   },
   "brokenInstall": {
     "title": "{{name}} est manquante après une mise à jour vers {{failedVersion}} (c'était {{fromVersion}}).",
@@ -854,7 +892,10 @@
       "mfaRequired": "Réinstaller ou revérifier nécessite une session ouverte avec l'authentification à deux facteurs. Reconnectez-vous avec votre second facteur.",
       "notOpen": "Cette alerte est déjà fermée.",
       "previousVersionUnknown": "La version qu'avait l'appareil avant la mise à jour est inconnue. Installez plutôt la dernière version.",
-      "failed": "L'action a échoué. Réessayez."
+      "failed": "L'action a échoué. Réessayez.",
+      "unknown": "Aucune réponse n’est arrivée ; l’action a peut-être déjà été effectuée. Vérifiez l’appareil avant de réessayer.",
+      "alreadyQueued": "Une réinstallation ou une revérification précédente de cette application n’est pas encore terminée sur l’appareil. Attendez son résultat.",
+      "notSent": "Non envoyé, car votre session n’a pas pu être renouvelée à l’instant. Vous êtes toujours connecté : réessayez dans un moment."
     },
     "refreshFailed": "Impossible d'actualiser cette liste. L'affichage peut être obsolète."
   },
@@ -919,5 +960,20 @@
       "submit": "Suspendre la version"
     },
     "releaseRow": "Lever la suspension de {{packageId}} {{version}}"
+  },
+  "missingPatch": {
+    "heading": "Appareils auxquels il manque {{patch}}",
+    "headingUnnamed": "Appareils auxquels il manque un correctif",
+    "chip": "Manquant : {{patch}}",
+    "chipUnnamed": "Un correctif manquant",
+    "scopeAll": "Seuls les appareils auxquels il manque ce correctif sont affichés, pour toutes les organisations.",
+    "scopeOrg": "Seuls les appareils de {{org}} sont affichés. Pour en voir d’autres, changez d’organisation dans l’en-tête.",
+    "installNote": "« {{action}} » installe tous les correctifs approuvés prévus pour un appareil, pas seulement celui-ci. Ce correctif n’est installé que s’il est approuvé.",
+    "showAll": "Afficher tous les appareils",
+    "empty": "Ce correctif ne manque plus à aucun appareil.",
+    "emptyOrg": "Ce correctif ne manque à aucun appareil de {{org}}.",
+    "notFound": "Ce correctif n’existe plus ou aucun de vos appareils ne l’a signalé.",
+    "unreadable": "Le lien n’indique aucun correctif, donc aucun appareil n’est affiché.",
+    "nameFailed": "Impossible de charger le nom du correctif. La liste affiche toujours uniquement les appareils auxquels il manque."
   }
 }

@@ -91,6 +91,16 @@ const COUNT_OPERATORS: FilterOperator[] = [
 ];
 const TIME_OPERATORS: FilterOperator[] = ['withinLast', 'notWithinLast', 'before', 'after', 'isNull', 'isNotNull'];
 
+/**
+ * The devices that still need one patch: those behind the patch's number of
+ * devices. The page sets it from the address; `patchFilterFields` does not
+ * offer it, as nobody types a patch's id.
+ */
+export const missingPatchFilter = (patchId: string): FilterConditionGroup => ({
+  operator: 'AND',
+  conditions: [{ field: 'patch.missing', operator: 'equals', value: patchId }],
+});
+
 /** The projection's filter fields (`deviceListQuery/projections/patch.ts` in the API), in the order of the columns. */
 export function patchFilterFields(t: T): FilterFieldDefinition[] {
   const field = (

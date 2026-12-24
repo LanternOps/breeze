@@ -1,6 +1,6 @@
 // Patches page hash grammar (spec 2026-10-18 §3.2.1):
 //
-//   #<tab>[/<selection>][&status=<compliance status>][&state=<vendor state>][&lane=<vendor>][&held=<ring id>][&ring=<ring id>][&q=<text>]
+//   #<tab>[/<selection>][&status=<compliance status>][&state=<vendor state>][&lane=<vendor>][&held=<ring id>][&ring=<ring id>][&patch=<patch id>][&q=<text>]
 //
 // Tabs: compliance (default, empty hash), patches (`#patches/<patchId>` opens
 // the details drawer), held-versions, rings, jobs, missing-apps, vendor-updates. `#compliance&status=failed` and
@@ -8,6 +8,7 @@
 // `state` and `lane` are a link into the Vendor updates tab (#11074); the tab
 // turns them into its device list's own filter (`vendor.filters`).
 // `#patches&held=<ring id>` lists the patches that ring holds with no end date (#13079).
+// `#compliance&patch=<patch id>` lists the devices missing that patch.
 // `ring` is the ring chosen for the patches and compliance tabs, `q` the patches tab's search text.
 // Built on the shared parser/writer in lib/hashParams.ts; writers preserve keys
 // they don't own and parsers ignore unknown keys and invalid values.
@@ -55,11 +56,18 @@ export interface PatchesHashState {
   heldRingId: string | null;
   /** The ring the patches and compliance tabs are narrowed to; a `held` link names it too. */
   ringId: string | null;
+  /** The patch whose missing devices the compliance tab lists; `id` is null when the link names none that can be read. */
+  missingPatch: MissingPatch | null;
   /** The patches tab's search text. */
   search: string;
 }
 
-const RING_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** The compliance tab's `patch` key. A null `id` is a link that says "one patch" and not which: never "all devices". */
+export interface MissingPatch {
+  id: string | null;
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 function pickStatus(values: string[] | undefined): ComplianceStatusFilter | null {
   const first = values?.[0];
@@ -73,13 +81,23 @@ function pickFrom<T extends string>(vocabulary: readonly T[], values: string[] |
   return first && (vocabulary as readonly string[]).includes(first) ? (first as T) : null;
 }
 
+const isPatchKey = (segment: string): boolean => segment === 'patch' || segment.startsWith('patch=');
+
+/** Read from the raw segments: the shared parser drops a key without a value, which here is a broken link. */
+function pickMissingPatch(hash: string): MissingPatch | null {
+  const segments = hash.replace(/^#/, '').split('&').filter(isPatchKey);
+  if (segments.length === 0) return null;
+  const id = segments.length === 1 ? segments[0]!.slice('patch='.length) : '';
+  return { id: UUID.test(id) ? id : null };
+}
+
 /** `hash` may carry the leading `#` or not (useHashState strips it). */
 export function parsePatchesHash(hash: string): PatchesHashState {
   const { tab, selection, params } = parseHashGrammar(hash, PATCHES_TABS);
   const held = params.held?.[0];
   const ring = params.ring?.[0];
   // The tab's own filter: on any other tab it means nothing.
-  const heldRingId = tab === 'patches' && held && RING_ID.test(held) ? held : null;
+  const heldRingId = tab === 'patches' && held && UUID.test(held) ? held : null;
   const ringTab = tab === null || tab === 'patches' || tab === 'compliance';
   return {
     tab: tab as PatchesTab | null,
@@ -88,7 +106,9 @@ export function parsePatchesHash(hash: string): PatchesHashState {
     vendorState: pickFrom(VENDOR_UPDATE_STATES, params.state),
     vendorLane: pickFrom(OEM_LANES, params.lane),
     heldRingId,
-    ringId: heldRingId ?? (ringTab && ring && RING_ID.test(ring) ? ring : null),
+    ringId: heldRingId ?? (ringTab && ring && UUID.test(ring) ? ring : null),
+    // The compliance tab's own filter, which is also the tab of a hash that names none.
+    missingPatch: tab === null || tab === 'compliance' ? pickMissingPatch(hash) : null,
     // The writer escapes a comma in the text; an unescaped one is still part of it.
     search: tab === 'patches' ? (params.q ?? []).join(',') : '',
   };
@@ -154,9 +174,12 @@ function orgAgnosticVendorListFilter(hash: string): FilterConditionGroup | null 
  * `/<selection>` slot (a patch id from the details drawer) and any key this page
  * does not own are dropped, because they name things in the org being left.
  * A filter that cannot be read is kept as it is, so the list goes on holding.
+ * The patch whose missing devices are listed is kept: the patch catalog is shared by every organization.
  */
 export function orgAgnosticPatchesHash(hash: string): string | null {
-  const kept = orgAgnosticTabHash(hash);
+  const { missingPatch } = parsePatchesHash(hash);
+  const tabHash = orgAgnosticTabHash(hash);
+  const kept = missingPatch ? `${tabHash ?? 'compliance'}&patch=${missingPatch.id ?? 'unreadable'}` : tabHash;
   // Rings belong to the partner, so the chosen one means the same in every organization.
   const { ringId } = parsePatchesHash(hash);
   if (!ringId) return kept;
@@ -198,6 +221,16 @@ function orgAgnosticTabHash(hash: string): string | null {
 /** A standalone compliance-tab hash for a link: `#compliance[&status=…]`. */
 export function encodePatchesHash(state: { status?: ComplianceStatusFilter }): string {
   return writeHashKeys('#compliance', { status: state.status ? [state.status] : null }, PATCHES_TABS);
+}
+
+/** The compliance tab listing the devices missing one patch, in the ring the page is narrowed to. */
+export function encodeMissingPatchHash(state: { patchId: string; ringId?: string | null }): string {
+  return writeHashKeys('#compliance', { ring: state.ringId ? [state.ringId] : null, patch: [state.patchId] }, PATCHES_TABS);
+}
+
+/** The hash without the patch filter; every other key stays. */
+export function withoutMissingPatch(hash: string): string {
+  return `#${hash.replace(/^#/, '').split('&').filter((segment) => !isPatchKey(segment)).join('&')}`;
 }
 
 export interface PatchListHashState {

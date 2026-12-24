@@ -33,6 +33,7 @@ vi.mock('../../services/patchOutcomes/brokenInstalls', () => ({
   listBrokenInstallsForDevice: vi.fn(),
   loadBrokenInstallForDevice: vi.fn(),
   dismissBrokenInstall: vi.fn(),
+  findUnfinishedAppCommand: vi.fn(),
 }));
 
 vi.mock('../../services/patchOutcomes/alerts', () => ({
@@ -66,6 +67,7 @@ import { brokenInstallsRoutes } from './brokenInstalls';
 import { getDeviceWithOrgAndSiteCheck, SITE_ACCESS_DENIED } from './helpers';
 import {
   dismissBrokenInstall,
+  findUnfinishedAppCommand,
   listBrokenInstallsForDevice,
   loadBrokenInstallForDevice,
 } from '../../services/patchOutcomes/brokenInstalls';
@@ -98,7 +100,42 @@ describe('broken-install routes (#14129 W2a Task 9)', () => {
     vi.mocked(loadBrokenInstallForDevice).mockResolvedValue(record as never);
     vi.mocked(listBrokenInstallsForDevice).mockResolvedValue([record] as never);
     vi.mocked(dismissBrokenInstall).mockResolvedValue(true);
+    vi.mocked(findUnfinishedAppCommand).mockResolvedValue(null);
     vi.mocked(queueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-1', status: 'pending' } } as never);
+  });
+
+  it.each([
+    ['repair', { target: 'latest' }, { error: 'Device is decommissioned, cannot execute command', refusal: 'device_decommissioned' }, 'device_decommissioned'],
+    ['recheck', undefined, { error: 'Device not found', refusal: 'device_not_found' }, 'device_not_found'],
+    ['repair', { target: 'latest' }, { error: 'refused' }, 'not_queued'],
+    ['recheck', undefined, {}, 'not_queued'],
+    // Written, but cancelled before delivery: the row exists and never runs.
+    ['repair', { target: 'latest' }, { command: { id: 'cmd-1', status: 'cancelled' }, error: 'Command was cancelled', refusal: 'cancelled' }, 'cancelled'],
+    ['recheck', undefined, { command: { id: 'cmd-1', status: 'cancelled' }, error: 'Command was cancelled', refusal: 'cancelled' }, 'cancelled'],
+  ] as const)('a %s that was not queued says so with a code, so it is not read as "may have run"', async (action, body, queued, code) => {
+    vi.mocked(queueCommandForExecution).mockResolvedValue(queued as never);
+    const res = await post(action, body);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: expect.any(String), code });
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['repair', { target: 'previous' }],
+    ['recheck', undefined],
+  ] as const)('a %s is refused while an earlier one of the app has not finished on the device', async (action, body) => {
+    vi.mocked(findUnfinishedAppCommand).mockResolvedValue('cmd-0');
+    const res = await post(action, body);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'already_queued', commandId: 'cmd-0', error: expect.any(String) });
+    expect(findUnfinishedAppCommand).toHaveBeenCalledWith(DEVICE_ID, { provider: 'winget', packageId: 'Zoom.Zoom' }, action);
+    expect(queueCommandForExecution).not.toHaveBeenCalled();
+    expect(writeRouteAudit).not.toHaveBeenCalled();
+  });
+
+  it('dismiss is not refused by a command under way', async () => {
+    vi.mocked(findUnfinishedAppCommand).mockResolvedValue('cmd-0');
+    expect((await post('dismiss')).status).toBe(200);
   });
 
   it('lists the device\'s records under devices:read', async () => {

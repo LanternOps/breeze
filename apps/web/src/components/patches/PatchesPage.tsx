@@ -125,7 +125,7 @@ export default function PatchesPage() {
   const { t } = useTranslation('patches');
   const { can, permissions } = usePermissions();
   const canScan = can('devices', 'execute'); // UX gate; POST /patches/scan requires devices.execute
-  const { organizations } = useOrgStore();
+  const { organizations, currentOrgId } = useOrgStore();
   // Reactive claims, not the one-shot getJwtClaims(): access tokens are never
   // persisted, so on a cold load the store is empty at first paint and only
   // fills once the refresh cookie has been exchanged (#4010).
@@ -583,9 +583,10 @@ export default function PatchesPage() {
     fetchRings();
   }, [fetchRings]);
 
+  // The device numbers count the header's organization, which can settle after the first read.
   useEffect(() => {
     fetchPatches();
-  }, [fetchPatches]);
+  }, [fetchPatches, currentOrgId]);
   // For work that ends after the ring can have changed: reads the list that is shown then.
   const fetchPatchesRef = useRef(fetchPatches);
   fetchPatchesRef.current = fetchPatches;

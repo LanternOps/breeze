@@ -808,6 +808,11 @@ describe('tryParseBackupResultPayload', () => {
     expect(tryParseBackupResultPayload(undefined, '{"started":true}')).toEqual({ started: true });
   });
 
+  it('unwraps output an older agent encoded twice, and leaves plain text alone', () => {
+    expect(tryParseBackupResultPayload(undefined, JSON.stringify('{"queued":true}'))).toEqual({ queued: true });
+    expect(tryParseBackupResultPayload(undefined, '"done"')).toBe('done');
+  });
+
   it('returns undefined (no throw) on malformed JSON', () => {
     expect(tryParseBackupResultPayload('not-json{', undefined)).toBeUndefined();
   });

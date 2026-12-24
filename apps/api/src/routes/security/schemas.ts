@@ -196,6 +196,17 @@ export const listScansQuerySchema = z.object({
   endDate: z.string().optional()
 });
 
+export const listFleetScansQuerySchema = z.object({
+  page: z.string().optional(),
+  limit: z.string().optional(),
+  // 'active' = queued or running; 'ended' = every other status.
+  state: z.enum(['active', 'ended']).optional(),
+  deviceId: z.string().guid().optional(),
+  orgId: z.string().guid().optional(),
+  // The moment the first page was read (its `asOf`): later pages show the list of that moment.
+  asOf: z.string().datetime().optional()
+});
+
 export const listPoliciesQuerySchema = z.object({
   providerId: z.string().optional(),
   scanSchedule: z.enum(['daily', 'weekly', 'monthly', 'manual']).optional(),

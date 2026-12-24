@@ -34,6 +34,7 @@ const overviewPayload = {
   firewall: { enabled: 38, disabled: 5 },
   encryption: { bitlockerEnabled: 20, filevaultEnabled: 10, total: 43 },
   passwordPolicyCompliance: 53,
+  passwordPolicy: { total: 48, compliant: 18, nonCompliant: 16, unknown: 2, notReported: 12, compliancePercent: 53 },
   adminAccountAudit: {
     defaultAccounts: 1,
     weakAccounts: 2,
@@ -61,7 +62,8 @@ const emptyOverviewPayload = {
   antivirus: { protected: 0, unprotected: 0 },
   firewall: { enabled: 0, disabled: 0 },
   encryption: { bitlockerEnabled: 0, filevaultEnabled: 0, total: 0 },
-  passwordPolicyCompliance: 0,
+  passwordPolicyCompliance: null,
+  passwordPolicy: { total: 0, compliant: 0, nonCompliant: 0, unknown: 0, notReported: 0, compliancePercent: null },
   adminAccountAudit: { defaultAccounts: 0, weakAccounts: 0, deviceCount: 0, devices: [] },
   recommendations: [],
   trend: []
@@ -106,16 +108,14 @@ describe('SecurityDashboard', () => {
   });
 
   it('says that no device was measured instead of 0/100 High risk', async () => {
-    routeSecurity({ ...overviewPayload, securityScore: null, passwordPolicyCompliance: null }, threatsPayload);
+    routeSecurity({ ...overviewPayload, securityScore: null }, threatsPayload);
     render(<SecurityDashboard />);
 
     expect(await screen.findByTestId('security-overview-score-not-measured')).toHaveTextContent('No device was measured yet');
-    expect(screen.getByTestId('security-overview-password-not-measured')).toHaveTextContent('No device was measured yet');
     expect(screen.getByTestId('security-overview-trend-card')).toHaveTextContent('No device was measured yet');
     const score = screen.getByTestId('security-overview-score-card');
     expect(score).not.toHaveTextContent('100');
     expect(score).not.toHaveTextContent('High risk');
-    expect(screen.getByTestId('security-overview-password-card')).not.toHaveTextContent('0');
   });
 
   it('writes an administrator issue and a priority in words', async () => {
@@ -430,15 +430,33 @@ describe('SecurityDashboard', () => {
     });
   });
 
-  it('calls the password average a score, not a share of compliant devices (F4)', async () => {
+  it('shows the share of compliant devices among the measured ones, and names the devices that sent nothing', async () => {
     routeSecurity(overviewPayload, threatsPayload);
     render(<SecurityDashboard />);
-    await screen.findByText('62');
+    expect(await screen.findByTestId('security-overview-password-percent')).toHaveTextContent('53%');
+    expect(screen.getByTestId('security-overview-password-measured')).toHaveTextContent('18 of 34 measured devices');
+    expect(screen.getByTestId('security-overview-password-not-reported')).toHaveTextContent('12 devices sent no data');
+    expect(screen.getByTestId('security-overview-password-unknown')).toHaveTextContent('2 devices with an unreadable password policy');
     const card = screen.getByTestId('security-overview-password-card');
-    expect(card).toHaveTextContent('Average score');
-    expect(card).toHaveTextContent(/53\s*out of 100/);
-    expect(card).not.toHaveTextContent('%');
-    expect(card).not.toHaveTextContent(/complian/i);
+    expect(card).not.toHaveTextContent(/average score|out of 100/i);
+    expect(within(card).getByRole('link')).toHaveAttribute('href', '/security/password-policy');
+  });
+
+  it('shows 0% when every measured device fails, and no line for devices that do not exist', async () => {
+    routeSecurity({ ...overviewPayload, passwordPolicy: { total: 1, compliant: 0, nonCompliant: 1, unknown: 0, notReported: 0, compliancePercent: 0 } }, threatsPayload);
+    render(<SecurityDashboard />);
+    expect(await screen.findByTestId('security-overview-password-percent')).toHaveTextContent('0%');
+    expect(screen.getByTestId('security-overview-password-measured')).toHaveTextContent('0 of 1 measured device');
+    expect(screen.queryByTestId('security-overview-password-not-reported')).toBeNull();
+    expect(screen.queryByTestId('security-overview-password-unknown')).toBeNull();
+  });
+
+  it('says that no device sent password data, without a percentage', async () => {
+    routeSecurity({ ...overviewPayload, passwordPolicy: { total: 3, compliant: 0, nonCompliant: 0, unknown: 0, notReported: 3, compliancePercent: null } }, threatsPayload);
+    render(<SecurityDashboard />);
+    expect(await screen.findByTestId('security-overview-password-not-measured')).toHaveTextContent('No device has sent password policy data yet.');
+    expect(screen.getByTestId('security-overview-password-not-reported')).toHaveTextContent('3 devices sent no data');
+    expect(screen.getByTestId('security-overview-password-card')).not.toHaveTextContent('%');
   });
 
   describe('403 is a permissions state, not a retryable error (#2429)', () => {

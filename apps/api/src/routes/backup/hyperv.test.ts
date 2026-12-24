@@ -614,8 +614,11 @@ describe('hyperv routes', () => {
     insertMock.mockReturnValueOnce(chainMock([{ id: '44444444-4444-4444-8444-444444444444' }]));
     queueDestinationConfigSelect();
     executeCommandMock.mockResolvedValueOnce({ status: 'failed', error: 'helper crashed', stdout: 'not json' });
-    let markedIn: number | null = null;
-    markBackupJobFailedIfInFlightMock.mockImplementationOnce(async () => { markedIn = openAuthContext(); });
+    let appliedIn: number | null = null;
+    applyBackupCommandResultToJobMock.mockImplementationOnce(async () => {
+      appliedIn = openAuthContext();
+      return { applied: true, snapshotDbId: null, providerSnapshotId: null };
+    });
 
     const res = await app.request('/backup/hyperv/backup', {
       method: 'POST',
@@ -624,8 +627,11 @@ describe('hyperv routes', () => {
     });
 
     expect(res.status).toBe(500);
-    expect(markBackupJobFailedIfInFlightMock).toHaveBeenCalledWith('44444444-4444-4444-8444-444444444444', expect.any(String));
-    expect(markedIn).not.toBeNull();
+    // The device's own error, not a remark about output it could not explain itself with.
+    expect(applyBackupCommandResultToJobMock).toHaveBeenCalledWith(expect.objectContaining({
+      jobId: '44444444-4444-4444-8444-444444444444', resultStatus: 'failed', result: { error: 'helper crashed' },
+    }));
+    expect(appliedIn).not.toBeNull();
   });
 
   it('records the destination storage identity on the on-demand job it creates', async () => {

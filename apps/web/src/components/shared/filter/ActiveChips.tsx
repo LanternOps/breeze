@@ -90,7 +90,20 @@ export function ActiveChips(props: ActiveChipsProps) {
   return (
     <div className="space-y-1.5">
       <div ref={rowRef} className="flex flex-wrap items-center gap-2" data-testid={idOf('active')}>
-        {presetChip && (
+        {presetChip?.onRemove && (
+          <span className={`${CHIP} bg-muted py-1 pr-1 font-medium`} data-testid={presetChip.testId ?? idOf('preset')}>
+            {presetChip.label}
+            <button
+              type="button"
+              onClick={presetChip.onRemove}
+              aria-label={t('filterBar.remove', { filter: presetChip.label })}
+              className={REMOVE}
+            >
+              <X className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </span>
+        )}
+        {presetChip && !presetChip.onRemove && (
           <span
             className={`${CHIP} bg-muted py-1 pr-2.5 font-medium`}
             title={t('list.preset.locked')}

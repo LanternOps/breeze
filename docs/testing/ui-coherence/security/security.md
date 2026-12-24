@@ -51,7 +51,7 @@ Shared faults on this page, described once in the [area README](README.md#shared
 - Rule: 15. Mark: Fail.
 - Evidence: `apps/api/src/routes/security/dashboard.ts:93` averages a score that is 60 for a device without data (`apps/api/src/services/securityPosture.ts:302-310`); the card is at `components/security/SecurityDashboard.tsx:1245-1262`, verified in code.
 - Cost: A. Size: M.
-- Fix: the share of compliant devices, as on the Password Policy page. Filed: . Fixed: .
+- Fix: the share of compliant devices, as on the Password Policy page. Filed: . Fixed: the card shows that share and how many devices sent no data.
 - Belongs to: this area.
 
 ### F5. The "+N more" under the flagged devices never counts past ten.

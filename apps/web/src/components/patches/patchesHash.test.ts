@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { encodeListFilter, parseListHash } from '../shared/list/useListHashState';
 import {
   PATCHES_TABS,
+  encodeMissingPatchHash,
   encodePatchListHash,
   encodePatchesHash,
   orgAgnosticPatchesHash,
   parsePatchesHash,
+  withoutMissingPatch,
 } from './patchesHash';
 
 describe('parsePatchesHash', () => {
@@ -60,6 +62,40 @@ describe('the ring and the search text', () => {
     expect(orgAgnosticPatchesHash(`#patches/p1&ring=${RING}&q=edge`)).toBe(`patches&ring=${RING}`);
     expect(orgAgnosticPatchesHash(`#compliance&ring=${RING}&status=failed`)).toBe(`compliance&status=failed&ring=${RING}`);
     expect(orgAgnosticPatchesHash(`#ring=${RING}`)).toBe(`compliance&ring=${RING}`);
+  });
+});
+
+describe('the patch whose devices the compliance list shows', () => {
+  const RING = '11111111-1111-4111-8111-111111111111';
+  const PATCH = '22222222-2222-4222-8222-222222222222';
+
+  it('is read on the compliance tab only', () => {
+    expect(parsePatchesHash(`#compliance&patch=${PATCH}`).missingPatch).toEqual({ id: PATCH });
+    expect(parsePatchesHash(`#patch=${PATCH}`).missingPatch).toEqual({ id: PATCH });
+    expect(parsePatchesHash(`#patches&patch=${PATCH}`).missingPatch).toBeNull();
+    expect(parsePatchesHash('#compliance').missingPatch).toBeNull();
+  });
+
+  it.each(['patch=KB5034441', 'patch=22222222-2222', `patch=${PATCH},${PATCH}`, 'patch=', 'patch'])(
+    'a value that names no patch (%s) is not "no filter"',
+    (part) => {
+      expect(parsePatchesHash(`#compliance&${part}`).missingPatch).toEqual({ id: null });
+    },
+  );
+
+  it('is written with the chosen ring, and removing it keeps the rest of the address', () => {
+    expect(encodeMissingPatchHash({ patchId: PATCH })).toBe(`#compliance&patch=${PATCH}`);
+    const hash = encodeMissingPatchHash({ patchId: PATCH, ringId: RING });
+    expect(parsePatchesHash(hash)).toMatchObject({ tab: 'compliance', ringId: RING, missingPatch: { id: PATCH } });
+    expect(withoutMissingPatch(`${hash}&devices.sort=hostname:asc`)).toBe(`#compliance&ring=${RING}&devices.sort=hostname:asc`);
+    expect(withoutMissingPatch('#compliance&patch')).toBe('#compliance');
+  });
+
+  it('is kept across an organization switch, with the ring and patch-state filters, and also when it cannot be read', () => {
+    expect(parsePatchesHash(orgAgnosticPatchesHash(`#compliance&patch=${PATCH}&ring=${RING}&status=failed`)!))
+      .toMatchObject({ tab: 'compliance', ringId: RING, status: 'failed', missingPatch: { id: PATCH } });
+    expect(parsePatchesHash(orgAgnosticPatchesHash(`#patch=${PATCH}`)!)).toMatchObject({ tab: 'compliance', missingPatch: { id: PATCH } });
+    expect(parsePatchesHash(orgAgnosticPatchesHash('#compliance&patch=KB1')!).missingPatch).toEqual({ id: null });
   });
 });
 
