@@ -794,6 +794,7 @@ No new required variable: an `.env` from v0.133.0 works unchanged. The sections 
 | Change | What to check or do |
 |---|---|
 | [Deferred patches](/features/patch-management/#deferring) now wait. A deferral had no effect before. Some older deferrals made for one organization hold the patch for all of your organizations. | Filter the patch list by **Deferred** and go through it once, security patches first. |
+| With the new agent, a patch scan that could not reach its update service, or that ended with errors, reads failed with the reason. It could read completed before. | Look at the devices that fail again and again: often one update service or package source does not answer. |
 | An uninstall that a software policy starts waits up to 7 days for an offline device (about 30 minutes before) and stops after 5 failed attempts. `SOFTWARE_UNINSTALL_REMEDIATION_MAX_ATTEMPTS` changes the limit. | Check the policies that uninstall software. The Compose files do not pass the variable: add it in an override. |
 | **Approve** in Software Inventory means permitted, not required. The upgrade converts earlier approvals in each "Default Allowlist". | If an application must be present, turn off **Permitted, not required** on its rule. |
 | Automations in a configuration policy have a [quiet period](/features/automations/#several-triggers-quiet-period-and-event-rate-limit). Existing ones with one trigger get 0 and run as often as before. | If you had set 60 minutes on purpose, set it again. |
