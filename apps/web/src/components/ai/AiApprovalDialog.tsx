@@ -29,6 +29,7 @@ import { useStableT } from '@/lib/i18n/useStableT';
 import { approvalsPageHref, type ChatApprovalPolicyRefusal } from '@/lib/chatToolApproval';
 import { ApprovalReauthEntry } from "../approvals/ApprovalReauthField";
 import { useApprovalReauth } from "../approvals/useApprovalReauth";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 
 // Fallback only: the product default (also `AI_APPROVAL_TIMEOUT_DEFAULT_MINUTES`
 // in @breeze/shared) for an approval card whose server didn't send
@@ -714,6 +715,7 @@ export default function AiApprovalDialog({
           <p>{t("aiApprovalDialog.policyRefused")}</p>
           <a
             href={approvalsPageHref(policyRefusal.approvalRequestId)}
+            onClick={(event) => claimSamePageHashClick(event)}
             data-testid={`${testIdPrefix}-open-approvals`}
             className="mt-1 inline-block font-medium underline underline-offset-2 hover:no-underline"
           >

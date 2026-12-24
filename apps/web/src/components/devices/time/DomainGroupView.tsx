@@ -5,6 +5,7 @@ import { formatNumber } from '../../../lib/i18n/format';
 import { EntityLink } from '../../shared/EntityLink';
 import { MissingValue } from '../../shared/states/MissingValue';
 import type { FleetTimeDomainSummary, FleetTimeRow } from './fleetTypes';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 const colors = {
   healthy: 'bg-success/15 text-success border-success/30',
   warning: 'bg-warning/15 text-warning border-warning/30',
@@ -117,6 +118,7 @@ export default function DomainGroupView({
       <a
         className="text-primary underline"
         href={devicesHref(domain, health)}
+        onClick={(event) => claimSamePageHashClick(event)}
         data-testid={`time-domain-${health ?? 'devices'}`}
         aria-label={t('timeFleet.openDevices', {
           domain: domain.domainDns ?? t('timeFleet.noDomain'),

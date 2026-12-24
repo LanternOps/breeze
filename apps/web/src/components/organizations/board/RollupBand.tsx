@@ -19,10 +19,12 @@ export interface RollupCell {
 export type RollupStatus = 'idle' | 'loading' | 'partial' | 'ready';
 
 export interface RollupBandProps {
-  /** Same order and wording as the filter chips (the page builds them from `visibleFilters`). */
+  /** Same order as the filter chips (the page builds them from `visibleFilters`). */
   cells: RollupCell[];
   status: RollupStatus;
   onRetry: () => void;
+  /** What is missing was refused for lack of permission: said so, without Try again. */
+  denied?: boolean;
   /** Partner-level connector state; every not-connected connector renders ONE repair line here (spec: never N per-org problems). */
   connectors?: ReadinessConnector[] | null;
 }
@@ -33,7 +35,7 @@ export interface RollupBandProps {
  * with Try again when a batch failed. Two per row on a phone, the last cell
  * full width when the count is odd.
  */
-export function RollupBand({ cells, status, onRetry, connectors }: RollupBandProps) {
+export function RollupBand({ cells, status, onRetry, denied = false, connectors }: RollupBandProps) {
   const { t } = useTranslation('organizations');
   const odd = cells.length % 2 === 1;
   const repairs = connectorRepairs(connectors);
@@ -88,7 +90,12 @@ export function RollupBand({ cells, status, onRetry, connectors }: RollupBandPro
           })}
         </ul>
       )}
-      {status === 'partial' && (
+      {status === 'partial' && denied && (
+        <p role="status" data-testid="org-board-band-denied" className="text-sm text-muted-foreground">
+          {t('orgBoard.band.denied')} {cells.some((cell) => cell.atLeast) && t('orgBoard.band.partialMark')}
+        </p>
+      )}
+      {status === 'partial' && !denied && (
         <p role="status" data-testid="org-board-band-partial" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           <span>
             {t('orgBoard.band.partial')} {cells.some((cell) => cell.atLeast) && t('orgBoard.band.partialMark')}

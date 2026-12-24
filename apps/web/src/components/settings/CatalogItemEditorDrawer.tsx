@@ -125,7 +125,7 @@ export default function CatalogItemEditorDrawer({ open, item, onClose, onSaved }
   // Partner currency drives the default price-book row, the cost currency
   // default and the margin preview. Null until GET /orgs/partners/me resolves —
   // never assumed (a USD default would mint USD rows for a non-USD partner).
-  const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open);
+  const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open, 'catalog');
 
   const [itemType, setItemType] = useState<CatalogItemType>('service');
   // Billing axis (#8339). Frequency stays non-null in state and is sent as null for a
