@@ -35,7 +35,7 @@ beforeEach(() => {
   useFeaturesStore.setState({
     loaded: true,
     configOk: true,
-    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot', 'backup_mssql', 'backup_hyperv', 'backup_sla'],
+    previewFeatures: ['backup_vm_restore_new', 'backup_instant_boot'],
   });
   fetchWithAuth.mockImplementation(async (url: string) => {
     if (String(url).startsWith('/backup/snapshots')) return answer([snapshot]);
@@ -78,9 +78,9 @@ describe('/backup in German', () => {
   });
 
   it.each([
-    ['Hyper-V', () => <HypervDashboard />, 'backup_hyperv'],
-    ['SQL Server', () => <MssqlDashboard />, 'backup_mssql'],
-    ['SLA', () => <SLADashboard orgId="o1" />, 'backup_sla'],
+    ['Hyper-V', () => <HypervDashboard orgId="o1" />, 'backup_hyperv'],
+    ['SQL Server', () => <MssqlDashboard orgId="o1" />, 'backup_mssql'],
+    ['SLA', () => <SLADashboard />, 'backup_sla'],
   ])('translates the early access note of %s', async (_name, element, feature) => {
     render(element());
     const notes = await screen.findAllByTestId(`maturity-badge-${feature}`);
