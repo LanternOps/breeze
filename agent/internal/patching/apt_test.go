@@ -513,3 +513,18 @@ func TestAptUpdateErrorHidesCredentials(t *testing.T) {
 		}
 	}
 }
+
+// The message is cut to a length, and a cut inside the credentials would leave
+// the password without the address in front of it.
+func TestAptUpdateErrorHidesCredentialsAtTheCut(t *testing.T) {
+	const mirror = "https://user:secret@mirror.example/debian"
+	for cut := range 8 {
+		output := "Reading " + mirror + " " + strings.Repeat("x", patchOutputLimit-len("secret@mirror.example/debian")-cut)
+		f := &fakeApt{responses: map[string]fakeAptResponse{
+			"update": {out: []byte(output), err: errors.New("exit status 100")}, "list": {out: []byte(aptNothingToUpgrade)},
+		}}
+		if _, err := newTestApt(f, nil).Scan(); err == nil || strings.Contains(err.Error(), "cret@") {
+			t.Errorf("cut %d: the message starts with %.60v", cut, err)
+		}
+	}
+}

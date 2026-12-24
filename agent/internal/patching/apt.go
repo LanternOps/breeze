@@ -255,7 +255,7 @@ func (a *AptProvider) refreshIndex() error {
 		detail := problem
 		if detail == "" {
 			// The reason is at the end, after the Hit:/Get: lines.
-			detail = withoutURLCredentials(tailPatchOutput(output))
+			detail = withoutURLCredentials(string(output))
 		}
 		return fmt.Errorf("apt-get update failed, package index may be stale: %w: %s", err, tailPatchOutput([]byte(detail)))
 	}
