@@ -125,7 +125,6 @@
     "viewTicket": "Ver ticket {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silenciar esta alerta: detiene las notificaciones sin resolverlas",
     "suppress": "Suprimir",
-    "dismissPermanentlyHidesThisAlertForGood": "Descartar permanentemente: oculta esta alerta definitivamente (el vencimiento de la garantía no volverá a alertar para la misma fecha de finalización; otras condiciones aún pueden abrir una nueva alerta si se repiten)",
     "dismiss": "Descartar",
     "markAsSeenStopsEscalationButKeeps": "Marcar como visto: detiene la escalada pero mantiene la alerta activa",
     "acknowledge": "Reconocer",
@@ -150,7 +149,8 @@
       "sent": "Enviado",
       "failed": "Fallido",
       "pending": "Pendiente"
-    }
+    },
+    "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtra por Estado para verla."
   },
   "alertFilters": {
     "category": "Alerta",
@@ -210,7 +210,6 @@
     "ack": "Reconocer",
     "closeThisAlertMarksTheIssueAs": "Cerrar esta alerta: marca el problema como solucionado",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Silenciar esta alerta: detiene las notificaciones sin resolverlas",
-    "dismissPermanentlyHidesThisAlertForGood": "Descartar permanentemente: oculta esta alerta definitivamente (el vencimiento de la garantía no volverá a alertar para la misma fecha de finalización; otras condiciones aún pueden abrir una nueva alerta si se repiten)",
     "dismiss": "Descartar",
     "selectAlert": "Seleccione {{title}}",
     "openIncidentGroup": "Abrir grupo de incidentes {{groupId}}",
@@ -234,7 +233,8 @@
       "resolved": "Resuelto",
       "suppressed": "suprimido",
       "dismissed": "Descartado"
-    }
+    },
+    "dismissHint": "Descartar: quita esta alerta de la lista. No se puede volver a activar; filtra por Estado para verla."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Cargando regla de alerta...",
@@ -467,7 +467,6 @@
     "tryAgain": "Intentar otra vez",
     "alerts": "Alertas",
     "alert": "alerta",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Las alertas descartadas se ocultan para siempre. El vencimiento de la garantía no volverá a alertar para la misma fecha de finalización; otras alertas aún pueden activarse nuevamente si su condición se repite.",
     "allClear": "Todo claro",
     "noActiveAlertsYourFleetIsHealthy": "No hay alertas activas. Su flota está sana.",
     "noDevicesTitle": "Aún no hay dispositivos",
@@ -513,10 +512,11 @@
     "bulkNoneLeft": "Ninguna de estas alertas sigue como estaba al hacer la pregunta. No hay nada que confirmar.",
     "bulkConfirmQuestion_one": "{{action}} {{count}} alerta?",
     "bulkConfirmQuestion_other": "{{action}} {{count}} alertas?",
-    "subtitle": "Supervise las alertas en sus dispositivos. Los umbrales se definen en <monitors>Monitores</monitors>; impleméntelos en los clientes con <policies>Políticas de configuración</policies>."
+    "subtitle": "Supervise las alertas en sus dispositivos. Los umbrales se definen en <monitors>Monitores</monitors>; impleméntelos en los clientes con <policies>Políticas de configuración</policies>.",
+    "failedToFetchSummary": "No se pudo leer la cantidad de alertas.",
+    "dismissedAlertsAreHiddenWarranty": "Las alertas descartadas salen de la lista y no se pueden volver a activar. Para verlas, filtra por Estado. El vencimiento de la garantía no volverá a alertar para la misma fecha de finalización; otras alertas pueden volver a surgir como nuevas si su condición se repite."
   },
   "alertsSummary": {
-    "activeAlerts": "Alertas activas",
     "vsYesterday": "vs ayer:",
     "total": "total",
     "alerts": "Alertas",
@@ -531,7 +531,8 @@
       "info": "Información"
     },
     "severityAlertCount_one": "alerta {{count}} {{severity}}",
-    "severityAlertCount_other": "alertas {{count}} {{severity}}"
+    "severityAlertCount_other": "alertas {{count}} {{severity}}",
+    "activeAndAcknowledged": "Alertas activas y reconocidas"
   },
   "alertsTabStrip": {
     "alertsSections": "Secciones de alertas",

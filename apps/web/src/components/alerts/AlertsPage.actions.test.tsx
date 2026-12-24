@@ -58,12 +58,17 @@ beforeEach(() => {
 });
 
 const rowEl = async (n: number) => screen.findByTestId(`alert-row-${make(n).id}`);
+/** An entry of the row's menu, which it opens. */
+const inMenu = async (n: number, name: string) => {
+  fireEvent.click(within(await rowEl(n)).getByTestId(`alert-menu-${make(n).id}`));
+  return screen.getByRole('menuitem', { name });
+};
 const inRow = async (n: number, name: string | RegExp) => within(await rowEl(n)).getByRole('button', { name });
 
 describe('AlertsPage: one set of actions', () => {
   it('names the action "Suppress" in the row', async () => {
     render(<AlertsPage />);
-    expect(await inRow(1, 'Suppress: Alert 1')).toHaveTextContent('Suppress');
+    expect(await inMenu(1, 'Suppress')).toBeInTheDocument();
     expect(screen.queryByText('Mute')).toBeNull();
   });
 
@@ -75,7 +80,7 @@ describe('AlertsPage: one set of actions', () => {
     expect(within(await rowEl(2)).getByTestId('alert-suppressed-until')).toHaveTextContent(/2030/);
     rows = [make(1), rows[1]!];
     fireEvent.click(await inRow(1, 'End suppression: Alert 1'));
-    await waitFor(async () => expect(await inRow(1, 'Suppress: Alert 1')).toBeInTheDocument());
+    await waitFor(async () => expect(await inRow(1, 'Acknowledge: Alert 1')).toBeInTheDocument());
     expect(posts().map(([u, i]) => [u, i?.body])).toEqual([[`/alerts/${make(1).id}/unsuppress`, '{}']]);
   });
 
@@ -93,7 +98,7 @@ describe('AlertsPage: one set of actions', () => {
   it('Resolve in a row and in the drawer asks first, in the same dialog', async () => {
     const user = userEvent.setup();
     render(<AlertsPage />);
-    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.click(await inMenu(1, 'Resolve'));
     const dialog = await screen.findByRole('dialog', { name: 'Resolve this alert?' });
     expect(dialog).toHaveTextContent('Alert 1');
     expect(posts()).toHaveLength(0);
@@ -126,7 +131,7 @@ describe('AlertsPage: one set of actions', () => {
 
   it('a held Enter key does not answer the question it opened', async () => {
     render(<AlertsPage />);
-    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.click(await inMenu(1, 'Resolve'));
     const note = await screen.findByTestId('alert-resolve-note');
     // `false` = the default, which submits the form, was prevented.
     expect(fireEvent.keyDown(note, { key: 'Enter', repeat: true })).toBe(false);
@@ -137,7 +142,7 @@ describe('AlertsPage: one set of actions', () => {
     let answer!: (r: Response) => void;
     onPost = () => new Promise<Response>((r) => { answer = r; });
     render(<AlertsPage />);
-    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.click(await inMenu(1, 'Resolve'));
     fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     const dialog = screen.getByRole('dialog', { name: 'Resolve this alert?' });
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled());
@@ -150,7 +155,7 @@ describe('AlertsPage: one set of actions', () => {
   it('a refused Resolve keeps the dialog and the note for another try', async () => {
     onPost = () => json({ error: 'Not now' }, 403);
     render(<AlertsPage />);
-    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.click(await inMenu(1, 'Resolve'));
     fireEvent.change(await screen.findByTestId('alert-resolve-note'), { target: { value: 'long story' } });
     fireEvent.click(screen.getByTestId('alert-resolve-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Not now' })));
@@ -162,7 +167,7 @@ describe('AlertsPage: one set of actions', () => {
     let answer!: (r: Response) => void;
     onPost = () => new Promise<Response>((r) => { answer = r; });
     render(<AlertsPage />);
-    fireEvent.click(await inRow(1, 'Resolve: Alert 1'));
+    fireEvent.click(await inMenu(1, 'Resolve'));
     fireEvent.click(await screen.findByTestId('alert-resolve-confirm'));
     fireEvent.click(await rowEl(2));
     const drawer = await screen.findByRole('dialog', { name: /Alert 2/ });

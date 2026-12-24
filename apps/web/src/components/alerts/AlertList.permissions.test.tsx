@@ -23,6 +23,13 @@ const alert: Alert = {
 beforeEach(() => h.granted.clear());
 
 const rowBtn = (re: RegExp) => screen.queryByRole('button', { name: re });
+/** The entries of the row's menu; none when the row has no menu. */
+const menu = () => {
+  const trigger = screen.queryByTestId(`alert-menu-${alert.id}`);
+  if (!trigger) return [];
+  fireEvent.click(trigger);
+  return screen.getAllByRole('menuitem').map((item) => item.querySelector('span')?.textContent);
+};
 
 describe('AlertList row actions are permission-gated (#7215)', () => {
   it('hides every row action without permissions but still renders the row', () => {
@@ -30,8 +37,7 @@ describe('AlertList row actions are permission-gated (#7215)', () => {
     expect(screen.getByText('CPU high')).toBeTruthy();
     expect(rowBtn(/^Acknowledge:/)).toBeNull();
     expect(rowBtn(/^Resolve:/)).toBeNull();
-    expect(rowBtn(/^Suppress:/)).toBeNull();
-    expect(rowBtn(/^Dismiss:/)).toBeNull();
+    expect(menu()).toEqual([]);
   });
 
   it('alerts:acknowledge grants only Ack', () => {
@@ -39,8 +45,7 @@ describe('AlertList row actions are permission-gated (#7215)', () => {
     render(<AlertList total={1} page={1} onPageChange={vi.fn()} alerts={[alert]} />);
     expect(rowBtn(/^Acknowledge:/)).not.toBeNull();
     expect(rowBtn(/^Resolve:/)).toBeNull();
-    expect(rowBtn(/^Suppress:/)).toBeNull();
-    expect(rowBtn(/^Dismiss:/)).toBeNull();
+    expect(menu()).toEqual([]);
   });
 
   it('alerts:write grants Resolve, Mute and Dismiss but not Ack', () => {
@@ -48,8 +53,15 @@ describe('AlertList row actions are permission-gated (#7215)', () => {
     render(<AlertList total={1} page={1} onPageChange={vi.fn()} alerts={[alert]} />);
     expect(rowBtn(/^Acknowledge:/)).toBeNull();
     expect(rowBtn(/^Resolve:/)).not.toBeNull();
-    expect(rowBtn(/^Suppress:/)).not.toBeNull();
-    expect(rowBtn(/^Dismiss:/)).not.toBeNull();
+    expect(menu()).toEqual(['Suppress', 'Dismiss']);
+  });
+
+  it('with both rights one action stands in the row and the others in its menu', () => {
+    h.granted.add('alerts:write').add('alerts:acknowledge');
+    render(<AlertList total={1} page={1} onPageChange={vi.fn()} alerts={[alert]} />);
+    expect(rowBtn(/^Acknowledge:/)).not.toBeNull();
+    expect(rowBtn(/^Resolve:/)).toBeNull();
+    expect(menu()).toEqual(['Resolve', 'Suppress', 'Dismiss']);
   });
 });
 

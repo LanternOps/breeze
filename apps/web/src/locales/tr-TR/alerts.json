@@ -125,7 +125,6 @@
     "viewTicket": "Bileti görüntüle {{ticket}}",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Bu uyarıyı sessize alın — bildirimleri çözüme kavuşturmadan durdurur",
     "suppress": "Bastır",
-    "dismissPermanentlyHidesThisAlertForGood": "Kalıcı olarak kapat — bu uyarıyı tamamen gizler (garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer koşullar tekrarlanırsa yine de yeni bir uyarı açabilir)",
     "dismiss": "Kapat",
     "markAsSeenStopsEscalationButKeeps": "Görüldüğü gibi işaretle — yükseltmeyi durdurur ancak uyarıyı etkin tutar",
     "acknowledge": "Teşekkür ederim",
@@ -150,7 +149,8 @@
       "sent": "Gönderildi",
       "failed": "Başarısız",
       "pending": "Beklemede"
-    }
+    },
+    "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
   "alertFilters": {
     "category": "Uyarı",
@@ -210,7 +210,6 @@
     "ack": "Teşekkürler",
     "closeThisAlertMarksTheIssueAs": "Bu uyarıyı kapatın — sorunu düzeltildi olarak işaretler",
     "silenceThisAlertStopsNotificationsWithoutResolving": "Bu uyarıyı sessize alın — bildirimleri çözüme kavuşturmadan durdurur",
-    "dismissPermanentlyHidesThisAlertForGood": "Kalıcı olarak kapat — bu uyarıyı tamamen gizler (garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer koşullar tekrarlanırsa yine de yeni bir uyarı açabilir)",
     "dismiss": "Kapat",
     "selectAlert": "{{title}} seçeneğini seçin",
     "openIncidentGroup": "Olay grubunu aç {{groupId}}",
@@ -234,7 +233,8 @@
       "resolved": "Çözüldü",
       "suppressed": "Bastırıldı",
       "dismissed": "Görevden alındı"
-    }
+    },
+    "dismissHint": "Kapat: bu uyarıyı listeden çıkarır. Yeniden etkinleştirilemez; görmek için Duruma göre filtreleyin."
   },
   "alertRuleEditPage": {
     "loadingAlertRule": "Uyarı kuralı yükleniyor...",
@@ -467,7 +467,6 @@
     "tryAgain": "Tekrar deneyin",
     "alerts": "Uyarılar",
     "alert": "uyarı",
-    "dismissedAlertsAreHiddenForGoodWarranty": "Kapatılan uyarılar tamamen gizlenir. Garantinin sona ermesi aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, durumları tekrarlanırsa yine de tetiklenebilir.",
     "allClear": "Her şey yolunda",
     "noActiveAlertsYourFleetIsHealthy": "Etkin uyarı yok. Filonuz sağlıklı.",
     "setUpMonitors": "Monitörleri ayarla",
@@ -513,10 +512,11 @@
     "installYourFirstDevice": "İlk cihazınızı yükleyin",
     "noActiveAlerts": "Etkin uyarı yok",
     "deviceStatusUnavailable": "Cihaz durumunuz yüklenemedi. Yeniden denemek için sayfayı yenileyin.",
-    "subtitle": "Cihazlarınız genelinde uyarıları izleyin. Eşikler <monitors>İzleyiciler</monitors> bölümünde tanımlanır; bunları müşterilere <policies>Yapılandırma Politikaları</policies> ile dağıtın."
+    "subtitle": "Cihazlarınız genelinde uyarıları izleyin. Eşikler <monitors>İzleyiciler</monitors> bölümünde tanımlanır; bunları müşterilere <policies>Yapılandırma Politikaları</policies> ile dağıtın.",
+    "failedToFetchSummary": "Uyarı sayısı okunamadı.",
+    "dismissedAlertsAreHiddenWarranty": "Kapatılan uyarılar listeden çıkar ve yeniden etkinleştirilemez. Görmek için Duruma göre filtreleyin. Garanti süresinin dolması aynı bitiş tarihi için yeniden uyarı vermez; diğer uyarılar, koşulları tekrarlanırsa yeni uyarı olarak gelebilir."
   },
   "alertsSummary": {
-    "activeAlerts": "Aktif Uyarılar",
     "vsYesterday": "ve dün:",
     "total": "toplam",
     "alerts": "Uyarılar",
@@ -531,7 +531,8 @@
       "info": "Bilgi"
     },
     "severityAlertCount_one": "{{count}} {{severity}} uyarısı",
-    "severityAlertCount_other": "{{count}} {{severity}} uyarıları"
+    "severityAlertCount_other": "{{count}} {{severity}} uyarıları",
+    "activeAndAcknowledged": "Aktif ve onaylanan uyarılar"
   },
   "alertsTabStrip": {
     "alertsSections": "Uyarılar bölümleri",
