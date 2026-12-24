@@ -16,6 +16,7 @@ const claims = vi.hoisted(() => ({ scope: null as string | null }));
 vi.mock('../../lib/authScope', async (original) => ({
   ...(await original<typeof import('../../lib/authScope')>()),
   getJwtClaims: () => ({ scope: claims.scope, partnerId: 'p-1', orgId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: claims.scope, partnerId: 'p-1', orgId: null } }),
 }));
 vi.mock('@/hooks/useDefaultOwnerScope', () => ({
   useDefaultOwnerScope: () => ({ isPartnerScope: false, defaultOwnerScope: 'organization' }),

@@ -221,7 +221,7 @@ export default function AutomationEditPage({ automationId, isNew = false }: Auto
     && (lists.failed || channels.status === 'error' || targetReadFailed);
   const channelsLoaded = channels.status === 'success' && !channels.truncated;
   // A user of one organization is not shown the channels of all organizations, which its jobs may still name.
-  const channelsComplete = channelsLoaded && ['partner', 'system'].includes(getJwtClaims().scope ?? '');
+  const channelsComplete = channelsLoaded && jwt.status === 'resolved' && ['partner', 'system'].includes(jwt.claims.scope ?? '');
 
   useEffect(() => { void fetchAutomation(); }, [fetchAutomation]);
 
