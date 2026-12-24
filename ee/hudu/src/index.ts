@@ -17,7 +17,7 @@ const connectionBody = z.object({
   syncIntervalMinutes: z.number().int().min(10).max(1440).default(60),
 });
 
-async function fetchJson(url: string, apiKey: ***): Promise<unknown> {
+async function fetchJson(url: string, apiKey: string): Promise<unknown> {
   const res = await fetch(url, { headers: { 'X-Api-Key': apiKey, Accept: 'application/json' } });
   if (!res.ok) throw new Error(`Hudu ${url} -> ${res.status}`);
   return res.json();
