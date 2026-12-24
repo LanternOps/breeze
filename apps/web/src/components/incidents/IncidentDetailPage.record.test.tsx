@@ -1,0 +1,355 @@
+/**
+ * The incident on the shared record layout, and what can be done with it from
+ * its header. What the page shows of actors and devices is in
+ * IncidentDetailPage.test.tsx.
+ */
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const fetchWithAuth = vi.hoisted(() => vi.fn());
+vi.mock('../../stores/auth', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), fetchWithAuth }));
+const perms = vi.hoisted(() => ({ list: [] as Array<{ resource: string; action: string }> }));
+vi.mock('@/lib/permissions', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/permissions')>();
+  return {
+    ...real,
+    usePermissions: () => ({ permissions: perms.list, can: (r: never, a: never) => real.hasPermission(perms.list as never, r, a) }),
+  };
+});
+vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
+vi.mock('@/lib/authScope', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'partner', orgId: null, partnerId: 'p-1' } }),
+}));
+const toast = vi.hoisted(() => ({ showToast: vi.fn() }));
+vi.mock('../shared/Toast', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), ...toast }));
+const download = vi.hoisted(() => ({ downloadBlob: vi.fn() }));
+vi.mock('@/lib/downloadBlob', () => download);
+
+import { useOrgStore } from '../../stores/orgStore';
+import IncidentDetailPage from './IncidentDetailPage';
+
+const ID = '9f1c0f4e-0000-4000-8000-000000000001';
+const HASH = 'ab12cd34ef56'.padEnd(64, '7');
+type Json = Record<string, unknown>;
+
+const base: Json = {
+  id: ID, orgId: 'org-1', title: 'Ransom note on a file server', severity: 'p1', status: 'analyzing', classification: 'ransomware',
+  summary: 'Files were renamed', assignedTo: 'u-1', assigneeName: 'Sam Doe',
+  detectedAt: '2026-06-20T00:00:00Z', containedAt: null, resolvedAt: null, closedAt: null,
+};
+/** What the server holds; a test changes it as the server would. */
+let server: { incident: Json; timeline: Json[]; actions: Json[]; evidence: Json[] };
+/** Answers of the write and report routes, by path below the incident. */
+let answers: Record<string, () => Promise<unknown>>;
+
+const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const callsTo = (path: string) => fetchWithAuth.mock.calls.filter(([url]) => url === `/incidents/${ID}${path}`);
+const bodyOf = (path: string) => JSON.parse(String((callsTo(path).at(-1)![1] as RequestInit).body));
+
+const open = async (status: string = 'analyzing', hash = '') => {
+  server.incident = { ...server.incident, status };
+  window.history.replaceState(null, '', `/incidents/${ID}${hash}`);
+  render(<IncidentDetailPage incidentId={ID} />);
+  await screen.findByTestId('incident-title');
+};
+const openMore = () => userEvent.click(screen.getByTestId('incident-more'));
+const choose = async (id: string) => {
+  await openMore();
+  await userEvent.click(screen.getByTestId(`incident-action-${id}`));
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  // jsdom measures every width as 0, and the tab strip would fold its tabs away.
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(2000);
+  perms.list = [{ resource: 'alerts', action: 'read' }, { resource: 'alerts', action: 'write' }];
+  useOrgStore.setState({
+    organizations: [{ id: 'org-1', name: 'Acme Dental' }] as never, organizationsLoaded: true, currentOrgId: 'org-1', allOrgs: false, error: null,
+  });
+  server = { incident: { ...base }, timeline: [], actions: [], evidence: [] };
+  answers = {};
+  fetchWithAuth.mockImplementation(async (url: string) => {
+    const path = url.replace(`/incidents/${ID}`, '');
+    if (path === '') return answer(server);
+    return answers[path] ? answers[path]!() : answer({ error: 'no such route' }, 404);
+  });
+});
+
+describe('the record', () => {
+  it('says what it is, whose it is, who has it and since when', async () => {
+    await open();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Ransom note on a file server');
+    expect(screen.getByTestId('incident-status')).toHaveTextContent('Analyzing');
+    expect(screen.getByTestId('incident-org-link')).toHaveAttribute('href', '/organizations/org-1');
+    expect(screen.getByTestId('incident-org-link')).toHaveTextContent('Acme Dental');
+    const facts = screen.getByTestId('incident-facts');
+    expect(facts).toHaveTextContent('P1');
+    expect(facts).toHaveTextContent('Ransomware');
+    expect(facts).toHaveTextContent('Assigned to: Sam Doe');
+    expect(facts).toHaveTextContent('Detected: ');
+    expect(facts).not.toHaveTextContent('Contained: ');
+  });
+
+  it('says nothing of an assignee when the server gives no name', async () => {
+    server.incident.assigneeName = null;
+    await open();
+    expect(screen.getByTestId('incident-facts')).not.toHaveTextContent('Assigned to');
+  });
+
+  it('opens the tab the address names, and a click on a tab changes the address', async () => {
+    server.timeline = [{ at: '2026-06-20T01:00:00Z', type: 'a', actor: 'user', summary: 'Looked at the logs' }];
+    await open('analyzing', '#timeline');
+    expect(await screen.findByText('Looked at the logs')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Evidence/ }));
+    expect(window.location.hash).toBe('#evidence');
+  });
+
+  it.each([
+    [404, 'incident-not-found', false],
+    [403, 'incident-forbidden', true],
+    [500, 'incident-error', true],
+  ])('a %i has its own state', async (status, testId, retry) => {
+    fetchWithAuth.mockResolvedValue(answer({ error: 'x' }, status));
+    render(<IncidentDetailPage incidentId={ID} />);
+    expect(await screen.findByTestId(testId)).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: /try again|retry/i })).toHaveLength(retry ? 1 : 0);
+  });
+
+  it('Retry reads the incident again', async () => {
+    fetchWithAuth.mockResolvedValueOnce(answer({ error: 'x' }, 500));
+    render(<IncidentDetailPage incidentId={ID} />);
+    await screen.findByTestId('incident-error');
+    await userEvent.click(screen.getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByTestId('incident-title')).toBeInTheDocument();
+  });
+});
+
+describe('the next steps', () => {
+  it.each([
+    ['detected', 'analyzing', ['contained', 'close', 'note', 'report']],
+    ['analyzing', 'contained', ['recovering', 'close', 'note', 'report']],
+    ['contained', 'recovering', ['close', 'note', 'report']],
+    ['recovering', 'close', ['contained', 'note', 'report']],
+    ['closed', 'report', ['close', 'note']],
+  ])('of %s: %s in front, the others under More', async (status, primary, others) => {
+    await open(status);
+    const actions = within(screen.getByTestId('incident-actions'));
+    expect(actions.getByTestId(`incident-action-${primary}`)).toBeEnabled();
+    await openMore();
+    expect(screen.getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual(others.map((id) => `incident-action-${id}`));
+  });
+
+  it.each([
+    ['detected', 'An incident is closed once it is contained or recovering.'],
+    ['analyzing', 'An incident is closed once it is contained or recovering.'],
+    ['closed', 'This incident is already closed.'],
+  ])('Close cannot be used on %s, and says why', async (status, reason) => {
+    await open(status);
+    await openMore();
+    const item = screen.getByTestId('incident-action-close');
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent(reason);
+    await userEvent.click(item);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('changes the status, reads the record again and keeps focus on the button', async () => {
+    await open('detected');
+    answers['/status'] = async () => {
+      server.incident = { ...server.incident, status: 'analyzing' };
+      return answer(server.incident);
+    };
+    await userEvent.click(screen.getByTestId('incident-action-analyzing'));
+    await waitFor(() => expect(screen.getByTestId('incident-status')).toHaveTextContent('Analyzing'));
+    expect(callsTo('/status')[0]![1]).toMatchObject({ method: 'POST' });
+    expect(bodyOf('/status')).toEqual({ status: 'analyzing' });
+    expect(callsTo('')).toHaveLength(2);
+    expect(screen.getByTestId('incident-action-contained')).toHaveFocus();
+    expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
+  });
+
+  it('a refused step says so and shows the status as the server has it', async () => {
+    await open('detected');
+    answers['/status'] = async () => {
+      server.incident = { ...server.incident, status: 'closed' }; // somebody closed it meanwhile
+      return answer({ error: 'Cannot transition incident from closed to analyzing' }, 400);
+    };
+    await userEvent.click(screen.getByTestId('incident-action-analyzing'));
+    await waitFor(() => expect(screen.getByTestId('incident-status')).toHaveTextContent('Closed'));
+    expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Cannot transition incident from closed to analyzing' }));
+  });
+
+  it('a viewer who may only read gets the report and nothing that writes', async () => {
+    perms.list = [{ resource: 'alerts', action: 'read' }];
+    await open('contained');
+    await openMore();
+    expect(screen.getAllByRole('menuitem').map((i) => i.getAttribute('data-testid'))).toEqual(['incident-action-report']);
+    expect(screen.queryByTestId('incident-action-recovering')).toBeNull();
+  });
+});
+
+describe('close', () => {
+  const fill = async () => {
+    await userEvent.type(screen.getByTestId('incident-close-summary'), 'Restored from backup');
+    await userEvent.type(screen.getByTestId('incident-close-lessons'), 'Patch sooner');
+  };
+
+  it('needs a summary, sends both texts and shows the closed incident', async () => {
+    await open('recovering');
+    answers['/close'] = async () => {
+      server.incident = { ...server.incident, status: 'closed' };
+      return answer(server.incident);
+    };
+    await userEvent.click(screen.getByTestId('incident-action-close'));
+    expect(screen.getByTestId('incident-close-submit')).toBeDisabled();
+    await fill();
+    await userEvent.click(screen.getByTestId('incident-close-submit'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(bodyOf('/close')).toEqual({ summary: 'Restored from backup', lessonsLearned: 'Patch sooner' });
+    expect(await screen.findByTestId('incident-action-report')).toBeInTheDocument();
+    expect(screen.getByTestId('incident-status')).toHaveTextContent('Closed');
+  });
+
+  it('keeps both texts when the request fails', async () => {
+    await open('recovering');
+    answers['/close'] = async () => answer({ error: 'Something broke' }, 500);
+    await userEvent.click(screen.getByTestId('incident-action-close'));
+    await fill();
+    await userEvent.click(screen.getByTestId('incident-close-submit'));
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    await waitFor(() => expect(screen.getByTestId('incident-close-submit')).toBeEnabled());
+    expect(screen.getByTestId('incident-close-summary')).toHaveValue('Restored from backup');
+    expect(screen.getByTestId('incident-close-lessons')).toHaveValue('Patch sooner');
+  });
+});
+
+describe('notes', () => {
+  it('adds a note, shows it with who wrote it, and gives focus back to the menu', async () => {
+    await open('analyzing', '#timeline');
+    answers['/notes'] = async () => {
+      server.timeline = [
+        { at: '2026-06-20T02:00:00Z', type: 'note', actor: 'user', summary: 'Called the customer', metadata: { userId: 'u-1', userName: 'Sam Doe' } },
+      ];
+      return answer(server.incident);
+    };
+    await choose('note');
+    expect(screen.getByTestId('incident-note-submit')).toBeDisabled();
+    await userEvent.type(screen.getByTestId('incident-note-text'), '  Called the customer ');
+    await userEvent.click(screen.getByTestId('incident-note-submit'));
+    expect(await screen.findByText('Called the customer')).toBeInTheDocument();
+    expect(bodyOf('/notes')).toEqual({ text: 'Called the customer' });
+    const entry = screen.getByTestId('incident-timeline-entry');
+    expect(entry).toHaveTextContent('Note');
+    expect(entry).toHaveTextContent('Sam Doe');
+    expect(entry).not.toHaveTextContent('Technician');
+    await waitFor(() => expect(screen.getByTestId('incident-more')).toHaveFocus());
+  });
+
+  it('keeps the text when the request fails', async () => {
+    await open();
+    answers['/notes'] = async () => { throw new Error('offline'); };
+    await choose('note');
+    await userEvent.type(screen.getByTestId('incident-note-text'), 'Called the customer');
+    await userEvent.click(screen.getByTestId('incident-note-submit'));
+    await waitFor(() => expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' })));
+    expect(screen.getByTestId('incident-note-text')).toHaveValue('Called the customer');
+  });
+
+  it('can be added to a closed incident', async () => {
+    await open('closed');
+    await choose('note');
+    expect(screen.getByTestId('incident-note-text')).toBeInTheDocument();
+  });
+});
+
+describe('report', () => {
+  const report = {
+    incident: { ...base, status: 'closed', closedAt: '2026-06-21T00:00:00Z' },
+    report: {
+      generatedAt: '2026-06-22T00:00:00Z',
+      timeline: [{ at: '2026-06-20T01:00:00Z', type: 'status_changed', actor: 'user', summary: 'Status changed from detected to analyzing', metadata: { previousStatus: 'detected', status: 'analyzing', userName: 'Sam Doe' } }],
+      evidenceSummary: { total: 3, byType: { log: 2, file: 1 } },
+      actionSummary: { total: 4, completed: 3, failed: 1, reversible: 2 },
+      lessonsLearned: 'Patch sooner',
+    },
+  };
+
+  it('is shown in words, and can be downloaded and copied', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await open('closed');
+    answers['/report'] = async () => answer(report);
+    await user.click(screen.getByTestId('incident-action-report'));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Patch sooner')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Files were renamed');
+    expect(dialog).toHaveTextContent('4 in total, 3 completed, 1 failed, 2 reversible');
+    expect(dialog).toHaveTextContent('Log: 2');
+    expect(dialog).toHaveTextContent('Status changed from Detected to Analyzing');
+    expect(dialog).not.toHaveTextContent('"timeline"');
+
+    await user.click(screen.getByTestId('incident-report-download'));
+    const [blob, name] = download.downloadBlob.mock.calls[0] as [Blob, string];
+    expect(name).toBe('security-incident-9f1c0f4e.txt');
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(blob);
+    });
+    for (const part of ['Ransom note on a file server', 'Acme Dental', 'Patch sooner', 'Log: 2', 'Sam Doe']) expect(text).toContain(part);
+
+    await user.click(screen.getByTestId('incident-report-copy'));
+    expect(writeText).toHaveBeenCalledWith(text);
+  });
+
+  it('says that it was not copied when the browser refuses', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    await open('closed');
+    answers['/report'] = async () => answer(report);
+    await user.click(screen.getByTestId('incident-action-report'));
+    await user.click(await screen.findByTestId('incident-report-copy'));
+    expect(toast.showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+  });
+
+  it('a failed read offers Retry in the dialog', async () => {
+    await open('closed');
+    answers['/report'] = async () => answer({ error: 'x' }, 500);
+    await userEvent.click(screen.getByTestId('incident-action-report'));
+    await screen.findByTestId('incident-report-error');
+    expect(screen.queryByTestId('incident-report-download')).toBeNull();
+    answers['/report'] = async () => answer(report);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /try again|retry/i }));
+    expect(await screen.findByTestId('incident-report-download')).toBeInTheDocument();
+  });
+});
+
+describe('what was done', () => {
+  const action = { id: 'a-1', actionType: 'network_isolation', description: 'x', executedBy: 'user', status: 'completed', reversible: true, reversed: true, executedAt: '2026-06-20T01:00:00Z' };
+
+  it('says that an action was reversed, and when the timeline knows it', async () => {
+    server.actions = [action, { ...action, id: 'a-2' }, { ...action, id: 'a-3', reversed: false }];
+    server.timeline = [{ at: '2026-06-21T09:30:00Z', type: 'containment_released', actor: 'user', summary: 'Network isolation released', metadata: { actionId: 'a-1' } }];
+    await open('contained', '#actions');
+    const rows = (await screen.findAllByRole('row')).slice(1);
+    expect(rows[0]).toHaveTextContent('Network isolation');
+    expect(rows[0]).toHaveTextContent(/Reversed .*2026/);
+    expect(rows[1]).toHaveTextContent(/Reversed(?!.*Reversed)/);
+    expect(within(rows[1]!).getByTestId('incident-action-reversed').textContent).toBe('Reversed');
+    expect(rows[2]).not.toHaveTextContent('Reversed');
+  });
+
+  it('copies the whole hash of a piece of evidence, and names its collector', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    server.evidence = [{ id: 'e-1', evidenceType: 'log', description: 'Event log', collectedAt: '2026-06-20T01:00:00Z', collectedBy: 'brain', hash: HASH, storagePath: null }];
+    await open('contained', '#evidence');
+    await user.click(await screen.findByTestId('incident-evidence-hash-e-1'));
+    expect(writeText).toHaveBeenCalledWith(HASH);
+    expect(screen.getByText('Breeze AI')).toBeInTheDocument();
+  });
+});

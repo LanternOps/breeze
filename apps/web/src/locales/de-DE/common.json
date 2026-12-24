@@ -2624,44 +2624,110 @@
           "user": "Techniker",
           "system": "System"
         },
-        "errors": {
-          "notFound": "Vorfall nicht gefunden",
-          "fetchFailed": "Vorfall konnte nicht abgerufen werden"
-        },
-        "loading": "Vorfall wird geladen...",
-        "backToIncidents": "← Zurück zu den Vorfällen",
-        "tryAgain": "Versuchen Sie es erneut",
+        "backToIncidents": "Zurück zu den Vorfällen",
+        "severity": "Schweregrad",
+        "assignedTo": "Zugewiesen an",
         "dates": {
           "detected": "Erkannt",
-          "contained": "Enthalten",
+          "contained": "Eingedämmt",
           "resolved": "Gelöst",
           "closed": "Geschlossen"
         },
         "tabs": {
+          "overview": "Übersicht",
           "timeline": "Zeitleiste",
           "evidence": "Beweise"
         },
         "status": {
-          "detected": "erkannt",
-          "analyzing": "analysieren",
-          "contained": "enthalten",
-          "recovering": "sich erholen",
-          "closed": "geschlossen"
+          "detected": "Erkannt",
+          "analyzing": "In Analyse",
+          "contained": "Eingedämmt",
+          "recovering": "In Wiederherstellung",
+          "closed": "Geschlossen"
+        },
+        "classification": {
+          "malware": "Schadsoftware",
+          "ransomware": "Erpressungssoftware",
+          "phishing": "Phishing-Angriff",
+          "data_breach": "Datenpanne",
+          "unauthorized_access": "Unbefugter Zugriff",
+          "denial_of_service": "Dienstverweigerung (DoS)",
+          "insider_threat": "Bedrohung von innen",
+          "other": "Sonstiges"
+        },
+        "steps": {
+          "analyzing": "Analyse beginnen",
+          "contained": "Als eingedämmt markieren",
+          "recovering": "Wiederherstellung beginnen",
+          "done": "Status geändert in {{status}}",
+          "failed": "Der Status konnte nicht geändert werden"
+        },
+        "close": {
+          "action": "Vorfall schließen",
+          "notYet": "Ein Vorfall wird geschlossen, wenn er eingedämmt oder in Wiederherstellung ist.",
+          "already": "Dieser Vorfall ist bereits geschlossen.",
+          "summaryHelp": "Was geschehen ist und was getan wurde, mit mindestens 3 Zeichen. Der Text ersetzt die Zusammenfassung des Vorfalls.",
+          "lessons": "Was daraus gelernt wurde (optional)",
+          "done": "Vorfall geschlossen",
+          "failed": "Der Vorfall konnte nicht geschlossen werden"
+        },
+        "note": {
+          "action": "Notiz hinzufügen",
+          "kind": "Notiz",
+          "help": "Sie steht mit Ihrem Namen in der Zeitleiste und kann später nicht geändert werden.",
+          "done": "Notiz hinzugefügt",
+          "failed": "Die Notiz konnte nicht hinzugefügt werden"
+        },
+        "report": {
+          "action": "Bericht",
+          "title": "Vorfallbericht",
+          "classification": "Einstufung",
+          "generated": "Bericht erstellt am {{date}}",
+          "actions": "{{total}} insgesamt, {{completed}} abgeschlossen, {{failed}} fehlgeschlagen, {{reversible}} umkehrbar",
+          "loadFailed": "Der Bericht konnte nicht geladen werden",
+          "download": "Bericht herunterladen",
+          "copy": "Bericht kopieren",
+          "copied": "Bericht kopiert",
+          "copyFailed": "Der Bericht konnte nicht kopiert werden. Laden Sie ihn stattdessen herunter."
         },
         "summary": "Zusammenfassung",
+        "lessonsLearned": "Was daraus gelernt wurde",
         "timeline": {
-          "empty": "Noch keine Timeline-Einträge."
+          "empty": "Noch keine Timeline-Einträge.",
+          "statusChanged": "Status geändert von {{from}} in {{to}}"
         },
         "actions": {
           "empty": "Keine Aktionen aufgezeichnet.",
           "action": "Aktion",
           "by": "Von",
-          "when": "Wann"
+          "when": "Wann",
+          "reversed": "Rückgängig gemacht",
+          "reversedAt": "Rückgängig gemacht am {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Prozess beenden",
+          "network_isolation": "Netzwerkisolierung",
+          "account_disable": "Konto deaktivieren",
+          "usb_block": "USB-Geräte sperren"
+        },
+        "actionStatus": {
+          "pending": "Ausstehend",
+          "in_progress": "In Bearbeitung",
+          "completed": "Abgeschlossen",
+          "failed": "Fehlgeschlagen",
+          "cancelled": "Abgebrochen"
         },
         "evidence": {
           "empty": "Keine Beweise gesammelt.",
           "collectedBy": "Gesammelt von",
           "hash": "Hash"
+        },
+        "evidenceType": {
+          "file": "Datei",
+          "log": "Protokoll",
+          "screenshot": "Bildschirmfoto",
+          "memory": "Arbeitsspeicher",
+          "network": "Netzwerk"
         },
         "affectedDevices": {
           "heading": "Betroffene Geräte, die Sie sehen können ({{total}})",
@@ -3424,6 +3490,7 @@
       "gone": "{{action}} ist für {{name}} nicht mehr verfügbar.",
       "blocked": "{{action}} wurde nicht ausgeführt: {{reason}}"
     },
+    "incidentObject": "Sicherheitsvorfall",
     "siteObject": "Standort"
   }
 }

@@ -2624,13 +2624,9 @@
           "user": "Técnico",
           "system": "Sistema"
         },
-        "errors": {
-          "notFound": "Incidente não encontrado",
-          "fetchFailed": "Falha ao buscar incidente"
-        },
-        "loading": "Carregando incidente...",
-        "backToIncidents": "← Voltar para incidentes",
-        "tryAgain": "Tentar novamente",
+        "backToIncidents": "Voltar para incidentes",
+        "severity": "Gravidade",
+        "assignedTo": "Atribuído a",
         "dates": {
           "detected": "Detectado",
           "contained": "Contido",
@@ -2638,30 +2634,100 @@
           "closed": "Fechado"
         },
         "tabs": {
+          "overview": "Visão geral",
           "timeline": "Linha do tempo",
           "evidence": "Evidências"
         },
         "status": {
-          "detected": "detectado",
-          "analyzing": "em análise",
-          "contained": "contido",
-          "recovering": "em recuperação",
-          "closed": "fechado"
+          "detected": "Detectado",
+          "analyzing": "Em análise",
+          "contained": "Contido",
+          "recovering": "Em recuperação",
+          "closed": "Fechado"
+        },
+        "classification": {
+          "malware": "Software malicioso",
+          "ransomware": "Ataque de ransomware",
+          "phishing": "Ataque de phishing",
+          "data_breach": "Violação de dados",
+          "unauthorized_access": "Acesso não autorizado",
+          "denial_of_service": "Negação de serviço",
+          "insider_threat": "Ameaça interna",
+          "other": "Outro"
+        },
+        "steps": {
+          "analyzing": "Iniciar a análise",
+          "contained": "Marcar como contido",
+          "recovering": "Iniciar a recuperação",
+          "done": "Status alterado para {{status}}",
+          "failed": "Não foi possível alterar o status"
+        },
+        "close": {
+          "action": "Fechar o incidente",
+          "notYet": "Um incidente é fechado quando está contido ou em recuperação.",
+          "already": "Este incidente já está fechado.",
+          "summaryHelp": "O que aconteceu e o que foi feito, com pelo menos 3 caracteres. Substitui o resumo do incidente.",
+          "lessons": "O que foi aprendido (opcional)",
+          "done": "Incidente fechado",
+          "failed": "Não foi possível fechar o incidente"
+        },
+        "note": {
+          "action": "Adicionar nota",
+          "kind": "Nota",
+          "help": "Ela aparece na linha do tempo com seu nome e não pode ser alterada depois.",
+          "done": "Nota adicionada",
+          "failed": "Não foi possível adicionar a nota"
+        },
+        "report": {
+          "action": "Relatório",
+          "title": "Relatório do incidente",
+          "classification": "Classificação",
+          "generated": "Relatório criado em {{date}}",
+          "actions": "{{total}} no total, {{completed}} concluídas, {{failed}} com falha, {{reversible}} reversíveis",
+          "loadFailed": "Não foi possível carregar o relatório",
+          "download": "Baixar relatório",
+          "copy": "Copiar relatório",
+          "copied": "Relatório copiado",
+          "copyFailed": "Não foi possível copiar o relatório. Baixe-o em vez disso."
         },
         "summary": "Resumo",
+        "lessonsLearned": "O que foi aprendido",
         "timeline": {
-          "empty": "Ainda não há entradas na linha do tempo."
+          "empty": "Ainda não há entradas na linha do tempo.",
+          "statusChanged": "Status alterado de {{from}} para {{to}}"
         },
         "actions": {
           "empty": "Nenhuma ação registrada.",
           "action": "Ação",
           "by": "Por",
-          "when": "Quando"
+          "when": "Quando",
+          "reversed": "Revertida",
+          "reversedAt": "Revertida em {{date}}"
+        },
+        "actionType": {
+          "process_kill": "Encerrar processo",
+          "network_isolation": "Isolamento de rede",
+          "account_disable": "Desativar conta",
+          "usb_block": "Bloquear dispositivos USB"
+        },
+        "actionStatus": {
+          "pending": "Pendente",
+          "in_progress": "Em andamento",
+          "completed": "Concluída",
+          "failed": "Com falha",
+          "cancelled": "Cancelada"
         },
         "evidence": {
           "empty": "Nenhuma evidência coletada.",
           "collectedBy": "Coletado por",
           "hash": "Hash"
+        },
+        "evidenceType": {
+          "file": "Arquivo",
+          "log": "Registro",
+          "screenshot": "Captura de tela",
+          "memory": "Memória",
+          "network": "Rede"
         },
         "affectedDevices": {
           "heading": "Dispositivos afetados que você pode ver ({{total}})",
@@ -3424,6 +3490,7 @@
       "gone": "{{action}} não está mais disponível para {{name}}.",
       "blocked": "{{action}} não foi executado: {{reason}}"
     },
+    "incidentObject": "incidente de segurança",
     "siteObject": "site"
   }
 }

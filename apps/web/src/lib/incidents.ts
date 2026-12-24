@@ -4,6 +4,9 @@ import type { EdrDetectionDto } from '@breeze/shared';
 import type { S1Threat, HuntressIncident } from './edr';
 
 export type IncidentSeverity = 'p1' | 'p2' | 'p3' | 'p4';
+export type IncidentStatus = 'detected' | 'analyzing' | 'contained' | 'recovering' | 'closed';
+/** What the status route takes. Closing has a route of its own, with a summary. */
+export type IncidentStep = Exclude<IncidentStatus, 'detected' | 'closed'>;
 
 export interface CreateIncidentInput {
   orgId: string;
@@ -101,3 +104,28 @@ export async function promoteToIncident(
     parseSuccess: (data) => data as { id: string },
   });
 }
+
+/** What the toast says of an action on an incident. */
+interface OutcomeCopy {
+  success: string;
+  failed: string;
+}
+
+const postToIncident = (id: string, path: 'status' | 'notes' | 'close', body: unknown, copy: OutcomeCopy): Promise<unknown> =>
+  runAction({
+    request: () =>
+      fetchWithAuth(`/incidents/${encodeURIComponent(id)}/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+    errorFallback: copy.failed,
+    successMessage: copy.success,
+  });
+
+export const changeIncidentStatus = (id: string, status: IncidentStep, copy: OutcomeCopy) => postToIncident(id, 'status', { status }, copy);
+
+export const addIncidentNote = (id: string, text: string, copy: OutcomeCopy) => postToIncident(id, 'notes', { text }, copy);
+
+export const closeIncident = (id: string, texts: { summary: string; lessonsLearned?: string }, copy: OutcomeCopy) =>
+  postToIncident(id, 'close', texts, copy);

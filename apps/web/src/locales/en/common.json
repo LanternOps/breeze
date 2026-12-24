@@ -2624,13 +2624,9 @@
           "user": "Technician",
           "system": "System"
         },
-        "errors": {
-          "notFound": "Incident not found",
-          "fetchFailed": "Failed to fetch incident"
-        },
-        "loading": "Loading incident...",
-        "backToIncidents": "← Back to incidents",
-        "tryAgain": "Try again",
+        "backToIncidents": "Back to incidents",
+        "severity": "Severity",
+        "assignedTo": "Assigned to",
         "dates": {
           "detected": "Detected",
           "contained": "Contained",
@@ -2638,30 +2634,100 @@
           "closed": "Closed"
         },
         "tabs": {
+          "overview": "Overview",
           "timeline": "Timeline",
           "evidence": "Evidence"
         },
         "status": {
-          "detected": "detected",
-          "analyzing": "analyzing",
-          "contained": "contained",
-          "recovering": "recovering",
-          "closed": "closed"
+          "detected": "Detected",
+          "analyzing": "Analyzing",
+          "contained": "Contained",
+          "recovering": "Recovering",
+          "closed": "Closed"
+        },
+        "classification": {
+          "malware": "Malware",
+          "ransomware": "Ransomware",
+          "phishing": "Phishing",
+          "data_breach": "Data breach",
+          "unauthorized_access": "Unauthorized access",
+          "denial_of_service": "Denial of service",
+          "insider_threat": "Insider threat",
+          "other": "Other"
+        },
+        "steps": {
+          "analyzing": "Start analysis",
+          "contained": "Mark as contained",
+          "recovering": "Start recovery",
+          "done": "Status changed to {{status}}",
+          "failed": "The status could not be changed"
+        },
+        "close": {
+          "action": "Close incident",
+          "notYet": "An incident is closed once it is contained or recovering.",
+          "already": "This incident is already closed.",
+          "summaryHelp": "What happened and what was done, in at least 3 characters. It takes the place of the summary on the record.",
+          "lessons": "What was learned (optional)",
+          "done": "Incident closed",
+          "failed": "The incident could not be closed"
+        },
+        "note": {
+          "action": "Add note",
+          "kind": "Note",
+          "help": "It goes on the timeline with your name and cannot be changed later.",
+          "done": "Note added",
+          "failed": "The note could not be added"
+        },
+        "report": {
+          "action": "Report",
+          "title": "Incident report",
+          "classification": "Classification",
+          "generated": "Report created {{date}}",
+          "actions": "{{total}} in total, {{completed}} completed, {{failed}} failed, {{reversible}} reversible",
+          "loadFailed": "The report could not be loaded",
+          "download": "Download report",
+          "copy": "Copy report",
+          "copied": "Report copied",
+          "copyFailed": "The report could not be copied. Download it instead."
         },
         "summary": "Summary",
+        "lessonsLearned": "What was learned",
         "timeline": {
-          "empty": "No timeline entries yet."
+          "empty": "No timeline entries yet.",
+          "statusChanged": "Status changed from {{from}} to {{to}}"
         },
         "actions": {
           "empty": "No actions recorded.",
           "action": "Action",
           "by": "By",
-          "when": "When"
+          "when": "When",
+          "reversed": "Reversed",
+          "reversedAt": "Reversed {{date}}"
+        },
+        "actionType": {
+          "process_kill": "End process",
+          "network_isolation": "Network isolation",
+          "account_disable": "Disable account",
+          "usb_block": "Block USB devices"
+        },
+        "actionStatus": {
+          "pending": "Pending",
+          "in_progress": "In progress",
+          "completed": "Completed",
+          "failed": "Failed",
+          "cancelled": "Cancelled"
         },
         "evidence": {
           "empty": "No evidence collected.",
           "collectedBy": "Collected By",
           "hash": "Hash"
+        },
+        "evidenceType": {
+          "file": "File",
+          "log": "Log",
+          "screenshot": "Screenshot",
+          "memory": "Memory",
+          "network": "Network"
         },
         "affectedDevices": {
           "heading": "Affected devices you can see ({{total}})",
@@ -3424,6 +3490,7 @@
       "gone": "{{action}} is no longer available for {{name}}.",
       "blocked": "{{action}} did not run: {{reason}}"
     },
+    "incidentObject": "security incident",
     "siteObject": "site"
   }
 }
