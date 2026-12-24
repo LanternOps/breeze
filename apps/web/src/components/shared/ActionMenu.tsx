@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, MoreHorizontal } from 'lucide-react';
 import { useMenuKeyboard } from '../billing/shared/menuKeyboard';
 import { armGestureTailGuard, armTouchTailGuard } from './Dialog';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface ActionMenuItem {
   id: string;
@@ -229,6 +230,8 @@ export function ActionMenu({ label, items, testId, triggerClassName, triggerTabI
     triggerRef.current?.focus();
     setOpen(false);
     item.onSelect?.();
+    // A link item to a tab of the page that is already open (#4229).
+    if (item.href) claimSamePageHashClick(event as ReactMouseEvent<HTMLAnchorElement>, item.href);
   };
 
   return (

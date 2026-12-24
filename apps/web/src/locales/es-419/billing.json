@@ -294,7 +294,8 @@
         "priceNotRepresentable": "El precio en {{currency}} guardado para este artículo no es válido en {{currency}}: corríjalo en el catálogo o quite el vínculo con el catálogo e ingrese una línea manual.",
         "priceSourceOrgOverride": "Precio específico de la organización {{org}}",
         "catalogUnread": "No se pudo leer el catálogo.",
-        "sitesUnread": "No se pudieron leer los sitios. Podrá elegir cuando se hayan leído."
+        "sitesUnread": "No se pudieron leer los sitios. Podrá elegir cuando se hayan leído.",
+        "priceInvalid": "Ingresa un precio de 0 o más, con hasta 2 decimales (por ejemplo, 12.50) y como máximo 10 dígitos antes."
       },
       "editLine": {
         "save": "Guardar línea",
@@ -2069,7 +2070,8 @@
       "saveTerms": "No se pudieron guardar los términos.",
       "updateLine": "No se pudo actualizar la línea.",
       "noPriceForCurrency": "Este elemento no tiene precio en {{currency}}. Agregue uno en el catálogo o ingrese una línea manual.",
-      "saveLineDetail": "No se pudo actualizar cómo se imprimen los registros de tiempo"
+      "saveLineDetail": "No se pudo actualizar cómo se imprimen los registros de tiempo",
+      "atMostTwoDecimals": "Usa como máximo 2 decimales."
     },
     "fields": {
       "descriptionOptional": "Descripción (opcional)",
@@ -2364,7 +2366,8 @@
       "fillDeposit": "Depósito ({{amount}})",
       "fillBalance": "Saldo total ({{amount}})",
       "refreshFailed": "No se pudieron volver a leer los pagos. Es posible que esta lista esté desactualizada.",
-      "staleBalance": "Es posible que el saldo de {{balance}} esté desactualizado: no se pudo volver a leer esta factura. Verifique que el pago no esté ya registrado."
+      "staleBalance": "Es posible que el saldo de {{balance}} esté desactualizado: no se pudo volver a leer esta factura. Verifique que el pago no esté ya registrado.",
+      "amountInvalid": "Ingresa un monto mayor que 0, con hasta 2 decimales."
     },
     "requestPayment": {
       "invoiceSent": "factura enviada",
@@ -2385,6 +2388,7 @@
     "terms": "Términos y condiciones",
     "void": {
       "button": "factura anulada",
+      "contractDescription": "Esta factura cobra un contrato. Al anularla se liberan el tiempo y las piezas que incluye, pero el período de facturación del contrato sigue facturado y no se crea una factura nueva para él. Para volver a facturar el período, elige «{{reissue}}» abajo. Esto no se puede deshacer.",
       "description": "La anulación de liberaciones libera el trabajo facturado para que pueda volver a facturarse. Esto no se puede deshacer.",
       "error": "No se pudo anular la factura.",
       "reason": "Razón",
@@ -2485,6 +2489,7 @@
       "confirm": "Emitir facturas"
     },
     "bulkVoid": {
+      "contractNote": "El período de facturación de un contrato sigue facturado. Para volver a facturarlo, abre la factura y anúlala allí con «{{reissue}}».",
       "description": "La anulación de liberaciones libera el trabajo facturado para que pueda volver a facturarse. Esto no se puede deshacer.",
       "reason": "Razón",
       "submit": "facturas anuladas",

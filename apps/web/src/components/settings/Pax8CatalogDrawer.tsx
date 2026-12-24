@@ -29,7 +29,7 @@ export default function Pax8CatalogDrawer({ open, onClose, onImported }: Props) 
   // the API stores as the PARTNER-currency price-book row — so the lookup's
   // currency gate must be the partner currency (#3775 review #3). No 'USD'
   // fallback: while it is unresolved the lookup is not rendered at all.
-  const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open);
+  const { currency: partnerCurrency, failed: partnerCurrencyFailed, retry: retryPartnerCurrency } = usePartnerCurrency(open, 'catalog');
   const { markupPct, failed: markupFailed } = usePartnerDefaultMarkup(open);
 
   useEffect(() => {

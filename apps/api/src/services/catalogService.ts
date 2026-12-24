@@ -236,6 +236,11 @@ async function resolvePartnerCurrency(partnerId: string, dbc: DbExecutor = db): 
   return row.currencyCode;
 }
 
+/** The currency the catalog's prices and margins are read in. Sent with the list, so that reading it needs no more than the catalog. */
+export async function getCatalogCurrency(actor: CatalogActor): Promise<string> {
+  return resolvePartnerCurrency(requirePartner(actor));
+}
+
 async function getOwnedItemOr404(id: string, partnerId: string, dbc: DbExecutor = db) {
   const rows = await dbc.select().from(catalogItems)
     .where(and(eq(catalogItems.id, id), eq(catalogItems.partnerId, partnerId))).limit(1);

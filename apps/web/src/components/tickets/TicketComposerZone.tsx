@@ -17,6 +17,7 @@ import type { TicketDetail } from './ticketConfig';
 import type { TicketAiAssist } from './useTicketAiAssist';
 import type { AssistLive } from './useAssistLive';
 import { draftDisplayText, translatedPriorityLabel } from './ticketWorkbenchTypes';
+import { claimSamePageHashClick } from '@/lib/samePageHashClick';
 
 export interface ResolveFormState {
   open: boolean;
@@ -408,6 +409,7 @@ export default function TicketComposerZone({
                       {t('ticketWorkbench.assistLive.elsewhereLink')}{' '}
                       <a
                         href={'/tickets' + hashFor({ selection: live.elsewhere.number })}
+                        onClick={(event) => claimSamePageHashClick(event)}
                         className="font-medium text-primary-ink hover:underline"
                         data-testid="ticket-assist-live-elsewhere-link"
                       >{live.elsewhere.number}</a>.

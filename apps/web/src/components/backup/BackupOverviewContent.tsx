@@ -603,6 +603,7 @@ export default function BackupOverviewContent(props: BackupOverviewContentProps)
                         />
                         <a
                           href="/backup#profiles"
+                          onClick={(event) => claimSamePageHashClick(event)}
                           data-testid="backup-destination-attention-link"
                           className="mt-1 inline-block text-xs underline"
                         >

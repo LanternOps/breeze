@@ -6,6 +6,7 @@ import { fetchWithAuth } from '../../stores/auth';
 import { useFeaturesStore } from '../../stores/featuresStore';
 import { useOrgStore } from '../../stores/orgStore';
 import { installAstroClientRouterStandIn, type ClientRouterStandIn } from '../../__tests__/astroClientRouterStandIn';
+import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
 // Org scope, so the fleet-view gate stays open and the data paths under test run.
 const scopeState = vi.hoisted(() => ({ scope: 'org' as 'org' | 'all', orgId: 'org-1' as string | null }));
@@ -240,6 +241,7 @@ describe('BackupDashboard usage history chart', () => {
     expect(screen.queryByText('SERVER FALLBACK TITLE')).toBeNull();
     expect(screen.getByText(/refused the request/)).toBeTruthy();
     expect(screen.getByTestId('backup-destination-attention-link').getAttribute('href')).toBe('/backup#profiles');
+    await expectSamePageClick(screen.getByTestId('backup-destination-attention-link'));
   });
 
   it.each([[true, /stopped making progress in parts/], [false, /saves them in parts/]] as const)(
