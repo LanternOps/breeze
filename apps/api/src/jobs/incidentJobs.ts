@@ -146,7 +146,6 @@ async function runIncidentSlaMonitorPass(): Promise<void> {
         status: incidents.status,
         severity: incidents.severity,
         detectedAt: incidents.detectedAt,
-        timeline: incidents.timeline,
       })
       .from(incidents)
       .where(
@@ -178,13 +177,15 @@ async function runIncidentSlaMonitorPass(): Promise<void> {
         .update(incidents)
         .set({ escalatedAt: escalationAt })
         .where(buildEscalationCas(row.id))
-        .returning({ id: incidents.id });
+        // The timeline as it is under this lock, not as the scan above read it:
+        // a note or a step written in between stays.
+        .returning({ id: incidents.id, timeline: incidents.timeline });
 
       if (!won) {
         continue;
       }
 
-      const timeline = toTimeline(row.timeline);
+      const timeline = toTimeline(won.timeline);
       const nextTimeline = [
         ...timeline,
         {

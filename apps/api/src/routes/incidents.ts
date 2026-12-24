@@ -9,13 +9,13 @@ import {
   incidentActions,
   incidentEvidence,
   incidents,
+  users,
   type IncidentTimelineEntry,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
 import {
-  incidentAccessConditions,
   incidentActionReachCondition,
   incidentDeviceReachCondition,
   incidentReferenceError,
@@ -38,8 +38,11 @@ import {
   getPagination,
   resolveOrgFilter,
   getIncidentWithOrgCheck,
+  lockIncidentForCaller,
+  timelineAuthor,
 } from './incidents.helpers';
 import { incidentActionRoutes } from './incidentActions';
+import { incidentWorkflowRoutes } from './incidentWorkflow';
 import { canSeeEdrDetection } from '../services/edrProviders/readScope';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -396,8 +399,13 @@ incidentRoutes.get(
         .orderBy(desc(incidentActions.executedAt), desc(incidentActions.createdAt)),
     ]);
 
+    // The name as the caller's own access to people gives it; null when it gives none.
+    const [assignee] = incident.assignedTo
+      ? await db.select({ name: users.name }).from(users).where(eq(users.id, incident.assignedTo)).limit(1)
+      : [];
+
     return c.json({
-      incident,
+      incident: { ...incident, assigneeName: assignee?.name ?? null },
       timeline: normalizeTimelineWithSort(incident.timeline),
       evidence,
       actions,
@@ -418,14 +426,15 @@ incidentRoutes.post(
     const data = c.req.valid('json');
 
     const result = await db.transaction(async (tx) => {
-      const [incident] = await tx
-        .select()
-        .from(incidents)
-        .where(and(...incidentAccessConditions(id, auth)))
-        .limit(1);
+      const incident = await lockIncidentForCaller(tx, id, auth);
 
       if (!incident) {
         return { error: 'Incident not found', status: 404 as const };
+      }
+
+      // Of two people who close at once, the second does not replace the first one's summary.
+      if (incident.status === 'closed') {
+        return { error: 'Incident is already closed', status: 400 as const };
       }
 
       if (!canTransitionStatus(incident.status, 'closed')) {
@@ -442,6 +451,7 @@ incidentRoutes.post(
         summary: data.summary,
         metadata: {
           lessonsLearned: data.lessonsLearned,
+          ...timelineAuthor(auth),
         },
       });
 
@@ -579,3 +589,5 @@ incidentRoutes.get(
 
 // Mount contain + evidence action routes
 incidentRoutes.route('/', incidentActionRoutes);
+// Mount status + notes routes
+incidentRoutes.route('/', incidentWorkflowRoutes);

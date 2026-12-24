@@ -82,6 +82,15 @@ export const closeIncidentSchema = z.object({
   resolvedAt: z.string().datetime({ offset: true }).optional(),
 });
 
+/** `closed` is a status the route knows, to answer it with the way to close. */
+export const changeIncidentStatusSchema = z.object({
+  status: z.enum(['analyzing', 'contained', 'recovering', 'closed']),
+});
+
+export const addIncidentNoteSchema = z.object({
+  text: z.string().trim().min(1).max(10_000),
+});
+
 export const ALLOWED_STATUS_TRANSITIONS: Record<IncidentStatus, IncidentStatus[]> = {
   detected: ['analyzing', 'contained'],
   analyzing: ['contained', 'recovering'],

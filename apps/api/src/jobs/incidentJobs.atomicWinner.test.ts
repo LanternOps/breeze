@@ -131,6 +131,17 @@ describe('incident background passes pick a winner in the database', () => {
     expect(publishEventMock).toHaveBeenCalledTimes(1);
   });
 
+  it('appends to the timeline as it is when the swap is won, not as the scan read it', async () => {
+    const note = { at: '2026-08-01T01:00:00.000Z', type: 'note', actor: 'user', summary: 'Written after the scan' };
+    selectResults.push([STALE]);
+    updateReturnResults.push([{ id: 'inc-1', timeline: [note] }]);
+    updateReturnResults.push([]);
+    await __testOnly.runIncidentSlaMonitorPass();
+
+    const append = updateSets.find((s) => 'timeline' in s) as { timeline: { type: string }[] };
+    expect(append.timeline.map((e) => e.type)).toEqual(['note', 'incident_escalated']);
+  });
+
   it('releases the claim when the page fails, so the next pass retries it', async () => {
     selectResults.push([STALE]);
     updateReturnResults.push([{ id: 'inc-1' }]);   // won the CAS

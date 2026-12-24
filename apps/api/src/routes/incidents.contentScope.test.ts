@@ -61,6 +61,7 @@ function selectReturning(rows: unknown[]) {
   chain.where = vi.fn(() => chain);
   chain.orderBy = vi.fn(() => chain);
   chain.limit = vi.fn(() => chain);
+  chain.for = vi.fn(() => chain);
   chain.offset = vi.fn(() => Promise.resolve(rows));
   chain.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(rows).then(resolve, reject);
   return chain;
@@ -130,6 +131,13 @@ describe('REST incident doors use the shared narrowing', () => {
     });
     expect(res.status).toBe(200);
     expectNarrowed((await res.json()).incident);
+  });
+
+  it.each([['/status', { status: 'contained' }], ['/notes', { text: 'Called the customer' }]])('POST /:id%s returns the incident as narrowed', async (path, body) => {
+    txWith(stored(), stored());
+    const res = await request(`/${ID}${path}`, { method: 'POST', body: JSON.stringify(body) });
+    expect(res.status).toBe(200);
+    expectNarrowed(await res.json());
   });
 
   it('POST /:id/close returns the closed incident as narrowed', async () => {

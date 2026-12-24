@@ -117,7 +117,7 @@ function mockContainmentTransaction(incident: unknown, action: unknown, updatedI
       select: vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue(incident ? [incident] : []),
+            limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(incident ? [incident] : []) }),
           }),
         }),
       }),
@@ -144,7 +144,7 @@ function mockCloseTransaction(incident: unknown, updated: unknown) {
       select: vi.fn().mockReturnValue({
         from: vi.fn().mockReturnValue({
           where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue(incident ? [incident] : []),
+            limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue(incident ? [incident] : []) }),
           }),
         }),
       }),
@@ -707,6 +707,20 @@ describe('incidentRoutes', () => {
     expect(res.status).toBe(403);
   });
 
+  it.each([[[{ name: 'Alex Doe' }], 'Alex Doe'], [[], null]])('GET /incidents/:id names the assignee when the caller can read them (%j)', async (people, expected) => {
+    vi.mocked(db.select)
+      .mockReturnValueOnce(mockSelectSingle({
+        id: '33333333-3333-4333-8333-333333333333', orgId: '22222222-2222-4222-8222-222222222222',
+        title: 'Assigned', timeline: [], assignedTo: '88888888-8888-4888-8888-888888888888',
+      }))
+      .mockReturnValueOnce(mockOrderedSelect([]))
+      .mockReturnValueOnce(mockOrderedSelect([]))
+      .mockReturnValueOnce(mockSelectSingle(people[0]));
+    const res = await app.request('/incidents/33333333-3333-4333-8333-333333333333', { method: 'GET' });
+    expect(res.status).toBe(200);
+    expect((await res.json()).incident.assigneeName).toBe(expected);
+  });
+
   it('builds incident report with evidence and action summaries', async () => {
     vi.mocked(db.select)
       .mockReturnValueOnce(mockSelectSingle({
@@ -806,7 +820,7 @@ describe('incidentRoutes', () => {
     });
 
     function mockLookupTransaction() {
-      const where = vi.fn().mockReturnValue({ limit: vi.fn().mockResolvedValue([]) });
+      const where = vi.fn().mockReturnValue({ limit: vi.fn().mockReturnValue({ for: vi.fn().mockResolvedValue([]) }) });
       vi.mocked(db.transaction).mockImplementationOnce(async (callback: any) =>
         callback({ select: vi.fn().mockReturnValue({ from: vi.fn().mockReturnValue({ where }) }) }));
       return where;

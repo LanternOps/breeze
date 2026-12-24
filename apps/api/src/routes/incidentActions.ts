@@ -1,15 +1,16 @@
 import { Hono } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, eq, type SQL } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { StatusCode } from 'hono/utils/http-status';
 import { db } from '../db';
 import {
   incidentActions,
   incidentEvidence,
   incidents,
+  type IncidentTimelineEntry,
 } from '../db/schema';
 import { authMiddleware, requireMfa, requirePermission, requireScope } from '../middleware/auth';
-import { incidentAccessConditions, scopeIncidentsForCaller } from '../services/incidentAccess';
+import { scopeIncidentsForCaller } from '../services/incidentAccess';
 import { withoutServerResultKeys } from '../services/incidentActionPlacement';
 import { publishEvent } from '../services/eventBus';
 import { writeRouteAudit } from '../services/auditEvents';
@@ -23,6 +24,7 @@ import {
 } from './incidents.validation';
 import {
   getIncidentWithOrgCheck,
+  lockIncidentForCaller,
   isContainmentSuccess,
   canTransitionStatus,
   appendTimeline,
@@ -52,11 +54,7 @@ incidentActionRoutes.post(
     }
 
     const transactionResult = await db.transaction(async (tx) => {
-      const [incident] = await tx
-        .select()
-        .from(incidents)
-        .where(and(...incidentAccessConditions(id, auth)))
-        .limit(1);
+      const incident = await lockIncidentForCaller(tx, id, auth);
 
       if (!incident) {
         return { error: 'Incident not found', status: 404 as const };
@@ -236,7 +234,7 @@ incidentActionRoutes.post(
         throw new Error('Failed to store evidence');
       }
 
-      const timeline = appendTimeline(incident.timeline, {
+      const entry: IncidentTimelineEntry = {
         at: new Date().toISOString(),
         type: 'evidence_collected',
         actor: createdEvidence.collectedBy,
@@ -248,12 +246,13 @@ incidentActionRoutes.post(
           hash: createdEvidence.hash,
           hashAlgorithm: createdEvidence.hashAlgorithm,
         },
-      });
+      };
 
       await tx
         .update(incidents)
         .set({
-          timeline,
+          // Appended in SQL: the incident above was read before this transaction.
+          timeline: sql`coalesce(${incidents.timeline}, '[]'::jsonb) || ${JSON.stringify([entry])}::jsonb`,
           updatedAt: new Date(),
         })
         .where(eq(incidents.id, incident.id));
