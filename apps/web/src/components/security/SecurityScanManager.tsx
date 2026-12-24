@@ -20,13 +20,14 @@ import { useDeviceOptions } from "../../hooks/useDeviceOptions";
 import { DeviceOptionPicker } from "../filters/DeviceOptionPicker";
 import AccessDenied from "../shared/AccessDenied";
 import ReadFailed from "../shared/ReadFailed";
-import { LoadErrorState, LoadingState, StateRegion } from "../shared/states";
+import { LoadErrorState, LoadingState, MissingValue, StateRegion } from "../shared/states";
 import ProgressBar, {
   ProgressItemList,
   type ProgressItem,
 } from "../shared/ProgressBar";
 import { DeviceCell } from "../shared/list";
 import { deviceDisplayLabel, deviceLabelWithHostname } from "../../lib/deviceDisplayLabel";
+import { scanStatusLabel, scanTypeLabel } from "./securityLabels";
 import { useScanHistory, type ScanRecord } from "./useScanHistory";
 const NO_SCANS: ScanRecord[] = [];
 export default function SecurityScanManager() {
@@ -218,16 +219,12 @@ export default function SecurityScanManager() {
       label: t("securitySecurityScanManager.scanClean"),
     };
   };
-  const formatDuration = (durationSeconds: number | null): string => {
-    if (!durationSeconds || durationSeconds <= 0) return "-";
+  const formatDuration = (durationSeconds: number | null) => {
+    if (!durationSeconds || durationSeconds <= 0) return <MissingValue reason="notReported" />;
     if (durationSeconds < 60) return `${durationSeconds}s`;
     const minutes = Math.floor(durationSeconds / 60);
     const seconds = durationSeconds % 60;
     return `${minutes}m ${seconds}s`;
-  };
-  const formatTimestamp = (value: string | null): string => {
-    if (!value) return "-";
-    return formatDateTime(value, { fallback: "-" });
   };
   const managerHeader = (
     <div className="flex flex-col gap-2">
@@ -384,7 +381,7 @@ export default function SecurityScanManager() {
                 <ProgressBar
                   current={scanProgress.completed + scanProgress.failed}
                   total={scanProgress.total}
-                  label={`Submitting scans to ${scanProgress.total} devices...`}
+                  label={t("securitySecurityScanManager.submittingScans", { count: scanProgress.total })}
                   variant={scanProgress.failed > 0 ? "warning" : "default"}
                 />
                 <ProgressItemList
@@ -467,20 +464,18 @@ export default function SecurityScanManager() {
                 >
                   <div className="flex items-center justify-between text-sm font-medium">
                     <span>{deviceLabelWithHostname(scan.deviceDisplayName, scan.deviceName)}</span>
-                    <span className="capitalize">
-                      {t("securitySecurityScanManager.scanTypeLabel", {
-                        type: scan.scanType,
+                    <span>{scanTypeLabel(scan.scanType, t)}</span>
+                  </div>
+                  {scan.startedAt && !scan.waitingForDevice && (
+                    <div className="mt-2 text-xs text-muted-foreground">
+                      {t("securitySecurityScanManager.started", {
+                        time: formatDateTime(scan.startedAt),
                       })}
-                    </span>
-                  </div>
-                  <div className="mt-2 text-xs text-muted-foreground">
-                    {t("securitySecurityScanManager.started", {
-                      time: formatTimestamp(scan.startedAt),
-                    })}
-                  </div>
-                  <div className="mt-2 text-xs text-muted-foreground capitalize">
+                    </div>
+                  )}
+                  <div className="mt-2 text-xs text-muted-foreground" data-testid={`scan-active-status-${scan.id}`}>
                     {t("securitySecurityScanManager.status", {
-                      status: scan.status,
+                      status: scanStatusLabel(scan.waitingForDevice ? "waiting_for_device" : scan.status, t),
                     })}
                   </div>
                 </div>
@@ -539,8 +534,8 @@ export default function SecurityScanManager() {
                           showOrg={false}
                         />
                       </td>
-                      <td className="px-4 py-3 capitalize text-muted-foreground">
-                        {scan.scanType}
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {scanTypeLabel(scan.scanType, t)}
                       </td>
                       <td className="px-4 py-3">
                         {(() => {
@@ -561,7 +556,7 @@ export default function SecurityScanManager() {
                         })()}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {formatTimestamp(scan.startedAt)}
+                        {formatDateTime(scan.startedAt, { fallback: "" }) || <MissingValue reason="notReported" />}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {formatDuration(scan.durationSeconds)}

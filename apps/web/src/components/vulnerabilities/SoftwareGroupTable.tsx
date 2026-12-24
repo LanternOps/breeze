@@ -8,6 +8,7 @@ import { SeverityBadge } from './SeverityBadge';
 import { KevBadge } from './KevBadge';
 import { PATCH_EXPLANATION, RISK_EXPLANATION } from './vulnExplanations';
 import { groupPatchState } from './patchState';
+import { loadErrorFromThrown, LoadErrorState, type LoadError } from '../shared/states';
 import { VulnEmptyState, type VulnEmptyVariant } from './VulnEmptyState';
 import { densityTableClasses, readDensity, subscribeDensity, type Density } from '../../lib/density';
 import {
@@ -15,16 +16,12 @@ import {
   type SoftwareGroup,
   type VulnFleetFilters,
 } from '../../lib/api/vulnerabilities';
-import { useStableT } from '@/lib/i18n/useStableT';
 
 // Keyboard path into the drawer: the whole row stays mouse-clickable, but the
 // primary cell carries a real <button> so keyboard/screen-reader users can
 // reach and activate every row.
 const ROW_BUTTON =
   'block w-full rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary';
-
-const RETRY_BTN =
-  'mt-2 inline-flex items-center rounded-md border border-red-300 px-3 py-1 text-sm font-medium transition hover:bg-red-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-primary dark:border-red-800 dark:hover:bg-red-900/40';
 
 const SKELETON_BAR = 'h-4 rounded bg-muted motion-safe:animate-pulse';
 
@@ -55,11 +52,10 @@ export function SoftwareGroupTable({
   onClearFilters: () => void;
 }) {
   const { t } = useTranslation('vulnerabilities');
-  const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const [items, setItems] = useState<SoftwareGroup[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<LoadError | null>(null);
   const [retryKey, setRetryKey] = useState(0);
   // Table density reflects the account-wide preference (breeze.density) set in
   // the top-bar theme/display menu — same mechanism as DeviceList.
@@ -77,7 +73,7 @@ export function SoftwareGroupTable({
         setHasMore(res.hasMore);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : stableT('softwareGroupTable.errors.load'));
+        if (!cancelled) setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -85,7 +81,7 @@ export function SoftwareGroupTable({
     return () => {
       cancelled = true;
     };
-  }, [filters, refreshKey, retryKey, stableT]);
+  }, [filters, refreshKey, retryKey]);
 
   // Skeleton only on empty loads (first paint / after an error retry). A
   // filter-change refetch keeps the previous rows on screen instead of flashing.
@@ -252,20 +248,12 @@ export function SoftwareGroupTable({
 
   if (error) {
     return (
-      <div
-        data-testid="software-group-table-error"
-        className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300"
-      >
-        <p>{error}</p>
-        <button
-          type="button"
-          data-testid="software-group-table-retry"
-          className={RETRY_BTN}
-          onClick={() => setRetryKey((k) => k + 1)}
-        >
-          {t('common:actions.retry')}
-        </button>
-      </div>
+      <LoadErrorState
+        error={error}
+        title={t('softwareGroupTable.errors.load')}
+        onRetry={() => setRetryKey((k) => k + 1)}
+        testId="software-group-table-error"
+      />
     );
   }
 

@@ -38,7 +38,6 @@ export default function BaselineComplianceTab({ baseline }: Props) {
   const [summary, setSummary] = useState<ComplianceSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
-  const [filter, setFilter] = useState<'all' | 'compliant' | 'non-compliant'>('all');
 
   const fetchResults = useCallback(async () => {
     try {
@@ -129,26 +128,7 @@ export default function BaselineComplianceTab({ baseline }: Props) {
       </div>
 
       <div className="rounded-lg border bg-card p-6 shadow-xs">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">{t('auditBaselinesBaselineComplianceTab.deviceResults')}</h3>
-          <div className="flex gap-1 rounded-md border bg-muted/40 p-0.5">
-            {(['all', 'compliant', 'non-compliant'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setFilter(f)}
-                className={cn(
-                  'rounded px-2.5 py-1 text-xs font-medium transition',
-                  filter === f
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {t(/* i18n-dynamic */ `auditBaselinesBaselineComplianceTab.filters.${f === 'non-compliant' ? 'nonCompliant' : f}`)}
-              </button>
-            ))}
-          </div>
-        </div>
+        <h3 className="text-sm font-semibold">{t('auditBaselinesBaselineComplianceTab.deviceResults')}</h3>
 
         <p className="mt-4 text-sm text-muted-foreground">
           {t('auditBaselinesBaselineComplianceTab.summary', {

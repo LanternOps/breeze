@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ChevronDown,
@@ -20,11 +20,14 @@ import { AuditResultChip } from './AuditResultChip';
 import {
   appendFilterParams,
   countActiveFilters,
+  encodeAuditHash,
   hasActiveFilters,
   hasDateFilter,
   hasFiltersBesidesDates,
   lastSevenDaysIsShorter,
-  type ActiveFilters
+  parseAuditHash,
+  type ActiveFilters,
+  type AuditView
 } from './auditFilterParams';
 import { navigateTo } from '@/lib/navigation';
 import { formatAuditDetails, useAuditActionFormatter } from '@/lib/auditFormat';
@@ -42,6 +45,8 @@ import { formatNumber } from '@/lib/i18n/format';
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
+import { replaceUrl } from '@/lib/replaceUrl';
+import { useHashState } from '@/lib/useHashState';
 import { useStableT } from '@/lib/i18n/useStableT';
 import { actionBadgeClass } from './auditPresentation';
 import { auditResourceLink } from './auditResourceLink';
@@ -81,7 +86,8 @@ interface AuditLogViewerProps {
    * The organization record's Activity tab (#5075 W02): when set, every
    * request pins THIS org via `orgIdOverride` rather than the OrgSwitcher's
    * ambient scope, so the tab always shows the record's own activity even
-   * while the switcher points elsewhere.
+   * while the switcher points elsewhere. The hash of that page belongs to the
+   * record, so the tab keeps its filters and page to itself.
    */
   orgId?: string;
 }
@@ -104,7 +110,6 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
     t('audit.auditLogViewer.columns.details'),
     t('audit.auditLogViewer.columns.ipAddress')
   ];
-  const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
@@ -112,11 +117,41 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [activeFilters, setActiveFilters] = useState<ActiveFilters | null>(null);
+  // Null until the hash is read: nothing is asked for before that.
+  const [pageHash, setPageHash] = useHashState<string | null>(null, (hash) => hash);
+  const [tabHash, setTabHash] = useState('');
+  const viewKey = orgId ? tabHash : pageHash;
+  const { filters: hashFilters, page: currentPage } = useMemo(() => parseAuditHash(viewKey ?? ''), [viewKey]);
+  // The hash has the user's id only; the email is kept here to name the user while the list of users is not there.
+  const [pickedUser, setPickedUser] = useState<{ id: string; email: string } | null>(null);
+  const activeFilters = useMemo<ActiveFilters | null>(
+    () => (hashFilters?.userId && hashFilters.userId === pickedUser?.id
+      ? { ...hashFilters, userEmail: pickedUser.email }
+      : hashFilters),
+    [hashFilters, pickedUser],
+  );
+  const [reload, setReload] = useState(0);
+  const latestFetch = useRef(0);
 
   const pageSize = 25;
 
-  const fetchAuditLogs = useCallback(async (page: number, filters: ActiveFilters | null) => {
+  const showView = useCallback((next: AuditView, how: 'push' | 'replace' = 'push') => {
+    // The same view asked for again is read again.
+    setReload((n) => n + 1);
+    if (orgId) {
+      setTabHash(encodeAuditHash('', next));
+      return;
+    }
+    const hash = encodeAuditHash(window.location.hash, next);
+    if (how === 'replace') replaceUrl(`${window.location.pathname}${window.location.search}${hash}`);
+    else window.location.hash = hash;
+    setPageHash(window.location.hash.replace(/^#/, ''));
+  }, [orgId, setPageHash]);
+  const goToPage = (page: number) => showView({ filters: hashFilters, page });
+
+  const fetchAuditLogs = useCallback(async ({ filters, page }: AuditView) => {
+    const fetchId = ++latestFetch.current;
+    const outdated = () => fetchId !== latestFetch.current;
     setIsLoading(true);
     setError(null);
 
@@ -148,6 +183,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
       }
 
       const data = await response.json();
+      if (outdated()) return;
       const rawEntries: unknown[] = data.entries || data.data || data.logs || [];
       setEntries(rawEntries.map(normalizeAuditEntry));
       if (data.pagination) {
@@ -157,29 +193,29 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
         setTotalCount(data.pagination.total ?? 0);
         // Page 1 is not counted, so a full one may turn out to be the last.
         const lastPage = data.pagination.totalPages ?? 1;
-        if (rawEntries.length === 0 && lastPage >= 1 && page > lastPage) setCurrentPage(lastPage);
+        if (rawEntries.length === 0 && lastPage >= 1 && page > lastPage) showView({ filters, page: lastPage }, 'replace');
       }
     } catch (err) {
+      if (outdated()) return;
       // Never no error at all: the page would then call the trail empty.
       setError(loadErrorFromThrown(err) ?? { kind: 'error', retryable: true });
     } finally {
-      setIsLoading(false);
+      if (!outdated()) setIsLoading(false);
     }
-  }, [orgId]);
+  }, [orgId, showView]);
 
   useEffect(() => {
-    fetchAuditLogs(currentPage, activeFilters);
-  }, [fetchAuditLogs, currentPage, activeFilters]);
+    if (viewKey !== null) void fetchAuditLogs({ filters: hashFilters, page: currentPage });
+  }, [fetchAuditLogs, viewKey, hashFilters, currentPage, reload]);
 
   const handleApplyFilters = (filters: ActiveFilters) => {
-    setActiveFilters(filters);
-    setCurrentPage(1);
+    setPickedUser(filters.userId && filters.userEmail ? { id: filters.userId, email: filters.userEmail } : null);
+    showView({ filters, page: 1 });
     setShowFilters(false);
   };
 
   const handleClearFilters = () => {
-    setActiveFilters(null);
-    setCurrentPage(1);
+    showView({ filters: null, page: 1 });
   };
 
   const handleLastSevenDays = () => {
@@ -330,7 +366,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             : activeFilters && hasDateFilter(activeFilters)
               ? t('audit.auditLogViewer.timeout.shortenDates')
               : t('audit.auditLogViewer.timeout.addDates')}
-          onRetry={error.retryable ? () => void fetchAuditLogs(currentPage, activeFilters) : undefined}
+          onRetry={error.retryable ? () => void fetchAuditLogs({ filters: hashFilters, page: currentPage }) : undefined}
           testId="audit-error"
         />
         {offerSevenDays && (
@@ -578,7 +614,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+              onClick={() => goToPage(Math.max(1, currentPage - 1))}
               disabled={currentPage === 1}
               className="h-9 rounded-md border px-3 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60"
             >
@@ -600,7 +636,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
                   <button
                     key={page}
                     type="button"
-                    onClick={() => setCurrentPage(page)}
+                    onClick={() => goToPage(page)}
                     className={cn(
                       'h-9 w-9 rounded-md border text-sm font-medium',
                       currentPage === page
@@ -619,7 +655,7 @@ export default function AuditLogViewer({ timezone, orgId }: AuditLogViewerProps)
             )}
             <button
               type="button"
-              onClick={() => setCurrentPage(prev => prev + 1)}
+              onClick={() => goToPage(currentPage + 1)}
               disabled={
                 totalCount === -1
                   ? entries.length < pageSize

@@ -5,6 +5,7 @@ import {
   type EndpointMessageSeverity,
 } from '@breeze/shared';
 import { fetchWithAuth } from '../stores/auth';
+import { throwIfNotOk } from './httpError';
 import { runAction, type RunActionOptions } from './runAction';
 
 export type MessagingCapability = 'assist_card' | 'native' | 'unsupported';
@@ -236,7 +237,7 @@ export async function listEndpointMessages(
   if (params.cursor) qs.set('cursor', params.cursor);
   const query = qs.toString();
   const response = await fetchWithAuth(`/endpoint-messages${query ? `?${query}` : ''}`);
-  if (!response.ok) throw new Error(`list_failed_${response.status}`);
+  throwIfNotOk(response);
   return (await response.json()) as EndpointMessageListPage;
 }
 
@@ -244,7 +245,7 @@ export async function listEndpointMessages(
 export async function getEndpointMessage(id: string): Promise<EndpointMessageDetail | null> {
   const response = await fetchWithAuth(`/endpoint-messages/${encodeURIComponent(id)}`);
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`detail_failed_${response.status}`);
+  throwIfNotOk(response);
   return (await response.json()) as EndpointMessageDetail;
 }
 

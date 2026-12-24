@@ -308,7 +308,7 @@ export default function EncryptionPage() {
       {header(true)}
 
       <SummaryTiles label={t("securityEncryptionPage.encryptionStatus")} read={tiles} testId="encryption-summary-error">
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-6">
         <SecurityStatCard
           icon={Lock}
           label={t("securityEncryptionPage.totalDevices")}
@@ -350,7 +350,7 @@ export default function EncryptionPage() {
         />
       </div>
 
-      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
         {methodTile("bitlocker", t("securityEncryptionPage.bitlocker"))}
         {methodTile("filevault", t("securityEncryptionPage.filevault"))}
         {methodTile("luks", t("securityEncryptionPage.luks"))}

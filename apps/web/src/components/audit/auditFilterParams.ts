@@ -1,7 +1,10 @@
 /**
  * Query-param builders shared by the Audit Trail list/search request and the
- * CSV export (#8366), kept apart from the component so they can be unit-tested.
+ * CSV export (#8366), and the hash the trail's filters and page live in, kept
+ * apart from the component so they can be unit-tested.
  */
+import { AUDIT_RESULTS, type AuditResult } from '@breeze/shared';
+import { parseHashGrammar, writeHashKeys } from '@/lib/hashParams';
 
 /** `any` = no date limit, which is what the trail shows until someone picks a range. */
 export type DatePreset = 'any' | 'today' | '7d' | '30d' | 'custom';
@@ -14,6 +17,8 @@ export type ActiveFilters = {
   userEmail?: string;
   actions: string[];
   resources: string[];
+  /** Empty = every result. */
+  results?: AuditResult[];
   search: string;
 };
 
@@ -84,6 +89,7 @@ export function appendFilterParams(params: URLSearchParams, filters: ActiveFilte
   else if (filters.userEmail) params.set('user', filters.userEmail);
   if (filters.actions.length > 0) params.set('action', filters.actions.join(','));
   if (filters.resources.length > 0) params.set('resource', filters.resources.join(','));
+  if (filters.results?.length) params.set('result', filters.results.join(','));
   if (filters.search) params.set('q', filters.search);
 }
 
@@ -110,7 +116,7 @@ export function lastSevenDaysIsShorter(filters: ActiveFilters | null): boolean {
   return end - Date.parse(startDate) > SEVEN_DAYS_MS;
 }
 
-/** How many kinds of filter narrow the list: dates, user, actions, resources, text. */
+/** How many kinds of filter narrow the list: dates, user, actions, resources, results, text. */
 export function countActiveFilters(filters: ActiveFilters | null): number {
   if (!filters) return 0;
   return [
@@ -118,10 +124,65 @@ export function countActiveFilters(filters: ActiveFilters | null): number {
     !!(filters.userId || filters.userEmail),
     filters.actions.length > 0,
     filters.resources.length > 0,
+    !!filters.results?.length,
     !!filters.search,
   ].filter(Boolean).length;
 }
 
 export function hasActiveFilters(filters: ActiveFilters | null): boolean {
   return countActiveFilters(filters) > 0;
+}
+
+export type AuditView = { filters: ActiveFilters | null; page: number };
+
+const HASH_PRESETS: readonly string[] = ['today', '7d', '30d', 'custom'] satisfies DatePreset[];
+
+function hashDate(value: string | undefined): string | undefined {
+  return value && !Number.isNaN(localDayBound(value, 'start').getTime()) ? value : undefined;
+}
+
+/** The filters and page a hash names. What it does not name validly is not a filter. */
+export function parseAuditHash(hash: string): AuditView {
+  const { params } = parseHashGrammar(hash, []);
+  const range = params.range?.[0];
+  const datePreset = range !== undefined && HASH_PRESETS.includes(range) ? (range as DatePreset) : 'any';
+  const filters: ActiveFilters = {
+    datePreset,
+    startDate: datePreset === 'custom' ? hashDate(params.from?.[0]) : undefined,
+    endDate: datePreset === 'custom' ? hashDate(params.to?.[0]) : undefined,
+    userId: params.user?.[0],
+    actions: params.action ?? [],
+    resources: params.resource ?? [],
+    results: AUDIT_RESULTS.filter((result) => params.result?.includes(result)),
+    search: params.q?.[0] ?? '',
+  };
+  const page = Number(params.page?.[0]);
+  return {
+    filters: hasActiveFilters(filters) ? filters : null,
+    page: Number.isSafeInteger(page) && page > 1 ? page : 1,
+  };
+}
+
+/**
+ * `currentHash` with this view in it; keys of others stay. The user is named by
+ * id only: an email address does not belong in a link or the browser's history.
+ */
+export function encodeAuditHash(currentHash: string, { filters, page }: AuditView): string {
+  const custom = filters?.datePreset === 'custom';
+  const one = (value: string | undefined) => (value ? [value] : null);
+  return writeHashKeys(
+    currentHash,
+    {
+      range: filters && hasDateFilter(filters) ? one(filters.datePreset) : null,
+      from: custom ? one(filters.startDate) : null,
+      to: custom ? one(filters.endDate) : null,
+      user: one(filters?.userId),
+      action: filters?.actions ?? null,
+      resource: filters?.resources ?? null,
+      result: filters?.results ?? null,
+      q: one(filters?.search),
+      page: page > 1 ? [String(page)] : null,
+    },
+    [],
+  );
 }

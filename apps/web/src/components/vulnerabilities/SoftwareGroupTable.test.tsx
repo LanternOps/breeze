@@ -7,6 +7,7 @@ vi.mock('../../lib/api/vulnerabilities', () => ({
 }));
 
 import * as api from '../../lib/api/vulnerabilities';
+import { HttpError } from '../../lib/httpError';
 import { SoftwareGroupTable } from './SoftwareGroupTable';
 import type { SoftwareGroup, VulnFleetFilters } from '../../lib/api/vulnerabilities';
 
@@ -237,7 +238,17 @@ describe('SoftwareGroupTable', () => {
   it('shows the error state on fetch failure', async () => {
     vi.mocked(api.fetchSoftwareGroups).mockRejectedValue(new Error('boom'));
     render(<SoftwareGroupTable filters={FILTERS} refreshKey={0} emptyVariant="filtered" onSelectGroup={() => {}} onClearFilters={() => {}} />);
-    expect(await screen.findByTestId('software-group-table-error')).toHaveTextContent('boom');
+    const error = await screen.findByTestId('software-group-table-error');
+    expect(error).toHaveTextContent('Failed to load software groups');
+    expect(error).not.toHaveTextContent('boom');
+  });
+
+  it('says "Access denied", without Retry, when the read is refused', async () => {
+    vi.mocked(api.fetchSoftwareGroups).mockRejectedValue(new HttpError(403, 'Forbidden'));
+    render(<SoftwareGroupTable filters={FILTERS} refreshKey={0} emptyVariant="filtered" onSelectGroup={() => {}} onClearFilters={() => {}} />);
+    expect(await screen.findByTestId('software-group-table-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('software-group-table-error-retry')).toBeNull();
+    expect(screen.queryByText('Failed to load software groups')).toBeNull();
   });
 
   it('recovers from a fetch failure via the Retry button', async () => {
@@ -245,7 +256,7 @@ describe('SoftwareGroupTable', () => {
       .mockRejectedValueOnce(new Error('boom'))
       .mockResolvedValueOnce({ items: [group()], hasMore: false });
     render(<SoftwareGroupTable filters={FILTERS} refreshKey={0} emptyVariant="filtered" onSelectGroup={() => {}} onClearFilters={() => {}} />);
-    fireEvent.click(await screen.findByTestId('software-group-table-retry'));
+    fireEvent.click(await screen.findByTestId('software-group-table-error-retry'));
     const desktop = within(await screen.findByTestId('responsive-table-desktop'));
     expect(desktop.getByTestId('software-group-row-sw:google chrome|google llc')).toBeInTheDocument();
     expect(api.fetchSoftwareGroups).toHaveBeenCalledTimes(2);

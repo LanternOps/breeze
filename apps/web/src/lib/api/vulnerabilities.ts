@@ -20,6 +20,7 @@ import {
 } from '@breeze/shared';
 
 import { fetchWithAuth } from '../../stores/auth';
+import { throwIfNotOk } from '../httpError';
 import { runAction, ActionError } from '../runAction';
 import { showToast } from '../../components/shared/Toast';
 
@@ -108,9 +109,7 @@ export async function fetchVulnerabilities(
       expiringWithinDays: filters.expiringWithinDays,
     })}`,
   );
-  if (!res.ok) {
-    throw new Error(`Failed to load vulnerabilities (${res.status})`);
-  }
+  throwIfNotOk(res);
   const body = (await res.json()) as { items?: FleetVulnerability[]; hasMore?: boolean };
   return { items: body.items ?? [], hasMore: body.hasMore ?? false };
 }
@@ -225,7 +224,7 @@ export async function fetchSoftwareGroups(
       expiringWithinDays: filters.expiringWithinDays,
     })}`,
   );
-  if (!res.ok) throw new Error('Failed to load software groups');
+  throwIfNotOk(res);
   return res.json() as Promise<{ items: SoftwareGroup[]; hasMore: boolean }>;
 }
 
@@ -247,7 +246,7 @@ export async function fetchSoftwareGroupDeviceFindings(groupKey: string, deviceI
 
 export async function fetchVulnStats(): Promise<FleetVulnStats> {
   const res = await fetchWithAuth('/vulnerabilities/stats');
-  if (!res.ok) throw new Error('Failed to load vulnerability stats');
+  throwIfNotOk(res);
   return res.json() as Promise<FleetVulnStats>;
 }
 

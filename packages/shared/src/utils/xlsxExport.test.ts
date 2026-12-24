@@ -194,6 +194,24 @@ describe('xlsxColumnName', () => {
   });
 });
 
+describe('lines above the header row', () => {
+  it('shift the header and the rows down, and stay frozen with the header', () => {
+    const xml = sheet(rowsToXlsx([{ hostname: 'pc-1' }], { headLines: ['Device groups: A & B'] }));
+    const text = (ref: string, value: string) => `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${value}</t></is></c>`;
+    expect(xml).toContain(
+      `<row r="1">${text('A1', 'Device groups: A &amp; B')}</row>`
+      + `<row r="2">${text('A2', 'hostname')}</row>`
+      + `<row r="3">${text('A3', 'pc-1')}</row>`,
+    );
+    expect(xml).toContain('<pane ySplit="2" topLeftCell="A3"');
+  });
+
+  it('count toward the rows a worksheet can hold', () => {
+    const rows = { length: XLSX_MAX_ROWS - 1, 0: { a: 1 } } as unknown as unknown[];
+    expect(() => rowsToXlsx(rows, { headLines: ['one more'] })).toThrow(XlsxLimitError);
+  });
+});
+
 describe('sheetsToXlsx', () => {
   const twoSheets = () => parts(sheetsToXlsx([
     { name: 'Priorities', rows: [{ priority: 'urgent' }] },

@@ -7,9 +7,9 @@ import { cn, friendlyFetchError } from "../../lib/utils";
 import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
-import { handleActionError } from "../../lib/runAction";
 import { fetchS1Threats, type S1Threat } from "../../lib/edr";
-import { promoteToIncident, s1ThreatToIncident } from "../../lib/incidents";
+import { s1ThreatToIncident } from "../../lib/incidents";
+import { usePermissions } from "../../lib/permissions";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
   ResponsiveTable,
@@ -18,8 +18,10 @@ import {
 } from "../shared/ResponsiveTable";
 import { FilterSelect } from "../shared/FilterSelect";
 import { DeviceCell, ListPager } from "../shared/list";
-import { ErrorState, StateRegion } from "../shared/states";
+import { ErrorState, MissingValue, StateRegion } from "../shared/states";
 import EdrListEmpty from "./EdrListEmpty";
+import { severityLabel, threatStatusLabel } from "./securityLabels";
+import { usePromotion } from "./usePromotion";
 import type { ListPageSize } from "@breeze/shared";
 import {
   ThreatActionDialog,
@@ -53,11 +55,6 @@ function badgeClass(
     classes[(value ?? "").toLowerCase()] ??
     "bg-muted text-muted-foreground border-border"
   );
-}
-function formatDetected(value: string | null): string {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : formatDateTime(date);
 }
 function toStartIso(value: string): string | undefined {
   if (!value) return undefined;
@@ -96,7 +93,10 @@ export default function S1ThreatList() {
   const [pendingAction, setPendingAction] = useState<ThreatActionRequest | null>(null);
   const inFlight = useThreatRequests();
   const readSeq = useRef(0);
-  const [promotingId, setPromotingId] = useState<string | null>(null);
+  const promotion = usePromotion("s1");
+  const { can } = usePermissions();
+  // What POST /s1/threat-action asks for.
+  const canAct = can("devices", "execute");
   const load = useCallback(async () => {
     // Only the newest read may write: an older answer can come later.
     const seq = ++readSeq.current;
@@ -140,17 +140,6 @@ export default function S1ThreatList() {
   const openDevice = (threat: S1Threat) => {
     if (threat.deviceId) navigateTo(`/devices/${threat.deviceId}`);
   };
-  const promote = async (threat: S1Threat) => {
-    setPromotingId(threat.id);
-    try {
-      const { id } = await promoteToIncident(s1ThreatToIncident(threat));
-      navigateTo(`/incidents/${id}`);
-    } catch (err) {
-      handleActionError(err, t("securityS1ThreatList.failedToCreateIncident"));
-    } finally {
-      setPromotingId(null);
-    }
-  };
   const renderSeverityBadge = (threat: S1Threat) => (
     <span
       className={cn(
@@ -158,7 +147,7 @@ export default function S1ThreatList() {
         badgeClass(threat.severity, severityBadge),
       )}
     >
-      {threat.severity ?? "unknown"}
+      {severityLabel(threat.severity, t)}
     </span>
   );
   const renderStatusBadge = (threat: S1Threat) => (
@@ -168,7 +157,7 @@ export default function S1ThreatList() {
         badgeClass(threat.status, statusBadge),
       )}
     >
-      {threat.status}
+      {threatStatusLabel(threat.status, t)}
     </span>
   );
   const renderDisconnectedBadge = (threat: S1Threat) =>
@@ -189,13 +178,14 @@ export default function S1ThreatList() {
         className={className}
       />
     ) : (
-      deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, "-")
+      deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, "") || <MissingValue reason="notReported" />
     );
   const renderActions = (threat: S1Threat) => {
     const deviceBusy = inFlight.has(s1RequestKey(threat));
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {threat.status === "active" &&
+        {canAct &&
+          threat.status === "active" &&
           !threat.integrationDisconnected &&
           S1_ACTIONS.map((action) => (
             <button
@@ -222,21 +212,15 @@ export default function S1ThreatList() {
               {threatActionLabel(t, action)}
             </button>
           ))}
-        <button
-          type="button"
-          data-testid={`s1-promote-${threat.id}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            void promote(threat);
-          }}
-          disabled={promotingId === threat.id}
-          className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-        >
-          {promotingId === threat.id && (
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          )}
-          {t("securityS1ThreatList.promoteToIncident")}
-        </button>
+        {promotion.renderAction({
+          id: threat.id,
+          request: () => ({
+            id: threat.id,
+            threat: threat.threatName,
+            device: deviceDisplayLabel(threat.deviceDisplayName, threat.deviceName, ""),
+            input: s1ThreatToIncident(threat),
+          }),
+        })}
       </div>
     );
   };
@@ -346,7 +330,7 @@ export default function S1ThreatList() {
                 onChange={(event) => changeFilter(setStartDate, event.target.value)}
                 className="bg-transparent text-sm focus:outline-hidden"
               />
-              <span className="text-muted-foreground">to</span>
+              <span aria-hidden="true" className="text-muted-foreground">–</span>
               <input
                 type="date"
                 aria-label={t("securityS1ThreatList.endDate")}
@@ -446,7 +430,7 @@ export default function S1ThreatList() {
                     <td className="px-4 py-3">{renderSeverityBadge(threat)}</td>
                     <td className="px-4 py-3">{renderStatusBadge(threat)}</td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatDetected(threat.detectedAt)}
+                      {formatDateTime(threat.detectedAt, { fallback: "" }) || <MissingValue reason="notReported" />}
                     </td>
                     <td
                       className="px-4 py-3"
@@ -493,7 +477,7 @@ export default function S1ThreatList() {
                   </CardField>
                   <CardField label={t("securityS1ThreatList.detected")}>
                     <span className="text-xs text-muted-foreground">
-                      {formatDetected(threat.detectedAt)}
+                      {formatDateTime(threat.detectedAt, { fallback: "" }) || <MissingValue reason="notReported" />}
                     </span>
                   </CardField>
                   <CardField label={t("securityS1ThreatList.actions")}>
@@ -522,6 +506,7 @@ export default function S1ThreatList() {
         }}
         testId="s1-pages"
       />
+      {promotion.dialog}
       {pendingAction && (
         <ThreatActionDialog
           request={pendingAction}

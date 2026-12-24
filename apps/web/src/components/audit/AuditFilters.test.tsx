@@ -25,6 +25,15 @@ describe('AuditFilters (#9672)', () => {
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ actions: ['script'] }));
   });
 
+  it('offers each result in words, "Sent" for a dispatched one, and applies the ticked ones', () => {
+    const onApply = vi.fn();
+    render(<AuditFilters onApply={onApply} />);
+    expect(screen.getByTestId('audit-result-option-dispatched')).toHaveTextContent('Sent');
+    fireEvent.click(screen.getByTestId('audit-result-option-failure').querySelector('input')!);
+    fireEvent.click(screen.getByRole('button', { name: /apply filters/i }));
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ results: ['failure'] }));
+  });
+
   it('Clear All empties the custom dates instead of restoring stale ones', () => {
     render(<AuditFilters />);
     fireEvent.click(screen.getByRole('button', { name: /^custom$/i }));
@@ -69,6 +78,7 @@ describe('AuditFilters (#9672)', () => {
       userEmail: undefined,
       actions: ['script'],
       resources: [],
+      results: ['denied' as const],
       search: '',
     };
     render(<AuditFilters initialFilters={applied} onApply={onApply} />);
@@ -88,6 +98,54 @@ describe('AuditFilters (#9672)', () => {
     expect(screen.getByTestId('audit-user-filter-chip').textContent).toContain('dana@example.com');
     fireEvent.click(screen.getByRole('button', { name: /apply filters/i }));
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u1', userEmail: 'dana@example.com' }));
+  });
+
+  describe('a typed user', () => {
+    const people = [
+      { id: 'u1', name: 'Dana Reed', email: 'dana@example.com' },
+      { id: 'u2', name: 'Sam Lee', email: 'sam@example.com' },
+      { id: 'u3', name: 'Sam Lee', email: 'sam.lee@example.com' },
+    ];
+    const type = async (text: string) => {
+      vi.mocked(fetchWithAuth).mockResolvedValueOnce({ ok: true, json: async () => ({ data: people }) } as Response);
+      const onApply = vi.fn();
+      render(<AuditFilters onApply={onApply} />);
+      const field = screen.getByPlaceholderText('Search users');
+      fireEvent.focus(field);
+      await screen.findByText('dana@example.com');
+      fireEvent.change(field, { target: { value: text } });
+      const apply = () => fireEvent.click(screen.getByRole('button', { name: /apply filters/i }));
+      return { onApply, field, apply };
+    };
+
+    it.each(['Dan', 'Nobody', 'Sam Lee'])('that names no single user ("%s") is said under the field, and nothing is applied', async (text) => {
+      const { onApply, field, apply } = await type(text);
+      expect(screen.queryByRole('alert')).toBeNull();
+      apply();
+      const message = screen.getByRole('alert');
+      expect(message).toHaveTextContent('Pick the user from the list. The filter is not applied.');
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAttribute('aria-describedby', message.id);
+      expect(onApply).not.toHaveBeenCalled();
+
+      fireEvent.change(field, { target: { value: '' } });
+      expect(screen.queryByRole('alert')).toBeNull();
+      apply();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: undefined }));
+    });
+
+    it.each([['dana reed', 'u1'], [' SAM@example.com ', 'u2']])('that is exactly one name or email ("%s") is that user', async (text, id) => {
+      const { onApply, apply } = await type(text);
+      apply();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: id }));
+    });
+
+    it('picked from the list is applied although another has the same name', async () => {
+      const { onApply, apply } = await type('sam');
+      fireEvent.mouseDown(screen.getByText('sam.lee@example.com'));
+      apply();
+      expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ userId: 'u3', userEmail: 'sam.lee@example.com' }));
+    });
   });
 
   it('opens with the defaults when no filters are applied', () => {

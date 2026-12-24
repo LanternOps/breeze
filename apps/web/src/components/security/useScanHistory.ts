@@ -10,6 +10,8 @@ export type ScanRecord = {
   deviceDisplayName?: string | null;
   scanType: 'quick' | 'full' | 'custom';
   status: 'queued' | 'running' | 'completed' | 'failed' | 'timed_out' | 'cancelled' | 'expired';
+  /** It runs for the server; the device was not reached with its command yet. */
+  waitingForDevice?: boolean;
   startedAt: string | null;
   finishedAt: string | null;
   threatsFound: number;

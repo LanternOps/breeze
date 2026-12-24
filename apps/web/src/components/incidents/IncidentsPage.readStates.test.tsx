@@ -12,7 +12,10 @@ import IncidentsPage from './IncidentsPage';
 import { describeFailedReads } from '../security/readStatesSuite';
 import { answer, deferred, FAULTS, serve, settle, type Handler } from '../security/readStatesTestKit';
 
-beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+beforeEach(() => {
+  window.history.replaceState(null, '', '/incidents');
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
 
 const FEED = '/incidents/feed';
 const feed = (...titles: string[]): Handler => () => answer({
@@ -81,5 +84,47 @@ describe('Incidents: filter and pages', () => {
     fireEvent.click(await screen.findByTestId('incidents-no-match-clear-filters'));
     await waitFor(() => expect(kind()).toHaveValue(''));
     expect(await screen.findByTestId('incidents-none')).toBeInTheDocument();
+  });
+});
+
+describe('Incidents: filter and page live in the hash', () => {
+  const pages: Record<string, Handler> = {
+    [`${FEED}?page=2&limit=25&kind=finding`]: feed('Second'),
+    [`${FEED}?page=1&limit=25&kind=finding`]: feed('First'),
+    [FEED]: feed('Beacon'),
+  };
+
+  it('a reload shows the same filter and page', async () => {
+    window.history.replaceState(null, '', '/incidents#kind=finding&page=2');
+    serve(fetchWithAuth, pages);
+    render(<IncidentsPage />);
+    expect(await screen.findByText('Second')).toBeInTheDocument();
+    expect(kind()).toHaveValue('finding');
+  });
+
+  it('a filter and a page are written, and Back shows the view before', async () => {
+    serve(fetchWithAuth, pages);
+    render(<IncidentsPage />);
+    await screen.findByText('Beacon');
+    fireEvent.change(kind(), { target: { value: 'finding' } });
+    await screen.findByText('First');
+    expect(window.location.hash).toBe('#kind=finding');
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByText('Second');
+    expect(window.location.hash).toBe('#kind=finding&page=2');
+
+    window.history.back();
+    expect(await screen.findByText('First')).toBeInTheDocument();
+    window.history.back();
+    expect(await screen.findByText('Beacon')).toBeInTheDocument();
+    expect(kind()).toHaveValue('');
+  });
+
+  it('ignores a kind and a page that do not exist', async () => {
+    window.history.replaceState(null, '', '/incidents#kind=other&page=-1');
+    serve(fetchWithAuth, pages);
+    render(<IncidentsPage />);
+    expect(await screen.findByText('Beacon')).toBeInTheDocument();
+    expect(kind()).toHaveValue('');
   });
 });

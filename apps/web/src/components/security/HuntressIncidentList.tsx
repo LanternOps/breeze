@@ -8,11 +8,7 @@ import { deviceDisplayLabel } from "../../lib/deviceDisplayLabel";
 import { errorKindOf, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { fetchHuntressIncidents, type HuntressIncident } from "../../lib/edr";
-import {
-  promoteToIncident,
-  huntressIncidentToIncident,
-} from "../../lib/incidents";
-import { handleActionError } from "../../lib/runAction";
+import { huntressIncidentToIncident } from "../../lib/incidents";
 import { formatDateTime } from "../../lib/dateTimeFormat";
 import {
   ResponsiveTable,
@@ -20,8 +16,10 @@ import {
   CardField,
 } from "../shared/ResponsiveTable";
 import { DeviceCell, ListPager } from "../shared/list";
-import { ErrorState, StateRegion } from "../shared/states";
+import { ErrorState, MissingValue, StateRegion } from "../shared/states";
 import EdrListEmpty from "./EdrListEmpty";
+import { severityLabel, threatCategoryLabel, threatStatusLabel } from "./securityLabels";
+import { usePromotion } from "./usePromotion";
 import type { ListPageSize } from "@breeze/shared";
 const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const severityBadge: Record<string, string> = {
@@ -45,11 +43,6 @@ function badgeClass(
     "bg-muted text-muted-foreground border-border"
   );
 }
-function formatReported(value: string | null): string {
-  if (!value) return "-";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "-" : formatDateTime(date);
-}
 export default function HuntressIncidentList() {
   const { t } = useTranslation("security");
   const [query, setQuery] = useState("");
@@ -70,7 +63,7 @@ export default function HuntressIncidentList() {
   const [readPage, setReadPage] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
-  const [promotingId, setPromotingId] = useState<string | null>(null);
+  const promotion = usePromotion("huntress");
   const readSeq = useRef(0);
   const load = useCallback(async () => {
     // Only the newest read may write: an older answer can come later.
@@ -109,22 +102,6 @@ export default function HuntressIncidentList() {
   const openDevice = (incident: HuntressIncident) => {
     if (incident.deviceId) navigateTo(`/devices/${incident.deviceId}`);
   };
-  const promote = async (incident: HuntressIncident) => {
-    setPromotingId(incident.id);
-    try {
-      const { id } = await promoteToIncident(
-        huntressIncidentToIncident(incident),
-      );
-      navigateTo(`/incidents/${id}`);
-    } catch (err) {
-      handleActionError(
-        err,
-        t("securityHuntressIncidentList.failedToCreateIncident"),
-      );
-    } finally {
-      setPromotingId(null);
-    }
-  };
   const renderDisconnectedBadge = (incident: HuntressIncident) =>
     incident.integrationDisconnected ? (
       <span
@@ -143,7 +120,7 @@ export default function HuntressIncidentList() {
         badgeClass(incident.severity, severityBadge),
       )}
     >
-      {incident.severity ?? "unknown"}
+      {severityLabel(incident.severity, t)}
     </span>
   );
   const renderStatusBadge = (incident: HuntressIncident) => (
@@ -153,11 +130,11 @@ export default function HuntressIncidentList() {
         badgeClass(incident.status, statusBadge),
       )}
     >
-      {incident.status}
+      {threatStatusLabel(incident.status, t)}
     </span>
   );
   const deviceLabel = (incident: HuntressIncident) =>
-    deviceDisplayLabel(incident.deviceDisplayName, incident.deviceHostname, incident.deviceId ?? "-");
+    deviceDisplayLabel(incident.deviceDisplayName, incident.deviceHostname, incident.deviceId ?? "");
   const renderDevice = (incident: HuntressIncident, className?: string) =>
     incident.deviceId ? (
       <DeviceCell
@@ -166,25 +143,22 @@ export default function HuntressIncidentList() {
         className={className}
       />
     ) : (
-      deviceLabel(incident)
+      deviceLabel(incident) || <MissingValue reason="notReported" />
     );
-  const renderActions = (incident: HuntressIncident) => (
-    <button
-      type="button"
-      data-testid={`huntress-promote-${incident.id}`}
-      onClick={(event) => {
-        event.stopPropagation();
-        void promote(incident);
-      }}
-      disabled={promotingId === incident.id}
-      className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-60"
-    >
-      {promotingId === incident.id && (
-        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      )}
-      {t("securityHuntressIncidentList.promoteToIncident")}
-    </button>
-  );
+  const renderCategory = (incident: HuntressIncident) =>
+    incident.category ? threatCategoryLabel(incident.category, t) : <MissingValue reason="notReported" />;
+  const renderReported = (incident: HuntressIncident) =>
+    formatDateTime(incident.reportedAt, { fallback: "" }) || <MissingValue reason="notReported" />;
+  const renderActions = (incident: HuntressIncident) =>
+    promotion.renderAction({
+      id: incident.id,
+      request: () => ({
+        id: incident.id,
+        threat: incident.title,
+        device: deviceLabel(incident),
+        input: huntressIncidentToIncident(incident),
+      }),
+    });
   // The rows are of another page until its read begins; or the page on screen is
   // gone, and the pager steps back to the last one; or another filter has no count yet.
   const waiting = loading || total === null || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
@@ -380,13 +354,13 @@ export default function HuntressIncidentList() {
                       {incident.title}
                       {renderDisconnectedBadge(incident)}
                     </td>
-                    <td className="px-4 py-3">{incident.category ?? "-"}</td>
+                    <td className="px-4 py-3">{renderCategory(incident)}</td>
                     <td className="px-4 py-3">
                       {renderSeverityBadge(incident)}
                     </td>
                     <td className="px-4 py-3">{renderStatusBadge(incident)}</td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      {formatReported(incident.reportedAt)}
+                      {renderReported(incident)}
                     </td>
                     <td
                       className="px-4 py-3"
@@ -432,14 +406,14 @@ export default function HuntressIncidentList() {
                 </div>
                 <div className="mt-3 space-y-2 border-t pt-3">
                   <CardField label={t("securityHuntressIncidentList.category")}>
-                    <span>{incident.category ?? "-"}</span>
+                    <span>{renderCategory(incident)}</span>
                   </CardField>
                   <CardField label={t("securityHuntressIncidentList.status")}>
                     {renderStatusBadge(incident)}
                   </CardField>
                   <CardField label={t("securityHuntressIncidentList.reported")}>
                     <span className="text-xs text-muted-foreground">
-                      {formatReported(incident.reportedAt)}
+                      {renderReported(incident)}
                     </span>
                   </CardField>
                   <CardField label={t("securityHuntressIncidentList.actions")}>
@@ -468,6 +442,7 @@ export default function HuntressIncidentList() {
         }}
         testId="huntress-pages"
       />
+      {promotion.dialog}
     </div>
   );
 }

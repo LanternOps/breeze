@@ -47,4 +47,16 @@ describe('encodeScansHash', () => {
   it('drops the group for any other tab', () => {
     expect(encodeScansHash({ tab: 'threats', group: GROUP })).toBe('#threats');
   });
+
+  it('keeps the page of the threat list, also while a threat is open', () => {
+    const threat = '4f2b8c1e-5a47-4d0e-9c1a-0b7e6d5f4a32';
+    expect(encodeScansHash({ tab: 'threats', group: null, page: 2 })).toBe('#threats&page=2');
+    expect(encodeScansHash({ tab: 'threats', group: null, page: 1 })).toBe('#threats');
+    expect(encodeScansHash({ tab: 'scans', group: null, page: 2 })).toBe('#scans');
+    expect(parseScansHash('#threats&page=2')).toEqual({ tab: 'threats', group: null, page: 2 });
+    expect(parseScansHash(encodeScansHash({ tab: 'threats', group: null, page: 2, threat }))).toMatchObject({ page: 2, threat });
+    for (const bad of ['#threats&page=0', '#threats&page=-1', '#threats&page=x', '#scans&page=2']) {
+      expect(parseScansHash(bad).page).toBeUndefined();
+    }
+  });
 });
