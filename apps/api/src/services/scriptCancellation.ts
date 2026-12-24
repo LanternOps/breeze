@@ -104,8 +104,9 @@ type CancelResolution =
 /**
  * Pull the agent's structured cancellation outcome out of a command result.
  *
- * `tools.NewSuccessResult` marshals its payload into `CommandResult.Result`, so
- * the HTTP transport delivers `{ status, result: { outcome } }`; a top-level
+ * The agent writes it to its output as JSON. Both transports hand it over as
+ * `{ status, result: { outcome } }`: the agent parses it for the websocket, the
+ * HTTP result route does (services/agentStructuredResult.ts). A top-level
  * `outcome` is accepted too so the shape is not load-bearing on one transport.
  */
 function readOutcome(result: Record<string, unknown> | null): string {

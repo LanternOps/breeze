@@ -622,7 +622,8 @@ describe('SoftwareCatalog edit', () => {
     type('Description', 'New text');
     fireEvent.click(screen.getByTestId('edit-package-save'));
     expect(await screen.findByRole('heading', { name: 'Test App' })).toBeInTheDocument();
-    expect(listReads().length).toBe(reads + 1);
+    // The list is asked for again right after, and here it never answers.
+    await waitFor(() => expect(listReads().length).toBe(reads + 1));
     expect(screen.queryByText('TestApp')).toBeNull();
     expect(screen.getAllByText('New text')).toHaveLength(2);
   });

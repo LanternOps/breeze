@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { db } from '../../db';
-import { devices } from '../../db/schema';
+import { backupJobs, devices } from '../../db/schema';
 import { withAuthDbAccessContext, type AuthContext } from '../../middleware/auth';
 import { writeRouteAudit, type RouteAuditInput } from '../../services/auditEvents';
 import type { CommandResult } from '../../services/commandQueue';
@@ -30,6 +30,9 @@ export function isUnanswered(result: CommandResult): boolean {
     || /session closed while waiting for response/.test(result.error ?? '');
 }
 
+/** The device answered, and its backup is recorded as failed for this reason. */
+export class BackupRefusedError extends Error {}
+
 /** The command never left the server and is closed, so it cannot run any more. */
 export function commandNotSent(c: Context): Response {
   return c.json({ error: 'The command was never sent to the device, so it did not run', code: 'command_not_sent' }, 503);
@@ -47,6 +50,18 @@ export function auditUnsuccessful(c: Context, result: CommandResult, event: Omit
     : isUnanswered(result) ? ['dispatched', 'command_timeout'] as const
       : ['failure', COMMAND_FAILED_CODE] as const;
   writeRouteAudit(c, { ...event, result: outcome, details: { ...event.details, code } });
+}
+
+/**
+ * Why a backup the device called completed was refused when it was recorded, or
+ * null. The stored job says so, not the answer: the command's own result is
+ * recorded first, and it is what the refusal was written for. Runs in the
+ * caller's DB context.
+ */
+export async function refusedBackupReason(jobId: string): Promise<string | null> {
+  const [job] = await db.select({ status: backupJobs.status, errorLog: backupJobs.errorLog })
+    .from(backupJobs).where(eq(backupJobs.id, jobId)).limit(1);
+  return job?.status === 'failed' ? job.errorLog || 'The backup was not recorded as a restore point' : null;
 }
 
 /**

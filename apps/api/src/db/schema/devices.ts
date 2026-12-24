@@ -132,6 +132,12 @@ export const devices = pgTable('devices', {
   // healthy agent can be log-quiet for hours. Shipping health comes from the
   // agent's heartbeat instead (#7067).
   lastLogAt: timestamp('last_log_at', { withTimezone: true }),
+  // When the device last reported a full patch scan that covered the updates of
+  // its operating system, also one that found nothing. Set only by PUT /agents/:id/patches/pending
+  // (routes/agents/patches.ts), and cleared when a new install takes over the
+  // row (deviceInstallBoundary). NULL = no such report yet, for example an
+  // agent that does not send one; see services/patchScanEvidence.ts.
+  lastPatchScanAt: timestamp('last_patch_scan_at', { withTimezone: true }),
   enrolledAt: timestamp('enrolled_at').defaultNow().notNull(),
   // #8318 wave T2: when the CURRENT install enrolled. enrolled_at is the row's
   // first enrollment and never moves; a re-enroll onto this row (the agent
