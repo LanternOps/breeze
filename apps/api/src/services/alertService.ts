@@ -12,8 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { BUILTIN_ALERT_LIFECYCLE } from '@breeze/shared';
 import type { MonitorKind, AlertResolutionReason, ResolvedAlertLifecycle } from '@breeze/shared';
 import { db, hasDbAccessContext, withDbTransaction, withSystemDbAccessContext, withSystemDbAccessContextIsolated } from '../db';
-import { builtInRuleTwin, currentDeviceOrg, keptAlertRuleOf } from './foldedAlertRules';
-import { pgErrorConstraint } from '../utils/pgErrors';
+import { builtInRuleTwin, deviceOrgNow, followMergedOrg, keptAlertRuleOf, MERGE_CHAIN_LIMIT, wasMergedInto } from './foldedAlertRules';
 import {
   alerts,
   alertRules,
@@ -148,22 +147,22 @@ async function monitorEventFields(monitorId: string | null | undefined, kind?: M
   return { monitorId, kind: definition?.kind ?? null };
 }
 
-/** Another rule holds for this alert: a merge combined the named one, or the device moved to an organization with its own. */
-class AlertRuleMoved extends Error {
-  constructor(readonly ruleId: string, readonly orgId: string) { super(`alert rule moved to ${ruleId}`); }
-}
+/** A merge combined the rule, or gave the device's organization its own: write the alert under this one instead. */
+type OtherRule = { ruleId: string; orgId: string };
 
 /**
- * {@link raiseAlert}, once more under the rule that holds now when the device
- * moved to another organization, or its rule was combined, on the way.
+ * {@link raiseAlert}, again under the rule that holds now when an organization
+ * merge combined the named one on the way, however many merges that were.
  */
 export async function createAlert(params: CreateAlertParams): Promise<string | null> {
-  try {
-    return await raiseAlert(params);
-  } catch (err) {
-    if (!(err instanceof AlertRuleMoved)) throw err;
-    return raiseAlert({ ...params, ruleId: err.ruleId, orgId: err.orgId, resolvedLifecycle: undefined });
+  let next = params;
+  for (let hop = 0; hop <= MERGE_CHAIN_LIMIT; hop += 1) {
+    const raised = await raiseAlert(next);
+    if (raised === null || typeof raised === 'string') return raised;
+    next = { ...next, ...raised, resolvedLifecycle: undefined };
   }
+  console.error(`[AlertService] Rule ${params.ruleId} was combined more than ${MERGE_CHAIN_LIMIT} times; not raising alert for device=${params.deviceId}`);
+  return null;
 }
 
 /**
@@ -174,7 +173,7 @@ export async function createAlert(params: CreateAlertParams): Promise<string | n
  *
  * @returns Created alert ID, or null if blocked by cooldown/dedupe
  */
-async function raiseAlert(params: CreateAlertParams): Promise<string | null> {
+async function raiseAlert(params: CreateAlertParams): Promise<string | null | OtherRule> {
   const {
     ruleId, deviceId, orgId, severity, title, message, context, monitorId,
     episodeId, requiresHuman, subjectKey, allocateSubjectEpisode, lifecycle,
@@ -193,7 +192,7 @@ async function raiseAlert(params: CreateAlertParams): Promise<string | null> {
 
   if (!rule) {
     const kept = await keptAlertRuleOf(ruleId);
-    if (kept) throw new AlertRuleMoved(kept, orgId);
+    if (kept) return { ruleId: kept, orgId };
     console.warn(`[AlertService] Rule ${ruleId} not found`);
     return null;
   }
@@ -283,31 +282,38 @@ async function raiseAlert(params: CreateAlertParams): Promise<string | null> {
   // Allocated here so the legacy path can stage its outbox envelope (which
   // names the alert) in the same INSERT as the row.
   const alertId = randomUUID();
-  const write = async (dispatch?: SubjectAlertDispatch): Promise<{ id: string } | undefined> => {
+  // The caller's organization is written; the device's is only read back, after
+  // waiting for a move that is under way. The rule is read after that wait: a
+  // merge may have deleted it, and then no row is written, where the foreign key
+  // would fail the caller's transaction. (Only system scope sees every rule.)
+  const insert = async (dispatch?: SubjectAlertDispatch): Promise<{ id: string } | undefined | OtherRule> => {
     const rowContext = dispatch ? { ...insertContext, _subjectDispatch: dispatch } : insertContext;
-    const [row] = await db.execute<{ id: string; org_id: string }>(sql`
+    const [row] = await db.execute<{ id: string; device_org: string | null }>(sql`
       INSERT INTO alerts (owner_kind, rule_id, device_id, org_id, severity, title, message, context,
         monitor_id, episode_id, requires_human, subject_key, status, triggered_at, id)
-      VALUES ('device', ${ruleId}, ${deviceId}, ${currentDeviceOrg(deviceId, orgId)}, ${severity}, ${title}, ${message},
-        ${JSON.stringify(rowContext)}::jsonb, ${monitorFields.monitorId}, ${episodeId ?? null},
-        ${requiresHuman ?? false}, ${subjectKey ?? null}, 'active', now(), ${alertId})
+      SELECT 'device', ${ruleId}::uuid, ${deviceId}::uuid, ${orgId}::uuid, ${severity}::alert_severity, ${title}, ${message},
+        ${JSON.stringify(rowContext)}::jsonb, ${monitorFields.monitorId}::uuid, ${episodeId ?? null}::uuid,
+        ${requiresHuman ?? false}::boolean, ${subjectKey ?? null}::text, 'active'::alert_status, now(), ${alertId}::uuid
+        FROM (SELECT ${deviceOrgNow(deviceId)} AS org_id OFFSET 0) device
+       WHERE current_setting('breeze.scope', true) IS DISTINCT FROM 'system'
+          OR EXISTS (SELECT 1 FROM alert_rules r
+                      WHERE r.id = ${ruleId} AND device.org_id IS NOT DISTINCT FROM device.org_id FOR KEY SHARE)
       ON CONFLICT (rule_id, device_id, COALESCE(subject_key, ''))
         WHERE rule_id IS NOT NULL AND status IN ('active', 'acknowledged', 'suppressed')
-      DO NOTHING RETURNING id, org_id`);
-    if (row?.org_id && row.org_id !== orgId) {
-      const own = await builtInRuleTwin(ruleId, row.org_id);
-      if (own) throw new AlertRuleMoved(own, row.org_id);
+      DO NOTHING RETURNING id, ${deviceOrgNow(deviceId)} AS device_org`);
+    if (!row) {
+      const kept = await keptAlertRuleOf(ruleId);
+      return kept ? { ruleId: kept, orgId } : undefined;
+    }
+    if (await wasMergedInto(orgId, row.device_org)) {
+      const own = await builtInRuleTwin(ruleId, row.device_org!);
+      if (own) {
+        await db.delete(alerts).where(eq(alerts.id, row.id));
+        return { ruleId: own, orgId: row.device_org! };
+      }
+      await followMergedOrg(row.id, orgId, row.device_org);
     }
     return row;
-  };
-  // In a savepoint: the row is taken back when another rule holds.
-  const insert = async (dispatch?: SubjectAlertDispatch) => {
-    try {
-      return await (hasDbAccessContext() ? withDbTransaction(() => write(dispatch)) : write(dispatch));
-    } catch (err) {
-      const kept = pgErrorConstraint(err) === 'alerts_rule_id_alert_rules_id_fk' ? await keptAlertRuleOf(ruleId) : null;
-      throw kept ? new AlertRuleMoved(kept, orgId) : err;
-    }
   };
 
   if (subjectKey !== undefined) {
@@ -317,6 +323,7 @@ async function raiseAlert(params: CreateAlertParams): Promise<string | null> {
     return withDbTransaction(async () => {
       const newAlert = await insert();
       if (!newAlert) return null;
+      if ('ruleId' in newAlert) return newAlert;
       const subjectEpisodeId = episodeId ?? (allocateSubjectEpisode ? await allocateSubjectEpisode() : null);
       const responsesOwner = subjectEpisodeId ? (await linkEpisodeAlert(subjectEpisodeId, newAlert.id)).owner : false;
       const pending: SubjectAlertDispatch = {
@@ -367,6 +374,7 @@ async function raiseAlert(params: CreateAlertParams): Promise<string | null> {
     console.error('[AlertService] Failed to create alert');
     return null;
   }
+  if ('ruleId' in newAlert) return newAlert;
   // `newAlert.id` is the `alertId` written above, read back from RETURNING.
   scheduleStagedAlertDispatch(newAlert.id);
 
@@ -492,7 +500,7 @@ export async function createSourcedAlert(params: CreateSourcedAlertParams): Prom
       ownerKind,
       ownerRef,
       deviceId,
-      orgId: deviceId === null ? orgId : currentDeviceOrg(deviceId, orgId),
+      orgId,
       configItemName: params.configItemName ?? null,
       severity,
       title,
@@ -504,14 +512,15 @@ export async function createSourcedAlert(params: CreateSourcedAlertParams): Prom
       status: 'active',
       triggeredAt: triggeredAt ?? new Date()
     });
-  let newAlert: { id: string } | undefined;
+  let newAlert: { id: string; deviceOrg: string | null } | undefined;
   try {
     [newAlert] = await (params.owner
       ? insert.onConflictDoNothing({
         target: [alerts.orgId, alerts.ownerKind, alerts.ownerRef],
         where: sql`owner_kind NOT IN ('device', 'topology_site') AND status IN ('active', 'acknowledged', 'suppressed')`,
       })
-      : insert).returning({ id: alerts.id });
+      : insert).returning({ id: alerts.id, deviceOrg: deviceId === null ? sql<string | null>`NULL` : deviceOrgNow(deviceId) });
+    if (newAlert) await followMergedOrg(newAlert.id, orgId, newAlert.deviceOrg);
   } catch (error) {
     captureException(error, undefined, {
       alertSource: context.source, orgId, ownerKind, ownerRef: ownerRef ?? 'null',

@@ -300,7 +300,7 @@ describe('merging organizations with built-in alert rules', () => {
     expect(await rows(sql`SELECT alert_ticketing FROM psa_connections WHERE id = ${connection!.id}`)).toEqual([{ alert_ticketing: { ruleIds: [kept] } }]);
     expect(await rows(sql`SELECT params FROM wisp_watches WHERE id = ${watchId}`)).toEqual([{ params: { ruleId: kept } }]);
     expect(await rows(sql`SELECT trigger FROM automations WHERE id = ${automation!.id}`)).toEqual([{ trigger: { ...trigger, filter: { ruleId: kept } } }]);
-    expect(warnings.filter((w) => w.startsWith('automations: '))).toEqual([]);
+    expect(warnings.filter((w) => w.startsWith('settings: '))).toEqual([]);
   }, 60_000);
 
   it.each([
@@ -545,6 +545,45 @@ describe('while the merge runs', () => {
     expect(await rows(sql`SELECT rule_id FROM ai_agent_fix_watches WHERE id = ${watchId}`)).toEqual([{ rule_id: kept }]);
   }, 60_000);
 
+  it('the step after the commit restarts the counters of a flow conversion, and leaves other partners alone', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    const stranger = await seedPair();
+    const values = { name: 'A', trigger: { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } }, actions: [], createdBy: t.userId };
+    const [own] = await getTestDb().insert(automations).values({ ...values, partnerId: t.partnerId, orgId: null }).returning({ id: automations.id });
+    const [foreign] = await getTestDb().insert(automations).values({ ...values, partnerId: stranger.partnerId, orgId: null }).returning({ id: automations.id });
+    const [flow] = await rows<{ id: string }>(sql`INSERT INTO flows (partner_id, slug, name, definition, effective_tier) VALUES (${t.partnerId}, 'converted', 'F', '{}', 1) RETURNING id`);
+    const [conversion] = await rows<{ id: string }>(sql`
+      INSERT INTO flow_automation_conversions (partner_id, automation_id, flow_id, fidelity, source_digest, source_snapshot, document_digest, shadow_runs, shadow_divergences)
+      VALUES (${t.partnerId}, ${own!.id}, ${flow!.id}, 'exact', ${'a'.repeat(64)}, '{}', ${'b'.repeat(64)}, 5, 2) RETURNING id`);
+
+    await t.merge();
+    const ruleOf = (id: string) => rows(sql`SELECT trigger->'filter'->>'ruleId' AS rule FROM automations WHERE id = ${id}`);
+    expect(await ruleOf(own!.id)).toEqual([{ rule: kept }]);
+    expect(await ruleOf(foreign!.id)).toEqual([{ rule: gone }]);
+    expect(await rows(sql`SELECT shadow_runs, shadow_divergences FROM flow_automation_conversions WHERE id = ${conversion!.id}`)).toEqual([{ shadow_runs: 0, shadow_divergences: 0 }]);
+  }, 60_000);
+
+  it('the sweep looks a day back, not further', async () => {
+    const t = await seedPair();
+    const [gone, kept] = await both(t, ensurePatchJobFailureRule);
+    await t.merge();
+    const [late] = await getTestDb().insert(automations).values({
+      orgId: t.survivor, name: 'A', trigger: { type: 'event', event: 'alert.triggered', filter: { ruleId: gone } }, actions: [], createdBy: t.userId,
+    }).returning({ id: automations.id });
+    const rule = () => rows(sql`SELECT trigger->'filter'->>'ruleId' AS rule FROM automations WHERE id = ${late!.id}`);
+    const mergedHoursAgo = (hours: number) => getTestDb().transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`); // The record is append-only.
+      await tx.execute(sql`UPDATE org_merge_events SET created_at = now() - make_interval(hours => ${hours}::int)`);
+    });
+    await mergedHoursAgo(25);
+    await sweepOffboardingTenants(new Date());
+    expect(await rule()).toEqual([{ rule: gone }]);
+    await mergedHoursAgo(23);
+    await sweepOffboardingTenants(new Date());
+    expect(await rule()).toEqual([{ rule: kept }]);
+  }, 60_000);
+
   it('a step after the commit that fails does not fail the merge, names what is left, and the sweep finishes it', async () => {
     const t = await seedPair();
     const [gone, kept] = await both(t, ensurePatchJobFailureRule);
@@ -561,7 +600,7 @@ describe('while the merge runs', () => {
     } finally {
       await getTestDb().execute(sql.raw('DROP TRIGGER test_refuse_automation ON automations; DROP FUNCTION test_refuse_automation()'));
     }
-    expect(warnings.filter((w) => w.startsWith('automations: '))).toEqual([expect.stringContaining('Ticket on failure')]);
+    expect(warnings.filter((w) => w.startsWith('settings: '))).toEqual([expect.stringContaining('automation "Ticket on failure"')]);
     expect(await filter()).toEqual([{ filter: { ruleId: gone } }]);
     await sweepOffboardingTenants(new Date());
     expect(await filter()).toEqual([{ filter: { ruleId: kept } }]);

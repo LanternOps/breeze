@@ -1743,7 +1743,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
   const left = await followFoldedAlertRules({ partnerId: input.partnerId, survivorOrgId: survivor.id, rules: foldedAlertRules });
   if (left.length > 0) {
     result.warnings.push(
-      `automations: these still name an alert rule that was combined: ${left.join(', ')} — Breeze keeps trying for a day`,
+      `settings: these still name an alert rule that was combined: ${left.join(', ')} — Breeze keeps trying for a day`,
     );
   }
 

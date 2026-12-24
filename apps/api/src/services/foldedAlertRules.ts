@@ -12,12 +12,12 @@ import { BUILT_IN_ALERT_RULE_SOURCES } from './builtInAlertRules';
  */
 export type FoldedAlertRule = { folded: string; kept: string; name: string };
 
-/** Settings that may list alert rules by id: [table, column]. */
+/** Settings that may list alert rules by id: [table, column, what the operator calls it]. */
 export const ALERT_RULE_ID_FILTERS = [
-  ['ai_agents', 'triggers'],
-  ['automations', 'trigger'],
-  ['psa_connections', 'alert_ticketing'],
-  ['wisp_watches', 'params'],
+  ['ai_agents', 'triggers', 'AI agent'],
+  ['automations', 'trigger', 'automation'],
+  ['psa_connections', 'alert_ticketing', 'ticketing connection'],
+  ['wisp_watches', 'params', 'Wisp watch'],
 ] as const;
 
 const uuid = (value: string) => sql`${value}::uuid`;
@@ -38,15 +38,42 @@ export async function keptAlertRuleOf(ruleId: string): Promise<string | null> {
   return row?.kept ?? null;
 }
 
-/**
- * The device's organization at the moment an alert is written. It waits for a
- * move of the device that is under way (an organization merge, a device move)
- * and then reads the new one; the caller read `orgId` before.
- */
-export const currentDeviceOrg = (deviceId: string, orgId: string): SQL<string> =>
-  sql<string>`COALESCE((SELECT org_id FROM devices WHERE id = ${uuid(deviceId)} FOR KEY SHARE), ${uuid(orgId)})`;
+/** Longest chain of merges (A into B, B into C, …) an alert is followed through. */
+export const MERGE_CHAIN_LIMIT = 10;
 
-/** The same built-in rule in the organization a device has moved to. */
+/**
+ * For the RETURNING of an insert into `alerts`: the organization the device is
+ * in now. It waits for a move of the device that is under way, as the foreign
+ * key of the row would do right after. NULL when the caller cannot see it.
+ */
+export const deviceOrgNow = (deviceId: string): SQL<string | null> =>
+  sql<string | null>`(SELECT org_id FROM devices WHERE id = ${uuid(deviceId)} FOR KEY SHARE)`;
+
+/**
+ * Whether merges lead from one organization to the other. An alert follows only
+ * those: a device that moves to another customer leaves behind what was raised
+ * about the first one. Ask in a statement of its own, after the insert that
+ * waited: that insert's snapshot is older than the merge it waited for.
+ */
+export async function wasMergedInto(orgId: string, deviceOrgId: string | null | undefined): Promise<boolean> {
+  if (!deviceOrgId || deviceOrgId === orgId) return false;
+  const [row] = (await dbModule.db.execute(sql`
+    WITH RECURSIVE chain(org_id, hops) AS (
+      SELECT ${uuid(orgId)}, 0
+      UNION ALL
+      SELECT e.survivor_org_id, c.hops + 1 FROM chain c JOIN org_merge_events e ON e.loser_org_id = c.org_id WHERE c.hops < ${MERGE_CHAIN_LIMIT}::int
+    ) SELECT 1 AS found FROM chain WHERE org_id = ${uuid(deviceOrgId)} LIMIT 1`)) as unknown as Array<{ found: number }>;
+  return row !== undefined;
+}
+
+/** Takes an alert that was just inserted along when its organization was merged meanwhile. Same transaction as the insert. */
+export async function followMergedOrg(alertId: string, orgId: string, deviceOrgId: string | null | undefined): Promise<void> {
+  if (await wasMergedInto(orgId, deviceOrgId)) {
+    await dbModule.db.execute(sql`UPDATE alerts SET org_id = ${uuid(deviceOrgId!)} WHERE id = ${uuid(alertId)}`);
+  }
+}
+
+/** The survivor's own built-in rule of the same name, for a rule that is still the merged-away organization's. */
 export async function builtInRuleTwin(ruleId: string, orgId: string): Promise<string | null> {
   const [row] = (await dbModule.db.execute(sql`
     SELECT s.id FROM alert_rules t JOIN alert_rules s ON s.org_id = ${uuid(orgId)} AND s.name = t.name AND ${isLiveBuiltIn('s')}
@@ -61,7 +88,7 @@ const outside = <T>(fn: () => Promise<T>) => dbModule.runOutsideDbContext(() => 
  * row in a transaction of its own, which takes the partner export locks the way
  * a normal save does. The merge itself cannot do this for partner-wide
  * automations, and somebody may have saved the old id at its last moment.
- * Repeating it changes nothing. Returns the names of what could not be changed.
+ * Repeating it changes nothing. Returns what could not be changed, by kind and name.
  */
 export async function followFoldedAlertRules(event: { partnerId: string; survivorOrgId: string; rules: FoldedAlertRule[] }): Promise<string[]> {
   const left: string[] = [];
@@ -72,20 +99,20 @@ export async function followFoldedAlertRules(event: { partnerId: string; survivo
       await retryOnTransientLockError(label, () => outside(fn));
     } catch (err) {
       left.push(name);
-      console.error(`[foldedAlertRules] ${label}: "${name}" still names a combined alert rule; the tenant sweep tries again for a day:`, err);
+      console.error(`[foldedAlertRules] ${label}: ${name} still names a combined alert rule; the tenant sweep tries again for a day:`, err);
     }
   };
 
-  for (const [table, column] of ALERT_RULE_ID_FILTERS) {
+  for (const [table, column, kind] of ALERT_RULE_ID_FILTERS) {
     const [t, col] = [sql.identifier(table), sql.identifier(column)];
     let named: Array<{ id: string; name: string; folded: string; kept: string }> = [];
-    await attempt('foldedAlertRules.read', table, async () => {
+    await attempt('foldedAlertRules.read', `any ${kind}`, async () => {
       named = (await dbModule.db.execute(sql`
-        SELECT r.id, ${table === 'automations' ? sql`r.name` : sql`${`${table} `}::text || r.id::text`} AS name, m.folded, m.kept FROM ${t} r JOIN ${map} ON r.${col}::text LIKE '%' || m.folded::text || '%'
+        SELECT r.id, ${table === 'wisp_watches' ? sql`r.id::text` : sql`r.name`} AS name, m.folded, m.kept FROM ${t} r JOIN ${map} ON r.${col}::text LIKE '%' || m.folded::text || '%'
          WHERE r.org_id = ${uuid(event.survivorOrgId)} OR r.partner_id = ${uuid(event.partnerId)}`)) as unknown as typeof named;
     });
     for (const { id, name, folded, kept } of named) {
-      await attempt(`foldedAlertRules.${table}`, name, async () => {
+      await attempt(`foldedAlertRules.${table}`, `${kind} "${name}"`, async () => {
         const [previous] = table === 'automations'
           ? await dbModule.db.select().from(automations).where(eq(automations.id, id)).limit(1) : [];
         await dbModule.db.execute(sql`

@@ -52,7 +52,6 @@
  * transition can fake flapping; a doubled cooldown grows the adaptive
  * multiplier). A crash between the two loses them once, which is benign.
  */
-import { currentDeviceOrg } from './foldedAlertRules';
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, isNotNull, sql } from 'drizzle-orm';
 import { db, hasDbAccessContext, runAfterDbContextCommit, withSystemDbAccessContext } from '../db';
@@ -394,7 +393,7 @@ async function stagePendingSubjectEscalations(deviceId?: string): Promise<number
       };
       await db.insert(alerts).values({
         ownerKind: 'device',
-        id, ruleId: null, deviceId: device.id, orgId: currentDeviceOrg(device.id, device.orgId),
+        id, ruleId: null, deviceId: device.id, orgId: device.orgId,
         severity, title, message, monitorId: monitor.id, episodeId, requiresHuman: true,
         status: 'active', context: {
           source: 'monitor_recurrence', monitorId: monitor.id, episodeId,
