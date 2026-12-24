@@ -8,6 +8,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
 )
@@ -48,15 +53,17 @@ type recoveryLinks struct {
 	// leftOutFiles counts the symlink entries of manifest.Files left out:
 	// the certain ones from the start, the others as they are decided.
 	leftOutFiles int
-	// linkNames holds the last name of every symlink, folded. kept maps the
-	// real place of what this recovery restored under such a name, as a
-	// hash to save memory, to the path it was restored at: the backup can
-	// hold one place under two names, as a link and as content. keptToo has
-	// the further paths of one hash, which os.SameFile tells apart.
-	linkNames map[string]struct{}
-	kept      map[uint64]string
-	keptToo   map[uint64][]string
-	seed      maphash.Seed
+	// linkNames holds the last name of every symlink, as anySpelling gives
+	// it. kept maps the place of what this recovery restored under such a
+	// name, as a hash to save memory, to its real path: the backup can hold
+	// one place under two names, as a link and as content. keptToo has the
+	// further paths of one hash, which os.SameFile tells apart. shortNames is
+	// set if a link has a name that can be short for any other one.
+	linkNames  map[string]struct{}
+	shortNames bool
+	kept       map[uint64]string
+	keptToo    map[uint64][]string
+	seed       maphash.Seed
 	// lastParent is the folder realPath was asked for last, and where it is.
 	lastParent, lastFolder string
 	// forContent holds the links left out for what stood at their place, with
@@ -151,7 +158,9 @@ func planLinks(manifest *snapshotManifest, plan *targetPathPlan, junctions *junc
 	}
 	r.found.Same = r.samePlace
 	if err := r.each(func(l recordedLink) error {
-		r.linkNames[strings.ToLower(filepath.Base(l.dest))] = struct{}{}
+		name := filepath.Base(l.dest)
+		r.linkNames[anySpelling(name)] = struct{}{}
+		r.shortNames = r.shortNames || canBeShort(name)
 		certain, possible, err := r.found.Lookup(l.Group, l.Path)
 		if err != nil || !certain && !possible {
 			return err
@@ -189,10 +198,20 @@ func (r *recoveryLinks) restored(f manifestFile, dest string) {
 		r.linkPut(dest, false)
 		return
 	}
-	if _, ok := r.linkNames[strings.ToLower(filepath.Base(dest))]; !ok {
+	name := filepath.Base(dest)
+	if canBeShort(name) {
+		name = filepath.Base(longNames(dest))
+	}
+	if _, ok := r.linkNames[anySpelling(name)]; !ok && !r.shortNames {
 		return
 	}
-	place := r.realPlace(dest)
+	place, ok := r.realPlace(dest)
+	if !ok {
+		return
+	}
+	if real := r.realPath(dest); real != dest {
+		dest = real // A link on the way can still change.
+	}
 	if first, taken := r.kept[place]; !taken {
 		r.kept[place] = dest
 	} else if first != dest && !slices.Contains(r.keptToo[place], dest) {
@@ -206,13 +225,16 @@ func (r *recoveryLinks) restoredAt(dest string) (os.FileInfo, bool) {
 	if len(r.kept) == 0 {
 		return nil, false
 	}
-	place := r.realPlace(dest)
-	first, ok := r.kept[place]
+	a, err := os.Lstat(dest)
+	if err != nil || a.Mode()&os.ModeSymlink != 0 {
+		return nil, false
+	}
+	place, ok := r.realPlace(dest)
 	if !ok {
 		return nil, false
 	}
-	a, err := os.Lstat(dest)
-	if err != nil || a.Mode()&os.ModeSymlink != 0 {
+	first, ok := r.kept[place]
+	if !ok {
 		return nil, false
 	}
 	for _, name := range append([]string{first}, r.keptToo[place]...) {
@@ -233,9 +255,50 @@ func (r *recoveryLinks) realPath(dest string) string {
 	return filepath.Join(r.lastFolder, filepath.Base(dest))
 }
 
-// realPlace is the hash of realPath.
-func (r *recoveryLinks) realPlace(dest string) uint64 {
-	return maphash.String(r.seed, r.key(longNames(r.realPath(dest))))
+// realPlace is a hash of the folder that holds dest, whatever path leads to
+// it, and of the name there in any spelling. ok is false if there is no folder.
+func (r *recoveryLinks) realPlace(dest string) (place uint64, ok bool) {
+	path := r.realPath(dest)
+	folder, ok := folderIdentity(filepath.Dir(path))
+	if !ok {
+		return 0, false
+	}
+	name := filepath.Base(path)
+	if canBeShort(name) {
+		name = filepath.Base(longNames(path))
+	}
+	return maphash.Comparable(r.seed, struct {
+		folder [2]uint64
+		name   string
+	}{folder, anySpelling(name)}), true
+}
+
+// anySpelling gives all names that some volume takes for one the same form:
+// Windows and macOS each have their own rules for case, and macOS for
+// composed letters. It gives it to other names too, so the file itself has the
+// last word (os.SameFile).
+func anySpelling(name string) string {
+	ascii := true
+	for i := range len(name) {
+		ascii = ascii && name[i] < utf8.RuneSelf
+	}
+	if ascii {
+		return strings.ToLower(name)
+	}
+	return strings.Map(func(c rune) rune {
+		if unicode.In(c, unicode.M, unicode.Cf) {
+			return -1
+		}
+		return unicode.ToLower(unicode.ToUpper(c))
+	}, cases.Fold().String(norm.NFKD.String(name)))
+}
+
+// canBeShort reports whether name can be a short name (`PROGRA~1`), which
+// Windows gives to a file in addition to its own.
+func canBeShort(name string) bool {
+	base, _, _ := strings.Cut(name, ".")
+	_, number, found := strings.Cut(base, "~")
+	return found && len(base) <= 8 && number != "" && strings.Trim(number, "0123456789") == ""
 }
 
 // keepsContent reports whether the link f gives way to what this recovery

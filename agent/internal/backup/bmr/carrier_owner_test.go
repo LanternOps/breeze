@@ -811,6 +811,80 @@ func TestRecoveryLinks_ALinkBehindALateLink(t *testing.T) {
 	})
 }
 
+// A link that comes late gives way when another recorded link belongs behind
+// it, so that one never gets to where the late link leads. What stands there
+// is not refused for its sake, but it is judged.
+func TestRecoveryLinks_AStandingLinkWhereALateLinkLeads(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		for _, c := range []struct{ folder, link, disk, status string }{
+			{systemOwner, systemOwner, systemOwner, "completed"},
+			{fmt.Sprint(testUser), fmt.Sprint(testUser), fmt.Sprint(testUser), "completed"},
+			{fmt.Sprint(testUser), fmt.Sprint(testUser), systemOwner, "partial"},
+			{fmt.Sprint(testUser), systemOwner, systemOwner, "partial"},
+		} {
+			root := t.TempDir()
+			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+			m := ownersOnMachine(t)
+			m.folder(t, at("d1"), c.folder)
+			m.folder(t, at("d2/u"), fmt.Sprint(testUser))
+			m.folder(t, at("disk"), c.disk)
+			m.folder(t, at("his"), fmt.Sprint(testUser))
+			m.link(t, at("d2"), at("alias"), systemOwner)
+			m.link(t, at("disk"), at("d1/b"), c.link)
+			for run := 1; run <= 2; run++ {
+				res := recoverOwned(t, attested, order([]ownedEntry{
+					{path: root, mode: 0o755},
+					{path: at("d2/u"), uid: testUser, mode: 0o755},
+					{path: at("alias/u/late"), link: at("d1"), uid: 4712},
+					{path: at("d2/u/late/b"), link: at("his"), uid: testUser},
+					{path: at("d1/b/x"), content: "x", uid: -1},
+				})...)
+				if res.Status != c.status {
+					t.Fatalf("%+v, run %d: %+v", c, run, res)
+				}
+				wantLinkTo(t, at("d1/b"), at("disk"))
+				wantLinkTo(t, at("d2/u/late/b"), at("his"))
+				if c.status == "partial" {
+					wantNothingIn(t, at("disk"))
+				} else {
+					wantFile(t, at("disk/x"), "x")
+				}
+			}
+		}
+	})
+}
+
+// A late link stays one if the content it is taken for is recorded where
+// another late link leads, not at its own place.
+func TestRecoveryLinks_ALateLinkBehindALateLinkComesBack(t *testing.T) {
+	inBothOrders(t, func(t *testing.T, attested bool, order func([]ownedEntry) []ownedEntry) {
+		root := t.TempDir()
+		at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+		symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+		m := ownersOnMachine(t)
+		m.folder(t, at("d1"), systemOwner)
+		m.folder(t, at("d2/u"), fmt.Sprint(testUser))
+		m.folder(t, at("system"), systemOwner)
+		m.link(t, at("d2"), at("alias"), systemOwner)
+		for run := 1; run <= 2; run++ {
+			res := recoverOwned(t, attested, order([]ownedEntry{
+				{path: root, mode: 0o755},
+				{path: at("d2/u"), uid: testUser, mode: 0o755},
+				{path: at("alias/u/late"), link: at("d1"), uid: 4712},
+				{path: at("d2/u/late/b"), link: at("system"), uid: testUser},
+				{path: at("d1/b/x"), content: "x", uid: -1},
+			})...)
+			if res.Status != "completed" {
+				t.Fatalf("run %d: %+v", run, res)
+			}
+			wantLinkTo(t, at("d2/u/late/b"), at("system"))
+			wantFile(t, at("d1/b/x"), "x")
+			wantNothingIn(t, at("system"))
+		}
+	})
+}
+
 // An empty folder where a link comes late makes room for a file that is
 // recorded under another name of that place.
 func TestRecoveryLinks_AFileWhereALinkComesLate(t *testing.T) {

@@ -43,11 +43,7 @@ func createFolderLink(target, path string) error {
 	if err != nil {
 		return fail(err)
 	}
-	full := path
-	if len(full) >= 248 && filepath.IsAbs(full) && !strings.HasPrefix(full, `\\`) {
-		full = `\\?\` + filepath.Clean(full) // Windows before 10 (1703) needs it.
-	}
-	at, err := windows.UTF16PtrFromString(full)
+	at, err := windows.UTF16PtrFromString(longPath(path))
 	if err != nil {
 		return fail(err)
 	}
@@ -59,6 +55,33 @@ func createFolderLink(target, path string) error {
 		return fail(err)
 	}
 	return nil
+}
+
+// longPath is path in the form that has no limit of 260 characters.
+func longPath(path string) string {
+	if len(path) >= 248 && filepath.IsAbs(path) && !strings.HasPrefix(path, `\\`) {
+		return `\\?\` + filepath.Clean(path) // Windows before 10 (1703) needs it.
+	}
+	return path
+}
+
+// folderIdentity tells one folder from another, whatever path leads to it.
+func folderIdentity(path string) (id [2]uint64, ok bool) {
+	name, err := windows.UTF16PtrFromString(longPath(path))
+	if err != nil {
+		return id, false
+	}
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return id, false
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return id, false
+	}
+	return [2]uint64{uint64(info.VolumeSerialNumber), uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)}, true
 }
 
 // expandShortNames spells path with long names (`C:\PROGRA~1` is
@@ -77,7 +100,8 @@ func expandShortNames(path string) string {
 }
 
 func longPathName(path string) (string, error) {
-	from, err := windows.UTF16PtrFromString(path)
+	full := longPath(path)
+	from, err := windows.UTF16PtrFromString(full)
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +112,11 @@ func longPathName(path string) (string, error) {
 			return "", err
 		}
 		if int(n) < len(buf) {
-			return windows.UTF16ToString(buf[:n]), nil
+			long := windows.UTF16ToString(buf[:n])
+			if full != path {
+				long = strings.TrimPrefix(long, `\\?\`)
+			}
+			return long, nil
 		}
 		buf = make([]uint16, n+1)
 	}

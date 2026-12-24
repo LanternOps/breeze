@@ -76,3 +76,60 @@ func TestExpandShortNames(t *testing.T) {
 		}
 	}
 }
+
+// Windows compares names by its own table of capital letters.
+func TestAnySpelling_CapitalsOfWindows(t *testing.T) {
+	upcase := windows.NewLazySystemDLL("ntdll.dll").NewProc("RtlUpcaseUnicodeChar")
+	changed := 0
+	for c := range rune(0x10000) {
+		if c >= 0xd800 && c < 0xe000 {
+			continue
+		}
+		r, _, _ := upcase.Call(uintptr(c))
+		if up := rune(uint16(r)); up != c {
+			changed++
+			if anySpelling(string(c)) != anySpelling(string(up)) {
+				t.Errorf("%+q and %+q are one name", string(c), string(up))
+			}
+		}
+	}
+	if changed < 500 {
+		t.Fatalf("only %d letters have a capital", changed)
+	}
+}
+
+// A restored file stays when the link that belongs at its place has the short
+// name of the file, and the other way round.
+func TestRecoveryLinks_ARestoredFileStaysUnderItsShortName(t *testing.T) {
+	for _, content := range []string{"long", "short"} {
+		t.Run(content, func(t *testing.T) {
+			root := expandShortNames(t.TempDir())
+			at := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
+			symlinkOrSkip(t, "x", filepath.Join(t.TempDir(), "probe"))
+			check(t, os.MkdirAll(at("srv/42"), 0o755))
+			check(t, os.Symlink(at("srv/42"), at("cur")))
+			long := "a file with a long name.txt"
+			check(t, os.WriteFile(at("srv/42/"+long), []byte("of the machine"), 0o600))
+			from, err := windows.UTF16PtrFromString(at("srv/42/" + long))
+			check(t, err)
+			buf := make([]uint16, 512)
+			n, err := windows.GetShortPathName(from, &buf[0], uint32(len(buf)))
+			check(t, err)
+			short := filepath.Base(windows.UTF16ToString(buf[:n]))
+			if short == long {
+				t.Skip("the volume keeps no short names")
+			}
+			file, link := long, short
+			if content == "short" {
+				file, link = short, long
+			}
+			res := recoverLinks(t, false, nil, nil,
+				linkFile{path: at("cur/" + file), content: "restored"},
+				linkFile{path: at("srv/42/" + link), link: at("elsewhere")})
+			if res.Status != "completed" || !strings.Contains(linkNotes(res), at("srv/42/"+link)) {
+				t.Fatalf("%+v", res)
+			}
+			wantFile(t, at("srv/42/"+long), "restored")
+		})
+	}
+}

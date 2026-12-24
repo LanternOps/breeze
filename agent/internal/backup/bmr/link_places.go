@@ -10,20 +10,31 @@ import (
 // back can move the places of others, so only what lies behind it is found
 // again: a machine can have many links.
 type linkPlaces struct {
-	known bool // false: find all of them again
-	// at has the links by their real place. soon has those behind links that
-	// are still to come or to give way, by the place they will have then, and
-	// former those that belonged at a place before in this run.
-	at, soon, former map[string][]*recordedLink
-	folders          []*linkFolder
-	way              map[string]*wayPlace
+	known   bool // false: find all of them again
+	folders []*linkFolder
+	way     map[string]*wayPlace
+	// all has the links by every place they were found at in this run. A
+	// link that moves on stays in the lists: they can be long.
+	all map[string][]*placedLink
+}
+
+// placedLink is a recorded link and its real places, as keys of linkPlaces.
+type placedLink struct {
+	*recordedLink
+	// at is where it belongs. soon, if not "", is where it will belong when
+	// the links on the way that are still to come are there.
+	at, soon string
+	// was has the places where it belonged before, and those behind a late
+	// link: that one gives way, so nothing behind it gets there. A link that
+	// stands there is judged by this record too.
+	was []string
+	in  []string // its lists in linkPlaces.all
 }
 
 // linkFolder is a folder that links are recorded in, as they spell it.
 type linkFolder struct {
-	path     string
-	links    []*recordedLink
-	at, soon []string // the keys of the links in linkPlaces
+	path  string
+	links []*placedLink
 }
 
 // wayPlace is a place on the way to linkFolders: where a link at it leads,
@@ -35,21 +46,31 @@ type wayPlace struct {
 
 // recordedAt returns the recorded links that belong at place, a real place.
 func (r *recoveryLinks) recordedAt(place string) []*recordedLink {
-	r.knowPlaces()
-	return r.places.at[r.key(longNames(place))]
+	return r.linksOf(place, func(l *placedLink, k string) bool { return l.at == k })
 }
 
 // soonAt returns those that belong there when all links are decided.
 func (r *recoveryLinks) soonAt(place string) []*recordedLink {
-	r.knowPlaces()
-	return r.places.soon[r.key(longNames(place))]
+	return r.linksOf(place, func(l *placedLink, k string) bool { return l.soon == k })
 }
 
-// belongAt returns all of them, and those that belonged there before.
+// belongAt returns all of them, and those with a record for the place that
+// they do not get to, or left.
 func (r *recoveryLinks) belongAt(place string) []*recordedLink {
+	return r.linksOf(place, func(l *placedLink, k string) bool {
+		return l.at == k || l.soon == k || slices.Contains(l.was, k)
+	})
+}
+
+func (r *recoveryLinks) linksOf(place string, is func(l *placedLink, k string) bool) (links []*recordedLink) {
 	r.knowPlaces()
 	k := r.key(longNames(place))
-	return slices.Concat(r.places.at[k], r.places.soon[k], r.places.former[k])
+	for _, l := range r.places.all[k] {
+		if is(l, k) {
+			links = append(links, l.recordedLink)
+		}
+	}
+	return links
 }
 
 func (r *recoveryLinks) knowPlaces() {
@@ -57,8 +78,8 @@ func (r *recoveryLinks) knowPlaces() {
 	if p.known {
 		return
 	}
-	if p.at == nil {
-		p.at, p.soon, p.former = map[string][]*recordedLink{}, map[string][]*recordedLink{}, map[string][]*recordedLink{}
+	if p.all == nil {
+		p.all = map[string][]*placedLink{}
 		folders := map[string]*linkFolder{}
 		_ = r.each(func(l recordedLink) error {
 			if l.mapped {
@@ -70,7 +91,7 @@ func (r *recoveryLinks) knowPlaces() {
 				f = &linkFolder{path: path}
 				folders[path], p.folders = f, append(p.folders, f)
 			}
-			f.links = append(f.links, &l)
+			f.links = append(f.links, &placedLink{recordedLink: &l})
 			return nil
 		})
 	}
@@ -95,33 +116,12 @@ func (r *recoveryLinks) findPlaces(folders []*linkFolder) {
 		}
 		return nil
 	}
-	keys := func(folder string) []string {
-		keys := make([]string, len(f.links))
-		for i, l := range f.links {
-			keys[i] = r.key(longNames(filepath.Join(folder, filepath.Base(l.dest))))
+	add := func(l *placedLink, folder string) string {
+		k := r.key(longNames(filepath.Join(folder, filepath.Base(l.dest))))
+		if !slices.Contains(l.in, k) {
+			l.in, p.all[k] = append(l.in, k), append(p.all[k], l)
 		}
-		return keys
-	}
-	move := func(in map[string][]*recordedLink, from, to []string, moved func(l *recordedLink, from, to string)) {
-		for i, l := range f.links {
-			var a, b string
-			if from != nil {
-				a = from[i]
-			}
-			if to != nil {
-				b = to[i]
-			}
-			if a == b {
-				continue
-			}
-			if a != "" {
-				in[a] = slices.DeleteFunc(in[a], func(o *recordedLink) bool { return o == l })
-			}
-			if b != "" {
-				in[b] = append(in[b], l)
-			}
-			moved(l, a, b)
-		}
+		return k
 	}
 	// Where a link belongs can depend on the places of others, but only for
 	// soon. So that comes last, also for the folders behind a link that moved.
@@ -132,18 +132,18 @@ func (r *recoveryLinks) findPlaces(folders []*linkFolder) {
 		}
 		done[f] = true
 		folder, _ := follow(f.path, note) // As far as it goes.
-		at := keys(folder)
-		move(p.at, f.at, at, func(l *recordedLink, from, to string) {
-			if from != "" && !slices.Contains(p.former[from], l) {
-				p.former[from] = append(p.former[from], l)
+		for _, l := range f.links {
+			from := l.at
+			if l.at = add(l, folder); from == "" || from == l.at {
+				continue
 			}
-			for _, k := range []string{from, to} {
-				if w := p.way[k]; w != nil && from != "" {
+			l.wasAt(from)
+			for _, k := range []string{from, l.at} {
+				if w := p.way[k]; w != nil {
 					again = append(again, w.behind...)
 				}
 			}
-		})
-		f.at = at
+		}
 	}
 	clear(done)
 	for _, f = range again {
@@ -151,34 +151,43 @@ func (r *recoveryLinks) findPlaces(folders []*linkFolder) {
 			continue
 		}
 		done[f] = true
-		behind := false
+		behind, late := false, false
 		folder, _ := followOver(f.path, note, func(place string) (string, bool) {
-			for _, l := range p.at[r.key(longNames(place))] {
-				if r.undecided(l, place) {
-					behind = true
+			for _, l := range r.recordedAt(place) {
+				if carrier, is := r.undecided(l, place); is {
+					behind, late = true, late || !carrier
 					return l.target, true
 				}
 			}
 			return "", false
 		})
-		var soon []string
-		if behind {
-			soon = keys(folder)
+		for _, l := range f.links {
+			l.soon = ""
+			if behind {
+				if k := add(l, folder); late {
+					l.wasAt(k)
+				} else {
+					l.soon = k
+				}
+			}
 		}
-		move(p.soon, f.soon, soon, func(*recordedLink, string, string) {})
-		f.soon = soon
+	}
+}
+
+func (l *placedLink) wasAt(k string) {
+	if !slices.Contains(l.was, k) {
+		l.was = append(l.was, k)
 	}
 }
 
 // undecided reports whether the recorded link l, which belongs at place, is
-// still to come or to give way there.
-func (r *recoveryLinks) undecided(l *recordedLink, place string) bool {
+// still to come or to give way there, and whether it is a carrier or late.
+func (r *recoveryLinks) undecided(l *recordedLink, place string) (carrier, is bool) {
 	k := r.key(l.dest)
 	if c := r.carriers[k]; c != nil {
-		return c.state == notReached
+		return true, c.state == notReached
 	}
-	late := r.late[k]
-	return late != nil && !late.used && !late.standsAt(place)
+	return false, r.late[k] != nil && !l.standsAt(place)
 }
 
 // linksChanged forgets what was found out about places and links.

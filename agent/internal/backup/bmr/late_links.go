@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/breeze-rmm/agent/internal/backup/integrity"
 	"github.com/breeze-rmm/agent/internal/backup/linkcontent"
@@ -132,7 +131,7 @@ func (r *recoveryLinks) uses(f manifestFile) {
 	}
 	name := filepath.Base(dest)
 	place := filepath.Join(r.seenFolder, name)
-	switch _, named := r.linkNames[strings.ToLower(name)]; {
+	switch _, named := r.linkNames[anySpelling(name)]; {
 	case f.Kind == "symlink":
 	case named && mark(place) && f.Kind != "dir":
 		// The link would replace an empty folder, so the file does. A folder
