@@ -2755,7 +2755,6 @@
   "scripts.automationForm.actions.addAction",
   "scripts.automationForm.actions.addCondition",
   "scripts.automationForm.actions.removeAction",
-  "scripts.automationForm.actions.saveAutomation",
   "scripts.automationForm.conditionTypes.operatingSystem",
   "scripts.automationForm.cron.everyDayAtMidnight",
   "scripts.automationForm.cron.everyMinute",

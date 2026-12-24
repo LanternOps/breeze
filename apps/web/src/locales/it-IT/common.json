@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Qui solo i gruppi di dispositivi a livello di partner possono essere destinazioni.",
       "conditionRequired": "Aggiungi almeno una condizione di filtro o scegli un'altra destinazione.",
       "conditionIncompleteNext": "Completa o rimuovi la condizione «{{field}}» prima di continuare.",
-      "conditionGroupEmptyNext": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di continuare."
+      "conditionGroupEmptyNext": "Aggiungi una condizione al gruppo di condizioni vuoto o rimuovi il gruppo prima di continuare.",
+      "selectedGroups_one": "{{count}} gruppo selezionato",
+      "selectedGroups_other": "{{count}} gruppi selezionati",
+      "selectedDevices_one": "{{count}} dispositivo selezionato",
+      "selectedDevices_other": "{{count}} dispositivi selezionati"
     },
     "preview": {
       "title": "Dispositivi corrispondenti",

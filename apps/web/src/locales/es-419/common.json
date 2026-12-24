@@ -532,10 +532,10 @@
       },
       "allManaged": "Se dirige a todos los dispositivos administrados",
       "totalDevices": "total de dispositivos {{count}}",
-      "selectedDevices": "dispositivos {{count}} seleccionados",
+      "selectedDevices": "{{count}} dispositivos seleccionados",
       "searchDevices": "Buscar dispositivos…",
       "noDevices": "No se encontraron dispositivos",
-      "selectedGroups": "grupos {{count}} seleccionados",
+      "selectedGroups": "{{count}} grupos seleccionados",
       "noGroups": "No hay grupos de dispositivos disponibles",
       "deviceCount": "dispositivos {{count}}",
       "dynamic": "Dinámico",
@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Aquí solo los grupos de dispositivos de todo el socio pueden ser destinos.",
       "conditionRequired": "Agrega al menos una condición de filtro o elige otro destino.",
       "conditionIncompleteNext": "Completa o quita la condición «{{field}}» antes de continuar.",
-      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar."
+      "conditionGroupEmptyNext": "Agrega una condición al grupo de condiciones vacío o quita el grupo antes de continuar.",
+      "selectedGroups_one": "{{count}} grupo seleccionado",
+      "selectedGroups_other": "{{count}} grupos seleccionados",
+      "selectedDevices_one": "{{count}} dispositivo seleccionado",
+      "selectedDevices_other": "{{count}} dispositivos seleccionados"
     },
     "preview": {
       "title": "Dispositivos coincidentes",

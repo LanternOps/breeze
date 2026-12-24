@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useId, useMemo, useRef } from "react";
 import { Search, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
@@ -9,7 +9,7 @@ import { usePickerRows, withParams } from "./usePickerRows";
 import { useStoredName } from "./useStoredName";
 import { useDebouncedSearch } from "../../billing/shared/usePagedBillingList";
 import { ErrorState, StateRegion } from "../../shared/states";
-type EntityOption = {
+export type EntityOption = {
   id: string;
   name: string;
   extra?: string;
@@ -17,7 +17,16 @@ type EntityOption = {
 type InlineEntityPickerProps = {
   value: string;
   onChange: (id: string) => void;
-  endpoint: string;
+  /** Where the picker reads its rows. Left out when the host has them already (`items`). */
+  endpoint?: string;
+  /** The rows, read by the host, which also says how much of the list they are. */
+  items?: EntityOption[];
+  /** With `items`: what the choice is called when they do not hold it. */
+  unlistedLabel?: string;
+  id?: string;
+  testId?: string;
+  disabled?: boolean;
+  labelClassName?: string;
   /** Where one row is read by its id (`<itemEndpoint>/<id>`), to name a stored choice the list does not hold. */
   itemEndpoint?: string;
   /** The route takes `search`: the typed text goes there. Without it, every page is read and searched here. */
@@ -38,7 +47,13 @@ const defaultTransform = (items: any[]): EntityOption[] =>
 export default function InlineEntityPicker({
   value,
   onChange,
-  endpoint,
+  endpoint = "",
+  items,
+  unlistedLabel,
+  id,
+  testId,
+  disabled = false,
+  labelClassName = "text-xs font-medium text-muted-foreground",
   itemEndpoint,
   serverSearch = false,
   label,
@@ -51,6 +66,10 @@ export default function InlineEntityPicker({
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const ownId = useId();
+  const labelId = `${ownId}-label`;
+  const valueId = `${ownId}-value`;
   const transformRef = useRef(transform);
   transformRef.current = transform;
   // What was chosen here last, so that a row found by a search keeps its name after it.
@@ -59,17 +78,17 @@ export default function InlineEntityPicker({
   const typed = search.trim();
   const settled = useDebouncedSearch(search);
   const [walk, setWalk] = useState(false);
-  const base = usePickerRows(endpoint, { all: !serverSearch && walk, pageBy: "page" });
+  const base = usePickerRows(items ? null : endpoint, { all: !serverSearch && walk, pageBy: "page" });
   const baseUnread = base.rows.length === 0 && !!base.error;
   // The server is asked only for what the rows that are here cannot answer.
-  const askServer = serverSearch && typed !== "" && !base.loading && (base.partial || baseUnread);
+  const askServer = !items && serverSearch && typed !== "" && !base.loading && (base.partial || baseUnread);
   const found = usePickerRows(
     askServer && settled ? withParams(endpoint, { search: settled }) : null,
     // As many rows as the list has here. Both have the same order, so a match among the rows that
     // are here and not in this answer is one that the server does not count.
     { all: false, atLeast: base.received, pageBy: "page" },
   );
-  const baseOptions = useMemo(() => transformRef.current(base.rows), [base.rows]);
+  const baseOptions = useMemo(() => items ?? transformRef.current(base.rows), [items, base.rows]);
   const foundOptions = useMemo(() => transformRef.current(found.rows), [found.rows]);
 
   const q = typed.toLowerCase();
@@ -105,7 +124,7 @@ export default function InlineEntityPicker({
   const stored = useStoredName(unlisted ? itemEndpoint : undefined, value);
   // A route without a search is read to its end once somebody opens the picker, not before: a tab
   // that only shows a stored choice asks for one page.
-  const needsAll = !serverSearch && open;
+  const needsAll = !items && !serverSearch && open;
   useEffect(() => {
     if (needsAll) setWalk(true);
   }, [needsAll]);
@@ -137,6 +156,7 @@ export default function InlineEntityPicker({
     if (selected) return selected.name;
     if (base.loading) return i18n.t("common:states.loading");
     if (!unlisted) return placeholder;
+    if (items) return unlistedLabel ?? value;
     if (stored.status === "known") return stored.name;
     if (stored.status === "loading") return i18n.t("common:states.loading");
     if (!itemEndpoint && readingOn) return i18n.t("common:states.loading");
@@ -180,24 +200,39 @@ export default function InlineEntityPicker({
         );
   }
   return (
-    <div ref={ref} className="relative">
-      <label className="text-xs font-medium text-muted-foreground">
+    <div
+      ref={ref}
+      className="relative"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !open) return;
+        event.stopPropagation();
+        setOpen(false);
+        buttonRef.current?.focus();
+      }}
+    >
+      <span id={labelId} className={labelClassName}>
         {label}
-      </label>
+      </span>
       <div className="mt-1 flex items-center gap-1">
         <button
           type="button"
+          ref={buttonRef}
+          id={id}
+          data-testid={testId}
+          disabled={disabled}
           onClick={() => setOpen(!open)}
+          aria-labelledby={`${labelId} ${valueId}`}
           aria-haspopup="listbox"
           aria-expanded={open}
           className={cn(
             "flex w-full items-center justify-between rounded-md border bg-background px-2",
             height,
             textSize,
-            "focus:outline-hidden focus:ring-2 focus:ring-ring",
+            "focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-60",
           )}
         >
           <span
+            id={valueId}
             className={cn(
               "truncate",
               selected || unlisted ? "text-foreground" : "text-muted-foreground",
@@ -207,9 +242,10 @@ export default function InlineEntityPicker({
           </span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         </button>
-        {value && (
+        {value && !disabled && (
           <button
             type="button"
+            aria-label={`${label}: ${i18n.t("common:actions.clear")}`}
             onClick={() => {
               markDirty();
               onChange("");
@@ -231,6 +267,13 @@ export default function InlineEntityPicker({
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              // Enter in the search must not send the form around the picker.
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
+              aria-label={i18n.t(
+                "policies:configurationPolicies.featureTabs.inlineEntityPicker.search",
+              )}
               placeholder={i18n.t(
                 "policies:configurationPolicies.featureTabs.inlineEntityPicker.search",
               )}

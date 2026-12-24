@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Hier können nur partnerweite Gerätegruppen Ziele sein.",
       "conditionRequired": "Fügen Sie mindestens eine Filterbedingung hinzu oder wählen Sie ein anderes Ziel.",
       "conditionIncompleteNext": "Vervollständigen oder entfernen Sie die Bedingung „{{field}}“, bevor Sie fortfahren.",
-      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren."
+      "conditionGroupEmptyNext": "Fügen Sie der leeren Bedingungsgruppe eine Bedingung hinzu oder entfernen Sie die Gruppe, bevor Sie fortfahren.",
+      "selectedGroups_one": "{{count}} Gruppe ausgewählt",
+      "selectedGroups_other": "{{count}} Gruppen ausgewählt",
+      "selectedDevices_one": "{{count}} Gerät ausgewählt",
+      "selectedDevices_other": "{{count}} Geräte ausgewählt"
     },
     "preview": {
       "title": "Übereinstimmende Geräte",

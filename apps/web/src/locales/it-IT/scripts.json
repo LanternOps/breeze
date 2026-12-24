@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Impossibile recuperare l'automazione",
+      "fetch": "Impossibile caricare l’attività",
       "generic": "Si è verificato un errore",
-      "save": "Impossibile salvare l'automazione",
+      "save": "Impossibile salvare l’attività",
       "invalidTarget": "La destinazione dei dispositivi non è valida: {{detail}}"
     },
-    "loading": "Caricamento automazione...",
+    "loading": "Caricamento attività...",
     "breadcrumb": {
       "automations": "Attività",
-      "new": "Nuova automazione",
-      "edit": "Modifica automazione"
+      "new": "Nuova attività",
+      "edit": "Modifica attività"
     },
     "title": {
-      "create": "Crea automazione",
-      "edit": "Modifica automazione"
+      "create": "Crea attività",
+      "edit": "Modifica attività"
     },
     "description": {
-      "create": "Crea un workflow automatizzato con trigger, condizioni e azioni.",
-      "edit": "Modifica la configurazione dell'automazione."
+      "create": "Crea un’attività con un trigger, condizioni e azioni.",
+      "edit": "Modifica cosa fa l’attività e quando viene eseguita."
     },
     "managed": {
       "title": "Gestita da un agente AI",
-      "description": "Questa automazione è gestita dal suo agente AI. Configura l’agente anziché questa automazione."
+      "description": "Questa attività è gestita dal suo agente AI. Configura invece l’agente."
     },
     "actions": {
-      "create": "Crea automazione",
+      "create": "Crea attività",
       "saveChanges": "Salva modifiche",
       "backToAutomations": "Torna ai lavori"
-    }
+    },
+    "saved": "Attività «{{name}}» salvata"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "Il valore è obbligatorio",
-      "nameRequired": "Il nome dell'automazione è obbligatorio",
+      "nameRequired": "Il nome dell’attività è obbligatorio",
       "actionRequired": "È richiesta almeno un'azione",
       "failureChannelRequired": "«Interrompi e notifica» richiede un canale. Scegline uno o seleziona un’altra opzione qui sopra."
     },
@@ -144,7 +145,7 @@
       "meaning": "Conta come non riuscita solo un’azione che non può essere avviata o inviata; un’azione saltata per una finestra di manutenzione, un sistema non supportato o una versione già aggiornata non conta, e ciò che un’azione fa in seguito sul dispositivo non interrompe nulla e non avvisa nessuno."
     },
     "actions": {
-      "saveAutomation": "Salva automazione",
+      "saveAutomation": "Salva attività",
       "copyUrl": "Copia URL",
       "addCondition": "Aggiungi condizione",
       "addAction": "Aggiungi azione",
@@ -153,12 +154,12 @@
     "scope": {
       "title": "Ambito",
       "allOrganizations": "Tutte le organizzazioni",
-      "partnerWide": "(automazione a livello di partner)",
+      "partnerWide": "(attività a livello di partner)",
       "organizationOnly": "Solo questa organizzazione",
       "orgUnset": "Prima di salvare, scegli l’organizzazione a cui appartiene questa attività."
     },
     "fields": {
-      "name": "Nome automazione",
+      "name": "Nome dell’attività",
       "cronExpression": "Espressione cron",
       "eventType": "Tipo di evento",
       "webhookUrl": "URL webhook",
@@ -223,7 +224,10 @@
     "partnerTargetBlocked": "Questa automazione a livello di partner ha come destinazione dispositivi specifici o gruppi di dispositivi di un'organizzazione, il che non è supportato. Rimuovili o cambia la destinazione in Tutti i dispositivi, nei gruppi di dispositivi del partner o in un filtro avanzato prima di salvare.",
     "groupsTargetEmpty": "Seleziona almeno un gruppo di dispositivi o cambia la destinazione in Tutti i dispositivi o in un filtro avanzato prima di salvare.",
     "channels": {
-      "loadFailed": "Impossibile caricare i canali di notifica."
+      "loadFailed": "Impossibile caricare i canali di notifica.",
+      "removedAction": "Questo canale di notifica non esiste più. Scegline un altro o rimuovi l’azione prima di salvare.",
+      "removedFailure": "Questo canale di notifica non esiste più. Scegline un altro prima di salvare.",
+      "removedOther": "Non esiste più: rimuovilo prima di salvare."
     },
     "lists": {
       "reading": "Lettura di altre voci: finora {{shown}} di {{total}}.",
@@ -240,9 +244,9 @@
       "hoursAgo": "{{count}} h fa",
       "daysAgo": "{{count}} g fa"
     },
-    "title": "Automazioni",
-    "summary": "{{shown}} di {{total}} automazioni",
-    "searchPlaceholder": "Cerca automazioni...",
+    "title": "Attività",
+    "summary": "{{shown}} di {{total}} attività",
+    "searchPlaceholder": "Cerca attività...",
     "filters": {
       "allTriggers": "Tutti i trigger",
       "allStatus": "Tutti gli stati",
@@ -259,7 +263,7 @@
       "trigger": "Trigger",
       "lastRun": "Ultima esecuzione"
     },
-    "empty": "Nessuna automazione trovata. Prova a modificare la ricerca o i filtri.",
+    "empty": "Nessuna attività trovata. Prova a modificare la ricerca o i filtri.",
     "read": {
       "reading": "Lettura delle attività: finora {{read}} di {{total}}.",
       "limit": "Le {{read}} attività modificate più di recente, su {{total}}. Ricerca, schede e filtri cercano solo in queste.",
@@ -271,19 +275,29 @@
       "emptySoFar": "Nessun risultato nelle {{read}} attività lette finora. Il resto è ancora in lettura.",
       "emptyPart": "Nessun risultato nelle {{read}} attività lette. Può essercene uno nelle altre."
     },
-    "partnerWideTitle": "Automazione a livello di partner - si applica a ogni organizzazione",
+    "partnerWideTitle": "Attività a livello di partner: si applica a ogni organizzazione",
     "allOrgs": "A livello di partner",
     "managedByAgent": "Gestita da un agente AI",
-    "managedByAgentHint": "Questa automazione è gestita dal suo agente AI. Configura l’agente anziché questa automazione.",
+    "managedByAgentHint": "Questa attività è gestita dal suo agente AI. Configura invece l’agente.",
     "never": "Mai",
     "actions": {
       "runNow": "Esegui ora",
-      "runHistory": "Cronologia esecuzioni"
+      "runHistory": "Cronologia esecuzioni",
+      "runNowNamed": "Esegui «{{name}}» ora",
+      "editNamed": "Modifica «{{name}}»",
+      "moreNamed": "Altre azioni per «{{name}}»",
+      "enabledNamed": "«{{name}}» è abilitata"
     },
     "pagination": {
       "showing": "Visualizzazione da {{start}} a {{end}} di {{total}}",
       "page": "Pagina {{page}} di {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} altre spostate in Flussi",
+    "movedToFlows_one": "{{formatted}} altra spostata in Flussi",
+    "movedToFlows_other": "{{formatted}} altre spostate in Flussi",
+    "managedByAgents": "{{formatted}} altre gestite da agenti AI",
+    "managedByAgents_one": "{{formatted}} altra gestita da un agente AI",
+    "managedByAgents_other": "{{formatted}} altre gestite da agenti AI"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -412,30 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Automazione senza titolo"
+      "untitled": "Attività senza titolo"
     },
     "errors": {
-      "fetch": "Impossibile recuperare le automazioni",
+      "fetch": "Impossibile caricare le attività",
       "generic": "Si è verificato un errore",
-      "run": "Impossibile eseguire l'automazione",
-      "enable": "Impossibile abilitare l'automazione",
-      "disable": "Impossibile disabilitare l'automazione",
-      "delete": "Impossibile eliminare l'automazione"
+      "run": "Impossibile eseguire l’attività",
+      "enable": "Impossibile abilitare l’attività",
+      "disable": "Impossibile disabilitare l’attività",
+      "delete": "Impossibile eliminare l’attività"
     },
-    "loading": "Caricamento automazioni...",
+    "loading": "Caricamento attività...",
     "refreshFailed": "Non è stato possibile rileggere l’elenco. Mostra le attività com’erano prima.",
     "link": {
       "missing": "L’attività di questo link non è qui. È stata eliminata, appartiene a un monitor oppure non hai accesso.",
       "failed": "Non è stato possibile leggere l’attività di questo link."
     },
     "title": "Attività",
-    "description": "Automazioni pianificate, su richiesta, via webhook e basate su eventi.",
+    "description": "Attività pianificate, su richiesta, via webhook e basate su eventi.",
     "actions": {
-      "new": "Nuova automazione",
+      "new": "Nuova attività",
       "deleting": "Eliminazione..."
     },
     "deleteDialog": {
-      "title": "Elimina automazione",
+      "title": "Elimina attività",
       "confirmPrefix": "Vuoi davvero eliminare",
       "confirmSuffix": "Questa azione non può essere annullata."
     },
@@ -453,6 +467,11 @@
       "view": "Visualizza esecuzione",
       "noAnswer": "Nessuna risposta per l’esecuzione di “{{name}}”. Potrebbe essere stata avviata: controlla la cronologia delle esecuzioni prima di eseguirla di nuovo.",
       "viewHistory": "Visualizza cronologia esecuzioni"
+    },
+    "toast": {
+      "enabled": "«{{name}}» abilitata",
+      "disabled": "«{{name}}» disabilitata",
+      "deleted": "«{{name}}» eliminata"
     }
   },
   "executionDetails": {

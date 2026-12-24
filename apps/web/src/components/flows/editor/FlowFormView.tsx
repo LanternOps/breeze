@@ -52,7 +52,7 @@ const logPickerError = (reason: unknown) => console.error('[FlowFormView] could 
 export function FlowFormView({ values, onChange, partnerWide, issues, readOnly = false, orgId, orgName, onListsFailedChange }: FlowFormViewProps) {
   const { t } = useTranslation('flows');
   const { t: ts } = useTranslation('scripts');
-  const { rows: scriptRows, failed: scriptsFailed } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
+  const { rows: scriptRows, failed: scriptsFailed, loaded: scriptsLoaded } = useFlowLookup('scripts', true, logPickerError, orgId ?? null);
   const { rows: channelRows, failed: channelsFailed } = useFlowLookup('channels', true, logPickerError, orgId ?? null);
   const scripts = nameWithOrg(scriptRows, orgId ? undefined : orgName);
   const channels = nameWithOrg(channelRows, orgId ? undefined : orgName);
@@ -142,7 +142,7 @@ export function FlowFormView({ values, onChange, partnerWide, issues, readOnly =
         />
       )}
 
-      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} channels={channels} readOnly={readOnly} />
+      <ActionsSection actions={values.actions} onChange={setActions} scripts={scripts} scriptsLoaded={scriptsLoaded} channels={channels} readOnly={readOnly} />
 
       {values.actions.some((a) => a.type === 'run_script') && (
         <OnFailureSection onFailure={values.onFailure} onChange={(onFailure) => onChange({ ...values, onFailure })} channels={channels} readOnly={readOnly} />

@@ -532,7 +532,7 @@
       },
       "allManaged": "Cible tous les appareils gérés",
       "totalDevices": "{{count}} appareils au total",
-      "selectedDevices": "{{count}} dispositifs sélectionnés",
+      "selectedDevices": "{{count}} appareils sélectionnés",
       "searchDevices": "Rechercher des appareils...",
       "noDevices": "Aucun appareil trouvé",
       "selectedGroups": "{{count}} groupes sélectionnés",
@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Seuls les groupes d'appareils à l'échelle du partenaire peuvent être des cibles ici.",
       "conditionRequired": "Ajoutez au moins une condition de filtre ou choisissez une autre cible.",
       "conditionIncompleteNext": "Complétez ou supprimez la condition « {{field}} » avant de continuer.",
-      "conditionGroupEmptyNext": "Ajoutez une condition au groupe de conditions vide ou supprimez le groupe avant de continuer."
+      "conditionGroupEmptyNext": "Ajoutez une condition au groupe de conditions vide ou supprimez le groupe avant de continuer.",
+      "selectedGroups_one": "{{count}} groupe sélectionné",
+      "selectedGroups_other": "{{count}} groupes sélectionnés",
+      "selectedDevices_one": "{{count}} appareil sélectionné",
+      "selectedDevices_other": "{{count}} appareils sélectionnés"
     },
     "preview": {
       "title": "Dispositifs de correspondance",

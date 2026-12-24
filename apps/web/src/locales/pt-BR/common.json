@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Aqui, apenas grupos de dispositivos de todo o parceiro podem ser alvos.",
       "conditionRequired": "Adicione pelo menos uma condição de filtro ou escolha outro destino.",
       "conditionIncompleteNext": "Conclua ou remova a condição \"{{field}}\" antes de continuar.",
-      "conditionGroupEmptyNext": "Adicione uma condição ao grupo de condições vazio ou remova o grupo antes de continuar."
+      "conditionGroupEmptyNext": "Adicione uma condição ao grupo de condições vazio ou remova o grupo antes de continuar.",
+      "selectedGroups_one": "{{count}} grupo selecionado",
+      "selectedGroups_other": "{{count}} grupos selecionados",
+      "selectedDevices_one": "{{count}} dispositivo selecionado",
+      "selectedDevices_other": "{{count}} dispositivos selecionados"
     },
     "preview": {
       "title": "Dispositivos correspondentes",

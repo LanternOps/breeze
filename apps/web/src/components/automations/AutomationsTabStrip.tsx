@@ -32,25 +32,34 @@ function useCurrentPath(initialPath: string): string {
 
 // Standalone Jobs that have not moved to Flows. `null` = unknown (request
 // failed or the API predates the field): the tab then renders no count.
+/** Told by the Jobs page after it deleted or moved a job: the number on the tab is read again. */
+export const JOBS_CHANGED_EVENT = 'breeze:jobs-changed';
+
 function useNotMovedJobCount(): number | null {
   const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    let latest = 0;
+    const read = async () => {
+      const mine = ++latest;
       try {
         const response = await fetchWithAuth('/automations?limit=1');
         if (!response.ok) return;
         const body = (await response.json()) as JobCountsResponse;
         const value = body?.jobCounts?.notMoved;
-        if (!cancelled && typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+        if (!cancelled && mine === latest && typeof value === 'number' && Number.isFinite(value) && value >= 0) {
           setCount(value);
         }
       } catch {
         // A missing count is cosmetic; the tabs still navigate.
       }
-    })();
+    };
+    void read();
+    const again = () => void read();
+    window.addEventListener(JOBS_CHANGED_EVENT, again);
     return () => {
       cancelled = true;
+      window.removeEventListener(JOBS_CHANGED_EVENT, again);
     };
   }, []);
   return count;

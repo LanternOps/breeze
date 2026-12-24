@@ -56,7 +56,7 @@
       "binding_drift": "Pausado porque um script ou destino pré-aprovado mudou.",
       "delegator_inactive": "Pausado porque a pessoa em nome de quem ele é executado não está mais ativa.",
       "org_merged": "Pausado porque a organização foi mesclada.",
-      "event_dispatch_not_durable": "Pausado porque a entrega de eventos não é durável neste servidor."
+      "event_dispatch_not_durable": "Pausado porque este servidor não está configurado para entregar todos os eventos de forma confiável."
     }
   },
   "trigger": {
@@ -148,7 +148,8 @@
       },
       "offlineQueue": "Dispositivos offline: enfileirados",
       "offlineSkip": "Dispositivos offline: ignorados",
-      "alert": "Gravidade {{severity}}"
+      "alert": "Gravidade {{severity}}",
+      "scriptUnknown": "Um script que foi excluído ou que você não pode ver"
     }
   },
   "issues": {
@@ -206,7 +207,7 @@
     },
     "eventScope": "Fluxos por evento reagem aos eventos da plataforma, seja qual for a causa, inclusive ações de pessoas, de outros fluxos ou de automações. Confira o filtro do gatilho antes de ativar.",
     "missingPermissions": "Faltam a você permissões de que as etapas deste fluxo precisam:",
-    "eventNotDurable": "A entrega de eventos não é durável neste servidor, então fluxos por evento não podem ser ativados no momento.",
+    "eventNotDurable": "Este servidor não está configurado para entregar todos os eventos de forma confiável, então um fluxo que começa por um evento não pode ser ativado no momento.",
     "confirm": "Ativar fluxo",
     "tier3Heading": "Etapas que precisam de aprovação",
     "noTier3": "Nenhuma etapa deste fluxo precisa de aprovação.",
@@ -393,7 +394,8 @@
     "runStarted": "Execução iniciada",
     "runCancelled": "Execução cancelada",
     "draftSaved": "Rascunho salvo",
-    "draftDeleted": "Rascunho excluído"
+    "draftDeleted": "Rascunho excluído",
+    "saved": "Fluxo salvo"
   },
   "disable": {
     "title_one": "Desativar fluxo",

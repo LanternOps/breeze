@@ -143,7 +143,7 @@ export default function FlowsPage() {
               href="/flows/new"
               data-testid="flows-new"
             >
-              {t('scripts:automationsPage.actions.new')}
+              {t('flowEditor.titleNew')}
             </a>
           )}
         </div>

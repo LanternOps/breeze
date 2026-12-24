@@ -4,12 +4,13 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { pickEntity } from '../../configurationPolicies/featureTabs/entityPickerTestUtils';
 import { compileFlowForm, triggersAllowTriggerDevice, type FlowFormTarget, type FlowFormTrigger, type FlowFormValues } from '@breeze/shared';
 import { CHANNEL, MockDeviceTargetSelector, SCRIPT } from './formTestUtils';
 
 vi.mock('../../filters/DeviceTargetSelector', () => ({ DeviceTargetSelector: MockDeviceTargetSelector }));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
-vi.mock('../../../stores/auth', () => ({ fetchWithAuth }));
+vi.mock('../../../stores/auth', async (original) => ({ ...(await original<object>()), fetchWithAuth }));
 
 import { FlowFormView, targetForTriggers } from './FlowFormView';
 import { resetFlowLookups } from '../flowLookups';
@@ -60,8 +61,7 @@ describe('FlowFormView', () => {
     fireEvent.change(screen.getByTestId('flow-form-name'), { target: { value: 'Nightly cleanup' } });
     fireEvent.change(screen.getByTestId('flow-form-trigger-0-cron'), { target: { value: '30 3 * * 1' } });
     fireEvent.click(screen.getByTestId('mock-target-groups'));
-    await waitFor(() => expect(screen.getByTestId('flow-form-action-0-script')).toHaveTextContent('Cleanup'));
-    fireEvent.change(screen.getByTestId('flow-form-action-0-script'), { target: { value: SCRIPT } });
+    await pickEntity(screen.getByTestId('flow-form-action-0-script'), 'Cleanup');
     fireEvent.change(screen.getByTestId('flow-form-action-0-offline'), { target: { value: 'skip' } });
     await waitFor(() => expect(screen.getByTestId('flow-form-onfailure-notify')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('flow-form-onfailure-notify'));

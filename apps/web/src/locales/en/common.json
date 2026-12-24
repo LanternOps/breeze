@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Only partner-wide device groups can be targets here.",
       "conditionRequired": "Add at least one filter condition, or choose another target.",
       "conditionIncompleteNext": "Finish or remove the \"{{field}}\" condition before continuing.",
-      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing."
+      "conditionGroupEmptyNext": "Add a condition to the empty condition group, or remove the group, before continuing.",
+      "selectedGroups_one": "{{count}} group selected",
+      "selectedGroups_other": "{{count}} groups selected",
+      "selectedDevices_one": "{{count}} device selected",
+      "selectedDevices_other": "{{count}} devices selected"
     },
     "preview": {
       "title": "Matching Devices",

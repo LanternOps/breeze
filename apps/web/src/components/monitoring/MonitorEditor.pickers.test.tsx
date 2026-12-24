@@ -1,6 +1,7 @@
 import '@/lib/i18n';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { entityChoices, pickedEntity } from '../configurationPolicies/featureTabs/entityPickerTestUtils';
 import MonitorEditor from './MonitorEditor';
 import { fetchWithAuth } from '../../stores/auth';
 
@@ -69,7 +70,7 @@ beforeEach(() => {
   });
 });
 
-const scriptSelect = () => document.getElementById('action-0-script') as HTMLSelectElement;
+const scriptSelect = () => document.getElementById('action-0-script')!;
 const softwareSelect = () => document.getElementById('action-1-catalog') as HTMLSelectElement;
 const agentSelect = () => screen.getByTestId('monitor-editor-ai-agent') as HTMLSelectElement;
 const shown = (select: HTMLSelectElement) => select.selectedOptions[0]?.textContent;
@@ -87,17 +88,17 @@ async function save() {
 describe('MonitorEditor pickers (#14905)', () => {
   it('offers the second page of scripts and of software, and names what is stored', async () => {
     await open();
-    await waitFor(() => expect(shown(scriptSelect())).toBe('Script 120'));
+    await waitFor(() => expect(pickedEntity(scriptSelect())).toBe('Script 120'));
     await waitFor(() => expect(shown(softwareSelect())).toBe('Title 120'));
     await waitFor(() => expect(shown(agentSelect())).toBe('Triage bot'));
-    expect(scriptSelect().options).toHaveLength(121);
+    expect(entityChoices(scriptSelect())).toHaveLength(120);
     expect(softwareSelect().options).toHaveLength(121);
   });
 
   it('keeps showing the id of values that are in no list, and saves them unchanged', async () => {
     answers = { scripts: () => json({ data: [] }), software: () => json({ data: [] }), agents: () => json({ data: [] }) };
     await open();
-    await waitFor(() => expect(shown(scriptSelect())).toBe(SCRIPT));
+    await waitFor(() => expect(pickedEntity(scriptSelect())).toBe(SCRIPT));
     expect(shown(softwareSelect())).toBe(SOFTWARE);
     expect(shown(agentSelect())).toBe(AGENT);
     await save();
@@ -105,7 +106,7 @@ describe('MonitorEditor pickers (#14905)', () => {
   });
 
   it.each([
-    ['scripts', 'monitor-editor-scripts', () => shown(scriptSelect()), SCRIPT, 'Script 120'],
+    ['scripts', 'monitor-editor-scripts', () => pickedEntity(scriptSelect()), SCRIPT, 'Script 120'],
     ['software', 'monitor-editor-software', () => shown(softwareSelect()), SOFTWARE, 'Title 120'],
     ['agents', 'monitor-editor-ai-agents', () => shown(agentSelect()), AGENT, 'Triage bot'],
   ] as const)('a failed read of %s is said at the field, with Retry', async (key, testId, label, stored, name) => {

@@ -65,7 +65,7 @@ describe('leaving the monitor editor', () => {
   });
 
   it('a created monitor leaves without a question', async () => {
-    vi.mocked(navigateTo).mockImplementation(async () => { back(); });
+    vi.mocked(navigateTo).mockImplementation(async () => { back(); return 'soft'; });
     render(<MonitorEditor />);
     rename('New one');
     fireEvent.click(screen.getByTestId('monitor-editor-save'));
@@ -74,7 +74,7 @@ describe('leaving the monitor editor', () => {
   });
 
   it('a monitor deleted with unsaved changes leaves without a question, and the Delete question named its policy', async () => {
-    vi.mocked(navigateTo).mockImplementation(async () => { back(); });
+    vi.mocked(navigateTo).mockImplementation(async () => { back(); return 'soft'; });
     render(<MonitorEditor monitorId="m1" />);
     await screen.findByTestId('monitor-editor-name');
     rename('Renamed');

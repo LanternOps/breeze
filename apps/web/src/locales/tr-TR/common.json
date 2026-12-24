@@ -544,7 +544,11 @@
       "savedGroupNotPartnerWide": "Burada yalnızca iş ortağı genelindeki cihaz grupları hedef olabilir.",
       "conditionRequired": "En az bir filtre koşulu ekleyin veya başka bir hedef seçin.",
       "conditionIncompleteNext": "Devam etmeden önce \"{{field}}\" koşulunu tamamlayın veya kaldırın.",
-      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın."
+      "conditionGroupEmptyNext": "Devam etmeden önce boş koşul grubuna bir koşul ekleyin veya grubu kaldırın.",
+      "selectedGroups_one": "{{count}} grup seçildi",
+      "selectedGroups_other": "{{count}} grup seçildi",
+      "selectedDevices_one": "{{count}} cihaz seçildi",
+      "selectedDevices_other": "{{count}} cihaz seçildi"
     },
     "preview": {
       "title": "Eşleşen Cihazlar",

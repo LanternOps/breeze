@@ -1,34 +1,35 @@
 {
   "automationEditPage": {
     "errors": {
-      "fetch": "Failed to fetch automation",
+      "fetch": "Failed to load the job",
       "generic": "An error occurred",
-      "save": "Failed to save automation",
+      "save": "Failed to save the job",
       "invalidTarget": "The device target is invalid: {{detail}}"
     },
-    "loading": "Loading automation...",
+    "loading": "Loading job...",
     "breadcrumb": {
       "automations": "Jobs",
-      "new": "New Automation",
-      "edit": "Edit Automation"
+      "new": "New job",
+      "edit": "Edit job"
     },
     "title": {
-      "create": "Create Automation",
-      "edit": "Edit Automation"
+      "create": "Create job",
+      "edit": "Edit job"
     },
     "description": {
-      "create": "Build an automated workflow with triggers, conditions, and actions.",
-      "edit": "Modify the automation configuration."
+      "create": "Build a job with a trigger, conditions and actions.",
+      "edit": "Change what the job does and when it runs."
     },
     "managed": {
       "title": "Managed by AI agent",
-      "description": "This automation is maintained by its AI agent. Configure the agent instead."
+      "description": "This job is maintained by its AI agent. Configure the agent instead."
     },
     "actions": {
-      "create": "Create Automation",
+      "create": "Create job",
       "saveChanges": "Save Changes",
       "backToAutomations": "Back to Jobs"
-    }
+    },
+    "saved": "Job “{{name}}” saved"
   },
   "automationForm": {
     "cron": {
@@ -62,7 +63,7 @@
     },
     "validation": {
       "valueRequired": "Value is required",
-      "nameRequired": "Automation name is required",
+      "nameRequired": "Job name is required",
       "actionRequired": "At least one action is required",
       "failureChannelRequired": "“Stop & Notify” needs a channel. Choose one, or pick another option above."
     },
@@ -144,7 +145,7 @@
       "meaning": "Only an action that cannot be started or sent counts as failed; one skipped for a maintenance window, an unsupported system or an already current version does not, and what an action does on the device afterwards stops nothing and notifies nobody."
     },
     "actions": {
-      "saveAutomation": "Save automation",
+      "saveAutomation": "Save job",
       "copyUrl": "Copy URL",
       "addCondition": "Add Condition",
       "addAction": "Add Action",
@@ -153,12 +154,12 @@
     "scope": {
       "title": "Scope",
       "allOrganizations": "All organizations",
-      "partnerWide": "(partner-wide automation)",
+      "partnerWide": "(partner-wide job)",
       "organizationOnly": "This organization only",
       "orgUnset": "Choose the organization this job belongs to before saving."
     },
     "fields": {
-      "name": "Automation name",
+      "name": "Job name",
       "actionType": "Action type",
       "cronExpression": "Cron Expression",
       "eventType": "Event Type",
@@ -223,7 +224,10 @@
     "partnerTargetBlocked": "This partner-wide automation targets specific devices or an organization's device groups, which is not supported. Remove them, or change the target to All Devices, the partner's device groups or an Advanced Filter, before saving.",
     "groupsTargetEmpty": "Select at least one device group, or change the target to All Devices or an Advanced Filter, before saving.",
     "channels": {
-      "loadFailed": "The notification channels could not be loaded."
+      "loadFailed": "The notification channels could not be loaded.",
+      "removedAction": "This notification channel no longer exists. Choose another one or remove the action before you save.",
+      "removedFailure": "This notification channel no longer exists. Choose another one before you save.",
+      "removedOther": "No longer exists: remove it before you save."
     },
     "lists": {
       "reading": "More entries are being read: {{shown}} of {{total}} so far.",
@@ -240,9 +244,9 @@
       "hoursAgo": "{{count}}h ago",
       "daysAgo": "{{count}}d ago"
     },
-    "title": "Automations",
-    "summary": "{{shown}} of {{total}} automations",
-    "searchPlaceholder": "Search automations...",
+    "title": "Jobs",
+    "summary": "{{shown}} of {{total}} jobs",
+    "searchPlaceholder": "Search jobs...",
     "filters": {
       "allTriggers": "All Triggers",
       "allStatus": "All Status",
@@ -259,7 +263,7 @@
       "trigger": "Trigger",
       "lastRun": "Last Run"
     },
-    "empty": "No automations found. Try adjusting your search or filters.",
+    "empty": "No jobs found. Try adjusting your search or filters.",
     "read": {
       "reading": "Reading the jobs: {{read}} of {{total}} so far.",
       "limit": "The {{read}} of {{total}} jobs that were changed last. Search, tabs and filters look only in these.",
@@ -271,19 +275,29 @@
       "emptySoFar": "No match in the {{read}} jobs read so far. The rest is still being read.",
       "emptyPart": "No match in the {{read}} jobs that were read. There can be one in the others."
     },
-    "partnerWideTitle": "Partner-wide automation — applies to every organization",
+    "partnerWideTitle": "Partner-wide job: applies to every organization",
     "allOrgs": "Partner-wide",
     "managedByAgent": "Managed by AI agent",
-    "managedByAgentHint": "This automation is maintained by its AI agent. Configure the agent instead.",
+    "managedByAgentHint": "This job is maintained by its AI agent. Configure the agent instead.",
     "never": "Never",
     "actions": {
       "runNow": "Run now",
-      "runHistory": "Run History"
+      "runHistory": "Run History",
+      "runNowNamed": "Run “{{name}}” now",
+      "editNamed": "Edit “{{name}}”",
+      "moreNamed": "More actions for “{{name}}”",
+      "enabledNamed": "“{{name}}” is enabled"
     },
     "pagination": {
       "showing": "Showing {{start}} to {{end}} of {{total}}",
       "page": "Page {{page}} of {{total}}"
-    }
+    },
+    "movedToFlows": "{{formatted}} more moved to Flows",
+    "movedToFlows_one": "{{formatted}} more moved to Flows",
+    "movedToFlows_other": "{{formatted}} more moved to Flows",
+    "managedByAgents": "{{formatted}} more managed by AI agents",
+    "managedByAgents_one": "{{formatted}} more managed by an AI agent",
+    "managedByAgents_other": "{{formatted}} more managed by AI agents"
   },
   "automationRunHistory": {
     "relativeTime": {
@@ -412,30 +426,30 @@
   },
   "automationsPage": {
     "fallback": {
-      "untitled": "Untitled Automation"
+      "untitled": "Untitled job"
     },
     "errors": {
-      "fetch": "Failed to fetch automations",
+      "fetch": "Failed to load the jobs",
       "generic": "An error occurred",
-      "run": "Failed to run automation",
-      "enable": "Failed to enable automation",
-      "disable": "Failed to disable automation",
-      "delete": "Failed to delete automation"
+      "run": "Failed to run the job",
+      "enable": "Failed to enable the job",
+      "disable": "Failed to disable the job",
+      "delete": "Failed to delete the job"
     },
-    "loading": "Loading automations...",
+    "loading": "Loading jobs...",
     "refreshFailed": "The list could not be read again. It shows the jobs as they were before.",
     "link": {
       "missing": "The job in this link is not here. It was deleted, belongs to a monitor, or you have no access to it.",
       "failed": "The job in this link could not be read."
     },
     "title": "Jobs",
-    "description": "Scheduled, on-demand, webhook and event-driven automations.",
+    "description": "Scheduled, on-demand, webhook and event-driven jobs.",
     "actions": {
-      "new": "New Automation",
+      "new": "New job",
       "deleting": "Deleting..."
     },
     "deleteDialog": {
-      "title": "Delete Automation",
+      "title": "Delete job",
       "confirmPrefix": "Are you sure you want to delete",
       "confirmSuffix": "This action cannot be undone."
     },
@@ -453,6 +467,11 @@
       "view": "View run",
       "noAnswer": "No answer came back for the run of “{{name}}”. It may have started: check its run history before you run it again.",
       "viewHistory": "View run history"
+    },
+    "toast": {
+      "enabled": "“{{name}}” enabled",
+      "disabled": "“{{name}}” disabled",
+      "deleted": "“{{name}}” deleted"
     }
   },
   "executionDetails": {
