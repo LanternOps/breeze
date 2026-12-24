@@ -80,9 +80,14 @@ export default function SecurityScanManager() {
     setSelectionMode(mode);
     if (mode === "single") setSelectedIds((ids) => ids.slice(0, 1));
   };
+  // A chosen device can leave the list, and then it cannot be unticked. Until the list is
+  // read it is not known which ones did: the choice stays whole, and no scan starts.
+  const optionsKnown = !["loading", "stale", "error"].includes(deviceOptions.state);
+  const optionIds = new Set(deviceOptions.options.map((device) => device.id));
+  const chosenIds = optionsKnown ? selectedIds.filter((id) => optionIds.has(id)) : selectedIds;
   const startScan = async () => {
-    if (selectedIds.length === 0) return;
-    const deviceIds = selectedIds;
+    if (!optionsKnown || chosenIds.length === 0) return;
+    const deviceIds = chosenIds;
     const names = new Map(
       deviceOptions.options.map((device) => [device.id, deviceDisplayLabel(device.displayName, device.hostname)]),
     );
@@ -265,7 +270,7 @@ export default function SecurityScanManager() {
             </h3>
             <p className="text-sm text-muted-foreground">
               {t("securitySecurityScanManager.devicesSelected", {
-                count: selectedIds.length,
+                count: chosenIds.length,
               })}
             </p>
           </div>
@@ -358,7 +363,7 @@ export default function SecurityScanManager() {
               <button
                 type="button"
                 onClick={startScan}
-                disabled={selectedIds.length === 0 || runningScan}
+                disabled={!optionsKnown || chosenIds.length === 0 || runningScan}
                 className="inline-flex items-center gap-2 rounded-md border bg-background px-4 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {runningScan ? (
@@ -408,7 +413,17 @@ export default function SecurityScanManager() {
       </div>
 
       <StateRegion label={t("securitySecurityScanManager.scanHistory")} className="space-y-6">
-      {history.error ? (
+      {history.scans !== null && history.error && (
+        <ReadFailed
+          variant="warning"
+          message={t("common:stateParts.error.refreshFailed")}
+          onRetry={history.reload}
+          retrying={history.loading}
+          testId="security-scan-history-stale"
+          retryTestId="security-scan-history-stale-retry"
+        />
+      )}
+      {history.scans === null && history.error ? (
         <LoadErrorState
           error={history.error}
           onRetry={history.reload}

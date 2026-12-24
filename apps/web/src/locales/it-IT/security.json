@@ -359,7 +359,15 @@
     "huntressOpenIncidents": "Incidenti Huntress aperti",
     "loadingEDRPosture": "Caricamento postura EDR...",
     "sentineloneActiveThreats": "Minacce SentinelOne attive",
-    "sentineloneAgents": "Agent SentinelOne"
+    "sentineloneAgents": "Agent SentinelOne",
+    "highOrCriticalCount_one": "{{count}} alta/critica",
+    "highOrCriticalCount_other": "{{count}} alte/critiche",
+    "infectedCount_one": "{{count}} infetto",
+    "infectedCount_other": "{{count}} infetti",
+    "offlineCount_one": "{{count}} non in linea",
+    "offlineCount_other": "{{count}} non in linea",
+    "unmappedCount_one": "{{count}} non associato",
+    "unmappedCount_other": "{{count}} non associati"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
@@ -2359,15 +2367,10 @@
       "apply": "Applica"
     },
     "messages": {
-      "fetchFailed": "Impossibile recuperare la baseline",
-      "notFound": "Baseline non trovata",
-      "genericError": "Si è verificato un errore"
+      "fetchFailed": "Impossibile recuperare la baseline"
     },
     "loading": "Caricamento baseline...",
     "backToAuditBaselines": "Torna a Baseline di audit",
-    "actions": {
-      "tryAgain": "Riprova"
-    },
     "breadcrumbs": {
       "auditBaselines": "Baseline di audit",
       "baseline": "Baseline"
@@ -2375,7 +2378,8 @@
     "status": {
       "active": "Attiva",
       "inactive": "Inattiva"
-    }
+    },
+    "object": "baseline"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Dettagli baseline",

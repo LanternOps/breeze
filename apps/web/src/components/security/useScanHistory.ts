@@ -49,9 +49,11 @@ function newestFirst(scans: ScanRecord[]): ScanRecord[] {
 }
 
 export interface ScanHistory {
-  /** Null while it is not known, and after a failure of the whole read. */
+  /** Null while it is not known, and after a failure of the whole read with nothing read before. */
   scans: ScanRecord[] | null;
+  /** Set beside `scans` when a refresh failed: they are from before it. */
   error: LoadError | null;
+  loading: boolean;
   /** Devices whose history could not be read, of `total`. */
   failed: number;
   total: number;
@@ -67,7 +69,7 @@ export function useScanHistory(): ScanHistory {
     const { data } = await readBody<{ data?: { deviceId: string }[] }>(await fetchWithAuth(url, { signal }));
     const ids = rowsIn(data).slice(0, HISTORY_DEVICES).map((device) => device.deviceId);
     return { total: ids.length, ...(await readScansOf(ids, signal)) };
-  });
+  }, { keepOnFailure: (data) => data.scans.length > 0 });
   // What a retry of the failed devices added, to the read it belongs to.
   const [repaired, setRepaired] = useState<{ base: unknown; scans: ScanRecord[]; failed: string[]; refused: string[] } | null>(null);
   const repairRef = useRef<AbortController | null>(null);
@@ -90,6 +92,7 @@ export function useScanHistory(): ScanHistory {
   return {
     scans: known && newestFirst(known),
     error: read.error,
+    loading: read.loading,
     failed: failed.length,
     total: base?.total ?? 0,
     refused: refused.length > 0 && refused.length === failed.length,

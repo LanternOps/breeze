@@ -4,7 +4,6 @@ import {
   PATCHES_TABS,
   encodePatchListHash,
   encodePatchesHash,
-  mergePatchesHash,
   orgAgnosticPatchesHash,
   parsePatchesHash,
 } from './patchesHash';
@@ -48,18 +47,6 @@ describe('encodePatchesHash', () => {
 
   it('is the bare compliance tab without a status', () => {
     expect(encodePatchesHash({})).toBe('#compliance');
-  });
-});
-
-describe('mergePatchesHash', () => {
-  it('rewrites only status and keeps the tab and unknown keys', () => {
-    expect(mergePatchesHash('#compliance&foo=1&status=failed', { status: 'critical' })).toBe('#compliance&foo=1&status=critical');
-    expect(mergePatchesHash('', { status: 'failed' })).toBe('#status=failed');
-  });
-
-  it('removes status for all', () => {
-    expect(mergePatchesHash('#compliance&status=failed', { status: 'all' })).toBe('#compliance');
-    expect(mergePatchesHash('#status=failed', { status: 'all' })).toBe('');
   });
 });
 
@@ -140,7 +127,6 @@ describe('the Vendor updates tab (#11074)', () => {
 
   it('leaves the compliance status alone', () => {
     expect(parsePatchesHash('#compliance&status=failed').vendorState).toBeNull();
-    expect(mergePatchesHash('#compliance', { status: 'failed' })).toBe('#compliance&status=failed');
   });
 });
 

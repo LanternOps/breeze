@@ -82,7 +82,7 @@ export default function PeripheralActivityLog({
     if (Array.isArray(body)) return { events: body, total: body.length };
     const events = rowsIn(body.data);
     return { events, total: body.pagination?.total ?? body.total ?? events.length };
-  });
+  }, { keepOnFailure: (data) => data.events.length > 0 });
   const { read, totalPages, known } = useListPaging(answer, {
     listKey: JSON.stringify([deviceId, limit, ...filters]),
     page: offset / limit + 1,
@@ -173,6 +173,7 @@ export default function PeripheralActivityLog({
         <button
           type="button"
           onClick={read.reload}
+          aria-label={t("common:actions.refresh")}
           className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted ml-auto"
         >
           <RefreshCw className="h-4 w-4" />

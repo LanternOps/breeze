@@ -49,25 +49,14 @@
     "checkingAccess": "Verifica dell’accesso in corso..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Sconosciuto",
     "emptyValue": "—",
-    "searchPlaceholder": "Cerca dispositivi...",
-    "showing": "Visualizzazione di {{shown}} su {{total}}",
     "empty": "Nessun dispositivo trovato.",
-    "emptyFiltered": "Nessun dispositivo corrisponde ai filtri.",
     "errors": {
-      "fetchData": "Impossibile recuperare i dati delle patch",
-      "summary": "Impossibile caricare i totali di tutti i dispositivi.",
-      "loadPendingPatches": "Impossibile caricare le patch in sospeso per il dispositivo {{deviceId}}"
+      "summary": "Impossibile caricare i totali di tutti i dispositivi."
     },
     "actions": {
-      "tryAgain": "Riprova",
       "export": "Esporta",
       "refreshCompliance": "Aggiorna dati di conformità",
-      "clear": "Cancella",
-      "scan": "Scansiona",
-      "install": "Installa",
-      "installCount": "Installa ({{count}})",
       "view": "Visualizza"
     },
     "export": {
@@ -97,43 +86,16 @@
       "notScanned_one": "{{count}} dispositivo non analizzato",
       "notScanned_other": "{{count}} dispositivi non analizzati"
     },
-    "filters": {
-      "allDevices": "Tutti i dispositivi ({{count}})",
-      "statusFilterLabel": "Filtra per stato di conformità",
-      "pendingPatches": "Patch in sospeso ({{count}})",
-      "critical": "Critiche ({{count}})",
-      "failed": "Installazioni non riuscite ({{count}})",
-      "pendingReboot": "Riavvio in sospeso ({{count}})",
-      "thirdPartyPending": "Terze parti in sospeso ({{count}})",
-      "compliant": "Conformi ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} selezionati",
-      "selectAll": "Seleziona tutto",
-      "deselectAll": "Deseleziona tutto",
-      "selectDevice": "Seleziona {{name}}",
-      "deselectDevice": "Deseleziona {{name}}"
-    },
     "table": {
-      "device": "Dispositivo",
       "status": "Stato",
       "approved": "Approvate",
-      "approvedTitle": "Patch in sospeso approvate per l'installazione",
       "pendingApproval": "In attesa di approvazione",
-      "pendingApprovalTitle": "Patch in sospeso ancora in attesa di approvazione",
       "failed": "Non riuscite",
-      "failedTitle": "Patch in sospeso il cui ultimo tentativo di installazione non è riuscito",
       "osPatches": "Patch OS",
-      "osPatchesTitle": "Aggiornamenti in sospeso da Windows Update, Apple o gestori di pacchetti Linux",
       "thirdParty": "Terze parti",
-      "thirdPartyTitle": "Aggiornamenti in sospeso da fonti di terze parti o personalizzate",
       "critical": "Critiche",
-      "criticalTitle": "Patch in sospeso classificate con gravità critica",
       "lastActivity": "Ultima attività",
-      "lastActivityTitle": "Attività più recente di installazione patch o scansione",
-      "reboot": "Riavvio",
-      "rebootTitle": "L'OS segnala un riavvio in sospeso — per qualsiasi causa (aggiornamenti Windows, CBS, rinomine file in sospeso); segnalato dall'agente. Per i dispositivi offline riflette lo stato all'ultimo check-in.",
-      "actions": "Azioni"
+      "reboot": "Riavvio"
     },
     "status": {
       "ok": "OK",
@@ -164,18 +126,12 @@
     },
     "confirm": {
       "title": "Conferma azione sulla flotta",
-      "selectedOrganization": "l'organizzazione selezionata",
       "scanAction": "Scansiona patch",
       "installAction": "Installa patch",
       "messageOne": "{{action}} su {{count}} dispositivo in {{org}}?",
       "messageMany": "{{action}} su {{count}} dispositivi in {{org}}?",
       "messageMultiOrg": "{{action}} su {{count}} dispositivi in {{orgCount}} organizzazioni ({{orgNames}})?",
       "chosen": "Scelte nella scheda Patch: {{patches}}"
-    },
-    "pager": {
-      "range": "{{from}}–{{to}} di {{total}}",
-      "previous": "Pagina precedente",
-      "next": "Pagina successiva"
     },
     "quickFilters": {
       "needsPatches": "Patch in sospeso",
@@ -220,7 +176,6 @@
   },
   "patchInstallHistory": {
     "title": "Cronologia operazioni patch",
-    "loading": "Caricamento cronologia patch...",
     "empty": "Nessuna operazione patch trovata.",
     "emptyValue": "--",
     "unknownPatch": "Patch sconosciuta",
@@ -230,10 +185,8 @@
       "fetchHistory": "Impossibile recuperare la cronologia patch"
     },
     "actions": {
-      "retry": "Riprova",
       "refresh": "Aggiorna",
-      "refreshing": "Aggiornamento...",
-      "clearFilters": "Cancella filtri"
+      "refreshing": "Aggiornamento..."
     },
     "filters": {
       "allTypes": "Tutti i tipi",
@@ -520,7 +473,6 @@
   },
   "patchJobsList": {
     "empty": "Nessun job di patch ancora. I job creati da criteri, anelli di aggiornamento o da Breeze AI appariranno qui.",
-    "loading": "Caricamento dei job di patch...",
     "columns": {
       "name": "Job",
       "status": "Stato",
@@ -542,14 +494,10 @@
     "createdBySystem": "Sistema",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Riprova",
       "previousPage": "Precedente",
       "nextPage": "Successivo"
     },
-    "pagination": "Pagina {{page}} di {{totalPages}}",
-    "filters": {
-      "allStatuses": "Tutti gli stati"
-    }
+    "pagination": "Pagina {{page}} di {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Job di patch",
@@ -597,7 +545,8 @@
     },
     "errors": {
       "load": "Impossibile caricare il job di patch"
-    }
+    },
+    "object": "job di patch"
   },
   "ringSelector": {
     "label": "Anello di aggiornamento:",
@@ -716,7 +665,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Blocca le versioni che falliscono",
-        "description": "Quando una versione rimuove un'app o non si installa su più dispositivi, Breeze smette di installarla ovunque."
+        "description": "Quando una versione rimuove un'app o non si installa su più dispositivi, Breeze smette di installarla in quell'organizzazione, e in tutte le organizzazioni quando una seconda lo segnala."
       },
       "restorePrevious": {
         "label": "Ripristina la versione precedente quando un aggiornamento rimuove l'app",
@@ -725,7 +674,8 @@
     },
     "heldIndefinitely": {
       "count": "Patch in sospeso senza data di rilascio: {{patches}} (dispositivi in attesa: {{devices}})",
-      "explanation": "Il periodo si conta dalla data di rilascio, quindi con queste impostazioni non termina mai per loro. Restano trattenute finché non le approvi manualmente."
+      "explanation": "Il periodo si conta dalla data di rilascio, quindi con queste impostazioni non termina mai per loro. Restano trattenute finché non le approvi manualmente.",
+      "previewFailed": "Impossibile caricare il numero di patch che questo anello trattiene senza data di fine."
     }
   },
   "updateRingList": {

@@ -151,7 +151,7 @@ export default function ThreatList({
     );
     const rows = rowsIn(data);
     return { threats: rows, total: pagination?.total ?? rows.length, totalPages: pagination?.totalPages ?? 1 };
-  });
+  }, { keepOnFailure: (data) => data.threats.length > 0 });
   const { read, totalPages, known } = useListPaging(answer, {
     listKey,
     page,
@@ -241,6 +241,8 @@ export default function ThreatList({
           type: "success",
         });
       }
+      // The rows can stay when this read fails, and their ticks were for the batch that is done.
+      setSelectedIds(new Set());
       reloadRef.current();
     } finally {
       releaseThreatRequests(held);

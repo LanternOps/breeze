@@ -14,6 +14,7 @@ import {
 } from "../shared/states";
 import { MissingValue } from "../shared/states/MissingValue";
 import { scoreStatusLabel, securityFactorLabel } from "./securityLabels";
+import ReadFailed from "../shared/ReadFailed";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type ScoreComponent = {
@@ -52,6 +53,7 @@ export default function ScoreDetailPage() {
       if (!json.data) throw new Error(`[ScoreDetailPage] the answer of ${url} holds no data`);
       return json.data;
     },
+    { keepOnFailure: (data) => data.devicesAudited > 0 },
   );
   // The same read would be refused again, so there is no Retry (#2429).
   if (error?.kind === "forbidden") {
@@ -75,7 +77,17 @@ export default function ScoreDetailPage() {
       />
 
       <StateRegion label={t("securityScoreDetailPage.securityScore")} className="space-y-6">
-        {error ? (
+        {data !== null && error && (
+          <ReadFailed
+            variant="warning"
+            message={t("common:stateParts.error.refreshFailed")}
+            onRetry={reload}
+            retrying={loading}
+            testId="security-score-stale"
+            retryTestId="security-score-stale-retry"
+          />
+        )}
+        {data === null && error ? (
           <LoadErrorState
             error={error}
             onRetry={reload}

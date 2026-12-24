@@ -145,3 +145,36 @@ describe.each([
     expect(screen.queryByTestId(empty)).toBeNull();
   });
 });
+
+describe('the baselines after a change', () => {
+  const row = { id: 'bl-1', orgId: 'org-1', name: 'Windows CIS', osType: 'windows', profile: 'cis_l1', settings: {}, isActive: true, createdBy: null, createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-08-01T00:00:00.000Z' };
+  let list: () => Promise<Response>;
+  async function toggle(after: () => Promise<Response>) {
+    list = () => Promise.resolve(res({ data: [row], canManage: true }));
+    fetchMock.mockImplementation((_url, init) => (init?.method === 'POST' ? Promise.resolve(res({})) : list()));
+    render(<BaselineList />);
+    const button = await screen.findByRole('button', { name: 'Active' });
+    list = after;
+    fireEvent.click(button);
+  }
+
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server fault', () => Promise.resolve(res({}, 500))],
+  ])('%s keeps the rows under a notice, whose Retry reads again', async (_name, fault) => {
+    await toggle(fault);
+    expect(await screen.findByTestId('audit-baselines-stale')).toBeInTheDocument();
+    expect(screen.getByText('Windows CIS')).toBeInTheDocument();
+    expect(screen.queryByTestId('audit-baselines-failed')).toBeNull();
+    list = () => Promise.resolve(res({ data: [{ ...row, isActive: false }], canManage: true }));
+    fireEvent.click(screen.getByTestId('audit-baselines-stale-retry'));
+    expect(await screen.findByRole('button', { name: 'Inactive' })).toBeInTheDocument();
+    expect(screen.queryByTestId('audit-baselines-stale')).toBeNull();
+  });
+
+  it('a refusal takes the rows away', async () => {
+    await toggle(() => Promise.resolve(res({}, 403)));
+    expect(await screen.findByTestId('audit-baselines-failed')).toHaveTextContent(/access/i);
+    expect(screen.queryByText('Windows CIS')).toBeNull();
+  });
+});

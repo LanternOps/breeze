@@ -105,7 +105,7 @@ export default function AdminAuditPage() {
       summary: json.summary ?? null,
       pagination: json.pagination ?? { page: 1, limit: 50, total: json.data.length, totalPages: 1 },
     };
-  });
+  }, { keepOnFailure: (data) => data.devices.length > 0 });
   const { read, totalPages } = useListPaging(answer, {
     listKey: JSON.stringify([debouncedSearch, issueFilter, osFilter]),
     page,

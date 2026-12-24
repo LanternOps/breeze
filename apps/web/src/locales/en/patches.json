@@ -49,25 +49,14 @@
     "checkingAccess": "Checking your access..."
   },
   "patchComplianceView": {
-    "unknownDevice": "Unknown",
     "emptyValue": "—",
-    "searchPlaceholder": "Search devices...",
-    "showing": "Showing {{shown}} of {{total}}",
     "empty": "No devices found.",
-    "emptyFiltered": "No devices match your filters.",
     "errors": {
-      "fetchData": "Failed to fetch patch data",
-      "summary": "The totals of all devices could not be loaded.",
-      "loadPendingPatches": "Failed to load pending patches for device {{deviceId}}"
+      "summary": "The totals of all devices could not be loaded."
     },
     "actions": {
-      "tryAgain": "Try again",
       "export": "Export",
       "refreshCompliance": "Refresh compliance data",
-      "clear": "Clear",
-      "scan": "Scan",
-      "install": "Install",
-      "installCount": "Install ({{count}})",
       "view": "View"
     },
     "export": {
@@ -97,43 +86,16 @@
       "notScanned_one": "{{count}} device not scanned",
       "notScanned_other": "{{count}} devices not scanned"
     },
-    "filters": {
-      "allDevices": "All Devices ({{count}})",
-      "statusFilterLabel": "Compliance status filter",
-      "pendingPatches": "Pending Patches ({{count}})",
-      "critical": "Critical ({{count}})",
-      "failed": "Failed Installs ({{count}})",
-      "pendingReboot": "Pending Reboot ({{count}})",
-      "thirdPartyPending": "3rd-Party Pending ({{count}})",
-      "compliant": "Compliant ({{count}})"
-    },
-    "selection": {
-      "selected": "{{count}} selected",
-      "selectAll": "Select all",
-      "deselectAll": "Deselect all",
-      "selectDevice": "Select {{name}}",
-      "deselectDevice": "Deselect {{name}}"
-    },
     "table": {
-      "device": "Device",
       "status": "Status",
       "approved": "Approved",
-      "approvedTitle": "Outstanding patches approved for installation",
       "pendingApproval": "Pending Approval",
-      "pendingApprovalTitle": "Outstanding patches still awaiting approval",
       "failed": "Failed",
-      "failedTitle": "Outstanding patches whose last install attempt failed",
       "osPatches": "OS Patches",
-      "osPatchesTitle": "Outstanding updates from Windows Update, Apple, or Linux package managers",
       "thirdParty": "3rd-Party",
-      "thirdPartyTitle": "Outstanding updates from third-party or custom sources",
       "critical": "Critical",
-      "criticalTitle": "Outstanding patches rated critical severity",
       "lastActivity": "Last Activity",
-      "lastActivityTitle": "Most recent patch install or scan activity",
-      "reboot": "Reboot",
-      "rebootTitle": "OS reports a pending reboot — any cause (Windows updates, CBS, pending file renames); reported by the agent. For offline devices this reflects the state at their last check-in.",
-      "actions": "Actions"
+      "reboot": "Reboot"
     },
     "status": {
       "ok": "OK",
@@ -164,18 +126,12 @@
     },
     "confirm": {
       "title": "Confirm fleet action",
-      "selectedOrganization": "the selected organization",
       "scanAction": "Scan for patches",
       "installAction": "Install patches",
       "messageOne": "{{action}} on {{count}} device in {{org}}?",
       "messageMany": "{{action}} on {{count}} devices in {{org}}?",
       "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?",
       "chosen": "Chosen on the Patches tab: {{patches}}"
-    },
-    "pager": {
-      "range": "{{from}}–{{to}} of {{total}}",
-      "previous": "Previous page",
-      "next": "Next page"
     },
     "quickFilters": {
       "needsPatches": "Pending Patches",
@@ -220,7 +176,6 @@
   },
   "patchInstallHistory": {
     "title": "Patch Operation History",
-    "loading": "Loading patch history...",
     "empty": "No patch operations found.",
     "emptyValue": "--",
     "unknownPatch": "Unknown patch",
@@ -230,10 +185,8 @@
       "fetchHistory": "Failed to fetch patch history"
     },
     "actions": {
-      "retry": "Retry",
       "refresh": "Refresh",
-      "refreshing": "Refreshing...",
-      "clearFilters": "Clear filters"
+      "refreshing": "Refreshing..."
     },
     "filters": {
       "allTypes": "All Types",
@@ -520,7 +473,6 @@
   },
   "patchJobsList": {
     "empty": "No patch jobs yet. Jobs created by policies, update rings, or Breeze AI will appear here.",
-    "loading": "Loading patch jobs...",
     "columns": {
       "name": "Job",
       "status": "Status",
@@ -542,14 +494,10 @@
     "createdBySystem": "System",
     "notScheduled": "—",
     "actions": {
-      "tryAgain": "Try again",
       "previousPage": "Previous",
       "nextPage": "Next"
     },
-    "pagination": "Page {{page}} of {{totalPages}}",
-    "filters": {
-      "allStatuses": "All statuses"
-    }
+    "pagination": "Page {{page}} of {{totalPages}}"
   },
   "patchJobDetail": {
     "title": "Patch job",
@@ -597,7 +545,8 @@
     },
     "errors": {
       "load": "Failed to load patch job"
-    }
+    },
+    "object": "patch job"
   },
   "ringSelector": {
     "label": "Update Ring:",
@@ -716,7 +665,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Hold versions that are failing",
-        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it everywhere."
+        "description": "When a version removes an app or fails to install on several devices, Breeze stops installing it for that organization, and for all organizations once a second one reports it."
       },
       "restorePrevious": {
         "label": "Put the previous version back when an update removes the app",
@@ -725,7 +674,8 @@
     },
     "heldIndefinitely": {
       "count": "Pending patches with no release date: {{patches}} (devices waiting: {{devices}})",
-      "explanation": "The hold counts from the release date, so with these settings it never ends for them. They stay held until you approve them manually."
+      "explanation": "The hold counts from the release date, so with these settings it never ends for them. They stay held until you approve them manually.",
+      "previewFailed": "The number of patches this ring holds with no end date could not be loaded."
     }
   },
   "updateRingList": {

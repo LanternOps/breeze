@@ -63,7 +63,7 @@ export default function PeripheralPoliciesList() {
   const read = useRead(`/peripherals/policies${query ? `?${query}` : ""}`, async (url, signal) => {
     const body = await readBody<PeripheralPolicy[] | { data?: PeripheralPolicy[] }>(await fetchWithAuth(url, { signal }));
     return Array.isArray(body) ? body : rowsIn(body.data);
-  });
+  }, { keepOnFailure: (rows) => rows.length > 0 });
   const clearFilters = () => {
     setFilterClass("");
     setFilterAction("");
@@ -143,6 +143,7 @@ export default function PeripheralPoliciesList() {
           <button
             type="button"
             onClick={read.reload}
+            aria-label={t("common:actions.refresh")}
             className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
           >
             <RefreshCw className="h-4 w-4" />

@@ -3424,7 +3424,8 @@
       "title": "No se pudo cargar este contenido",
       "timeoutTitle": "La carga tardó demasiado",
       "timeoutHint": "Vuelva a intentarlo en un momento.",
-      "retry": "Reintentar"
+      "retry": "Reintentar",
+      "refreshFailed": "No se pudo actualizar este contenido. Es posible que lo que se muestra esté desactualizado."
     },
     "noMatch": {
       "title": "Ningún resultado coincide",

@@ -359,7 +359,15 @@
     "huntressOpenIncidents": "Huntress Açık Olaylar",
     "loadingEDRPosture": "EDR duruşu yükleniyor...",
     "sentineloneActiveThreats": "SentinelOne Aktif Tehditler",
-    "sentineloneAgents": "SentinelOne Temsilcileri"
+    "sentineloneAgents": "SentinelOne Temsilcileri",
+    "highOrCriticalCount_one": "{{count}} yüksek/kritik",
+    "highOrCriticalCount_other": "{{count}} yüksek/kritik",
+    "infectedCount_one": "{{count}} virüslü",
+    "infectedCount_other": "{{count}} virüslü",
+    "offlineCount_one": "{{count}} çevrimdışı",
+    "offlineCount_other": "{{count}} çevrimdışı",
+    "unmappedCount_one": "{{count}} eşlenmemiş",
+    "unmappedCount_other": "{{count}} eşlenmemiş"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
@@ -2359,15 +2367,10 @@
       "apply": "Başvuru"
     },
     "messages": {
-      "fetchFailed": "Taban çizgisi getirilemedi",
-      "notFound": "Taban çizgisi bulunamadı",
-      "genericError": "Bir hata oluştu"
+      "fetchFailed": "Taban çizgisi getirilemedi"
     },
     "loading": "Temel yükleniyor...",
     "backToAuditBaselines": "Denetim Esaslarına Geri Dön",
-    "actions": {
-      "tryAgain": "Tekrar deneyin"
-    },
     "breadcrumbs": {
       "auditBaselines": "Denetim Esasları",
       "baseline": "Temel"
@@ -2375,7 +2378,8 @@
     "status": {
       "active": "Aktif",
       "inactive": "Etkin değil"
-    }
+    },
+    "object": "taban çizgisi"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Temel Ayrıntılar",
