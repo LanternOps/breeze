@@ -1827,8 +1827,8 @@
       "createPolicy": "Create policy"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Failed to load integrations (HTTP {{status}})",
       "loadIntegrationsFailed": "Failed to load integrations",
+      "integrationsDenied": "You do not have access to the DNS integrations.",
       "pickIntegrationFirst": "Pick an integration first",
       "createFailed": "Failed to create policy",
       "createSuccess": "Policy \"{{name}}\" created",
@@ -1886,7 +1886,6 @@
       "editRetention": "Stored data"
     },
     "messages": {
-      "loadHttpError": "Failed to load integrations (HTTP {{status}})",
       "loadFailed": "Failed to load integrations",
       "syncFailed": "Failed to trigger sync for {{name}}",
       "syncQueued": "Sync queued for {{name}}",
@@ -1957,12 +1956,10 @@
       "add": "Add"
     },
     "messages": {
-      "loadHttpError": "Failed to load policies (HTTP {{status}})",
       "loadFailed": "Failed to load policies",
       "updateDomainsFailed": "Failed to update domains",
       "domainsUpdated": "Domains updated"
     },
-    "loading": "Loading policies…",
     "empty": {
       "title": "No DNS policies configured",
       "description": "Create a blocklist or allowlist tied to one of your DNS integrations."
@@ -1996,8 +1993,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS query events",
     "messages": {
-      "loadHttpError": "Failed to load events (HTTP {{status}})",
-      "loadFailed": "Failed to load events"
+      "loadFailed": "Failed to load events",
+      "loadMoreFailed": "More events could not be loaded."
     },
     "loading": "Loading…",
     "eventCount_one": "{{shown}} of {{total}} event",
@@ -2021,7 +2018,6 @@
       "blocked": "blocked",
       "redirected": "redirected"
     },
-    "loadingEvents": "Loading events…",
     "empty": {
       "allTitle": "No DNS events recorded",
       "blockedTitle": "No blocked DNS events",

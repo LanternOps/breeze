@@ -1827,8 +1827,8 @@
       "createPolicy": "Richtlinie erstellen"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Integrationen konnten nicht geladen werden (HTTP {{status}})",
       "loadIntegrationsFailed": "Integrationen konnten nicht geladen werden",
+      "integrationsDenied": "Sie haben keinen Zugriff auf die DNS-Integrationen.",
       "pickIntegrationFirst": "Wählen Sie zunächst eine Integration aus",
       "createFailed": "Richtlinie konnte nicht erstellt werden",
       "createSuccess": "Richtlinie „{{name}}“ erstellt",
@@ -1886,7 +1886,6 @@
       "editRetention": "Gespeicherte Daten"
     },
     "messages": {
-      "loadHttpError": "Integrationen konnten nicht geladen werden (HTTP {{status}})",
       "loadFailed": "Integrationen konnten nicht geladen werden",
       "syncFailed": "Die Synchronisierung für {{name}} konnte nicht ausgelöst werden",
       "syncQueued": "Die Synchronisierung steht für {{name}} in der Warteschlange",
@@ -1957,12 +1956,10 @@
       "add": "Hinzufügen"
     },
     "messages": {
-      "loadHttpError": "Richtlinien konnten nicht geladen werden (HTTP {{status}})",
       "loadFailed": "Richtlinien konnten nicht geladen werden",
       "updateDomainsFailed": "Die Aktualisierung der Domänen ist fehlgeschlagen",
       "domainsUpdated": "Domänen aktualisiert"
     },
-    "loading": "Richtlinien werden geladen…",
     "empty": {
       "title": "Keine DNS-Richtlinien konfiguriert",
       "description": "Erstellen Sie eine Sperrliste oder Zulassungsliste, die mit einer Ihrer DNS-Integrationen verknüpft ist."
@@ -1996,8 +1993,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS Abfrageereignisse",
     "messages": {
-      "loadHttpError": "Ereignisse konnten nicht geladen werden (HTTP {{status}})",
-      "loadFailed": "Ereignisse konnten nicht geladen werden"
+      "loadFailed": "Ereignisse konnten nicht geladen werden",
+      "loadMoreFailed": "Weitere Ereignisse konnten nicht geladen werden."
     },
     "loading": "Laden…",
     "eventCount_one": "{{shown}} von {{total}} Ereignis",
@@ -2021,7 +2018,6 @@
       "blocked": "blockiert",
       "redirected": "umgeleitet"
     },
-    "loadingEvents": "Ereignisse werden geladen…",
     "empty": {
       "allTitle": "Keine DNS Ereignisse aufgezeichnet",
       "blockedTitle": "Keine blockierten DNS Ereignisse",

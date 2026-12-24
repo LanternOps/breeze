@@ -1827,8 +1827,8 @@
       "createPolicy": "Criar política"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Falha ao carregar integrações (HTTP {{status}})",
       "loadIntegrationsFailed": "Falha ao carregar integrações",
+      "integrationsDenied": "Você não tem acesso às integrações de DNS.",
       "pickIntegrationFirst": "Escolha uma integração primeiro",
       "createFailed": "Falha ao criar política",
       "createSuccess": "Política \"{{name}}\" criada",
@@ -1886,7 +1886,6 @@
       "editRetention": "Dados armazenados"
     },
     "messages": {
-      "loadHttpError": "Falha ao carregar integrações (HTTP {{status}})",
       "loadFailed": "Falha ao carregar integrações",
       "syncFailed": "Falha ao acionar sincronização para {{name}}",
       "syncQueued": "Sincronização enfileirada para {{name}}",
@@ -1957,12 +1956,10 @@
       "add": "Adicionar"
     },
     "messages": {
-      "loadHttpError": "Falha ao carregar políticas (HTTP {{status}})",
       "loadFailed": "Falha ao carregar políticas",
       "updateDomainsFailed": "Falha ao atualizar domínios",
       "domainsUpdated": "Domínios atualizados"
     },
-    "loading": "Carregando políticas…",
     "empty": {
       "title": "Nenhuma política DNS configurada",
       "description": "Crie uma lista de bloqueio ou permissão vinculada a uma das suas integrações DNS."
@@ -1996,8 +1993,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "Eventos de consulta DNS",
     "messages": {
-      "loadHttpError": "Falha ao carregar eventos (HTTP {{status}})",
-      "loadFailed": "Falha ao carregar eventos"
+      "loadFailed": "Falha ao carregar eventos",
+      "loadMoreFailed": "Não foi possível carregar mais eventos."
     },
     "loading": "Carregando…",
     "eventCount_one": "{{shown}} de {{total}} evento",
@@ -2021,7 +2018,6 @@
       "blocked": "bloqueado",
       "redirected": "redirecionado"
     },
-    "loadingEvents": "Carregando eventos…",
     "empty": {
       "allTitle": "Nenhum evento DNS registrado",
       "blockedTitle": "Nenhum evento DNS bloqueado",

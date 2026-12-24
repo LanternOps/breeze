@@ -1827,8 +1827,8 @@
       "createPolicy": "Créer une politique"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Impossible de charger les intégrations (HTTP {{status}})",
       "loadIntegrationsFailed": "Impossible de charger les intégrations",
+      "integrationsDenied": "Vous n'avez pas accès aux intégrations DNS.",
       "pickIntegrationFirst": "Choisissez d’abord une intégration",
       "createFailed": "Impossible de créer une politique",
       "createSuccess": "Politique « {{name}} » créée",
@@ -1886,7 +1886,6 @@
       "editRetention": "Données stockées"
     },
     "messages": {
-      "loadHttpError": "Impossible de charger les intégrations (HTTP {{status}})",
       "loadFailed": "Impossible de charger les intégrations",
       "syncFailed": "Impossible de déclencher la synchronisation pour {{name}}",
       "syncQueued": "Synchronisé pour {{name}}",
@@ -1957,12 +1956,10 @@
       "add": "Ajouter"
     },
     "messages": {
-      "loadHttpError": "Impossible de charger des politiques (HTTP {{status}})",
       "loadFailed": "Impossible de charger les politiques",
       "updateDomainsFailed": "Impossible de mettre à jour les domaines",
       "domainsUpdated": "Domaines mis à jour"
     },
-    "loading": "Politiques de chargement...",
     "empty": {
       "title": "Aucune politique DNS configurée",
       "description": "Créez une liste de blocage ou une liste d’autorisations liée à l’une de vos intégrations DNS."
@@ -1996,8 +1993,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS événements de requête",
     "messages": {
-      "loadHttpError": "Impossible de charger des événements (HTTP {{status}})",
-      "loadFailed": "Impossible de charger les événements"
+      "loadFailed": "Impossible de charger les événements",
+      "loadMoreFailed": "Impossible de charger d'autres événements."
     },
     "loading": "Chargement...",
     "eventCount_one": "{{shown}} sur {{total}} événement",
@@ -2021,7 +2018,6 @@
       "blocked": "bloqué",
       "redirected": "redirigé"
     },
-    "loadingEvents": "Chargement des événements...",
     "empty": {
       "allTitle": "Aucun événement DNS enregistré",
       "blockedTitle": "Aucun événement bloqué DNS",

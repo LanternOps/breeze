@@ -1827,8 +1827,8 @@
       "createPolicy": "Crea criterio"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Impossibile caricare le integrazioni (HTTP {{status}})",
       "loadIntegrationsFailed": "Impossibile caricare le integrazioni",
+      "integrationsDenied": "Non hai accesso alle integrazioni DNS.",
       "pickIntegrationFirst": "Seleziona prima un'integrazione",
       "createFailed": "Impossibile creare il criterio",
       "createSuccess": "Criterio \"{{name}}\" creato",
@@ -1886,7 +1886,6 @@
       "editRetention": "Dati archiviati"
     },
     "messages": {
-      "loadHttpError": "Impossibile caricare le integrazioni (HTTP {{status}})",
       "loadFailed": "Impossibile caricare le integrazioni",
       "syncFailed": "Impossibile attivare la sincronizzazione per {{name}}",
       "syncQueued": "Sincronizzazione accodata per {{name}}",
@@ -1957,12 +1956,10 @@
       "add": "Aggiungi"
     },
     "messages": {
-      "loadHttpError": "Impossibile caricare i criteri (HTTP {{status}})",
       "loadFailed": "Impossibile caricare i criteri",
       "updateDomainsFailed": "Impossibile aggiornare i domini",
       "domainsUpdated": "Domini aggiornati"
     },
-    "loading": "Caricamento criteri…",
     "empty": {
       "title": "Nessun criterio DNS configurato",
       "description": "Crea una blocklist o allowlist collegata a una delle tue integrazioni DNS."
@@ -1996,8 +1993,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "Eventi query DNS",
     "messages": {
-      "loadHttpError": "Impossibile caricare gli eventi (HTTP {{status}})",
-      "loadFailed": "Impossibile caricare gli eventi"
+      "loadFailed": "Impossibile caricare gli eventi",
+      "loadMoreFailed": "Impossibile caricare altri eventi."
     },
     "loading": "Caricamento…",
     "eventCount_one": "{{shown}} di {{total}} evento",
@@ -2021,7 +2018,6 @@
       "blocked": "bloccata",
       "redirected": "reindirizzata"
     },
-    "loadingEvents": "Caricamento eventi…",
     "empty": {
       "allTitle": "Nessun evento DNS registrato",
       "blockedTitle": "Nessun evento DNS bloccato",

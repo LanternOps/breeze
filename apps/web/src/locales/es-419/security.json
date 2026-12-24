@@ -1827,8 +1827,8 @@
       "createPolicy": "Crear política"
     },
     "messages": {
-      "loadIntegrationsHttpError": "No se pudieron cargar las integraciones (HTTP {{status}})",
       "loadIntegrationsFailed": "No se pudieron cargar las integraciones",
+      "integrationsDenied": "No tiene acceso a las integraciones de DNS.",
       "pickIntegrationFirst": "Elija una integración primero",
       "createFailed": "No se pudo crear la política",
       "createSuccess": "Política \"{{name}}\" creada",
@@ -1886,7 +1886,6 @@
       "editRetention": "Datos almacenados"
     },
     "messages": {
-      "loadHttpError": "No se pudieron cargar las integraciones (HTTP {{status}})",
       "loadFailed": "No se pudieron cargar las integraciones",
       "syncFailed": "No se pudo activar la sincronización para {{name}}",
       "syncQueued": "Sincronización en cola para {{name}}",
@@ -1957,12 +1956,10 @@
       "add": "Agregar"
     },
     "messages": {
-      "loadHttpError": "No se pudieron cargar las políticas (HTTP {{status}})",
       "loadFailed": "No se pudieron cargar las políticas",
       "updateDomainsFailed": "No se pudieron actualizar los dominios",
       "domainsUpdated": "Dominios actualizados"
     },
-    "loading": "Cargando políticas…",
     "empty": {
       "title": "No hay políticas DNS configuradas",
       "description": "Cree una lista de bloqueo o lista de permitidos vinculada a una de sus integraciones DNS."
@@ -1996,8 +1993,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "eventos de consulta DNS",
     "messages": {
-      "loadHttpError": "No se pudieron cargar eventos (HTTP {{status}})",
-      "loadFailed": "No se pudieron cargar eventos"
+      "loadFailed": "No se pudieron cargar eventos",
+      "loadMoreFailed": "No se pudieron cargar más eventos."
     },
     "loading": "Cargando…",
     "eventCount_one": "{{shown}} de {{total}} evento",
@@ -2021,7 +2018,6 @@
       "blocked": "bloqueado",
       "redirected": "redirigido"
     },
-    "loadingEvents": "Cargando eventos…",
     "empty": {
       "allTitle": "No se registraron eventos DNS",
       "blockedTitle": "No hay eventos DNS bloqueados",

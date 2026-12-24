@@ -1827,8 +1827,8 @@
       "createPolicy": "Politika oluştur"
     },
     "messages": {
-      "loadIntegrationsHttpError": "Entegrasyonlar yüklenemedi (HTTP {{status}})",
       "loadIntegrationsFailed": "Entegrasyonlar yüklenemedi",
+      "integrationsDenied": "DNS entegrasyonlarına erişiminiz yok.",
       "pickIntegrationFirst": "Önce bir entegrasyon seçin",
       "createFailed": "Politika oluşturulamadı",
       "createSuccess": "\"{{name}}\" Politikası oluşturuldu",
@@ -1886,7 +1886,6 @@
       "editRetention": "Depolanan veriler"
     },
     "messages": {
-      "loadHttpError": "Entegrasyonlar yüklenemedi (HTTP {{status}})",
       "loadFailed": "Entegrasyonlar yüklenemedi",
       "syncFailed": "{{name}} için senkronizasyon tetiklenemedi",
       "syncQueued": "Senkronizasyon {{name}} için sıraya alındı",
@@ -1957,12 +1956,10 @@
       "add": "Ekle"
     },
     "messages": {
-      "loadHttpError": "Politikalar yüklenemedi (HTTP {{status}})",
       "loadFailed": "Politikalar yüklenemedi",
       "updateDomainsFailed": "Etki alanları güncellenemedi",
       "domainsUpdated": "Alan adları güncellendi"
     },
-    "loading": "Politikalar yükleniyor…",
     "empty": {
       "title": "DNS politikası yapılandırılmadı",
       "description": "DNS entegrasyonlarınızdan birine bağlı bir engellenenler listesi veya izin verilenler listesi oluşturun."
@@ -1996,8 +1993,8 @@
   "dnsSecurityDnsSecurityEventsTab": {
     "title": "DNS sorgu etkinlikleri",
     "messages": {
-      "loadHttpError": "Etkinlikler yüklenemedi (HTTP {{status}})",
-      "loadFailed": "Etkinlikler yüklenemedi"
+      "loadFailed": "Etkinlikler yüklenemedi",
+      "loadMoreFailed": "Daha fazla olay yüklenemedi."
     },
     "loading": "Yükleniyor…",
     "eventCount_one": "{{shown}} / {{total}} olay",
@@ -2021,7 +2018,6 @@
       "blocked": "engellendi",
       "redirected": "yönlendirildi"
     },
-    "loadingEvents": "Etkinlikler yükleniyor…",
     "empty": {
       "allTitle": "DNS olay kaydedilmedi",
       "blockedTitle": "Engellenen DNS etkinliği yok",
