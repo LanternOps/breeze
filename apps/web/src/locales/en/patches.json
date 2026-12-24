@@ -17,7 +17,7 @@
       },
       "defer": {
         "label": "Defer",
-        "description": "Postpone the decision and revisit later."
+        "description": "Postpone the decision. The patch is not installed by a ring before the date; after it, the ring's own rules count again."
       }
     },
     "notes": {
@@ -27,13 +27,16 @@
     "errors": {
       "partnerLevel": "Patch approvals are managed at the partner level",
       "chooseDeferUntil": "Choose when the patch should be deferred until",
-      "updateFailed": "Failed to update patch approval"
+      "updateFailed": "Failed to update patch approval",
+      "deferUntilPast": "Choose a time in the future. Until then the patch is not installed."
     },
     "toast": {
       "approved": "Patch approved",
       "declined": "Patch declined",
       "declinedAllRings": "Patch declined for all update rings",
-      "deferred": "Patch deferred"
+      "deferred": "Patch deferred",
+      "unapproved": "Approval removed. The patch is not installed until it is approved again.",
+      "unapprovedAllRings": "Approval removed in all update rings. The patch is not installed until it is approved again."
     },
     "allRings": {
       "label": "Clear all ring approvals",
@@ -131,7 +134,9 @@
       "messageOne": "{{action}} on {{count}} device in {{org}}?",
       "messageMany": "{{action}} on {{count}} devices in {{org}}?",
       "messageMultiOrg": "{{action}} on {{count}} devices across {{orgCount}} organizations ({{orgNames}})?",
-      "chosen": "Chosen on the Patches tab: {{patches}}"
+      "chosen": "Chosen on the Patches tab: {{patches}}",
+      "leftOut_one": "{{count}} of the {{ticked}} ticked devices is left out: {{reason}}.",
+      "leftOut_other": "{{count}} of the {{ticked}} ticked devices are left out: {{reason}}."
     },
     "quickFilters": {
       "needsPatches": "Pending Patches",
@@ -172,6 +177,16 @@
       "notStarted": "{{count}} of {{total}} patch jobs were created but not started yet. Breeze retries them automatically.",
       "nothingApproved": "No approved patches to install",
       "busy": "A patch scan or install is still being sent. Wait for it to finish."
+    },
+    "held": {
+      "heading": "Held versions are not installed:",
+      "item_one": "{{title}} (on {{count}} device)",
+      "item_other": "{{title}} (on {{count}} devices)",
+      "more_one": "and {{count}} more",
+      "more_other": "and {{count}} more",
+      "checking": "Checking for held versions...",
+      "failed": "Held versions could not be checked. The job leaves them out and says which.",
+      "matching": "Held versions are not installed. The job names each one it leaves out."
     }
   },
   "patchInstallHistory": {
@@ -280,7 +295,11 @@
       "pending": "Pending",
       "approved": "Approved",
       "declined": "Declined",
-      "deferred": "Deferred"
+      "deferred": "Deferred",
+      "approvedByRing": "Approved by the ring",
+      "approvedByRingHint": "The ring's own rules approve this patch, and the next scheduled run installs it. Nobody has to decide.",
+      "deferredUntil": "Deferred until {{date}}",
+      "deferredUndated": "Deferred until somebody decides"
     },
     "filters": {
       "allSeverities": "All Severities",
@@ -303,7 +322,8 @@
       "declineCount": "Decline {{count}}",
       "deployCount": "Deploy {{count}}",
       "clearSelection": "Clear selection",
-      "tryAgain": "Try again"
+      "tryAgain": "Try again",
+      "change": "Change"
     },
     "selection": {
       "selected": "{{count}} selected",
@@ -536,7 +556,8 @@
       "held_version": "Skipped: the version offered to this device is held, so it was not installed.",
       "agent_too_old_for_held_package": "Skipped: this package has a held version and the device's agent is too old to check which version it would install. Update the agent to install it.",
       "all_patches_held": "Skipped: every update approved for this device is held, or needs a newer agent to check held versions.",
-      "held_versions_changed": "Cancelled before delivery: a version of a package in this install was held after it was queued. Run the install again to send the current held versions."
+      "held_versions_changed": "Cancelled before delivery: a version of a package in this install was held after it was queued. Run the install again to send the current held versions.",
+      "deferred_by_decision": "Skipped: somebody deferred this patch, so it waits until its date or a new decision."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.",

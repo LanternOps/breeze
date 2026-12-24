@@ -30,6 +30,7 @@ import {
 } from '../../db/schema';
 import { cleanupExpiredSnapshots, sweepUnreferencedBackupObjects } from '../../jobs/backupRetention';
 import { markReservationRetired } from '../../services/backupSnapshotIdReservations';
+import { addBackupPolicy, addSnapshot, DAY } from './backupRetentionFixtures';
 
 const runDb = it.runIf(!!process.env.DATABASE_URL);
 
@@ -229,6 +230,30 @@ runDb('scenario 1: retiring a base with an incremental child reclaims ONLY the b
     db.select().from(backupSnapshotRetirements).where(eq(backupSnapshotRetirements.storageIdentity, seed.identity)),
   );
   expect(retirementRow!.sweptAt).toBeNull();
+});
+
+runDb('an expired complete backup kept behind partial ones keeps what it needs from the older backup that is retired', async () => {
+  const root = await newDestinationDir();
+  const seed = await withSystemDbAccessContext(() => seedOrgDeviceConfig(randomUUID(), root));
+  const { linkId: link } = await addBackupPolicy({ ...seed, partnerId: '', siteId: '' });
+  const files = { OLD: ['OLD/files/replaced', 'OLD/files/shared'], KEPT: ['OLD/files/shared', 'KEPT/files/own'], PARTIAL: ['PARTIAL/files/new'] };
+  for (const [id, keys] of Object.entries(files)) {
+    await writeAged(root, `snapshots/${id}/manifest.json`, 40 * DAY, JSON.stringify({ files: keys.map(key => ({ backupPath: `snapshots/${key}` })) }));
+    for (const key of keys) await writeAged(root, `snapshots/${key}`, 40 * DAY);
+  }
+  const at = (snapshotId: string) => ({ snapshot: { snapshotId, storageIdentity: seed.identity } });
+  const old = await addSnapshot(seed, 'OLD', { ageDays: 41, expired: true, link, ...at('OLD') });
+  await addSnapshot(seed, 'KEPT', { ageDays: 40, expired: true, link, snapshot: { ...at('KEPT').snapshot, isIncremental: true, parentSnapshotId: old.id } });
+  await addSnapshot(seed, 'PARTIAL', { ageDays: 1, expired: false, status: 'partial', link, ...at('PARTIAL') });
+
+  expect(await cleanupExpiredSnapshots(seed.orgId)).toMatchObject({ deleted: 1, skippedNewestComplete: 1, failed: 0 });
+  await sweepUnreferencedBackupObjects();
+  await sweepUnreferencedBackupObjects();
+
+  expect((await listAll(root)).sort()).toEqual([
+    'snapshots/KEPT/files/own', 'snapshots/KEPT/manifest.json', 'snapshots/OLD/files/shared',
+    'snapshots/PARTIAL/files/new', 'snapshots/PARTIAL/manifest.json',
+  ]);
 });
 
 runDb('scenario 2: a still-retained (non-expired) row is protected regardless of age — including one referenced by an in-progress base pin', async () => {

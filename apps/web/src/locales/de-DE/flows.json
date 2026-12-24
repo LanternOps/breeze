@@ -1001,7 +1001,9 @@
         "every6Hours": "Alle 6 Stunden",
         "dailyAtMidnight": "Täglich um Mitternacht",
         "weekdaysAt9am": "Wochentags um 9 Uhr",
-        "weeklySunday": "Wöchentlich (Sonntag)"
+        "weeklySunday": "Wöchentlich (Sonntag)",
+        "quietPeriodSkipsRuns": "Zwischen zwei Läufen des Zeitplans können nur {{distance}} liegen. Ein Gerät überspringt jeden Lauf, der vor Ablauf der Ruhezeit kommt.",
+        "quietPeriodSetZero": "Ruhezeit auf 0 setzen"
       }
     },
     "disableWebhookNote": "Dieser Ablauf hat einen Webhook-Auslöser. Wenn Sie ihn nach der Bearbeitung wieder aktivieren, wird das Webhook-Geheimnis gelöscht, und der Absender braucht das neue Geheimnis.",

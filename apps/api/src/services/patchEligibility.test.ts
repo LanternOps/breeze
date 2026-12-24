@@ -93,7 +93,7 @@ const row = (o: Partial<Row>): Row => ({
   source: 'microsoft', packageId: null, version: null, firstSeenAt: null, status: 'pending',
   supersededBy: null, scope: null, reportedUpdateOwner: 'dell', titleReported: true, ...o,
 });
-type Approval = { patchId: string; status: string; ringId: string | null; updatedAt?: Date };
+type Approval = { patchId: string; status: string; ringId: string | null; updatedAt?: Date; deferUntil?: Date | null };
 
 function chain(resolveAt: 'where' | 'limit', rows: unknown[]) {
   const c: Record<string, unknown> = {};
@@ -1551,3 +1551,29 @@ describe('evaluatePatchInstallEligibility — version holds (#14133)', () => {
   });
 });
 
+describe('a deferral decided by a person', () => {
+  const autoApprove = { enabled: true, severities: ['critical'], deferralDays: 0 };
+  const judge = async (approvals: Approval[], config: Partial<ApprovalEvaluationConfig> = {}) => {
+    vi.mocked(db.select).mockReset();
+    mockEvaluatorReads([row({ patchId: P1 })], approvals);
+    return evaluatePatchInstallEligibility({ deviceId: DEV, orgId: ORG, config: ringConfig({ autoApprove, ...config }) });
+  };
+  const inAWeek = new Date(Date.now() + 7 * 86_400_000);
+
+  it('holds a patch the ring approves by itself, until the date', async () => {
+    expect((await judge([])).eligible).toHaveLength(1);
+    const held = await judge([{ patchId: P1, status: 'deferred', ringId: RING, deferUntil: inAWeek }]);
+    expect(held.eligible).toEqual([]);
+    expect(held.ineligible).toEqual([{ patchId: P1, reason: 'deferred_by_decision', holdUntil: inAWeek.toISOString() }]);
+  });
+
+  it('lets the ring decide again after the date', async () => {
+    const res = await judge([{ patchId: P1, status: 'deferred', ringId: null, deferUntil: new Date(Date.now() - 1000) }]);
+    expect(res.eligible[0]?.approvalReason).toBe('ring_auto_approve');
+  });
+
+  it('holds without an end when the row has no date, also on a device without a ring', async () => {
+    const res = await judge([{ patchId: P1, status: 'deferred', ringId: null, deferUntil: null }], { ringId: null, ringPartnerId: null });
+    expect(res.ineligible).toEqual([{ patchId: P1, reason: 'deferred_by_decision', holdUntil: null }]);
+  });
+});

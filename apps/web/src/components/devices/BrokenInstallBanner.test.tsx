@@ -16,7 +16,11 @@ vi.mock('@/lib/api/brokenInstalls', () => ({
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
-vi.mock('../../stores/auth', () => ({ fetchWithAuth: vi.fn() }));
+const auth = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  useAuthStore: (selector: (s: unknown) => unknown) => selector({ user: { permissions: auth.permissions } }),
+}));
 
 import BrokenInstallBanner from './BrokenInstallBanner';
 
@@ -43,6 +47,7 @@ const refuse = (status: number, body: unknown) =>
 describe('BrokenInstallBanner', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    auth.permissions = undefined;
     api.list.mockResolvedValue([record()]);
   });
 
@@ -206,6 +211,26 @@ describe('BrokenInstallBanner refresh', () => {
     render(<BrokenInstallBanner deviceId="d1" />);
     fireEvent.click(await screen.findByTestId('broken-install-recheck-r1'));
     await waitFor(() => expect((screen.getByTestId('broken-install-recheck-r2') as HTMLButtonElement).disabled).toBe(true));
+  });
+});
+
+describe('BrokenInstallBanner without the permission to run commands', () => {
+  it('shows the record without its actions', async () => {
+    auth.permissions = [{ resource: 'devices', action: 'read' }];
+    api.list.mockResolvedValue([record()]);
+    render(<BrokenInstallBanner deviceId="d1" />);
+    expect(await screen.findByTestId('broken-install-banner-r1')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button')).toEqual([]);
+    auth.permissions = undefined;
+  });
+
+  it('offers them with the permission', async () => {
+    auth.permissions = [{ resource: 'devices', action: 'execute' }];
+    api.list.mockResolvedValue([record()]);
+    render(<BrokenInstallBanner deviceId="d1" />);
+    expect(await screen.findByTestId('broken-install-recheck-r1')).toBeEnabled();
+    expect(screen.getByTestId('broken-install-dismiss-r1')).toBeEnabled();
+    auth.permissions = undefined;
   });
 });
 

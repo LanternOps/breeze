@@ -11,6 +11,7 @@ import {
   repairBrokenInstall,
   type BrokenInstall,
 } from '@/lib/api/brokenInstalls';
+import { usePermissions } from '@/lib/permissions';
 
 type ActionKey = 'reinstall' | 'latest' | 'recheck' | 'dismiss';
 
@@ -23,6 +24,9 @@ type ActionKey = 'reinstall' | 'latest' | 'recheck' | 'dismiss';
  */
 export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) {
   const { t } = useTranslation('patches');
+  const { can, permissions } = usePermissions();
+  // UX only; repair, re-check and dismiss re-check it. An unknown list is left to them.
+  const canAct = permissions === undefined || can('devices', 'execute');
   const [records, setRecords] = useState<BrokenInstall[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   // The record with a request in flight, and which button sent it: the server
@@ -142,6 +146,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       {t('brokenInstall.restoreFailed', { fromVersion: record.fromVersion })}
                     </p>
                   )}
+                  {canAct && (
                   <div className="flex flex-wrap gap-2 pt-2">
                     {record.fromVersion && (
                       <button
@@ -188,6 +193,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
                       {t('brokenInstall.actions.dismiss')}
                     </button>
                   </div>
+                  )}
                 </div>
               </div>
             </div>

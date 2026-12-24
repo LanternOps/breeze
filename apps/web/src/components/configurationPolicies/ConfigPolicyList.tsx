@@ -94,6 +94,8 @@ type ConfigPolicyListProps = {
   onDelete?: (policy: ConfigPolicy) => void;
   /** Opens Copy for a row (#12309). Omitted = no Copy control. */
   onCopy?: (policy: ConfigPolicy) => void;
+  /** False: the user may not create a policy, so the empty list does not offer it. */
+  canCreate?: boolean;
 };
 const createStatusConfig = (): Record<
   ConfigPolicyStatus,
@@ -234,6 +236,7 @@ export default function ConfigPolicyList({
   onEdit,
   onDelete,
   onCopy,
+  canCreate = true,
 }: ConfigPolicyListProps) {
   useTranslation("policies");
   const statusConfig = createStatusConfig();
@@ -456,7 +459,7 @@ export default function ConfigPolicyList({
           // list can be org-scoped, so the copy stays a suggestion.
           <EmptyState
             title={i18n.t("policies:configurationPolicies.configPolicyList.noPoliciesYet")}
-            action={
+            action={canCreate &&
               <a
                 href="/configuration-policies/new"
                 className="inline-flex items-center rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90"

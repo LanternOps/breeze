@@ -44,7 +44,8 @@ import { replaceUrl } from '../../lib/replaceUrl';
 import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
 import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
-import { encodePatchListHash, orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
+import { PATCHES_TABS, encodePatchListHash, orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
+import { writeHashKeys } from '../../lib/hashParams';
 
 type TabKey = PatchesTab;
 
@@ -71,14 +72,15 @@ function parsePatchIdFromHash(hash: string): string | null {
   return tab === 'patches' ? selection : null;
 }
 
-function setTabInHash(tab: TabKey) {
+function setTabInHash(tab: TabKey, ringId: string | null) {
   if (typeof window === 'undefined') return;
   // Already there: keep the hash, which holds the compliance list's filter, sort and page.
   if (tab === 'compliance' && getTabFromHash() === 'compliance') return;
   // Likewise the patches tab's held filter.
   if (tab === 'patches' && getTabFromHash() === 'patches') return;
   const url = new URL(window.location.href);
-  url.hash = tab === 'compliance' ? '' : tab;
+  // The ring narrows two tabs, and goes with the user between them.
+  url.hash = tab === 'compliance' ? (ringId ? `ring=${ringId}` : '') : tab === 'patches' ? encodePatchListHash({ ringId }) : tab;
   replaceUrl(url.toString());
 }
 
@@ -193,9 +195,15 @@ export default function PatchesPage() {
   // applied post-mount by the sync effect below, avoiding an SSR hydration
   // mismatch (#2421).
   const [activeTab, setActiveTabState] = useState<TabKey>('compliance');
+  // The ring lives in the hash (`&ring=`, or the held filter's `&held=`), so a
+  // reload keeps it. Used only once the user is known to be let near the rings.
+  const [hashRingId, setHashRingId] = useHashState<string | null>(null, (hash) => parsePatchesHash(hash).ringId);
+  const selectedRingId = canManageRings ? hashRingId : null;
+  const hashRingRef = useRef(hashRingId);
+  hashRingRef.current = hashRingId;
   const setActiveTab = useCallback((tab: TabKey) => {
     setActiveTabState(tab);
-    setTabInHash(tab);
+    setTabInHash(tab, hashRingRef.current);
     // No `t` dependency: this never translates, and a `t` dep re-ran the hash
     // sync effect below on every locale change (#3632).
   }, []);
@@ -239,29 +247,34 @@ export default function PatchesPage() {
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [ringAccess, setActiveTab, vendorUpdatesEnabled]);
-  const [selectedRingId, setSelectedRingId] = useState<string | null>(null);
+  // The search text lives in the hash too (`&q=`).
+  const [search, setSearch] = useHashState<string>('', (hash) => parsePatchesHash(hash).search);
   const [selectedPatch, setSelectedPatch] = useState<Patch | null>(null);
   // Read-only details drawer (#9544): the patch id lives in the hash.
   const [detailsPatchId, setDetailsPatchId] = useHashState<string | null>(null, parsePatchIdFromHash);
   // `#patches&held=<ring id>` (#13079): that ring, narrowed to the patches it
   // holds with no end date. Choosing another ring, or none, ends the filter.
   const [heldRingId, setHeldRingId] = useHashState<string | null>(null, (hash) => parsePatchesHash(hash).heldRingId);
-  useEffect(() => {
-    if (heldRingId && canManageRings) setSelectedRingId(heldRingId);
-  }, [heldRingId, canManageRings]);
   const heldOnly = heldRingId !== null && heldRingId === selectedRingId;
-  const clearHeldFilter = useCallback(() => {
+  const writeRing = useCallback((ringId: string | null) => {
     setHeldRingId(null);
-    if (parsePatchesHash(window.location.hash).heldRingId) replaceUrl(encodePatchListHash({}));
-  }, [setHeldRingId]);
+    setHashRingId(ringId);
+    const next = writeHashKeys(window.location.hash, { held: null, ring: ringId ? [ringId] : null }, PATCHES_TABS);
+    replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+  }, [setHashRingId, setHeldRingId]);
+  const clearHeldFilter = useCallback(() => writeRing(selectedRingId), [writeRing, selectedRingId]);
   const selectRing = (ringId: string | null) => {
-    if (ringId !== heldRingId) clearHeldFilter();
-    setSelectedRingId(ringId);
+    if (ringId !== selectedRingId) writeRing(ringId);
   };
+  const changeSearch = useCallback((text: string) => {
+    setSearch(text);
+    const next = writeHashKeys(window.location.hash, { q: text ? [text] : null }, PATCHES_TABS);
+    replaceUrl(`${window.location.pathname}${window.location.search}${next}`);
+  }, [setSearch]);
   const openPatchDetails = useCallback((patch: Patch) => {
     setDetailsPatchId(patch.id);
-    window.location.hash = encodePatchListHash({ patchId: patch.id, heldRingId });
-  }, [heldRingId, setDetailsPatchId]);
+    window.location.hash = encodePatchListHash({ patchId: patch.id, heldRingId, ringId: selectedRingId, search });
+  }, [heldRingId, selectedRingId, search, setDetailsPatchId]);
   // The drawer is gated on the patches tab; drop the id when leaving it so a
   // return to the tab (tab switches replaceUrl without a hashchange) doesn't
   // resurrect a drawer the URL no longer names.
@@ -272,13 +285,14 @@ export default function PatchesPage() {
     if (prevTabRef.current === 'patches' && activeTab !== 'patches') {
       setDetailsPatchId(null);
       setHeldRingId(null);
+      setSearch('');
     }
     prevTabRef.current = activeTab;
-  }, [activeTab, setDetailsPatchId, setHeldRingId]);
+  }, [activeTab, setDetailsPatchId, setHeldRingId, setSearch]);
   const closePatchDetails = useCallback(() => {
     setDetailsPatchId(null);
-    window.location.hash = encodePatchListHash({ heldRingId });
-  }, [heldRingId, setDetailsPatchId]);
+    window.location.hash = encodePatchListHash({ heldRingId, ringId: selectedRingId, search });
+  }, [heldRingId, selectedRingId, search, setDetailsPatchId]);
   // #10083: a header org switch re-renders this page in place. Keep the tab and
   // the compliance status filter (same meaning in every org); never the patch id
   // the drawer selected, which belongs to the org being left. Read at switch
@@ -591,11 +605,11 @@ export default function PatchesPage() {
     setModalOpen(true);
   };
 
-  const handleApprovalSubmit = async (patchId: string, action: PatchApprovalAction, _notes: string) => {
+  const handleApprovalSubmit = async (patchId: string, action: PatchApprovalAction, _notes: string, deferUntil?: string) => {
     const nextStatus: PatchApprovalStatus =
       action === 'approve' ? 'approved' : action === 'decline' ? 'declined' : 'deferred';
 
-    setPatches(prev => prev.map(patch => (patch.id === patchId ? { ...patch, approvalStatus: nextStatus } : patch)));
+    setPatches(prev => prev.map(patch => (patch.id === patchId ? { ...patch, approvalStatus: nextStatus, deferUntil: deferUntil ?? null, approvedByRing: false } : patch)));
     setModalOpen(false);
     setSelectedPatch(null);
   };
@@ -946,7 +960,7 @@ export default function PatchesPage() {
         onUnauthorized: () => void navigateTo('/login', { replace: true }),
       });
       // Otherwise the page keeps reading and deciding for a ring that is gone.
-      setSelectedRingId((current) => (current === ring.id ? null : current));
+      setHashRingId((current) => (current === ring.id ? null : current));
       await fetchRings();
     } catch (err) {
       if (!(err instanceof ActionError)) showToast({ type: 'error', message: t('patchesPage.errors.deleteRing') });
@@ -1140,7 +1154,8 @@ export default function PatchesPage() {
               onDelete={handleRingDelete}
               manageDisabledReason={partnerWideDenied ? RINGS_ACCESS_HINT : undefined}
               onSelect={(ring) => {
-                setSelectedRingId(ring.id);
+                setHashRingId(ring.id);
+                hashRingRef.current = ring.id; // the tab writes it into the hash now
                 setActiveTab('patches');
               }}
             />
@@ -1178,7 +1193,7 @@ export default function PatchesPage() {
             <div
               data-testid="patches-truncated-notice"
               data-cause={patchesIncomplete.cause}
-              className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm text-amber-700 dark:text-amber-400"
+              className="mt-4 flex flex-wrap items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-2 text-sm text-warning-ink"
             >
               <span>
                 {t(
@@ -1193,7 +1208,7 @@ export default function PatchesPage() {
                   type="button"
                   onClick={fetchPatches}
                   data-testid="patches-reload"
-                  className="ml-auto rounded-md border border-amber-500/40 px-2 py-1 text-xs font-medium hover:bg-amber-500/20"
+                  className="ml-auto rounded-md border border-warning/40 px-2 py-1 text-xs font-medium hover:bg-warning/20"
                 >
                   {t('patchList.actions.tryAgain')}
                 </button>
@@ -1247,8 +1262,9 @@ export default function PatchesPage() {
             onBulkDecline={handleBulkDecline}
             ring={selectedRingId ? { id: selectedRingId, name: rings.find(r => r.id === selectedRingId)?.name ?? null } : null}
             approvalDisabledReason={approvalDisabledReason}
-            // The ring list (/update-rings/:id/patches) carries no device count.
-            loadPatchDevices={selectedRingId ? undefined : loadPatchDevices}
+            search={search}
+            onSearchChange={changeSearch}
+            loadPatchDevices={loadPatchDevices}
           />
         </>
       )}
@@ -1259,7 +1275,7 @@ export default function PatchesPage() {
           {chosenForInstall.length > 0 && (
             <PatchInstallChoice
               patches={chosenForInstall}
-              loadDevices={selectedRingId ? undefined : loadPatchDevices}
+              loadDevices={loadPatchDevices}
               onDismiss={() => setInstallChoice([])}
             />
           )}

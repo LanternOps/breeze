@@ -1001,7 +1001,9 @@
         "every6Hours": "A cada 6 horas",
         "dailyAtMidnight": "Diariamente à meia-noite",
         "weekdaysAt9am": "Dias úteis às 9h",
-        "weeklySunday": "Semanalmente (domingo)"
+        "weeklySunday": "Semanalmente (domingo)",
+        "quietPeriodSkipsRuns": "Entre duas execuções do agendamento pode haver apenas {{distance}}. Um dispositivo ignora cada execução que chega antes do fim do período de silêncio.",
+        "quietPeriodSetZero": "Definir o período de silêncio como 0"
       }
     },
     "disableWebhookNote": "Este fluxo tem um gatilho de webhook. Ativá-lo novamente depois de editar apaga o segredo do webhook, e o remetente precisará do novo segredo.",

@@ -29,6 +29,7 @@ import { usePatchSelection } from './usePatchSelection';
 import { PatchBulkApproveDialog } from './PatchBulkApproveDialog';
 import { PatchBulkDeclineDialog, type DeclineScope } from './PatchBulkDeclineDialog';
 import { PatchDevicesPopover, type LoadPatchDevices } from './PatchDevicesPopover';
+import { PATCH_CHIP, PATCH_SEVERITY_CHIP } from './patchChips';
 
 export type PatchSeverity = 'critical' | 'important' | 'moderate' | 'low' | 'unrated';
 export type PatchApprovalStatus = 'pending' | 'approved' | 'declined' | 'deferred';
@@ -52,6 +53,10 @@ export type Patch = {
   os: string;
   releaseDate: string;
   approvalStatus: PatchApprovalStatus;
+  /** When a deferral ends (ISO); null on a deferred patch: it waits until somebody decides. */
+  deferUntil?: string | null;
+  /** Pending only in the sense that nobody decided: the listed ring's own rules approve it. */
+  approvedByRing?: boolean;
   description?: string;
   vendor?: string | null;
   cveIds?: string[];
@@ -107,29 +112,32 @@ type PatchListProps = {
   /** Why the patches could not be read. */
   error?: LoadError | null;
   onRetry?: () => unknown;
+  /** The search text, when the page keeps it (in the address). Without it the list keeps its own. */
+  search?: string;
+  onSearchChange?: (search: string) => void;
   /** A filter the page applied before passing `patches`. */
   hostFilter?: { clear(): void };
   /** The next step while there are no patches at all. */
   onScan?: () => void;
   scanning?: boolean;
   /** Loads the devices behind a row's outstanding count (#8728). The Devices
-   * column only renders when this is given — the ring view has no count. */
+   * column only renders when this is given. */
   loadPatchDevices?: LoadPatchDevices;
 };
 
 const severityConfig: Record<PatchSeverity, { labelKey: string; color: string }> = {
-  critical: { labelKey: 'patchList.severity.critical', color: 'bg-red-500/20 text-red-700 border-red-500/40' },
-  important: { labelKey: 'patchList.severity.important', color: 'bg-orange-500/20 text-orange-700 border-orange-500/40' },
-  moderate: { labelKey: 'patchList.severity.moderate', color: 'bg-yellow-500/20 text-yellow-700 border-yellow-500/40' },
-  low: { labelKey: 'patchList.severity.low', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40' },
-  unrated: { labelKey: 'patchList.severity.unrated', color: 'bg-muted text-muted-foreground border-border' }
+  critical: { labelKey: 'patchList.severity.critical', color: PATCH_SEVERITY_CHIP.critical },
+  important: { labelKey: 'patchList.severity.important', color: PATCH_SEVERITY_CHIP.important },
+  moderate: { labelKey: 'patchList.severity.moderate', color: PATCH_SEVERITY_CHIP.moderate },
+  low: { labelKey: 'patchList.severity.low', color: PATCH_SEVERITY_CHIP.low },
+  unrated: { labelKey: 'patchList.severity.unrated', color: PATCH_SEVERITY_CHIP.unrated }
 };
 
 const approvalConfig: Record<PatchApprovalStatus, { labelKey: string; color: string; icon: typeof CheckCircle }> = {
-  pending: { labelKey: 'patchList.approval.pending', color: 'bg-warning/15 text-warning border-warning/30', icon: Clock },
-  approved: { labelKey: 'patchList.approval.approved', color: 'bg-success/15 text-success border-success/30', icon: CheckCircle },
-  declined: { labelKey: 'patchList.approval.declined', color: 'bg-destructive/15 text-destructive border-destructive/30', icon: XCircle },
-  deferred: { labelKey: 'patchList.approval.deferred', color: 'bg-blue-500/20 text-blue-700 border-blue-500/40', icon: Clock }
+  pending: { labelKey: 'patchList.approval.pending', color: PATCH_CHIP.warn, icon: Clock },
+  approved: { labelKey: 'patchList.approval.approved', color: PATCH_CHIP.good, icon: CheckCircle },
+  declined: { labelKey: 'patchList.approval.declined', color: PATCH_CHIP.bad, icon: XCircle },
+  deferred: { labelKey: 'patchList.approval.deferred', color: PATCH_CHIP.info, icon: Clock }
 };
 
 const formatDate = formatDateOnly;
@@ -183,12 +191,20 @@ const approvalRank: Record<PatchApprovalStatus, number> = {
   declined: 3
 };
 
+/**
+ * The listed ring's own rules approve it. Not the same as an approval: Deploy
+ * takes only patches a person approved, the ring's go with the scheduled run.
+ */
+const isApprovedByRing = (patch: Patch): boolean => patch.approvalStatus === 'pending' && patch.approvedByRing === true;
+/** The status a row stands for in the filter and the sort. */
+const listedStatus = (patch: Patch): PatchApprovalStatus => (isApprovedByRing(patch) ? 'approved' : patch.approvalStatus);
+
 function compareBySort(a: Patch, b: Patch, key: SortKey): number {
   switch (key) {
     case 'severity':
       return severityRank[a.severity] - severityRank[b.severity];
     case 'approvalStatus':
-      return approvalRank[a.approvalStatus] - approvalRank[b.approvalStatus];
+      return approvalRank[listedStatus(a)] - approvalRank[listedStatus(b)];
     case 'releaseDate': {
       const at = new Date(a.releaseDate).getTime();
       const bt = new Date(b.releaseDate).getTime();
@@ -217,13 +233,17 @@ export default function PatchList({
   loading,
   error,
   onRetry,
+  search,
+  onSearchChange,
   hostFilter,
   onScan,
   scanning,
   loadPatchDevices
 }: PatchListProps) {
   const { t } = useTranslation('patches');
-  const [query, setQuery] = useState('');
+  const [ownQuery, setOwnQuery] = useState('');
+  const query = search ?? ownQuery;
+  const setQuery = onSearchChange ?? setOwnQuery;
   const [severityFilter, setSeverityFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [osFilter, setOsFilter] = useState<string>('all');
@@ -270,7 +290,7 @@ export default function PatchList({
           : patch.title.toLowerCase().includes(normalizedQuery) ||
             patch.description?.toLowerCase().includes(normalizedQuery);
       const matchesSeverity = severityFilter === 'all' ? true : patch.severity === severityFilter;
-      const matchesStatus = statusFilter === 'all' ? true : patch.approvalStatus === statusFilter;
+      const matchesStatus = statusFilter === 'all' ? true : listedStatus(patch) === statusFilter;
       const matchesOs = osFilter === 'all' ? true : patch.os === osFilter;
       const matchesSource = sourceFilter === 'all' ? true : patch.source === sourceFilter;
 
@@ -441,7 +461,7 @@ export default function PatchList({
               href={`https://nvd.nist.gov/vuln/detail/${cve}`}
               target="_blank"
               rel="noreferrer"
-              className="inline-block px-1.5 py-0.5 rounded text-[10px] bg-red-100 text-red-700 hover:bg-red-200"
+              className="inline-block px-1.5 py-0.5 rounded text-[10px] bg-destructive/15 text-destructive-ink hover:bg-destructive/25"
             >
               {cve}
             </a>
@@ -491,13 +511,25 @@ export default function PatchList({
   };
 
   const renderApprovalBadge = (patch: Patch) => {
-    const approval = approvalConfig[patch.approvalStatus];
+    const byRing = isApprovedByRing(patch);
+    const approval = approvalConfig[listedStatus(patch)];
     const ApprovalIcon = approval.icon;
+    const label = byRing
+      ? t('patchList.approval.approvedByRing')
+      : patch.approvalStatus !== 'deferred'
+        ? t(/* i18n-dynamic */ approval.labelKey)
+        : patch.deferUntil
+          ? t('patchList.approval.deferredUntil', { date: formatDateTime(patch.deferUntil) })
+          : t('patchList.approval.deferredUndated');
     const failure = patch.installFailure;
     const approvalBadge = (
-      <span className={cn('inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium', approval.color)}>
-        <ApprovalIcon className="h-3.5 w-3.5" />
-        {t(/* i18n-dynamic */ approval.labelKey)}
+      <span
+        data-testid={`patch-row-${patch.id}-approval`}
+        title={byRing ? t('patchList.approval.approvedByRingHint') : undefined}
+        className={cn('inline-flex w-fit items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium', approval.color)}
+      >
+        <ApprovalIcon className="h-3.5 w-3.5 shrink-0" />
+        {label}
       </span>
     );
     if (!failure) return approvalBadge;
@@ -512,13 +544,13 @@ export default function PatchList({
         <span
           data-testid={`patch-row-${patch.id}-install-failed`}
           title={t('patchList.installFailure.failedAt', { when: formatDateTime(failure.failedAt) })}
-          className="inline-flex w-fit items-center gap-1 rounded-full border border-destructive/30 bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive"
+          className="inline-flex w-fit items-center gap-1 rounded-full border border-destructive/30 bg-destructive/15 px-2.5 py-1 text-xs font-medium text-destructive-ink"
         >
           <AlertTriangle className="h-3.5 w-3.5" />
           {t('patchList.installFailure.badgeDevices', { count: failure.deviceCount })}
         </span>
         <span className="break-words text-xs text-muted-foreground">{reason}</span>
-        {patch.approvalStatus !== 'pending' && approvalBadge}
+        {listedStatus(patch) !== 'pending' && approvalBadge}
       </span>
     );
   };
@@ -581,7 +613,8 @@ export default function PatchList({
           className="inline-flex h-8 items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted"
         >
           <Eye className="h-3.5 w-3.5" />
-          {t('patchList.actions.review')}
+          {/* A ring's own approval waits for nobody; a person can still overrule it. */}
+          {isApprovedByRing(patch) ? t('patchList.actions.change') : t('patchList.actions.review')}
         </button>
       )}
       <button
@@ -749,7 +782,7 @@ export default function PatchList({
               disabled={loading || bulkLoading || approvalDisabledReason !== undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive-ink hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {bulkLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <XCircle className="h-3.5 w-3.5" />}
               {t('patchList.actions.declineCount', { count: selectedDeclinableIds.length })}
@@ -800,7 +833,7 @@ export default function PatchList({
       )}
 
       {bulkError && (
-        <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive">
+        <div role="alert" className="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive-ink">
           {bulkError}
         </div>
       )}

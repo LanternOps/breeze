@@ -7,6 +7,7 @@ import { db } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { enqueuePatchComplianceReport } from '../../jobs/patchComplianceReportWorker';
+import { approvalNotDeferredSql } from '../../services/patchManualDecisions';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   patches,
@@ -184,6 +185,11 @@ complianceRoutes.get(
     // If ringId specified, scope to ring-approved patches only.
     // Approvals are partner-scoped; use effectivePartnerId resolved above.
     let ringPatchScope: string[] | null = null;
+    // A patch deferred since its approval is not approved until its date.
+    const approvalStands = approvalNotDeferredSql(
+      { partnerId: sql`${patchApprovals.partnerId}`, patchId: sql`${patchApprovals.patchId}`, updatedAt: sql`${patchApprovals.updatedAt}` },
+      query.ringId ? sql`${query.ringId}::uuid` : null,
+    );
     if (query.ringId && effectivePartnerId) {
       // patch_approvals is partner-axis RLS with an own-partner SELECT branch
       // (#7647), read on the request's own connection when the ambient context
@@ -198,7 +204,8 @@ complianceRoutes.get(
             and(
               eq(patchApprovals.partnerId, ringPartnerId),
               eq(patchApprovals.ringId, query.ringId!),
-              eq(patchApprovals.status, 'approved')
+              eq(patchApprovals.status, 'approved'),
+              approvalStands
             )
           )
       );
@@ -225,7 +232,8 @@ complianceRoutes.get(
         const approvalConditions: Parameters<typeof and>[0][] = [
           eq(patchApprovals.partnerId, effectivePartnerId),
           inArray(patchApprovals.patchId, candidatePatchIds),
-          eq(patchApprovals.status, 'approved')
+          eq(patchApprovals.status, 'approved'),
+          approvalStands
         ];
         if (query.ringId) {
           approvalConditions.push(eq(patchApprovals.ringId, query.ringId));
@@ -295,6 +303,7 @@ complianceRoutes.get(
       where pa.partner_id = (select o.partner_id from organizations o where o.id = ${devicePatches.orgId})
         and pa.patch_id = ${devicePatches.patchId}
         and pa.status = 'approved'
+        and ${approvalNotDeferredSql({ partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` }, query.ringId ? sql`${query.ringId}::uuid` : null)}
         ${approvalRingScope}
     )`;
 

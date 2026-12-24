@@ -32,7 +32,7 @@ import { formatBytes } from './backupDashboardHelpers';
 import SnapshotIndexNotice from './SnapshotIndexNotice';
 import { indexNoticeKind, parseSnapshotIndexView, useSnapshotIndexState } from './snapshotIndexState';
 import { useTranslation } from 'react-i18next';
-import { retentionBlockedMessageKey, type RetentionBlockedReason } from './retentionBlockedReason';
+import { retentionBlockedMessageKey, showsRetentionBlockedReason, type RetentionBlockedReason } from './retentionBlockedReason';
 import { handleActionError, runAction } from '@/lib/runAction';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import '../../lib/i18n';
@@ -834,8 +834,7 @@ export default function SnapshotBrowser() {
                 {t('snapshotBrowser.protectionControls')} </div>
               <p className="text-xs text-muted-foreground">
                 {t('snapshotBrowser.theseActionsApplyToTheSelectedSnapshotOnly')} </p>
-              {selectedSnapshot.retentionBlockedReason &&
-                  !(selectedSnapshot.seedProtectedSince && selectedSnapshot.retentionBlockedReason === 'last_restorable') && (
+              {selectedSnapshot.retentionBlockedReason && showsRetentionBlockedReason(selectedSnapshot) && (
                 <p className="text-xs text-muted-foreground">
                   {t(/* i18n-dynamic */ retentionBlockedMessageKey(selectedSnapshot.retentionBlockedReason))}</p>
               )}
