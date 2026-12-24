@@ -5,6 +5,8 @@ import UserList, { type User } from './UserList';
 import UserInviteForm, { type RoleOption } from './UserInviteForm';
 import { showInviteDelivery, type InviteDelivery } from './inviteDelivery';
 import { toUserRow } from './userRow';
+import MoveUserToOrgDialog from './MoveUserToOrgDialog';
+import { useCanMoveToOrg } from './moveToOrg';
 import OrgAccessFields, { type OrgAccessLevel } from './OrgAccessFields';
 import { fetchWithAuth, handleSessionExpired, useAuthStore } from '../../stores/auth';
 import { runAction, handleActionError } from '@/lib/runAction';
@@ -12,11 +14,12 @@ import { useOrgStore } from '../../stores/orgStore';
 import { navigateTo } from '@/lib/navigation';
 import { useJwtClaims } from '../../lib/authScope';
 import AccessDenied from '../shared/AccessDenied';
+import { useFocusAfterAction } from '../shared/record/useFocusAfterAction';
 import { showToast } from '../shared/Toast';
 import { Dialog } from '../shared/Dialog';
 import { useDiscardGuard } from './useDiscardGuard';
 
-type ModalMode = 'closed' | 'invite' | 'edit' | 'remove' | 'resetMfa';
+type ModalMode = 'closed' | 'invite' | 'edit' | 'remove' | 'resetMfa' | 'move';
 
 /**
  * #10111 — the user id in `#<userId>`. Wisp links a user as
@@ -57,6 +60,10 @@ export default function UsersPage() {
       : undefined;
   const currentUser = useAuthStore((s) => s.user);
   const organizations = useOrgStore((s) => s.organizations);
+  const canMoveToOrg = useCanMoveToOrg();
+  const rootRef = useRef<HTMLDivElement>(null);
+  // The row a move was started from goes away with the person.
+  const keepFocus = useFocusAfterAction(rootRef);
   const [users, setUsers] = useState<User[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -89,9 +96,10 @@ export default function UsersPage() {
     return () => window.removeEventListener('hashchange', applyHash);
   }, []);
 
-  const fetchUsers = useCallback(async () => {
+  /** `background`: what is on screen stays, with the dialog that asked for it. */
+  const fetchUsers = useCallback(async (background = false) => {
     try {
-      setLoading(true);
+      if (!background) setLoading(true);
       setError(undefined);
       setForbidden(false);
       const response = await fetchWithAuth('/users');
@@ -175,6 +183,12 @@ export default function UsersPage() {
   const handleResetMfa = (user: User) => {
     setSelectedUser(user);
     setModalMode('resetMfa');
+  };
+
+  const handleMoveToOrg = (user: User) => {
+    keepFocus();
+    setSelectedUser(user);
+    setModalMode('move');
   };
 
   const handleConfirmResetMfa = async () => {
@@ -396,7 +410,7 @@ export default function UsersPage() {
         <p className="text-sm text-destructive">{error}</p>
         <button
           type="button"
-          onClick={fetchUsers}
+          onClick={() => void fetchUsers()}
           className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
           {t('usersPage.actions.tryAgain')}
@@ -406,7 +420,7 @@ export default function UsersPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div ref={rootRef} className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t('usersPage.title')}</h1>
         <p className="text-muted-foreground">{t('usersPage.description')}</p>
@@ -450,7 +464,20 @@ export default function UsersPage() {
         onRemove={handleRemove}
         onResendInvite={handleResendInvite}
         onResetMfa={handleResetMfa}
+        onMoveToOrg={canMoveToOrg ? handleMoveToOrg : undefined}
       />
+
+      {modalMode === 'move' && selectedUser && (
+        <MoveUserToOrgDialog
+          user={selectedUser}
+          onClose={handleCloseModal}
+          onMoved={() => {
+            handleCloseModal();
+            void fetchUsers(true);
+          }}
+          onListStale={() => void fetchUsers(true)}
+        />
+      )}
 
       {/* Invite Modal */}
       {modalMode === 'invite' && (

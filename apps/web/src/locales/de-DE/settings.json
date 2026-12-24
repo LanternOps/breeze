@@ -8129,6 +8129,65 @@
       "confirm": "MFA zurücksetzen"
     }
   },
+  "moveUserToOrg": {
+    "action": "In Organisation verschieben…",
+    "actionFor": "{{name}} in diese Organisation verschieben…",
+    "title": "In Organisation verschieben",
+    "description": "{{person}} verlässt Ihr Team und wird Mitglied einer Organisation.",
+    "descriptionTo": "{{person}} verlässt Ihr Team und wird Mitglied von {{orgName}}.",
+    "fields": {
+      "org": "Organisation"
+    },
+    "placeholders": {
+      "org": "Organisation auswählen"
+    },
+    "noOrgs": "Keine aktive Organisation",
+    "orgsError": "Die Organisationen konnten nicht geladen werden.",
+    "rolesError": "Die Rollen der Organisation konnten nicht geladen werden.",
+    "consequences": {
+      "heading": "Was sich für {{name}} ändert",
+      "access": "Die Person verlässt Ihr Team und verliert den Zugriff auf alle anderen Organisationen. Danach arbeitet sie nur noch in {{orgName}}.",
+      "sessions": "Die Person wird überall abgemeldet, und ihre laufenden Remote-Sitzungen enden.",
+      "signIn": "Die Person meldet sich mit demselben Passwort oder Passkey und derselben MFA wieder an.",
+      "signInSso": "{{orgName}} erzwingt Single Sign-On. Die Person meldet sich danach über den Anbieter der Organisation an.",
+      "signInUnknown": "Die Person meldet sich mit demselben Passwort oder Passkey wieder an oder über den Anbieter von {{orgName}}, falls die Organisation Single Sign-On erzwingt.",
+      "apiKeys": "Alle API-Schlüssel, die die Person selbst erstellt hat, werden in allen Ihren Organisationen widerrufen.",
+      "servicePrincipalKeys": "Von ihr erstellte Schlüssel für Dienstprinzipale einer Organisation funktionieren weiter. Rotieren Sie diese nach dem Verschieben.",
+      "tickets": "Offene Tickets anderer Organisationen sind der Person nicht mehr zugewiesen.",
+      "noUndo": "Es gibt keinen einzelnen Schritt, der dies rückgängig macht."
+    },
+    "keys": {
+      "heading": "Aktive API-Schlüssel, die die Person erstellt hat ({{total}})",
+      "note": "Diese Liste zeigt nicht, welche Schlüssel zu einem Dienstprinzipal gehören. Diese funktionieren weiter, die übrigen werden widerrufen.",
+      "error": "Die aktiven API-Schlüssel, die die Person erstellt hat, konnten nicht geladen werden und sind daher hier nicht aufgeführt."
+    },
+    "noFactor": "Für das Verschieben ist eine Authentifizierungs-App oder ein Passkey in Ihrem eigenen Konto erforderlich, und beides fehlt. Richten Sie eines davon ein und versuchen Sie es dann erneut.",
+    "submit": "In Organisation verschieben",
+    "confirm": "Bestätigen und verschieben",
+    "moving": "Wird verschoben…",
+    "success": "{{name}} wurde in die Organisation {{orgName}} verschoben",
+    "error": "Diese Person konnte nicht verschoben werden",
+    "outcomeUnknown": "Breeze hat keine eindeutige Antwort erhalten. Die Person wurde möglicherweise bereits verschoben. Prüfen Sie die Liste, bevor Sie es erneut versuchen.",
+    "links": {
+      "servicePrincipals": "Dienstprinzipale öffnen",
+      "sso": "Single-Sign-On-Einstellungen öffnen"
+    },
+    "refusals": {
+      "self": "Sie können sich nicht selbst verschieben. Bitten Sie einen anderen Administrator Ihres Teams darum.",
+      "platformAdmin": "Diese Person ist Plattformadministrator, und ein solches Konto kann keiner Organisation angehören. Wenden Sie sich an den Support, damit dieser Zugriff zuerst entfernt wird.",
+      "otherPartner": "Diese Person gehört auch zu einem anderen Partner und kann daher nicht verschoben werden. Sie muss den anderen Partner zuerst verlassen, oder Sie laden eine andere E-Mail-Adresse in die Organisation ein.",
+      "partnerMismatch": "Dieses Konto gehört zu einem anderen Partner und kann nicht verschoben werden. Wenden Sie sich an den Support oder laden Sie eine andere E-Mail-Adresse in die Organisation ein.",
+      "hasOrgMembership": "Diese Person gehört zu Ihrem Team und ist bereits Mitglied einer Organisation. Sie kann daher nicht verschoben werden. In Breeze lässt sich keine der beiden Mitgliedschaften entfernen, solange die andere besteht: Wenden Sie sich an den Support.",
+      "ownsServicePrincipals": "Diese Person besitzt aktive Dienstprinzipale, deren Schlüssel nach dem Verschieben nicht mehr funktionieren würden. Deaktivieren Sie zuerst jeden davon. Sobald die Person das Team verlassen hat, kann ein deaktivierter Dienstprinzipal nicht wieder aktiviert werden. Planen Sie daher einen Ersatz.",
+      "notActive": "Nur ein aktives Konto kann verschoben werden. Hat diese Person die Einladung noch nicht angenommen, entfernen Sie sie aus Ihrem Team und laden Sie sie stattdessen in die Organisation ein. Ein deaktiviertes Konto muss zuerst aktiviert werden.",
+      "noSignIn": "Diese Person hat kein Passwort und die Organisation keinen aktiven Single-Sign-On-Anbieter, daher könnte sie sich nach dem Verschieben nicht anmelden. Richten Sie zuerst Single Sign-On für die Organisation ein.",
+      "outranked": "Die Rolle dieser Person in Ihrem Team liegt über Ihrer. Bitten Sie jemanden mit dieser oder einer höheren Rolle, die Person zu verschieben.",
+      "notFound": "Diese Person gehört nicht mehr zu Ihrem Team, oder Sie können auf die Organisation nicht mehr zugreifen. Prüfen Sie die Liste und öffnen Sie diesen Dialog erneut.",
+      "choiceUnavailable": "Die Rolle oder einer der Standorte kann in dieser Organisation nicht mehr verwendet werden. Wählen Sie erneut.",
+      "roleAboveYours": "Diese Rolle hat Berechtigungen, die Ihre eigene Rolle nicht hat. Sie können sie daher nicht vergeben. Wählen Sie eine andere.",
+      "changed": "Es wurde niemand verschoben. Diese Person oder Ihr eigener Zugriff hat sich währenddessen geändert, oder die Organisation ist gesperrt. Prüfen Sie die Liste und versuchen Sie es erneut."
+    }
+  },
   "tdSynnexSftpPanel": {
     "tDSYNNEXPriceFile": "TD SYNNEX Preisdatei",
     "connectTheTDSYNNEXNightlySFTPPriceAndAvailabilityFeed": "Verbinden Sie den nächtlichen SFTP-Feed für Preise und Verfügbarkeit von TD SYNNEX. Breeze lädt die Datei jede Nacht herunter und hält Ihre Händlerkosten und Lagerbestände aktuell.",

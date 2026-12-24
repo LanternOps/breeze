@@ -8129,6 +8129,65 @@
       "confirm": "Restablecer MFA"
     }
   },
+  "moveUserToOrg": {
+    "action": "Mover a organización…",
+    "actionFor": "Mover a {{name}} a esta organización…",
+    "title": "Mover a organización",
+    "description": "{{person}} deja su equipo y pasa a ser miembro de una organización.",
+    "descriptionTo": "{{person}} deja su equipo y pasa a ser miembro de {{orgName}}.",
+    "fields": {
+      "org": "Organización"
+    },
+    "placeholders": {
+      "org": "Elija una organización"
+    },
+    "noOrgs": "No hay organizaciones activas",
+    "orgsError": "No se pudieron cargar las organizaciones.",
+    "rolesError": "No se pudieron cargar los roles de la organización.",
+    "consequences": {
+      "heading": "Qué cambia para {{name}}",
+      "access": "La persona deja su equipo y pierde el acceso a todas las demás organizaciones. A partir de entonces trabaja solo en {{orgName}}.",
+      "sessions": "Se cierran todas sus sesiones y terminan sus sesiones remotas en curso.",
+      "signIn": "Vuelve a iniciar sesión con la misma contraseña o llave de acceso y la misma MFA.",
+      "signInSso": "{{orgName}} exige inicio de sesión único, así que a partir de entonces la persona inicia sesión con el proveedor de la organización.",
+      "signInUnknown": "Vuelve a iniciar sesión con la misma contraseña o llave de acceso, o con el proveedor de {{orgName}} si la organización exige inicio de sesión único.",
+      "apiKeys": "Se revocan todas las claves de API que la propia persona creó, en cualquiera de sus organizaciones.",
+      "servicePrincipalKeys": "Las claves de principales de servicio de las organizaciones que la persona creó siguen funcionando. Rótelas después del cambio.",
+      "tickets": "Los tickets abiertos de otras organizaciones dejan de estar asignados a esta persona.",
+      "noUndo": "No hay una acción única que deshaga esto."
+    },
+    "keys": {
+      "heading": "Claves de API activas que creó la persona ({{total}})",
+      "note": "Esta lista no distingue qué claves pertenecen a un principal de servicio. Esas siguen funcionando; las demás se revocan.",
+      "error": "No se pudieron cargar las claves de API activas que creó la persona, por lo que no aparecen aquí."
+    },
+    "noFactor": "Este cambio requiere una app de autenticación o una llave de acceso en su propia cuenta, y no tiene ninguna de las dos. Configure una e intente de nuevo.",
+    "submit": "Mover a organización",
+    "confirm": "Verificar y mover",
+    "moving": "Moviendo…",
+    "success": "{{name}} ahora es miembro de {{orgName}}",
+    "error": "No se pudo mover a esta persona",
+    "outcomeUnknown": "Breeze no recibió una respuesta clara, así que es posible que esta persona ya se haya movido. Revise la lista antes de intentar de nuevo.",
+    "links": {
+      "servicePrincipals": "Abrir principales de servicio",
+      "sso": "Abrir la configuración de inicio de sesión único"
+    },
+    "refusals": {
+      "self": "No puede moverse a sí mismo. Pídaselo a otro administrador de su equipo.",
+      "platformAdmin": "Esta persona es administradora de la plataforma, y una cuenta así no puede pertenecer a una organización. Comuníquese con soporte para que primero se quite ese acceso.",
+      "otherPartner": "Esta persona también pertenece a otro partner, por lo que no se puede mover. Primero debe dejar el otro partner, o usted puede invitar otra dirección de correo electrónico a la organización.",
+      "partnerMismatch": "Esta cuenta pertenece a otro partner y no se puede mover. Comuníquese con soporte o invite otra dirección de correo electrónico a la organización.",
+      "hasOrgMembership": "Esta persona está en su equipo y ya es miembro de una organización, por lo que no se puede mover. En Breeze no se puede quitar ninguna de las dos membresías mientras exista la otra: comuníquese con soporte.",
+      "ownsServicePrincipals": "Esta persona es dueña de principales de servicio activos, y sus claves dejarían de funcionar después del cambio. Primero deshabilite cada uno. Cuando la persona dueña ya no está en el equipo, un principal de servicio deshabilitado no se puede volver a habilitar, así que planifique un reemplazo.",
+      "notActive": "Solo se puede mover una cuenta activa. Si esta persona aún no aceptó la invitación, quítela de su equipo e invítela a la organización. Una cuenta deshabilitada debe habilitarse primero.",
+      "noSignIn": "Esta persona no tiene contraseña y la organización no tiene un proveedor de inicio de sesión único activo, así que no podría iniciar sesión después del cambio. Primero configure el inicio de sesión único de la organización.",
+      "outranked": "El rol de esta persona en su equipo está por encima del suyo. Pida a alguien con ese rol o uno superior que haga el cambio.",
+      "notFound": "Esta persona ya no está en su equipo, o usted ya no tiene acceso a la organización. Revise la lista y abra este cuadro de nuevo.",
+      "choiceUnavailable": "El rol o uno de los sitios ya no se puede usar en esta organización. Elija de nuevo.",
+      "roleAboveYours": "Este rol tiene permisos que el suyo no tiene, por lo que no puede asignarlo. Elija otro.",
+      "changed": "No se movió a nadie. Esta persona o su propio acceso cambió durante la operación, o la organización está suspendida. Revise la lista e intente de nuevo."
+    }
+  },
   "tdSynnexSftpPanel": {
     "tDSYNNEXPriceFile": "Archivo de precios TD SYNNEX",
     "connectTheTDSYNNEXNightlySFTPPriceAndAvailabilityFeed": "Conecta el feed nocturno de precios y disponibilidad SFTP de TD SYNNEX. Breeze descarga el archivo cada noche y mantiene actualizados tu costo de revendedor y tus niveles de stock.",
