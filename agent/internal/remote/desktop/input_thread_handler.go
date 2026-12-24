@@ -37,9 +37,16 @@ func (h *threadInputHandler) HandleEvent(ev InputEvent) error {
 
 // injectEvent injects ev with fn. When the thread was given up meanwhile, the
 // releases in ev are sent once more on the current thread: SendInput from the
-// former one arrives only while no other thread holds the block.
+// former one arrives only while no other thread holds the block. Releases that
+// the current thread sends while a former one still holds it are kept
+// (keepReleases).
 func (h *threadInputHandler) injectEvent(ev InputEvent, fn func() error) error {
-	late, err := h.thread.injectLate(fn)
+	late, err := h.thread.injectLate(func(w *inputWorker) error {
+		h.thread.voidReleases(ev)
+		err := fn()
+		w.keepReleases(h.inner, ev)
+		return err
+	})
 	if late {
 		for _, up := range eventReleases(ev) {
 			_ = h.HandleEvent(up)
@@ -96,7 +103,7 @@ func (h *threadInputHandler) SendKeyPress(key string, modifiers []string) error 
 }
 
 func (h *threadInputHandler) SendKeyDown(key string) error {
-	return h.thread.inject(func() error { return h.inner.SendKeyDown(key) })
+	return h.injectEvent(InputEvent{Type: "key_down", Key: key}, func() error { return h.inner.SendKeyDown(key) })
 }
 
 func (h *threadInputHandler) SendKeyUp(key string) error {

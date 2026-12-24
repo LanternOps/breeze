@@ -37,6 +37,9 @@ type inputThread struct {
 	cur       *inputWorker // nil until first use
 	lingering int          // given-up threads that have not ended yet
 	block     inputBlockState
+	owed      []owedRelease // see input_thread_release.go
+
+	ended chan struct{} // buffered(1): a given-up thread has ended
 }
 
 // inputBlockState is guarded by inputThread.mu. Only the current worker, or
@@ -114,7 +117,12 @@ var (
 )
 
 func newInputThread(newOS func() inputThreadOS) *inputThread {
-	return &inputThread{newOS: newOS, timing: defaultInputThreadTiming, block: inputBlockState{lifted: true}}
+	return &inputThread{
+		newOS:  newOS,
+		timing: defaultInputThreadTiming,
+		block:  inputBlockState{lifted: true},
+		ended:  make(chan struct{}, 1),
+	}
 }
 
 // inputWorker is one generation of the thread.
@@ -227,7 +235,12 @@ func (w *inputWorker) serve(os inputThreadOS) {
 	// The handle of a desktop cannot be closed while the thread is on it, and
 	// the thread stays on it while it holds the block. A thread that never gets
 	// here keeps its handle; maxLingeringInputThreads bounds those.
-	if !w.holds || os.BlockInput(false) {
+	lifted := !w.holds || os.BlockInput(false)
+	select {
+	case w.t.ended <- struct{}{}:
+	default:
+	}
+	if lifted {
 		os.Close()
 	}
 }
@@ -244,6 +257,7 @@ func (w *inputWorker) loop() {
 		if w.retired() {
 			return
 		}
+		w.busySince(w.sendOwed) // a job or check may have found out about the block
 		select {
 		case j := <-w.urgent:
 			w.do(j)
@@ -269,11 +283,18 @@ func (w *inputWorker) loop() {
 		case j := <-w.jobs:
 			w.do(j)
 		case <-check:
-			w.busy.Store(time.Now().UnixNano())
-			w.checkBlock()
-			w.busy.Store(0)
+			w.busySince(w.checkBlock)
+		case <-w.t.ended:
+			w.busySince(w.settle)
 		}
 	}
+}
+
+// busySince runs fn, which counts as hanging when it takes too long.
+func (w *inputWorker) busySince(fn func()) {
+	w.busy.Store(time.Now().UnixNano())
+	fn()
+	w.busy.Store(0)
 }
 
 func (w *inputWorker) do(j *inputThreadJob) {
@@ -281,9 +302,8 @@ func (w *inputWorker) do(j *inputThreadJob) {
 		j.done <- errInputThreadRetired
 		return
 	}
-	w.busy.Store(time.Now().UnixNano())
-	err := j.run(w)
-	w.busy.Store(0)
+	var err error
+	w.busySince(func() { err = j.run(w) })
 	j.done <- err
 }
 
@@ -297,23 +317,24 @@ func (t *inputThread) blockOn() bool {
 // returns its error. Jobs of one caller run in call order. fn runs at most
 // once: a job whose thread is given up first goes to the new thread.
 func (t *inputThread) inject(fn func() error) error {
-	_, err := t.injectLate(fn)
+	_, err := t.injectLate(func(*inputWorker) error { return fn() })
 	return err
 }
 
 // injectLate is inject. late reports that the thread was given up while fn ran
 // on it, so that another thread may have set the block meanwhile.
-func (t *inputThread) injectLate(fn func() error) (late bool, err error) {
+func (t *inputThread) injectLate(fn func(w *inputWorker) error) (late bool, err error) {
 	ticker := time.NewTicker(max(t.timing.inject/4, time.Millisecond))
 	defer ticker.Stop()
 	for {
 		j := &inputThreadJob{done: make(chan error, 1)}
 		j.run = func(w *inputWorker) error {
 			w.os.SyncDesktop(false)
+			w.settle()
 			if w.retired() || !j.state.CompareAndSwap(jobWaiting, jobStarted) {
 				return errInputThreadRetired
 			}
-			return fn()
+			return fn(w)
 		}
 		w := t.current()
 		if err := t.injectOn(w, j, ticker.C); !errors.Is(err, errInputThreadRetired) {
