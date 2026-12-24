@@ -23,6 +23,31 @@ async function fetchJson(url: string, apiKey: string): Promise<unknown> {
   return res.json();
 }
 
+/** Sync one org's Hudu companies (metadata mirror). Shared by the manual
+ *  route and the hourly job. Throws on missing connection. */
+async function runHuduSync(
+  context: ExtensionRuntimeContext,
+  orgId: string,
+): Promise<{ ok: boolean; companies_seen: number }> {
+  const conn = await context.db.query<{ base_url: string; api_key_secret_ref: string }>(
+    'SELECT base_url, api_key_secret_ref FROM hudu_connections WHERE org_id = $1', [orgId],
+  );
+  if (!conn) throw new Error('no connection');
+  const apiKey = (await context.secrets.get(conn.api_key_secret_ref)) ?? '';
+  const companies = (await fetchJson(`${conn.base_url}/api/v1/companies`, apiKey)) as Array<Record<string, unknown>>;
+  for (const co of companies) {
+    await context.db.execute(
+      'INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES ($1, $2, $3) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()',
+      [orgId, String(co.id), String(co.name ?? '')],
+    );
+  }
+  await context.db.execute(
+    'INSERT INTO hudu_sync_runs (org_id, kind, companies_seen) VALUES ($1, $2, $3)',
+    [orgId, 'companies', companies.length],
+  );
+  return { ok: true, companies_seen: companies.length };
+}
+
 function createRoutes(context: ExtensionRuntimeContext) {
   const app = new Hono();
 
@@ -77,23 +102,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.post('/sync', async (c) => {
     const orgId = c.get('orgId' as never) as string;
-    const conn = await context.db.query<{ base_url: string; api_key_secret_ref: string }>(
-      'SELECT base_url, api_key_secret_ref FROM hudu_connections WHERE org_id = $1', [orgId],
-    );
-    if (!conn) return c.json({ error: 'no connection' }, 404);
-    const apiKey = (await context.secrets.get(conn.api_key_secret_ref)) ?? '';
-    const companies = (await fetchJson(`${conn.base_url}/api/v1/companies`, apiKey)) as Array<Record<string, unknown>>;
-    for (const co of companies) {
-      await context.db.execute(
-        'INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES ($1, $2, $3) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()',
-        [orgId, String(co.id), String(co.name ?? '')],
-      );
-    }
-    await context.db.execute(
-      'INSERT INTO hudu_sync_runs (org_id, kind, companies_seen) VALUES ($1, $2, $3)',
-      [orgId, 'companies', companies.length],
-    );
-    return c.json({ ok: true, companies_seen: companies.length });
+    return c.json(await runHuduSync(context, orgId));
   });
 
   return app;
@@ -101,7 +110,23 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
 const huduExtension: BreezeExtensionV1 = {
   register(registrar: ExtensionRegistrar, context: ExtensionRuntimeContext) {
-    registrar.registerRoutes('hudu', createRoutes(context));
+    registrar.mountRoute(createRoutes(context));
+    registrar.registerJob({
+      name: 'hudu-sync',
+      cron: '0 * * * *',
+      handler: async () => {
+        const rows = await context.db.execute<{ org_id: string }>(
+          'SELECT org_id FROM hudu_connections WHERE status = $1', ['active'],
+        );
+        for (const row of rows) {
+          try {
+            await runHuduSync(context, row.org_id);
+          } catch (err) {
+            context.log('warn', `hudu-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      },
+    });
     context.log('info', 'hudu extension registered');
   },
 };

@@ -25,6 +25,31 @@ async function fetchJson(url: string, apiKey: string): Promise<unknown> {
   return res.json();
 }
 
+/** Sync one org's CIPP users (licensed / privileged filter). Shared by the
+ *  manual route and the hourly job. Throws on missing connection. */
+async function runCippSync(
+  context: ExtensionRuntimeContext,
+  orgId: string,
+): Promise<{ ok: boolean; users_seen: number; users_imported: number }> {
+  const conn = await context.db.query<{ base_url: string; api_key_secret_ref: string; import_filter: { licensed: boolean; privileged: boolean } }>(
+    'SELECT base_url, api_key_secret_ref, import_filter FROM cipp_connections WHERE org_id = $1', [orgId],
+  );
+  if (!conn) throw new Error('no connection');
+  const apiKey = (await context.secrets.get(conn.api_key_secret_ref)) ?? '';
+  const users = (await fetchJson(`${conn.base_url}/api/Users/ListUsers`, apiKey)) as Array<Record<string, unknown>>;
+  const imported = users.filter((u) => {
+    const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
+    const privileged = Boolean(u.isAdmin) || Boolean(u.isGlobalAdmin);
+    return (conn.import_filter.licensed && licensed) || (conn.import_filter.privileged && privileged);
+  });
+  await context.db.execute(
+    'INSERT INTO cipp_sync_runs (org_id, kind, users_imported) VALUES ($1, $2, $3)',
+    [orgId, 'users', imported.length],
+  );
+  context.log('info', `cipp sync: ${imported.length}/${users.length} users (licensed|privileged)`);
+  return { ok: true, users_seen: users.length, users_imported: imported.length };
+}
+
 function createRoutes(context: ExtensionRuntimeContext) {
   const app = new Hono();
   const log = (level: 'info' | 'warn' | 'error', msg: string) => context.log(level, msg);
@@ -62,23 +87,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.post('/sync', async (c) => {
     const orgId = c.get('orgId' as never) as string;
-    const conn = await context.db.query<{ base_url: string; api_key_secret_ref: string; import_filter: { licensed: boolean; privileged: boolean } }>(
-      'SELECT base_url, api_key_secret_ref, import_filter FROM cipp_connections WHERE org_id = $1', [orgId],
-    );
-    if (!conn) return c.json({ error: 'no connection' }, 404);
-    const apiKey = (await context.secrets.get(conn.api_key_secret_ref)) ?? '';
-    const users = (await fetchJson(`${conn.base_url}/api/Users/ListUsers`, apiKey)) as Array<Record<string, unknown>>;
-    const imported = users.filter((u) => {
-      const licensed = Array.isArray(u.assignedLicenses) && u.assignedLicenses.length > 0;
-      const privileged = Boolean(u.isAdmin) || Boolean(u.isGlobalAdmin);
-      return (conn.import_filter.licensed && licensed) || (conn.import_filter.privileged && privileged);
-    });
-    await context.db.execute(
-      'INSERT INTO cipp_sync_runs (org_id, kind, users_imported) VALUES ($1, $2, $3)',
-      [orgId, 'users', imported.length],
-    );
-    log('info', `cipp sync: ${imported.length}/${users.length} users (licensed|privileged)`);
-    return c.json({ ok: true, users_seen: users.length, users_imported: imported.length });
+    return c.json(await runCippSync(context, orgId));
   });
 
   app.post('/controls/execute', async (c) => {
@@ -100,7 +109,23 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
 const cippExtension: BreezeExtensionV1 = {
   register(registrar: ExtensionRegistrar, context: ExtensionRuntimeContext) {
-    registrar.registerRoutes('cipp', createRoutes(context));
+    registrar.mountRoute(createRoutes(context));
+    registrar.registerJob({
+      name: 'cipp-sync',
+      cron: '0 * * * *',
+      handler: async () => {
+        const rows = await context.db.execute<{ org_id: string }>(
+          'SELECT org_id FROM cipp_connections WHERE status = $1', ['active'],
+        );
+        for (const row of rows) {
+          try {
+            await runCippSync(context, row.org_id);
+          } catch (err) {
+            context.log('warn', `cipp-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+      },
+    });
     context.log('info', 'cipp extension registered');
   },
 };
