@@ -5785,6 +5785,8 @@
     "notPossibleNow": "El estado actual del dispositivo ya no permite esta acción.",
     "notStarted": "No se inició {{action}} en {{hostname}} porque pasaste a otra cosa mientras se leía su estado.",
     "actionBusy": "Todavía se está enviando otra acción. Vuelve a intentarlo en un momento.",
-    "removalPending": "Este dispositivo ya se está quitando. Usa \"Deshacer\" para detenerlo."
+    "removalPending": "Este dispositivo ya se está quitando. Usa \"Deshacer\" para detenerlo.",
+    "maintenanceUntil": "En mantenimiento hasta el {{date}}.",
+    "maintenanceReason": "Motivo: {{reason}}"
   }
 }

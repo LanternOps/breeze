@@ -94,7 +94,7 @@ const STATE_FIELDS: Record<StateId, object> = {
   isolated: { status: 'online' },
   offline: { status: 'offline' },
   silent: { status: 'offline', watchdogStatus: 'failover', watchdogLastSeen: new Date().toISOString() },
-  maintenance: { status: 'maintenance' },
+  maintenance: { status: 'maintenance', lastSeenAt: new Date().toISOString() },
   decommissioned: { status: 'decommissioned' },
 };
 const STATES = Object.keys(STATE_FIELDS) as StateId[];
@@ -242,7 +242,7 @@ function expectedOffer(state: StateId, os: 'windows' | 'macos'): Map<string, str
   }
   return expected;
 }
-const STATE_IS_ONLINE = new Set<StateId>(['online', 'isolated']);
+const STATE_IS_ONLINE = new Set<StateId>(['online', 'isolated', 'maintenance']);
 
 async function expectTable(state: StateId, os: 'windows' | 'macos' = 'windows') {
   const found = await offered();

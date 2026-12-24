@@ -5785,6 +5785,8 @@
     "notPossibleNow": "The device's present state no longer allows this.",
     "notStarted": "{{action}} was not started for {{hostname}}, because you went on to something else while its state was being read.",
     "actionBusy": "Another action is still being sent. Try again in a moment.",
-    "removalPending": "This device is already being removed. Use Undo to stop it."
+    "removalPending": "This device is already being removed. Use Undo to stop it.",
+    "maintenanceUntil": "In maintenance until {{date}}.",
+    "maintenanceReason": "Reason: {{reason}}"
   }
 }

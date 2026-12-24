@@ -28,8 +28,8 @@ const OFFLINE = 'Device is offline';
 const MAINTENANCE = 'Device is in maintenance mode';
 const REMOVED = 'Device is removed';
 
-/** Needs a device that is connected now. */
-const LIVE: Offer = { online: null, isolated: null, offline: OFFLINE, silent: OFFLINE, maintenance: MAINTENANCE, decommissioned: REMOVED };
+/** Needs a device that is connected now, which one in maintenance (last seen just now) is. */
+const LIVE: Offer = { online: null, isolated: null, offline: OFFLINE, silent: OFFLINE, maintenance: null, decommissioned: REMOVED };
 const always = (reason: string | null): Offer =>
   ({ online: reason, isolated: reason, offline: reason, silent: reason, maintenance: reason, decommissioned: reason });
 const without = (offer: Offer, ...states: StateId[]): Offer =>
@@ -37,10 +37,11 @@ const without = (offer: Offer, ...states: StateId[]): Offer =>
 
 export const ACTION_TABLE: ActionRow[] = [
   { label: 'Wake', permissions: ['devices:execute'], offer: { offline: null, silent: null } },
-  { label: 'Run script', permissions: ['scripts:execute'], offer: { online: null, isolated: null, decommissioned: REMOVED } },
-  { label: 'Run script when online', permissions: ['scripts:execute'], offer: { offline: null, silent: null, maintenance: null } },
+  { label: 'Run script', permissions: ['scripts:execute'], offer: { online: null, isolated: null, maintenance: null, decommissioned: REMOVED } },
+  { label: 'Run script when online', permissions: ['scripts:execute'], offer: { offline: null, silent: null } },
   {
-    label: 'Connect Desktop', permissions: ['remote:access'], offer: LIVE,
+    // The server starts a live session only while the stored status is `online`.
+    label: 'Connect Desktop', permissions: ['remote:access'], offer: { ...LIVE, maintenance: MAINTENANCE },
     withoutPermission: "Remote desktop needs the Remote Access permission (remote:access), which your role doesn't include. Ask an administrator to add it to your role.",
   },
   { label: 'Remote Tools', permissions: ['devices:execute'], offer: LIVE },

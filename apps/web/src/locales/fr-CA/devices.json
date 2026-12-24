@@ -5785,6 +5785,8 @@
     "notPossibleNow": "L’état actuel de l’appareil ne le permet plus.",
     "notStarted": "{{action}} n’a pas été lancé pour {{hostname}}, car vous êtes passé à autre chose pendant la lecture de son état.",
     "actionBusy": "Une autre action est encore en cours d'envoi. Réessayez dans un instant.",
-    "removalPending": "Cet appareil est déjà en cours de retrait. Utilisez « Annuler » pour l’arrêter."
+    "removalPending": "Cet appareil est déjà en cours de retrait. Utilisez « Annuler » pour l’arrêter.",
+    "maintenanceUntil": "En maintenance jusqu’au {{date}}.",
+    "maintenanceReason": "Motif : {{reason}}"
   }
 }

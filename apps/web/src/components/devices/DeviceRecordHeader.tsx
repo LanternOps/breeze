@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { EntityLink } from "@/components/shared/EntityLink";
 import type { RecordHeaderSpec } from "@/components/shared/record";
+import { formatDateTime } from "@/lib/dateTimeFormat";
 import { formatTimeAgo } from "@/lib/formatTime";
 import DeviceBackupActivityBadge from "../backup/DeviceBackupActivityBadge";
 import { STATUS_PILL, type StatusPillRole } from "../billing/shared/statusPillRoles";
@@ -10,6 +11,7 @@ import PossibleReplacementBanner from "./PossibleReplacementBanner";
 import RebootScheduledBadge from "./RebootScheduledBadge";
 import ReinstalledBadge from "./ReinstalledBadge";
 import UninstallStateBadge from "./UninstallStateBadge";
+import { connectionStatus, maintenanceEnd, showsMaintenance } from "./deviceConnection";
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatOsLabel } from "./formatOsLabel";
 import { DeviceIsolationBadge } from "./networkIsolation/IsolationBadge";
@@ -80,10 +82,14 @@ export function useDeviceHeader(
   const { t } = useTranslation("devices");
   const name = deviceName(device);
   // "Offline · last seen 25 minutes ago": state first when the machine is gone.
+  const connection = connectionStatus(device);
   const statusText =
-    device.status === "offline" && hasLastSeen(device)
+    connection === "offline" && hasLastSeen(device)
       ? t("deviceDetails.offlineLastSeen", { ago: formatTimeAgo(device.lastSeen) })
-      : statusLabels[device.status];
+      : statusLabels[connection];
+  // Beside the connection state, never instead of it: a heartbeat says "online" all through the window.
+  const inMaintenance = showsMaintenance(device);
+  const maintenanceUntil = inMaintenance ? maintenanceEnd(device) : null;
 
   return {
     title: name,
@@ -92,9 +98,16 @@ export function useDeviceHeader(
       clamp: true,
       // Not `status`: that pill's text starts with a hidden "Status:", and this one is read as its state alone.
       edit: (
-        <span data-testid="device-status-pill" className={`${PILL} ${STATUS_PILL[STATUS_ROLE[device.status]]}`}>
-          {statusText}
-        </span>
+        <>
+          <span data-testid="device-status-pill" className={`${PILL} ${STATUS_PILL[STATUS_ROLE[connection]]}`}>
+            {statusText}
+          </span>
+          {inMaintenance && (
+            <span data-testid="device-maintenance-badge" className={`${PILL} ${STATUS_PILL.warning}`}>
+              {t("deviceList.statuses.full.maintenance")}
+            </span>
+          )}
+        </>
       ),
     },
     // One name in the title; the hostname appears once, here, only when it differs.
@@ -132,6 +145,14 @@ export function useDeviceHeader(
           }}
         />
       </p>,
+      maintenanceUntil && (
+        <p data-testid="device-maintenance-window" className="basis-full text-sm break-words text-muted-foreground">
+          {t("deviceRecord.maintenanceUntil", { date: formatDateTime(maintenanceUntil) })}
+          {device.maintenanceReason && (
+            <> {t("deviceRecord.maintenanceReason", { reason: device.maintenanceReason })}</>
+          )}
+        </p>
+      ),
       // Not a live region: it describes the page, it is not an event.
       scopeMismatch && (
         <p

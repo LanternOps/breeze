@@ -5785,6 +5785,8 @@
     "notPossibleNow": "Cihazın şu anki durumu buna artık izin vermiyor.",
     "notStarted": "{{hostname}} için {{action}} başlatılmadı, çünkü durumu okunurken başka bir şeye geçtiniz.",
     "actionBusy": "Başka bir işlem hâlâ gönderiliyor. Birazdan yeniden deneyin.",
-    "removalPending": "Bu cihaz zaten çıkarılıyor. Durdurmak için \"Geri al\" seçeneğini kullanın."
+    "removalPending": "Bu cihaz zaten çıkarılıyor. Durdurmak için \"Geri al\" seçeneğini kullanın.",
+    "maintenanceUntil": "{{date}} tarihine kadar bakımda.",
+    "maintenanceReason": "Neden: {{reason}}"
   }
 }

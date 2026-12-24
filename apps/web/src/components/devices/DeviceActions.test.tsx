@@ -200,7 +200,7 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
   // behaviour, they do not certify it as correct. Run Script now queues for
   // these statuses (#13116). See the category note in DeviceActions.tsx.
   describe('intermediate (non-online, non-offline) statuses — issue #2078', () => {
-    it('disables session/command buttons for a device in maintenance mode, while Run Script queues', () => {
+    it('disables session/command buttons for a device in maintenance that is gone, while Run Script queues', () => {
       render(<DeviceActions device={maintenanceDevice} />);
 
       expect(button(/run script when online/i)).not.toHaveAttribute('aria-disabled');
@@ -209,12 +209,12 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
       expectUnavailable(button(/^power$/i));
     });
 
-    it('uses a status-accurate tooltip (not "Device is offline") for maintenance', () => {
+    it('gives a device in maintenance that is gone its connection state as the reason; a live session is refused for maintenance', () => {
       render(<DeviceActions device={maintenanceDevice} />);
 
       const connect = button(/^connect desktop/i);
       expect(connect).toHaveAttribute('title', 'Device is in maintenance mode');
-      expect(button(/^power$/i)).toHaveAttribute('title', 'Device is in maintenance mode');
+      expect(button(/^power$/i)).toHaveAttribute('title', 'Device is offline');
     });
 
     it('uses a status-accurate tooltip for an updating device', () => {
@@ -254,12 +254,12 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
     });
 
     it('prefers the status tooltip over the policy tooltip when the device is also not online', () => {
-      const device: Device = { ...maintenanceDevice, remoteAccessPolicy: remoteToolsDeniedPolicy };
+      const device: Device = { ...updatingDevice, remoteAccessPolicy: remoteToolsDeniedPolicy };
       render(<DeviceActions device={device} />);
 
       const remoteTools = button(/remote tools/i);
       expectUnavailable(remoteTools);
-      expect(remoteTools).toHaveAttribute('title', 'Device is in maintenance mode');
+      expect(remoteTools).toHaveAttribute('title', 'Device is updating');
     });
   });
 
@@ -295,16 +295,16 @@ describe('DeviceActions — offline gating (issue #2013)', () => {
     // `!== 'online'` predicate, so an offline-only test can't tell the
     // fix from the bug. An intermediate status can — the menu must
     // disable session/command actions and show the status-accurate tooltip.
-    it('disables session/command actions for an intermediate status (maintenance) and shows the status tooltip', () => {
-      render(<DeviceActions device={maintenanceDevice} />);
+    it('disables session/command actions for an intermediate status (updating) and shows the status tooltip', () => {
+      render(<DeviceActions device={updatingDevice} />);
 
       fireEvent.click(screen.getByTestId('device-actions-menu'));
 
-      expectUnavailable(menuItem(/^reboot\s*device is in maintenance mode$/i));
+      expectUnavailable(menuItem(/^reboot\s*device is updating$/i));
       expect(button(/run script when online/i)).not.toHaveAttribute('aria-disabled');
       const connect = menuItem(/^connect desktop/i);
       expectUnavailable(connect);
-      expect(connect).toHaveTextContent('Device is in maintenance mode');
+      expect(connect).toHaveTextContent('Device is updating');
       expect(screen.queryByRole('button', { name: /^wake$/i })).toBeNull();
     });
   });
