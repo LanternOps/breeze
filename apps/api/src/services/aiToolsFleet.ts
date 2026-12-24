@@ -1319,7 +1319,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           resultStatus: { type: 'string', enum: ['pending', 'running', 'queued', 'completed', 'failed', 'skipped'], description: 'device_history only: filter by patch job result status.' },
           since: { type: 'string', description: 'device_history only: ISO timestamp, start of the window. Default: 14 days ago.' },
           until: { type: 'string', description: 'device_history only: ISO timestamp, end of the window. Default: now.' },
-          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer)' },
+          deferUntil: { type: 'string', description: 'ISO date to defer until (for defer). Until then no scheduled run installs the patch; after it the ring rules apply again. Without a date the patch waits until somebody decides.' },
           notes: { type: 'string', description: 'Approval/decline notes' },
           configPolicyId: { type: 'string', description: 'Configuration policy UUID to attach patch settings to (for setup_auto_approval). If omitted, creates a new policy.' },
           scheduleFrequency: { type: 'string', enum: ['daily', 'weekly', 'monthly'], description: 'Patch scan frequency (for setup_auto_approval, default: weekly)' },
@@ -1505,12 +1505,13 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         // under the partner. Narrow to patches actually present on the in-scope
         // orgs' fleets (an EXISTS over device_patches, so the count stays one
         // query and the site/device narrowing below keeps its own call order).
+        // A deferral whose date has come no longer decides anything: it counts as pending.
         const approvalStats = await db.select({
           total: sql<number>`count(*)`,
-          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending')`,
+          pending: sql<number>`count(*) filter (where ${patchApprovals.status} = 'pending' or (${patchApprovals.status} = 'deferred' and not (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC'))))`,
           approved: sql<number>`count(*) filter (where ${patchApprovals.status} = 'approved')`,
           rejected: sql<number>`count(*) filter (where ${patchApprovals.status} = 'rejected')`,
-          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred')`,
+          deferred: sql<number>`count(*) filter (where ${patchApprovals.status} = 'deferred' and (${patchApprovals.deferUntil} is null or ${patchApprovals.deferUntil} > (now() at time zone 'UTC')))`,
         }).from(patchApprovals)
           .where(and(
             eq(patchApprovals.partnerId, compliancePartnerId),
@@ -1725,7 +1726,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           notes: (input.notes as string) ?? null,
         }, auth);
 
-        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ''}`, patchId });
+        return JSON.stringify({ success: true, message: `Patch deferred${deferUntil ? ` until ${deferUntil.toISOString()}` : ' until somebody decides'}`, patchId });
       }
 
       if (action === 'bulk_approve') {

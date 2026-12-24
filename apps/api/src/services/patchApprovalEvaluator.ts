@@ -558,7 +558,9 @@ export type PatchApprovalDecision =
    * is held until it can.
    */
   | { denied: 'held_by_deferral'; holdUntil: Date | null }
-  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'held_version' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
+  /** Somebody deferred the patch; null = without an end date. */
+  | { denied: 'deferred_by_decision'; holdUntil: Date | null }
+  | { denied: Exclude<PatchIneligibleReason, 'not_outstanding' | 'superseded' | 'blocked_by_source' | 'blocked_by_category' | 'blocked_by_app_rule' | 'held_version' | 'blocked_by_feature_update_policy' | 'device_not_in_org' | 'held_by_deferral' | 'deferred_by_decision' | 'ring_reference_invalid' | 'unsupported_user_scope'> };
 
 export function evaluatePatchApproval(
   patch: PatchCandidate,
@@ -581,7 +583,7 @@ export function decidePatchApproval(
   now: Date,
   declinedSet: Set<string> = new Set(),
   /** Fleet-wide read-only counts pass `quiet`: no log line per held patch. Never changes the decision. */
-  opts: { quiet?: boolean } = {}
+  opts: { quiet?: boolean; deferred?: ReadonlyMap<string, Date | null> } = {}
 ): PatchApprovalDecision {
   const MANUAL: PatchApprovalDecision = { denied: 'awaiting_manual_approval' };
 
@@ -590,6 +592,14 @@ export function decidePatchApproval(
   // later re-approval into the two sets, so a patch is in at most one.
   if (declinedSet.has(patch.patchId)) {
     return { denied: 'explicitly_declined' };
+  }
+
+  // Priority 0b: a person deferred it, and the date has not come. Like the
+  // decline it beats every rule of the ring; a newer approval has already
+  // taken it out of this map (patchManualDecisions.ts).
+  const deferredUntil = opts.deferred?.get(patch.patchId);
+  if (deferredUntil !== undefined) {
+    return { denied: 'deferred_by_decision', holdUntil: deferredUntil };
   }
 
   // Priority 1: Manual approval

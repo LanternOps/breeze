@@ -49,7 +49,53 @@ describe('resolveLatestManualDecisions', () => {
     expect(resolveLatestManualDecisions(rows, { ringId: OTHER }).declined.has(P)).toBe(true);
   });
 
-  it('ignores statuses other than approved/rejected', () => {
+  describe('deferrals', () => {
+    const NOW = new Date(Date.UTC(2026, 9, 10));
+    const later = new Date(Date.UTC(2026, 9, 20));
+    const past = new Date(Date.UTC(2026, 9, 9));
+    const deferred = (ringId: string | null, day: number, deferUntil: Date | string | null): ManualDecisionRow =>
+      ({ ...row('deferred', ringId, day), deferUntil });
+
+    it('a deferral of the ring waits until its date and beats an older partner-wide approval', () => {
+      const r = resolveLatestManualDecisions([row('approved', null, 1), deferred(RING, 2, later)], { ringId: RING }, NOW);
+      expect(r.approved.size + r.declined.size).toBe(0);
+      expect(r.deferred.get(P)).toEqual(later);
+    });
+
+    it('a partner-wide deferral applies to every ring; another ring keeps its own', () => {
+      expect(resolveLatestManualDecisions([deferred(null, 2, later)], { ringId: RING }, NOW).deferred.has(P)).toBe(true);
+      expect(resolveLatestManualDecisions([deferred(OTHER, 2, later)], { ringId: RING }, NOW).deferred.has(P)).toBe(false);
+    });
+
+    it('counts for nothing once its date has come: the decision before it stands again', () => {
+      const gone = resolveLatestManualDecisions([deferred(RING, 2, past)], { ringId: RING }, NOW);
+      expect(gone.approved.size + gone.declined.size + gone.deferred.size).toBe(0);
+      expect(resolveLatestManualDecisions([deferred(RING, 2, NOW)], { ringId: RING }, NOW).deferred.size).toBe(0);
+      expect(resolveLatestManualDecisions([row('rejected', null, 1), deferred(RING, 2, past)], { ringId: RING }, NOW).declined.has(P)).toBe(true);
+    });
+
+    it('without a date (older rows) it waits until somebody decides', () => {
+      const r = resolveLatestManualDecisions([deferred(RING, 2, null)], { ringId: RING }, NOW);
+      expect(r.deferred.has(P)).toBe(true);
+      expect(r.deferred.get(P)).toBeNull();
+    });
+
+    it('a newer approval or decline replaces it; a tie goes to the decline, then the deferral', () => {
+      expect(resolveLatestManualDecisions([deferred(RING, 2, later), row('approved', null, 3)], { ringId: RING }, NOW).approved.has(P)).toBe(true);
+      expect(resolveLatestManualDecisions([deferred(RING, 2, later), row('rejected', null, 3)], { ringId: RING }, NOW).declined.has(P)).toBe(true);
+      expect(resolveLatestManualDecisions([deferred(RING, 2, later), row('approved', null, 2)], { ringId: RING }, NOW).deferred.has(P)).toBe(true);
+      expect(resolveLatestManualDecisions([deferred(RING, 2, later), row('rejected', null, 2)], { ringId: RING }, NOW).declined.has(P)).toBe(true);
+    });
+
+    it("a technician's install ('any') still needs an approval and is not stopped by a deferral", () => {
+      expect(resolveLatestManualDecisions([deferred(null, 2, later)], 'any', NOW).approved.size).toBe(0);
+      const r = resolveLatestManualDecisions([row('approved', OTHER, 1), deferred(RING, 2, later)], 'any', NOW);
+      expect(r.approved.has(P)).toBe(true);
+      expect(r.deferred.size).toBe(0);
+    });
+  });
+
+  it('ignores statuses other than approved/rejected/deferred', () => {
     const r = resolveLatestManualDecisions([row('pending', null, 5)], 'any');
     expect(r.approved.size + r.declined.size).toBe(0);
   });

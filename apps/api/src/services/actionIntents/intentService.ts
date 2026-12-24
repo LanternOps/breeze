@@ -874,7 +874,7 @@ const IMPACT_SUMMARY_BUILDERS: Record<string, ImpactSummaryBuilder> = {
       case 'decline':
         return `Declines the patch ${input.allRings === true ? `${partnerWide} and in every update ring` : scope}. Nothing is installed or removed now.`;
       case 'defer':
-        return `Defers the patch ${scope}. Nothing installs now.`;
+        return `Defers the patch ${scope}. Nothing installs now, and patch runs leave it out until the date (without one, until somebody decides).`;
       default:
         return null;
     }
