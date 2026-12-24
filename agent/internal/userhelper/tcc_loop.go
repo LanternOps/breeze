@@ -240,9 +240,9 @@ func (l *tccCheckLoop) askForAccessibility(d *tccdiag.Diagnosis) freshOutcome {
 // agent names Screen Recording and Accessibility from the first report that
 // comes macperm.DialogGrace after they were first reported missing. This loop
 // counts the same time, per connection because the agent's count usually
-// starts over with it (an agent restart), and when that report is due from an old process, the
-// restarted one makes it. While busy the report goes out as it is: the server
-// needs it too.
+// starts over with it (an agent restart). When that report is due from an old
+// process, the restarted one makes it. While busy the report goes out as it
+// is: the server needs it too.
 func (l *tccCheckLoop) restartBeforeAgentNames(status *ipc.TCCStatus, d *tccdiag.Diagnosis) bool {
 	missing := macperm.Missing(*status)
 	if len(macperm.WithoutMacOSDialogs(missing)) == len(missing) {
