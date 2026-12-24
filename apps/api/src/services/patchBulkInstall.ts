@@ -33,11 +33,17 @@
  */
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
+import { readOwnPartnerAxisRows } from '../db/partnerAxisRead';
 import { devicePatches, organizations, patchApprovals, patches, patchJobs } from '../db/schema';
 import { heldVersionVerdict } from './patchApprovalEvaluator';
 import { resolveDevicePatchEvaluation } from './patchEligibility';
 import { loadHeldVersions } from './patchHolds/resolver';
-import { readManualInstallApprovedPatchIds } from './patchManualDecisions';
+import {
+  readManualInstallApprovedPatchIds,
+  resolveLatestManualDecisions,
+  runningDeferralEnd,
+  selectManualDecisionRows,
+} from './patchManualDecisions';
 import { patchProviderKey } from './patchOutcomes/providerKey';
 import { EFFECTIVE_PATCH_TITLE_SQL } from './patchReportedAttributes';
 
@@ -205,6 +211,68 @@ export async function loadBulkInstallHeldPatches(plan: BulkInstallPlan): Promise
       version: versions.size === 1 ? [...versions][0]! : null,
       deviceCount: devices.size,
     }))
+    .sort((a, b) => b.deviceCount - a.deviceCount || a.title.localeCompare(b.title) || a.patchId.localeCompare(b.patchId));
+}
+
+/** A patch of the plan that waits for a deferral on some of the devices. */
+export interface BulkInstallDeferredPatch {
+  patchId: string;
+  title: string;
+  deviceCount: number;
+}
+
+/**
+ * The patches of a plan that somebody deferred, for the confirmation before the
+ * install. An approval in any ring puts a patch in the plan; the job then judges
+ * it for the ring of each device and leaves it out there
+ * (`deferred_by_decision`) while a deferral for that ring, or for all rings, is
+ * the newest decision. A device's ring is read only for a deferral that belongs to
+ * a ring, or that a ring's newer decision may have ended.
+ */
+export async function loadBulkInstallDeferredPatches(plan: BulkInstallPlan): Promise<BulkInstallDeferredPatch[]> {
+  if (plan.jobs.length === 0) return [];
+  const now = new Date();
+  const patchIdsByDevice = new Map(plan.verdicts.flatMap((v) => (v.outcome === 'install' ? [[v.deviceId, v.patchIds] as const] : [])));
+  const orgRows = await db
+    .select({ id: organizations.id, partnerId: organizations.partnerId })
+    .from(organizations)
+    .where(inArray(organizations.id, plan.jobs.map((job) => job.orgId)));
+  const partnerByOrg = new Map(orgRows.map((row) => [row.id, row.partnerId]));
+
+  const devicesByPatch = new Map<string, Set<string>>();
+  const ringByDevice = new Map<string, string | null>();
+  for (const job of plan.jobs) {
+    const partnerId = partnerByOrg.get(job.orgId);
+    if (!partnerId) continue;
+    const decisions = await readOwnPartnerAxisRows(partnerId, () => selectManualDecisionRows(partnerId, job.patchIds));
+    const waiting = new Set(decisions.filter((row) => runningDeferralEnd(row, now) !== undefined).map((row) => row.patchId));
+    if (waiting.size === 0) continue;
+    for (const deviceId of job.deviceIds) {
+      const ids = new Set((patchIdsByDevice.get(deviceId) ?? []).filter((id) => waiting.has(id)));
+      const rows = decisions.filter((row) => ids.has(row.patchId));
+      if (rows.length === 0) continue;
+      if (rows.some((row) => row.ringId !== null) && !ringByDevice.has(deviceId)) {
+        ringByDevice.set(deviceId, (await resolveDevicePatchEvaluation(deviceId)).config.ringId);
+      }
+      for (const patchId of resolveLatestManualDecisions(rows, { ringId: ringByDevice.get(deviceId) ?? null }, now).deferred.keys()) {
+        devicesByPatch.set(patchId, (devicesByPatch.get(patchId) ?? new Set()).add(deviceId));
+      }
+    }
+  }
+  if (devicesByPatch.size === 0) return [];
+
+  // The title a device of the install reports for it, else the catalog's.
+  const titles = await db
+    .select({ patchId: patches.id, title: EFFECTIVE_PATCH_TITLE_SQL })
+    .from(devicePatches)
+    .innerJoin(patches, eq(devicePatches.patchId, patches.id))
+    .where(and(
+      inArray(devicePatches.patchId, [...devicesByPatch.keys()]),
+      inArray(devicePatches.deviceId, [...new Set([...devicesByPatch.values()].flatMap((ids) => [...ids]))]),
+    ));
+  const titleByPatch = new Map(titles.map((row) => [row.patchId, row.title]));
+  return [...devicesByPatch]
+    .map(([patchId, ids]) => ({ patchId, title: titleByPatch.get(patchId) ?? patchId, deviceCount: ids.size }))
     .sort((a, b) => b.deviceCount - a.deviceCount || a.title.localeCompare(b.title) || a.patchId.localeCompare(b.patchId));
 }
 

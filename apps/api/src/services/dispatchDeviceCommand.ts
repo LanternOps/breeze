@@ -463,9 +463,10 @@ async function deliverPreparedDeviceCommand(
   // batch does, so a `software_install` pushed now and one claimed in six hours
   // are prepared identically. A refusal expires this claim inside the
   // refresher step, which makes the release below a 0-row no-op.
+  const queuedPayload = claimed.payload ?? payload;
   const fresh = await refreshPayloadForDelivery(
     input.type,
-    payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : {},
+    queuedPayload && typeof queuedPayload === 'object' && !Array.isArray(queuedPayload) ? (queuedPayload as Record<string, unknown>) : {},
     { commandId: command.id, deviceId: input.deviceId, type: input.type, claimedAt: claimed.executedAt },
   );
   const prepared = fresh

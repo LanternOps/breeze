@@ -180,13 +180,14 @@
     },
     "held": {
       "heading": "Versões retidas não são instaladas:",
+      "deferredHeading": "Patches adiados não são instalados:",
       "item_one": "{{title}} (em {{count}} dispositivo)",
       "item_other": "{{title}} (em {{count}} dispositivos)",
       "more_one": "e mais {{count}}",
       "more_other": "e mais {{count}}",
-      "checking": "Verificando versões retidas...",
-      "failed": "Não foi possível verificar as versões retidas. O trabalho as deixa de fora e informa quais são.",
-      "matching": "Versões retidas não são instaladas. O trabalho informa cada uma que deixa de fora."
+      "checking": "Verificando versões retidas e patches adiados...",
+      "failed": "Não foi possível verificar as versões retidas e os patches adiados. O trabalho os deixa de fora e informa quais são.",
+      "matching": "Versões retidas e patches adiados não são instalados. O trabalho informa cada um que deixa de fora."
     }
   },
   "patchInstallHistory": {
@@ -384,7 +385,11 @@
       "title_one": "Aprovar {{count}} patch?",
       "title_other": "Aprovar {{count}} patches?",
       "ringMessage": "A aprovação vale para os dispositivos no anel {{ring}}, em todas as organizações. Ela também permite a instalação manual em todos os dispositivos do seu parceiro, mesmo que outro anel tenha recusado o patch.",
-      "partnerMessage": "A aprovação vale para todas as organizações do seu parceiro. Ela também substitui uma recusa anterior em um anel individual."
+      "partnerMessage": "A aprovação vale para todas as organizações do seu parceiro. Ela também substitui uma recusa anterior em um anel individual.",
+      "deferredUntil_one": "{{count}} destes patches está adiado, no máximo até {{date}}. A aprovação encerra o adiamento.",
+      "deferredUntil_other": "{{count}} destes patches estão adiados, no máximo até {{date}}. A aprovação encerra o adiamento.",
+      "deferredUndated_one": "{{count}} destes patches está adiado sem data de término. A aprovação encerra o adiamento.",
+      "deferredUndated_other": "{{count}} destes patches estão adiados, pelo menos um deles sem data de término. A aprovação encerra o adiamento."
     }
   },
   "patchesPage": {
@@ -557,7 +562,9 @@
       "agent_too_old_for_held_package": "Ignorado: este pacote tem uma versão retida e o agente do dispositivo é antigo demais para verificar qual versão ele instalaria. Atualize o agente para instalá-lo.",
       "all_patches_held": "Ignorado: todas as atualizações aprovadas para este dispositivo estão retidas ou precisam de um agente mais novo para verificar as versões retidas.",
       "held_versions_changed": "Cancelado antes da entrega: uma versão de um pacote desta instalação foi retida depois de entrar na fila. Execute a instalação novamente para enviar as versões retidas atuais.",
-      "deferred_by_decision": "Ignorado: alguém adiou este patch, então ele aguarda até a data ou uma nova decisão."
+      "deferred_by_decision": "Ignorado: alguém adiou este patch, então ele aguarda até a data ou uma nova decisão.",
+      "declined": "Ignorado: alguém recusou este patch.",
+      "all_patches_left_out_by_decision": "Ignorado: todas as atualizações deste dispositivo foram recusadas ou adiadas, então nada foi instalado."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicialização retida: o agente é antigo demais para suspender o BitLocker. Atualize o agente ou reinicie o dispositivo sem suspender o BitLocker.",

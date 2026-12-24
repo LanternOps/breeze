@@ -283,6 +283,58 @@ describe('installPatchesClaimHold (#5128 §E predicate 3)', () => {
   });
 });
 
+describe('patches a claim left out for a later decision', () => {
+  const left = (reasons: Record<string, string>) => ({ patchJobId: JOB, leftOutByDecision: reasons });
+  const waiting = (id: string, patchId: string | null) => ({ id, patchId, status: 'queued', rebootRequired: false });
+  const run = (existing: unknown[], commandPayload: unknown, over: Partial<Parameters<typeof finalizePatchJobDevice>[0]> = {}) => {
+    vi.mocked(db.select)
+      .mockImplementationOnce(() => whereChain(existing) as any)
+      .mockImplementationOnce(() => limitChain([]) as any);
+    return finalizePatchJobDevice({
+      patchJobId: JOB, deviceId: DEVICE, commandId: COMMAND, commandPayload,
+      terminal: successResult(), completedAt: new Date('2026-10-14T00:00:00.000Z'),
+      source: { kind: 'synchronous', context: CONTEXT },
+      ...over,
+    });
+  };
+  const written = () => inserts.filter((i) => i.table === patchJobResults)
+    .map(({ values }) => [values.patchId, values.status, values.errorMessage]);
+
+  it('a job still polling writes them skipped with their reason, and the rest with the outcome', async () => {
+    expect(await run([], left({ 'patch-1': 'declined' }))).toEqual({ applied: true });
+    expect(written()).toEqual([['patch-2', 'completed', null], ['patch-1', 'skipped', 'declined']]);
+    expectCounterDelta(jobCounterUpdate(), 'devicesCompleted', '+ 1');
+  });
+
+  it('an install that then fails does not mark them failed', async () => {
+    await run([], left({ 'patch-1': 'deferred_by_decision' }), { terminal: { kind: 'timeout', message: 'Command timed out' } });
+    expect(written().map(([id, status]) => [id, status])).toEqual([['patch-2', 'failed'], ['patch-1', 'skipped']]);
+  });
+
+  it('with all of them left out the device is done, not failed, and has no row beside theirs', async () => {
+    const result = await run([], left({ 'patch-1': 'declined', 'patch-2': 'deferred_by_decision' }), {
+      terminal: { kind: 'cancelled', reason: 'all_patches_left_out_by_decision' },
+    });
+    expect(result).toEqual({ applied: true });
+    expect(written()).toEqual([['patch-1', 'skipped', 'declined'], ['patch-2', 'skipped', 'deferred_by_decision']]);
+    expectCounterDelta(jobCounterUpdate(), 'devicesCompleted', '+ 1');
+    expectCounterDelta(jobCounterUpdate(), 'devicesPending', '- 1');
+  });
+
+  it('a row handed off as waiting is closed with the reason', async () => {
+    await run([waiting('r1', 'patch-1'), waiting('r2', 'patch-2')], left({ 'patch-1': 'declined' }));
+    expect(resultRowWrites().map(({ values }) => [values.status, values.errorMessage])).toEqual([
+      ['completed', null], ['skipped', 'declined'],
+    ]);
+    expectCounterDelta(jobCounterUpdate(), 'devicesQueued', '- 1');
+  });
+
+  it('a payload that is not one, or an unknown reason, leaves nothing out', async () => {
+    await run([], { leftOutByDecision: { 'patch-1': 'something else' } });
+    expect(written().map(([id, status]) => [id, status])).toEqual([['patch-1', 'completed'], ['patch-2', 'completed']]);
+  });
+});
+
 describe('finalizePatchJobDevice idempotency', () => {
   it('applies the first agent result and writes exactly one counter move', async () => {
     vi.mocked(db.select)
@@ -295,6 +347,7 @@ describe('finalizePatchJobDevice idempotency', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: successResult(),
       completedAt: new Date('2026-10-14T00:00:00.000Z'),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -319,6 +372,7 @@ describe('finalizePatchJobDevice idempotency', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: successResult(),
       completedAt: new Date('2026-10-14T00:00:00.000Z'),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -340,6 +394,7 @@ describe('finalizePatchJobDevice idempotency', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: successResult(),
       completedAt: new Date(),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -364,6 +419,7 @@ describe('finalizePatchJobDevice idempotency', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: successResult(),
       completedAt: new Date(),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -384,6 +440,7 @@ describe('finalizePatchJobDevice idempotency', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: successResult(),
       completedAt: new Date(),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -410,6 +467,7 @@ describe('finalizePatchJobDevice deferred terminals', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'expired', message: 'Device did not reconnect before 2026-10-20' },
       completedAt: new Date(),
       source: { kind: 'deferred' },
@@ -438,6 +496,7 @@ describe('finalizePatchJobDevice deferred terminals', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'cancelled', reason: 'cancelled' },
       completedAt: new Date(),
       source: { kind: 'deferred' },
@@ -460,6 +519,7 @@ describe('finalizePatchJobDevice deferred terminals', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'superseded', byJobId: 'job-2' },
       completedAt: new Date(),
       source: { kind: 'deferred' },
@@ -485,6 +545,7 @@ describe('finalizePatchJobDevice deferred terminals', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'cancelled', reason: 'cancelled' },
       completedAt: new Date(),
       source: { kind: 'deferred' },
@@ -515,6 +576,7 @@ describe('finalizePatchJobDevice deferred terminals', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: {
         kind: 'result',
         commandResult: {
@@ -563,6 +625,7 @@ describe('finalizePatchJobDevice — the poll exhausted with no result', () => {
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'timeout', message: 'Command timed out' },
       completedAt: new Date(),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -590,6 +653,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: {
         kind: 'result',
         commandResult: {
@@ -633,6 +697,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'timeout', message: 'Command timed out' },
       completedAt: new Date(),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -658,6 +723,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: {
         kind: 'result',
         commandResult: {
@@ -698,6 +764,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: successResult(),
       completedAt: new Date(),
       source: { kind: 'synchronous', context: CONTEXT },
@@ -805,6 +872,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: skippedResult([
         { id: 'patch-1', externalId: 'KB1', status: 'installed' },
         {
@@ -839,6 +907,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: skippedResult(
         [
           { id: 'patch-1', externalId: 'KB1', status: 'failed', error: 'disk full' },
@@ -878,6 +947,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'expired', message: 'Device did not reconnect before 2026-10-20' },
       completedAt: new Date(),
       source: { kind: 'deferred' },
@@ -896,6 +966,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'cancelled', reason: 'cancelled' },
       completedAt: new Date(),
       source: { kind: 'deferred' },
@@ -914,6 +985,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: { kind: 'superseded', byJobId: 'job-2' },
       completedAt: new Date(),
       source: { kind: 'deferred' },
@@ -935,6 +1007,7 @@ describe('finalizePatchJobDevice — patch job failure alert (#5750 W04)', () =>
       patchJobId: JOB,
       deviceId: DEVICE,
       commandId: COMMAND,
+      commandPayload: null,
       terminal: successResult(),
       completedAt: new Date(),
       source: { kind: 'synchronous', context: CONTEXT },

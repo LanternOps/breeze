@@ -26,7 +26,7 @@ import {
 } from '../../db/schema';
 import { evaluatePatchInstallEligibility, resolveDevicePatchEvaluation } from '../../services/patchEligibility';
 import { loadPatchEvidence } from '../../services/aiAgents/patchEvidence';
-import { approvalNotDeferredSql, resolveLatestManualDecisions, selectManualDecisionRows } from '../../services/patchManualDecisions';
+import { approvalStandsSql, resolveLatestManualDecisions, selectManualDecisionRows } from '../../services/patchManualDecisions';
 import { createDevice, createIntegrationTestClient, createOrganization, createSite, type IntegrationTestClient } from './db-utils';
 import { buildUserApp } from './patchPerTenantFixtures';
 
@@ -105,6 +105,8 @@ async function patch(deviceIds: string[], opts: {
 
 type Decision = 'approved' | 'rejected' | 'deferred';
 async function decide(patchId: string, status: Decision, opts: { ringId?: string; deferUntil?: Date; ago?: number } = {}) {
+  await getTestDb().execute(sql`DELETE FROM patch_approvals
+    WHERE partner_id = ${partnerId} AND patch_id = ${patchId} AND ring_id IS NOT DISTINCT FROM ${opts.ringId ?? null}::uuid`);
   await getTestDb().insert(patchApprovals).values({
     partnerId, patchId, ringId: opts.ringId ?? null, status, deferUntil: opts.deferUntil ?? null,
     updatedAt: new Date(Date.now() - (opts.ago ?? 0) * 60_000),
@@ -201,6 +203,24 @@ describe('a deferred patch waits until its date', () => {
     await decide(ids[1], 'deferred', { deferUntil: inDays(3) });
     await decide(ids[2], 'deferred', { deferUntil: inDays(-1) });
     expect(await numbers()).toEqual([2, 2, 1]);
+    // A decline for all rings ends the ring's older approval too.
+    await decide(ids[0], 'rejected');
+    expect(await numbers()).toEqual([1, 1, 2]);
+  });
+
+  it("a ring's decline ends an older approval for all rings, and a newer approval there ends the decline", async () => {
+    const ringId = await ring();
+    const id = await patch([deviceA]);
+    const approvedCounts = async () => Promise.all([`orgId=${orgA}`, `ringId=${ringId}`].map(async (query) => {
+      const { data } = (await (await client.get(`/patches/compliance?${query}`)).json()) as { data: { devicesNeedingPatches: Array<{ id: string; approvedMissing: number }> } };
+      return data.devicesNeedingPatches.find((d) => d.id === deviceA)?.approvedMissing ?? 0;
+    }));
+    await decide(id, 'approved', { ago: 60 });
+    expect(await approvedCounts()).toEqual([1, 0]); // the ring's page lists the ring's own approvals
+    await decide(id, 'rejected', { ringId, ago: 30 });
+    expect(await approvedCounts()).toEqual([0, 0]);
+    await decide(id, 'approved', { ringId });
+    expect(await approvedCounts()).toEqual([1, 1]);
   });
 
   it("one ring's deferral does not hide the approval for all rings from the list of all rings", async () => {
@@ -217,15 +237,15 @@ describe('the rule in SQL and the rule in code', () => {
   it('decide the same for every pair of a ring\'s decision and one for all rings, in any order', async () => {
     const [ringId, otherRing] = [await ring({ enabled: false }), await ring({ enabled: false })];
     const now = Date.now();
-    // Each kind of row, written before, together with, and after the others. Without declines: the SQL rule is about deferrals only.
+    // Each kind of row, written before, together with, and after the others.
     const kinds: Array<{ status: Decision | 'pending'; deferUntil?: Date | null }> = [
-      { status: 'approved' }, { status: 'pending' },
+      { status: 'approved' }, { status: 'rejected' }, { status: 'pending' },
       { status: 'deferred', deferUntil: null },
       { status: 'deferred', deferUntil: new Date(now + 3_600_000) },
       { status: 'deferred', deferUntil: new Date(now - 3_600_000) },
     ];
     const rows = [null, ...kinds.flatMap((kind) => [30, 20, 10].map((ago) => ({ ...kind, updatedAt: new Date(now - ago * 60_000) })))];
-    const other = [null, { status: 'approved' as const, updatedAt: new Date(now) }, { status: 'deferred' as const, deferUntil: null, updatedAt: new Date(now) }];
+    const other = [null, { status: 'approved' as const, updatedAt: new Date(now) }, { status: 'rejected' as const, updatedAt: new Date(now) }, { status: 'deferred' as const, deferUntil: null, updatedAt: new Date(now) }];
     const histories = rows.flatMap((own) => rows.flatMap((all) => other.map((foreign) => ({ own, all, foreign }))));
 
     const db = getTestDb();
@@ -237,20 +257,22 @@ describe('the rule in SQL and the rule in code', () => {
     ].map((row) => ({ ...row, partnerId, patchId: patchIds[i]! }))));
 
     const say = (approved: ReadonlySet<string>) => histories.map((history, i) => ({ history, approved: approved.has(patchIds[i]!) }));
-    for (const scope of [ringId, null]) {
-      const stands = approvalNotDeferredSql(
+    for (const scope of [ringId, null, 'any'] as const) {
+      const stands = approvalStandsSql(
         { partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` },
-        scope ? sql`${scope}::uuid` : null,
+        scope && scope !== 'any' ? sql`${scope}::uuid` : scope as null | 'any',
       );
       const inSql = await db.execute(sql`SELECT DISTINCT pa.patch_id FROM patch_approvals pa
         WHERE pa.partner_id = ${partnerId} AND pa.status = 'approved'
-          AND (pa.ring_id IS NULL ${scope ? sql`OR pa.ring_id = ${scope}` : sql``}) AND ${stands}`) as unknown as Array<{ patch_id: string }>;
+          ${scope === 'any' ? sql`` : sql`AND (pa.ring_id IS NULL ${scope ? sql`OR pa.ring_id = ${scope}` : sql``})`} AND ${stands}`) as unknown as Array<{ patch_id: string }>;
       const inCode = await withDbAccessContext(
         { scope: 'partner', orgId: null, accessibleOrgIds: [orgA, orgB], accessiblePartnerIds: [partnerId], userId: null },
-        async () => resolveLatestManualDecisions(await selectManualDecisionRows(partnerId, patchIds), { ringId: scope }),
+        async () => resolveLatestManualDecisions(await selectManualDecisionRows(partnerId, patchIds), scope === 'any' ? 'any' : { ringId: scope }),
       );
       expect(inCode.approved.size).toBeGreaterThan(0);
-      expect(say(new Set(inSql.map((row) => row.patch_id)))).toEqual(say(inCode.approved));
+      // Without a ring the code leaves deferrals to its callers (a technician's install); the counts follow the one for all rings.
+      const compared = ({ history }: ReturnType<typeof say>[number]) => scope !== 'any' || history.all?.status !== 'deferred';
+      expect(say(new Set(inSql.map((row) => row.patch_id))).filter(compared)).toEqual(say(inCode.approved).filter(compared));
     }
   });
 });
@@ -318,7 +340,7 @@ describe('POST /patches/install/preview', () => {
   async function preview(deviceIds: string[]) {
     const res = await client.post('/patches/install/preview', { deviceIds });
     expect(res.status).toBe(200);
-    return ((await res.json()) as { data: { heldTotal: number; held: Array<Record<string, unknown>> } }).data;
+    return ((await res.json()) as { data: { heldTotal: number; held: Array<Record<string, unknown>>; deferredTotal: number; deferred: Array<Record<string, unknown>> } }).data;
   }
   const hold = (packageId: string, version: string, origin: 'manual' | 'auto' = 'manual') => getTestDb().insert(patchVersionHolds).values({
     partnerId, source: 'winget', packageId, version, origin, reasonCode: origin === 'auto' ? 'removes_app' : 'manual', state: 'held',
@@ -343,6 +365,34 @@ describe('POST /patches/install/preview', () => {
     expect(data.heldTotal).toBe(6);
     expect(data.held).toHaveLength(5);
     expect(data.held[0]).toMatchObject({ title: `${VENDOR}.App0`, version: '2.0', deviceCount: 2 });
+  });
+
+  it('names the approved patches that a deferral keeps out on the devices\' own ring, and says how many there are', async () => {
+    const [ringId, other] = [await ring(), await ring({ enabled: false })];
+    // Approved in another ring, which is enough for a technician's install, and deferred for all rings.
+    for (let i = 0; i < 6; i++) {
+      const id = await patch(i === 0 ? [deviceA, deviceB] : [deviceA]);
+      await decide(id, 'approved', { ringId: other, ago: 60 });
+      await decide(id, 'deferred', { deferUntil: inDays(3) });
+    }
+    const undated = await patch([deviceA, deviceA2, deviceB]);
+    await decide(undated, 'approved', { ago: 60 });
+    await decide(undated, 'deferred', { ringId });
+    // Not left out: the date has come, the deferral is another ring's, or it was approved since.
+    const [over, elsewhere, approvedSince] = [await patch([deviceA]), await patch([deviceA]), await patch([deviceA])];
+    await decide(over, 'approved', { ago: 60 });
+    await decide(over, 'deferred', { ringId, deferUntil: inDays(-1) });
+    await decide(elsewhere, 'approved', { ago: 60 });
+    await decide(elsewhere, 'deferred', { ringId: other });
+    await decide(approvedSince, 'deferred', { ago: 60 });
+    await decide(approvedSince, 'approved', { ringId });
+
+    const data = await preview([deviceA, deviceA2, deviceB]);
+    expect(data.deferredTotal).toBe(7);
+    expect(data.deferred).toHaveLength(5);
+    expect(data.deferred[0]).toEqual({ patchId: undated, title: 'Security Update', deviceCount: 3 });
+    expect(data.deferred.map((row) => row.deviceCount)).toEqual([3, 2, 1, 1, 1]);
+    expect(data.heldTotal).toBe(0);
   });
 
   it.each([[true, 1], [false, 0]])('an automatic hold counts only where the ring follows it (%s)', async (holdFailingVersions, expected) => {

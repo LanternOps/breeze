@@ -180,13 +180,14 @@
     },
     "held": {
       "heading": "Held versions are not installed:",
+      "deferredHeading": "Deferred patches are not installed:",
       "item_one": "{{title}} (on {{count}} device)",
       "item_other": "{{title}} (on {{count}} devices)",
       "more_one": "and {{count}} more",
       "more_other": "and {{count}} more",
-      "checking": "Checking for held versions...",
-      "failed": "Held versions could not be checked. The job leaves them out and says which.",
-      "matching": "Held versions are not installed. The job names each one it leaves out."
+      "checking": "Checking for held versions and deferred patches...",
+      "failed": "Held versions and deferred patches could not be checked. The job leaves them out and says which.",
+      "matching": "Held versions and deferred patches are not installed. The job names each one it leaves out."
     }
   },
   "patchInstallHistory": {
@@ -384,7 +385,11 @@
       "title_one": "Approve {{count}} patch?",
       "title_other": "Approve {{count}} patches?",
       "ringMessage": "The approval counts for the devices in the ring {{ring}}, across all organizations. It also allows installing by hand on every device under your partner, even where another ring declined the patch.",
-      "partnerMessage": "The approval counts for all organizations under your partner. It also replaces an earlier decline in a single ring."
+      "partnerMessage": "The approval counts for all organizations under your partner. It also replaces an earlier decline in a single ring.",
+      "deferredUntil_one": "{{count}} of these patches is deferred, until {{date}} at the latest. Approving it ends the deferral.",
+      "deferredUntil_other": "{{count}} of these patches are deferred, until {{date}} at the latest. Approving them ends the deferral.",
+      "deferredUndated_one": "{{count}} of these patches is deferred with no end date. Approving it ends the deferral.",
+      "deferredUndated_other": "{{count}} of these patches are deferred, at least one of them with no end date. Approving them ends the deferral."
     }
   },
   "patchesPage": {
@@ -557,7 +562,9 @@
       "agent_too_old_for_held_package": "Skipped: this package has a held version and the device's agent is too old to check which version it would install. Update the agent to install it.",
       "all_patches_held": "Skipped: every update approved for this device is held, or needs a newer agent to check held versions.",
       "held_versions_changed": "Cancelled before delivery: a version of a package in this install was held after it was queued. Run the install again to send the current held versions.",
-      "deferred_by_decision": "Skipped: somebody deferred this patch, so it waits until its date or a new decision."
+      "deferred_by_decision": "Skipped: somebody deferred this patch, so it waits until its date or a new decision.",
+      "declined": "Skipped: somebody declined this patch.",
+      "all_patches_left_out_by_decision": "Skipped: every update for this device was declined or deferred by somebody, so nothing was installed."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Restart held: the agent is too old to suspend BitLocker. Update the agent, or restart the device without suspending BitLocker.",

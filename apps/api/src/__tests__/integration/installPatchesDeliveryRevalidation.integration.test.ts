@@ -46,6 +46,7 @@ import { __testOnly as patchExecutorTestOnly } from '../../jobs/patchJobExecutor
 import { claimPendingCommandForDelivery, claimPendingCommandsForDevice } from '../../services/commandDispatch';
 import { computeOccurrence } from '../../services/oemUpdates/occurrence';
 import { REQUESTED_PATCHES_NO_LONGER_ELIGIBLE } from '../../services/installPatchesRevalidation';
+import { handleInstallPatchesResult } from '../../services/patchJobFinalizer';
 import { clearStatementFaults, failStatementsOn } from './caughtQueryFaults';
 import { createOrganization, createPartner, deviceAgentId, setupTestEnvironment } from './db-utils';
 import { getTestDb } from './setup';
@@ -553,22 +554,255 @@ describe('install_patches delivery revalidation (#12493) — real PostgreSQL, ag
   // Unchanged behaviour
   // -------------------------------------------------------------------------
 
-  it('a job without a patch list (scheduled / ring / config-policy) is delivered exactly as today, even after a decline', async () => {
-    const ring = await makeRing({ autoApprove: AUTO_APPROVE_CRITICAL });
-    await linkPolicy(ring.id, 'organization', env.organization.id);
-    const device = await makeDevice();
-    const p2 = await makeOutstandingPatch(device.id, { severity: 'low', category: 'definitions' });
-    await decide(p2.id, 'approved');
-    // A frozen ring-less snapshot: only the manual approval admits P2.
-    const job = await makeJob({}, [device.id]);
-    expect((await dispatchDevice(job.id, device.id)).kind).toBe('queued');
-    const cmd = await installCommand(device.id);
-    await decide(p2.id, 'rejected');
+  // -------------------------------------------------------------------------
+  // A job WITHOUT a patch list (schedule, update ring, policy): judged for
+  // manual decisions only, and only the decided patches are left out.
+  // -------------------------------------------------------------------------
 
-    const claimed = await claimAsAgent(device.id);
+  describe('a job without a patch list follows decisions made after it queued', () => {
+    const inDays = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
-    expect(claimed.map((c) => c.id)).toEqual([cmd.id]);
-    expect((await commandRow(cmd.id)).status).toBe('sent');
+    /** One decision row in one scope (a ring, or null = all rings); rows of other scopes stay. */
+    async function decideIn(
+      ringId: string | null,
+      patchId: string,
+      status: 'approved' | 'rejected' | 'deferred',
+      opts: { deferUntil?: Date | null; at?: Date } = {},
+    ) {
+      await getTestDb().delete(patchApprovals).where(and(
+        eq(patchApprovals.partnerId, env.partner.id),
+        eq(patchApprovals.patchId, patchId),
+        ringId ? eq(patchApprovals.ringId, ringId) : sql`${patchApprovals.ringId} IS NULL`,
+      ));
+      await getTestDb().insert(patchApprovals).values({
+        partnerId: env.partner.id, patchId, ringId, status,
+        deferUntil: opts.deferUntil ?? null, updatedAt: opts.at ?? new Date(),
+      });
+    }
+
+    /** A ring that auto-approves three critical patches, its job, and the install waiting for the offline device. */
+    async function queuedRingInstall() {
+      const ring = await makeRing({ autoApprove: AUTO_APPROVE_CRITICAL });
+      await linkPolicy(ring.id, 'organization', env.organization.id);
+      const device = await makeDevice();
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i += 1) ids.push((await makeOutstandingPatch(device.id)).id);
+      const job = await makeJob({ ringId: ring.id, autoApprove: AUTO_APPROVE_CRITICAL, categoryRules: [] }, [device.id]);
+      expect((await dispatchDevice(job.id, device.id)).kind).toBe('queued');
+      const cmd = await installCommand(device.id);
+      expect(idsOf(cmd.payload)).toEqual([...ids].sort());
+      return { ring, device, job, cmd, p1: ids[0]!, p2: ids[1]!, p3: ids[2]! };
+    }
+
+    /** What the agent would install: `patchIds` and `patches[].id` agree, or this throws. */
+    function idsOf(payload: unknown): string[] {
+      const { patchIds, patches: refs } = payload as { patchIds: string[]; patches?: Array<{ id: string }> };
+      if (refs) expect(refs.map((r) => r.id).sort()).toEqual([...patchIds].sort());
+      return [...patchIds].sort();
+    }
+
+    const legs = {
+      heartbeat: async (cmd: { id: string; deviceId: string }) => {
+        const [claimed, ...more] = await claimAsAgent(cmd.deviceId);
+        expect(more).toEqual([]);
+        return claimed ? { delivered: true, payload: claimed.payload } : { delivered: false, payload: null };
+      },
+      push: async (cmd: { id: string; deviceId: string }) => {
+        const outcome = await claimPendingCommandForDelivery(cmd.id);
+        return outcome.status === 'claimed'
+          // The caller pushes the payload it queued, unless the claim narrowed it.
+          ? { delivered: true, payload: outcome.payload ?? (await commandRow(cmd.id)).payload }
+          : { delivered: false, payload: null };
+      },
+    };
+    type Leg = keyof typeof legs;
+    const LEGS = Object.keys(legs) as Leg[];
+
+    async function outcomes(jobId: string) {
+      return Object.fromEntries((await resultRows(jobId)).map((r) => [r.patchId, [r.status, r.errorMessage]]));
+    }
+
+    /** The agent's answer to the command as stored, on the agent's own connection context. */
+    async function answer(commandId: string, results: Array<{ id: string; status: 'installed' | 'failed' }>) {
+      const command = await commandRow(commandId);
+      const failed = results.filter((r) => r.status === 'failed').length;
+      const status = failed > 0 ? 'failed' : 'completed';
+      const stdout = JSON.stringify({ success: failed === 0, installedCount: results.length - failed, failedCount: failed, rebootRequired: false, results });
+      await withDbAccessContext(agentContext(), () => handleInstallPatchesResult({
+        agentId: 'agent', command, commandId, resolvedDeviceId: command.deviceId, stdout,
+        result: { status, exitCode: failed > 0 ? 1 : 0, stdout },
+      } as never));
+    }
+
+    const LEFT_OUT = [
+      ['declined for all rings', 'all', 'rejected', null, 'declined'],
+      ['declined for its ring', 'ring', 'rejected', null, 'declined'],
+      ['deferred to a date', 'ring', 'deferred', 5, 'deferred_by_decision'],
+      ['deferred without a date', 'all', 'deferred', null, 'deferred_by_decision'],
+    ] as const;
+
+    it.each(LEGS.flatMap((leg) => LEFT_OUT.map((c) => [leg, ...c] as const)))(
+      '%s: a patch %s is left out, the others are delivered, and the job ends with the agent\'s answer',
+      async (leg, _name, scope, status, days, reason) => {
+        const { ring, job, cmd, p1, p2, p3 } = await queuedRingInstall();
+        await decideIn(scope === 'ring' ? ring.id : null, p1, status, { deferUntil: days === null ? null : inDays(days) });
+
+        dbSpy.outside = 0;
+        const sent = await legs[leg](cmd);
+        if (leg === 'heartbeat') expect(dbSpy.outside).toBe(0);
+
+        expect(sent.delivered).toBe(true);
+        expect(idsOf(sent.payload)).toEqual([p2, p3].sort());
+        const stored = await commandRow(cmd.id);
+        expect(stored.status).toBe('sent');
+        expect(idsOf(stored.payload)).toEqual([p2, p3].sort());
+        expect(await outcomes(job.id)).toEqual({ [p1]: ['skipped', reason], [p2]: ['queued', null], [p3]: ['queued', null] });
+        expect(await jobRow(job.id)).toMatchObject({ status: 'running', devicesQueued: 1, devicesCompleted: 0, devicesFailed: 0 });
+
+        await answer(cmd.id, [{ id: p2, status: 'installed' }, { id: p3, status: 'installed' }]);
+
+        expect(await outcomes(job.id)).toEqual({ [p1]: ['skipped', reason], [p2]: ['completed', null], [p3]: ['completed', null] });
+        expect(await jobRow(job.id)).toMatchObject({ status: 'completed', devicesQueued: 0, devicesPending: 0, devicesCompleted: 1, devicesFailed: 0 });
+      },
+    );
+
+    it.each(LEGS)('%s: with two of three left out the third is still installed, and its failure is its own', async (leg) => {
+      const { ring, job, cmd, p1, p2, p3 } = await queuedRingInstall();
+      await decideIn(null, p1, 'rejected');
+      await decideIn(ring.id, p2, 'deferred');
+
+      expect(idsOf((await legs[leg](cmd)).payload)).toEqual([p3]);
+      await answer(cmd.id, [{ id: p3, status: 'failed' }]);
+
+      expect(Object.fromEntries(Object.entries(await outcomes(job.id)).map(([id, [status]]) => [id, status])))
+        .toEqual({ [p1]: 'skipped', [p2]: 'skipped', [p3]: 'failed' });
+      expect(await jobRow(job.id)).toMatchObject({ status: 'failed', devicesQueued: 0, devicesFailed: 1, devicesCompleted: 0 });
+    });
+
+    it.each(LEGS)('%s: with every patch left out the install is cancelled and the job is finished, not failed', async (leg) => {
+      const { ring, job, cmd, p1, p2, p3 } = await queuedRingInstall();
+      await decideIn(null, p1, 'rejected');
+      await decideIn(ring.id, p2, 'deferred');
+      await decideIn(ring.id, p3, 'rejected');
+
+      expect((await legs[leg](cmd)).delivered).toBe(false);
+
+      const row = await commandRow(cmd.id);
+      expect(row.status).toBe('cancelled');
+      expect(row.result).toMatchObject({
+        reason: 'all_patches_left_out_by_decision',
+        detail: { ineligiblePatchIds: [p1, p2, p3].sort(), reasons: { [p1]: 'declined', [p2]: 'deferred_by_decision', [p3]: 'declined' } },
+      });
+      expect(await outcomes(job.id)).toEqual({
+        [p1]: ['skipped', 'declined'], [p2]: ['skipped', 'deferred_by_decision'], [p3]: ['skipped', 'declined'],
+      });
+      expect(await jobRow(job.id)).toMatchObject({ status: 'completed', devicesQueued: 0, devicesPending: 0, devicesCompleted: 1, devicesFailed: 0 });
+      // Cancelled once: a later beat finds nothing.
+      expect(await claimAsAgent(cmd.deviceId)).toEqual([]);
+      expect((await jobRow(job.id)).devicesCompleted).toBe(1);
+    });
+
+    it.each(LEGS)('%s: delivered whole after a deferral that is over, a decision for another ring, or a newer approval', async (leg) => {
+      const { ring, job, cmd, p1, p2, p3 } = await queuedRingInstall();
+      const other = await makeRing();
+      await decideIn(null, p1, 'deferred', { deferUntil: inDays(-1) });
+      await decideIn(other.id, p2, 'rejected');
+      await decideIn(ring.id, p3, 'rejected', { at: inDays(-1) });
+      await decideIn(null, p3, 'approved');
+
+      expect(idsOf((await legs[leg](cmd)).payload)).toEqual([p1, p2, p3].sort());
+
+      expect((await commandRow(cmd.id)).payload).toEqual(cmd.payload);
+      expect(new Set((await resultRows(job.id)).map((r) => r.status))).toEqual(new Set(['queued']));
+    });
+
+    it.each(LEGS)('%s: the ring that decides is the one the device is in now', async (leg) => {
+      const { ring, device, cmd, p1, p2, p3 } = await queuedRingInstall();
+      const now = await makeRing({ autoApprove: AUTO_APPROVE_CRITICAL });
+      await linkPolicy(now.id, 'device', device.id);
+      await decideIn(ring.id, p1, 'rejected');
+      await decideIn(now.id, p2, 'rejected');
+
+      expect(idsOf((await legs[leg](cmd)).payload)).toEqual([p1, p3].sort());
+    });
+
+    it.each(LEGS)('%s: other changes (a ring rule, a superseded patch) do not leave a patch out', async (leg) => {
+      const { ring, cmd, p1, p2, p3 } = await queuedRingInstall();
+      await getTestDb().update(patchPolicies).set({ excludeCategories: ['security'], autoApprove: {} }).where(eq(patchPolicies.id, ring.id));
+      await getTestDb().update(devicePatches).set({ status: 'installed' }).where(eq(devicePatches.patchId, p1));
+
+      expect(idsOf((await legs[leg](cmd)).payload)).toEqual([p1, p2, p3].sort());
+    });
+
+    it('both legs at once: one delivers the narrowed install, and the patch is recorded once', async () => {
+      const { job, cmd, p1, p2, p3 } = await queuedRingInstall();
+      await decideIn(null, p1, 'rejected');
+
+      const sent = await Promise.all(LEGS.map((leg) => legs[leg](cmd)));
+
+      expect(sent.filter((s) => s.delivered)).toHaveLength(1);
+      expect(idsOf(sent.find((s) => s.delivered)!.payload)).toEqual([p2, p3].sort());
+      const rows = await resultRows(job.id);
+      expect(rows).toHaveLength(3);
+      expect(rows.filter((r) => r.status === 'skipped').map((r) => r.patchId)).toEqual([p1]);
+      expect(await jobRow(job.id)).toMatchObject({ status: 'running', devicesQueued: 1, devicesCompleted: 0 });
+    });
+
+    it.each(LEGS.flatMap((leg) => [[leg, 'patch_approvals'], [leg, 'config_policy_assignments']] as const))(
+      '%s: a fault reading %s holds the install as it was queued',
+      async (leg, faultTable) => {
+        const { ring, job, cmd, p1, p2, p3 } = await queuedRingInstall();
+        // For its ring, so that the ring the device is in has to be read too.
+        await decideIn(ring.id, p1, 'rejected');
+
+        await failStatementsOn(faultTable);
+        try {
+          expect((await legs[leg](cmd)).delivered).toBe(false);
+        } finally {
+          await clearStatementFaults();
+        }
+
+        const held = await commandRow(cmd.id);
+        expect([held.status, held.result, held.payload]).toEqual(['pending', null, cmd.payload]);
+        expect(new Set((await resultRows(job.id)).map((r) => r.status))).toEqual(new Set(['queued']));
+        // The next healthy claim delivers it.
+        expect(idsOf((await legs[leg](cmd)).payload)).toEqual([p2, p3].sort());
+      },
+    );
+
+    it('a claim context without the partner axis holds the install', async () => {
+      const { cmd } = await queuedRingInstall();
+      const claimed = await withDbAccessContext({ ...agentContext(), currentPartnerId: null }, async () =>
+        claimPendingCommandsForDevice(
+          { deviceId: cmd.deviceId, agentId: await deviceAgentId(cmd.deviceId), installIncarnation: 1 },
+          10, 'agent', undefined, { ...AGENT_CAPS },
+        ));
+      expect(claimed).toEqual([]);
+      expect((await commandRow(cmd.id)).status).toBe('pending');
+    });
+
+    it('a command queued before this change (patch ids only) is narrowed too', async () => {
+      const { job, cmd, p1, p2, p3 } = await queuedRingInstall();
+      await getTestDb().update(deviceCommands).set({ payload: { patchJobId: job.id, patchIds: [p1, p2, p3] } }).where(eq(deviceCommands.id, cmd.id));
+      await decideIn(null, p1, 'rejected');
+
+      expect(idsOf((await legs.heartbeat(cmd)).payload)).toEqual([p2, p3].sort());
+      expect((await outcomes(job.id))[p1]).toEqual(['skipped', 'declined']);
+    });
+
+    it('a claim that is given back and taken again keeps what the first one left out', async () => {
+      const { job, cmd, p1, p2, p3 } = await queuedRingInstall();
+      await decideIn(null, p1, 'rejected');
+      await legs.push(cmd);
+      await getTestDb().update(deviceCommands).set({ status: 'pending', executedAt: null }).where(eq(deviceCommands.id, cmd.id));
+      await decideIn(null, p1, 'approved');
+      await decideIn(null, p2, 'deferred');
+
+      expect(idsOf((await legs.heartbeat(cmd)).payload)).toEqual([p3]);
+      expect(await outcomes(job.id)).toEqual({
+        [p1]: ['skipped', 'declined'], [p2]: ['skipped', 'deferred_by_decision'], [p3]: ['queued', null],
+      });
+    });
   });
 
   it('a technician\'s direct install (no patchJobId) is delivered exactly as today', async () => {

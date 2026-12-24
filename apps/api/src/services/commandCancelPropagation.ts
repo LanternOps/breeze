@@ -209,6 +209,24 @@ export async function cancelDeviceCommands(params: {
   return subjects;
 }
 
+/**
+ * A claim delivers a command without a part of it (`CommandRevalidationNarrowed`
+ * in commandClaimEligibility.ts): record that part on the rows that waited for
+ * it, in the claim's transaction. Only `install_patches` has such rows. Imported
+ * on use for the reason given at its cancel branch below, and not caught either.
+ */
+export async function propagateNarrowedDeviceCommand(params: {
+  type: string;
+  deviceId: string;
+  payload: Readonly<Record<string, unknown>>;
+  completedAt: Date;
+  executor: DbExecutor;
+}): Promise<void> {
+  if (params.type !== 'install_patches') return;
+  const { recordPatchesLeftOutByDecision } = await import('./patchJobFinalizer');
+  await recordPatchesLeftOutByDecision(params);
+}
+
 export async function propagateCancelledDeviceCommand(params: {
   commandId: string;
   type: string;

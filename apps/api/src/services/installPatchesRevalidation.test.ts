@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { resolveMock, registerMock, contextMock, auditMock, requesterMock, loadHeldMock } = vi.hoisted(() => ({
+const { resolveMock, ringMock, registerMock, contextMock, auditMock, requesterMock, loadHeldMock } = vi.hoisted(() => ({
   loadHeldMock: vi.fn(),
   resolveMock: vi.fn(),
+  ringMock: vi.fn(),
   registerMock: vi.fn(),
   contextMock: vi.fn(),
   auditMock: vi.fn(),
@@ -29,6 +30,10 @@ vi.mock('./patchEligibility', () => ({
     resolverRanInSavepoint.push(savepoint.depth > 0);
     return resolveMock(...(a as []));
   },
+  resolveDevicePatchEvaluation: (...a: unknown[]) => {
+    resolverRanInSavepoint.push(savepoint.depth > 0);
+    return ringMock(...(a as []));
+  },
 }));
 const resolverRanInSavepoint: boolean[] = [];
 vi.mock('./commandClaimEligibility', () => ({
@@ -48,6 +53,10 @@ vi.mock('../db/schema', () => ({
   patches: { id: 'patches.id', source: 'patches.source', externalId: 'patches.external_id' },
   patchJobs: { id: 'patch_jobs.id', orgId: 'patch_jobs.org_id', patches: 'patch_jobs.patches', createdBy: 'patch_jobs.created_by' },
   organizations: { id: 'organizations.id', partnerId: 'organizations.partner_id' },
+  patchApprovals: {
+    partnerId: 'patch_approvals.partner_id', patchId: 'patch_approvals.patch_id', ringId: 'patch_approvals.ring_id',
+    status: 'patch_approvals.status', updatedAt: 'patch_approvals.updated_at', deferUntil: 'patch_approvals.defer_until',
+  },
 }));
 
 import {
@@ -66,14 +75,18 @@ const PARTNER = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 /**
  * A reader whose successive `select … limit` calls resolve to `results` in
- * order: the patch job, then (outside system scope) the job org's partner.
+ * order: the patch job, then (outside system scope) the job org's partner. The
+ * joined read is the one of the decisions, by default none.
  */
-function reader(job: unknown[], org: unknown[] = [{ partnerId: PARTNER }]) {
+function reader(job: unknown[], org: unknown[] = [{ partnerId: PARTNER }], decisions: unknown[] = [NO_DECISION]) {
   const queue = [job, org];
   const limit = vi.fn(async () => queue.shift() ?? []);
-  const select = vi.fn(() => ({ from: () => ({ where: () => ({ limit }) }) }));
-  return { reader: { select } as never, select };
+  const leftJoin = vi.fn(() => ({ where: async () => decisions }));
+  const select = vi.fn(() => ({ from: () => ({ where: () => ({ limit }), leftJoin }) }));
+  return { reader: { select } as never, select, decisionReads: leftJoin };
 }
+/** The partner's row when it decided nothing about the command's patches. */
+const NO_DECISION = { partnerId: PARTNER, patchId: null, status: null, ringId: null, updatedAt: null, deferUntil: null };
 
 function row(payload: unknown) {
   return { id: 'cmd-1', type: 'install_patches', deviceId: DEVICE, payload, createdBy: null };
@@ -199,10 +212,90 @@ describe('install_patches delivery revalidation (#12493)', () => {
     }
   });
 
-  it('a job without patches.patchIds (scheduled / ring / config-policy) is delivered without re-judging', async () => {
-    const { reader: r } = reader([{ orgId: ORG, patches: { ringId: 'r1' } }]);
-    expect(await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1] }))).toBeNull();
-    expect(resolveMock).not.toHaveBeenCalled();
+  describe('a job without patches.patchIds (scheduled / ring / config-policy) is judged for manual decisions only', () => {
+    const RING = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const OTHER_RING = '99999999-9999-4999-8999-999999999999';
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+    const inDays = (days: number) => new Date(Date.now() + days * 86_400_000);
+    const decision = (patchId: string, status: string, over: Record<string, unknown> = {}) =>
+      ({ partnerId: PARTNER, patchId, status, ringId: null, updatedAt: at(5), deferUntil: null, ...over });
+    const PAYLOAD = { patchJobId: JOB, patchIds: [P1, P2], patches: [{ id: P1, title: 'One' }, { id: P2, title: 'Two' }] };
+    const judge = (decisions: unknown[], payload: Record<string, unknown> = PAYLOAD) => {
+      const read = reader([{ orgId: ORG, patches: { ringId: 'r1' } }], undefined, decisions);
+      return { ...read, result: revalidateInstallPatchesForDelivery(read.reader, row(payload)) };
+    };
+    const without = (reasons: Record<string, string>) => ({
+      narrowedPayload: { patchJobId: JOB, patchIds: [P2], patches: [{ id: P2, title: 'Two' }], leftOutByDecision: reasons },
+    });
+    beforeEach(() => {
+      ringMock.mockReset();
+      ringMock.mockResolvedValue({ config: { ringId: RING } });
+    });
+
+    it('with no decision it is delivered whole, after one read and without the ring', async () => {
+      const { result, decisionReads } = judge([NO_DECISION]);
+      expect(await result).toBeNull();
+      expect(decisionReads).toHaveBeenCalledTimes(1);
+      expect(ringMock).not.toHaveBeenCalled();
+      expect(resolveMock).not.toHaveBeenCalled();
+    });
+
+    it('a command that names no patch id reads no decisions', async () => {
+      const { result, decisionReads } = judge([decision(P1, 'rejected')], { patchJobId: JOB, patchIds: [] });
+      expect(await result).toBeNull();
+      expect(decisionReads).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['declined for all rings', decision(P1, 'rejected'), 'declined'],
+      ["declined for the device's ring", decision(P1, 'rejected', { ringId: RING }), 'declined'],
+      ['deferred with a date to come', decision(P1, 'deferred', { deferUntil: inDays(2) }), 'deferred_by_decision'],
+      ['deferred without a date', decision(P1, 'deferred'), 'deferred_by_decision'],
+    ])('a patch %s is left out and the other one is delivered', async (_name, row1, reason) => {
+      expect(await judge([row1]).result).toEqual(without({ [P1]: reason }));
+    });
+
+    it.each([
+      ['a deferral that is over', [decision(P1, 'deferred', { deferUntil: inDays(-1) })]],
+      ["another ring's decline", [decision(P1, 'rejected', { ringId: OTHER_RING })]],
+      ['an approval newer than the decline', [decision(P1, 'rejected', { updatedAt: at(9) }), decision(P1, 'approved', { ringId: RING })]],
+    ])('%s leaves nothing out', async (_name, decisions) => {
+      expect(await judge(decisions).result).toBeNull();
+    });
+
+    it('the ring is resolved in a savepoint, and only when a decision of a ring is among them', async () => {
+      await judge([decision(P1, 'rejected')]).result;
+      expect(ringMock).not.toHaveBeenCalled();
+      await judge([decision(P1, 'rejected', { ringId: RING })]).result;
+      expect(ringMock).toHaveBeenCalledWith(DEVICE);
+      expect(resolverRanInSavepoint).toEqual([true]);
+    });
+
+    it('with every patch left out it is cancelled, with the reasons', async () => {
+      expect(await judge([decision(P1, 'rejected'), decision(P2, 'deferred')]).result).toEqual({
+        cancel: 'all_patches_left_out_by_decision',
+        recordReasonOnOwner: true,
+        detail: { ineligiblePatchIds: [P1, P2], reasons: { [P1]: 'declined', [P2]: 'deferred_by_decision' } },
+        narrowedPayload: {
+          patchJobId: JOB, patchIds: [], patches: [], leftOutByDecision: { [P1]: 'declined', [P2]: 'deferred_by_decision' },
+        },
+      });
+    });
+
+    it('a context that cannot see the partner\'s decisions holds the command, also when none came back', async () => {
+      contextMock.mockReturnValue({ scope: 'organization', currentPartnerId: null });
+      await expect(judge([NO_DECISION]).result).rejects.toThrow(/cannot read the device partner's patch decisions/);
+      contextMock.mockReturnValue(undefined);
+      await expect(judge([NO_DECISION]).result).rejects.toThrow(/no DB context/);
+      contextMock.mockReturnValue({ scope: 'system' });
+      await expect(judge([]).result).rejects.toThrow(/cannot read the device partner's patch decisions/);
+      expect(await judge([NO_DECISION]).result).toBeNull();
+    });
+
+    it('a fault resolving the ring propagates (held by the caller)', async () => {
+      ringMock.mockRejectedValueOnce(new Error('connection reset'));
+      await expect(judge([decision(P1, 'rejected', { ringId: RING })]).result).rejects.toThrow('connection reset');
+    });
   });
 
   it('a job whose patches snapshot is not an object is held, not read as "no list"', async () => {
@@ -418,9 +511,24 @@ describe('install_patches delivery: held versions changed since queueing (#14133
     loadHeldMock.mockResolvedValue(held([['Zoom.Zoom', '6.5.0']]));
     const queue: unknown[][] = [[{ orgId: ORG, patches: { ringId: 'r1' }, createdBy: null }], [{ orgId: ORG }]];
     const limit = vi.fn(async () => queue.shift() ?? []);
-    const r = { select: vi.fn(() => ({ from: () => ({ where: () => ({ limit }) }) })), execute: vi.fn() } as never;
+    const r = {
+      select: vi.fn(() => ({ from: () => ({ where: () => ({ limit }), leftJoin: () => ({ where: async () => [NO_DECISION] }) }) })),
+      execute: vi.fn(),
+    } as never;
     const result = await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1], patches: [ZOOM] }));
     expect(result).toMatchObject({ cancel: 'held_versions_changed' });
+  });
+
+  it('is judged on what is left after the decisions: a held version of a declined patch cancels nothing', async () => {
+    loadHeldMock.mockResolvedValue(held([['Zoom.Zoom', '6.5.0']]));
+    const other = { id: P2, source: 'microsoft', externalId: 'KB1', title: 'KB' };
+    const { reader: r } = reader([{ orgId: ORG, patches: { ringId: 'r1' } }], undefined, [
+      { ...NO_DECISION, patchId: P1, status: 'rejected', updatedAt: new Date() },
+    ]);
+    const result = await revalidateInstallPatchesForDelivery(r, row({ patchJobId: JOB, patchIds: [P1, P2], patches: [ZOOM, other] }));
+    expect(result).toEqual({
+      narrowedPayload: { patchJobId: JOB, patchIds: [P2], patches: [other], leftOutByDecision: { [P1]: 'declined' } },
+    });
   });
 
   it('a command with no winget package reads nothing', async () => {

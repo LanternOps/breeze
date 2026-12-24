@@ -129,7 +129,7 @@ vi.mock('../services/redis', () => ({
 
 vi.mock('../services/patchEligibility', () => ({
   resolveApprovedPatchesForDevice: vi.fn(),
-  areAllPendingPatchesManagedByVendorLane: vi.fn(async () => false),
+  whyNoPendingPatchInstalls: vi.fn(async () => null),
   resolveDevicePatchEvaluation: vi.fn(),
 }));
 
@@ -196,7 +196,7 @@ import {
 } from './patchJobExecutor';
 import {
   resolveApprovedPatchesForDevice,
-  areAllPendingPatchesManagedByVendorLane,
+  whyNoPendingPatchInstalls,
   resolveDevicePatchEvaluation,
 } from '../services/patchEligibility';
 import { queueCommandForExecution } from '../services/commandQueue';
@@ -507,10 +507,11 @@ describe('patch job executor queueing', () => {
   // #11243: a device whose only pending updates are left to a vendor lane must
   // not read as "nothing approved" — a tech would go hunting for an approval.
   it.each([
-    [true, 'all_managed_by_vendor_updates'],
-    [false, 'no_approved_patches'],
+    ['vendor_lane', 'all_managed_by_vendor_updates'],
+    ['decisions', 'all_patches_left_out_by_decision'],
+    [null, 'no_approved_patches'],
     ['throws', 'no_approved_patches'],
-  ])('records the skip reason when nothing is approved (all lane-managed=%s → %s)', async (allManaged, expectedReason) => {
+  ])('records the skip reason when nothing is approved (cause %s → %s)', async (why, expectedReason) => {
     vi.mocked(db.select)
       .mockImplementationOnce(() => createSelectChain([{
         id: 'job-1', orgId: 'org-1', status: 'running',
@@ -525,10 +526,10 @@ describe('patch job executor queueing', () => {
       set: vi.fn(() => ({ where: vi.fn(() => Promise.resolve()) })),
     }) as any);
     vi.mocked(resolveApprovedPatchesForDevice).mockResolvedValueOnce([]);
-    if (typeof allManaged === 'boolean') {
-      vi.mocked(areAllPendingPatchesManagedByVendorLane).mockResolvedValueOnce(allManaged);
+    if (why !== 'throws') {
+      vi.mocked(whyNoPendingPatchInstalls).mockResolvedValueOnce(why as 'vendor_lane' | 'decisions' | null);
     } else {
-      vi.mocked(areAllPendingPatchesManagedByVendorLane).mockRejectedValueOnce(new Error('db down'));
+      vi.mocked(whyNoPendingPatchInstalls).mockRejectedValueOnce(new Error('db down'));
     }
 
     createPatchJobDeviceWorker();
@@ -2372,8 +2373,11 @@ describe('offline devices are queued instead of skipped (#5128 W3)', () => {
     vi.useFakeTimers();
     try {
       primeDeviceExecution({ offlineBehavior: 'queue', scheduleNextOccurrenceAt: null });
-      // The finalizer's idempotency read (no rows yet on the synchronous path).
-      vi.mocked(db.select).mockImplementationOnce(() => createWhereSelectChain([]) as any);
+      // The command as the claim left it, then the finalizer's idempotency read
+      // (no rows yet on the synchronous path).
+      vi.mocked(db.select)
+        .mockImplementationOnce(() => createSelectChain([{ id: 'cmd-cancelled', payload: {} }]) as any)
+        .mockImplementationOnce(() => createWhereSelectChain([]) as any);
       vi.mocked(dispatchDeviceCommand).mockResolvedValueOnce({
         ok: true,
         command: { id: 'cmd-cancelled', status: 'cancelled' },
@@ -3233,7 +3237,7 @@ describe('a job that names its patches installs only those', () => {
 
     expect(dispatchDeviceCommand).not.toHaveBeenCalled();
     // Not "nothing approved" and not the vendor-lane question: those describe the whole device.
-    expect(areAllPendingPatchesManagedByVendorLane).not.toHaveBeenCalled();
+    expect(whyNoPendingPatchInstalls).not.toHaveBeenCalled();
     expect(insertedRows).toContainEqual(expect.objectContaining({
       deviceId: 'device-1', patchId: null, status: 'skipped', errorMessage: 'requested_patches_not_eligible',
     }));
@@ -3284,7 +3288,21 @@ describe('a job that names its patches installs only those', () => {
       expect(dispatchDeviceCommand).not.toHaveBeenCalled();
       expect(skipRows()).toEqual([
         expect.objectContaining({ patchId: B, errorMessage: 'deferred_by_decision' }),
-        expect.objectContaining({ patchId: null, errorMessage: 'requested_patches_not_eligible' }),
+        expect.objectContaining({ patchId: null, errorMessage: 'all_patches_left_out_by_decision' }),
+      ]);
+    });
+
+    it.each([
+      ['every one is declined or deferred', 'explicitly_declined', 'declined', 'all_patches_left_out_by_decision'],
+      ['one of them waits for something else', 'awaiting_manual_approval', null, 'requested_patches_not_eligible'],
+    ])('with nothing to install, says so when %s', async (_name, refusal, recorded, summary) => {
+      primeJob({ patchIds: [A, B] }, { dispatches: false });
+      resolverLeavingOut([], [{ patchId: A, reason: refusal }, { patchId: B, reason: 'deferred_by_decision' }]);
+
+      await run();
+
+      expect(skipRows().map((r: any) => [r.patchId, r.errorMessage])).toEqual([
+        ...(recorded ? [[A, recorded]] : []), [B, 'deferred_by_decision'], [null, summary],
       ]);
     });
 
@@ -3765,6 +3783,7 @@ describe('install_patches reaches the agent only after the device transaction en
   it('closes the device as cancelled when the deferred push is refused at claim', async () => {
     prime();
     vi.mocked(db.select)
+      .mockImplementationOnce(() => createSelectChain([{ id: 'cmd-1', payload: {} }]) as any)
       .mockImplementationOnce(() => createWhereSelectChain([]) as any)
       .mockImplementationOnce(() => createSelectChain([]) as any);
     const insertedRows: any[] = [];
