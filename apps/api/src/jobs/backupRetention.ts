@@ -665,7 +665,7 @@ async function deleteSnapshotRow(params: {
   // The next full backup releases the one before it from the chain, but the
   // differentials and logs stored on that one still need it, and each other.
   // Bounded: a hold ends with the expiry of the last backup that needs it.
-  if (await mssqlBackupIsNeeded({ ...locked, storageIdentity }, params.cutoff, params.keeperId, params.mssqlBackups)) return 'neededBackup';
+  if (await mssqlBackupIsNeeded({ ...locked, storageIdentity }, params.cutoff, params.mssqlBackups)) return 'neededBackup';
 
   await db.insert(backupSnapshotRetirements).values({
     orgId: params.orgId,
@@ -1007,6 +1007,10 @@ function groupRetentionRows(
   return groups;
 }
 
+/** The kept restore point of every group. */
+const keepersOf = (groups: Map<string, RetentionGroup>) =>
+  new Set([...groups.values()].flatMap(({ keeperId }) => keeperId ?? []));
+
 /**
  * Snapshots of the given devices that retention keeps past their expiry,
  * because each is
@@ -1183,7 +1187,6 @@ export async function cleanupExpiredSnapshots(
   // One cutoff for the whole run: the expiry read and the keeper choice must
   // agree on which rows have expired.
   const cutoff = new Date();
-  const mssqlBackups = new ReadMssqlBackups();
 
   // D18 section 3.7: this read runs with no ambient context
   // (cleanupExpiredSnapshots is no longer called from inside one) -- a
@@ -1229,6 +1232,7 @@ export async function cleanupExpiredSnapshots(
 
   // Read only when something has expired: each group's keeper.
   const expiryGroups = expired.length > 0 ? await loadRetentionGroups(orgId, cutoff) : new Map<string, RetentionGroup>();
+  const mssqlBackups = new ReadMssqlBackups(keepersOf(expiryGroups));
   // Rows the age pass kept only as their group's last restorable snapshot:
   // the version pass gives them no slot and does not nominate them, so they
   // never push out a row the version pass would otherwise keep.
@@ -1248,7 +1252,7 @@ export async function cleanupExpiredSnapshots(
       keptAsLastRestorable.add(snap.id);
       continue;
     }
-    if (mssqlBackups.keeps(snap.id, keeperId)) {
+    if (mssqlBackups.keeps(snap.id)) {
       result.skippedNeededBackup++;
       continue;
     }
@@ -1269,13 +1273,22 @@ export async function cleanupExpiredSnapshots(
     });
     if (outcome === 'lastRestorable') keptAsLastRestorable.add(snap.id);
     if (outcome === 'newestComplete') keptComplete.add(snap.id);
-    if (outcome === 'deleted') mssqlBackups.forget(snap.id);
     applyDeleteOutcome(result, outcome);
   }
 
   // Read after the expiry pass, so rows it retired no longer take a version
   // slot.
   const versionGroups = await loadRetentionGroups(orgId, cutoff);
+  const beyondCount = [...versionGroups.values()].flatMap((group) => {
+    const groupRows = group.rows.filter((row) => !row.marked && !keptAsLastRestorable.has(row.id));
+    const retention = groupRows[0]?.retention as Record<string, unknown> | null | undefined;
+    const maxVersions = typeof retention?.maxVersions === 'number' ? retention.maxVersions : null;
+    if (!maxVersions || maxVersions < 1 || groupRows.length <= maxVersions) return [];
+    // Oldest first, for the reason given at the expiry read.
+    return versionPassCandidates(groupRows, maxVersions).reverse().map((row) => ({ group, row }));
+  });
+  // What these SQL Server backups need of each other does not count.
+  const leavingMssql = new ReadMssqlBackups(keepersOf(versionGroups), new Set(beyondCount.map(({ row }) => row.id)));
 
   const retire = async (group: RetentionGroup, snap: RetentionGroupRow, reason: 'expired' | 'max_versions', keeperId: string | null) => {
     const keyRoot = gcRetirableKeyRoot(snap);
@@ -1283,7 +1296,7 @@ export async function cleanupExpiredSnapshots(
       result.skippedUnsupportedLayout++;
       return;
     }
-    if (mssqlBackups.keeps(snap.id, keeperId)) {
+    if (leavingMssql.keeps(snap.id)) {
       result.skippedNeededBackup++;
       return;
     }
@@ -1300,20 +1313,13 @@ export async function cleanupExpiredSnapshots(
       keyRoot,
       keeperId,
       newestCompleteId: group.newestCompleteIds.get(snap.id) ?? null,
-      mssqlBackups,
+      mssqlBackups: leavingMssql,
     });
-    if (outcome === 'deleted') mssqlBackups.forget(snap.id);
     if (outcome === 'deleted' && reason === 'max_versions') result.prunedByMaxVersions++;
     applyDeleteOutcome(result, outcome);
   };
 
-  for (const group of versionGroups.values()) {
-    const groupRows = group.rows.filter((row) => !row.marked && !keptAsLastRestorable.has(row.id));
-    const retention = groupRows[0]?.retention as Record<string, unknown> | null | undefined;
-    const maxVersions = typeof retention?.maxVersions === 'number' ? retention.maxVersions : null;
-    if (!maxVersions || maxVersions < 1 || groupRows.length <= maxVersions) continue;
-    for (const row of versionPassCandidates(groupRows, maxVersions)) await retire(group, row, 'max_versions', group.keeperId);
-  }
+  for (const { group, row } of beyondCount) await retire(group, row, 'max_versions', group.keeperId);
 
   // The marked rows: the ordinary rule is done with them. They go once a newer
   // complete backup has taken their place or no policy covers them. What stays

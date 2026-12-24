@@ -9,9 +9,10 @@ import { backupChains } from '../../db/schema/applicationBackup';
 import { backupSnapshotAttestations } from '../../db/schema/backupSnapshotAttestations';
 import { cleanupExpiredSnapshots } from '../../jobs/backupRetention';
 import { applyBackupCommandResultToJob } from '../../services/backupResultPersistence';
-import { ReadMssqlBackups } from '../../services/mssqlNeededBackups';
+import { controlObjectKey } from '../../services/backupRestoreIntegrity';
+import { mssqlBackupIsNeeded, ReadMssqlBackups } from '../../services/mssqlNeededBackups';
 import {
-  addBackupPolicy, addDestination, addSnapshot, DAY, daysLater, namesLeft, seedRetentionTenant, sqlDatabase, SQL_SERVER, type RetentionTenant,
+  addBackupPolicy, addDestination, addDevice, addSnapshot, DAY, daysLater, namesLeft, seedRetentionTenant, sqlDatabase, SQL_SERVER, type RetentionTenant,
 } from './backupRetentionFixtures';
 import { getTestDb } from './setup';
 
@@ -62,6 +63,18 @@ function add(name: string, type: 'full' | 'differential' | 'log', p: Positions |
 const full = (name: string, checkpoint: number, o: Options) => add(name, 'full', { checkpoint }, o);
 const differential = (name: string, base: number, at: number, o: Options) => add(name, 'differential', { base, checkpoint: at }, o);
 const log = (name: string, first: number, last: number, o: Options) => add(name, 'log', { first, last }, o);
+
+const attest = (row: Awaited<ReturnType<typeof full>>, status: 'pending' | 'mismatch') => getTestDb().insert(backupSnapshotAttestations).values({
+  snapshotDbId: row.id, orgId: t.orgId, deviceId: t.deviceId, jobId: row.jobId, providerSnapshotId: row.snapshotId,
+  storageIdentity: row.storageIdentity!, keyLayout: 'legacy_flat', manifestKey: controlObjectKey(row.snapshotId, 'manifest'), manifestSha256: 'a'.repeat(64), manifestSize: 1,
+  verificationMode: 'server_fetched', acceptedVia: 'agent_result', resultReceivedAt: new Date(), formatVersion: 1, statement: '{}',
+  statementSha256: 'b'.repeat(64), status,
+});
+
+const addChain = (fullSnapshotId: string, isActive: boolean) => getTestDb().insert(backupChains).values({
+  orgId: t.orgId, deviceId: t.deviceId, configId: t.configId, chainType: 'mssql', targetName: 'payroll', targetId: 'MSSQLSERVER',
+  isActive, fullSnapshotId, chainMetadata: {},
+});
 
 const left = () => namesLeft(t.deviceId);
 const cleanup = () => cleanupExpiredSnapshots(t.orgId);
@@ -169,6 +182,34 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
     expect(await left()).toEqual(expect.arrayContaining(['F1', 'L1', 'F2', 'F3']));
   });
 
+  it.each(['whose name differs only in case', 'of another instance', 'of another device'])('lets no full backup of a database %s take over', async (which) => {
+    const other: Partial<Options> = which.endsWith('case') ? { database: 'PAYROLL' }
+      : which.endsWith('instance') ? { extra: { instance: 'SECOND', instanceName: 'SECOND' } }
+        : { tenant: { ...t, deviceId: await addDevice(t) } };
+    await full('F1', 100, { age: 35 });
+    await full('OTHER', 115, { age: 34, expired: false, ...other });
+    await log('L1', 95, 130, { age: 29 });
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
+  });
+
+  it('keeps what the last restore point of another destination in the same storage needs', async () => {
+    const sameStorage = { ...t, configId: await addDestination(t) };
+    await full('F1', 100, { age: 50 });
+    await differential('D1', 100, 110, { age: 49, tenant: sameStorage, snapshot: { storageIdentity: `local::/tmp/${t.configId}` } });
+    await full('OTHER', 100, { age: 40, database: 'stock' });
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedLastRestorable: 2, skippedNeededBackup: 1 });
+  });
+
+  it('counts a backup that also stays for a reason of its own by that reason', async () => {
+    await full('F1', 100, { age: 36 });
+    await log('L1', 95, 110, { age: 35 });
+    await log('HELD', 110, 120, { age: 34, snapshot: { legalHold: true } });
+    await log('L2', 120, 130, { age: 33, expired: false });
+    await addChain((await full('F2', 200, { age: 32 })).id, true);
+    await differential('D2', 200, 210, { age: 28 });
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 2, skippedLegalHold: 1, skippedChainBase: 1 });
+  });
+
   it('counts a backup whose storage was never recorded with those of its destination', async () => {
     await full('F1', 100, { age: 35 });
     await differential('D1', 100, 110, { age: 29, snapshot: { storageIdentity: null } });
@@ -237,15 +278,47 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
     expect(await cleanup()).toMatchObject({ deleted: 0, skippedLegalHold: 0, skippedImmutable: 0, skippedNeededBackup: 2 });
   });
 
+  it('keeps what a backup needs that stays for its own legal hold or immutability, and no longer', async () => {
+    await full('F1', 100, { age: 50 });
+    await log('L1', 95, 110, { age: 49 });
+    await log('HELD', 110, 120, { age: 48, snapshot: { legalHold: true } });
+    await full('F2', 200, { age: 45 });
+    await differential('LOCKED', 200, 210, { age: 44, snapshot: { isImmutable: true, immutableUntil: new Date(Date.now() + DAY / 2) } });
+    await full('F3', 300, { age: 5 });
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedLegalHold: 1, skippedImmutable: 1, skippedNeededBackup: 3 });
+    // An immutability that has ended protects nothing any more.
+    await getTestDb().update(backupSnapshots).set({ immutableUntil: new Date(Date.now() - 1000) }).where(eq(backupSnapshots.isImmutable, true));
+    expect(await cleanup()).toMatchObject({ deleted: 2, skippedLegalHold: 1, skippedNeededBackup: 2 });
+    await getTestDb().update(backupSnapshots).set({ legalHold: false });
+    expect(await cleanup()).toMatchObject({ deleted: 3, skippedNeededBackup: 0 });
+    expect(await left()).toEqual(['F3']);
+  });
+
+  it('is not released by a full backup whose integrity check is still running', async () => {
+    await full('F1', 100, { age: 35 });
+    await attest(await full('F2', 115, { age: 33, expired: false }), 'pending');
+    await log('L1', 95, 130, { age: 29 });
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
+  });
+
+  it('is not released by a full backup of which nobody recorded the storage', async () => {
+    await full('F1', 100, { age: 35 });
+    await full('F2', 115, { age: 33, expired: false, snapshot: { storageIdentity: null } });
+    await log('L1', 95, 130, { age: 29 });
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
+  });
+
+  it('is released when a log backup in between did not match its integrity record', async () => {
+    await full('F1', 100, { age: 35 });
+    await attest(await log('L1', 95, 110, { age: 34, expired: false }), 'mismatch');
+    await log('L2', 110, 120, { age: 29 });
+    expect(await cleanup()).toMatchObject({ deleted: 1, skippedNeededBackup: 0 });
+  });
+
   it('is not released by a full backup that did not match its integrity record', async () => {
     await full('F1', 100, { age: 35 });
     const f2 = await full('F2', 115, { age: 33, expired: false });
-    await getTestDb().insert(backupSnapshotAttestations).values({
-      snapshotDbId: f2.id, orgId: t.orgId, deviceId: t.deviceId, jobId: f2.jobId, providerSnapshotId: f2.snapshotId,
-      storageIdentity: f2.storageIdentity!, keyLayout: 'legacy_flat', manifestKey: 'k', manifestSha256: 'a'.repeat(64), manifestSize: 1,
-      verificationMode: 'server_fetched', acceptedVia: 'agent_result', resultReceivedAt: new Date(), formatVersion: 1, statement: '{}',
-      statementSha256: 'b'.repeat(64), status: 'mismatch',
-    });
+    await attest(f2, 'mismatch');
     await log('L1', 95, 130, { age: 29 });
     expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
   });
@@ -259,6 +332,22 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
     await getTestDb().update(backupJobs).set({ featureLinkId: linkId });
     expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
     expect(await left()).toEqual(['F2', 'D2', 'D1', 'F1']);
+  });
+
+  it('keeps a differential instead of the logs before it against the version count too', async () => {
+    const { linkId } = await addBackupPolicy(t, { selections: SQL_SERVER, retention: { maxVersions: 2 } });
+    await full('F1', 100, { age: 9 });
+    await log('L1', 95, 110, { age: 8 });
+    await log('L2', 110, 120, { age: 7 });
+    await differential('D1', 100, 121, { age: 6 });
+    await log('L3', 120, 130, { age: 5 });
+    await log('L4', 130, 140, { age: 4 });
+    await log('L5', 140, 150, { age: 3 });
+    await getTestDb().update(backupJobs).set({ featureLinkId: linkId });
+    // F1 is counted as the newest complete backup of the database.
+    expect(await cleanup()).toMatchObject({ prunedByMaxVersions: 2, skippedNeededBackup: 2, skippedNewestComplete: 1 });
+    expect(await left()).toEqual(['L5', 'L4', 'L3', 'D1', 'F1']);
+    expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 2, skippedNewestComplete: 1 });
   });
 
   it('lets the version count remove a whole sequence that nothing needs in one run', async () => {
@@ -275,15 +364,10 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
 });
 
 describe.runIf(!!process.env.DATABASE_URL)('a differential that arrives while cleanup decides about its full backup', () => {
-  const addChain = (fullSnapshotId: string, isActive: boolean) => getTestDb().insert(backupChains).values({
-    orgId: t.orgId, deviceId: t.deviceId, configId: t.configId, chainType: 'mssql', targetName: 'payroll', targetId: 'MSSQLSERVER',
-    isActive, fullSnapshotId, chainMetadata: {},
-  });
-
-  async function arrive(beforeCommit?: () => Promise<void>) {
+  async function arrive(beforeCommit?: () => Promise<void>, configId = t.configId) {
     const key = `D1--${randomUUID()}`;
     const [job] = await getTestDb().insert(backupJobs).values({
-      orgId: t.orgId, configId: t.configId, deviceId: t.deviceId, status: 'running', startedAt: new Date(), lastProgressAt: new Date(),
+      orgId: t.orgId, configId, deviceId: t.deviceId, status: 'running', startedAt: new Date(), lastProgressAt: new Date(),
       storageIdentity: `local::/tmp/${t.configId}`,
     }).returning();
     await withSystemDbAccessContext(async () => {
@@ -313,6 +397,33 @@ describe.runIf(!!process.env.DATABASE_URL)('a differential that arrives while cl
     });
     expect(await cleanup()).toMatchObject({ deleted: 0 });
     expect(await left()).toEqual(['D1', 'F2', 'F1']);
+  });
+
+  it('keeps it too when the differential comes through another destination in the same storage', async () => {
+    await full('F1', 100, { age: 35 });
+    const f2 = await full('F2', 200, { age: 1 });
+    await addChain(f2.id, true);
+    await arrive(async () => {
+      expect(await runOutsideDbContext(cleanup)).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
+    }, await addDestination(t));
+    expect(await left()).toEqual(['D1', 'F2', 'F1']);
+  });
+
+  it('does not let two cleanups each rely on the backup the other one removes', async () => {
+    // L2 can be restored through L1 or D1.
+    const sameStorage = { ...t, configId: await addDestination(t) };
+    const storageIdentity = `local::/tmp/${t.configId}`;
+    await full('F1', 100, { age: 35 });
+    const l1 = await log('L1', 95, 110, { age: 34 });
+    const d1 = await differential('D1', 100, 111, { age: 33, tenant: sameStorage, snapshot: { storageIdentity } });
+    await log('L2', 110, 120, { age: 20 });
+    const isNeeded = (row: typeof l1) => withSystemDbAccessContext(() =>
+      mssqlBackupIsNeeded({ ...row, storageIdentity }, new Date(), new ReadMssqlBackups(new Set())));
+    expect([await isNeeded(l1), await isNeeded(d1)]).toEqual([false, false]);
+    await withSystemDbAccessContext(async () => {
+      expect(await mssqlBackupIsNeeded({ ...l1, storageIdentity }, new Date(), new ReadMssqlBackups(new Set()))).toBe(false);
+      expect(await runOutsideDbContext(() => isNeeded(d1))).toBe(true);
+    });
   });
 
   it('shows the differential that its full backup is gone when cleanup comes first', async () => {

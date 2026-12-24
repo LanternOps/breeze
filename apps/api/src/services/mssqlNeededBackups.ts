@@ -5,7 +5,7 @@ import { backupSnapshotAttestations } from '../db/schema/backupSnapshotAttestati
 import { attestationJoinColumns, evaluateRestoreIntegrity, joinedAttestation } from './backupRestoreIntegrity';
 import { restoreGateRefusesSnapshot } from './backupRestoreGate';
 import {
-  asMetadata, isMssql, isOlder, mssqlBackupTarget, mssqlChainLockKey, newestOf, parseBaseLsn, parseLsn, plausibleFinish,
+  asMetadata, isMssql, isOlder, mssqlBackupTarget, mssqlDatabaseLockKey, newestOf, parseBaseLsn, parseLsn, plausibleFinish,
   type BackupTime, type Metadata,
 } from './mssqlBackupChain';
 
@@ -26,6 +26,15 @@ import {
  * differential on one, takes over for the logs after it; and a differential is
  * not needed while the full backup and all logs are there. A gap in the logs
  * ends the sequence: nothing is held for a backup behind it.
+ *
+ * An expired backup that stays for its own legal hold or immutability has not
+ * expired in this sense: what is protected must also be restorable. One that
+ * the version count is about to remove has.
+ *
+ * After a database was put back to an earlier state its positions repeat, and
+ * a backup taken before that may not lead to one taken after it, although the
+ * positions fit. Agents do not report which it is. So where that shows (see
+ * `addNeeded`), nothing takes over that is not known to lead there.
  *
  * Backups of older agents do not say their positions. A differential among
  * them needs the newest full backup before it in time. A log backup among them
@@ -49,7 +58,7 @@ export interface StoredBackup {
   first: bigint | null;
   last: bigint | null;
   time: BackupTime;
-  /** What it needs is kept: it has not expired, or is itself kept as the last restore point. */
+  /** What it needs is kept: it has not expired, or stays for a reason of its own. */
   live: boolean;
   /**
    * It may turn out to be of no use: its integrity check has not ended, or it
@@ -62,16 +71,22 @@ export interface StoredBackup {
 
 const timeOf = ({ time }: StoredBackup) => (time.finishedAt ?? time.snapshotAt)?.getTime() ?? 0;
 const byTime = (a: StoredBackup, b: StoredBackup) => timeOf(a) - timeOf(b);
+const byPosition = (a: StoredBackup, b: StoredBackup) =>
+  a.last === b.last || a.last === null || b.last === null ? 0 : a.last < b.last ? -1 : 1;
+const hasPositions = (b: StoredBackup) => b.first !== null && b.last !== null;
 
 /** In the order of the log. A backup without positions (an older agent) goes where its time puts it. */
 function inLogOrder(backups: StoredBackup[]): StoredBackup[] {
-  const ordered = backups.filter((b) => b.last !== null)
-    .sort((a, b) => (a.last === b.last ? byTime(a, b) : a.last! < b.last! ? -1 : 1));
-  for (const backup of backups.filter((b) => b.last === null).sort(byTime)) {
-    const next = ordered.findIndex((b) => timeOf(b) > timeOf(backup));
-    ordered.splice(next === -1 ? ordered.length : next, 0, backup);
+  const ordered = backups.filter((b) => b.last !== null).sort((a, b) => byPosition(a, b) || byTime(a, b));
+  const others = backups.filter((b) => b.last === null).sort(byTime);
+  if (others.length === 0) return ordered;
+  // Before the first one that is later, wherever its position has put that.
+  const result: StoredBackup[] = [];
+  for (const backup of ordered) {
+    while (others.length > 0 && timeOf(others[0]!) < timeOf(backup)) result.push(others.shift()!);
+    result.push(backup);
   }
-  return ordered;
+  return [...result, ...others];
 }
 
 /**
@@ -93,83 +108,138 @@ const continues = (log: StoredBackup, reached: bigint) =>
   log.first !== null && log.last !== null && log.first <= reached && log.last >= reached;
 
 /**
- * The backups whose shortest way back uses `id`: from the last backup before
- * them that can start a restore. Where a position is missing the order counts.
+ * What a stored backup is restored after. On a sure route (all positions known,
+ * all backups known to be usable) that is the last backup that every way to it
+ * goes through, if there is one. Otherwise it is all that may be the way.
  */
-function restoredThrough(id: string, ordered: StoredBackup[], fulls: StoredBackup[]): StoredBackup[] {
-  const through: StoredBackup[] = [];
-  let started = false;
+type Route = { sure: boolean; after: StoredBackup[]; /** Of a sure route. */ length: number };
+
+/** Adds what the live ones of `ordered` need, read as taken in this order. */
+function addNeeded(needed: Set<string>, ordered: StoredBackup[], fulls: StoredBackup[], isOrderInTime: boolean): void {
+  const routes = new Map<StoredBackup, Route>(fulls.map((full) => [full, { sure: true, after: [], length: 1 }]));
+  const index = new Map(ordered.map((backup, i) => [backup, i]));
+  const byEnd = ordered.filter((b) => b.last !== null && !b.copyOnly).sort(byPosition);
+
+  // A backup that ends before the one taken before it did was taken after the
+  // database was put back to an earlier state. So was a log backup that begins
+  // before the last one ended. No older backup that ends behind `backTo[i]` is
+  // known to lead to backup `i` or a later one.
+  const backTo = ordered.map((backup) => backup.last);
+  let end: bigint | null = null;
+  let logEnd: bigint | null = null;
+  let since: number | null = null;
+  ordered.forEach(({ type, first, last }, i) => {
+    if (last === null) return;
+    if (type === 'log') {
+      if (first !== null && logEnd !== null && first < logEnd) backTo[since ?? i] = first;
+      logEnd = last;
+      since = null;
+    } else if (end !== null && last < end) {
+      since ??= i;
+    }
+    end = last;
+  });
+
+  /** The backups before `log` after which it can be applied, by its positions; the latest first. */
+  const leadingTo = (log: StoredBackup, i: number): StoredBackup[] => {
+    if (!hasPositions(log)) return [];
+    let next = 0;
+    for (let until = byEnd.length; next < until;) {
+      const middle = (next + until) >> 1;
+      if (byEnd[middle]!.last! < log.first!) next = middle + 1;
+      else until = middle;
+    }
+    const found: StoredBackup[] = [];
+    for (; next < byEnd.length && byEnd[next]!.last! <= log.last!; next++) {
+      if (index.get(byEnd[next]!)! < i && routes.has(byEnd[next]!)) found.push(byEnd[next]!);
+    }
+    return found.sort((a, b) => index.get(b)! - index.get(a)!);
+  };
+  /** Those of `found`, the latest first, of which nothing says that the database was put back in between. */
+  const withoutReturn = (found: StoredBackup[], i: number): StoredBackup[] => {
+    let lowest: bigint | null = null;
+    return found.filter((backup) => {
+      for (; i > index.get(backup)!; i--) {
+        const to = backTo[i]!;
+        if (to !== null && (lowest === null || to < lowest)) lowest = to;
+      }
+      return lowest === null || lowest >= backup.last!;
+    });
+  };
+  /** The last backup on the way to both. */
+  const shared = (a: StoredBackup | undefined, b: StoredBackup | undefined): StoredBackup | undefined => {
+    const length = (backup: StoredBackup | undefined) => (backup ? routes.get(backup)!.length : 0);
+    while (a !== b) {
+      if (length(a) >= length(b)) a = routes.get(a!)!.after[0];
+      else b = routes.get(b!)!.after[0];
+    }
+    return a;
+  };
+  const setSure = (backup: StoredBackup, ways: StoredBackup[]) => {
+    const last = ways.reduce<StoredBackup | undefined>(shared, ways[0]);
+    routes.set(backup, { sure: true, after: last ? [last] : [], length: last ? routes.get(last)!.length + 1 : 1 });
+  };
+
+  // What the next log backup goes on from where the positions do not tell, and
+  // where that ends. Several, while the last one may turn out to be of no use.
+  let before: StoredBackup[] = [];
   let reached: bigint | null = null;
-  let used = false;
-  for (const backup of ordered) {
+  ordered.forEach((backup, i) => {
+    if (backup.copyOnly) return;
     if (backup.type === 'log') {
-      const known = reached !== null && backup.first !== null && backup.last !== null;
-      if (!started || (known && !continues(backup, reached!))) continue;
+      const found = leadingTo(backup, i);
+      const ways = isOrderInTime ? withoutReturn(found, i) : found;
+      const sure = backup.unsure ? [] : ways.filter((way) => !way.unsure && routes.get(way)!.sure);
+      const follows = reached === null || !hasPositions(backup) || continues(backup, reached) ? before : [];
+      if (sure.length > 0) {
+        setSure(backup, sure);
+      } else {
+        const after = follows.length > 0 && ways.length === found.length ? follows : [...new Set([...found, ...follows])];
+        if (after.length === 0) return;
+        routes.set(backup, { sure: false, after, length: 0 });
+      }
+      before = [backup];
     } else {
-      const base = backup.type === 'full' ? backup : baseOf(backup, fulls);
-      if (!base || backup.copyOnly) continue;
-      if (backup.type === 'differential' && backup.last === null) {
+      const base = backup.type === 'differential' ? baseOf(backup, fulls) : undefined;
+      if (backup.type === 'differential') {
+        if (!base) return;
+        const named = backup.unsure || backup.base === null ? [] : fulls.filter((f) => !f.unsure && f.checkpoint === backup.base);
+        if (named.length > 0) setSure(backup, named);
+        else routes.set(backup, { sure: false, after: [base], length: 0 });
         // Whether the logs before it can go would be a guess, so it does not
         // take over from them, and is not needed itself.
-        if (base.id === id) through.push(backup);
-        continue;
+        if (backup.last === null) return;
       }
-      started = true;
-      // One that may be of no use is a way back beside the earlier one.
-      used = base.id === id || ((backup.unsure || base.unsure) && used);
+      before = backup.unsure || base?.unsure ? [...before, backup] : [backup];
     }
     reached = backup.last;
-    if (backup.id === id) used = true;
-    else if (used && (backup.type !== 'log' || (backup.first !== null && backup.last !== null))) through.push(backup);
-  }
-  return through;
-}
-
-/** The backups that can be restored without `id`, by positions that are all known. */
-function restorableWithout(id: string, ordered: StoredBackup[], fulls: StoredBackup[]): Set<string> {
-  const restorable = new Set<string>();
-  let reached: bigint | null = null;
-  for (const backup of ordered) {
-    if (backup.id === id || backup.unsure || backup.copyOnly) continue;
-    if (backup.type === 'log') {
-      if (reached === null || !continues(backup, reached)) continue;
-    } else if (backup.type === 'differential' && !fulls.some((full) =>
-      full.id !== id && !full.unsure && full.checkpoint !== null && full.checkpoint === backup.base)) {
-      continue;
-    }
-    restorable.add(backup.id);
-    if (backup.last !== null) reached = backup.last;
-  }
-  return restorable;
-}
-
-/** The backups of one database in one storage, in the orders they are read in. */
-type DatabaseBackups = { orders: StoredBackup[][]; fulls: StoredBackup[] };
-
-function inOrder(backups: StoredBackup[]): DatabaseBackups {
-  // After a database was put back to an earlier state its positions repeat, and
-  // only the time tells the two runs of the log apart. A time can be wrong too:
-  // it is the end of the upload when SQL Server's own is not known. So a backup
-  // goes only when neither order needs it.
-  const byLog = inLogOrder(backups);
-  const byClock = [...backups].sort(byTime);
-  return {
-    orders: byLog.every((backup, i) => backup === byClock[i]) ? [byLog] : [byLog, byClock],
-    fulls: backups.filter((b) => b.type === 'full' && !b.copyOnly),
-  };
-}
-
-function isNeededIn(id: string, { orders, fulls }: DatabaseBackups): boolean {
-  return orders.some((ordered) => {
-    const through = restoredThrough(id, ordered, fulls).filter((b) => b.live);
-    if (through.length === 0) return false;
-    const otherwise = restorableWithout(id, ordered, fulls);
-    return through.some((b) => !otherwise.has(b.id));
   });
+
+  const held = new Set<StoredBackup>();
+  // Nothing tells what a log backup without positions continues.
+  const open = ordered.filter((backup) => backup.live && (backup.type !== 'log' || hasPositions(backup)));
+  while (open.length > 0) {
+    for (const backup of routes.get(open.pop()!)?.after ?? []) {
+      if (held.has(backup)) continue;
+      held.add(backup);
+      open.push(backup);
+    }
+  }
+  for (const { id } of held) needed.add(id);
 }
 
-/** Whether a live one of `backups`, all of one database in one storage, cannot be restored without `id`. */
-export const isNeededForRestore = (id: string, backups: StoredBackup[]): boolean => isNeededIn(id, inOrder(backups));
+/** The ids of the backups without which a live one of `backups`, all of one database in one storage, cannot be restored. */
+export function neededBackups(backups: StoredBackup[]): Set<string> {
+  const needed = new Set<string>();
+  const fulls = backups.filter((b) => b.type === 'full' && !b.copyOnly);
+  // A time can be wrong too: it is the end of the upload when SQL Server's own
+  // is not known. So a backup goes only when neither order needs it.
+  const byClock = [...backups].sort((a, b) => byTime(a, b) || byPosition(a, b));
+  const byLog = inLogOrder(backups);
+  addNeeded(needed, byClock, fulls, true);
+  if (byLog.some((backup, i) => backup !== byClock[i])) addNeeded(needed, byLog, fulls, false);
+  return needed;
+}
 
 const TYPES: Record<string, StoredBackup['type'] | undefined> = { full: 'full', differential: 'differential', log: 'log' };
 
@@ -195,6 +265,7 @@ export function storedBackupsQuery(row: Candidate, target: { instance: string; d
       snapshotAt: backupSnapshots.timestamp,
       legalHold: backupSnapshots.legalHold,
       isImmutable: backupSnapshots.isImmutable,
+      immutableUntil: backupSnapshots.immutableUntil,
       metadata: backupSnapshots.metadata,
       jobCreatedAt: backupJobs.createdAt,
       attestation: attestationJoinColumns(),
@@ -217,7 +288,7 @@ export function storedBackupsQuery(row: Candidate, target: { instance: string; d
 }
 
 function toStoredBackup(
-  row: Awaited<ReturnType<typeof storedBackupsQuery>>[number], cutoff: Date, keeperId: string | null,
+  row: Awaited<ReturnType<typeof storedBackupsQuery>>[number], cutoff: Date, { keepers, leaving }: Pick<ReadMssqlBackups, 'keepers' | 'leaving'>,
 ): StoredBackup[] {
   const metadata = asMetadata(row.metadata);
   const type = TYPES[mssqlBackupTarget(metadata)?.type ?? ''];
@@ -230,6 +301,8 @@ function toStoredBackup(
     const lsn = verified ? parseLsn(metadata[key]) : null;
     return lsn === null ? null : BigInt(lsn);
   };
+  const protectedItself = row.legalHold === true || (row.isImmutable === true && row.immutableUntil !== null && row.immutableUntil > cutoff);
+  const hasExpired = leaving.has(row.id) || (row.expiresAt !== null && row.expiresAt < cutoff);
   return [{
     id: row.id,
     type,
@@ -239,43 +312,50 @@ function toStoredBackup(
     first: position('firstLsn'),
     last: position('lastLsn'),
     time: { finishedAt: plausibleFinish(metadata.backupFinishDate, row), snapshotAt: row.snapshotAt },
-    live: row.expiresAt === null || row.expiresAt >= cutoff || row.id === keeperId,
+    live: !hasExpired || protectedItself || keepers.has(row.id),
     unsure: row.storageIdentity === null || restoreGateRefusesSnapshot(integrity),
-    protectedItself: row.legalHold === true || row.isImmutable === true,
+    protectedItself,
   }];
 }
 
 /**
- * What one cleanup run has read, for the device it is at. A database can have
- * hundreds of expired log backups that are all still needed, and reading it for
- * each of them would read it hundreds of times.
+ * What one pass of a cleanup run goes by, and what it has read for the device
+ * it is at. A database can have hundreds of expired log backups that are all
+ * still needed, and reading it for each of them would read it hundreds of times.
+ *
+ * That the pass removes a backup changes nothing in what was read: it removes
+ * only what no other backup needs, and that releases none.
  */
 export class ReadMssqlBackups {
   private deviceId: string | null = null;
-  private byBackup = new Map<string, { backup: StoredBackup; keeperId: string | null; database: DatabaseBackups }>();
+  private held = new Set<string>();
 
-  add(deviceId: string, keeperId: string | null, backups: StoredBackup[], database: DatabaseBackups): void {
-    if (this.deviceId !== deviceId) this.byBackup = new Map();
+  /**
+   * `keepers`: the kept restore point of each device and configuration. What
+   * they need is kept, across destinations: two can be the same storage.
+   * `leaving`: backups that this pass removes although they have not expired.
+   * They need nothing.
+   */
+  constructor(readonly keepers: ReadonlySet<string>, readonly leaving: ReadonlySet<string> = new Set()) {}
+
+  add(deviceId: string, backups: StoredBackup[], needed: ReadonlySet<string>): void {
+    if (this.deviceId !== deviceId) this.held = new Set();
     this.deviceId = deviceId;
-    for (const backup of backups) this.byBackup.set(backup.id, { backup, keeperId, database });
-  }
-
-  /** One of its database's backups was removed, so what was read of that database no longer holds. */
-  forget(id: string): void {
-    const database = this.byBackup.get(id)?.database;
-    for (const [other, known] of this.byBackup) if (known.database === database) this.byBackup.delete(other);
+    for (const { id, type, protectedItself } of backups) {
+      // Full backups and backups with a protection of their own are few, and
+      // always get the whole check that counts them by its reason.
+      if (needed.has(id) && type !== 'full' && !protectedItself) this.held.add(id);
+      else this.held.delete(id);
+    }
   }
 
   /**
    * True when what was read says that this differential or log backup is still
    * needed. Another process can have changed that since: then it stays until
-   * the next run. False decides nothing. Full backups and backups with a protection of their own
-   * are few, and always get the whole check that counts them by its reason.
+   * the next run. False decides nothing.
    */
-  keeps(id: string, keeperId: string | null): boolean {
-    const known = this.byBackup.get(id);
-    return known !== undefined && known.keeperId === keeperId && known.backup.type !== 'full'
-      && !known.backup.protectedItself && isNeededIn(id, known.database);
+  keeps(id: string): boolean {
+    return this.held.has(id);
   }
 }
 
@@ -284,29 +364,28 @@ export class ReadMssqlBackups {
  * False for a snapshot that is not one.
  *
  * Called under the snapshot's row lock. A result that is being applied holds
- * its chain's lock until it commits (`reconcileMssqlBackupChain`), so once this
- * has the lock of its own chain, either the arriving backup is visible here, or its result finds
- * this snapshot gone. (A chain is of one destination.) The lock is only tried: a result that is applied again
- * holds the chain's lock and wants the row this caller has. While a result is
- * being applied the snapshot stays, and the next run decides.
+ * the lock of its database until it commits (`reconcileMssqlBackupChain`), so
+ * once this has that lock, either the arriving backup is visible here, or its
+ * result finds this snapshot gone. Two cleanups of one database cannot each
+ * leave the other's backup as the way back either. The lock is only tried: a
+ * result that is applied again holds it and wants the row this caller has.
+ * While another has it the snapshot stays, and the next run decides.
  *
  * That a snapshot may go is always decided on what is read here, under the lock.
  */
 export async function mssqlBackupIsNeeded(
-  row: Candidate, cutoff: Date, keeperId: string | null, read: ReadMssqlBackups,
+  row: Candidate, cutoff: Date, read: ReadMssqlBackups,
 ): Promise<boolean> {
   const metadata: Metadata = asMetadata(row.metadata);
   const target = isMssql(metadata) ? mssqlBackupTarget(metadata) : null;
   if (!target) return false;
-  if (row.configId) {
-    const key = mssqlChainLockKey({ ...row, configId: row.configId, ...target });
-    const [lock] = await db.execute<{ locked: boolean }>(
-      sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${key}, 0)) AS locked`);
-    if (!lock?.locked) return true;
-  }
+  const key = mssqlDatabaseLockKey({ ...row, ...target });
+  const [lock] = await db.execute<{ locked: boolean }>(
+    sql`SELECT pg_try_advisory_xact_lock(hashtextextended(${key}, 0)) AS locked`);
+  if (!lock?.locked) return true;
   const rows = await storedBackupsQuery(row, target);
-  const backups = rows.flatMap((stored) => toStoredBackup(stored, cutoff, keeperId));
-  const database = inOrder(backups);
-  read.add(row.deviceId, keeperId, backups, database);
-  return isNeededIn(row.id, database);
+  const backups = rows.flatMap((stored) => toStoredBackup(stored, cutoff, read));
+  const needed = neededBackups(backups);
+  read.add(row.deviceId, backups, needed);
+  return needed.has(row.id);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isNeededForRestore, type StoredBackup } from './mssqlNeededBackups';
+import { neededBackups, type StoredBackup } from './mssqlNeededBackups';
 
 const MINUTE = 60_000;
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1) + minute * MINUTE);
@@ -19,9 +19,9 @@ const differential = (id: string, base: number | null, end: number, o: Given = {
 const log = (id: string, first: number, last: number, o: Given = {}) => backup(id, 'log', { first, last, ...o });
 const live = { live: true };
 
-const needed = (backups: StoredBackup[]) => backups.map((b) => b.id).filter((id) => isNeededForRestore(id, backups));
+const needed = (backups: StoredBackup[]) => backups.map((b) => b.id).filter((id) => neededBackups(backups).has(id));
 
-describe('isNeededForRestore', () => {
+describe('neededBackups', () => {
   it('needs nothing for a full backup, or for backups that have expired', () => {
     expect(needed([full('F1', 10, live)])).toEqual([]);
     expect(needed([full('F1', 10), log('L1', 5, 20), differential('D1', 10, 30)])).toEqual([]);
@@ -69,6 +69,35 @@ describe('isNeededForRestore', () => {
       full('F1', 10, { taken: 1 }), log('L1', 5, 14, { taken: 2 }), log('L2', 14, 30, { taken: 3, live: true }), full('F2', 20, { taken: 4, live: true }),
     ];
     expect(needed(backups)).toEqual(['F1', 'L1']);
+  });
+
+  describe('after the database was put back to an earlier state', () => {
+    // F1 and L1 to L2, then back to position 220, and on from there.
+    const earlier = [full('F1', 100, { taken: 1 }), log('L1', 5, 200, { taken: 2 }), log('L2', 200, 300, { taken: 4 })];
+
+    it('keeps the log backup taken after it, although one from before covers the same positions', () => {
+      expect(needed([...earlier, log('L3', 200, 250, { taken: 5 }), log('L4', 250, 350, { taken: 6, live: true })])).toEqual(['F1', 'L1', 'L3']);
+    });
+
+    it('lets no full or differential backup from before take over', () => {
+      for (const start of [full('F2', 260, { taken: 3 }), differential('D2', 100, 260, { taken: 3 })]) {
+        const backups = [...earlier, start, log('L3', 200, 400, { taken: 5, live: true })];
+        expect(needed(backups)).toEqual(expect.arrayContaining(['F1', 'L1']));
+      }
+    });
+
+    it('needs nothing from before once there is a full backup from after', () => {
+      const after = [full('F3', 240, { taken: 5 }), log('L3', 200, 250, { taken: 6 }), log('L4', 250, 350, { taken: 7, live: true })];
+      // F1 with L1 is a way to L3 as well, as long as both are there.
+      expect(needed([...earlier, ...after])).toEqual(['L3']);
+      expect(needed([...earlier.slice(1), ...after])).toEqual(['F3', 'L3']);
+    });
+  });
+
+  it('goes through a very long sequence once', () => {
+    const backups = [full('F1', 1), ...Array.from({ length: 30_000 }, (_, i) => log(`L${i}`, i + 1, i + 2))];
+    backups.at(-1)!.live = true;
+    expect(neededBackups(backups).size).toBe(30_000);
   });
 
   it('goes by the positions when a time is that of a slow upload', () => {
@@ -137,7 +166,7 @@ describe('the rule against a restore that is tried out', () => {
         const without = stored.filter((b) => b !== candidate);
         const expected = without.some((b) => b.live && canRestore(b, stored) && !canRestore(b, without));
         if (expected) held++;
-        expect(isNeededForRestore(candidate.id, stored), `${candidate.id} in ${stored.map((b) => `${b.id}${b.live ? '*' : ''}`).join(' ')}`).toBe(expected);
+        expect(neededBackups(stored).has(candidate.id), `${candidate.id} in ${stored.map((b) => `${b.id}${b.live ? '*' : ''}`).join(' ')}`).toBe(expected);
       }
     }
     expect(held).toBeGreaterThan(1000);
@@ -148,9 +177,65 @@ describe('the rule against a restore that is tried out', () => {
       let stored = history();
       const restorable = stored.filter((b) => b.live && canRestore(b, stored));
       for (const candidate of stored.filter((b) => !b.live).sort(() => random(3) - 1)) {
-        if (!isNeededForRestore(candidate.id, stored)) stored = stored.filter((b) => b !== candidate);
+        if (!neededBackups(stored).has(candidate.id)) stored = stored.filter((b) => b !== candidate);
       }
       for (const b of restorable) expect(canRestore(b, stored)).toBe(true);
     }
+  });
+
+  it('loses no restore when the database is put back to an earlier state in between', () => {
+    // `line` is where a backup was taken: before the return, or after it.
+    type Taken = { backup: StoredBackup; line: 0 | 1 };
+    let held = 0;
+    for (let round = 0; round < 2000; round++) {
+      const taken: Taken[] = [];
+      let position = 0;
+      let logEnd = 0;
+      let base = 0;
+      const take = (line: 0 | 1, wanted?: StoredBackup['type']) => {
+        const i = taken.length;
+        position += 10 + random(1_000_000);
+        const type = wanted ?? (['full', 'differential', 'log', 'log', 'log'] as const)[random(5)]!;
+        const o: Given = { live: random(3) === 0, taken: i };
+        if (type === 'full') base = position;
+        taken.push({ line, backup: type === 'full' ? full(`F${i}`, position, o)
+          : type === 'differential' ? differential(`D${i}`, base, position, o) : log(`L${i}`, logEnd, position, o) });
+        if (type === 'log') logEnd = position;
+      };
+      take(0, 'full');
+      const [first] = taken;
+      const until = 2 + random(5);
+      for (let i = 0; i < until; i++) take(0);
+      // Back to a point in one of the log backups, with one more taken after it.
+      const point = { first: logEnd, position: 0 };
+      take(0, 'log');
+      const least = Math.max(point.first, Number(first!.backup.last)) + 1;
+      point.position = least + random(position - least);
+      for (let i = random(3); i > 0; i--) take(0);
+      const lastFull = taken.filter(({ backup: b }) => b.type === 'full' && b.last! <= BigInt(point.position)).at(-1)!;
+      position = point.position;
+      logEnd = point.first;
+      base = Number(lastFull.backup.last);
+      const after = 1 + random(6);
+      for (let i = 0; i < after; i++) take(1);
+
+      const lineOf = new Map(taken.map(({ backup: b, line }) => [b, line]));
+      const leadsTo = (b: StoredBackup, target: StoredBackup) => lineOf.get(b) === lineOf.get(target)
+        || (lineOf.get(target) === 1 && b.last! <= BigInt(point.position));
+      const canRestoreOn = (target: StoredBackup, stored: StoredBackup[]) =>
+        canRestore(target, stored.filter((b) => b === target || leadsTo(b, target)));
+
+      const stored = taken.map(({ backup: b }) => b);
+      const ids = neededBackups(stored);
+      for (const candidate of stored) {
+        const without = stored.filter((b) => b !== candidate);
+        const lost = without.filter((b) => b.live && canRestoreOn(b, stored) && !canRestoreOn(b, without));
+        if (lost.length === 0) continue;
+        held++;
+        expect(ids.has(candidate.id), `${candidate.id} for ${lost.map((b) => b.id)} in ${taken.map(({ backup: b, line }) =>
+          `${b.id}[${b.first ?? ''}..${b.last}]${line ? "'" : ''}`).join(' ')}`).toBe(true);
+      }
+    }
+    expect(held).toBeGreaterThan(1000);
   });
 });

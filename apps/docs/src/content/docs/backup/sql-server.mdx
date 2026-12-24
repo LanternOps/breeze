@@ -89,15 +89,19 @@ Create a [backup policy](/backup/policies/) with the **MSSQL** mode to automate 
 
 ### How Long Backups Are Kept
 
-A SQL Server backup can stay longer than the retention period of its [policy](/backup/policies/), because other stored backups cannot be restored without it:
+A SQL Server backup can stay longer than the retention period and the version count of its [policy](/backup/policies/) say, because other stored backups cannot be restored without it:
 
-- A **full** backup stays as long as a differential backup that builds on it is inside its retention period, or a log backup that has no later full backup to start from.
+- A **full** backup stays as long as a differential backup that builds on it is kept, or a log backup that has no later full backup to start from.
 - A **log** backup stays as long as a later log backup needs it. Log backups are restored in order, and one that is missing ends the sequence.
 - A **differential** backup stays when the log backups after it need it because the ones before it are gone. While the full backup and all log backups since are still stored, they are enough, and it expires as usual.
 
 For example, with a weekly full backup, daily differentials, and 30 days of retention, the full backup stays up to 6 days longer: until the last differential on it has expired.
 
-Such a backup is removed by the first cleanup after the last backup that needs it has expired. No backup is kept for one that has expired itself, or for a log backup that cannot be restored anyway because a log backup before it is missing.
+Such a backup is removed by the first cleanup after the last backup that needs it has expired or is beyond the version count. No backup is kept for one that has expired itself, unless that one stays because of its own legal hold or immutability. None is kept either for a log backup that cannot be restored anyway because a log backup before it is missing.
+
+Schedule full backups even if you rely on log backups. While no new full or differential backup is made, every log backup needs all the ones before it, so none of them can be removed.
+
+After you put a database back to an earlier state, make a full backup. SQL Server then uses the same log positions a second time, and Breeze cannot always tell which of the older backups the next log backups need.
 
 The newest full backup of a database always stays until the next one has taken its place, however old it is. A copy-only full backup keeps nothing and is not kept: it expires as usual. For a backup made by an older agent that did not report log positions, Breeze goes by time: a differential backup keeps the newest full backup taken before it, and a log backup keeps nothing.
 

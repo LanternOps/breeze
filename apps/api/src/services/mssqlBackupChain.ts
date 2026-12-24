@@ -60,9 +60,13 @@ export function mssqlBackupTarget(metadata: Metadata): { instance: string; datab
   return instance && database ? { instance, database, type } : null;
 }
 
-/** What the advisory lock is taken on under which the backups of one database are applied to its chain. */
-export function mssqlChainLockKey(of: { orgId: string; deviceId: string; configId: string; instance: string; database: string }): string {
-  return JSON.stringify(['mssql-chain', of.orgId, of.deviceId, of.configId, of.instance, of.database]);
+/**
+ * What the advisory lock is taken on under which the backups of one database
+ * are applied to its chain, and removed. One for all destinations: two of them
+ * can be the same storage, and there backups are restored across them.
+ */
+export function mssqlDatabaseLockKey(of: { orgId: string; deviceId: string; instance: string; database: string }): string {
+  return JSON.stringify(['mssql-database', of.orgId, of.deviceId, of.instance, of.database]);
 }
 
 /** When the server knows a backup to have been requested and stored. */
@@ -257,7 +261,7 @@ export async function reconcileMssqlBackupChain(params: {
   // Two results of one database can be applied at the same time. Whichever
   // comes second has to see the row the first one wrote. Retention takes the
   // same lock before it removes a backup of the database.
-  const lockKey = mssqlChainLockKey({ orgId, deviceId, configId, instance, database });
+  const lockKey = mssqlDatabaseLockKey({ orgId, deviceId, instance, database });
   await db.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
 
   const [existing] = await db
