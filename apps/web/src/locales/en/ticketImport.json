@@ -8,7 +8,8 @@
     "allSources": "All sources",
     "currentSource": "Source: {{label}}",
     "sourceMissing": "This source no longer exists. It may have been deleted.",
-    "sourceLoadFailed": "Could not load this source."
+    "sourceLoadFailed": "Could not load this source.",
+    "orgsLoadFailed": "The organizations could not be loaded. Their names and the choices in the mappings are missing."
   },
   "common": {
     "continue": "Continue",

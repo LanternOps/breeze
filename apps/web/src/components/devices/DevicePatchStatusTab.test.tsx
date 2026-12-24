@@ -7,7 +7,8 @@ import DevicePatchStatusTab from './DevicePatchStatusTab';
 import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
-  fetchWithAuth: vi.fn()
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);

@@ -4,7 +4,8 @@ import { fetchWithAuth } from '@/stores/auth';
 import { fetchForOrg } from '@/lib/orgFetch';
 import { fetchFromAgentOwner } from '@/lib/agentOwnerFetch';
 import { apiErrorMessage } from '../lib/apiErrorMessage';
-import { isAuthFailure, scriptOutcomeNotKnown } from '../lib/scriptExecute';
+import { scriptOutcomeNotKnown } from '../lib/scriptExecute';
+import { wasNeverSent } from '../lib/neverSent';
 import { isUnknownOutcome } from '../lib/unknownOutcome';
 import { createCancellableRequest } from '../lib/cancellableRequest';
 import type { ScriptAdmissionResult } from '@breeze/shared';
@@ -422,7 +423,7 @@ export async function executeScript(
     });
   } catch (err) {
     // The session could not be renewed: the script was not asked for.
-    if (isAuthFailure(err)) throw err;
+    if (wasNeverSent(err)) throw err;
     console.warn('[deviceActions] no answer to a script run', err);
     throw notKnown();
   }

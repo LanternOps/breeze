@@ -189,7 +189,8 @@
     "failedCount_other": "{{count}} non riusciti",
     "failedFilesTooltip": "File non riusciti durante questo backup",
     "filesNotBackedUp_one": "{{count}} file non salvato",
-    "filesNotBackedUp_other": "{{count}} file non salvati"
+    "filesNotBackedUp_other": "{{count}} file non salvati",
+    "linkedJobNotFound": "Il processo di backup di questo link non è stato trovato. Potrebbe essere stato eliminato o appartenere a un'altra organizzazione."
   },
   "backupOverviewContent": {
     "noProviderTimelineAvailableYet": "Nessuna cronologia provider ancora disponibile.",

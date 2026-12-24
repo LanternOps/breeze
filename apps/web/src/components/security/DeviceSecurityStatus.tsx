@@ -15,6 +15,7 @@ import { formatDateTime } from "@/lib/dateTimeFormat";
 import { friendlyFetchError } from "@/lib/utils";
 import { throwIfNotOk } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
+import ReadFailed from "../shared/ReadFailed";
 import { LoadErrorState } from "../shared/states/LoadErrorState";
 import { StateRegion } from "../shared/states/StateRegion";
 import { readBody, useRead } from "../shared/states/useRead";
@@ -88,16 +89,31 @@ export default function DeviceSecurityStatus({
   const fetchWithAuth = useRecordFetch();
   const read = useRead(deviceId ?? "first", (_key, signal) =>
     readDeviceSecurity(deviceId, signal, fetchWithAuth),
+    { keepOnFailure: (data) => data.device !== null },
   );
   let content: JSX.Element;
   if (read.data?.device) {
     content = (
-      <SecurityStatusDetails
-        key={read.data.device.deviceId}
-        data={read.data.device}
-        onChanged={read.reload}
-        showAvActions={showAvActions}
-      />
+      <>
+        {read.error && (
+          <div className="mb-4">
+            <ReadFailed
+              variant="warning"
+              message={t("common:stateParts.error.refreshFailed")}
+              onRetry={read.reload}
+              retrying={read.loading}
+              testId="device-security-status-stale"
+              retryTestId="device-security-status-stale-retry"
+            />
+          </div>
+        )}
+        <SecurityStatusDetails
+          key={read.data.device.deviceId}
+          data={read.data.device}
+          onChanged={read.reload}
+          showAvActions={showAvActions}
+        />
+      </>
     );
   } else if (read.data) {
     content = (

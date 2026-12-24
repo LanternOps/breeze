@@ -443,8 +443,10 @@ incidentRoutes.post(
         return { error: `Cannot transition incident from ${incident.status} to closed`, status: 400 as const };
       }
 
-      const resolvedAt = data.resolvedAt ? new Date(data.resolvedAt) : new Date();
       const closedAt = new Date();
+      const givenResolvedAt = data.resolvedAt ? new Date(data.resolvedAt) : closedAt;
+      // From a clock that is ahead of the server's, "now" lies in the future.
+      const resolvedAt = givenResolvedAt > closedAt ? closedAt : givenResolvedAt;
 
       const timeline = appendTimeline(incident.timeline, {
         at: closedAt.toISOString(),

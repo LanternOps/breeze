@@ -113,12 +113,6 @@ function groupBy<T>(items: T[], keyFn: (item: T) => string): Map<string, T[]> {
   return map;
 }
 
-/** The API client throws a plain Error that ends in the status: "… (403)" is a refusal, which Retry cannot clear. */
-function toLoadError(err: unknown): LoadError | null {
-  if (err instanceof Error && err.message.endsWith('(403)')) return { kind: 'forbidden', retryable: false };
-  return loadErrorFromThrown(err);
-}
-
 export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabProps) {
   const orgId = useRecordOrgId();
   const { t } = useTranslation('devices');
@@ -154,7 +148,7 @@ export function DeviceVulnerabilitiesTab({ deviceId }: DeviceVulnerabilitiesTabP
       setLoading(false);
     } catch (err) {
       if (id !== latestLoad.current) return;
-      const failure = toLoadError(err);
+      const failure = loadErrorFromThrown(err);
       // Null: the session ended and the auth redirect takes over.
       if (!failure) return;
       setShownFor(null);

@@ -23,6 +23,7 @@ import {
   readBody,
   useRead,
 } from "../shared/states";
+import ReadFailed from "../shared/ReadFailed";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type TrendSummary = {
@@ -80,6 +81,7 @@ export default function TrendsPage() {
       if (!json.data) throw new Error(`[TrendsPage] the answer of ${url} holds no data`);
       return json.data;
     },
+    { keepOnFailure: (data) => data.dataPoints.length > 0 },
   );
   const toggleLine = (key: string) => {
     setVisibleLines((prev) => {
@@ -136,7 +138,17 @@ export default function TrendsPage() {
       </div>
 
       <StateRegion label={t("securityTrendsPage.securityTrends")} className="space-y-6">
-        {error ? (
+        {data !== null && error && (
+          <ReadFailed
+            variant="warning"
+            message={t("common:stateParts.error.refreshFailed")}
+            onRetry={reload}
+            retrying={loading}
+            testId="security-trends-stale"
+            retryTestId="security-trends-stale-retry"
+          />
+        )}
+        {data === null && error ? (
           <LoadErrorState
             error={error}
             onRetry={reload}

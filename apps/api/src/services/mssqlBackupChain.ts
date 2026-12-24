@@ -193,6 +193,25 @@ const MISMATCH = { health: 'broken', continuity: 'database_backup_lsn_mismatch' 
 const MISSING = { health: 'broken', continuity: 'missing_full_backup' };
 const HEALTHY = { health: 'active', continuity: 'ok' };
 
+function storedCode(metadata: Metadata, key: string): string | null {
+  const value = metadata[key];
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+/**
+ * The state of a chain as people and the assistant are told it. Deleting a full
+ * backup clears the pointer to it and leaves the stored state as it was, so
+ * without a pointer the stored state is old. Null when nothing was stored.
+ */
+export function mssqlChainState(chain: { fullSnapshotId: string | null; chainMetadata: unknown }): {
+  health: string | null;
+  continuity: string | null;
+} {
+  if (chain.fullSnapshotId === null) return MISSING;
+  const metadata = asMetadata(chain.chainMetadata);
+  return { health: storedCode(metadata, 'health'), continuity: storedCode(metadata, 'continuity') };
+}
+
 /**
  * Applies one persisted SQL Server backup to its chain. `metadata` must come
  * from `withVerifiedMssqlMetadata`. Run it in a transaction: the lock below is

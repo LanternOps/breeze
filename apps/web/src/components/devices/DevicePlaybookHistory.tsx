@@ -221,7 +221,7 @@ export default function DevicePlaybookHistory({ deviceId, timezone }: DevicePlay
   const orgId = useRecordOrgId();
   const readExecutions = (id: string) => readExecutionsOf(id, orgId);
   const { t } = useTranslation('devices');
-  const read = useRead(deviceId, readExecutions);
+  const read = useRead(deviceId, readExecutions, { keepOnFailure: (rows) => rows.length > 0 });
 
   return (
     <div className="space-y-4">

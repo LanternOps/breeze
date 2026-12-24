@@ -36,6 +36,7 @@ import { backupReadCredentialPayload, backupWriteCredentialPayload } from './bac
 import { backupPublishLeaseExpiresAt } from './backupGcKnobs';
 import { normalizeStorageIdentity } from '../jobs/backupRetention';
 import { restoreIntegrityRefusalForActor } from './backupRestoreActorGate';
+import { mssqlChainState } from './mssqlBackupChain';
 
 function getOrgId(auth: AuthContext): string | null {
   return auth.orgId ?? auth.accessibleOrgIds?.[0] ?? null;
@@ -231,7 +232,9 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
         .limit(limit);
 
       const chains = rows.map((row) => {
-        const metadata = (row.chainMetadata ?? {}) as Record<string, unknown>;
+        const state = mssqlChainState(row);
+        // The stored state can be older than the loss of the full backup.
+        const metadata: Record<string, unknown> = { ...(row.chainMetadata as Record<string, unknown> | null), ...state };
         return {
           id: row.id,
           deviceId: row.deviceId,
@@ -241,12 +244,8 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
           database: row.targetName,
           targetId: row.targetId,
           isActive: row.isActive,
-          chainHealth:
-            typeof metadata.health === 'string'
-              ? metadata.health
-              : row.isActive
-                ? 'active'
-                : 'inactive',
+          chainHealth: state.health,
+          continuity: state.continuity,
           lastBackupAt:
             typeof metadata.lastBackupAt === 'string'
               ? metadata.lastBackupAt

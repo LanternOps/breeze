@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { ArrowLeft, Eye, BarChart3, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '../../stores/auth';
+import ReadFailed from '../shared/ReadFailed';
+import { LoadErrorState, LoadingState, NotFoundState, StateRegion, readBody, useRead, type LoadError } from '../shared/states';
 import { OverflowTabs, type OverflowTab } from '../shared/OverflowTabs';
 import type { Baseline } from './BaselineFormModal';
 import BaselineOverviewTab from './BaselineOverviewTab';
@@ -24,52 +26,30 @@ type Props = {
   baselineId?: string;
 };
 
+const NOT_FOUND: LoadError = { kind: 'notFound', retryable: false };
+
+async function loadBaseline(url: string, id: string): Promise<{ baseline: Baseline; canManage: boolean }> {
+  const body = await readBody<Baseline[] | { data?: Baseline[]; canManage?: boolean } | null>(await fetchWithAuth(url));
+  const items = Array.isArray(body) ? body : body?.data;
+  if (!Array.isArray(items)) throw new Error('The baseline came without a list');
+  const baseline = items.find((b) => b.id === id);
+  // The route answers a list: a baseline that does not exist is not in it.
+  if (!baseline) throw NOT_FOUND;
+  return { baseline, canManage: Array.isArray(body) || body?.canManage !== false };
+}
+
 export default function BaselineDetailPage({ baselineId }: Props) {
-  const { t } = useTranslation('security');
+  const { t } = useTranslation(['security', 'common']);
   const [activeTab, setActiveTab] = useState<TabId>('overview');
-  const [baseline, setBaseline] = useState<Baseline | null>(null);
-  const [canManage, setCanManage] = useState(true);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string>();
+  const read = useRead(
+    baselineId ? `/audit-baselines?id=${encodeURIComponent(baselineId)}` : null,
+    (url) => loadBaseline(url, baselineId!),
+    { keepOnFailure: () => true },
+  );
 
-  const fetchBaseline = useCallback(async () => {
-    if (!baselineId) return;
-    try {
-      setLoading(true);
-      setError(undefined);
-      const response = await fetchWithAuth(`/audit-baselines?id=${baselineId}`);
-      if (!response.ok) throw new Error(t('auditBaselinesBaselineDetailPage.messages.fetchFailed'));
-      const data = await response.json();
-      const items = Array.isArray(data.data) ? data.data : Array.isArray(data) ? data : [];
-      const found = items.find((b: Baseline) => b.id === baselineId);
-      if (!found) throw new Error(t('auditBaselinesBaselineDetailPage.messages.notFound'));
-      setBaseline(found);
-      setCanManage(data.canManage !== false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('auditBaselinesBaselineDetailPage.messages.genericError'));
-    } finally {
-      setLoading(false);
-    }
-  }, [baselineId]);
+  usePageItemName(read.data?.baseline.name);
 
-  useEffect(() => {
-    fetchBaseline();
-  }, [fetchBaseline]);
-
-  usePageItemName(baseline?.name);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12">
-        <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent mx-auto" />
-          <p className="mt-4 text-sm text-muted-foreground">{t('auditBaselinesBaselineDetailPage.loading')}</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (error || !baseline) {
+  if (!read.data) {
     return (
       <div className="space-y-4">
         <a
@@ -79,19 +59,29 @@ export default function BaselineDetailPage({ baselineId }: Props) {
           <ArrowLeft className="h-4 w-4" />
           {t('auditBaselinesBaselineDetailPage.backToAuditBaselines')}
         </a>
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-6 text-center">
-          <p className="text-sm text-destructive">{error ?? t('auditBaselinesBaselineDetailPage.messages.notFound')}</p>
-          <button
-            type="button"
-            onClick={fetchBaseline}
-            className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-          >
-            {t('auditBaselinesBaselineDetailPage.actions.tryAgain')}
-          </button>
-        </div>
+        <StateRegion label={t('auditBaselinesBaselineDetailPage.breadcrumbs.baseline')}>
+          {!baselineId || read.error?.kind === 'notFound' ? (
+            <NotFoundState
+              object={t('auditBaselinesBaselineDetailPage.object')}
+              homeHref="/audit-baselines"
+              homeLabel={t('auditBaselinesBaselineDetailPage.backToAuditBaselines')}
+              testId="baseline-not-found"
+            />
+          ) : read.error ? (
+            <LoadErrorState
+              error={read.error}
+              onRetry={read.reload}
+              title={t('auditBaselinesBaselineDetailPage.messages.fetchFailed')}
+              testId="baseline-failed"
+            />
+          ) : (
+            <LoadingState layout="rows" label={t('auditBaselinesBaselineDetailPage.loading')} testId="baseline-loading" />
+          )}
+        </StateRegion>
       </div>
     );
   }
+  const { baseline, canManage } = read.data;
 
   return (
     <div className="space-y-6">
@@ -99,6 +89,17 @@ export default function BaselineDetailPage({ baselineId }: Props) {
         { label: t('auditBaselinesBaselineDetailPage.breadcrumbs.auditBaselines'), href: '/audit-baselines' },
         { label: baseline.name || t('auditBaselinesBaselineDetailPage.breadcrumbs.baseline') }
       ]} />
+
+      {read.error && (
+        <ReadFailed
+          variant="warning"
+          message={t('common:stateParts.error.refreshFailed')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId="baseline-stale"
+          retryTestId="baseline-stale-retry"
+        />
+      )}
 
       <div className="flex items-center justify-between">
         <div>
@@ -135,7 +136,7 @@ export default function BaselineDetailPage({ baselineId }: Props) {
       />
 
       {activeTab === 'overview' && (
-        <BaselineOverviewTab baseline={baseline} canManage={canManage} onUpdated={fetchBaseline} />
+        <BaselineOverviewTab baseline={baseline} canManage={canManage} onUpdated={read.reload} />
       )}
       {activeTab === 'compliance' && (
         <BaselineComplianceTab baseline={baseline} />

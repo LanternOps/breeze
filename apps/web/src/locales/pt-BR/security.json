@@ -359,7 +359,15 @@
     "huntressOpenIncidents": "Incidentes abertos do Huntress",
     "loadingEDRPosture": "Carregando postura de EDR...",
     "sentineloneActiveThreats": "Ameaças ativas do SentinelOne",
-    "sentineloneAgents": "Agentes do SentinelOne"
+    "sentineloneAgents": "Agentes do SentinelOne",
+    "highOrCriticalCount_one": "{{count}} alta/crítica",
+    "highOrCriticalCount_other": "{{count}} altas/críticas",
+    "infectedCount_one": "{{count}} infectado",
+    "infectedCount_other": "{{count}} infectados",
+    "offlineCount_one": "{{count}} off-line",
+    "offlineCount_other": "{{count}} off-line",
+    "unmappedCount_one": "{{count}} não mapeado",
+    "unmappedCount_other": "{{count}} não mapeados"
   },
   "securityEncryptionPage": {
     "bitlocker": "BitLocker",
@@ -2349,15 +2357,10 @@
       "apply": "Aplicar"
     },
     "messages": {
-      "fetchFailed": "Falha ao buscar linha de base",
-      "notFound": "Linha de base não encontrada",
-      "genericError": "Ocorreu um erro"
+      "fetchFailed": "Falha ao buscar linha de base"
     },
     "loading": "Carregando linha de base...",
     "backToAuditBaselines": "Voltar para Linhas de base de auditoria",
-    "actions": {
-      "tryAgain": "Tentar novamente"
-    },
     "breadcrumbs": {
       "auditBaselines": "Linhas de base de auditoria",
       "baseline": "Linha de base"
@@ -2365,7 +2368,8 @@
     "status": {
       "active": "Ativa",
       "inactive": "Inativa"
-    }
+    },
+    "object": "linha de base"
   },
   "auditBaselinesBaselineOverviewTab": {
     "title": "Detalhes da linha de base",
