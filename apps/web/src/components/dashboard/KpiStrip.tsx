@@ -198,7 +198,7 @@ export default function KpiStrip({
 
   if (patch.data) {
     // The device % (#9791 C, Decision 4), the same figure /patches shows. An
-    // empty fleet has no percentage: "—" plus the card's empty copy.
+    // empty or never scanned fleet has no percentage: "—" plus the card's copy.
     const hasDevices = patch.data.totalDevices > 0;
     const pct = patchDevicePercent(patch.data);
     tiles.push({
@@ -206,11 +206,11 @@ export default function KpiStrip({
       metric: 'kpi.patchCompliance',
       testId: 'dashboard-patch-card',
       label: t('dashboard.stats.patchCompliance'),
-      value: hasDevices ? `${formatNumber(pct)}%` : '—',
-      sub: hasDevices ? undefined : t('dashboard.patch.empty'),
+      value: pct === null ? '—' : `${formatNumber(pct)}%`,
+      sub: !hasDevices ? t('dashboard.patch.empty') : pct === null ? t('dashboard.patch.noneScanned') : undefined,
       subTone: 'muted',
       icon: ShieldCheck,
-      iconTone: !hasDevices
+      iconTone: pct === null
         ? 'text-muted-foreground'
         : pct >= 90 ? 'text-success' : pct >= 70 ? 'text-warning-strong' : 'text-destructive',
     });

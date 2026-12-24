@@ -1532,7 +1532,7 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
         const siteScoped = allowed !== null;
         if (allowed && allowed.length === 0) {
           return JSON.stringify({
-            snapshot: { totalDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
+            snapshot: { totalDevices: 0, scannedDevices: 0, notScannedDevices: 0, compliantDevices: 0, nonCompliantDevices: 0, pendingPatches: 0, installedPatches: 0, failedPatches: 0, missingPatches: 0, siteScoped: true },
             approvals: approvalStats[0],
             scope: complianceScope,
           });
@@ -1551,6 +1551,8 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           installed: sql<number>`count(*) filter (where ${devicePatches.status} = 'installed')`,
           failed: sql<number>`count(*) filter (where ${devicePatches.status} = 'failed')`,
           missing: sql<number>`count(*) filter (where ${devicePatches.status} = 'missing')`,
+          // A device without a patch row was never scanned: neither compliant nor not.
+          scannedDevices: sql<number>`count(distinct ${devicePatches.deviceId})`,
           devicesNeedingPatches: sql<number>`count(distinct ${devicePatches.deviceId}) filter (where ${devicePatches.status} in ('pending','missing','failed'))`,
         }).from(devicePatches)
           .innerJoin(devices, eq(devices.id, devicePatches.deviceId))
@@ -1560,11 +1562,14 @@ export function registerFleetTools(aiTools: Map<string, AiTool>): void {
           .from(devices)
           .where(and(...populationConds));
         const totalDevices = Number(deviceTotals?.deviceCount ?? 0);
+        const scannedDevices = Number(patchStats?.scannedDevices ?? 0);
         const nonCompliant = Number(patchStats?.devicesNeedingPatches ?? 0);
         return JSON.stringify({
           snapshot: {
             totalDevices,
-            compliantDevices: Math.max(0, totalDevices - nonCompliant),
+            scannedDevices,
+            notScannedDevices: Math.max(0, totalDevices - scannedDevices),
+            compliantDevices: Math.max(0, scannedDevices - nonCompliant),
             nonCompliantDevices: nonCompliant,
             pendingPatches: Number(patchStats?.pending ?? 0),
             installedPatches: Number(patchStats?.installed ?? 0),

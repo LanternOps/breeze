@@ -604,7 +604,9 @@
     "notMeasuredTitle": "Nenhum dispositivo foi medido ainda",
     "notMeasuredDescription": "A pontuação aparece depois que um dispositivo envia seus dados de segurança.",
     "weight": "Peso",
-    "weighted": "Ponderado"
+    "weighted": "Ponderado",
+    "noData_one": "{{countLabel}} dispositivo não enviou dados",
+    "noData_other": "{{countLabel}} dispositivos não enviaram dados"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "Em todos os ativos",
@@ -783,7 +785,9 @@
     "startedColumn": "Iniciado",
     "status": "Status: {{status}}",
     "status2": "Status",
-    "type": "Tipo"
+    "type": "Tipo",
+    "submittingScans_one": "Enviando a varredura para {{count}} dispositivo...",
+    "submittingScans_other": "Enviando varreduras para {{count}} dispositivos..."
   },
   "threatActionDialog": {
     "kill": {
@@ -2517,7 +2521,8 @@
       "devices": "Dispositivos",
       "created": "Criado",
       "expires": "Expira",
-      "actions": "Ações"
+      "actions": "Ações",
+      "requestedBy": "Solicitado por"
     },
     "baselineState": {
       "changed": "A linha de base mudou desde que esta solicitação foi feita. Envie uma nova solicitação para aplicar as configurações atuais.",
@@ -2526,6 +2531,20 @@
     "recordedSettings": {
       "summary": "Configurações registradas ({{count}})",
       "target": "Sistema operacional: {{osType}} · Perfil: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Solicitado por: {{name}}",
+      "you": "Você",
+      "requesterLoading": "Carregando o nome...",
+      "requesterUnnamed": "Outro usuário (nome não disponível)",
+      "namesLoading": "Carregando os nomes dos dispositivos...",
+      "unnamedDevices_one": "Mais {{count}} dispositivo cujo nome não pode ser exibido",
+      "unnamedDevices_other": "Mais {{count}} dispositivos cujos nomes não podem ser exibidos"
+    },
+    "executeQuestion": {
+      "title_one": "Alterar as configurações de segurança de {{count}} dispositivo?",
+      "title_other": "Alterar as configurações de segurança de {{count}} dispositivos?",
+      "message": "O Breeze aplica agora a linha de base “{{baseline}}” a estes dispositivos:"
     }
   },
   "securityScansPage": {
@@ -2990,5 +3009,40 @@
     "secretHidden": "oculto (segredo)",
     "variableWithheld": "definido pela variável do locatário",
     "stale": "Esta solicitação não corresponde mais à sugestão, ao script ou a um valor que ele lê. Aprová-la não permitirá que seja executada; peça uma nova solicitação."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Portas abertas",
+      "osCurrency": "Versão do sistema operacional"
+    },
+    "threatStatus": {
+      "restored": "Restaurada"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Adware"
+    },
+    "scoreStatus": {
+      "good": "Bom",
+      "warning": "Aviso",
+      "critical": "Crítico",
+      "noData": "Sem dados"
+    },
+    "trend": {
+      "improving": "Melhorando",
+      "stable": "Estável",
+      "declining": "Em queda"
+    },
+    "scanStatus": {
+      "queued": "Na fila",
+      "waitingForDevice": "Aguardando o dispositivo"
+    }
+  },
+  "securityPromotion": {
+    "title": "Criar um incidente de segurança?",
+    "message": "O Breeze cria um incidente de segurança em Resposta de segurança a partir deste achado. Nada muda no dispositivo.",
+    "confirm": "Criar incidente",
+    "created": "O incidente de segurança foi criado.",
+    "open": "Abrir incidente"
   }
 }

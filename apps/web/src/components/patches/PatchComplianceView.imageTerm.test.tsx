@@ -57,7 +57,7 @@ describe('PatchComplianceView container image term (W06)', () => {
       containerImages: { stale: 1, current: 0, unknown: 2 },
     });
     render(<PatchComplianceView ringId={null} />);
-    expect(await screen.findByText('1 of 3 devices')).toBeTruthy();
+    expect(await screen.findByText('1 of 3 scanned devices')).toBeTruthy();
     expect(screen.getByText('2 container images not checked')).toBeTruthy();
     // the stale-image-only row reads as outstanding, not "OK"
     expect(screen.getAllByText('OK')).toHaveLength(1);
@@ -74,7 +74,7 @@ describe('PatchComplianceView container image term (W06)', () => {
       ],
     });
     render(<PatchComplianceView ringId={null} />);
-    expect(await screen.findByText('2 of 3 devices')).toBeTruthy();
+    expect(await screen.findByText('2 of 3 scanned devices')).toBeTruthy();
     expect(screen.queryByText(/container image/)).toBeNull();
   });
 });

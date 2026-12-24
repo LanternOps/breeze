@@ -145,7 +145,7 @@ describe('manage_patches compliance — org scope (#10396)', () => {
           : keys.includes('deviceCount') ? 'count'
             : 'devices';
       const rows = kind === 'approvals' ? [{ total: 4, pending: 1, approved: 3, rejected: 0, deferred: 0 }]
-        : kind === 'stats' ? [{ pending: 5, installed: 7, failed: 1, missing: 0, devicesNeedingPatches: 2 }]
+        : kind === 'stats' ? [{ pending: 5, installed: 7, failed: 1, missing: 0, devicesNeedingPatches: 2, scannedDevices: 5 }]
           : kind === 'count' ? [{ deviceCount: opts.deviceCount ?? 6 }]
             : opts.orgDevices ?? [];
       const where = (cond: SQL) => { wheres[kind] = cond; return Promise.resolve(rows); };
@@ -162,7 +162,9 @@ describe('manage_patches compliance — org scope (#10396)', () => {
     expect(body.scope).toEqual({ allAccessibleOrgs: true, orgCount: 2 });
     expect(body.snapshot).toEqual({
       totalDevices: 6,
-      compliantDevices: 4,
+      scannedDevices: 5,
+      notScannedDevices: 1,
+      compliantDevices: 3,
       nonCompliantDevices: 2,
       pendingPatches: 5,
       installedPatches: 7,

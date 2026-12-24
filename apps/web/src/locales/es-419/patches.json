@@ -83,7 +83,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% compatible",
-      "devices": "{{compliant}} de dispositivos {{total}}",
+      "devices": "{{compliant}} de {{total}} dispositivos escaneados",
       "pendingDevices": "{{count}} tiene parches pendientes",
       "approved": "{{count}} aprobado",
       "pendingApproval": "{{count}} pendiente de aprobación",
@@ -92,7 +92,10 @@
       "critical": "{{count}} crítico",
       "reboot": "reiniciar {{count}}",
       "imagesNotChecked_one": "{{count}} imagen de contenedor sin verificar",
-      "imagesNotChecked_other": "{{count}} imágenes de contenedor sin verificar"
+      "imagesNotChecked_other": "{{count}} imágenes de contenedor sin verificar",
+      "noneScanned": "Aún no se ha escaneado ningún dispositivo en busca de parches",
+      "notScanned_one": "{{count}} dispositivo sin escanear",
+      "notScanned_other": "{{count}} dispositivos sin escanear"
     },
     "filters": {
       "allDevices": "Todos los dispositivos ({{count}})",
@@ -136,7 +139,8 @@
       "ok": "OK",
       "outstanding": "{{count}} pendientes",
       "imagesBehind_one": "{{count}} imagen desactualizada",
-      "imagesBehind_other": "{{count}} imágenes desactualizadas"
+      "imagesBehind_other": "{{count}} imágenes desactualizadas",
+      "notScanned": "Sin escanear"
     },
     "reboot": {
       "offlineTitle": "El dispositivo está fuera de línea: esto refleja el estado de OS en su último registro y puede estar obsoleto.",
@@ -179,7 +183,8 @@
       "failed": "Instalaciones fallidas",
       "reboot": "Reinicio pendiente",
       "thirdParty": "Pendiente de terceros",
-      "compliant": "Cumple"
+      "compliant": "Cumple",
+      "notScanned": "Sin escanear"
     },
     "fields": {
       "compliant": "Cumple con los parches",

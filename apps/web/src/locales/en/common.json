@@ -459,7 +459,7 @@
       "title": "Patch compliance",
       "installed": "Installed",
       "failed": "Failed",
-      "devicesCompliant": "{{compliant}} of {{total}} devices fully patched",
+      "devicesCompliant": "{{compliant}} of {{total}} scanned devices fully patched",
       "criticalPending": "{{count}} critical patches pending",
       "criticalPending_one": "{{count}} critical patch pending",
       "criticalPending_other": "{{count}} critical patches pending",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} devices need patches",
       "viewPendingDevices": "View devices with pending patches",
       "viewFailedDevices": "View devices with failed patches",
-      "viewCriticalDevices": "View devices with critical patches"
+      "viewCriticalDevices": "View devices with critical patches",
+      "noneScanned": "No device was scanned for patches yet",
+      "devicesNotScanned_one": "{{count}} device not scanned",
+      "devicesNotScanned_other": "{{count}} devices not scanned"
     },
     "vuln": {
       "title": "Vulnerabilities",

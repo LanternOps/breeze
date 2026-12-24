@@ -168,6 +168,27 @@ describe('PatchComplianceCard device % and links (#9791 C)', () => {
     }
   });
 
+  it('counts devices that were never scanned beside the percentage, not as patched', () => {
+    render(<PatchComplianceCard patch={loaded({ ...basePatch, totalDevices: 5, notScannedDevices: 2 })} />);
+    expect(screen.getByText('33%')).toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-patch-noncompliant-link')).toHaveTextContent('dashboard.patch.devicesNeedPatches:2');
+    expect(screen.getByTestId('dashboard-patch-not-scanned-link')).toHaveTextContent('dashboard.patch.devicesNotScanned:2');
+    expect(hrefOf('dashboard-patch-not-scanned-link')).toBe('/patches#compliance&status=not-scanned');
+  });
+
+  it('has no percentage when no device was scanned', () => {
+    render(
+      <PatchComplianceCard
+        patch={loaded({ ...basePatch, compliancePercent: null, devicePercent: null, totalDevices: 9, compliantDevices: 0, notScannedDevices: 9 })}
+      />
+    );
+    expect(screen.getByTestId('dashboard-patch-none-scanned')).toHaveTextContent('dashboard.patch.noneScanned');
+    expect(screen.queryByText(/%/)).toBeNull();
+    expect(screen.queryByTestId('dashboard-patch-compliant-link')).toBeNull();
+    expect(screen.queryByTestId('dashboard-patch-noncompliant-link')).toBeNull();
+    expect(screen.getByTestId('dashboard-patch-not-scanned-link')).toHaveTextContent('dashboard.patch.devicesNotScanned:9');
+  });
+
   it('an empty fleet shows the empty state, not 0% or 100% of nothing', () => {
     render(
       <PatchComplianceCard

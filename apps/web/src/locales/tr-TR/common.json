@@ -459,7 +459,7 @@
       "title": "Yama uyumluluğu",
       "installed": "Yüklendi",
       "failed": "Başarısız",
-      "devicesCompliant": "{{total}} cihazdan {{compliant}} tamamen yama uygulandı",
+      "devicesCompliant": "Taranan {{total}} cihazdan {{compliant}} tamamen yama uygulandı",
       "criticalPending": "{{count}} kritik yamalar beklemede",
       "criticalPending_one": "{{count}} kritik yama bekleniyor",
       "criticalPending_other": "{{count}} kritik yamalar beklemede",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} cihazın yamaya ihtiyacı var",
       "viewPendingDevices": "Bekleyen yaması olan cihazları göster",
       "viewFailedDevices": "Başarısız yaması olan cihazları göster",
-      "viewCriticalDevices": "Kritik yaması olan cihazları göster"
+      "viewCriticalDevices": "Kritik yaması olan cihazları göster",
+      "noneScanned": "Henüz hiçbir cihaz yamalar için taranmadı",
+      "devicesNotScanned_one": "{{count}} cihaz taranmadı",
+      "devicesNotScanned_other": "{{count}} cihaz taranmadı"
     },
     "vuln": {
       "title": "Güvenlik Açıkları",

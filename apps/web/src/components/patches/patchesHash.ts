@@ -32,6 +32,7 @@ export type PatchesTab = (typeof PATCHES_TABS)[number];
  */
 export const COMPLIANCE_STATUS_FILTERS = [
   'needs-patches',
+  'not-scanned',
   'compliant',
   'failed',
   'critical',

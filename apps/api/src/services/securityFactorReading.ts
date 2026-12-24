@@ -56,3 +56,38 @@ export function factorReading(key: SecurityFactorKey, factor: FactorLike, limit:
 
   return factor.score < limit ? 'below' : 'ok';
 }
+
+/** What a set of devices says about one factor. */
+export interface FactorSummary {
+  /** The average over the devices that sent a reading, null when none did. */
+  score: number | null;
+  /** Devices with a measured value below the limit. */
+  affected: number;
+  /** Devices whose readings do not decide the factor. */
+  noData: number;
+}
+
+/** One factor over many devices. A stand-in for a value nobody sent counts nowhere. */
+export function summarizeFactor(
+  posture: ReadonlyArray<Pick<SecurityPostureItem, 'factors'>>,
+  key: SecurityFactorKey,
+  limit: number,
+): FactorSummary {
+  let sum = 0;
+  let measured = 0;
+  let affected = 0;
+  let noData = 0;
+  for (const { factors } of posture) {
+    const factor = factors[key];
+    const reading = factorReading(key, factor, limit);
+    if (reading === 'below') affected += 1;
+    else if (reading === 'no_data') noData += 1;
+    // A partial reading decides nothing about the device, but its score is a
+    // reading. The score of an unknown OS version is a stand-in without a data gap.
+    if (reading !== 'no_data' || (!factor.dataGap && key !== 'os_currency')) {
+      sum += factor.score;
+      measured += 1;
+    }
+  }
+  return { score: measured > 0 ? Math.round(sum / measured) : null, affected, noData };
+}

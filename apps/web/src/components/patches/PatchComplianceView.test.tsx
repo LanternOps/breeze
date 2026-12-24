@@ -797,7 +797,7 @@ describe('PatchComplianceView server-side list (#9791 C)', () => {
     render(<PatchComplianceView ringId={null} />);
 
     expect(await screen.findByText('80% compliant')).toBeInTheDocument();
-    expect(screen.getByText('200 of 250 devices')).toBeInTheDocument();
+    expect(screen.getByText('200 of 250 scanned devices')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'All Devices (250)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Compliant (200)' })).toBeInTheDocument();
     expect(screen.getByTestId('patch-compliance-pager')).toHaveTextContent('1–50 of 250');

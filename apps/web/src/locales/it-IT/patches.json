@@ -83,7 +83,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% conforme",
-      "devices": "{{compliant}} di {{total}} dispositivi",
+      "devices": "{{compliant}} di {{total}} dispositivi analizzati",
       "pendingDevices": "{{count}} con patch in sospeso",
       "approved": "{{count}} approvate",
       "pendingApproval": "{{count}} in attesa di approvazione",
@@ -92,7 +92,10 @@
       "critical": "{{count}} critiche",
       "reboot": "{{count}} riavvii",
       "imagesNotChecked_one": "{{count}} immagine container non verificata",
-      "imagesNotChecked_other": "{{count}} immagini container non verificate"
+      "imagesNotChecked_other": "{{count}} immagini container non verificate",
+      "noneScanned": "Nessun dispositivo è stato ancora analizzato per le patch",
+      "notScanned_one": "{{count}} dispositivo non analizzato",
+      "notScanned_other": "{{count}} dispositivi non analizzati"
     },
     "filters": {
       "allDevices": "Tutti i dispositivi ({{count}})",
@@ -136,7 +139,8 @@
       "ok": "OK",
       "outstanding": "{{count}} in sospeso",
       "imagesBehind_one": "{{count}} immagine non aggiornata",
-      "imagesBehind_other": "{{count}} immagini non aggiornate"
+      "imagesBehind_other": "{{count}} immagini non aggiornate",
+      "notScanned": "Non analizzato"
     },
     "reboot": {
       "offlineTitle": "Il dispositivo è offline — questo riflette lo stato dell'OS all'ultimo check-in e potrebbe non essere aggiornato.",
@@ -179,7 +183,8 @@
       "failed": "Installazioni non riuscite",
       "reboot": "Riavvio in sospeso",
       "thirdParty": "Terze parti in sospeso",
-      "compliant": "Conformi"
+      "compliant": "Conformi",
+      "notScanned": "Non analizzato"
     },
     "fields": {
       "compliant": "Conforme alle patch",

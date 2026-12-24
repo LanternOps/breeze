@@ -12,20 +12,26 @@ import {
   readBody,
   useRead,
 } from "../shared/states";
+import { MissingValue } from "../shared/states/MissingValue";
+import { scoreStatusLabel, securityFactorLabel } from "./securityLabels";
 import SecurityPageHeader from "./SecurityPageHeader";
 import SecurityStatCard from "./SecurityStatCard";
 type ScoreComponent = {
   category: string;
   label: string;
-  score: number;
+  /** Null when no device sent a reading of this part. */
+  score: number | null;
   weight: number;
   status: string;
   affectedDevices: number;
+  /** Devices whose readings do not decide this part; none of them is affected. */
+  noDataDevices?: number;
   totalDevices: number;
 };
 type ScoreBreakdown = {
-  overallScore: number;
-  grade: string;
+  /** Null, with the grade, when no device was measured. */
+  overallScore: number | null;
+  grade: string | null;
   devicesAudited: number;
   components: ScoreComponent[];
 };
@@ -33,6 +39,7 @@ const statusBadge: Record<string, string> = {
   good: "bg-emerald-500/15 text-emerald-700 border-emerald-500/30",
   warning: "bg-amber-500/15 text-amber-700 border-amber-500/30",
   critical: "bg-red-500/15 text-red-700 border-red-500/30",
+  no_data: "bg-muted text-muted-foreground border-border",
 };
 const scoreBarColor = (score: number) =>
   score >= 80 ? "bg-emerald-500" : score >= 60 ? "bg-amber-500" : "bg-red-500";
@@ -77,7 +84,7 @@ export default function ScoreDetailPage() {
           />
         ) : data === null ? (
           <LoadingState layout="cards" testId="security-score-loading" />
-        ) : data.devicesAudited === 0 ? (
+        ) : data.devicesAudited === 0 || data.overallScore === null || data.grade === null ? (
           <EmptyState
             title={t("securityScoreDetailPage.notMeasuredTitle")}
             description={t("securityScoreDetailPage.notMeasuredDescription")}
@@ -163,9 +170,12 @@ export default function ScoreDetailPage() {
                   className="transition hover:bg-muted/40"
                 >
                   <td className="px-4 py-3 text-sm font-medium">
-                    {comp.label}
+                    {securityFactorLabel(comp.category, t)}
                   </td>
                   <td className="px-4 py-3">
+                    {comp.score === null ? (
+                      <MissingValue reason="notReported" />
+                    ) : (
                     <div className="flex items-center gap-3">
                       <div className="h-2 w-24 rounded-full bg-muted">
                         <div
@@ -178,21 +188,22 @@ export default function ScoreDetailPage() {
                       </div>
                       <span className="text-sm font-medium">{comp.score}%</span>
                     </div>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-center text-sm text-muted-foreground">
                     {comp.weight}%
                   </td>
                   <td className="px-4 py-3 text-center text-sm font-medium">
-                    {Math.round((comp.score * comp.weight) / 100)}
+                    {comp.score === null ? <MissingValue reason="notReported" /> : Math.round((comp.score * comp.weight) / 100)}
                   </td>
                   <td className="px-4 py-3 text-center">
                     <span
                       className={cn(
-                        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold capitalize",
+                        "inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold",
                         statusBadge[comp.status] ?? statusBadge.warning,
                       )}
                     >
-                      {comp.status}
+                      {scoreStatusLabel(comp.status, t)}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right text-sm">
@@ -204,6 +215,14 @@ export default function ScoreDetailPage() {
                       <span className="text-muted-foreground">
                         0/{comp.totalDevices}
                       </span>
+                    )}
+                    {(comp.noDataDevices ?? 0) > 0 && (
+                      <p className="text-xs text-muted-foreground" data-testid={`security-score-no-data-${comp.category}`}>
+                        {t("securityScoreDetailPage.noData", {
+                          count: comp.noDataDevices,
+                          countLabel: formatNumber(comp.noDataDevices!),
+                        })}
+                      </p>
                     )}
                   </td>
                 </tr>

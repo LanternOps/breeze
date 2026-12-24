@@ -83,7 +83,7 @@
     },
     "summary": {
       "compliantPercent": "{{percent}}% em conformidade",
-      "devices": "{{compliant}} de {{total}} dispositivos",
+      "devices": "{{compliant}} de {{total}} dispositivos verificados",
       "pendingDevices": "{{count}} com patches pendentes",
       "approved": "{{count}} aprovados",
       "pendingApproval": "{{count}} aguardando aprovação",
@@ -92,7 +92,10 @@
       "critical": "{{count}} críticos",
       "reboot": "{{count}} reinicialização",
       "imagesNotChecked_one": "{{count}} imagem de contêiner não verificada",
-      "imagesNotChecked_other": "{{count}} imagens de contêiner não verificadas"
+      "imagesNotChecked_other": "{{count}} imagens de contêiner não verificadas",
+      "noneScanned": "Nenhum dispositivo foi verificado em busca de patches ainda",
+      "notScanned_one": "{{count}} dispositivo não verificado",
+      "notScanned_other": "{{count}} dispositivos não verificados"
     },
     "filters": {
       "allDevices": "Todos os dispositivos ({{count}})",
@@ -136,7 +139,8 @@
       "ok": "OK",
       "outstanding": "{{count}} pendentes",
       "imagesBehind_one": "{{count}} imagem desatualizada",
-      "imagesBehind_other": "{{count}} imagens desatualizadas"
+      "imagesBehind_other": "{{count}} imagens desatualizadas",
+      "notScanned": "Não verificado"
     },
     "reboot": {
       "offlineTitle": "O dispositivo está offline — isso reflete o estado do SO no último check-in e pode estar desatualizado.",
@@ -179,7 +183,8 @@
       "failed": "Instalações com falha",
       "reboot": "Reinicialização pendente",
       "thirdParty": "Pendentes de terceiros",
-      "compliant": "Em conformidade"
+      "compliant": "Em conformidade",
+      "notScanned": "Não verificado"
     },
     "fields": {
       "compliant": "Em conformidade com patches",

@@ -459,7 +459,7 @@
       "title": "Conformité des correctifs",
       "installed": "Installés",
       "failed": "Échoués",
-      "devicesCompliant": "{{compliant}} appareils sur {{total}} entièrement corrigés",
+      "devicesCompliant": "{{compliant}} appareils analysés sur {{total}} entièrement corrigés",
       "criticalPending": "{{count}} correctifs critiques en attente",
       "criticalPending_one": "{{count}} correctif critique en attente",
       "criticalPending_other": "{{count}} correctifs critiques en attente",
@@ -473,7 +473,10 @@
       "devicesNeedPatches_other": "{{count}} appareils ont besoin de correctifs",
       "viewPendingDevices": "Voir les appareils avec des correctifs en attente",
       "viewFailedDevices": "Voir les appareils avec des correctifs échoués",
-      "viewCriticalDevices": "Voir les appareils avec des correctifs critiques"
+      "viewCriticalDevices": "Voir les appareils avec des correctifs critiques",
+      "noneScanned": "Aucun appareil n'a encore été analysé pour les correctifs",
+      "devicesNotScanned_one": "{{count}} appareil non analysé",
+      "devicesNotScanned_other": "{{count}} appareils non analysés"
     },
     "vuln": {
       "title": "Vulnérabilités",

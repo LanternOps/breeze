@@ -799,7 +799,7 @@ describe('manage_patches compliance — the org-wide snapshot is not for narrowe
         return { from: () => ({ where: () => Promise.resolve(orgDevices) }) };
       }
       if (keys.includes('devicesNeedingPatches')) {
-        const where = () => Promise.resolve([{ pending: 2, installed: 1, failed: 0, missing: 1, devicesNeedingPatches: 1 }]);
+        const where = () => Promise.resolve([{ pending: 2, installed: 1, failed: 0, missing: 1, devicesNeedingPatches: 1, scannedDevices: 1 }]);
         return { from: () => ({ innerJoin: () => ({ where }) }) };
       }
       if (keys.includes('total')) {

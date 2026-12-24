@@ -28,6 +28,7 @@ import { cn, formatNumber, widthPercentClass } from "@/lib/utils";
 import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { MissingValue } from "../shared/states/MissingValue";
+import { adminIssueLabel, severityLabel } from "./securityLabels";
 import { errorKindOf, throwIfNotOk, type LoadErrorKind } from "@/lib/httpError";
 import AccessDenied from "../shared/AccessDenied";
 import { deviceDisplayLabel, deviceSecondaryHostname } from "../../lib/deviceDisplayLabel";
@@ -48,7 +49,8 @@ type AdminDevice = {
   issue?: string;
 };
 type SecurityOverview = {
-  securityScore: number;
+  /** `null` when no device was measured, which is not a score of 0. */
+  securityScore: number | null;
   // `unknown` = devices whose agent collector failed or never reported (#8252);
   // counted on their own, never folded into unprotected / disabled.
   antivirus: {
@@ -68,7 +70,8 @@ type SecurityOverview = {
     filevaultPartial: number;
     total: number;
   };
-  passwordCompliance: number;
+  /** `null` when no device sent a password policy. */
+  passwordCompliance: number | null;
   /** `null` when the answer does not say it. */
   totalDevices: number | null;
   adminAudit: {
@@ -124,7 +127,7 @@ const severityStyles: Record<Priority, string> = {
   low: "bg-blue-500",
 };
 const defaultOverview: SecurityOverview = {
-  securityScore: 0,
+  securityScore: null,
   antivirus: { protected: 0, unprotected: 0, unknown: 0 },
   firewall: { enabled: 0, disabled: 0, unknown: 0 },
   encryption: {
@@ -134,7 +137,7 @@ const defaultOverview: SecurityOverview = {
     filevaultPartial: 0,
     total: 0,
   },
-  passwordCompliance: 0,
+  passwordCompliance: null,
   totalDevices: null,
   adminAudit: {
     defaultAccounts: 0,
@@ -175,6 +178,8 @@ const pickNumber = (...values: unknown[]): number =>
   pickOptionalNumber(...values) ?? 0;
 const clamp = (value: number, min = 0, max = 100) =>
   Math.min(Math.max(value, min), max);
+const clampScore = (value: number | undefined): number | null =>
+  value === undefined ? null : clamp(value);
 const getScoreMeta = (score: number): ScoreMeta => {
   if (score >= 80) {
     return {
@@ -199,6 +204,20 @@ const getScoreMeta = (score: number): ScoreMeta => {
     badge: "bg-red-500/10 text-red-700 border-red-500/30",
   };
 };
+/** The sentence of `/security/score` for a score no device was measured for. */
+function NotMeasured({ testId }: { testId: string }) {
+  const { t } = useTranslation("security");
+  return (
+    <div data-testid={testId}>
+      <p className="text-sm font-medium">
+        {t("securityScoreDetailPage.notMeasuredTitle")}
+      </p>
+      <p className="mt-1 text-xs text-muted-foreground">
+        {t("securityScoreDetailPage.notMeasuredDescription")}
+      </p>
+    </div>
+  );
+}
 const normalizeTrendData = (
   raw: unknown,
 ): Array<{
@@ -361,8 +380,8 @@ const normalizeAdminAudit = (raw: unknown) => {
 const normalizeOverview = (raw: unknown): SecurityOverview => {
   const record = getRecord(raw);
   const data = isRecord(record.data) ? record.data : record;
-  const securityScore = clamp(
-    pickNumber(
+  const securityScore = clampScore(
+    pickOptionalNumber(
       data.securityScore,
       data.score,
       data.overallScore,
@@ -429,8 +448,8 @@ const normalizeOverview = (raw: unknown): SecurityOverview => {
     encryptionRecord.deviceCount,
     data.totalDevices,
   );
-  const passwordCompliance = clamp(
-    pickNumber(
+  const passwordCompliance = clampScore(
+    pickOptionalNumber(
       data.passwordPolicyCompliance,
       data.passwordCompliance,
       getRecord(data.passwordPolicy).compliance,
@@ -624,9 +643,10 @@ export default function SecurityDashboard({
   useEffect(() => {
     fetchSecurityData();
   }, [fetchSecurityData, currentOrgId]);
+  const score = overview?.securityScore ?? null;
   const scoreMeta = useMemo(
-    () => (overview ? getScoreMeta(overview.securityScore) : null),
-    [overview],
+    () => (score === null ? null : getScoreMeta(score)),
+    [score],
   );
   const ovData = overview ?? defaultOverview;
   const vulnData = vulnerabilities ?? defaultVulnerabilities;
@@ -662,7 +682,7 @@ export default function SecurityDashboard({
   const encryptionPercent = encryptionTotal
     ? Math.round((encryptionEnabledTotal / encryptionTotal) * 100)
     : 0;
-  const passwordCompliance = clamp(ovData.passwordCompliance);
+  const { passwordCompliance } = ovData;
   const sortedRecommendations = useMemo(
     () =>
       [...ovData.recommendations].sort(
@@ -901,9 +921,11 @@ export default function SecurityDashboard({
                         scoreMeta ? scoreMeta.text : "text-muted-foreground",
                       )}
                     >
-                      {overview ? Math.round(overview.securityScore) : "—"}
+                      {score === null ? "—" : Math.round(score)}
                     </span>
-                    <span className="text-sm text-muted-foreground">/ 100</span>
+                    {(score !== null || !overview) && (
+                      <span className="text-sm text-muted-foreground">/ 100</span>
+                    )}
                   </div>
                 </div>
                 <div
@@ -916,7 +938,7 @@ export default function SecurityDashboard({
                 </div>
               </div>
               <div className="mt-4 space-y-2">
-                {overview && scoreMeta ? (
+                {score !== null && scoreMeta ? (
                   <>
                     <div
                       className={cn(
@@ -931,7 +953,7 @@ export default function SecurityDashboard({
                         className={cn(
                           "h-2 rounded-full",
                           scoreMeta.bar,
-                          widthPercentClass(overview.securityScore),
+                          widthPercentClass(score),
                         )}
                       />
                     </div>
@@ -940,6 +962,8 @@ export default function SecurityDashboard({
                       <span>100</span>
                     </div>
                   </>
+                ) : overview ? (
+                  <NotMeasured testId="security-overview-score-not-measured" />
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     {t("securitySecurityDashboard.dataUnavailable")}
@@ -1353,7 +1377,9 @@ export default function SecurityDashboard({
                 </div>
               </div>
               <div className="mt-4 space-y-3">
-                {overview ? (
+                {overview && passwordCompliance === null ? (
+                  <NotMeasured testId="security-overview-password-not-measured" />
+                ) : passwordCompliance !== null ? (
                   <>
                     <div className="flex items-baseline gap-2">
                       <span className="text-3xl font-semibold">
@@ -1457,7 +1483,7 @@ export default function SecurityDashboard({
                               )}
                               {device.issue && (
                                 <p className="text-muted-foreground">
-                                  {device.issue}
+                                  {adminIssueLabel(device.issue, t)}
                                 </p>
                               )}
                             </div>
@@ -1578,7 +1604,7 @@ export default function SecurityDashboard({
                             priorityStyles[rec.priority],
                           )}
                         >
-                          {rec.priority}
+                          {severityLabel(rec.priority, t)}
                         </span>
                       </div>
                     </div>

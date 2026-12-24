@@ -604,7 +604,9 @@
     "notMeasuredTitle": "No device was measured yet",
     "notMeasuredDescription": "The score appears after a device has sent its security data.",
     "weight": "Weight",
-    "weighted": "Weighted"
+    "weighted": "Weighted",
+    "noData_one": "{{countLabel}} device sent no data",
+    "noData_other": "{{countLabel}} devices sent no data"
   },
   "securitySecurityDashboard": {
     "acrossAllAssets": "Across all assets",
@@ -783,7 +785,9 @@
     "startedColumn": "Started",
     "status": "Status: {{status}}",
     "status2": "Status",
-    "type": "Type"
+    "type": "Type",
+    "submittingScans_one": "Submitting the scan to {{count}} device...",
+    "submittingScans_other": "Submitting scans to {{count}} devices..."
   },
   "threatActionDialog": {
     "kill": {
@@ -2517,7 +2521,8 @@
       "devices": "Devices",
       "created": "Created",
       "expires": "Expires",
-      "actions": "Actions"
+      "actions": "Actions",
+      "requestedBy": "Requested by"
     },
     "baselineState": {
       "changed": "The baseline has changed since this request was made. Submit a new request to apply the current settings.",
@@ -2526,6 +2531,20 @@
     "recordedSettings": {
       "summary": "Recorded settings ({{count}})",
       "target": "Operating system: {{osType}} · Profile: {{profile}}"
+    },
+    "parties": {
+      "requestedBy": "Requested by: {{name}}",
+      "you": "You",
+      "requesterLoading": "Loading the name...",
+      "requesterUnnamed": "Another user (name not available)",
+      "namesLoading": "Loading device names...",
+      "unnamedDevices_one": "{{count}} more device whose name cannot be shown",
+      "unnamedDevices_other": "{{count}} more devices whose names cannot be shown"
+    },
+    "executeQuestion": {
+      "title_one": "Change the security settings of {{count}} device?",
+      "title_other": "Change the security settings of {{count}} devices?",
+      "message": "Breeze applies the baseline “{{baseline}}” to these devices now:"
     }
   },
   "securityScansPage": {
@@ -2990,5 +3009,40 @@
     "secretHidden": "hidden (secret)",
     "variableWithheld": "set by its tenant variable",
     "stale": "This request no longer matches the suggestion, its script or a value it reads. Approving it will not let it run; ask for a new request."
+  },
+  "securityLabels": {
+    "factor": {
+      "openPorts": "Open ports",
+      "osCurrency": "Operating system version"
+    },
+    "threatStatus": {
+      "restored": "Restored"
+    },
+    "threatCategory": {
+      "pua": "PUA",
+      "adware": "Adware"
+    },
+    "scoreStatus": {
+      "good": "Good",
+      "warning": "Warning",
+      "critical": "Critical",
+      "noData": "No data"
+    },
+    "trend": {
+      "improving": "Improving",
+      "stable": "Stable",
+      "declining": "Declining"
+    },
+    "scanStatus": {
+      "queued": "Queued",
+      "waitingForDevice": "Waiting for the device"
+    }
+  },
+  "securityPromotion": {
+    "title": "Create a security incident?",
+    "message": "Breeze creates a security incident in Security Response from this finding. Nothing changes on the device.",
+    "confirm": "Create incident",
+    "created": "The security incident was created.",
+    "open": "Open incident"
   }
 }
