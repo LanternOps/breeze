@@ -79,11 +79,14 @@ export const addEvidenceSchema = z.object({
 /** Postgres holds neither NUL nor half of a surrogate pair in a text or jsonb value. Nobody can see them, so they go. */
 const personText = z.string().transform((text) => text.replaceAll('\u0000', '').replace(/\p{Surrogate}/gu, '').trim());
 
+/** How far the clock of a client may be ahead of the server's. */
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
 export const closeIncidentSchema = z.object({
   summary: personText.pipe(z.string().min(3).max(15_000)),
   lessonsLearned: personText.pipe(z.string().max(15_000)).optional(),
   resolvedAt: z.string().datetime({ offset: true })
-    .refine((at) => new Date(at).getTime() <= Date.now(), 'An incident cannot be resolved in the future')
+    .refine((at) => new Date(at).getTime() <= Date.now() + CLOCK_SKEW_MS, 'An incident cannot be resolved in the future')
     .optional(),
 });
 

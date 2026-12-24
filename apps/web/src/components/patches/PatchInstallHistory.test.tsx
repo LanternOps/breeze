@@ -5,6 +5,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
@@ -76,5 +77,68 @@ describe('PatchInstallHistory pagination (#14189)', () => {
 
     expect(await screen.findByRole('button', { name: 'Previous page' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Next page' })).toBeTruthy();
+  });
+});
+
+describe('PatchInstallHistory reads that fail', () => {
+  const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body }) as unknown as Response;
+  const good = () => Promise.resolve(answer({ data: { history: [entry({ installedCount: 1 })], total: 1 } }));
+  const FAULTS: [string, () => Promise<Response>][] = [
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a 500', () => Promise.resolve(answer({}, 500))],
+    ['an answer without a list', () => Promise.resolve(answer({ data: {} }))],
+  ];
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it.each(FAULTS)('%s is not "no operations", and Retry reads again', async (_name, fault) => {
+    fetchMock.mockImplementation(fault);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    expect(await screen.findByTestId('patch-history-error')).toBeTruthy();
+    expect(screen.queryByTestId('patch-history-empty')).toBeNull();
+    expect(screen.queryByText('0 operations')).toBeNull();
+    fetchMock.mockImplementation(good);
+    fireEvent.click(screen.getByTestId('patch-history-error-retry'));
+    expect(await screen.findByText('Install', { selector: 'span' })).toBeTruthy();
+  });
+
+  it.each(FAULTS)('%s at a refresh keeps the rows under a notice', async (_name, fault) => {
+    fetchMock.mockImplementation(good);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await screen.findByText('Install', { selector: 'span' });
+    fetchMock.mockImplementation(fault);
+    fireEvent.click(screen.getByTestId('patch-history-refresh'));
+    expect(await screen.findByTestId('patch-history-stale')).toBeTruthy();
+    expect(screen.getByText('Install', { selector: 'span' })).toBeTruthy();
+  });
+
+  it('a refusal takes the rows away and offers no Retry', async () => {
+    fetchMock.mockImplementation(good);
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await screen.findByText('Install', { selector: 'span' });
+    fetchMock.mockResolvedValue(answer({}, 403));
+    fireEvent.click(screen.getByTestId('patch-history-refresh'));
+    expect(await screen.findByTestId('patch-history-denied')).toBeTruthy();
+    expect(screen.queryByText('Install', { selector: 'span' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+
+  it('a filter without a match is not "no operations", and can be cleared', async () => {
+    fetchMock.mockImplementation((url) => (String(url).includes('status=')
+      ? Promise.resolve(answer({ data: { history: [], total: 0 } })) : good()));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    await screen.findByText('Install', { selector: 'span' });
+    fireEvent.change(screen.getAllByRole('combobox')[1]!, { target: { value: 'failed' } });
+    fireEvent.click(await screen.findByTestId('patch-history-no-match-clear-filters'));
+    expect(await screen.findByText('Install', { selector: 'span' })).toBeTruthy();
+    expect(screen.queryByTestId('patch-history-empty')).toBeNull();
+  });
+
+  it('no operations still says so', async () => {
+    fetchMock.mockResolvedValue(answer({ data: { history: [], total: 0 } }));
+    render(<PatchInstallHistory deviceId="device-1" />);
+    expect(await screen.findByTestId('patch-history-empty')).toBeTruthy();
   });
 });

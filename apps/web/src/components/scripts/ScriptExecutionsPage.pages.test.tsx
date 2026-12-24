@@ -8,7 +8,10 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../stores/auth')>()),
   fetchWithAuth: fetchMock,
 }));
-vi.mock('./ScriptExecutionModal', () => ({ default: () => null }));
+const modal = vi.hoisted(() => ({ onExecute: null as null | ((...args: unknown[]) => Promise<unknown>) }));
+vi.mock('./ScriptExecutionModal', () => ({
+  default: ({ onExecute }: { onExecute: (...args: unknown[]) => Promise<unknown> }) => { modal.onExecute = onExecute; return null; },
+}));
 
 import ScriptExecutionsPage from './ScriptExecutionsPage';
 
@@ -44,6 +47,7 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (input: string) => {
     const url = new URL(input, 'http://x');
+    if (url.pathname.endsWith('/execute')) throw new TypeError('Failed to fetch');
     const list = url.pathname.match(/^\/scripts\/(\w+)\/executions$/);
     if (list) {
       const page = Number(url.searchParams.get('page') ?? 1);
@@ -119,6 +123,23 @@ describe('ScriptExecutionsPage pages', () => {
     expect(screen.getByText('host-61')).toBeInTheDocument();
   });
 
+  it('follows the list for a while after a start whose outcome is not known: the run can come a moment later', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    render(<ScriptExecutionsPage scriptId="s1" />);
+    await screen.findByText('host-1');
+    fireEvent.click(screen.getByText('Run Script'));
+    await act(async () => { await modal.onExecute!('s1', ['d-new'], {}, 'system').catch(() => undefined); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    runs.s1!.unshift({ ...run(500), deviceHostname: 'host-new' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.getByText('host-new')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    const lists = listReads().length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(listReads()).toHaveLength(lists);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith('/execute'))).toHaveLength(1);
+  });
+
   describe('with a finished status chosen', () => {
     /** Without the first read of the page, from before it took the address over. */
     const failedReads = () => listReads().filter((u) => u.endsWith('&status=failed'));
@@ -152,6 +173,40 @@ describe('ScriptExecutionsPage pages', () => {
       await wait(120_000);
       expect(failedReads()).toHaveLength(lists);
       expect(counts()).toHaveLength(counted);
+    });
+
+    /** No answer comes, and run 61 did start. */
+    const startWithoutAnswer = async () => {
+      fireEvent.click(screen.getByText('Run Script'));
+      runs.s1![60] = run(61, 'running');
+      await act(async () => { await modal.onExecute!('s1', ['d-61'], {}, 'system').catch(() => undefined); });
+    };
+
+    it('takes the reads up again after a start whose outcome is not known', async () => {
+      await start('completed');
+      await wait(31_000);
+      const lists = failedReads().length;
+      await wait(60_000);
+      expect(failedReads()).toHaveLength(lists);
+      await startWithoutAnswer();
+      await wait(150_000);
+      runs.s1![60] = run(61, 'failed');
+      await wait(31_000);
+      expect(screen.getByText('host-61')).toBeInTheDocument();
+    });
+
+    it('does not end the reads by a count from before such a start', async () => {
+      await start('completed');
+      const slow = deferred();
+      hold = (url) => (/&limit=1(&|$)/.test(url) ? slow.wait : undefined);
+      await wait(30_500);
+      await startWithoutAnswer();
+      hold = null;
+      await act(async () => slow.open());
+      await wait(150_000);
+      runs.s1![60] = run(61, 'failed');
+      await wait(31_000);
+      expect(screen.getByText('host-61')).toBeInTheDocument();
     });
 
     it('goes on when the read after the last run ended fails', async () => {

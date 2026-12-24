@@ -12,6 +12,8 @@ import { i18n } from "@/lib/i18n";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { EmptyState, LoadErrorState, LoadingState, NoMatchState, OrgRequiredState, StateRegion, readBody, useRead } from "../shared/states";
+import { OrgLoadFailedState } from "../shared/OrgLoadFailedState";
+import ReadFailed from "../shared/ReadFailed";
 import {
   listFleetRequests,
   type FleetRequestRow,
@@ -166,9 +168,10 @@ export default function DeploymentList({
   // Fleet view (#13183): a full-access partner on "All organizations" sees fleet
   // requests, one row each, instead of one organization's deployments.
   const { active: fleetView, pending: fleetPending } = useFleetDeploymentMode();
-  // Outside the fleet view the list is of one organization: without one it is not asked for.
+  // Outside the fleet view the list is of one organization: without one, or before
+  // the organizations are known, it is not asked for.
   const scope = useDeploymentsScope();
-  const withoutOrg = !fleetView && scope.needsOrg;
+  const withoutOrg = !fleetView && scope.status !== "ready";
 
   // The server filters, so a filter covers every deployment. Another filter is
   // another list: it starts at its first page.
@@ -196,7 +199,7 @@ export default function DeploymentList({
     );
     if (!Array.isArray(body?.data)) throw new Error("deployments: malformed response");
     return { fleet: [], deployments: body.data, total: Number(body.pagination?.total ?? 0) };
-  });
+  }, { keepOnFailure: (data) => data.fleet.length + data.deployments.length > 0 });
   const { reload } = list;
   const rowCount = list.data ? (fleetView ? list.data.fleet : list.data.deployments).length : 0;
   const total = list.data?.total ?? 0;
@@ -256,7 +259,9 @@ export default function DeploymentList({
         </p>
       </div>
 
-      {withoutOrg && !fleetPending ? (
+      {withoutOrg && scope.status === "failed" ? (
+        <OrgLoadFailedState />
+      ) : withoutOrg && scope.status === "needsOrg" && !fleetPending ? (
         <OrgRequiredState
           testId="deployment-list-needs-org"
         />
@@ -366,7 +371,18 @@ export default function DeploymentList({
           label={i18n.t("policies:software.deploymentList.deploymentList")}
           className="mt-5"
         >
-        {list.error ? (
+        {list.error && list.data && (
+          <div className="mb-3">
+            <ReadFailed
+              variant="warning"
+              message={t("common:stateParts.error.refreshFailed")}
+              onRetry={list.reload}
+              testId="deployment-list-stale"
+              retryTestId="deployment-list-stale-retry"
+            />
+          </div>
+        )}
+        {list.error && !list.data ? (
           <LoadErrorState
             error={list.error}
             title={i18n.t("policies:software.deploymentList.failedToLoadDeployments")}

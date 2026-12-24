@@ -297,6 +297,8 @@ describe('InvoiceActions — issue flows', () => {
       render(<InvoiceActions detail={detail([visibleLine])} onChanged={vi.fn()} variant="header" />);
       fireEvent.click(screen.getByTestId('invoice-issue-send'));
       const note = await screen.findByTestId('invoice-send-appendix-unread');
+      // The window resets its fields until the recipient is filled in; a click before that would be lost.
+      await waitFor(() => expect(screen.getByTestId('invoice-send-to')).toHaveValue('ap@acme.test'));
       fireEvent.click(screen.getByTestId('invoice-send-include-device-appendix'));
       partner = async () => json({ invoiceDeviceAppendix: false });
       fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));

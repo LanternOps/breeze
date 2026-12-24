@@ -143,7 +143,7 @@ function DeviceEpisodes({ monitorId, deviceId }: { monitorId: string; deviceId: 
 
 export default function MonitorActivityTab({ monitorId, recurrenceThreshold }: MonitorActivityTabProps) {
   const { t } = useTranslation('monitoring');
-  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadActivity);
+  const read = useRead(`/monitor-definitions/${monitorId}/devices`, loadActivity, { keepOnFailure: (rows) => rows.length > 0 });
   const [expandedDeviceId, setExpandedDeviceId] = useState<string | null>(null);
   const [resettingDeviceId, setResettingDeviceId] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);

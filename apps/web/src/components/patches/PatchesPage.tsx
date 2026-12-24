@@ -9,7 +9,7 @@ import PatchList, {
 } from './PatchList';
 import PatchDetailsDrawer from './PatchDetailsDrawer';
 import PatchApprovalModal, { type PatchApprovalAction } from './PatchApprovalModal';
-import PatchComplianceView from './PatchComplianceView';
+import { PatchComplianceDeviceList } from './PatchComplianceDeviceList';
 import type { DeclineScope } from './PatchBulkDeclineDialog';
 import { PatchInstallChoice } from './PatchInstallChoice';
 import { queuePatchScan } from './patchBulkRequests';
@@ -423,7 +423,7 @@ export default function PatchesPage() {
     [rings, heldByRing]
   );
 
-  const previewHeld = useCallback(async (ringId: string, values: UpdateRingFormValues): Promise<RingHeldCount | null> => {
+  const previewHeld = useCallback(async (ringId: string, values: UpdateRingFormValues): Promise<RingHeldCount> => {
     // runaction-exempt: read-only count for unsaved ring settings; changes nothing
     const response = await fetchWithAuth(`/update-rings/${ringId}/held-indefinitely/preview`, {
       method: 'POST',
@@ -435,9 +435,11 @@ export default function PatchesPage() {
         featureUpdates: values.featureUpdates,
       }),
     });
-    if (!response.ok) return null;
-    const body = await response.json() as { data?: RingHeldCount };
-    return body.data ?? null;
+    const held = (await readBody<{ data?: Partial<RingHeldCount> } | null>(response))?.data;
+    if (typeof held?.patchCount !== 'number' || typeof held.deviceCount !== 'number') {
+      throw new Error('held patches preview: malformed response');
+    }
+    return { patchCount: held.patchCount, deviceCount: held.deviceCount };
   }, []);
 
   const fetchPatches = useCallback(async () => {
@@ -1261,7 +1263,7 @@ export default function PatchesPage() {
               onDismiss={() => setInstallChoice([])}
             />
           )}
-          <PatchComplianceView
+          <PatchComplianceDeviceList
             ringId={selectedRingId}
             onOpenJob={setSelectedJobId}
             chosenPatchTitles={chosenForInstall.map((patch) => patch.title)}

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BackupDashboard from './BackupDashboard';
@@ -445,6 +445,11 @@ describe('BackupDashboard usage history chart', () => {
     fireEvent.click(screen.getByText('Show recent'));
     expect(screen.queryByTestId('backup-job-details')).toBeNull();
     expect(screen.getByText('View all')).toBeTruthy();
+    // The address names the job no longer, and the same link opens it again.
+    expect(window.location.hash).toMatch(/^#overview/);
+    expect(window.location.hash).not.toContain('job=');
+    act(() => { window.location.hash = 'overview&job=job-7'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    expect(await screen.findByTestId('backup-job-details')).toHaveTextContent('Server 01');
   });
 
   it('mounts VM restore and instant boot status within the Hyper-V tab', async () => {

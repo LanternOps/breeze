@@ -7,6 +7,7 @@ import { fetchWithAuth } from '../../stores/auth';
 
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -173,7 +174,7 @@ describe('PatchJobDetail', () => {
     expect(await screen.findByTestId('patch-job-detail-error')).toBeInTheDocument();
 
     fetchMock.mockResolvedValue(makeJsonResponse({ data: JOB_DETAIL }));
-    fireEvent.click(screen.getByTestId('patch-job-detail-retry'));
+    fireEvent.click(screen.getByTestId('patch-job-detail-error-retry'));
 
     await waitFor(() => expect(screen.queryByTestId('patch-job-detail-error')).not.toBeInTheDocument());
   });
@@ -262,5 +263,33 @@ describe('PatchJobDetail', () => {
       expect(screen.queryByTestId('patch-job-result-restart-hold-dev-2')).not.toBeInTheDocument();
       expect(screen.getAllByText('Security Update KB123')).toHaveLength(2);
     });
+  });
+});
+
+describe('PatchJobDetail reads that fail', () => {
+  beforeEach(() => { fetchMock.mockReset(); });
+
+  it('no access says so, without Retry', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({}, false, 403));
+    render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    expect(await screen.findByTestId('patch-job-detail-error')).toHaveTextContent('Access denied');
+    expect(screen.queryByTestId('patch-job-detail-error-retry')).toBeNull();
+  });
+
+  it.each([
+    ['without a job', {}],
+    ['without its results', { data: { ...JOB_DETAIL, results: undefined } }],
+  ])('an answer %s is a failed read, not an empty panel', async (_name, body) => {
+    fetchMock.mockResolvedValue(makeJsonResponse(body));
+    render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    expect(await screen.findByTestId('patch-job-detail-error-retry')).toBeInTheDocument();
+    expect(screen.queryByTestId('patch-job-detail-results-empty')).toBeNull();
+  });
+
+  it('a job that does not exist offers no Retry', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({}, false, 404));
+    render(<PatchJobDetail jobId="job-1" onClose={vi.fn()} />);
+    expect(await screen.findByTestId('patch-job-detail-not-found')).toHaveTextContent('This patch job could not be found.');
+    expect(screen.queryByTestId('patch-job-detail-error')).toBeNull();
   });
 });
