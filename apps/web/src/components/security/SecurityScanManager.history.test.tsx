@@ -30,7 +30,7 @@ const isActive = (row: { status: string }) => ['queued', 'running'].includes(row
 /** The table; the cards of a narrow screen show the same rows. */
 const table = async () => within(await screen.findByTestId('scan-history-table'));
 
-function mockScans(scans: Array<{ status: string }>) {
+function mockScans(scans: Array<{ status: string; [key: string]: unknown }>) {
   fetchWithAuth.mockImplementation(async (input: unknown) => {
     const url = String(input);
     if (url.startsWith('/security/scans?state=active')) return ok({ data: scans.filter(isActive) });
