@@ -33,7 +33,7 @@ The marks are for the shell and its tabs together. Paths are under `apps/web/src
 | Held versions | A hand-written table without search, sorting or paging (F20). Its first load has a Retry; a later refresh has none (F16). |
 | Vendor updates | The shared device list. Loading, error with a retry, pending and organization required are all built. Shown only while the server has the feature on. |
 | Jobs | A hand-written table; no organization is named and nothing can be filtered (F8, F9, F14, F17, F21, F22). |
-| Missing apps | The shared device list with a fixed filter. The actions on a missing app are only on the device (F18). |
+| Missing apps | The shared device list with a fixed filter. |
 | Update rings | A hand-written table with its own search and pages, for partner users only (F2, F15, F19). |
 
 ## Shared faults
@@ -136,7 +136,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/patches/PatchDevicesPopover.tsx:157-229`; used at `components/patches/PatchList.tsx:498-505`, verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: open the Compliance tab filtered to the patch. The device list needs a "missing patch X" filter for that. Filed: . Fixed: this branch (#14905).
+- Fix: open the Compliance tab filtered to the patch. The device list needs a "missing patch X" filter for that. Filed: . Fixed: #15257.
 
 ### F14. The devices behind a patch and in a job are drawn as rows of their own, without the columns, status chip or menu of the device list.
 - Rule: 1. Mark: Partial.
@@ -171,7 +171,7 @@ Described once in the [area's inventory](README.md#shared-faults).
 - Evidence: `components/patches/MissingAppsTab.tsx:19-24` says where they live, and the mount passes no actions (`:32-45`), verified in code.
 - Cost: A. Size: M.
 - Belongs to: this area.
-- Fix: pass them as page actions for a row and for ticked rows. Filed: . Fixed: this branch (#14905).
+- Fix: pass them as page actions for a row and for ticked rows. Filed: . Fixed: #15257.
 
 ### F19. The update ring editor, with well over ten fields and a list of overrides, is a dialog; it cannot be linked.
 - Rule: 14. Mark: Partial.
