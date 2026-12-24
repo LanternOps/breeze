@@ -2220,7 +2220,6 @@
         },
         "errors": {
           "fetchAssets": "Impossible de récupérer les ressources de surveillance",
-          "generic": "Une erreur s’est produite",
           "loadDetails": "Impossible de charger les détails de surveillance",
           "update": "Impossible de mettre à jour",
           "disableMonitoring": "Impossible de désactiver la surveillance",
@@ -2234,9 +2233,6 @@
         "everyInterval": "chaque {{interval}}",
         "lastPolled": "Dernier sondage {{time}}",
         "configureMonitoring": "Configurer la surveillance",
-        "pauseSnmpPolling": "Pause SNMP sondage",
-        "resumeSnmpPolling": "Reprendre l’interrogation SNMP",
-        "disableSnmpMonitoring": "Désactiver la surveillance SNMP",
         "needsOrgSelection": "Les actifs de surveillance réseau sont limités à une seule organisation.",
         "loadingAssets": "Chargement des moyens de surveillance...",
         "showingAllDiscoveredAssets": "Affichage de tous les actifs découverts",
@@ -2311,7 +2307,6 @@
         "yesDisable": "Oui, désactiver",
         "monitoringNotActive": "La surveillance n’est pas active pour cet actif.",
         "saving": "Enregistrement...",
-        "openSettings": "Paramètres…",
         "reachability": {
           "responding": "Répond",
           "notResponding": "Ne répond pas",

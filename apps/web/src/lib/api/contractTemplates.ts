@@ -108,6 +108,10 @@ export function archiveContractTemplate(id: string): Promise<Response> {
   return fetchWithAuth(`${BASE}/${id}/archive`, { method: 'POST' });
 }
 
+export function restoreContractTemplate(id: string): Promise<Response> {
+  return fetchWithAuth(`${BASE}/${id}/restore`, { method: 'POST' });
+}
+
 export function createTemplateVersion(id: string, body: { bodyHtml: string }): Promise<Response> {
   return fetchWithAuth(`${BASE}/${id}/versions`, {
     method: 'POST',

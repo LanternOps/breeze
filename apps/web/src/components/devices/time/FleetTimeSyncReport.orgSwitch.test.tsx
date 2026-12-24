@@ -58,6 +58,16 @@ describe('FleetTimeSyncReport and the organization of the header', () => {
     expect(window.location.hash).not.toContain('domain');
   });
 
+  it('drops "no domain" at a switch of the organization', async () => {
+    window.location.hash = 'view=list&noDomain=1';
+    render(<FleetTimeSyncReport />);
+    await choose({ currentOrgId: B });
+    await waitFor(() => expect(lastQuery()).toEqual({ page: '1', limit: '50', orgId: B, noDomain: 'true' }));
+    await choose({ currentOrgId: A });
+    await waitFor(() => expect(lastQuery()).toEqual({ page: '1', limit: '50', orgId: A }));
+    expect(window.location.hash).not.toContain('noDomain');
+  });
+
   it('writes the organization of the header into the address when a filter is used', async () => {
     render(<FleetTimeSyncReport />);
     await choose({ currentOrgId: B });

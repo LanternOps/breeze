@@ -2220,7 +2220,6 @@
         },
         "errors": {
           "fetchAssets": "Failed to fetch monitoring assets",
-          "generic": "An error occurred",
           "loadDetails": "Failed to load monitoring details",
           "update": "Failed to update",
           "disableMonitoring": "Failed to disable monitoring",
@@ -2234,9 +2233,6 @@
         "everyInterval": "every {{interval}}",
         "lastPolled": "Last polled {{time}}",
         "configureMonitoring": "Configure monitoring",
-        "pauseSnmpPolling": "Pause SNMP polling",
-        "resumeSnmpPolling": "Resume SNMP polling",
-        "disableSnmpMonitoring": "Disable SNMP monitoring",
         "needsOrgSelection": "Network monitoring assets are scoped to a single organization.",
         "loadingAssets": "Loading monitoring assets...",
         "showingAllDiscoveredAssets": "Showing all discovered assets",
@@ -2311,7 +2307,6 @@
         "yesDisable": "Yes, disable",
         "monitoringNotActive": "Monitoring is not active for this asset.",
         "saving": "Saving...",
-        "openSettings": "Settings…",
         "reachability": {
           "responding": "Responding",
           "notResponding": "Not responding",
