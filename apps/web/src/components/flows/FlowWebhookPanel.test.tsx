@@ -206,6 +206,39 @@ describe('FlowWebhookPanel', () => {
   });
 });
 
+describe('FlowWebhookPanel — more deliveries', () => {
+  const page = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({
+    ...ACCEPTED, id: `p${from + i}`, receivedAt: new Date(Date.UTC(2026, 9, 20) - (from + i) * 1000).toISOString(),
+  }));
+  const rows = () => screen.getAllByTestId(/^flow-delivery-p\d+$/).length;
+
+  it('a failed Load more keeps the rows, and Retry below them reads on', async () => {
+    api.listWebhookDeliveries.mockResolvedValueOnce({ deliveries: page(0, 50), identifiersHidden: false });
+    render(<FlowWebhookPanel flow={flow()} canWrite onSecretChanged={vi.fn()} />);
+    await screen.findByTestId('flow-delivery-p0');
+    api.listWebhookDeliveries.mockRejectedValueOnce(new ActionError('boom', 500));
+    await userEvent.click(screen.getByTestId('flow-deliveries-load-more'));
+    expect(await screen.findByTestId('flow-deliveries-more-error')).toBeTruthy();
+    expect(rows()).toBe(50);
+    expect(screen.queryByTestId('flow-deliveries-error')).toBeNull();
+    expect(screen.getByTestId('flow-deliveries-load-more').textContent).toBe('Retry');
+    api.listWebhookDeliveries.mockResolvedValueOnce({ deliveries: page(50, 3), identifiersHidden: false });
+    await userEvent.click(screen.getByTestId('flow-deliveries-load-more'));
+    await screen.findByTestId('flow-delivery-p52');
+    expect(rows()).toBe(53);
+    expect(screen.queryByTestId('flow-deliveries-more-error')).toBeNull();
+    expect(screen.queryByTestId('flow-deliveries-load-more')).toBeNull();
+  });
+
+  it('a failed first load offers Retry', async () => {
+    api.listWebhookDeliveries.mockRejectedValueOnce(new ActionError('boom', 500));
+    render(<FlowWebhookPanel flow={flow()} canWrite onSecretChanged={vi.fn()} />);
+    api.listWebhookDeliveries.mockResolvedValueOnce({ deliveries: page(0, 1), identifiersHidden: false });
+    await userEvent.click(await screen.findByTestId('flow-deliveries-error-retry'));
+    expect(await screen.findByTestId('flow-delivery-p0')).toBeTruthy();
+  });
+});
+
 describe('FlowWebhookPanel — a document with several triggers (#13824)', () => {
   it('reads the webhook trigger out of the list', () => {
     const base = flow();

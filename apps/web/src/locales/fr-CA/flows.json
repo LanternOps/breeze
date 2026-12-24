@@ -116,7 +116,8 @@
       "create_alert": "Déclencher une alerte"
     },
     "notify": {
-      "channel": "Canal : {{channel}}"
+      "channel": "Canal : {{channel}}",
+      "openDelivery": "Ouvrir les paramètres de livraison"
     },
     "http": {
       "request": "{{method}} {{origin}}",
@@ -247,6 +248,9 @@
   "runs": {
     "empty": "Aucune exécution pour le moment.",
     "emptyFiltered": "Aucune exécution ne correspond à ce filtre.",
+    "newer_one": "{{count}} exécution plus récente n'est pas affichée.",
+    "newer_other": "{{count}} exécutions plus récentes ne sont pas affichées.",
+    "showNewest": "Afficher les exécutions les plus récentes",
     "status": {
       "queued": "En file d'attente",
       "running": "En cours",
@@ -283,9 +287,19 @@
     },
     "filter": {
       "label": "Statut",
-      "all": "Tous les statuts"
+      "all": "Tous les statuts",
+      "unknown": "Statut inconnu"
     },
-    "loadFailed": "Impossible de charger les exécutions."
+    "scope": {
+      "limited": "Seules les exécutions de {{org}} sont affichées.",
+      "limitedUnnamed": "Seules les exécutions de l'organisation sélectionnée sont affichées.",
+      "all": "Les exécutions de toutes vos organisations sont affichées.",
+      "showAll": "Afficher toutes les organisations",
+      "showOne": "Afficher uniquement {{org}}",
+      "showOneUnnamed": "Afficher uniquement l'organisation sélectionnée"
+    },
+    "loadFailed": "Impossible de charger les exécutions.",
+    "refreshFailed": "La liste n'a pas pu être actualisée. Elle montre les exécutions de la dernière lecture."
   },
   "runDetail": {
     "title": "Exécution du flux",
@@ -447,7 +461,6 @@
     "title": "Livraisons récentes",
     "empty": "Aucune livraison pour le moment.",
     "loadFailed": "Impossible de charger les livraisons.",
-    "loadMore": "Charger plus",
     "hidden": "Les ID de livraison et les valeurs d’organisation sont masqués avec votre niveau d’accès.",
     "columns": {
       "received": "Reçue",

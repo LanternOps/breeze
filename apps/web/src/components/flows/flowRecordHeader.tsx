@@ -129,10 +129,11 @@ function flowFacts(t: TFunction<'flows'>, flow: FlowRecord): ReactNode[] {
   const description = flow.convertedFrom
     ? flow.description?.replace(/(?:^|\n+)Moved from Job [^\n]*$/, '').trim() ?? null
     : flow.description;
-  const facts = [
+  const facts: ReactNode[] = [
     t('flows:detail.version', { version: flow.definitionVersion }),
     t('flows:step.tier', { tier: flow.effectiveTier }),
     formatDateTime(flow.updatedAt),
+    // Text: only its owner can open a chat, and the answer does not say who that is.
     ...(flow.aiSessionId ? [t('flows:detail.createdInChat')] : []),
   ];
   return [

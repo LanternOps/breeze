@@ -183,6 +183,53 @@ describe('FlowStepList names instead of ids', () => {
     expect(screen.getByTitle(SCRIPT_ID)).toBeTruthy();
   });
 
+  it('links the script that the viewer can read and the page of the channels, and leaves the others as text', async () => {
+    lists();
+    const other = '99999999-2222-4222-8222-222222222222';
+    render(
+      <FlowStepList
+        steps={[
+          step('run', 'run_script_on_targets', { scriptId: SCRIPT_ID, target: { type: 'all' } }),
+          step('gone', 'run_script_on_targets', { scriptId: other, target: { type: 'all' } }),
+          step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' }),
+        ]}
+        summaries={[summary('run', 'run_script_on_targets', 3), summary('gone', 'run_script_on_targets', 3), summary('tell', 'notify', 3)]}
+      />,
+    );
+    const script = await screen.findByTestId('script-record-link');
+    expect(script).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
+    expect(script.textContent).toBe('Clear temp files');
+    const channel = await screen.findByTestId('notificationChannel-record-link');
+    expect(channel).toHaveAttribute('href', '/alerts/delivery');
+    // The page lists channels; it has no address for this one, so the link does not carry its name.
+    expect(channel.textContent).toBe('Open delivery settings');
+    expect(screen.getByTestId('flow-step-builtin-tell').textContent).toContain('Channel: Ops Slack');
+    expect(screen.getAllByTestId('script-record-link')).toHaveLength(1);
+    expect(screen.getByTestId('flow-step-builtin-gone').textContent).toContain(`Script ${other}`);
+  });
+
+  it('links the script of a run_script step, and leaves a value from the run as text', async () => {
+    lists();
+    render(
+      <FlowStepList
+        steps={[
+          step('run', 'run_script', { scriptId: SCRIPT_ID, deviceIds: ['d'] }),
+          step('dyn', 'run_script', { scriptId: '{{ inputs.script }}', deviceIds: ['d'] }),
+        ]}
+        summaries={[summary('run', 'run_script', 3), summary('dyn', 'run_script', 3)]}
+      />,
+    );
+    expect(await screen.findByTestId('script-record-link')).toHaveAttribute('href', `/scripts/${SCRIPT_ID}`);
+    expect(screen.getByTestId('flow-step-script-run').textContent).toBe('Script Clear temp files');
+    expect(screen.getByTestId('flow-step-script-dyn').textContent).toBe('Script {{ inputs.script }}');
+  });
+
+  it('links nothing when the lists are refused', async () => {
+    render(<FlowStepList steps={[step('tell', 'notify', { channelId: CHANNEL_ID, message: 'hi' })]} summaries={[summary('tell', 'notify', 3)]} />);
+    await waitFor(() => expect(fetchWithAuth).toHaveBeenCalled());
+    expect(screen.queryByTestId('notificationChannel-record-link')).toBeNull();
+  });
+
   it('resolves a built-in script name by asking for system scripts', async () => {
     fetchWithAuth.mockImplementation(async (url: string) =>
       url.startsWith('/scripts') && url.includes('includeSystem=true') ? json({ data: [{ id: SCRIPT_ID, name: 'Flush DNS Cache' }] }) : json({ data: [] }),

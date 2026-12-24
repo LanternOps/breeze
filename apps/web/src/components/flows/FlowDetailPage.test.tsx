@@ -124,7 +124,7 @@ describe('FlowDetailPage', () => {
     expect(items.map((el) => el.getAttribute('data-testid'))).toEqual(['flow-step-list', 'flow-step-notify']);
     expect(within(items[0]).getByTestId('flow-step-list-tier').textContent).toContain('1');
     expect(within(items[1]).getByTestId('flow-step-notify-tier').textContent).toContain('2');
-    expect(screen.getByTestId('flow-trigger').textContent).toContain('0 2 * * *');
+    expect(screen.getByTestId('flow-trigger').textContent).toContain('daily 02:00');
     expect(screen.getByTestId('flow-trigger').textContent).toContain('UTC');
   });
 
@@ -640,7 +640,7 @@ describe('FlowDetailPage — a document with several triggers (#13824)', () => {
     }));
     render(<FlowDetailPage flowId={ID} />);
     const trigger = await screen.findByTestId('flow-trigger');
-    expect(trigger).toHaveTextContent('Schedule: 15 6 * * * (UTC)');
+    expect(trigger).toHaveTextContent('Schedule: daily 06:15 (UTC)');
     expect(trigger).toHaveTextContent('Webhook');
     expect(screen.getByTestId('flow-run-now')).toBeInTheDocument();
     expect(screen.getByTestId('flow-tab-webhook')).toBeInTheDocument();
