@@ -158,6 +158,16 @@ async function runCippSync(
   return { ok: true, tenants_seen: tenants.length, users_seen: usersSeen, users_imported: usersImported };
 }
 
+/** Fetch a CIPP list, tolerating 500 (CIPP returns 500 on empty result sets for some tenants). */
+async function fetchCippList(conn: { base_url: string }, path: string, token: string): Promise<Array<Record<string, unknown>>> {
+  try {
+    return (await fetchJson(cippUrl(conn.base_url, path), token)) as Array<Record<string, unknown>>;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes(' -> 500')) return [];
+    throw err;
+  }
+}
+
 /** Deep sync: per tenant, pull groups / licenses / devices / MFA and upsert.
  *  Shared by the manual route and the hourly job. */
 async function runCippDeepSync(
@@ -174,7 +184,7 @@ async function runCippDeepSync(
     const tenantId = String(t.customerId ?? t.RowKey ?? '');
     if (!domain && !tenantId) continue;
     const filter = domain || tenantId;
-    const gs = (await fetchJson(cippUrl(conn.base_url, `/api/ListGroups?tenantFilter=${encodeURIComponent(filter)}`), token)) as Array<Record<string, unknown>>;
+    const gs = await fetchCippList(conn, `/api/ListGroups?tenantFilter=${encodeURIComponent(filter)}`, token);
     for (const g of gs) {
       groups += 1;
       await context.db.execute(sql`INSERT INTO cipp_groups (org_id, tenant_id, group_id, display_name, description, group_types, visibility, membership_rule, created_on, updated_on)
@@ -184,7 +194,7 @@ async function runCippDeepSync(
         ON CONFLICT (org_id, tenant_id, group_id) DO UPDATE SET display_name = EXCLUDED.display_name, description = EXCLUDED.description,
           group_types = EXCLUDED.group_types, visibility = EXCLUDED.visibility, membership_rule = EXCLUDED.membership_rule, synced_at = now()`);
     }
-    const ls = (await fetchJson(cippUrl(conn.base_url, `/api/ListLicenses?tenantFilter=${encodeURIComponent(filter)}`), token)) as Array<Record<string, unknown>>;
+    const ls = await fetchCippList(conn, `/api/ListLicenses?tenantFilter=${encodeURIComponent(filter)}`, token);
     for (const l of ls) {
       licenses += 1;
       await context.db.execute(sql`INSERT INTO cipp_licenses (org_id, tenant_id, sku, consumed, available, prepaid, state)
@@ -193,7 +203,7 @@ async function runCippDeepSync(
         ON CONFLICT (org_id, tenant_id, sku) DO UPDATE SET consumed = EXCLUDED.consumed, available = EXCLUDED.available,
           prepaid = EXCLUDED.prepaid, state = EXCLUDED.state, synced_at = now()`);
     }
-    const ds = (await fetchJson(cippUrl(conn.base_url, `/api/ListDevices?tenantFilter=${encodeURIComponent(filter)}`), token)) as Array<Record<string, unknown>>;
+    const ds = await fetchCippList(conn, `/api/ListDevices?tenantFilter=${encodeURIComponent(filter)}`, token);
     for (const d of ds) {
       devices += 1;
       await context.db.execute(sql`INSERT INTO cipp_devices (org_id, tenant_id, device_id, display_name, operating_system, trust_type, compliance_state, enrollment_date, azure_ad_device_id)
@@ -204,7 +214,7 @@ async function runCippDeepSync(
           operating_system = EXCLUDED.operating_system, trust_type = EXCLUDED.trust_type, compliance_state = EXCLUDED.compliance_state,
           enrollment_date = EXCLUDED.enrollment_date, azure_ad_device_id = EXCLUDED.azure_ad_device_id, synced_at = now()`);
     }
-    const ms = (await fetchJson(cippUrl(conn.base_url, `/api/ListMFAUsers?tenantFilter=${encodeURIComponent(filter)}`), token)) as Array<Record<string, unknown>>;
+    const ms = await fetchCippList(conn, `/api/ListMFAUsers?tenantFilter=${encodeURIComponent(filter)}`, token);
     for (const m of ms) {
       mfa += 1;
       await context.db.execute(sql`INSERT INTO cipp_mfa (org_id, tenant_id, upn, display_name, mfa_enabled, is_admin, methods)
