@@ -21,13 +21,20 @@ interface UseFilterPreviewOptions {
   // Leave out removed (decommissioned) devices. Dynamic-group previews set it so
   // the preview matches what membership evaluation materializes (#9933).
   excludeDecommissioned?: boolean;
+  // Preview over every organization the caller can see, whatever the header shows.
   allOrgs?: boolean;
+  // Whose target the filter is: the answer then says in how many organizations, and whether it is all of it.
+  owner?: 'organization' | 'partner';
+  // Count as a run would: no removed device, and none for a rule the run refuses.
+  forRun?: boolean;
 }
 
 interface UseFilterPreviewReturn {
   preview: FilterPreviewResult | null;
   loading: boolean;
   error: string | null;
+  /** `preview` and `error` are not (yet) the answer for this filter and these options. */
+  pending: boolean;
   /** There are conditions, and one of them is not finished: nothing is asked. */
   incomplete: boolean;
   refresh: () => void;
@@ -37,16 +44,22 @@ export function useFilterPreview(
   filter: FilterConditionGroup | null,
   options: UseFilterPreviewOptions = {}
 ): UseFilterPreviewReturn {
-  const { debounceMs = 500, enabled = true, limit, orgId, excludeDecommissioned, allOrgs = false } = options;
+  const { debounceMs = 500, enabled = true, limit, orgId, excludeDecommissioned, allOrgs = false, owner, forRun } = options;
   const [preview, setPreview] = useState<FilterPreviewResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const askable = Boolean(enabled && filter && canPreview(filter));
+  const key = askable ? JSON.stringify([filter, limit, orgId, excludeDecommissioned, allOrgs, owner, forRun]) : null;
+  const keyRef = useRef(key);
+  keyRef.current = key;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
 
   const fetchPreview = useCallback(async (conditions: FilterConditionGroup) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
+    const asked = keyRef.current;
 
     setLoading(true);
     setError(null);
@@ -54,7 +67,7 @@ export function useFilterPreview(
     try {
       const response = await fetchWithAuth(!allOrgs && orgId ? `/filters/preview?orgId=${encodeURIComponent(orgId)}` : '/filters/preview', {
         method: 'POST',
-        body: JSON.stringify({ conditions, limit, excludeDecommissioned }),
+        body: JSON.stringify({ conditions, limit, excludeDecommissioned, owner, forRun }),
         signal: controller.signal,
         ...(allOrgs ? { skipOrgIdInjection: true } : {})
       });
@@ -64,20 +77,24 @@ export function useFilterPreview(
         if (abortRef.current !== controller) return;
         setPreview(null);
         setError(reason);
+        setSettledKey(asked);
         return;
       }
 
       const data = await response.json();
       if (abortRef.current !== controller) return;
       setPreview(data.data ?? data);
+      setSettledKey(asked);
     } catch (err) {
       if (abortRef.current !== controller) return;
       console.warn('[useFilterPreview] no answer to a filter preview', err);
+      setPreview(null); // a number of before is no answer to this question
       setError(loadFailed());
+      setSettledKey(asked);
     } finally {
       if (abortRef.current === controller) setLoading(false);
     }
-  }, [limit, orgId, excludeDecommissioned, allOrgs]);
+  }, [limit, orgId, excludeDecommissioned, allOrgs, owner, forRun]);
 
   useEffect(() => {
     if (!enabled || !filter || !canPreview(filter)) {
@@ -108,5 +125,5 @@ export function useFilterPreview(
 
   const incomplete = Boolean(enabled && filter && filter.conditions.length > 0 && !canPreview(filter));
 
-  return { preview, loading, error, incomplete, refresh };
+  return { preview, loading, error, pending: key !== null && settledKey !== key, incomplete, refresh };
 }
