@@ -1595,7 +1595,7 @@ export default function DeploymentWizard({
           />
           <p className="text-xs text-muted-foreground" data-testid="deployment-fleet-policy-hint">
             {i18n.t("policies:software.fleetDeployment.policyHint.text")}{" "}
-            <a href="/software#policies" className="underline underline-offset-4">
+            <a href="/software-policies" className="underline underline-offset-4">
               {i18n.t("policies:software.fleetDeployment.policyHint.link")}
             </a>
           </p>

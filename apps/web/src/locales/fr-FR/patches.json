@@ -660,7 +660,7 @@
     "outcomeSwitches": {
       "holdFailing": {
         "label": "Suspendre les versions défaillantes",
-        "description": "Lorsqu'une version supprime une application ou échoue à s'installer sur plusieurs appareils, Breeze cesse de l'installer partout."
+        "description": "Lorsqu'une version supprime une application ou échoue à s'installer sur plusieurs appareils, Breeze cesse de l'installer dans cette organisation, puis dans toutes les organisations dès qu'une deuxième le signale."
       },
       "restorePrevious": {
         "label": "Remettre la version précédente quand une mise à jour supprime l'application",
