@@ -80,4 +80,67 @@ describe('keyboard lock controller', () => {
     expect(api.unlock).toHaveBeenCalledTimes(1);
     expect(c.locked()).toBe(false);
   });
+
+  describe('with Ctrl, Alt or the Windows key down', () => {
+    const none = { ctrlKey: false, altKey: false, metaKey: false };
+
+    it('takes the lock only once all of them are up', async () => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.noteModifiers({ ...none, ctrlKey: true, altKey: true });
+      c.sync(true);
+      c.noteModifiers({ ...none, altKey: true });
+      await flush();
+      expect(api.lock).not.toHaveBeenCalled();
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).toHaveBeenCalledTimes(1);
+      expect(c.locked()).toBe(true);
+    });
+
+    it('keeps a lock it already has', async () => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.sync(true);
+      await flush();
+      c.noteModifiers({ ...none, altKey: true });
+      c.sync(true);
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).toHaveBeenCalledTimes(1);
+      expect(api.unlock).not.toHaveBeenCalled();
+    });
+
+    it('takes no lock when full screen ended before the keys were up', async () => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.noteModifiers({ ...none, metaKey: true });
+      c.sync(true);
+      c.sync(false);
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).not.toHaveBeenCalled();
+    });
+
+    it('forgets the keys when the focus goes, as their release is not seen', async () => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.noteModifiers({ ...none, altKey: true });
+      c.noteModifiers(null);
+      c.sync(true);
+      await flush();
+      expect(api.lock).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask again on every key after a refused lock', async () => {
+      const api = fakeApi(async () => { throw new Error('not fullscreen'); });
+      const c = createKeyboardLockController(api, vi.fn());
+      c.sync(true);
+      await flush();
+      c.noteModifiers({ ...none, ctrlKey: true });
+      c.noteModifiers(none);
+      await flush();
+      expect(api.lock).toHaveBeenCalledTimes(1);
+    });
+  });
 });
