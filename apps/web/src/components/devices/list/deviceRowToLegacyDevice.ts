@@ -22,6 +22,7 @@ export function deviceRowToLegacyDevice(row: DeviceRow): Device {
     osBuild: row.osBuild ?? undefined,
     architecture: row.architecture ?? undefined,
     status: row.status as DeviceStatus,
+    maintenanceUntil: row.maintenanceUntil ?? null,
     cpuPercent: row.cpuPercent,
     ramPercent: row.ramPercent,
     lastSeen: row.lastSeenAt ?? '',

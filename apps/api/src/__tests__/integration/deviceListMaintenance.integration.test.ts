@@ -23,17 +23,18 @@ const HOUR = 3_600_000;
 async function seed() {
   const f = await seedTwoPartners();
   const at = { orgId: f.p1.orgA, siteId: f.p1.siteA1 };
-  const running = new Date(Date.now() + HOUR);
-  const ended = new Date(Date.now() - HOUR);
+  const lease = (until: number) => ({ maintenanceStartedAt: new Date(until - 2 * HOUR), maintenanceUntil: new Date(until), maintenanceReason: 'fixture' });
+  const running = lease(Date.now() + HOUR);
+  const ended = lease(Date.now() - HOUR);
   const [leased, leasedOffline, expired, plain, off, set, quarantined, removed] = await insertDevices([
-    { ...at, hostname: 'leased', status: 'online', maintenanceUntil: running },
-    { ...at, hostname: 'leased-offline', status: 'offline', maintenanceUntil: running },
-    { ...at, hostname: 'expired', status: 'online', maintenanceUntil: ended },
+    { ...at, hostname: 'leased', status: 'online', ...running },
+    { ...at, hostname: 'leased-offline', status: 'offline', ...running },
+    { ...at, hostname: 'expired', status: 'online', ...ended },
     { ...at, hostname: 'plain', status: 'online' },
     { ...at, hostname: 'off', status: 'offline' },
     { ...at, hostname: 'set', status: 'maintenance' },
-    { ...at, hostname: 'quarantined', status: 'quarantined', maintenanceUntil: running },
-    { ...at, hostname: 'removed', status: 'decommissioned', maintenanceUntil: running },
+    { ...at, hostname: 'quarantined', status: 'quarantined', ...running },
+    { ...at, hostname: 'removed', status: 'decommissioned', ...running },
   ]) as [string, string, string, string, string, string, string, string];
   return { f, ids: { leased, leasedOffline, expired, plain, off, set, quarantined, removed }, caller: await partnerCaller(f.p1.id) };
 }

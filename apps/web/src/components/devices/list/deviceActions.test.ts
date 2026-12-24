@@ -225,11 +225,12 @@ describe('device action registry', () => {
 
 describe('appliesTo', () => {
   it('agrees with the server limits on which statuses Wake and Disable maintenance skip (#14307)', () => {
+    expect(DEVICE_BULK_ACTIONS['maintenance-off'].inMaintenance).toBe(true);
     for (const status of DEVICE_STATUSES) {
       expect({ status, wake: action('wake').appliesTo(row({ status })) === true })
         .toEqual({ status, wake: !DEVICE_BULK_ACTIONS.wake.excludeStatuses.includes(status) });
-      expect({ status, off: action('maintenance-off').appliesTo(row({ status })) === true })
-        .toEqual({ status, off: !DEVICE_BULK_ACTIONS['maintenance-off'].excludeStatuses.includes(status) });
+      // `inMaintenance`: without a lease, only the maintenance status itself.
+      expect({ status, off: action('maintenance-off').appliesTo(row({ status })) === true }).toEqual({ status, off: status === 'maintenance' });
     }
   });
 
@@ -590,7 +591,7 @@ describe('record surface', () => {
 describe('deviceRowFacts', () => {
   it('captures class, status, organization, site and removal', () => {
     const facts: RowFacts = deviceRowFacts(row({ status: 'decommissioned', orgId: 'org-9', siteId: null }));
-    expect(facts).toEqual({ class: 'agent', status: 'decommissioned', orgId: 'org-9', siteId: null, decommissioned: true });
+    expect(facts).toEqual({ class: 'agent', status: 'decommissioned', maintenanceUntil: null, orgId: 'org-9', siteId: null, decommissioned: true });
     expect(deviceRowFacts(row()).decommissioned).toBe(false);
   });
 });
@@ -692,5 +693,55 @@ describe('status skips for Wake and Disable maintenance', () => {
       expect(off.appliesTo(row({ status }))).toEqual({ reason: t('deviceListV2.actions.reasons.notInMaintenance') });
     }
     expect(off.appliesTo(row({ status: 'maintenance' }))).toBe(true);
+  });
+});
+
+describe('a device whose maintenance lease runs, while heartbeats report it online', () => {
+  const running = () => new Date(Date.now() + 3_600_000).toISOString();
+  const ended = () => new Date(Date.now() - 1000).toISOString();
+  const rowMenu = (r: DeviceRow) =>
+    build().filter((a) => a.surfaces.includes('row') && (a.visibleFor?.(r) ?? true)).map((a) => a.id);
+
+  it('offers End maintenance on the row, and Start maintenance again once the lease ended', () => {
+    const leased = rowMenu(row({ maintenanceUntil: running() }));
+    expect(leased).toContain('maintenance-off');
+    expect(leased).not.toContain('maintenance-on');
+    const after = rowMenu(row({ maintenanceUntil: ended() }));
+    expect(after).toContain('maintenance-on');
+    expect(after).not.toContain('maintenance-off');
+  });
+
+  it('counts as eligible for End maintenance, ticked rows of a page that is gone included', () => {
+    const off = action('maintenance-off');
+    const leased = row({ maintenanceUntil: running() });
+    expect(off.appliesTo(leased)).toBe(true);
+    expect(off.appliesToFacts?.(deviceRowFacts(leased))).toBe(true);
+    expect(off.appliesTo(row({ maintenanceUntil: ended() }))).toEqual({ reason: t('deviceListV2.actions.reasons.notInMaintenance') });
+    expect(off.appliesTo(row({ status: 'decommissioned', maintenanceUntil: running() }))).not.toBe(true);
+  });
+
+  it('keeps its live actions: the device is connected', () => {
+    expect(action('connect').appliesTo(row({ maintenanceUntil: running() }))).toBe(true);
+    expect(action('wake').appliesTo(row({ maintenanceUntil: running() }))).not.toBe(true);
+  });
+});
+
+describe('row menu order', () => {
+  const order = (can: (resource: PermissionResource, action: PermissionAction) => boolean) => build({ can }).map((a) => a.id);
+
+  it('starts with the live session, Run script, chat and details', () => {
+    const rowIds = build().filter((a) => a.surfaces.includes('row')).map((a) => a.id);
+    expect(rowIds.slice(0, 6)).toEqual(['connect', 'terminal', 'connect-with', 'run-script', 'start-chat', 'edit-details']);
+  });
+
+  it('is the same for every user: a missing permission takes actions out and moves none', () => {
+    const full = order(allowAll);
+    const permissions = [...new Set(DEVICE_ACTION_IDS.map(deviceActionPermission))];
+    for (const missing of permissions) {
+      const left = order((resource, a) => `${resource}:${a}` !== missing);
+      expect({ missing, ids: left }).toEqual({ missing, ids: full.filter((id) => left.includes(id)) });
+      const only = order((resource, a) => `${resource}:${a}` === missing);
+      expect({ only: missing, ids: only }).toEqual({ only: missing, ids: full.filter((id) => only.includes(id)) });
+    }
   });
 });

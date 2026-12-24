@@ -238,6 +238,7 @@ export function deviceRowFacts(row: DeviceRow): RowFacts {
   return {
     class: row.class,
     status: row.status,
+    maintenanceUntil: row.maintenanceUntil ?? null,
     orgId: row.orgId,
     siteId: row.siteId,
     decommissioned: row.status === 'decommissioned',
@@ -254,7 +255,7 @@ export const DEVICE_ACTION_ICONS: Record<DeviceActionId, LucideIcon> = {
   'link-multiboot': Link, 'link-vm-host': Server,
 };
 
-export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status'> & { wakeAvailability?: { show: boolean }; maintenanceUntil?: string | null; record?: DeviceRecordFacts };
+export type DeviceMenuFacts = Pick<RowFacts, 'class' | 'status' | 'maintenanceUntil'> & { wakeAvailability?: { show: boolean }; record?: DeviceRecordFacts };
 
 export function deviceMenuFacts(device: Pick<Device, 'deviceClass' | 'status' | 'orgId' | 'siteId' | 'wakeAvailability' | 'maintenanceUntil'>): RowFacts & DeviceMenuFacts {
   return {
@@ -320,9 +321,7 @@ export function deviceMenuEntries(
     .filter(a => (surface === 'record' || !a.primary) && a.surfaces.includes(surface) && (a.visibleFor?.(visibility) ?? true))
     .sort((a, b) => rank(a) - rank(b))
     .map(({ id, label, recordLabel, recordHint, appliesToFacts, surfaces }) => {
-      // An active maintenance window can precede the next reported status.
-      const verdict = appliesToFacts(id === 'maintenance-off' && isInMaintenance(facts)
-        ? { ...facts, status: 'maintenance' } : facts);
+      const verdict = appliesToFacts(facts);
       const removal = REMOVAL.includes(id as DeviceActionId);
       const hint = surface === 'record' ? recordHint?.(facts) : undefined;
       return {
@@ -367,12 +366,12 @@ function bulkEligibility(id: DeviceStandardBulkActionId, t: DeviceTranslation): 
     }
     // Wake and Disable maintenance act on a status: a device already online has
     // nothing to wake, and one not in maintenance has nothing to disable. The row
-    // counts as skipped in the bar hint and the confirmation. The shared limits'
-    // `excludeStatuses` carries the same rule for "all matching" (#14307).
+    // counts as skipped in the bar hint and the confirmation. The shared limits
+    // carry the same rules for "all matching" (#14307).
     if (id === 'wake' && facts.status === 'online') {
       return { reason: t('devices:deviceListV2.actions.reasons.alreadyOnline') };
     }
-    if (id === 'maintenance-off' && facts.status !== 'maintenance') {
+    if (id === 'maintenance-off' && (facts.status === 'decommissioned' || !isInMaintenance(facts))) {
       return { reason: t('devices:deviceListV2.actions.reasons.notInMaintenance') };
     }
     return true;
@@ -578,6 +577,25 @@ function placeBulkActions(actions: RegistryAction[]): RegistryAction[] {
     .map(({ a }) => a);
 }
 
+/**
+ * What a row menu starts with; every other action keeps its place behind it.
+ * A fixed order, never a place relative to another action: an action the user
+ * may not run is not in the list, and the rest must stand as they do for
+ * everyone else. Beside a page's own primary action Connect is a menu item,
+ * and the first one. The bulk bar reads only the bulk actions of this order.
+ */
+const ROW_MENU_LEAD: readonly DeviceActionId[] = [
+  'connect', 'terminal', 'connect-with', 'run-script', START_CHAT_ACTION_ID, 'edit-details',
+];
+
+function leadWithRowMenu(actions: RegistryAction[]): void {
+  const rank = ({ id }: RegistryAction): number => {
+    const lead = ROW_MENU_LEAD.indexOf(id as DeviceActionId);
+    return lead >= 0 ? lead : ROW_MENU_LEAD.length;
+  };
+  actions.sort((a, b) => rank(a) - rank(b));
+}
+
 export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] {
   const { t, can, handlers, messagingEnabled } = opts;
   const allowed = (id: DeviceActionId): DeviceActionHandler | null => {
@@ -638,25 +656,9 @@ export function buildDeviceActions(opts: DeviceActionOptions): RegistryAction[] 
       surfaces: spec.surfaces,
       primary: spec.primary,
     };
-    // Row menus read this order, the bulk bar only the bulk actions: the
-    // per-device items sit around Run script, ahead of the power commands and
-    // removals that the bulk placement puts last.
-    const at = (anchor: string) => actions.findIndex(a => a.id === anchor);
-    if (id === 'connect') {
-      // Beside a page's own primary action it is a menu item, and the first one.
-      actions.unshift(action);
-    } else if (id === 'connect-with') {
-      actions.splice(Math.max(at('terminal'), at('connect')) + 1, 0, action);
-    } else if (id === 'terminal') {
-      actions.splice(Math.max(at('run-script'), 0), 0, action);
-    } else if (id === START_CHAT_ACTION_ID) {
-      actions.splice(at('run-script') + 1, 0, action);
-    } else if (id === 'edit-details') {
-      actions.splice(Math.max(at(START_CHAT_ACTION_ID), at('run-script'), at('terminal')) + 1, 0, action);
-    } else {
-      actions.push(action);
-    }
+    actions.push(action);
   }
+  leadWithRowMenu(actions);
 
   const recordOnly = deviceRecordOnlySpecs(t);
   for (const id of DEVICE_RECORD_ONLY_ACTION_IDS) {

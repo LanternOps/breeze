@@ -1578,9 +1578,17 @@ describe('preview port: bulk Lock skips devices whose agent cannot lock (#14375)
     expect(warning?.message).toMatch(/not supported on macOS \(1\)/);
     expect(warning?.message).toMatch(/needs agent 0\.134\.0 or later \(1\)/);
     expect(sendBulkCommand).not.toHaveBeenCalled();
+    // The window that asks says it too, in the same words: the toast stands behind it.
+    expect(await screen.findByRole('dialog')).toHaveTextContent(warning!.message);
 
     fireEvent.click(await screen.findByTestId('confirm-bulk-command'));
     await waitFor(() => expect(sendBulkCommand).toHaveBeenCalledWith([DEV_1], 'lock'));
+  });
+
+  it('says nothing about skipped devices when every ticked device locks', async () => {
+    await mount([win()]);
+    await bulk('lock', [win()]);
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent('Lock skips');
   });
 
   it('tells the user an offline device waits 15 minutes, in the confirm and in the result', async () => {

@@ -294,6 +294,11 @@ describe('DeviceListView: the shared list with the device preset', () => {
     expect(openInDevicesHref(WINDOWS, building, '')).toBe(openInDevicesHref(WINDOWS, ONLINE, ''));
   });
 
+  it('"Open in Devices" keeps removed devices shown when the list shows them', () => {
+    expect(openInDevicesHref(WINDOWS, null, '')).not.toContain('removed');
+    expect(openInDevicesHref(WINDOWS, null, '', true)).toMatch(/[#&]removed=1(&|$)/);
+  });
+
   it('a preset the Devices page cannot read (openInDevicesFilter null) has no "Open in Devices" link, but still filters', async () => {
     const queries = serve(() => ({ rows: [summary(1)], total: 1 }));
     renderView({ preset: { filter: WINDOWS, label: 'Windows devices', openInDevicesFilter: null } });

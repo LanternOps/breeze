@@ -245,10 +245,14 @@ vi.mock('./DeviceCard', () => ({
 
 
 // The new list is covered by its own suite; this stand-in records what the page hands it.
-const listView = vi.hoisted(() => ({ props: null as null | DeviceListViewProps }));
+const listView = vi.hoisted(() => ({
+  props: null as null | DeviceListViewProps,
+  onRender: undefined as undefined | ((props: DeviceListViewProps) => void),
+}));
 vi.mock('./list/DeviceListView', () => ({
   DeviceListView: (props: DeviceListViewProps) => {
     listView.props = props;
+    listView.onRender?.(props);
     return (
       <div
         data-testid="device-list-v2-stub"
@@ -849,5 +853,60 @@ describe('DevicesPage — multi-boot groups and "Collapse linked inactive profil
     fireEvent.keyDown(screen.getByTestId('devices-page-collapse-linked'), { key: 'Escape' });
     act(() => writeLinkedProfileCollapsePreference('off'));
     expect(await openMore()).toHaveAttribute('aria-checked', 'false');
+  });
+});
+
+describe('DevicesPage — "Show removed devices"', () => {
+  const item = async () => {
+    fireEvent.click(screen.getByTestId('devices-page-more'));
+    return screen.findByTestId('devices-page-show-removed');
+  };
+
+  it('is off at first; choosing it asks the list for removed devices and keeps the choice in the address', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#q=front&view=grid');
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.includeDecommissioned).toBe(false);
+
+    const off = await item();
+    expect(off).toHaveAttribute('role', 'menuitemcheckbox');
+    expect(off).toHaveTextContent('Show removed devices');
+    expect(off).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(off);
+    expect(listView.props!.includeDecommissioned).toBe(true);
+    expect(window.location.hash).toBe('#q=front&view=grid&removed=1');
+
+    const on = await item();
+    expect(on).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(on);
+    expect(listView.props!.includeDecommissioned).toBe(false);
+    expect(window.location.hash).toBe('#q=front&view=grid');
+  });
+
+  it('a link that names it opens the list with removed devices from its first read', async () => {
+    setPreview('off');
+    history.replaceState(null, '', '/devices#removed=1&page=3');
+    const seen: unknown[] = [];
+    listView.onRender = (props) => seen.push(props.includeDecommissioned);
+    render(<DevicesPage />);
+    await screen.findByTestId('device-list-v2-stub');
+    listView.onRender = undefined;
+    expect(new Set(seen)).toEqual(new Set([true]));
+  });
+
+  it('an organization\'s list keeps its own choice under its own prefix; a hosted list has none', async () => {
+    history.replaceState(null, '', '/organizations/org-1#devices&removed=1');
+    render(<PinnedDeviceList orgId="org-1" orgName="Org One" list={{ testId: 'org-devices', hashPrefix: 'devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.includeDecommissioned).toBe(false);
+    fireEvent.click(await item());
+    expect(listView.props!.includeDecommissioned).toBe(true);
+    expect(window.location.hash).toBe('#devices&removed=1&devices.removed=1');
+    cleanup();
+
+    render(<HostedDeviceList context={{ scope: 'all' }} list={{ testId: 'security-devices' }} />);
+    await screen.findByTestId('device-list-v2-stub');
+    expect(listView.props!.includeDecommissioned).toBe(false);
   });
 });

@@ -1131,3 +1131,31 @@ describe('ported: the hidden-decommissioned switch reaches the server', () => {
     expect(await (await tbl()).findByText('host-2')).toBeInTheDocument();
   });
 });
+
+describe('removed devices beside active ones', () => {
+  it('Restore and Delete permanently hand the page only the ticked removed rows', async () => {
+    const restore = vi.fn();
+    const purge = vi.fn();
+    serve([summary(1), summary(2, { status: 'decommissioned' }), summary(3, { status: 'decommissioned' })]);
+    renderView({ handlers: { restore, 'permanent-delete': purge }, includeDecommissioned: true });
+    await (await tbl()).findByText('host-3');
+    tickPage();
+    fireEvent.click(bulkControl('restore')!);
+    await waitFor(() => expect(restore).toHaveBeenCalledTimes(1));
+    expect(restore.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+    fireEvent.click(bulkControl('permanent-delete')!);
+    await waitFor(() => expect(purge).toHaveBeenCalledTimes(1));
+    expect(purge.mock.calls[0]![0].map((r: DeviceSummary) => r.id)).toEqual([uuid(2), uuid(3)]);
+  });
+
+  it('hiding them again unticks the rows and starts at the first page', async () => {
+    const queries = serve([summary(1), summary(2, { status: 'decommissioned' })]);
+    const view = renderView({ handlers: { restore: vi.fn() }, includeDecommissioned: true });
+    await (await tbl()).findByText('host-2');
+    tickPage();
+    expect(bulkControl('restore')).not.toBeNull();
+    view.rerender(<DeviceListView context={{ scope: 'all' }} handlers={{ restore: vi.fn() }} messagingEnabled={false} includeDecommissioned={false} />);
+    await waitFor(() => expect(queries.at(-1)!.includeDecommissioned).toBeUndefined());
+    expect(bulkControl('restore')).toBeNull();
+  });
+});

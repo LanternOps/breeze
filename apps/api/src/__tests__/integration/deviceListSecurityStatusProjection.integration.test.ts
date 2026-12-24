@@ -629,7 +629,7 @@ describe('POST /devices/query: the securityStatus projection', () => {
 
     const file = await c.post('/devices/query/export', { query, columns: ['hostname'] });
     expect(file.status).toBe(200);
-    const lines = (await file.text()).replace(/^\uFEFF/, '').trim().split(/\r?\n/).map((line) => line.replace(/^"|"$/g, ''));
+    const lines = (await file.text()).replace(/^\uFEFF/, '').trim().split(/\r?\n/).map((line) => line.split(',')[0]!.replace(/^"|"$/g, ''));
     const order = (await listRows(c, { ...where('securityStatus.threatsDetected', 'greaterThan', 0), sort: { key: 'securityStatus.threatsDetected', dir: 'desc' } }))
       .map((r) => (r as unknown as { hostname: string }).hostname);
     expect(lines.slice(1)).toEqual(order);

@@ -2989,7 +2989,8 @@
     },
     "moreActions": "More actions",
     "listOptions": {
-      "collapseLinked": "Collapse linked inactive profiles"
+      "collapseLinked": "Collapse linked inactive profiles",
+      "showRemoved": "Show removed devices"
     }
   },
   "filterAddDropdown": {
