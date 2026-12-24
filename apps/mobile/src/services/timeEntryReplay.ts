@@ -126,10 +126,11 @@ export function makeReplaySender(senders: ReplaySenders): (write: QueuedWrite) =
           throw new UnreplayableWriteError('Queued timer stop is missing its entry id or end time');
         }
         // Deliberately NOT shifted: this closes a row the SERVER started, so
-        // its `startedAt` is already the server's own stamp and `endedAt`
-        // carries no notFarFuture refine. Re-applying the same PATCH is
-        // effect-idempotent, which is why an ambiguous transport failure here
-        // is recoverable where a retried `/stop` would 404.
+        // its `startedAt` is already the server's own stamp, and the server
+        // takes the end of a timer however long it ran and however late it is
+        // sent. Re-applying the same PATCH is effect-idempotent, which is why
+        // an ambiguous transport failure here is recoverable where a retried
+        // `/stop` would 404.
         await senders.updateTimeEntry(
           id,
           compact({
