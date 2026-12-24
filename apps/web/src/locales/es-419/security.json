@@ -2296,12 +2296,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "No se pudieron recuperar las líneas de base",
-      "toggleFailed": "No se pudo alternar la línea base",
-      "genericError": "Se produjo un error"
+      "toggleFailed": "No se pudo alternar la línea base"
     },
     "loading": "Cargando líneas base...",
     "actions": {
-      "tryAgain": "Intentar otra vez",
       "newBaseline": "Nueva línea de base",
       "edit": "Editar"
     },
@@ -2415,12 +2413,7 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "No se pudo recuperar el resumen de cumplimiento",
-      "genericError": "Se produjo un error"
-    },
-    "loading": "Cargando datos de cumplimiento...",
-    "actions": {
-      "tryAgain": "Intentar otra vez"
+      "fetchFailed": "No se pudo recuperar el resumen de cumplimiento"
     },
     "empty": {
       "title": "Aún no hay datos de cumplimiento",

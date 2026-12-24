@@ -91,6 +91,21 @@ describe('SoftwareVersionManager', () => {
     expect(await screen.findByText('No versions found.')).toBeInTheDocument();
   });
 
+  it('versions that could not be read again stay under a notice, whose Retry reads them', async () => {
+    let answer: Answer = () => Promise.resolve(res({ data: [version('v1', '1.2.3'), { ...version('v0', '1.0.0'), isLatest: false }] }));
+    serve(VERSIONS, () => answer());
+    render(<SoftwareVersionManager catalogId="cat-1" embedded />);
+    await screen.findByText('v1.0.0');
+    answer = FAULTS[1]![1];
+    fireEvent.click(screen.getAllByRole('checkbox').find((box) => !(box as HTMLInputElement).checked)!);
+    const notice = await screen.findByTestId('software-versions-stale');
+    expect(screen.getByText('v1.0.0')).toBeInTheDocument();
+    answer = () => Promise.resolve(res({ data: [version('v2', '2.0.0')] }));
+    fireEvent.click(notice.querySelector('button')!);
+    expect(await screen.findByText('v2.0.0')).toBeInTheDocument();
+    expect(screen.queryByTestId('software-versions-stale')).toBeNull();
+  });
+
   it('never shows the versions of the package before, also not when they answer late', async () => {
     let late!: (r: Response) => void;
     fetchMock.mockImplementation((url: string) => {

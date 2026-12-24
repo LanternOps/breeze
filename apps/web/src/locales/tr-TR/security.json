@@ -2296,12 +2296,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Taban çizgileri getirilemedi",
-      "toggleFailed": "Taban çizgisi değiştirilemedi",
-      "genericError": "Bir hata oluştu"
+      "toggleFailed": "Taban çizgisi değiştirilemedi"
     },
     "loading": "Taban çizgileri yükleniyor...",
     "actions": {
-      "tryAgain": "Tekrar deneyin",
       "newBaseline": "Yeni Temel",
       "edit": "Düzenle"
     },
@@ -2316,7 +2314,7 @@
       "updated": "Güncellendi",
       "actions": "Eylemler"
     },
-    "emptyHint": "Cihazları karşılaştırmak ve uygulamak için bir taban çizgisi oluşturun.",
+    "emptyHint": "Cihazları bir taban çizgisiyle karşılaştırmak ve onu uygulamak için bir taban çizgisi oluşturun.",
     "os": {
       "windows": "Windows",
       "macos": "macOS",
@@ -2415,12 +2413,7 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Uyumluluk özeti getirilemedi",
-      "genericError": "Bir hata oluştu"
-    },
-    "loading": "Uyumluluk verileri yükleniyor...",
-    "actions": {
-      "tryAgain": "Tekrar deneyin"
+      "fetchFailed": "Uyumluluk özeti getirilemedi"
     },
     "empty": {
       "title": "Henüz uyumluluk verisi yok",

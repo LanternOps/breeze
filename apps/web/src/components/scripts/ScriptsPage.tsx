@@ -106,6 +106,7 @@ export default function ScriptsPage() {
       if (mine !== readSeq.current) return;
       setScripts(data);
       setError(null);
+      setLoading(false);
     } catch (err) {
       // fetchAllScripts throws the failed Response (not an Error), so the 401
       // redirect has to be checked on that shape — an `instanceof Error` test
@@ -121,8 +122,7 @@ export default function ScriptsPage() {
       // The list on screen stays under a notice, unless the person may no longer see it.
       if (failure.kind === 'forbidden') setScripts([]);
       setError(failure);
-    } finally {
-      if (mine === readSeq.current) setLoading(false);
+      setLoading(false); // not for an ended session: the auth redirect follows, and "none" would be untrue
     }
   }, []);
 

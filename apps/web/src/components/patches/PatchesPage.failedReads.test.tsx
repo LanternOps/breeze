@@ -173,3 +173,44 @@ describe('the patch list without rows (/patches F12)', () => {
     expect(within(denied).queryByRole('button')).toBeNull();
   });
 });
+
+describe('rows that are read again', () => {
+  const DECLINED = { '/patches/patch-1/decline': ok({ id: 'patch-1', status: 'declined' }) };
+  const declineIt = async () => {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Select Critical Security Update' })[0]!);
+    fireEvent.click(screen.getByTestId('patch-bulk-decline'));
+    fireEvent.click(await screen.findByTestId('confirm-bulk-decline'));
+  };
+
+  it.each(FAULTS)('%s: the patches stay under a notice, and Retry reads them again', async (_name, fault) => {
+    Object.assign(answers, DECLINED);
+    open('patches');
+    await screen.findAllByText('Critical Security Update');
+    answers['/patches?limit=200'] = fault;
+    await declineIt();
+    const notice = await screen.findByTestId('patch-list-stale-error');
+    expect(screen.getAllByText('Critical Security Update').length).toBeGreaterThan(0);
+    answers['/patches?limit=200'] = ok({ data: [row('patch-2', 'Another Update')] });
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry' }));
+    expect((await screen.findAllByText('Another Update')).length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('patch-list-stale-error')).toBeNull();
+  });
+
+  it('a refusal takes them off the screen', async () => {
+    Object.assign(answers, DECLINED);
+    open('patches');
+    await screen.findAllByText('Critical Security Update');
+    answers['/patches?limit=200'] = status(403);
+    await declineIt();
+    expect(await screen.findByTestId('patch-list-failed')).toHaveTextContent(/access/i);
+    expect(screen.queryAllByText('Critical Security Update')).toHaveLength(0);
+  });
+
+  it('an ended session does not say that there are no patches', async () => {
+    answers['/patches?limit=200'] = status(401);
+    open('patches');
+    await waitFor(() => expect(calls('/patches?limit=200')).toBe(1));
+    expect(await screen.findByTestId('patch-list-loading')).toBeTruthy();
+    expect(screen.queryByText('No patches yet')).toBeNull();
+  });
+});

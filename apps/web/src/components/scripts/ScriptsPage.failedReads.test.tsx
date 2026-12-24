@@ -18,6 +18,7 @@ vi.mock('./ScriptList', () => ({
   ),
 }));
 
+import { navigateTo } from '@/lib/navigation';
 import { fetchWithAuth } from '../../stores/auth';
 import ScriptsPage from './ScriptsPage';
 
@@ -85,6 +86,14 @@ describe('ScriptsPage: scripts that could not be read', () => {
     await userEvent.click(screen.getByText('changed'));
     await screen.findByTestId('scripts-failed');
     expect(screen.queryByText('Clean up')).toBeNull();
+  });
+
+  it('an ended session does not say that there are no scripts', async () => {
+    scripts = async () => json({}, 401);
+    render(<ScriptsPage />);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login', { replace: true }));
+    expect(screen.queryByRole('link', { name: /create/i })).toBeNull();
+    expect(screen.queryByTestId('scripts-failed')).toBeNull();
   });
 
   it('says that there is nothing yet only when the server said so', async () => {

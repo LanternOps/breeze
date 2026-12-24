@@ -107,3 +107,37 @@ describe('the next step where there is nothing yet', () => {
     expect(screen.queryByRole('button', { name: 'New Baseline' })).toBeNull();
   });
 });
+
+describe.each([
+  ['the baselines', '/audit-baselines?', 'audit-baselines-failed', 'audit-baselines-empty', '#baselines', { data: [], canManage: true }],
+  ['the compliance summary', '/audit-baselines/compliance?', 'audit-baselines-compliance-error', 'audit-baselines-dashboard-empty', '', { totalDevices: 0 }],
+])('%s that could not be read', (_what, url, failed, empty, hash, good) => {
+  const serve = (answer: () => Promise<Response>) => fetchMock.mockImplementation((asked) => (
+    String(asked).startsWith(url) ? answer() : Promise.resolve(res({ data: [], totalDevices: 0 }))
+  ));
+  beforeEach(() => { window.history.replaceState(null, '', `/audit-baselines${hash}`); });
+
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a server fault', () => Promise.resolve(res({}, 500))],
+    ['an answer without the data', () => Promise.resolve(res({}))],
+  ])('%s is an error with a Retry that reads again, not "nothing yet"', async (_name, failure) => {
+    serve(failure);
+    render(<AuditBaselinesPage />);
+    expect(await screen.findByTestId(failed)).toBeInTheDocument();
+    expect(screen.queryByTestId(empty)).toBeNull();
+    serve(() => Promise.resolve(res(good)));
+    fireEvent.click(screen.getByTestId(`${failed}-retry`));
+    expect(await screen.findByTestId(empty)).toBeInTheDocument();
+    expect(screen.queryByTestId(failed)).toBeNull();
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    serve(() => Promise.resolve(res({}, 403)));
+    render(<AuditBaselinesPage />);
+    const denied = failed.replace('compliance-error', 'compliance-denied');
+    expect(await screen.findByTestId(denied)).toHaveTextContent(/access/i);
+    expect(screen.queryByTestId(`${failed}-retry`)).toBeNull();
+    expect(screen.queryByTestId(empty)).toBeNull();
+  });
+});

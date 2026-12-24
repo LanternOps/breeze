@@ -70,7 +70,10 @@ export default function HeldVersionsTab() {
       setRows(list);
       setFailure(null);
     } catch (err) {
-      if (mounted.current && seq === readSeq.current) setFailure(loadErrorFromThrown(err));
+      if (!mounted.current || seq !== readSeq.current) return;
+      const next = loadErrorFromThrown(err);
+      if (next?.kind === 'forbidden') setRows(null);
+      setFailure(next);
     }
   }, []);
 

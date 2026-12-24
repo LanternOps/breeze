@@ -93,7 +93,7 @@
       "of2": "arasında",
       "itsOwningOrganization": "kendi sahibi kuruluş",
       "rangeSummary": "{{from}}-{{to}} / {{total}} politika",
-      "deviceCountsFailed": "İlke başına cihaz sayısı okunamadı.",
+      "deviceCountsFailed": "Politika başına cihaz sayısı okunamadı.",
       "organizationFilterLabel": "Kuruluş",
       "allOrganizations": "Tüm kuruluşlar",
       "notAppliedFilterLabel": "Uygulanmıyor",

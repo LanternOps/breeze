@@ -295,6 +295,17 @@ describe('ScriptExecutionsPage pages', () => {
       expect(listReads()).toHaveLength(reads);
     });
 
+    it('without the script, the filter and the pager go on working, also when nothing matches', async () => {
+      answer(isScript, fault);
+      render(<ScriptExecutionsPage scriptId="s1" />);
+      await screen.findByText('host-1');
+      pickStatus('running');
+      expect(await screen.findByTestId('script-runs-empty')).toBeInTheDocument();
+      expect(screen.queryByTestId('script-error')).toBeNull();
+      pickStatus('failed');
+      expect(await screen.findByText('host-6')).toBeInTheDocument();
+    });
+
     it('a page read again stays under a notice when that fails, and goes when it is refused', async () => {
       runs.s1![0] = run(1, 'running');
       vi.useFakeTimers({ shouldAdvanceTime: true });

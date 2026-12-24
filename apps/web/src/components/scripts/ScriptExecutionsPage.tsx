@@ -129,6 +129,8 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   const [sites, setSites] = useState<Site[]>([]);
   // The read of the script itself; what the page shows of it is `script`.
   const [scriptRead, setScriptRead] = useState<'loading' | 'ready' | LoadError>('loading');
+  // Once runs were read, their filter and pager stay in reach, also when a page of them is empty or fails.
+  const [hadRuns, setHadRuns] = useState(false);
   const [listFailure, setListFailure] = useState<{ path: string; error: LoadError } | null>(null);
   const listError = listFailure?.path === path ? listFailure.error : null;
   const [selectedExecution, setSelectedExecution] = useState<ScriptExecution | null>(null);
@@ -189,6 +191,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
         setListFailure(null);
       }
       const counted = (data as { pagination?: { total?: unknown } } | null)?.pagination?.total;
+      if (list.length > 0) setHadRuns(true);
       const { status, pageSize } = viewRef.current;
       setRuns({ path: asked, status, pageSize, rows: list, total: typeof counted === 'number' ? counted : list.length });
       // #4767 review: the details modal holds its own snapshot
@@ -430,7 +433,7 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
 
   const scriptFailure = typeof scriptRead === 'object' ? scriptRead : null;
   // Runs that were read stay on screen without the script; with neither, the page is about the script.
-  if (!script && executions.length === 0) {
+  if (!script && !hadRuns) {
     return (
       <RecordState
         id={scriptId}

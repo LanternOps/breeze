@@ -84,11 +84,15 @@ export default function WakeStatusPanel({ policyId }: { policyId: string }) {
     return () => { seq.current += 1; };
   }, [load]);
 
+  // The person can be on another page or state by the time an action ends: read what is on screen then.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
   const mutate = async (key: string, request: () => Promise<Response>, successMessage: string) => {
     setBusy(key);
     try {
       await runAction({ request, errorFallback: t('configurationPolicies.featureTabs.wakeOnLanTab.panel.actionFailed'), successMessage });
-      await load();
+      await loadRef.current();
     } catch (err) {
       if (err instanceof ActionError && err.status === 401) return; // auth redirect handles it
       if (!(err instanceof ActionError)) showToast({ message: t('configurationPolicies.featureTabs.wakeOnLanTab.panel.actionFailed'), type: 'error' });

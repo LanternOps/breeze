@@ -2296,12 +2296,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Falha ao buscar linhas de base",
-      "toggleFailed": "Falha ao alternar linha de base",
-      "genericError": "Ocorreu um erro"
+      "toggleFailed": "Falha ao alternar linha de base"
     },
     "loading": "Carregando linhas de base...",
     "actions": {
-      "tryAgain": "Tentar novamente",
       "newBaseline": "Nova linha de base",
       "edit": "Editar"
     },
@@ -2415,12 +2413,7 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Falha ao buscar resumo de conformidade",
-      "genericError": "Ocorreu um erro"
-    },
-    "loading": "Carregando dados de conformidade...",
-    "actions": {
-      "tryAgain": "Tentar novamente"
+      "fetchFailed": "Falha ao buscar resumo de conformidade"
     },
     "empty": {
       "title": "Ainda não há dados de conformidade",

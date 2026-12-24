@@ -118,6 +118,22 @@ describe('WakeStatusPanel', () => {
       expect(screen.queryByTestId('wake-status-stale')).toBeNull();
     });
 
+    it('an action that ends after the page was turned reads the page on screen', async () => {
+      let allowed!: (r: unknown) => void;
+      m.fetch.mockImplementation((url: string) => {
+        if (String(url).endsWith('/allow')) return new Promise((resolve) => { allowed = resolve; });
+        return Promise.resolve(ok(String(url).includes('page=2') ? page([row({ hostname: 'host-two' })], { total: 50, page: 2 }) : page([row({ consecutiveTimeouts: 3 })], { total: 50 })));
+      });
+      render(<WakeStatusPanel policyId="p1" />);
+      await screen.findByText('host-1');
+      fireEvent.click(screen.getByTestId('wake-allow-dev-1'));
+      fireEvent.click(screen.getByTestId('wake-page-next'));
+      await screen.findByText('host-two');
+      await act(async () => { allowed(ok({})); });
+      expect(screen.getByText('host-two')).toBeTruthy();
+      expect(String(m.fetch.mock.calls.at(-1)![0])).toContain('page=2');
+    });
+
     it('an older answer never replaces a newer one', async () => {
       load(page([row()], { counts: { ready: 1, blocked: 1 } }));
       render(<WakeStatusPanel policyId="p1" />);

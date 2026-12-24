@@ -2296,12 +2296,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossible de récupérer les lignes de base",
-      "toggleFailed": "Impossible de basculer la ligne de base",
-      "genericError": "Une erreur s’est produite"
+      "toggleFailed": "Impossible de basculer la ligne de base"
     },
     "loading": "Chargement des lignes de base...",
     "actions": {
-      "tryAgain": "Réessayer",
       "newBaseline": "Nouvelle base",
       "edit": "Modifier"
     },
@@ -2415,12 +2413,7 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Impossible de récupérer le résumé de conformité",
-      "genericError": "Une erreur s’est produite"
-    },
-    "loading": "Chargement des données de conformité...",
-    "actions": {
-      "tryAgain": "Réessayer"
+      "fetchFailed": "Impossible de récupérer le résumé de conformité"
     },
     "empty": {
       "title": "Aucune donnée de conformité pour l’instant",

@@ -215,6 +215,16 @@ describe('FlowRunPage', () => {
     expect(screen.queryByTestId('flow-run-error')).toBeNull();
   });
 
+  it('a run that is refused after it was shown goes from the screen', async () => {
+    render(<FlowRunPage runId="run-1" />);
+    await screen.findByTestId('flow-run-status');
+    api.getFlowRun.mockRejectedValue(new ActionError('no', 403));
+    api.cancelFlowRun.mockRejectedValue(new ActionError('x', 409, undefined, { error: 'already_terminal' }));
+    await userEvent.setup().click(screen.getByTestId('flow-run-cancel'));
+    expect(await screen.findByTestId('flow-run-forbidden')).toBeTruthy();
+    expect(screen.queryByTestId('flow-run-status')).toBeNull();
+  });
+
   it('a refusal says that access is missing, without Retry', async () => {
     api.getFlowRun.mockRejectedValue(new ActionError('no', 403));
     render(<FlowRunPage runId="run-1" />);

@@ -2296,12 +2296,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Impossibile recuperare le baseline",
-      "toggleFailed": "Impossibile attivare/disattivare la baseline",
-      "genericError": "Si è verificato un errore"
+      "toggleFailed": "Impossibile attivare/disattivare la baseline"
     },
     "loading": "Caricamento baseline...",
     "actions": {
-      "tryAgain": "Riprova",
       "newBaseline": "Nuova baseline",
       "edit": "Modifica"
     },
@@ -2415,12 +2413,7 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Impossibile recuperare il riepilogo di conformità",
-      "genericError": "Si è verificato un errore"
-    },
-    "loading": "Caricamento dati di conformità...",
-    "actions": {
-      "tryAgain": "Riprova"
+      "fetchFailed": "Impossibile recuperare il riepilogo di conformità"
     },
     "empty": {
       "title": "Nessun dato di conformità ancora",

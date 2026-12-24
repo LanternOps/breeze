@@ -2296,12 +2296,10 @@
   "auditBaselinesBaselineList": {
     "messages": {
       "fetchFailed": "Baselines konnten nicht abgerufen werden",
-      "toggleFailed": "Baseline konnte nicht umgeschaltet werden",
-      "genericError": "Es ist ein Fehler aufgetreten"
+      "toggleFailed": "Baseline konnte nicht umgeschaltet werden"
     },
     "loading": "Baselines werden geladen...",
     "actions": {
-      "tryAgain": "Versuchen Sie es erneut",
       "newBaseline": "Neue Baseline",
       "edit": "Bearbeiten"
     },
@@ -2415,16 +2413,11 @@
   },
   "auditBaselinesComplianceDashboard": {
     "messages": {
-      "fetchFailed": "Die Compliance-Zusammenfassung konnte nicht abgerufen werden",
-      "genericError": "Es ist ein Fehler aufgetreten"
-    },
-    "loading": "Compliance-Daten werden geladen...",
-    "actions": {
-      "tryAgain": "Versuchen Sie es erneut"
+      "fetchFailed": "Die Compliance-Zusammenfassung konnte nicht abgerufen werden"
     },
     "empty": {
       "title": "Noch keine Compliance-Daten",
-      "description": "Aktivieren Sie eine Basislinie und warten Sie auf den nächsten Driftauswertungszyklus, um hier Ergebnisse zu sehen.",
+      "description": "Aktivieren Sie eine Baseline und warten Sie auf den nächsten Driftauswertungszyklus, um hier Ergebnisse zu sehen.",
       "action": "Baseline erstellen oder anwenden"
     },
     "cards": {

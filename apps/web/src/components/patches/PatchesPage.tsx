@@ -360,13 +360,14 @@ export default function PatchesPage() {
         : [];
       setRings(normalized);
       setRingsFailure(null);
+      setRingsLoading(false);
     } catch (err) {
       if (seq !== ringsReadSeq.current) return;
       const failure = loadErrorFromThrown(err);
       if (failure?.kind === 'forbidden') setRings([]);
       setRingsFailure(failure);
-    } finally {
-      if (seq === ringsReadSeq.current) setRingsLoading(false);
+      // Null: the session ended. It stays loading until the auth redirect, and never says "none".
+      if (failure) setRingsLoading(false);
     }
   }, []);
 
@@ -478,6 +479,7 @@ export default function PatchesPage() {
           ? { total: reportedTotal, cause: hitPageCap ? 'cap' : 'shifted' }
           : null
       );
+      setPatchesLoading(false);
     } catch (err) {
       if (isStale()) return;
       const failure = loadErrorFromThrown(err);
@@ -487,9 +489,7 @@ export default function PatchesPage() {
         setPatchesIncomplete(null);
       }
       setPatchesFailure(failure);
-    } finally {
-      // A superseded walk must not clear the spinner the newer walk turned on.
-      if (!isStale()) setPatchesLoading(false);
+      if (failure) setPatchesLoading(false); // null: the session ended, as above
     }
   }, [selectedRingId]);
 

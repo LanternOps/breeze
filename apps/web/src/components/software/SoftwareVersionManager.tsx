@@ -294,6 +294,7 @@ export default function SoftwareVersionManager({
       }
       if (!resolvedCatalogId) {
         setVersions([]);
+        setLoading(false);
         return;
       }
       const versionsResponse = await fetchWithAuth(
