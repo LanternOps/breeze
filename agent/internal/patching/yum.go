@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -74,7 +73,7 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 	var problem string
 	output, stderr, runErr := y.run(patchScanTimeout, mgr, "check-update", "-q", yumEveryRepository)
 	updates, err := yumCheckResult(runErr)
-	if _, exited := yumExitCode(runErr); err != nil && exited {
+	if _, exited := commandExitCode(runErr); err != nil && exited {
 		problem = "a package repository could not be read, updates may be missing: " + yumRepositoryProblem(stderr, runErr)
 		output, stderr, runErr = y.run(patchScanTimeout, mgr, "check-update", "-q")
 		updates, err = yumCheckResult(runErr)
@@ -101,24 +100,10 @@ func (y *YumProvider) Scan() ([]AvailablePatch, error) {
 	return patches, nil
 }
 
-// yumExitCode is the exit code of a command that ran to its end; ok is false
-// when it did not start, or was stopped by the timeout or a signal.
-func yumExitCode(err error) (code int, ok bool) {
-	var exit interface {
-		error
-		ExitCode() int
-	}
-	// commandOutputWithTimeout returns a timeout without the exit of the process it stopped.
-	if !errors.As(err, &exit) || exit.ExitCode() < 0 {
-		return 0, false
-	}
-	return exit.ExitCode(), true
-}
-
 // yumCheckResult reads the outcome of check-update, which exits with 100 when
 // updates are available and with 0 when there are none.
 func yumCheckResult(err error) (updates bool, _ error) {
-	if code, ok := yumExitCode(err); ok && code == yumUpdatesAvailable {
+	if code, ok := commandExitCode(err); ok && code == yumUpdatesAvailable {
 		return true, nil
 	}
 	return false, err
@@ -159,8 +144,6 @@ func (y *YumProvider) emptyListProblem(mgr string) string {
 	return ""
 }
 
-var yumURLCredentials = regexp.MustCompile(`://[^/@\s]+@`)
-
 // yumRepositoryProblem is what the command said about its failure, or else err,
 // without the credentials a repository address can carry.
 // yum 3 repeats its lines for every attempt, so each is kept once.
@@ -174,7 +157,7 @@ func yumRepositoryProblem(stderr []byte, err error) string {
 	if len(lines) == 0 {
 		lines = append(lines, err.Error())
 	}
-	return truncatePatchDescription(yumURLCredentials.ReplaceAllString(strings.Join(lines, " "), "://"))
+	return truncatePatchDescription(withoutURLCredentials(strings.Join(lines, " ")))
 }
 
 func parseYumUpdates(output []byte) ([]AvailablePatch, error) {

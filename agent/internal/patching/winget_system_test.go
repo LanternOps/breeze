@@ -483,3 +483,46 @@ func TestSystemGetInstalledCompleteness(t *testing.T) {
 		})
 	}
 }
+
+// For the plain list winget takes a source that failed as a warning: it leaves
+// its results out, says so, and ends with the sentence of a machine that has
+// nothing to upgrade.
+func TestWingetSourceFailureIsNotAnEmptyScan(t *testing.T) {
+	const nothing = "No installed package found matching input criteria.\r\n"
+	const failed = "Failed when searching source; results will not be included: winget\r\n" + nothing
+	provider := func(stdout string) *SystemWingetProvider {
+		return NewSystemWingetProvider(`C:\wg\winget.exe`, func(string, []string, time.Duration) (string, string, int, error) {
+			return stdout, "", -1978335212, nil // 0x8A150014, no package found
+		})
+	}
+
+	p := provider(failed)
+	patches, covered, err := NewPatchManager(p).ScanWithCoverage()
+	if len(patches) != 0 || len(covered) != 0 || err != nil {
+		t.Fatalf("patches = %v, covered = %v, error = %v, want a skipped scan", patches, covered, err)
+	}
+	if _, err := p.Scan(); !errors.Is(err, ErrScanSkipped) {
+		t.Fatalf("error = %v, want %v", err, ErrScanSkipped)
+	}
+	if got := p.LastMachineScanFailure(); got != "winget could not search its source" {
+		t.Fatalf("reason = %q", got)
+	}
+
+	// The refresh of the source failed, and winget goes on with the index it has.
+	// A machine with a table is not affected either.
+	for name, stdout := range map[string]string{
+		"nothing to upgrade": nothing,
+		"older index":        "Failed in attempting to update the source: winget\r\n" + nothing,
+		"table":              "Name    Id               Version  Available Source\n" + strings.Repeat("-", 50) + "\nFirefox Mozilla.Firefox   1.0      2.0       winget\n1 upgrades available.\n",
+	} {
+		if _, covered, err := NewPatchManager(provider(stdout)).ScanWithCoverage(); err != nil || len(covered) != 1 {
+			t.Errorf("%s: covered = %v, error = %v, want a complete scan", name, covered, err)
+		}
+	}
+
+	if _, err := userWingetScan(func(string, []string, time.Duration) (string, string, int, error) {
+		return failed, "", -1978335212, nil
+	}); err == nil {
+		t.Error("the scan in the user's context took a failed source for an empty list")
+	}
+}
