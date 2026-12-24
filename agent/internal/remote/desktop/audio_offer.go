@@ -40,6 +40,14 @@ func negotiateAudio(pc *webrtc.PeerConnection, offer string, canCapture bool) (s
 	return cleaned, track
 }
 
+// A viewer's offer has one section each for the picture, the sound and the data
+// channels, and one BUNDLE group. The rewrite copies from one section to
+// another, so an offer with more than these is not touched.
+const (
+	maxOfferSections = 16 // with the part before any m= line
+	maxOfferBundles  = 4
+)
+
 // cleanAudioOffer rewrites the audio sections of a viewer's offer, so that
 // none of them can end the session: pion fails the whole negotiation for a
 // codec without a mapping, and for a track whose codec was not agreed.
@@ -48,8 +56,11 @@ func negotiateAudio(pc *webrtc.PeerConnection, offer string, canCapture bool) (s
 // has it. pion takes the codecs of a kind from its first section only. Every
 // other audio section becomes a refused one, which the answer refuses too.
 // The other sections stay as they are, unless one has to take over the lead of
-// the bundle.
+// the bundle. An offer over the limits above is returned as it came.
 func cleanAudioOffer(offer string, accept bool) (cleaned string, agreed bool) {
+	if strings.Count(offer, "\nm=") >= maxOfferSections || strings.Count(offer, "\na=group:BUNDLE ") > maxOfferBundles {
+		return offer, false
+	}
 	lines := strings.SplitAfter(offer, "\n")
 	var sections [][]string // the first is the part before any m= line
 	for i, line := range lines {
@@ -186,11 +197,15 @@ func leaveBundle(sections [][]string, refused map[string][]string) {
 		if len(left) < 2 {
 			continue
 		}
-		for j, section := range sections {
-			if mid, _ := sdpAttribute(section, "mid"); mid == left[1] {
-				sections[j] = leadBundle(section, refused[group[1]])
-			}
+		next := func(section []string) bool {
+			mid, _ := sdpAttribute(section, "mid")
+			return mid == left[1]
 		}
+		j := slices.IndexFunc(sections, next)
+		if j < 0 || slices.ContainsFunc(sections[j+1:], next) {
+			continue // no such section, or it is not clear which one leads
+		}
+		sections[j] = leadBundle(sections[j], refused[group[1]])
 	}
 }
 

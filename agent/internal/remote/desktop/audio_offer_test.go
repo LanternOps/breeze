@@ -330,3 +330,40 @@ func TestCleanAudioOffer(t *testing.T) {
 		})
 	}
 }
+
+// The rewrite may not make a large offer out of a small one, whatever is in it.
+func TestCleanAudioOfferDoesNotGrow(t *testing.T) {
+	const size = 65_536 // the most the server passes on
+	head := "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=-\r\nt=0 0\r\n"
+	leader := "m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\n"
+	fill := func(offer, line string, upTo int) string {
+		return offer + strings.Repeat(line, max(0, (upTo-len(offer))/len(line)))
+	}
+	candidate := "a=candidate:1\r\n"
+	for _, tc := range []struct {
+		name      string
+		untouched bool
+		offer     string
+	}{
+		{"the next mid many times", true, fill(
+			fill(head+"a=group:BUNDLE 0 1\r\n"+leader, candidate, size/2), "m=video 9 x 1\r\na=mid:1\r\n", size)},
+		{"the next mid a few times", false, fill(head+"a=group:BUNDLE 0 1\r\n"+
+			strings.Repeat("m=video 9 x 1\r\na=mid:1\r\n", maxOfferSections-2)+leader, candidate, size)},
+		{"many groups", true, fill(head, "a=group:BUNDLE 0 1\r\n", size/2) +
+			fill(leader, candidate, size/2-100) + "m=video 9 x 1\r\na=mid:1\r\n"},
+		{"many audio sections", true, fill(head+"a=group:BUNDLE 0 1\r\n", "m=audio 9 x 1\r\n", size)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, agreed := cleanAudioOffer(tc.offer, true)
+			if agreed {
+				t.Error("sound was agreed on")
+			}
+			if len(got) > len(tc.offer)+1000 {
+				t.Errorf("%d bytes became %d", len(tc.offer), len(got))
+			}
+			if tc.untouched && got != tc.offer {
+				t.Error("an offer over the limits was rewritten")
+			}
+		})
+	}
+}
