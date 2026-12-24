@@ -35,7 +35,7 @@ describe('withStructuredAgentResult', () => {
     });
 
   it('reads the redacted output it is given, not the raw one', () => {
-    expect(withStructuredAgentResult('snmp_poll', data, '{"a":"[REDACTED]"}').result).toEqual({ a: '[REDACTED]' });
+    expect(withStructuredAgentResult<{ status: string; stdout: string; result?: unknown }>('snmp_poll', data, '{"a":"[REDACTED]"}').result).toEqual({ a: '[REDACTED]' });
   });
 
   it.each([
