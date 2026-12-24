@@ -220,6 +220,7 @@
       "pending": "Beklemede",
       "running": "Çalışıyor",
       "timeout": "Zaman Aşımı",
+      "cancelled": "İptal edildi",
       "unknown": "Bilinmiyor"
     },
     "table": {

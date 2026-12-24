@@ -220,6 +220,7 @@
       "pending": "Pendente",
       "running": "Em execução",
       "timeout": "Tempo esgotado",
+      "cancelled": "Cancelada",
       "unknown": "Desconhecido"
     },
     "table": {
