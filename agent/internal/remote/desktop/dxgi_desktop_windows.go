@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"log/slog"
@@ -366,6 +367,13 @@ func (c *dxgiCapturer) checkDesktopSwitch() bool {
 	}
 	return true
 }
+
+// errSecureDesktopShown is why a capturer starts on the GDI fallback although
+// nobody tried DXGI.
+var errSecureDesktopShown = errors.New("a secure desktop is shown")
+
+// onSecureDesktop is a variable for tests.
+var onSecureDesktop = OnSecureInputDesktop
 
 // noteDesktopCheckLocked tells the session what a desktop check found, if it
 // has to know. The start on the fallback counts for one check only: each signal
