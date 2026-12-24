@@ -838,7 +838,7 @@
       "recheck_other": "Ricontrollare {{apps}} su {{count}} dispositivi?",
       "dismiss_one": "Ignorare l’avviso su {{apps}} per {{count}} dispositivo?",
       "dismiss_other": "Ignorare gli avvisi su {{apps}} per {{count}} dispositivi?",
-      "reinstallNote": "Ogni dispositivo riottiene la versione che aveva prima dell’aggiornamento.",
+      "reinstallNote": "Ogni dispositivo riottiene la versione che aveva prima dell’aggiornamento. L’app viene installata in background; su un dispositivo offline, non appena torna online.",
       "choose": "A un dispositivo selezionato manca più di un’app. Scegli le app:",
       "chooseFirst": "Scegli almeno un’app.",
       "reading": "Lettura delle app mancanti…",
@@ -850,7 +850,7 @@
       "closed_one": "A {{count}} dispositivo non manca più alcuna app.",
       "closed_other": "A {{count}} dispositivi non manca più alcuna app.",
       "noPrevious": "Esclusa perché la versione precedente all’aggiornamento non è nota: {{names}}. Apri il dispositivo per installare l’ultima versione.",
-      "sent": "Esclusa perché già inviata da questa pagina: {{names}}. Il dispositivo segnalerà il risultato."
+      "sent": "Esclusa perché già inviata da questa pagina: {{names}}. Il dispositivo segnalerà il risultato. Per inviarla di nuovo, ricarica questa pagina."
     },
     "result": {
       "reinstall_one": "Reinstallazione in coda su {{count}} dispositivo. Il dispositivo segnalerà il risultato.",
@@ -893,7 +893,9 @@
       "notOpen": "Questo avviso è già chiuso.",
       "previousVersionUnknown": "La versione che il dispositivo aveva prima dell'aggiornamento non è nota. Installa invece l'ultima versione.",
       "failed": "Azione non riuscita. Riprova.",
-      "unknown": "Non è arrivata alcuna risposta, quindi l’azione potrebbe essere già stata eseguita. Controlla il dispositivo prima di riprovare."
+      "unknown": "Non è arrivata alcuna risposta, quindi l’azione potrebbe essere già stata eseguita. Controlla il dispositivo prima di riprovare.",
+      "alreadyQueued": "Una reinstallazione o un ricontrollo precedente di questa app non è ancora terminato sul dispositivo. Attendi il risultato.",
+      "notSent": "Non inviato, perché al momento non è stato possibile rinnovare la sessione. L’accesso è ancora attivo: riprova tra poco."
     },
     "refreshFailed": "Impossibile aggiornare questo elenco. Quanto mostrato potrebbe non essere aggiornato."
   },
@@ -966,7 +968,7 @@
     "chipUnnamed": "Manca una patch",
     "scopeAll": "Sono elencati solo i dispositivi a cui manca questa patch, di tutte le organizzazioni.",
     "scopeOrg": "Sono elencati solo i dispositivi di {{org}}. Per vederne altri, cambia organizzazione nell’intestazione.",
-    "installNote": "«{{action}}» installa tutte le patch approvate previste per un dispositivo, non solo questa.",
+    "installNote": "«{{action}}» installa tutte le patch approvate previste per un dispositivo, non solo questa. Questa patch viene installata solo se è approvata.",
     "showAll": "Mostra tutti i dispositivi",
     "empty": "Questa patch non manca più a nessun dispositivo.",
     "emptyOrg": "Questa patch non manca a nessun dispositivo di {{org}}.",

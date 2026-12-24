@@ -838,7 +838,7 @@
       "recheck_other": "Verificar novamente {{apps}} em {{count}} dispositivos?",
       "dismiss_one": "Dispensar o alerta sobre {{apps}} em {{count}} dispositivo?",
       "dismiss_other": "Dispensar os alertas sobre {{apps}} em {{count}} dispositivos?",
-      "reinstallNote": "Cada dispositivo recebe de volta a versão que tinha antes da atualização.",
+      "reinstallNote": "Cada dispositivo recebe de volta a versão que tinha antes da atualização. O app é instalado em segundo plano; em um dispositivo offline, assim que ele voltar a ficar online.",
       "choose": "Falta mais de um app em um dispositivo selecionado. Escolha os apps:",
       "chooseFirst": "Escolha pelo menos um app.",
       "reading": "Verificando quais apps estão ausentes…",
@@ -850,7 +850,7 @@
       "closed_one": "Em {{count}} dispositivo não falta mais nenhum app.",
       "closed_other": "Em {{count}} dispositivos não falta mais nenhum app.",
       "noPrevious": "Fora porque a versão anterior à atualização não é conhecida: {{names}}. Abra o dispositivo para instalar a mais recente.",
-      "sent": "Fora porque já foi enviado desta página: {{names}}. O dispositivo informará o resultado."
+      "sent": "Fora porque já foi enviado desta página: {{names}}. O dispositivo informará o resultado. Para enviar novamente, recarregue esta página."
     },
     "result": {
       "reinstall_one": "Reinstalação na fila em {{count}} dispositivo. O dispositivo informará o resultado.",
@@ -893,7 +893,9 @@
       "notOpen": "Este alerta já está fechado.",
       "previousVersionUnknown": "A versão que o dispositivo tinha antes da atualização não é conhecida. Instale a mais recente.",
       "failed": "A ação falhou. Tente novamente.",
-      "unknown": "Nenhuma resposta chegou, então a ação pode já ter sido feita. Verifique o dispositivo antes de tentar novamente."
+      "unknown": "Nenhuma resposta chegou, então a ação pode já ter sido feita. Verifique o dispositivo antes de tentar novamente.",
+      "alreadyQueued": "Uma reinstalação ou verificação anterior deste app ainda não terminou no dispositivo. Aguarde o resultado.",
+      "notSent": "Não enviado, porque sua sessão não pôde ser renovada agora. Você continua conectado: tente novamente em instantes."
     },
     "refreshFailed": "Não foi possível atualizar esta lista. O que é exibido pode estar desatualizado."
   },
@@ -966,7 +968,7 @@
     "chipUnnamed": "Falta um patch",
     "scopeAll": "A lista mostra apenas os dispositivos sem este patch, de todas as organizações.",
     "scopeOrg": "A lista mostra apenas dispositivos de {{org}}. Para ver outros, mude a organização no cabeçalho.",
-    "installNote": "“{{action}}” instala todos os patches aprovados previstos para um dispositivo, não apenas este.",
+    "installNote": "“{{action}}” instala todos os patches aprovados previstos para um dispositivo, não apenas este. Este patch só é instalado se estiver aprovado.",
     "showAll": "Mostrar todos os dispositivos",
     "empty": "Este patch não falta mais em nenhum dispositivo.",
     "emptyOrg": "Este patch não falta em nenhum dispositivo de {{org}}.",

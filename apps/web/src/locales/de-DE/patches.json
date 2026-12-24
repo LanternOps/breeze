@@ -838,7 +838,7 @@
       "recheck_other": "{{apps}} auf {{count}} Geräten erneut prüfen?",
       "dismiss_one": "Warnung zu {{apps}} auf {{count}} Gerät verwerfen?",
       "dismiss_other": "Warnungen zu {{apps}} auf {{count}} Geräten verwerfen?",
-      "reinstallNote": "Jedes Gerät erhält die Version zurück, die es vor dem Update hatte.",
+      "reinstallNote": "Jedes Gerät erhält die Version zurück, die es vor dem Update hatte. Die App wird im Hintergrund installiert, auf einem Offline-Gerät, sobald es wieder online ist.",
       "choose": "Auf einem ausgewählten Gerät fehlt mehr als eine App. Wählen Sie die Apps aus:",
       "chooseFirst": "Wählen Sie mindestens eine App aus.",
       "reading": "Fehlende Apps werden ermittelt …",
@@ -850,7 +850,7 @@
       "closed_one": "Auf {{count}} Gerät fehlt keine App mehr.",
       "closed_other": "Auf {{count}} Geräten fehlt keine App mehr.",
       "noPrevious": "Ausgelassen, weil die Version vor dem Update nicht bekannt ist: {{names}}. Öffnen Sie das Gerät, um die neueste Version zu installieren.",
-      "sent": "Ausgelassen, weil bereits von dieser Seite gesendet: {{names}}. Das Gerät meldet das Ergebnis."
+      "sent": "Ausgelassen, weil bereits von dieser Seite gesendet: {{names}}. Das Gerät meldet das Ergebnis. Um es erneut zu senden, laden Sie diese Seite neu."
     },
     "result": {
       "reinstall_one": "Neuinstallation auf {{count}} Gerät in die Warteschlange gestellt. Das Gerät meldet das Ergebnis.",
@@ -893,7 +893,9 @@
       "notOpen": "Diese Warnung ist bereits geschlossen.",
       "previousVersionUnknown": "Die Version vor dem Update ist nicht bekannt. Installieren Sie stattdessen die neueste Version.",
       "failed": "Die Aktion ist fehlgeschlagen. Versuchen Sie es erneut.",
-      "unknown": "Es kam keine Antwort, die Aktion wurde möglicherweise bereits ausgeführt. Prüfen Sie das Gerät, bevor Sie es erneut versuchen."
+      "unknown": "Es kam keine Antwort, die Aktion wurde möglicherweise bereits ausgeführt. Prüfen Sie das Gerät, bevor Sie es erneut versuchen.",
+      "alreadyQueued": "Eine frühere Neuinstallation oder erneute Prüfung dieser App ist auf dem Gerät noch nicht abgeschlossen. Warten Sie auf das Ergebnis.",
+      "notSent": "Nicht gesendet, weil Ihre Sitzung gerade nicht erneuert werden konnte. Sie sind weiterhin angemeldet: Versuchen Sie es gleich noch einmal."
     },
     "refreshFailed": "Diese Liste konnte nicht aktualisiert werden. Die Anzeige ist möglicherweise veraltet."
   },
@@ -966,7 +968,7 @@
     "chipUnnamed": "Ein Patch fehlt",
     "scopeAll": "Es werden nur Geräte aufgelistet, denen dieser Patch fehlt, aus allen Organisationen.",
     "scopeOrg": "Es werden nur Geräte von {{org}} aufgelistet. Um andere zu sehen, wechseln Sie die Organisation in der Kopfzeile.",
-    "installNote": "„{{action}}“ installiert alle freigegebenen Patches, die für ein Gerät anstehen, nicht nur diesen.",
+    "installNote": "„{{action}}“ installiert alle freigegebenen Patches, die für ein Gerät anstehen, nicht nur diesen. Dieser Patch wird nur installiert, wenn er freigegeben ist.",
     "showAll": "Alle Geräte anzeigen",
     "empty": "Dieser Patch fehlt auf keinem Gerät mehr.",
     "emptyOrg": "Dieser Patch fehlt auf keinem Gerät von {{org}}.",

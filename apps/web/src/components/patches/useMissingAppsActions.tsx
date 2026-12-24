@@ -7,7 +7,7 @@
  * may be older than the device. So each device's open records are read when an
  * action is chosen, and the question is about those. A request is sent once per
  * record, one after another; one that got no answer is never sent again from
- * this page, as the server queues every one it receives.
+ * this page, as the server refuses a second one only until the first has finished.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -260,7 +260,7 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
         }
         if (outcome.kind === 'failed') {
           failed(outcome.reason, item);
-          if (outcome.status === 403 && (outcome.code === 'MFA_REQUIRED' || outcome.shown)) refused = outcome.reason;
+          if (outcome.stop) refused = outcome.reason;
           continue;
         }
         next[outcome.kind].push(item);

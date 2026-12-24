@@ -838,7 +838,7 @@
       "recheck_other": "{{apps}}, {{count}} cihazda yeniden denetlensin mi?",
       "dismiss_one": "{{count}} cihazdaki {{apps}} uyarısı yoksayılsın mı?",
       "dismiss_other": "{{count}} cihazdaki {{apps}} uyarıları yoksayılsın mı?",
-      "reinstallNote": "Her cihaz, güncellemeden önceki sürümünü geri alır.",
+      "reinstallNote": "Her cihaz, güncellemeden önceki sürümünü geri alır. Uygulama arka planda yüklenir; çevrimdışı bir cihazda, cihaz yeniden çevrimiçi olduğunda.",
       "choose": "Seçilen bir cihazda birden fazla uygulama eksik. Uygulamaları seçin:",
       "chooseFirst": "En az bir uygulama seçin.",
       "reading": "Eksik uygulamalar okunuyor…",
@@ -850,7 +850,7 @@
       "closed_one": "{{count}} cihazda artık eksik uygulama yok.",
       "closed_other": "{{count}} cihazda artık eksik uygulama yok.",
       "noPrevious": "Güncellemeden önceki sürüm bilinmediği için dışarıda bırakıldı: {{names}}. En son sürümü yüklemek için cihazı açın.",
-      "sent": "Bu sayfadan zaten gönderildiği için dışarıda bırakıldı: {{names}}. Cihaz sonucu bildirecek."
+      "sent": "Bu sayfadan zaten gönderildiği için dışarıda bırakıldı: {{names}}. Cihaz sonucu bildirecek. Yeniden göndermek için bu sayfayı yeniden yükleyin."
     },
     "result": {
       "reinstall_one": "Yeniden yükleme {{count}} cihazda sıraya alındı. Cihaz sonucu bildirecek.",
@@ -893,7 +893,9 @@
       "notOpen": "Bu uyarı zaten kapatıldı.",
       "previousVersionUnknown": "Cihazın güncellemeden önceki sürümü bilinmiyor. Bunun yerine en son sürümü yükleyin.",
       "failed": "İşlem başarısız oldu. Yeniden deneyin.",
-      "unknown": "Yanıt gelmedi; işlem zaten yapılmış olabilir. Yeniden denemeden önce cihazı denetleyin."
+      "unknown": "Yanıt gelmedi; işlem zaten yapılmış olabilir. Yeniden denemeden önce cihazı denetleyin.",
+      "alreadyQueued": "Bu uygulamanın önceki yeniden yükleme veya yeniden denetleme işlemi cihazda henüz bitmedi. Sonucu bekleyin.",
+      "notSent": "Oturumunuz şu anda yenilenemediği için gönderilmedi. Oturumunuz hâlâ açık: Biraz sonra yeniden deneyin."
     },
     "refreshFailed": "Bu liste yenilenemedi. Gösterilenler güncel olmayabilir."
   },
@@ -966,7 +968,7 @@
     "chipUnnamed": "Bir yama eksik",
     "scopeAll": "Yalnızca bu yaması eksik olan cihazlar, tüm kuruluşlardan listelenir.",
     "scopeOrg": "Yalnızca {{org}} cihazları listelenir. Diğerlerini görmek için üst bölümdeki kuruluşu değiştirin.",
-    "installNote": "“{{action}}” yalnızca bu yamayı değil, cihazın sırası gelen tüm onaylı yamalarını yükler.",
+    "installNote": "“{{action}}” yalnızca bu yamayı değil, cihazın sırası gelen tüm onaylı yamalarını yükler. Bu yama yalnızca onaylıysa yüklenir.",
     "showAll": "Tüm cihazları göster",
     "empty": "Bu yama artık hiçbir cihazda eksik değil.",
     "emptyOrg": "Bu yama {{org}} cihazlarının hiçbirinde eksik değil.",

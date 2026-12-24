@@ -254,6 +254,14 @@ describe('BrokenInstallBanner stale state', () => {
     expect(api.list).toHaveBeenCalledTimes(2);
   });
 
+  it('a repair that was never sent, as the session could not be renewed, can be tried again at once', async () => {
+    api.repair.mockRejectedValue(Object.assign(new Error('session'), { name: 'AuthRefreshUnavailableError' }));
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-reinstall-r1'));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ type: 'error', message: expect.stringContaining('You are still signed in') }));
+    await waitFor(() => expect(screen.getByTestId('broken-install-reinstall-r1')).toBeEnabled());
+  });
+
   it('says to turn on two-factor sign-in on a 403 MFA_REQUIRED', async () => {
     api.recheck.mockResolvedValue(refuse(403, { error: 'MFA required', code: 'MFA_REQUIRED' }));
     render(<BrokenInstallBanner deviceId="d1" />);

@@ -96,6 +96,12 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
     void loadPage(1);
   };
 
+  // The popover is the last element of the page: with the focus left on the number, the keyboard would
+  // have to pass every row below it to reach the names and the link.
+  useEffect(() => {
+    if (open) popoverRef.current?.focus({ preventScroll: true });
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onMouseDown = (event: MouseEvent) => {
@@ -104,8 +110,8 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
       requestRef.current++;
       setOpen(false);
     };
-    // On the document, not the popover: focus stays on the trigger after a
-    // click, and Escape should close it from there too.
+    // On the document, not the popover: Escape should close it also after the
+    // focus went elsewhere, such as from a "load more" that is gone.
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') close();
     };
@@ -164,10 +170,11 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices, t
         <div
           ref={popoverRef}
           role="dialog"
+          tabIndex={-1}
           aria-label={t('patchList.outstandingDevices.heading', { title: patchTitle })}
           data-testid="patch-devices-popover"
           style={style}
-          className="z-50 w-72 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+          className="z-50 w-72 rounded-md border bg-popover p-3 text-sm text-popover-foreground shadow-md focus:outline-hidden"
         >
           <p className="mb-2 text-xs font-semibold text-muted-foreground">
             {t('patchList.outstandingDevices.heading', { title: patchTitle })}

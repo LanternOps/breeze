@@ -32,6 +32,7 @@ import { deviceRoutes } from '../../routes/devices';
 import { filterRoutes } from '../../routes/filters';
 import { groupRoutes } from '../../routes/groups';
 import { patchRoutes } from '../../routes/patches';
+import { updateRingRoutes } from '../../routes/updateRings';
 import { createAccessToken } from '../../services/jwt';
 import { insertDevices, insertManualAssets, insertNetworkAssets, listQuery, seedTwoPartners, type TwoPartners } from './deviceListQuery.fixtures';
 
@@ -41,6 +42,7 @@ const app = new Hono();
 app.route('/devices', deviceRoutes);
 app.use('/patches/*', authMiddleware);
 app.route('/patches', patchRoutes);
+app.route('/update-rings', updateRingRoutes);
 app.route('/filters', filterRoutes);
 app.route('/groups', groupRoutes);
 
@@ -195,6 +197,51 @@ describe('devices missing one patch: the number and the list', () => {
       .returning({ id: patchPolicies.id });
     await getTestDb().insert(patchApprovals).values({ partnerId: f.p1.id, patchId: w.otherPatch, ringId: ring!.id, status: 'approved', approvedAt: new Date() });
     expect(await listed(send, missingQuery(w.patchId, { include: include({ ringId: ring!.id }) }))).toEqual([w.a1, w.a1Offline, w.a2, w.b1].sort());
+  });
+
+  runDb('the number on an update ring\'s own list is the same', async () => {
+    const { f } = w;
+    const [ring] = await getTestDb().insert(patchPolicies).values({ partnerId: f.p1.id, kind: 'ring', name: `Ring ${randomUUID().slice(0, 6)}` })
+      .returning({ id: patchPolicies.id });
+    const send = await client({ scope: 'partner', partnerId: f.p1.id });
+    for (const [org, expected] of [['', 4], [`&orgId=${f.p1.orgA}`, 3]] as const) {
+      const body = await json<{ data: Array<{ id: string; outstandingDeviceCount: number }> }>(
+        await send('GET', `/update-rings/${ring!.id}/patches?limit=100${org}`));
+      expect(body.data.find((row) => row.id === w.patchId)?.outstandingDeviceCount, org).toBe(expected);
+    }
+  });
+
+  runDb('a quarantined device that needs the patch is in the number, the names and the list', async () => {
+    const { f } = w;
+    const [quarantined] = await insertDevices([
+      { orgId: f.p1.orgA, siteId: f.p1.siteA1, osType: 'windows', hostname: 'm-quarantined', status: 'quarantined' },
+    ]);
+    await report(w.patchId, quarantined!, f.p1.orgA);
+    const send = await client({ scope: 'partner', partnerId: f.p1.id });
+    const list = await listed(send, missingQuery(w.patchId));
+    expect(list).toEqual([w.a1, w.a1Offline, w.a2, w.b1, quarantined!].sort());
+    expect(await numberAndNames(send, w.patchId)).toEqual({ count: 5, ids: list, total: 5 });
+  });
+
+  runDb('a decision about the patch changes neither: the devices still miss it until they report it installed', async () => {
+    const { f } = w;
+    const send = await client({ scope: 'partner', partnerId: f.p1.id });
+    const all = [w.a1, w.a1Offline, w.a2, w.b1].sort();
+    const same = async (name: string, expected: string[]) => {
+      expect(await listed(send, missingQuery(w.patchId)), name).toEqual(expected);
+      expect(await numberAndNames(send, w.patchId), name).toEqual({ count: expected.length, ids: expected, total: expected.length });
+    };
+    const decision = { partnerId: f.p1.id, patchId: w.patchId, ringId: null };
+    await getTestDb().insert(patchApprovals).values({ ...decision, status: 'rejected' });
+    await same('declined', all);
+    await getTestDb().update(patchApprovals).set({ status: 'deferred', deferUntil: null }).where(eq(patchApprovals.patchId, w.patchId));
+    await same('deferred without a date', all);
+    await getTestDb().update(patchApprovals).set({ status: 'approved', approvedAt: new Date() }).where(eq(patchApprovals.patchId, w.patchId));
+    await same('approved', all);
+    // Installed since, or gone from a later scan: the row says so and the device leaves both.
+    await getTestDb().update(devicePatches).set({ status: 'installed' }).where(eq(devicePatches.deviceId, w.a1));
+    await getTestDb().update(devicePatches).set({ status: 'missing' }).where(eq(devicePatches.deviceId, w.a2));
+    await same('installed on one, gone from another', [w.a1Offline, w.b1].sort());
   });
 
   runDb('a patch installed everywhere or unknown lists no device', async () => {

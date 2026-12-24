@@ -78,6 +78,8 @@ describe('the compliance list for one patch', () => {
     for (const query of server.queries) expect(query.filter).toEqual({ operator: 'AND', conditions: [LOCK(PATCH)] });
     expect(server.queries[0].include).toEqual([{ name: 'patch', args: {} }]);
     await waitFor(() => expect(within(section()).getByRole('heading').textContent).toBe('Devices missing Edge 131'));
+    // "Install patches" installs what is approved; the named patch may not be.
+    expect(section().textContent).toContain('This patch is installed only if it is approved.');
     const position = section().compareDocumentPosition(screen.getByTestId(`${LIST}-table`));
     expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The field exists in this list only: no link that would drop the filter.

@@ -97,7 +97,7 @@ export default function BrokenInstallBanner({ deviceId }: { deviceId: string }) 
           // The app's name when the record has one (#14618); the winget id then shows beneath it.
           const displayName = record.displayName?.trim() || null;
           const name = brokenInstallName(record);
-          // Any request in flight disables every button: the server de-duplicates nothing.
+          // Any request in flight disables every button: nothing is sent twice from here.
           const rowBusy = busy !== null;
           const actionsDisabled = rowBusy || queued.has(record.id);
           const btn =

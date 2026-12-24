@@ -838,7 +838,7 @@
       "recheck_other": "Re-check {{apps}} on {{count}} devices?",
       "dismiss_one": "Dismiss the alert about {{apps}} on {{count}} device?",
       "dismiss_other": "Dismiss the alerts about {{apps}} on {{count}} devices?",
-      "reinstallNote": "Each device gets back the version it had before the update.",
+      "reinstallNote": "Each device gets back the version it had before the update. The app is installed in the background, on an offline device as soon as it is back online.",
       "choose": "A selected device is missing more than one app. Choose the apps:",
       "chooseFirst": "Choose at least one app.",
       "reading": "Reading which apps are missing…",
@@ -850,7 +850,7 @@
       "closed_one": "{{count}} device is no longer missing an app.",
       "closed_other": "{{count}} devices are no longer missing an app.",
       "noPrevious": "Left out because the version before the update is not known: {{names}}. Open the device to install the latest version.",
-      "sent": "Left out because it was already sent from this page: {{names}}. The device will report the result."
+      "sent": "Left out because it was already sent from this page: {{names}}. The device will report the result. To send it again, reload this page."
     },
     "result": {
       "reinstall_one": "Reinstall queued on {{count}} device. The device will report the result.",
@@ -893,7 +893,9 @@
       "notOpen": "This alert is already closed.",
       "previousVersionUnknown": "The version this device had before the update is not known. Install the latest version instead.",
       "failed": "The action failed. Try again.",
-      "unknown": "No answer came back, so this may have been done already. Check the device before you try again."
+      "unknown": "No answer came back, so this may have been done already. Check the device before you try again.",
+      "alreadyQueued": "An earlier reinstall or re-check of this app has not finished on the device yet. Wait for its result.",
+      "notSent": "Not sent, because your session could not be renewed just now. You are still signed in: try again in a moment."
     },
     "refreshFailed": "Could not refresh this list. What is shown may be out of date."
   },
@@ -966,7 +968,7 @@
     "chipUnnamed": "Missing one patch",
     "scopeAll": "Only the devices missing this patch are listed, from all organizations.",
     "scopeOrg": "Only devices of {{org}} are listed. To see others, change the organization in the header.",
-    "installNote": "“{{action}}” installs all approved patches a device is due, not only this one.",
+    "installNote": "“{{action}}” installs all approved patches a device is due, not only this one. This patch is installed only if it is approved.",
     "showAll": "Show all devices",
     "empty": "No device is missing this patch any more.",
     "emptyOrg": "No device of {{org}} is missing this patch.",

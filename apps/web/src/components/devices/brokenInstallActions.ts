@@ -2,9 +2,9 @@
  * What can be done about an app a winget update left missing, for the device
  * page's banner (`BrokenInstallBanner`) and the Patches page's Missing apps
  * list: which actions a record takes, the request of each, and the words for
- * its answers. The server de-duplicates nothing, so an answer that does not say
- * whether the action ran is told apart from a failure: the caller must not
- * offer that action again.
+ * its answers. An answer that does not say whether the action ran is told apart
+ * from a failure: the caller must not offer that action again. The server refuses
+ * a second repair or re-check only while the first has not finished.
  */
 import type { TFunction } from 'i18next';
 import {
@@ -14,6 +14,7 @@ import {
   type BrokenInstall,
 } from '@/lib/api/brokenInstalls';
 import { ActionError, runAction } from '@/lib/runAction';
+import { sessionMayReturn, wasNeverSent } from '@/lib/neverSent';
 import { dispatchTrustDenied, isTrustDenial } from '@/lib/trustProbation';
 import { isUnknownOutcome, requireApiAnswer } from '@/lib/unknownOutcome';
 
@@ -49,6 +50,7 @@ function send(deviceId: string, recordId: string, action: BrokenInstallAction): 
 
 function refusal(code: string, t: T): string | undefined {
   switch (code) {
+    case 'already_queued': return t('patches:brokenInstall.errors.alreadyQueued');
     case 'agent_too_old': return t('patches:brokenInstall.errors.agentTooOld');
     case 'MFA_REQUIRED': return t('patches:brokenInstall.errors.mfaRequired');
     case 'not_open': return t('patches:brokenInstall.errors.notOpen');
@@ -63,8 +65,11 @@ export type BrokenInstallOutcome =
   | { kind: 'signedOut' }
   /** No answer that says so either way: it may have been done. */
   | { kind: 'unknown' }
-  /** `shown`: the page already tells the user why (the partner's trial restriction). */
-  | { kind: 'failed'; reason: string; status: number; code?: string; shown: boolean };
+  /**
+   * `shown`: the page already tells the user why (the partner's trial restriction).
+   * `stop`: the session was refused, not the device, so another request would fail the same way.
+   */
+  | { kind: 'failed'; reason: string; status: number; code?: string; shown: boolean; stop: boolean };
 
 /** Sends one action for one record, once, and says what came of it. Shows nothing: the caller tells the user. */
 export async function runBrokenInstallAction(
@@ -74,9 +79,17 @@ export async function runBrokenInstallAction(
   t: T,
 ): Promise<BrokenInstallOutcome> {
   let unknown = false;
+  let notSent: unknown;
   try {
     await runAction({
-      request: () => send(deviceId, record.id, action),
+      request: async () => {
+        try {
+          return await send(deviceId, record.id, action);
+        } catch (err) {
+          if (wasNeverSent(err)) notSent = err;
+          throw err;
+        }
+      },
       errorFallback: t('patches:brokenInstall.errors.failed'),
       friendly: (code) => refusal(code, t),
       parseSuccess: requireApiAnswer,
@@ -93,9 +106,15 @@ export async function runBrokenInstallAction(
       return { kind: 'unknown' };
     }
     if (err.status === 401) return { kind: 'signedOut' };
+    if (notSent !== undefined) {
+      return sessionMayReturn(notSent)
+        ? { kind: 'failed', reason: t('patches:brokenInstall.errors.notSent'), status: 0, shown: false, stop: true }
+        : { kind: 'signedOut' };
+    }
     if (unknown) return { kind: 'unknown' };
     const shown = err.status === 403 && isTrustDenial(err.body) && dispatchTrustDenied(err.body);
-    return { kind: 'failed', reason: err.message, status: err.status, code: err.code, shown };
+    const stop = shown || (err.status === 403 && err.code === 'MFA_REQUIRED');
+    return { kind: 'failed', reason: err.message, status: err.status, code: err.code, shown, stop };
   }
 }
 

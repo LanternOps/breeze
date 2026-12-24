@@ -759,6 +759,27 @@ describe('PatchList outstanding devices column (#8728)', () => {
     window.history.replaceState(null, '', '/patches');
   });
 
+  it('takes the keyboard focus when it opens, and Escape gives it back to the number', async () => {
+    render(
+      <PatchList
+        patches={[makePatch({ id: PATCH_ID, outstandingDeviceCount: 1 }), makePatch({ id: 'p-other', outstandingDeviceCount: 1 })]}
+        loadPatchDevices={vi.fn().mockResolvedValue({ devices: [device(1)], total: 1 })}
+      />
+    );
+    const trigger = within(screen.getByTestId('responsive-table-desktop')).getByTestId(`patch-row-${PATCH_ID}-devices`);
+    trigger.focus();
+    fireEvent.click(trigger);
+    const popover = await screen.findByTestId('patch-devices-popover');
+    // It is the last element of the page: left on the number, the next Tab would go to the next row.
+    expect(document.activeElement).toBe(popover);
+    await within(popover).findByText('host-1');
+    expect(document.activeElement).toBe(popover);
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('patch-devices-popover')).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+  });
+
   it('shows an error with a retry when loading fails', async () => {
     const loadPatchDevices = vi.fn()
       .mockRejectedValueOnce(new Error('boom'))

@@ -838,7 +838,7 @@
       "recheck_other": "¿Volver a comprobar {{apps}} en {{count}} dispositivos?",
       "dismiss_one": "¿Descartar la alerta sobre {{apps}} en {{count}} dispositivo?",
       "dismiss_other": "¿Descartar las alertas sobre {{apps}} en {{count}} dispositivos?",
-      "reinstallNote": "Cada dispositivo recupera la versión que tenía antes de la actualización.",
+      "reinstallNote": "Cada dispositivo recupera la versión que tenía antes de la actualización. La app se instala en segundo plano; en un dispositivo sin conexión, en cuanto vuelva a estar en línea.",
       "choose": "A un dispositivo seleccionado le falta más de una app. Elija las apps:",
       "chooseFirst": "Elija al menos una app.",
       "reading": "Comprobando qué apps faltan…",
@@ -850,7 +850,7 @@
       "closed_one": "A {{count}} dispositivo ya no le falta ninguna app.",
       "closed_other": "A {{count}} dispositivos ya no les falta ninguna app.",
       "noPrevious": "Se omite porque no se conoce la versión anterior a la actualización: {{names}}. Abra el dispositivo para instalar la más reciente.",
-      "sent": "Se omite porque ya se envió desde esta página: {{names}}. El dispositivo informará el resultado."
+      "sent": "Se omite porque ya se envió desde esta página: {{names}}. El dispositivo informará el resultado. Para volver a enviarlo, vuelva a cargar esta página."
     },
     "result": {
       "reinstall_one": "Reinstalación en cola en {{count}} dispositivo. El dispositivo informará el resultado.",
@@ -893,7 +893,9 @@
       "notOpen": "Esta alerta ya está cerrada.",
       "previousVersionUnknown": "No se conoce la versión que tenía el dispositivo antes de la actualización. Instale la más reciente.",
       "failed": "La acción falló. Inténtelo de nuevo.",
-      "unknown": "No llegó ninguna respuesta, así que es posible que la acción ya se haya realizado. Compruebe el dispositivo antes de intentarlo de nuevo."
+      "unknown": "No llegó ninguna respuesta, así que es posible que la acción ya se haya realizado. Compruebe el dispositivo antes de intentarlo de nuevo.",
+      "alreadyQueued": "Una reinstalación o comprobación anterior de esta app todavía no ha terminado en el dispositivo. Espere el resultado.",
+      "notSent": "No se envió porque la sesión no se pudo renovar en este momento. Su sesión sigue iniciada: inténtelo de nuevo en un momento."
     },
     "refreshFailed": "No se pudo actualizar esta lista. Lo que se muestra puede estar desactualizado."
   },
@@ -966,7 +968,7 @@
     "chipUnnamed": "Falta un parche",
     "scopeAll": "Solo se muestran los dispositivos a los que les falta este parche, de todas las organizaciones.",
     "scopeOrg": "Solo se muestran dispositivos de {{org}}. Para ver otros, cambie la organización en el encabezado.",
-    "installNote": "“{{action}}” instala todos los parches aprobados que le corresponden a un dispositivo, no solo este.",
+    "installNote": "“{{action}}” instala todos los parches aprobados que le corresponden a un dispositivo, no solo este. Este parche solo se instala si está aprobado.",
     "showAll": "Mostrar todos los dispositivos",
     "empty": "Este parche ya no le falta a ningún dispositivo.",
     "emptyOrg": "Este parche no le falta a ningún dispositivo de {{org}}.",

@@ -26,6 +26,7 @@ vi.mock('../shared/Toast', () => ({ showToast: toast }));
 import MissingAppsTab from './MissingAppsTab';
 import { forgetSentForTests } from './useMissingAppsActions';
 import { useOrgStore } from '@/stores/orgStore';
+import { encodeListFilter } from '../shared/list/useListHashState';
 
 const row = (n: number, over: Record<string, unknown> = {}): DeviceRow =>
   ({
@@ -244,6 +245,95 @@ describe('Missing apps actions: the result', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.dismiss).not.toHaveBeenCalled();
+  });
+
+  it('nor under another filter of the list', async () => {
+    await start('dismiss', [row(1)]);
+    const filter = { operator: 'AND', conditions: [{ field: 'osType', operator: 'equals', value: 'windows' }] };
+    act(() => {
+      window.history.replaceState(null, '', `/patches#missing-apps&missing.filters=${encodeListFilter(filter as never)}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    window.history.replaceState(null, '', '/patches');
+    expect(api.dismiss).not.toHaveBeenCalled();
+  });
+
+  it('a second action waits until the first is sent, and says so', async () => {
+    let answered!: () => void;
+    api.repair.mockImplementation(() => new Promise((resolve) => { answered = () => resolve(ok()); }));
+    await start('reinstall', [row(1)]);
+    await ready();
+    confirm();
+    await waitFor(() => expect(api.repair).toHaveBeenCalledTimes(1));
+    await act(async () => { await action('dismiss').run({ mode: 'ids', ids: ['agent:d1'] } as never); });
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning', message: expect.stringContaining('still being sent') }));
+    expect(api.list).toHaveBeenCalledTimes(1);
+    await act(async () => answered());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+});
+
+describe('Missing apps actions: requests that were never sent', () => {
+  const named = (name: string) => Object.assign(new Error('session'), { name });
+
+  it.each(['AuthRefreshUnavailableError', 'AuthThrottledError'])('are told as not done, stop the rest, and can be sent again (%s)', async (name) => {
+    api.repair.mockRejectedValueOnce(named(name));
+    await start('reinstall', [row(1), row(2)]);
+    await ready();
+    confirm();
+    const result = await screen.findByTestId('missing-apps-result');
+    expect(result.textContent).toContain('Not done on: host-1 (Zoom), host-2 (Zoom)');
+    expect(result.textContent).toContain('You are still signed in');
+    expect(within(result).queryByTestId('missing-apps-result-unknown')).toBeNull();
+    // Without a session every other request would fail the same way.
+    expect(api.repair).toHaveBeenCalledTimes(1);
+    const dialog = await start('reinstall', [row(1), row(2)]);
+    await waitFor(() => expect(dialog.textContent).toContain('Reinstall Zoom on 2 devices?'));
+    await ready();
+    confirm();
+    await waitFor(() => expect(api.repair).toHaveBeenCalledTimes(3));
+  });
+
+  it('a session that ended leaves the message to the sign-in page', async () => {
+    api.repair.mockRejectedValueOnce(named('AuthSessionExpiredError'));
+    await start('reinstall', [row(1), row(2)]);
+    await ready();
+    confirm();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.repair).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('missing-apps-result')).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('names an app whose earlier command has not finished on the device', async () => {
+    api.repair.mockImplementation(async () => answer(409, { error: 'server words', code: 'already_queued', commandId: 'c1' }));
+    await start('reinstall', [row(1)]);
+    await ready();
+    confirm();
+    const result = await screen.findByTestId('missing-apps-result');
+    expect(result.textContent).toContain('Not done on: host-1 (Zoom)');
+    expect(result.textContent).toContain('has not finished on the device yet');
+  });
+});
+
+describe('Missing apps actions: the words of the question', () => {
+  it('Reinstall says which version comes back, how, and what an offline device does', async () => {
+    const dialog = await start('reinstall', [row(1)]);
+    await ready();
+    expect(dialog.textContent).toContain('Each device gets back the version it had before the update.');
+    expect(dialog.textContent).toContain('installed in the background');
+    expect(dialog.textContent).toContain('offline');
+  });
+
+  it('what was already sent can be sent again after the page is loaded again, and the question says so', async () => {
+    await start('reinstall', [row(1)]);
+    await ready();
+    confirm();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const dialog = await start('reinstall', [row(1)]);
+    await waitFor(() => expect(dialog.textContent).toContain('already sent from this page: host-1 (Zoom)'));
+    expect(dialog.textContent).toContain('reload this page');
   });
 });
 
