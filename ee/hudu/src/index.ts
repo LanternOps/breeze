@@ -36,11 +36,11 @@ async function runHuduSync(
   context: ExtensionRuntimeContext,
   orgId: string,
 ): Promise<{ ok: boolean; companies_seen: number }> {
-  const conn = await context.db.query<{ base_url: string; api_key_secret_ref: string }>(
-    'SELECT base_url, api_key_secret_ref FROM hudu_connections WHERE org_id = $1', [orgId],
+  const conn = await context.db.query<{ base_url: string; api_key_encrypted: string | null }>(
+    'SELECT base_url, api_key_encrypted FROM hudu_connections WHERE org_id = $1', [orgId],
   );
   if (!conn) throw new Error('no connection');
-  const apiKey = (await context.secrets.get(conn.api_key_secret_ref)) ?? '';
+  const apiKey = conn.api_key_encrypted ? context.secrets.decryptForColumn('hudu_connections', 'api_key_encrypted', conn.api_key_encrypted) : '';
   const companies = (await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey)) as Array<Record<string, unknown>>;
   for (const co of companies) {
     await context.db.execute(
@@ -68,15 +68,14 @@ function createRoutes(context: ExtensionRuntimeContext) {
   app.put('/connection', async (c) => {
     const body = connectionBody.parse(await c.req.json());
     const orgId = c.get('orgId' as never) as string;
-    const ref = `hudu/${orgId}/api-key`;
-    await context.secrets.set(ref, body.apiKey);
+    const encrypted = context.secrets.encryptForColumn('hudu_connections', 'api_key_encrypted', body.apiKey);
     await context.db.execute(
-      `INSERT INTO hudu_connections (org_id, base_url, api_key_secret_ref, sync_interval_minutes)
+      `INSERT INTO hudu_connections (org_id, base_url, api_key_encrypted, sync_interval_minutes)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (org_id) DO UPDATE SET base_url = EXCLUDED.base_url,
-         api_key_secret_ref = EXCLUDED.api_key_secret_ref, sync_interval_minutes = EXCLUDED.sync_interval_minutes,
+         api_key_encrypted = EXCLUDED.api_key_encrypted, sync_interval_minutes = EXCLUDED.sync_interval_minutes,
          updated_at = now()`,
-      [orgId, body.baseUrl, ref, body.syncIntervalMinutes],
+      [orgId, body.baseUrl, encrypted, body.syncIntervalMinutes],
     );
     context.audit({ action: 'hudu.connection.set', org_id: orgId, base_url: body.baseUrl });
     return c.json({ ok: true });
