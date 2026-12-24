@@ -379,7 +379,7 @@ export default function FindingsTab() {
             <ChevronLeft className="h-4 w-4" />
           </button>
           <span>
-            {t('sensitiveDataFindingsTab.pageOf', {
+            {t('sensitiveDataFindingsTab.pagination.pageOf', {
               defaultValue: 'Page {{page}} of {{totalPages}}',
               page,
               totalPages,
