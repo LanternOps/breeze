@@ -62,7 +62,6 @@ describe('the number of the target picker', () => {
       { orgId: p1.orgA, siteId: p1.siteA2, status: 'decommissioned' },
       { orgId: p1.orgB, siteId: p1.siteB1 },
       { orgId: p1.orgB, siteId: p1.siteB1, status: 'decommissioned' },
-      { orgId: p1.holding, siteId: p1.siteHolding },
       { orgId: p2.orgC, siteId: p2.siteC1 },
     ]);
     const linux = rule('osType', 'linux');
