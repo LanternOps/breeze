@@ -218,7 +218,7 @@
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "pending": "Beklemede",
-      "running": "Koşuyor",
+      "running": "Çalışıyor",
       "timeout": "Zaman Aşımı",
       "unknown": "Bilinmiyor"
     },

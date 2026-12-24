@@ -133,7 +133,7 @@
     "searchDevice2": "Cihazı arayın...",
     "filterByStatus": "Duruma göre filtrele",
     "allStatus": "Tüm durumlar",
-    "running": "Koşuyor",
+    "running": "Çalışıyor",
     "failed": "Başarısız",
     "completed": "Tamamlandı",
     "completedWithErrors": "Hatalarla tamamlandı",
@@ -324,7 +324,17 @@
     "viewAll": "Tümünü göster",
     "nothingBackedUpYet": "Henüz hiçbir şey yedeklenmedi.",
     "setUpBackup": "Yedeklemeyi ayarla",
-    "success": "Başarılı"
+    "success": "Başarılı",
+    "failing": {
+      "partial": "Son yedekleme yalnızca kısmen tamamlandı",
+      "fileErrors": "Son yedekleme dosya hatalarıyla tamamlandı",
+      "failures_one": "{{count}} başarısız yedekleme",
+      "failures_other": "Art arda {{count}} başarısız yedekleme",
+      "unsuccessful_one": "{{count}} sonuçsuz yedekleme",
+      "unsuccessful_other": "Art arda {{count}} sonuçsuz yedekleme",
+      "lastUnsuccessful": "Son başarısız: {{date}}",
+      "completedAt": "Tamamlandı: {{date}}"
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Doğrulamaya genel bakış yükleniyor...",
@@ -605,7 +615,11 @@
     "discoveryUnreadable": "Ana makine yanıt verdi, ancak sanal makine listesi okunamadı. Tablo güncellenmedi.",
     "discoveryFailed": "Keşif başarısız oldu. Lütfen yeniden deneyin.",
     "discoveryNoAnswer": "Ana bilgisayar zamanında yanıt vermedi. Tablo güncellenmedi.",
-    "earlyAccess": "Hyper-V VM yedekleme ve geri yükleme erken erişimdedir. VM dışa aktarma, içe aktarma ve denetim noktası yönetimi çalışır, ancak tüm VM yapılandırmalarını kapsamayabilir."
+    "earlyAccess": "Hyper-V VM yedekleme ve geri yükleme erken erişimdedir. VM dışa aktarma, içe aktarma ve denetim noktası yönetimi çalışır, ancak tüm VM yapılandırmalarını kapsamayabilir.",
+    "vmState": {
+      "starting": "Başlatılıyor",
+      "stopping": "Durduruluyor"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Güç Kontrolleri",
@@ -657,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Geçiş tamamlama kontrolleri, arka uç bunları uçtan uca destekleyene kadar gizlenir.",
     "host": "Sunucu:",
     "backgroundSync": "Arka planda senkronizasyon",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Geçiş tamamlama kontrolleri, arka uç gerçek bir tamamlama komutunu destekleyene kadar gizli kalır."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Geçiş tamamlama kontrolleri, arka uç gerçek bir tamamlama komutunu destekleyene kadar gizli kalır.",
+    "booting": "Başlatılıyor"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "SQL Server örnekleri yükleniyor...",
@@ -1256,7 +1271,19 @@
     "deactivated": "Kasa devre dışı bırakıldı. Cihaz, değişikliği aldığında oraya kopyalamayı bırakır.",
     "activate": "Etkinleştir",
     "activated": "Kasa etkinleştirildi. Bir cihaz aynı anda tek kasa kullanır: en son eklenen etkin kasayı.",
-    "failedToActivate": "Kasa etkinleştirilemedi. Lütfen yeniden deneyin."
+    "failedToActivate": "Kasa etkinleştirilemedi. Lütfen yeniden deneyin.",
+    "earlyAccess": "Yerel kasalar (yerel disk/USB) erken erişimdedir. Senkronizasyon, saklama ve yedek geri yükleme çalışır, ancak tüm depolama yapılandırmalarıyla test edilmemiştir. Ağ paylaşımları kasa olarak desteklenmez.",
+    "state": {
+      "syncing": "Senkronize ediliyor",
+      "completed": "Tamamlandı",
+      "failed": "Başarısız",
+      "never": "Hiç senkronize edilmedi"
+    },
+    "kind": {
+      "local": "Yerel",
+      "smb": "SMB (desteklenmiyor)",
+      "usb": "USB"
+    }
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Olağanüstü durum kurtarma yükleniyor...",

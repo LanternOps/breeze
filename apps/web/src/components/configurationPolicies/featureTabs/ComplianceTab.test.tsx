@@ -427,7 +427,7 @@ describe('ComplianceTab', () => {
 
     it('marks every folded set that has an incomplete rule, and only those', async () => {
       render(<ComplianceTab {...baseProps} existingLink={sets([{ type: 'config_check' }], [complete], [{ type: 'disk_space_minimum' }])} />);
-      const header = (n: number) => screen.getByRole('button', { name: new RegExp(`Set ${n}`) });
+      const header = (n: number) => screen.getByRole('button', { name: new RegExp(`^Set ${n}`) });
       expect(header(3)).not.toHaveTextContent('Incomplete');
       save();
       await later();

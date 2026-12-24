@@ -10,7 +10,7 @@ import { CHIP_TONE, SEVERITY_CHIP } from './chipTones';
  * and words in a palette colour or a bare status token on a card.
  */
 const COMPONENTS = join(import.meta.dirname, '..');
-const FOLDERS = ['security', 'auditBaselines', 'backup'];
+const FOLDERS = ['security', 'auditBaselines', 'backup', 'webhooks'];
 const FILES = [
   'automations/AutomationList.tsx',
   'scripts/ScriptList.tsx',

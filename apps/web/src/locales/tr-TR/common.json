@@ -2475,7 +2475,7 @@
         "runCounts": "{{succeeded}} başarılı oldu, {{failed}} başarısız oldu, {{skipped}} atlandı, {{targets}} hedeflendi",
         "runStatuses": {
           "queued": "Sıraya alındı",
-          "running": "Koşuyor",
+          "running": "Çalışıyor",
           "partial": "Kısmi",
           "succeeded": "Başarılı",
           "failed": "Başarısız",

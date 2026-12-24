@@ -253,6 +253,23 @@ describe('OrgBillingSettings — currency selector and change flow', () => {
     await waitFor(() => expect(screen.queryByTestId('org-billing-currency-panel')).not.toBeInTheDocument());
   });
 
+  it('asks before the change of currency discards values that were typed and not saved', async () => {
+    mockCurrencyFlow();
+    render(<OrgBillingSettings orgId="org-1" />);
+    fireEvent.change(await screen.findByTestId('org-billing-taxid'), { target: { value: 'TEST-TAX' } });
+    selectCurrency('EUR');
+    fireEvent.click(await screen.findByTestId('org-billing-currency-confirm'));
+    const question = await screen.findByTestId('settings-discard-dialog');
+    expect(findPatch()).toBeUndefined();
+    fireEvent.click(within(question.closest<HTMLElement>('[role="dialog"]')!).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByTestId('org-billing-taxid')).toHaveValue('TEST-TAX');
+    expect(findPatch()).toBeUndefined();
+
+    fireEvent.click(screen.getByTestId('org-billing-currency-confirm'));
+    fireEvent.click(await screen.findByTestId('settings-discard-confirm'));
+    await waitFor(() => expect(findPatch()).toBeTruthy());
+  });
+
   it('closes the panel when the billing settings are read again after a save', async () => {
     mockCurrencyFlow();
     render(<OrgBillingSettings orgId="org-1" />);

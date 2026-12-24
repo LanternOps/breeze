@@ -269,7 +269,18 @@ async function loadDestinationEvidence(
 // a degraded/error state instead of implying an all-clear — F11's whole purpose
 // is surfacing failures, so a swallowed error must never render as "healthy".
 /** All of them: the caller cuts the list once every source is in it. */
-type AttentionItemsResult = { items: Array<AttentionItem | DestinationAttentionItem | LargeBackupAttentionItem>; error: boolean };
+// A device whose latest runs gave no whole backup. The web localizes it from
+// these fields; title/description are the fallback the item shape requires.
+type FailingBackupAttentionItem = AttentionItem & {
+  kind: 'backup_failing';
+  problem: 'failed' | 'partial' | 'file_errors' | 'failures' | 'unsuccessful';
+  deviceName: string;
+  failures: number;
+  reason: string | null;
+  at: string;
+};
+
+type AttentionItemsResult = { items: Array<AttentionItem | FailingBackupAttentionItem | DestinationAttentionItem | LargeBackupAttentionItem>; error: boolean };
 
 // Terminal job statuses that mean "this device did NOT get a good backup".
 // `partial` belongs here alongside `failed` (#3000): a run that stored a
@@ -344,7 +355,7 @@ async function resolveAttentionItems(
       byDevice.set(row.deviceId, list);
     }
 
-    const items: Array<AttentionItem & { lastFailureAt: string }> = [];
+    const items: Array<FailingBackupAttentionItem & { lastFailureAt: string }> = [];
     for (const [deviceId, jobs] of byDevice) {
       const sorted = [...jobs].sort((a, b) => a.rn - b.rn);
       const latest = sorted[0];
@@ -360,10 +371,17 @@ async function resolveAttentionItems(
       if (latest.status === 'completed_with_errors') {
         const deviceName = latest.deviceName ?? latest.deviceHostname ?? deviceId.slice(0, 8);
         const lastFailureAt = (latest.completedAt ?? latest.createdAt).toISOString();
+        const fileErrors = stripInlineIndexDropNote(latest.errorLog).warning;
         items.push({
           id: `backup-failing-${deviceId}`,
+          kind: 'backup_failing',
+          problem: 'file_errors',
+          deviceName,
+          failures: 1,
+          reason: fileErrors || null,
+          at: lastFailureAt,
           title: `${deviceName}: latest backup completed with file errors`,
-          description: [stripInlineIndexDropNote(latest.errorLog).warning, `Completed ${lastFailureAt}`].filter(Boolean).join(' · '),
+          description: [fileErrors, `Completed ${lastFailureAt}`].filter(Boolean).join(' · '),
           severity: 'warning',
           lastFailureAt,
         });
@@ -401,6 +419,14 @@ async function resolveAttentionItems(
 
       items.push({
         id: `backup-failing-${deviceId}`,
+        kind: 'backup_failing',
+        problem: consecutiveFailures > 1
+          ? sawPartial ? 'unsuccessful' : 'failures'
+          : latest.status === 'partial' ? 'partial' : 'failed',
+        deviceName,
+        failures: consecutiveFailures,
+        reason: reason || null,
+        at: lastFailureAt,
         title:
           consecutiveFailures > 1
             ? sawPartial

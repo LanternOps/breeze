@@ -324,7 +324,17 @@
     "viewAll": "Ver todos",
     "nothingBackedUpYet": "Todavía no hay ninguna copia de seguridad.",
     "setUpBackup": "Configurar copias de seguridad",
-    "success": "Correcto"
+    "success": "Correcto",
+    "failing": {
+      "partial": "La última copia de seguridad se completó solo en parte",
+      "fileErrors": "La última copia de seguridad se completó con errores de archivos",
+      "failures_one": "{{count}} copia de seguridad fallida",
+      "failures_other": "{{count}} copias de seguridad fallidas seguidas",
+      "unsuccessful_one": "{{count}} copia de seguridad sin éxito",
+      "unsuccessful_other": "{{count}} copias de seguridad sin éxito seguidas",
+      "lastUnsuccessful": "Último intento sin éxito: {{date}}",
+      "completedAt": "Terminado: {{date}}"
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Cargando descripción general de verificación...",
@@ -605,7 +615,11 @@
     "discoveryUnreadable": "El host respondió, pero no se pudo leer su lista de máquinas virtuales. La tabla no se actualizó.",
     "discoveryFailed": "La detección falló. Inténtelo de nuevo.",
     "discoveryNoAnswer": "El host no respondió a tiempo. La tabla no se actualizó.",
-    "earlyAccess": "La copia de seguridad y la restauración de VM de Hyper-V están en acceso anticipado. La exportación, la importación y la gestión de puntos de control funcionan, pero es posible que no cubran todas las configuraciones de VM."
+    "earlyAccess": "La copia de seguridad y la restauración de VM de Hyper-V están en acceso anticipado. La exportación, la importación y la gestión de puntos de control funcionan, pero es posible que no cubran todas las configuraciones de VM.",
+    "vmState": {
+      "starting": "Iniciando",
+      "stopping": "Deteniendo"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Controles de energía",
@@ -657,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Los controles de finalización de la migración están ocultos hasta que el backend los admita de extremo a extremo.",
     "host": "Host:",
     "backgroundSync": "Sincronización en segundo plano",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Los controles de finalización de la migración permanecen ocultos hasta que el backend admita un comando de finalización real."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Los controles de finalización de la migración permanecen ocultos hasta que el backend admita un comando de finalización real.",
+    "booting": "Iniciando"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Cargando instancias de SQL Server...",
@@ -1256,7 +1271,19 @@
     "deactivated": "Bóveda desactivada. El dispositivo deja de copiar en ella cuando recibe el cambio.",
     "activate": "Activar",
     "activated": "Bóveda activada. Un dispositivo usa una sola bóveda a la vez: la activa que se agregó más recientemente.",
-    "failedToActivate": "No se pudo activar la bóveda. Inténtelo de nuevo."
+    "failedToActivate": "No se pudo activar la bóveda. Inténtelo de nuevo.",
+    "earlyAccess": "Las bóvedas locales (disco local/USB) están en acceso anticipado. La sincronización, la retención y la restauración alternativa funcionan, pero no se han probado con todas las configuraciones de almacenamiento. Los recursos compartidos de red no se admiten como bóvedas.",
+    "state": {
+      "syncing": "Sincronizando",
+      "completed": "Terminado",
+      "failed": "Fallido",
+      "never": "Nunca sincronizado"
+    },
+    "kind": {
+      "local": "Local",
+      "smb": "SMB (no compatible)",
+      "usb": "USB"
+    }
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Cargando recuperación ante desastres...",

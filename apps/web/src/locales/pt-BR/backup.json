@@ -324,7 +324,17 @@
     "viewAll": "Ver todos",
     "nothingBackedUpYet": "Ainda não há nada em backup.",
     "setUpBackup": "Configurar backup",
-    "success": "Sucesso"
+    "success": "Sucesso",
+    "failing": {
+      "partial": "O último backup foi concluído apenas em parte",
+      "fileErrors": "O último backup foi concluído com erros de arquivos",
+      "failures_one": "{{count}} backup com falha",
+      "failures_other": "{{count}} backups com falha seguidos",
+      "unsuccessful_one": "{{count}} backup sem êxito",
+      "unsuccessful_other": "{{count}} backups sem êxito seguidos",
+      "lastUnsuccessful": "Último sem êxito: {{date}}",
+      "completedAt": "Concluído: {{date}}"
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Carregando visão geral de verificação...",
@@ -605,7 +615,11 @@
     "discoveryUnreadable": "O host respondeu, mas não foi possível ler a lista de máquinas virtuais. A tabela não foi atualizada.",
     "discoveryFailed": "A descoberta falhou. Tente novamente.",
     "discoveryNoAnswer": "O host não respondeu a tempo. A tabela não foi atualizada.",
-    "earlyAccess": "O backup e a restauração de VMs Hyper-V estão em acesso antecipado. A exportação, a importação e o gerenciamento de pontos de verificação funcionam, mas podem não cobrir todas as configurações de VM."
+    "earlyAccess": "O backup e a restauração de VMs Hyper-V estão em acesso antecipado. A exportação, a importação e o gerenciamento de pontos de verificação funcionam, mas podem não cobrir todas as configurações de VM.",
+    "vmState": {
+      "starting": "Iniciando",
+      "stopping": "Parando"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Controles de energia",
@@ -657,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Os controles de conclusão de migração ficam ocultos até que o backend ofereça suporte completo a eles.",
     "host": "Host:",
     "backgroundSync": "Sincronização em segundo plano",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Os controles de conclusão de migração permanecem ocultos até que o backend ofereça suporte a um comando real de conclusão."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Os controles de conclusão de migração permanecem ocultos até que o backend ofereça suporte a um comando real de conclusão.",
+    "booting": "Iniciando"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Carregando instâncias do SQL Server...",
@@ -1256,7 +1271,19 @@
     "deactivated": "Cofre desativado. O dispositivo para de copiar para ele quando recebe a alteração.",
     "activate": "Ativar",
     "activated": "Cofre ativado. Um dispositivo usa um cofre por vez: o ativo adicionado mais recentemente.",
-    "failedToActivate": "Não foi possível ativar o vault. Tente novamente."
+    "failedToActivate": "Não foi possível ativar o vault. Tente novamente.",
+    "earlyAccess": "Os vaults locais (disco local/USB) estão em acesso antecipado. A sincronização, a retenção e a restauração alternativa funcionam, mas não foram testadas com todas as configurações de armazenamento. Compartilhamentos de rede não são aceitos como vaults.",
+    "state": {
+      "syncing": "Sincronizando",
+      "completed": "Concluído",
+      "failed": "Falhou",
+      "never": "Nunca sincronizado"
+    },
+    "kind": {
+      "local": "Local",
+      "smb": "SMB (não compatível)",
+      "usb": "USB"
+    }
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Carregando recuperação de desastre...",

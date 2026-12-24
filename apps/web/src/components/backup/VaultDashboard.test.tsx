@@ -2,7 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import VaultDashboard from './VaultDashboard';
-import { fetchWithAuth } from '../../stores/auth';
+import { fetchWithAuth, useAuthStore, type Permission } from '../../stores/auth';
+import { i18n, loadLocale } from '../../lib/i18n';
 import { showToast } from '../shared/Toast';
 
 vi.mock('../../stores/auth', async (importOriginal) => ({
@@ -23,9 +24,13 @@ const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500):
     json: vi.fn().mockResolvedValue(payload),
   }) as unknown as Response;
 
+const signIn = (...permissions: Permission[]) =>
+  useAuthStore.setState({ user: { id: 'u1', email: 'a@example.com', name: 'A', permissions } as never });
+
 describe('VaultDashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    signIn({ resource: '*', action: '*' });
     fetchMock.mockResolvedValue(makeJsonResponse({ data: [] }));
   });
 
@@ -215,5 +220,55 @@ describe('VaultDashboard device cell', () => {
     render(<VaultDashboard />);
     expect(await screen.findByText('Lab Device')).toBeTruthy();
     expect(screen.queryByTestId('device-record-link')).toBeNull();
+  });
+
+  describe('offers only what the person may do', () => {
+    const list = () => fetchMock.mockResolvedValue(makeJsonResponse({ data: [
+      { id: 'v1', deviceId: 'd1', deviceName: 'FILES-01', vaultPath: 'D:', vaultType: 'local', isActive: true, lastSyncStatus: 'failed' },
+      { id: 'v2', deviceId: 'd2', deviceName: 'FILES-02', vaultPath: 'E:', vaultType: 'usb', isActive: false },
+    ] }));
+    const names = () => screen.queryAllByRole('button').map((button) => button.textContent!.trim());
+
+    it('nothing for a person who may only read', async () => {
+      list();
+      signIn({ resource: 'organizations', action: 'read' });
+      render(<VaultDashboard />);
+      await screen.findByText('FILES-01');
+      expect(names()).toEqual([]);
+      expect(screen.queryByRole('columnheader', { name: 'Actions' })).toBeNull();
+    });
+
+    it('Sync for a person who may run commands on devices', async () => {
+      list();
+      signIn({ resource: 'devices', action: 'execute' });
+      render(<VaultDashboard />);
+      await screen.findByText('FILES-01');
+      expect(names()).toEqual(['Sync', 'Sync']);
+    });
+
+    it('Add, Edit, Deactivate and Activate for a person who may change the organization', async () => {
+      list();
+      signIn({ resource: 'organizations', action: 'write' });
+      render(<VaultDashboard />);
+      await screen.findByText('FILES-01');
+      expect(names()).toEqual(['Add Vault', 'Edit', 'Deactivate', 'Edit', 'Activate']);
+    });
+  });
+
+  it('shows the notice, the state and the kind of a vault in the language of the person', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [
+      { id: 'v1', deviceId: 'd1', deviceName: 'FILES-01', vaultPath: 'D:', vaultType: 'local', isActive: true, lastSyncStatus: 'failed' },
+    ] }));
+    await loadLocale('de-DE');
+    await i18n.changeLanguage('de-DE');
+    try {
+      render(<VaultDashboard />);
+      await screen.findByText('FILES-01');
+      expect(screen.getByText('Fehlgeschlagen')).toBeTruthy();
+      expect(screen.getByText('Lokal')).toBeTruthy();
+      expect(screen.queryByText(/early access/)).toBeNull();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });

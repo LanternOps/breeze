@@ -700,24 +700,26 @@ export default function SsoProviderForm({
 
       {/* Form Actions */}
       <div className="flex flex-col gap-3 border-t pt-6 sm:flex-row sm:justify-between">
-        <button
-          type="button"
-          onClick={onTestConnection}
-          disabled={testingConnection}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
-        >
-          {testingConnection ? (
-            <>
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-              {t('ssoProviderForm.testing')}</>
-          ) : (
-            <>
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              {t('ssoProviderForm.testConnection')}</>
-          )}
-        </button>
+        {onTestConnection && (
+          <button
+            type="button"
+            onClick={onTestConnection}
+            disabled={testingConnection}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-md border bg-background text-sm font-medium text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-6"
+          >
+            {testingConnection ? (
+              <>
+                <div className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                {t('ssoProviderForm.testing')}</>
+            ) : (
+              <>
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                {t('ssoProviderForm.testConnection')}</>
+            )}
+          </button>
+        )}
 
         <div className="flex flex-col gap-3 sm:flex-row">
           <button

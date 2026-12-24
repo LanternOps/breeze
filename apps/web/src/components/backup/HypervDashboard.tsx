@@ -71,15 +71,15 @@ type DeviceSummary = {
   eligible?: boolean;
 };
 
-const vmStateConfig: Record<VmState, { label: string; className: string }> = {
-  Running: { label: 'Running', className: 'text-success-ink bg-success/10' },
-  Off: { label: 'Off', className: 'text-muted-foreground bg-muted' },
-  Saved: { label: 'Saved', className: 'text-warning-ink bg-warning/10' },
-  Paused: { label: 'Paused', className: 'text-warning-ink bg-warning/10' },
-  Starting: { label: 'Starting', className: 'text-primary-ink bg-primary/10' },
-  Stopping: { label: 'Stopping', className: 'text-destructive-ink bg-destructive/10' },
-  Unknown: { label: 'Unknown', className: 'text-muted-foreground bg-muted' },
-};
+const vmStateConfig = {
+  Running: { labelKey: 'hypervDashboard.running', className: 'text-success-ink bg-success/10' },
+  Off: { labelKey: 'hypervDashboard.off', className: 'text-muted-foreground bg-muted' },
+  Saved: { labelKey: 'hypervDashboard.saved', className: 'text-warning-ink bg-warning/10' },
+  Paused: { labelKey: 'hypervDashboard.paused', className: 'text-warning-ink bg-warning/10' },
+  Starting: { labelKey: 'hypervDashboard.vmState.starting', className: 'text-primary-ink bg-primary/10' },
+  Stopping: { labelKey: 'hypervDashboard.vmState.stopping', className: 'text-destructive-ink bg-destructive/10' },
+  Unknown: { labelKey: 'common:states.unknown', className: 'text-muted-foreground bg-muted' },
+} as const satisfies Record<VmState, { labelKey: string; className: string }>;
 
 function normalizeVmState(state?: string): VmState {
   if (!state) return 'Unknown';
@@ -91,7 +91,7 @@ function normalizeVmState(state?: string): VmState {
 // ── Component ─────────────────────────────────────────────────────
 
 export default function HypervDashboard({ orgId }: { orgId: string }) {
-  const { t } = useTranslation('backup');
+  const { t } = useTranslation(['backup', 'common']);
   const instantBoot = useFeatureAvailable('backup_instant_boot');
   const [vms, setVms] = useState<HypervVm[]>([]);
   const [discoveryTargets, setDiscoveryTargets] = useState<DeviceSummary[]>([]);
@@ -518,7 +518,7 @@ export default function HypervDashboard({ orgId }: { orgId: string }) {
 type VmRowProps = {
   vm: HypervVm;
   vmState: VmState;
-  stateCfg: { label: string; className: string };
+  stateCfg: (typeof vmStateConfig)[VmState];
   isExpanded: boolean;
   refreshing: boolean;
   onToggle: () => void;
@@ -531,7 +531,7 @@ type VmRowProps = {
 function VmRow({
   vm, vmState, stateCfg, isExpanded, refreshing, pendingAction, unknownActions, onToggle, onRefresh, onAction,
 }: VmRowProps) {
-  const { t } = useTranslation('backup');
+  const { t } = useTranslation(['backup', 'common']);
   const actionLabel = useVmActionLabel();
   const displayName = vm.vmName ?? vm.name ?? 'Unnamed VM';
   const cpuCount = vm.processorCount ?? vm.cpuCount ?? null;
@@ -568,7 +568,7 @@ function VmRow({
               stateCfg.className
             )}
           >
-            {stateCfg.label}
+            {t(stateCfg.labelKey)}
           </span>
           <p data-testid="hyperv-state-time" className="mt-1 text-xs text-muted-foreground">
             {refreshing

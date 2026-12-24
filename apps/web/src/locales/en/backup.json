@@ -324,7 +324,17 @@
     "viewAll": "View all",
     "nothingBackedUpYet": "Nothing is backed up yet.",
     "setUpBackup": "Set up backup",
-    "success": "Success"
+    "success": "Success",
+    "failing": {
+      "partial": "Last backup only partially completed",
+      "fileErrors": "Last backup completed with file errors",
+      "failures_one": "{{count}} backup failure",
+      "failures_other": "{{count}} backup failures in a row",
+      "unsuccessful_one": "{{count}} unsuccessful backup",
+      "unsuccessful_other": "{{count}} unsuccessful backups in a row",
+      "lastUnsuccessful": "Last unsuccessful: {{date}}",
+      "completedAt": "Completed: {{date}}"
+    }
   },
   "backupVerificationOverview": {
     "loadingVerificationOverview": "Loading verification overview...",
@@ -605,7 +615,11 @@
     "discoveryUnreadable": "The host answered, but its list of virtual machines could not be read. The table was not updated.",
     "discoveryFailed": "The discovery failed. Please try again.",
     "discoveryNoAnswer": "The host did not answer in time. The table was not updated.",
-    "earlyAccess": "Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations."
+    "earlyAccess": "Hyper-V VM backup and restore is in early access. VM export, import, and checkpoint management are functional but may not cover all VM configurations.",
+    "vmState": {
+      "starting": "Starting",
+      "stopping": "Stopping"
+    }
   },
   "hypervVMActions": {
     "powerControls": "Power Controls",
@@ -657,7 +671,8 @@
     "migrationCompletionControlsAreHiddenUntilTheBackend": "Migration completion controls are hidden until the backend supports them end to end.",
     "host": "Host:",
     "backgroundSync": "Background sync",
-    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Migration completion controls remain hidden until the backend supports a real completion command."
+    "migrationCompletionControlsRemainHiddenUntilTheBackend": "Migration completion controls remain hidden until the backend supports a real completion command.",
+    "booting": "Booting"
   },
   "mssqlDashboard": {
     "loadingSqlServerInstances": "Loading SQL Server instances...",
@@ -1256,7 +1271,19 @@
     "deactivated": "Vault deactivated. The device stops copying to it when it receives the change.",
     "activate": "Activate",
     "activated": "Vault activated. A device uses one vault at a time: its most recently added active one.",
-    "failedToActivate": "Couldn't activate the vault. Please try again."
+    "failedToActivate": "Couldn't activate the vault. Please try again.",
+    "earlyAccess": "Local vault (local disk/USB) caching is in early access. Vault sync, retention, and fallback restore are functional but have not been tested across all storage configurations. Network shares are not supported as vaults.",
+    "state": {
+      "syncing": "Syncing",
+      "completed": "Completed",
+      "failed": "Failed",
+      "never": "Never synced"
+    },
+    "kind": {
+      "local": "Local",
+      "smb": "SMB (unsupported)",
+      "usb": "USB"
+    }
   },
   "dRDashboard": {
     "loadingDisasterRecovery": "Loading disaster recovery...",

@@ -21,6 +21,7 @@ import { usePermissions } from '@/lib/permissions';
 import { runAction, ActionError, handleActionError } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
 import { applyOrgSwitch } from '@/lib/orgSwitch';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useHashState } from '@/lib/useHashState';
 import { fetchAllOrganizations } from '@/lib/fetchAllOrganizations';
 import { formatNumber } from '@/lib/i18n/format';
@@ -125,6 +126,7 @@ const CHIP_BUTTON = (pressed: boolean) =>
   }`;
 
 export default function OrganizationsBoardPage() {
+  usePageHistory();
   const { t } = useTranslation('organizations');
   const stableT = useStableT(t); // #3632: effect-safe translator; JSX keeps `t`
   const { t: tSettings } = useTranslation('settings');

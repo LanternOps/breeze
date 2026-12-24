@@ -2530,14 +2530,14 @@
       "failed": "Başarısız",
       "pending": "Beklemede",
       "rolledBack": "Geri Alındı",
-      "running": "Koşuyor",
+      "running": "Çalışıyor",
       "waiting": "Bekleniyor"
     },
     "stepStatus": {
       "completed": "Tamamlandı",
       "failed": "Başarısız",
       "pending": "Beklemede",
-      "running": "Koşuyor",
+      "running": "Çalışıyor",
       "skipped": "Atlandı"
     },
     "steps": "Adımlar",
@@ -2682,7 +2682,7 @@
     "runAgain": "Tekrar çalıştır",
     "runCount_one": "{{count}} çalıştırma",
     "runCount_other": "{{count}} çalıştırma",
-    "running": "Koşuyor...",
+    "running": "Çalışıyor...",
     "scriptFallback": "Komut Dosyası",
     "stderr": "Standart Hata (stderr)",
     "stdout": "Standart Çıkış (stdout)",

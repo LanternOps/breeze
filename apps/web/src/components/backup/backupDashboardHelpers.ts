@@ -94,7 +94,13 @@ export type AttentionItem = {
   // #11768: a destination failing for several devices. The structured fields
   // let the web localize the item instead of showing the server's fallback text.
   // #14633: a later backup in parts whose own last complete backup is old.
-  kind?: 'destination_failing' | 'large_backup_in_parts';
+  // A device whose latest runs gave no whole backup: `problem` says what they gave.
+  kind?: 'destination_failing' | 'large_backup_in_parts' | 'backup_failing';
+  problem?: 'failed' | 'partial' | 'file_errors' | 'failures' | 'unsuccessful';
+  /** How many runs in a row, for `failures` and `unsuccessful`. */
+  failures?: number;
+  reason?: string | null;
+  at?: string;
   deviceName?: string;
   stalled?: boolean;
   configId?: string;
