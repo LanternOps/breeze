@@ -236,18 +236,20 @@ describe('DesktopViewer with a host that fails', () => {
       expect(keyboard.lock).toHaveBeenCalledTimes(1);
     });
 
-    it('a key that went down before the focus was lost does not hold the lock back', async () => {
+    // Windows key and a number: the page sees only the release (#15229).
+    it('back in full screen with a key still down, the lock waits until it is up', async () => {
       const keyboard = { lock: vi.fn(async () => {}), unlock: vi.fn() };
       Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard });
       await connect(fakeHost());
-      const video = document.querySelector('video')!;
+      await toggle(/^Fullscreen/);
+      expect(keyboard.lock).toHaveBeenCalledTimes(1);
       await act(async () => {
-        fireEvent.keyDown(video, { key: 'Alt', code: 'AltLeft', altKey: true });
         window.dispatchEvent(new Event('blur'));
         window.dispatchEvent(new Event('focus'));
       });
-      await toggle(/^Fullscreen/);
       expect(keyboard.lock).toHaveBeenCalledTimes(1);
+      await act(async () => { fireEvent.keyUp(document.querySelector('video')!, { key: 'Meta', code: 'MetaLeft' }); });
+      expect(keyboard.lock).toHaveBeenCalledTimes(2);
     });
   });
 
