@@ -172,7 +172,7 @@ function mockPatchInsertTx() {
   const tx = {
     update: vi.fn(() => ({
       set: vi.fn(() => ({
-        where: vi.fn(() => updateResult()),
+        where: vi.fn().mockResolvedValue(undefined),
       })),
     })),
     // No existing device_patches row in these generic fixtures — the
@@ -947,14 +947,15 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
   async function updatesOf(body: Record<string, unknown>, path = 'patches/pending', stampedRows?: unknown[]) {
     const { tx } = mockPatchInsertTx();
     const updates: Array<{ table: unknown; set: Record<string, unknown>; where: unknown }> = [];
-    tx.update = vi.fn((table: unknown) => ({
+    const update = vi.fn((table: unknown) => ({
       set: vi.fn((set: Record<string, unknown>) => ({
         where: vi.fn((where: unknown) => {
           updates.push({ table, set, where });
           return updateResult(stampedRows);
         }),
       })),
-    })) as never;
+    }));
+    tx.update = update as never;
     vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
     const res = await mountAgentPatchRoutes().request(`/agents/${AGENT_ID}/${path}`, {
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

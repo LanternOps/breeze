@@ -10,11 +10,12 @@ import './setup';
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { withSystemDbAccessContext } from '../../db';
 import { deviceCommands, devicePatches, devices, patches } from '../../db/schema';
 import { authMiddleware } from '../../middleware/auth';
 import { patchesRoutes as agentPatchesRoutes } from '../../routes/agents/patches';
+import { NewCatalogRowAllowance } from '../../routes/agents/patchCatalogAllowance';
 import { deviceRoutes } from '../../routes/devices';
 import { patchRoutes } from '../../routes/patches';
 import { runInstallIncarnationBoundary } from '../../services/deviceInstallBoundary';
@@ -188,6 +189,25 @@ describe('an empty full patch scan report', () => {
     const before = Date.now();
     await stored(device, { full: true, coveredSources: ['linux'], patches: [item('linux')] });
     expect((await lastScan(device))!.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it('does not set the time when an update was found but deferred, so the device does not read as compliant', async () => {
+    const device = await linuxDevice();
+    const body = { full: true, coveredSources: ['linux'], patches: [item('linux')] };
+    const admit = vi.spyOn(NewCatalogRowAllowance.prototype, 'admit').mockResolvedValue(new Set());
+    try {
+      const res = await report(device, body);
+      expect(await res.json()).toMatchObject({ pending: 0, deferred: 1 });
+    } finally {
+      admit.mockRestore();
+    }
+    expect(await lastScan(device)).toBeNull();
+    expect(await devicePage(device)).toMatchObject({ compliancePercent: null });
+
+    // The next scan stores it.
+    await stored(device, body);
+    expect(await lastScan(device)).not.toBeNull();
+    expect(await devicePage(device)).toMatchObject({ compliancePercent: 0 });
   });
 
   it('changes nothing for a device of another organization', async () => {

@@ -103,6 +103,13 @@ func TestSendPatchInventoryEmptyScanNotReported(t *testing.T) {
 		{name: "provider failed", mgr: linux(errors.New("apt list failed"), nil), retry: true},
 		{name: "stale package index", mgr: linux(&patching.ScanDegradedError{Err: errors.New("mirror unreachable")}, nil), retry: true},
 		{name: "installed listing failed", mgr: linux(nil, errors.New("dpkg-query failed")), retry: true},
+		{name: "another provider failed beside a clean one", mgr: patching.NewPatchManager(
+			&emptyScanProvider{installedFakeProvider: installedFakeProvider{id: "apt"}},
+			&emptyScanProvider{
+				installedFakeProvider: installedFakeProvider{id: "chocolatey", installedErr: errors.New("choco list failed")},
+				scanErr:               errors.New("choco outdated failed"),
+			},
+		), retry: true},
 		{name: "every provider skipped", mgr: linux(patching.ErrScanSkipped, nil)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
