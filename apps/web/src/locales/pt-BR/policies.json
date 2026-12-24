@@ -1465,7 +1465,8 @@
         "notInList": "Escolha salva, fora desta lista",
         "notInFirst": "Escolha salva {{id}}, fora dos primeiros {{shown}}",
         "nameNotRead": "Escolha salva, não foi possível ler o nome"
-      }
+      },
+      "linkedPolicyFailed": "Não foi possível carregar a política vinculada."
     },
     "featureNames": {
       "patch": {
@@ -2203,7 +2204,8 @@
       "managerUnavailableSummary_other": "Falta o gerenciador de pacotes em {{count}} dispositivos. É uma configuração única dos dispositivos: instale o winget (Windows) ou o Homebrew (macOS) neles; até lá, toda implantação por gerenciador de pacotes vai falhar.",
       "countedOnThisPage": "Contagem somente desta página.",
       "managerUnavailableNoneOnPage": "Nenhum dispositivo desta página está sem o gerenciador de pacotes. As outras páginas não são contadas.",
-      "deviceOutputTail": "Saída do dispositivo (últimas linhas)"
+      "deviceOutputTail": "Saída do dispositivo (últimas linhas)",
+      "object": "implantação"
     },
     "deploymentWizard": {
       "preselectedQuarantinedLeftOut_one": "{{count}} dispositivo pré-selecionado foi deixado de fora: está em quarentena.",
@@ -2962,5 +2964,10 @@
     "object": "política de configuração",
     "changingState": "O estado da política está sendo alterado.",
     "unsavedKept": "As alterações não salvas foram mantidas."
+  },
+  "oneDriveLibraryPicker": {
+    "connectionFailed": "Não foi possível ler a conexão do Microsoft 365.",
+    "librariesFailed": "Não foi possível ler as bibliotecas do SharePoint.",
+    "label": "Bibliotecas do SharePoint"
   }
 }

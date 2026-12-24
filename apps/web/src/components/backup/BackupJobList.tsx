@@ -17,7 +17,7 @@ import { formatBytes, laterPartLabel, type LaterPartFields } from './backupDashb
 import BackupJobDataSummary from './BackupJobDataSummary';
 import { useTranslation } from 'react-i18next';
 import { i18n } from '@/lib/i18n';
-import { asList } from '@/lib/asList';
+import { asList, hasList } from '@/lib/asList';
 import ReparseSkipNotice from './ReparseSkipNotice';
 import BackupFailureCategoryBadge from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix, truncateErrorSummary } from './backupErrorText';
@@ -302,7 +302,14 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
   // Entries expire after ~2 poll intervals as a safety net.
   const recentlyCancelledRef = useRef<Map<string, number>>(new Map());
 
+  const view = useJobsHashView();
+  // The job that the link named when the list was asked for last, and once that list was here.
+  const askedForRef = useRef<string | null>(null);
+  const [lookedFor, setLookedFor] = useState<string | null>(null);
+
   const fetchJobs = useCallback(async () => {
+    const linked = readJobsHashView().job;
+    askedForRef.current = linked;
     try {
       setLoading(true);
       setError(undefined);
@@ -311,6 +318,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
         throw new Error('Failed to fetch backup jobs');
       }
       const payload = await response.json();
+      if (!hasList(payload)) throw new Error('Failed to fetch backup jobs');
       const data = asList(payload);
       const now = Date.now();
 
@@ -353,6 +361,7 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
 
       setSpeeds(nextSpeeds);
       setJobs(nextJobs);
+      if (linked) setLookedFor(linked);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'An error occurred');
     } finally {
@@ -402,8 +411,6 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
     recentlyCancelledRef.current.delete(jobId);
   }, []);
 
-  const view = useJobsHashView();
-
   const openDetails = useCallback(async (jobId: string) => {
     writeOwnHashKeys({ job: [jobId] });
     if (jobDetails[jobId]) return;
@@ -435,6 +442,13 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       void openDetails(view.job);
     }
   }, [view.job, jobs, jobDetails, loadingDetailsId, openDetails]);
+
+  // The link can name a job that is newer than the list on screen: read once more before it is called missing.
+  const linkedJobMissing = view.job !== null && !jobs.some((j) => j.id === view.job);
+  const linkedJobNotFound = linkedJobMissing && lookedFor === view.job;
+  useEffect(() => {
+    if (linkedJobMissing && askedForRef.current !== view.job) void fetchJobs();
+  }, [linkedJobMissing, view.job, fetchJobs]);
 
   const { actions, element: actionsElement } = useBackupJobActions({
     rows: jobs,
@@ -678,6 +692,23 @@ export default function BackupJobList({ readAgain }: { readAgain?: number }) {
       {error && jobs.length > 0 && (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {linkedJobNotFound && (
+        <div
+          role="status"
+          data-testid="backup-linked-job-not-found"
+          className="flex items-start justify-between gap-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-foreground"
+        >
+          <span>{t('backupJobList.linkedJobNotFound')}</span>
+          <button
+            type="button"
+            onClick={() => writeOwnHashKeys({ job: null })}
+            className="shrink-0 font-medium text-primary hover:text-primary/80"
+          >
+            {t('common:actions.close')}
+          </button>
         </div>
       )}
 

@@ -124,3 +124,42 @@ describe('PeripheralControlTab — a linked policy outside of the list', () => {
     await waitFor(() => expect(select.selectedOptions[0]!.textContent).toBe('Second policy'));
   });
 });
+
+describe('PeripheralControlTab — the chosen policy cannot be read', () => {
+  const good = (id: string, name: string) => ({ ok: true, status: 200, json: async () => ({ data: { id, name, deviceClass: 'storage', action: 'block', targetType: 'organization', isActive: true } }) });
+  let second: () => Promise<unknown>;
+  const heading = (name: string) => screen.queryByRole('heading', { name });
+
+  async function chooseSecond() {
+    fetchWithAuthMock.mockImplementation(((url: string) => {
+      if (url === '/peripherals/policies/first') return Promise.resolve(good('first', 'First policy'));
+      if (url === '/peripherals/policies/second') return second();
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ data: [], pagination: { total: 0 } }) });
+    }) as never);
+    const { rerender } = render(<PeripheralControlTab {...baseProps} parentLink={parentLink('first')} />);
+    await waitFor(() => expect(heading('First policy')).toBeInTheDocument());
+    rerender(<PeripheralControlTab {...baseProps} parentLink={parentLink('second')} />);
+  }
+
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['a 500', () => Promise.resolve({ ok: false, status: 500, json: async () => ({}) })],
+  ])('%s: the card of the policy before goes, and Retry reads the chosen one', async (_name, fault) => {
+    second = fault;
+    await chooseSecond();
+    expect(await screen.findByTestId('linked-policy-failed')).toHaveTextContent('The linked policy could not be loaded.');
+    expect(heading('First policy')).toBeNull();
+    second = () => Promise.resolve(good('second', 'Second policy'));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(heading('Second policy')).toBeInTheDocument());
+    expect(screen.queryByTestId('linked-policy-failed')).toBeNull();
+  });
+
+  it('a refusal says that access is missing, without Retry', async () => {
+    second = () => Promise.resolve({ ok: false, status: 403, json: async () => ({}) });
+    await chooseSecond();
+    expect(await screen.findByTestId('linked-policy-denied')).toHaveTextContent(/permission/i);
+    expect(heading('First policy')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+});

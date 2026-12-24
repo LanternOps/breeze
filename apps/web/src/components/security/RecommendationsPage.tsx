@@ -15,6 +15,7 @@ import { fetchWithAuth } from "@/stores/auth";
 import { useOrgStore } from "@/stores/orgStore";
 import { runAction, handleActionError } from "@/lib/runAction";
 import { FilterSelect } from "../shared/FilterSelect";
+import ReadFailed from "../shared/ReadFailed";
 import {
   AccessDenied,
   EmptyState,
@@ -123,7 +124,7 @@ export default function RecommendationsPage() {
       throw new Error("[RecommendationsPage] the answer holds no list");
     if (!signal.aborted) lastSummary.current = { orgId: currentOrgId, summary: json.summary ?? null };
     return { recs: json.data, pagination: json.pagination ?? null, summary: json.summary ?? null };
-  });
+  }, { keepOnFailure: (data) => data.recs.length > 0 });
   const { read, totalPages } = useListPaging(answer, {
     listKey,
     page,
@@ -321,7 +322,17 @@ export default function RecommendationsPage() {
       </div>
 
       <StateRegion label={t("securityRecommendationsPage.securityRecommendations")}>
-        {error ? (
+        {data !== null && error && (
+          <ReadFailed
+            variant="warning"
+            message={t("common:stateParts.error.refreshFailed")}
+            onRetry={reload}
+            retrying={loading}
+            testId="recommendations-stale"
+            retryTestId="recommendations-stale-retry"
+          />
+        )}
+        {data === null && error ? (
           <LoadErrorState
             error={error}
             onRetry={reload}

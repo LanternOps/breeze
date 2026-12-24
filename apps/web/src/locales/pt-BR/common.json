@@ -3421,7 +3421,8 @@
       "title": "Não foi possível carregar este conteúdo",
       "timeoutTitle": "O carregamento demorou demais",
       "timeoutHint": "Tente novamente em instantes.",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "refreshFailed": "Não foi possível atualizar este conteúdo. O que é mostrado pode estar desatualizado."
     },
     "noMatch": {
       "title": "Nenhum resultado corresponde",

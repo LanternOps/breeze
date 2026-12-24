@@ -15,10 +15,7 @@ vi.mock('../../components/shared/Toast', () => ({ showToast: (a: unknown) => sho
 import PatchesPage from './PatchesPage';
 import { fetchWithAuth } from '../../stores/auth';
 
-// The current table: the shared device list is off (PatchComplianceView.list.test.tsx covers it on).
-vi.mock('../devices/list/useDeviceListPreview', () => ({
-  useDeviceListPreview: () => ({ available: false, settled: true }),
-}));
+vi.mock('./PatchComplianceDeviceList', () => ({ PatchComplianceDeviceList: () => <div data-testid="compliance-tab" /> }));
 vi.mock('../../stores/auth', () => ({
   fetchWithAuth: vi.fn(),
   // No /users/me answer: canManagePartnerWide is absent, so writes stay enabled (#14047).
@@ -604,10 +601,7 @@ describe('PatchesPage', () => {
 
     render(<PatchesPage />);
 
-    // The Compliance tab content (PatchComplianceView fetches /patches/compliance) renders.
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith('/patches/compliance');
-    });
+    expect(await screen.findByTestId('compliance-tab')).toBeInTheDocument();
     // The Compliance nav tab carries the active styling (it is the first match).
     const [complianceTab] = screen.getAllByRole('button', { name: /Compliance/i });
     expect(complianceTab).toHaveClass('border-primary');
@@ -676,7 +670,7 @@ describe('PatchesPage', () => {
 
   // The tab nav buttons are the only buttons carrying the `border-b-2` class; this
   // disambiguates them from any same-named buttons rendered by the tab bodies
-  // (e.g. PatchComplianceView also surfaces "Compliance" text).
+  // (e.g. the summary strip also surfaces "Compliance" text).
   const navTab = (name: string) =>
     screen.getAllByRole('button', { name }).find(b => b.className.includes('border-b-2'))!;
 

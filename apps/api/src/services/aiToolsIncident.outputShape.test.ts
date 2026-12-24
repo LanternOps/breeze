@@ -53,6 +53,8 @@ function evidenceRow(i: number) {
   return { id: `ev-${i}`, evidenceType: 'logs', description: `evidence ${i}`, collectedAt: new Date(), collectedBy: 'u1', hash: 'abc', metadata: { secret: 'SECRET' } };
 }
 
+const TOOLS = ['get_incident_timeline', 'generate_incident_report'];
+
 describe('get_incident_timeline output shape (A-W05 5c)', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -82,21 +84,21 @@ describe('get_incident_timeline output shape (A-W05 5c)', () => {
     expect(out.evidence[0]!.metadata).toBeUndefined();
   });
 
-  it('gives the newest 100 entries in the order of time, and says how many older ones there are', async () => {
+  it.each(TOOLS)('%s gives the newest 100 entries in the order of time, and says how many older ones there are', async (tool) => {
     // Stored in another order than they happened: a result can arrive late.
     mockReads({ ...INCIDENT, timeline: [...INCIDENT.timeline.slice(120), ...INCIDENT.timeline.slice(0, 120)] });
-    const out = JSON.parse(await handlerFor('get_incident_timeline')({ incidentId: 'inc-1' }, unrestrictedAuth()));
+    const out = JSON.parse(await handlerFor(tool)({ incidentId: 'inc-1' }, unrestrictedAuth()));
     expect(out.timeline.map((e: { summary: string }) => e.summary)).toEqual(Array.from({ length: 100 }, (_, i) => `note-${i + 50}`));
     expect(out.olderTimelineEntries).toBe(50);
 
     mockReads({ ...INCIDENT, timeline: INCIDENT.timeline.slice(0, 100) });
-    expect(JSON.parse(await handlerFor('get_incident_timeline')({ incidentId: 'inc-1' }, unrestrictedAuth()))).not.toHaveProperty('olderTimelineEntries');
+    expect(JSON.parse(await handlerFor(tool)({ incidentId: 'inc-1' }, unrestrictedAuth()))).not.toHaveProperty('olderTimelineEntries');
   });
 
-  it('keeps the newest entries when the result is shortened for the assistant', async () => {
+  it.each(TOOLS)('%s keeps the newest entries when the result is shortened for the assistant', async (tool) => {
     mockReads({ ...INCIDENT, timeline: INCIDENT.timeline.map((e) => ({ ...e, summary: `${e.summary} ${'x'.repeat(200)}` })) });
-    const raw = await handlerFor('get_incident_timeline')({ incidentId: 'inc-1' }, unrestrictedAuth());
-    const out = JSON.parse(compactToolResultForChat('get_incident_timeline', raw));
+    const raw = await handlerFor(tool)({ incidentId: 'inc-1' }, unrestrictedAuth());
+    const out = JSON.parse(compactToolResultForChat(tool, raw));
     const shown = out.timeline.filter((e: unknown) => typeof e === 'object') as { summary: string }[];
     expect(shown.length).toBeLessThan(100);
     expect(shown.at(-1)!.summary).toContain('note-149');

@@ -8,7 +8,8 @@
     "allSources": "Alle Quellen",
     "currentSource": "Quelle: {{label}}",
     "sourceMissing": "Diese Quelle existiert nicht mehr. Sie wurde möglicherweise gelöscht.",
-    "sourceLoadFailed": "Diese Quelle konnte nicht geladen werden."
+    "sourceLoadFailed": "Diese Quelle konnte nicht geladen werden.",
+    "orgsLoadFailed": "Die Organisationen konnten nicht geladen werden. Ihre Namen und die Auswahl in den Zuordnungen fehlen."
   },
   "common": {
     "continue": "Weiter",

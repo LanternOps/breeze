@@ -87,6 +87,7 @@ export default function PoliciesTab() {
   const read = useRead(
     '/sensitive-data/policies',
     async (url, signal) => rowsIn((await readBody<{ data?: Policy[] }>(await fetchWithAuth(url, { signal }))).data),
+    { keepOnFailure: (rows) => rows.length > 0 },
   );
 
   const openCreate = () => {
