@@ -103,7 +103,7 @@ import {
 // Late-bound namespace import — see sweepEvidence.ts on why (vi.mock).
 import * as dbModule from '../../db';
 import { OUTSTANDING_DEVICE_PATCH_STATUSES } from '../../db/schema';
-import { approvalNotDeferredSql } from '../patchManualDecisions';
+import { approvalStandsSql } from '../patchManualDecisions';
 import { isCategoryAllowed, parseRingAutoApprove } from '../patchApprovalEvaluator';
 import { effectivePatchCategoryFor, effectivePatchSeverityFor } from '../patchSeverityOverlay';
 import { isInMaintenanceWindow, resolveMaintenanceConfigForDevice, resolvePatchConfigForDevice } from '../featureConfigResolver';
@@ -528,7 +528,7 @@ async function loadRingPosture(orgId: string, partnerId: string): Promise<{ rows
   `)];
 
   // Distinct outstanding org patches with no APPROVED approval row for this
-  // ring (or partner-wide blanket), a patch deferred since counted as waiting. Ring auto-approve may still approve some
+  // ring (or partner-wide blanket), a patch declined or deferred since counted as waiting. Ring auto-approve may still approve some
   // of them at job time — the summary string sits beside this count.
   const ringValues = sql.join(rings.map((r) => sql`(${r.id}::uuid)`), sql`, `);
   const withoutApproval = [...await dbModule.db.execute<{ ring_id: string; n: unknown }>(sql`
@@ -546,7 +546,7 @@ async function loadRingPosture(orgId: string, partnerId: string): Promise<{ rows
         AND pa.patch_id = o.patch_id
         AND pa.status = 'approved'
         AND (pa.ring_id = r.ring_id OR pa.ring_id IS NULL)
-        AND ${approvalNotDeferredSql({ partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` }, sql`r.ring_id`)}
+        AND ${approvalStandsSql({ partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` }, sql`r.ring_id`)}
     )
     GROUP BY r.ring_id
   `)];

@@ -180,13 +180,14 @@
     },
     "held": {
       "heading": "Le versioni bloccate non vengono installate:",
+      "deferredHeading": "Le patch rimandate non vengono installate:",
       "item_one": "{{title}} (su {{count}} dispositivo)",
       "item_other": "{{title}} (su {{count}} dispositivi)",
       "more_one": "e {{count}} altra",
       "more_other": "e altre {{count}}",
-      "checking": "Verifica delle versioni bloccate...",
-      "failed": "Impossibile verificare le versioni bloccate. Il job le esclude e indica quali sono.",
-      "matching": "Le versioni bloccate non vengono installate. Il job indica ognuna di quelle escluse."
+      "checking": "Verifica delle versioni bloccate e delle patch rimandate...",
+      "failed": "Impossibile verificare le versioni bloccate e le patch rimandate. Il job le esclude e indica quali sono.",
+      "matching": "Le versioni bloccate e le patch rimandate non vengono installate. Il job indica ognuna di quelle escluse."
     }
   },
   "patchInstallHistory": {
@@ -385,7 +386,11 @@
       "title_one": "Approvare {{count}} patch?",
       "title_other": "Approvare {{count}} patch?",
       "ringMessage": "L'approvazione vale per i dispositivi nell'anello {{ring}}, in tutte le organizzazioni. Consente inoltre l'installazione manuale su ogni dispositivo del tuo partner, anche se un altro anello ha rifiutato la patch.",
-      "partnerMessage": "L'approvazione vale per tutte le organizzazioni del tuo partner. Sostituisce anche un rifiuto precedente in un singolo anello."
+      "partnerMessage": "L'approvazione vale per tutte le organizzazioni del tuo partner. Sostituisce anche un rifiuto precedente in un singolo anello.",
+      "deferredUntil_one": "{{count}} di queste patch è rimandata, al più tardi fino al {{date}}. L'approvazione termina il rinvio.",
+      "deferredUntil_other": "{{count}} di queste patch sono rimandate, al più tardi fino al {{date}}. L'approvazione termina il rinvio.",
+      "deferredUndated_one": "{{count}} di queste patch è rimandata senza data di fine. L'approvazione termina il rinvio.",
+      "deferredUndated_other": "{{count}} di queste patch sono rimandate, almeno una senza data di fine. L'approvazione termina il rinvio."
     }
   },
   "patchesPage": {
@@ -558,7 +563,9 @@
       "agent_too_old_for_held_package": "Saltato: questo pacchetto ha una versione trattenuta e l'agent del dispositivo è troppo vecchio per verificare quale versione installerebbe. Aggiorna l'agent per installarlo.",
       "all_patches_held": "Saltato: tutti gli aggiornamenti approvati per questo dispositivo sono trattenuti oppure richiedono un agent più recente per verificare le versioni trattenute.",
       "held_versions_changed": "Annullato prima della consegna: una versione di un pacchetto di questa installazione è stata trattenuta dopo l'accodamento. Esegui di nuovo l'installazione per inviare le versioni trattenute attuali.",
-      "deferred_by_decision": "Ignorata: qualcuno ha rimandato questa patch, che attende la data o una nuova decisione."
+      "deferred_by_decision": "Ignorata: qualcuno ha rimandato questa patch, che attende la data o una nuova decisione.",
+      "declined": "Ignorata: qualcuno ha rifiutato questa patch.",
+      "all_patches_left_out_by_decision": "Saltato: tutti gli aggiornamenti di questo dispositivo sono stati rifiutati o rimandati, quindi non è stato installato nulla."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Riavvio trattenuto: l’agente è troppo vecchio per sospendere BitLocker. Aggiorna l’agente oppure riavvia il dispositivo senza sospendere BitLocker.",

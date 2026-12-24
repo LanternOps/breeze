@@ -402,6 +402,36 @@ describe('PatchList select-all across pages (#3157)', () => {
     expect(approved[0]).toHaveLength(60);
   });
 
+  const askToApprove = async (...patches: Patch[]) => {
+    render(<PatchList patches={patches} onBulkApprove={async () => {}} />);
+    fireEvent.click(selectAllHeader());
+    fireEvent.click(screen.getByTestId('patch-bulk-approve'));
+    await screen.findByTestId('confirm-bulk-approve');
+  };
+  const deferredPatch = (id: string, deferUntil: string | null) => makePatch({ id, title: id, approvalStatus: 'deferred', deferUntil });
+
+  it('says before the approval how many patches are deferred, until when at most, and that the deferral ends', async () => {
+    await askToApprove(
+      makePatch({ id: 'pending' }),
+      deferredPatch('later', '2099-03-04T12:00:00.000Z'),
+      deferredPatch('sooner', '2098-01-02T12:00:00.000Z'),
+    );
+    const note = screen.getByTestId('bulk-approve-deferred');
+    expect(note).toHaveTextContent(/^2 of these patches are deferred, until .*2099.* at the latest\. Approving them ends the deferral\.$/);
+    expect(note).not.toHaveTextContent('2098');
+  });
+
+  it('says that a deferral has no end date, also when another one has', async () => {
+    await askToApprove(makePatch({ id: 'pending' }), deferredPatch('dated', '2099-03-04T12:00:00.000Z'), deferredPatch('undated', null));
+    expect(screen.getByTestId('bulk-approve-deferred')).toHaveTextContent(
+      '2 of these patches are deferred, at least one of them with no end date. Approving them ends the deferral.');
+  });
+
+  it('says nothing about deferrals when no ticked patch is deferred', async () => {
+    await askToApprove(makePatch({ id: 'pending' }));
+    expect(screen.queryByTestId('bulk-approve-deferred')).toBeNull();
+  });
+
   it('does not offer the action when everything already fits on one page', () => {
     render(<PatchList patches={makePatches(10)} onBulkApprove={async () => {}} />);
 

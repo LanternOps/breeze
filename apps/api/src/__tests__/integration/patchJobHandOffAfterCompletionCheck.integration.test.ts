@@ -176,6 +176,29 @@ describe('poll hand-off after the completion check, more devices than the worker
     expect(rows).toHaveLength(WORKER_CONCURRENCY);
   });
 
+  it('holds the command until its own rows are committed, so nothing closes the command in between', async () => {
+    const [device] = await makeDevices(1);
+    const patch = await makePatch();
+    const job = await makeRunningJob([device!.id]);
+    const command = await makeRunningCommand(device!.id, job.id);
+    let handing!: Promise<HandOffOutcome>;
+
+    await getTestDb().transaction(async (tx) => {
+      // The hand-off reads the command first and then waits here, for the job's counters.
+      await tx.execute(sql`SELECT 1 FROM patch_jobs WHERE id = ${job.id} FOR UPDATE`);
+      handing = handOff(job.id, device!.id, command.id, patch.id);
+      await vi.waitFor(async () => {
+        expect([...await getTestDb().execute(sql`SELECT 1 FROM pg_locks WHERE NOT granted`)].length).toBeGreaterThan(0);
+      }, { timeout: 5_000, interval: 50 });
+
+      const free = await getTestDb().execute(sql`SELECT id FROM device_commands WHERE id = ${command.id} FOR UPDATE SKIP LOCKED`);
+      expect([...free]).toEqual([]);
+    });
+
+    expect(await handing).toMatchObject({ stillRunning: true });
+    expect((await resultRows(job.id)).map((r) => r.status)).toEqual(['queued']);
+  });
+
   it('a late hand-off after the check failed the job writes nothing to the failed job', async () => {
     const devs = await makeDevices(DEVICE_COUNT);
     const patch = await makePatch();

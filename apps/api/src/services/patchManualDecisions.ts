@@ -12,12 +12,13 @@
  * rings) it was made for. It ends by itself: from `defer_until` on, the row counts
  * for nothing, so an older decision or the ring's own rules decide again and no job
  * rewrites it. A row without a date (older rows, or the assistant given none) waits
- * until somebody decides. Readers that ask in SQL use `approvalNotDeferredSql`.
+ * until somebody decides. Readers that ask in SQL use `approvalStandsSql`.
  *
  *  - `patchEligibility.ts` (ring-aware; scope = the device's ring)
  *  - `readManualInstallApprovedPatchIds` below: the manual-install gate of
  *    `routes/devices/patches.ts` and of `POST /patches/install` (ring-agnostic)
  *  - `vulnerabilityRemediation.ts` (ring-agnostic)
+ *  - `installPatchesRevalidation.ts` (scope = the ring the device is in at delivery)
  */
 import { and, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db';
@@ -134,19 +135,27 @@ export function listedApprovals(
 
 /**
  * The same rule for a reader that asks in SQL whether an approval row stands: no
- * running deferral of the row's patch, partner-wide or for `ringId`, is as new as
- * or newer than the approval. `approval` names the columns of the approval row.
+ * decline and no running deferral of the row's patch, partner-wide or for `ringId`,
+ * is as new as or newer than the approval. `approval` names the columns of the
+ * approval row.
+ *
+ * `'any'` is for a count that knows no ring. As in `resolveLatestManualDecisions`,
+ * the newest decline or approval of all rings wins. A deferral counts when it was
+ * made for all rings: one ring's deferral does not make the others wait.
  */
-export function approvalNotDeferredSql(
+export function approvalStandsSql(
   approval: { partnerId: SQL; patchId: SQL; updatedAt: SQL },
-  ringId: SQL | null,
+  ringId: SQL | null | 'any',
 ): SQL {
-  const ring = ringId ? sql`(deferral.ring_id IS NULL OR deferral.ring_id = ${ringId})` : sql`deferral.ring_id IS NULL`;
-  return sql`NOT EXISTS (SELECT 1 FROM patch_approvals deferral
-    WHERE deferral.partner_id = ${approval.partnerId} AND deferral.patch_id = ${approval.patchId}
-      AND deferral.status = 'deferred' AND ${ring}
-      AND (deferral.defer_until IS NULL OR deferral.defer_until > (now() AT TIME ZONE 'UTC'))
-      AND deferral.updated_at >= ${approval.updatedAt})`;
+  const inScope = ringId === 'any'
+    ? sql`(newer.ring_id IS NULL OR newer.status = 'rejected')`
+    : ringId ? sql`(newer.ring_id IS NULL OR newer.ring_id = ${ringId})` : sql`newer.ring_id IS NULL`;
+  return sql`NOT EXISTS (SELECT 1 FROM patch_approvals newer
+    WHERE newer.partner_id = ${approval.partnerId} AND newer.patch_id = ${approval.patchId}
+      AND ${inScope}
+      AND (newer.status = 'rejected' OR (newer.status = 'deferred'
+        AND (newer.defer_until IS NULL OR newer.defer_until > (now() AT TIME ZONE 'UTC'))))
+      AND newer.updated_at >= ${approval.updatedAt})`;
 }
 
 /**

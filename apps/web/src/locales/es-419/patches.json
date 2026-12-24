@@ -180,13 +180,14 @@
     },
     "held": {
       "heading": "Las versiones retenidas no se instalan:",
+      "deferredHeading": "Los parches diferidos no se instalan:",
       "item_one": "{{title}} (en {{count}} dispositivo)",
       "item_other": "{{title}} (en {{count}} dispositivos)",
       "more_one": "y {{count}} más",
       "more_other": "y {{count}} más",
-      "checking": "Comprobando versiones retenidas...",
-      "failed": "No se pudieron comprobar las versiones retenidas. El trabajo las omite e indica cuáles son.",
-      "matching": "Las versiones retenidas no se instalan. El trabajo indica cada una que omite."
+      "checking": "Comprobando versiones retenidas y parches diferidos...",
+      "failed": "No se pudieron comprobar las versiones retenidas ni los parches diferidos. El trabajo los omite e indica cuáles son.",
+      "matching": "Las versiones retenidas y los parches diferidos no se instalan. El trabajo indica cada uno que omite."
     }
   },
   "patchInstallHistory": {
@@ -385,7 +386,11 @@
       "title_one": "¿Aprobar {{count}} parche?",
       "title_other": "¿Aprobar {{count}} parches?",
       "ringMessage": "La aprobación vale para los dispositivos del anillo {{ring}}, en todas las organizaciones. También permite la instalación manual en todos los dispositivos de su partner, aunque otro anillo haya rechazado el parche.",
-      "partnerMessage": "La aprobación vale para todas las organizaciones de su partner. También reemplaza un rechazo anterior en un anillo individual."
+      "partnerMessage": "La aprobación vale para todas las organizaciones de su partner. También reemplaza un rechazo anterior en un anillo individual.",
+      "deferredUntil_one": "{{count}} de estos parches está diferido, a más tardar hasta {{date}}. Al aprobarlo termina el aplazamiento.",
+      "deferredUntil_other": "{{count}} de estos parches están diferidos, a más tardar hasta {{date}}. Al aprobarlos termina el aplazamiento.",
+      "deferredUndated_one": "{{count}} de estos parches está diferido sin fecha de fin. Al aprobarlo termina el aplazamiento.",
+      "deferredUndated_other": "{{count}} de estos parches están diferidos, al menos uno sin fecha de fin. Al aprobarlos termina el aplazamiento."
     }
   },
   "patchesPage": {
@@ -558,7 +563,9 @@
       "agent_too_old_for_held_package": "Omitido: este paquete tiene una versión retenida y el agente del dispositivo es demasiado antiguo para comprobar qué versión instalaría. Actualice el agente para instalarlo.",
       "all_patches_held": "Omitido: todas las actualizaciones aprobadas para este dispositivo están retenidas o necesitan un agente más reciente para comprobar las versiones retenidas.",
       "held_versions_changed": "Cancelado antes de la entrega: una versión de un paquete de esta instalación fue retenida después de ponerse en cola. Ejecute la instalación de nuevo para enviar las versiones retenidas actuales.",
-      "deferred_by_decision": "Omitido: alguien difirió este parche, así que espera hasta su fecha o una nueva decisión."
+      "deferred_by_decision": "Omitido: alguien difirió este parche, así que espera hasta su fecha o una nueva decisión.",
+      "declined": "Omitido: alguien rechazó este parche.",
+      "all_patches_left_out_by_decision": "Omitido: todas las actualizaciones de este dispositivo fueron rechazadas o diferidas, así que no se instaló nada."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Reinicio retenido: el agente es demasiado antiguo para suspender BitLocker. Actualice el agente o reinicie el dispositivo sin suspender BitLocker.",
