@@ -61,6 +61,7 @@ import {
 } from '../services/backupProgress';
 import { applyCommandProgress } from '../services/commandProgress';
 import { backupCommandResultSchema } from './backup/resultSchemas';
+import { unreadableBackupResultError } from '../services/backupResultPayload';
 import { describeZodIssues } from '../lib/zodIssues';
 import { matchRoleScopedAgentTokenHash, suspendAgentToken, type AgentCredentialRole } from '../middleware/agentAuth';
 import { PARKED_DEVICE_REFUSAL, PARKED_REFUSAL_HEADER } from '../middleware/agentAuthParked';
@@ -2361,19 +2362,14 @@ export async function processOrphanedCommandResult(
       // result.stdout), never a pre-parsed object. Decode it so the schema can
       // read snapshot id / total size / file count (F13). Without this a
       // completed backup shows Size "-" and Storage Used stays 0 B.
-      let backupStructured: unknown = result.result ?? result.stdout;
-      if (typeof backupStructured === 'string') {
-        try {
-          backupStructured = JSON.parse(backupStructured);
-        } catch {
-          backupStructured = undefined;
-        }
-      }
-      const parsedBackup = backupCommandResultSchema.safeParse(backupStructured ?? {});
+      const parsedBackup = backupCommandResultSchema.safeParse(
+        tryParseBackupResultPayload(result.result, result.stdout) ?? {});
       const backupData = parsedBackup.success ? parsedBackup.data : undefined;
-      const malformedPayloadError = parsedBackup.success
+      // Only a claimed success is refused for its details; a failure keeps its
+      // own error. A success with none is refused where it is recorded.
+      const malformedPayloadError = parsedBackup.success || result.status !== 'completed'
         ? null
-        : `Malformed backup result payload: ${describeZodIssues(parsedBackup.error)}`;
+        : unreadableBackupResultError(parsedBackup.error);
 
       if (isRedisAvailable()) {
         // Exit the held org-scoped transaction context for the Redis

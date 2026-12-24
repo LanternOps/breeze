@@ -43,8 +43,8 @@ import { processBackupVerificationResult } from '../routes/backup/verificationSe
 import { applyBackupCommandResultToJob } from './backupResultPersistence';
 import { applyVaultSyncCommandResult } from './vaultSyncPersistence';
 import { applyVaultConfigureCommandResult } from './vaultDeviceCommands';
-import { backupCommandResultSchema } from '../routes/backup/resultSchemas';
-import { describeZodIssues } from '../lib/zodIssues';
+import { tryParseBackupResultPayload } from './backupProgress';
+import { readBackupResultPayload } from './backupResultPayload';
 import { redactSecretsFromOutput, redactOptionalSecretText } from './secretRedaction';
 import { updateRestoreJobByCommandId } from './restoreResultPersistence';
 import { applyRebuildCommandResult } from './bareMetalRecoveryService';
@@ -427,7 +427,7 @@ async function handleBareMetalRebuildResult({ command, result, resolvedDeviceId,
   await applyRebuildCommandResult({ recoveryId, orgId, result: result as unknown as Record<string, unknown> });
 }
 
-async function handleProviderBackedBackupResult({ command, result, resolvedDeviceId }: Parameters<CommandResultHandler>[0]): Promise<void> {
+async function handleProviderBackedBackupResult({ command, result, resolvedDeviceId, stdout }: Parameters<CommandResultHandler>[0]): Promise<void> {
   const payload =
     command.payload && typeof command.payload === 'object' && !Array.isArray(command.payload)
       ? command.payload as Record<string, unknown>
@@ -456,16 +456,16 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
       .limit(1);
 
     if (backupJob) {
-      const parsedBackup = backupCommandResultSchema.safeParse(result.result ?? {});
-      if (!parsedBackup.success) {
+      const read = readBackupResultPayload(result.status, tryParseBackupResultPayload(result.result, stdout));
+      if (!read.ok) {
+        // The agent's status is not passed on: it did not fail, so the upload
+        // stays protected and a search of the storage can still adopt it.
         await applyBackupCommandResultToJob({
           jobId: backupJob.id,
           orgId: backupJob.orgId,
           deviceId: backupJob.deviceId,
           resultStatus: 'failed',
-          result: {
-            error: `Malformed backup result payload: ${describeZodIssues(parsedBackup.error)}`,
-          },
+          result: { error: read.error },
         });
       } else {
         await applyBackupCommandResultToJob({
@@ -476,9 +476,9 @@ async function handleProviderBackedBackupResult({ command, result, resolvedDevic
           // Provider-backed backups do not report `partial` today, but this
           // path parses the agent's status and must not be the one place
           // that silently discards it.
-          agentStatus: parsedBackup.data.status,
+          agentStatus: read.data.status,
           result: {
-            ...parsedBackup.data,
+            ...read.data,
             error: result.error || result.stderr,
           },
           // Reached only after the terminal compare-and-set on this

@@ -31,8 +31,6 @@ import { isTenantInactiveRefusal, tenantInactiveRefusalResponse } from '../../se
 import { restoreIntegrityConfirmationFields } from './schemas';
 import { resolveScopedOrgId } from './helpers';
 import { resolveAllBackupAssignedDevices, resolveBackupConfigForDevice, effectiveBackupModes } from '../../services/featureConfigResolver';
-import { backupCommandResultSchema } from './resultSchemas';
-import { describeZodIssues } from '../../lib/zodIssues';
 import {
   applyBackupCommandResultToJob,
   markBackupJobFailedIfInFlight,
@@ -55,7 +53,8 @@ import { executeWrite } from '../systemTools/deviceWrite';
 import { auditUnsuccessful, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
 import { listMssqlBackupChains, MSSQL_SNAPSHOTS_PER_CHAIN } from './mssqlChains';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
-import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck } from '../../services/backupProgress';
+import { readBackupResultPayload } from '../../services/backupResultPayload';
+import { applyBackupStartedAck, isBackupQueuedAck, isBackupStartedAck, tryParseBackupResultPayload } from '../../services/backupProgress';
 import { backupPublishLeaseExpiresAt } from '../../services/backupGcKnobs';
 import { normalizeStorageIdentity } from '../../jobs/backupRetention';
 import { isBackupHelperUpdateRequiredError } from '../../services/backupReadHelperGate';
@@ -534,8 +533,8 @@ mssqlRoutes.post(
     let providerSnapshotId: string | null = null;
     try {
       // D20-A: tolerates a double-encoded stdout from an agent still on a
-      // pre-D20-B build.
-      parsedData = parseAgentJsonStdout(result.stdout);
+      // pre-D20-B build. Unreadable output is undefined, refused below.
+      parsedData = tryParseBackupResultPayload(undefined, result.stdout);
 
       // D20-C: a queued/starting agent acks admission with
       // {"queued":true}/{"started":true} instead of the real outcome — that
@@ -551,10 +550,8 @@ mssqlRoutes.post(
         }, 202);
       }
 
-      const parsedBackup = backupCommandResultSchema.safeParse(parsedData);
-      if (!parsedBackup.success) {
-        throw new Error(describeZodIssues(parsedBackup.error));
-      }
+      const read = readBackupResultPayload(result.status, parsedData);
+      if (!read.ok) throw new Error(read.error);
 
       const persisted = await withAuthDbAccessContext(auth, () => applyBackupCommandResultToJob({
         jobId: backupJob.id,
@@ -563,9 +560,9 @@ mssqlRoutes.post(
         resultStatus: result.status,
         // See the note on the hyperv path: forwarded now so the provider-backed
         // routes are not silently the odd ones out.
-        agentStatus: parsedBackup.data.status,
+        agentStatus: read.data.status,
         result: {
-          ...parsedBackup.data,
+          ...read.data,
           error: result.error,
         },
         // The reply to the command this route dispatched to this device.
