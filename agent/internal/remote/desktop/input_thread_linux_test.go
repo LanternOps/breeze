@@ -23,18 +23,21 @@ type fakeWindows struct {
 	desktop  string // current input desktop
 	attached map[int]string
 	arrived  []string
-	threads  map[int]bool // every thread that made an input call
-	deaf     bool         // the owner's BlockInput(FALSE) fails
-	refuse   bool         // BlockInput(TRUE) fails
-	badSAS   int          // software Ctrl+Alt+Del while blocked
-	releases []int        // len(arrived) at each BlockInput(FALSE)
-	refusals int          // this many BlockInput(TRUE) fail on the normal desktop
-	opened   map[int]bool // threads with an open desktop handle
+	lost     []string        // sent while another thread held the block
+	unfreed  map[string]bool // keys whose last event was a release lost that way
+	threads  map[int]bool    // every thread that made an input call
+	deaf     bool            // the owner's BlockInput(FALSE) fails
+	refuse   bool            // BlockInput(TRUE) fails
+	badSAS   int             // software Ctrl+Alt+Del while blocked
+	releases []int           // len(arrived) at each BlockInput(FALSE)
+	refusals int             // this many BlockInput(TRUE) fail on the normal desktop
+	opened   map[int]bool    // threads with an open desktop handle
 
 	hang      atomic.Pointer[chan struct{}] // SendInput waits for it to close
 	hangSync  atomic.Pointer[chan struct{}] // the switch of the desktop does
 	hangBlock atomic.Pointer[chan struct{}] // BlockInput(TRUE) does, before it returns
 	hangFree  atomic.Pointer[chan struct{}] // BlockInput(FALSE) does, before it returns
+	hangLift  atomic.Pointer[chan struct{}] // the owner's BlockInput(FALSE) does, before it lifts the block
 	inHang    atomic.Int32
 	delay     time.Duration // per SendInput
 }
@@ -48,7 +51,7 @@ func (f *fakeWindows) waitFor(p *atomic.Pointer[chan struct{}]) {
 }
 
 func newFakeWindows() *fakeWindows {
-	return &fakeWindows{desktop: "Default", attached: map[int]string{}, threads: map[int]bool{}, opened: map[int]bool{}}
+	return &fakeWindows{desktop: "Default", attached: map[int]string{}, threads: map[int]bool{}, opened: map[int]bool{}, unfreed: map[string]bool{}}
 }
 
 // attachedTo returns the desktop of a thread. One that never switched is on the
@@ -73,6 +76,12 @@ func (f *fakeWindows) blockedLocked() bool {
 	return f.owner != 0 || f.foreign
 }
 
+func (f *fakeWindows) ownedBy(tid int) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.owner == tid
+}
+
 func (f *fakeWindows) blockInput(on bool) bool {
 	if on {
 		defer f.waitFor(&f.hangBlock) // after the unlock below
@@ -80,6 +89,9 @@ func (f *fakeWindows) blockInput(on bool) bool {
 		defer f.waitFor(&f.hangFree)
 	}
 	tid := syscall.Gettid()
+	if !on && f.ownedBy(tid) {
+		f.waitFor(&f.hangLift)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.threads[tid] = true
@@ -114,8 +126,17 @@ func (f *fakeWindows) sendInput(what string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.threads[tid] = true
-	if (f.blockedLocked() && f.owner != tid) || f.attachedTo(tid) != f.desktop {
+	kind, key, _ := strings.Cut(what, " ")
+	delete(f.unfreed, key)
+	if f.blockedLocked() && f.owner != tid {
+		f.lost = append(f.lost, what)
+		if kind == "key_up" {
+			f.unfreed[key] = true
+		}
 		return // lost without an error
+	}
+	if f.attachedTo(tid) != f.desktop {
+		return // the same
 	}
 	f.arrived = append(f.arrived, what)
 }
@@ -159,6 +180,12 @@ func (f *fakeWindows) got(what string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Contains(f.arrived, what)
+}
+
+func (f *fakeWindows) discarded(what string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Contains(f.lost, what)
 }
 
 func (f *fakeWindows) set(change func()) {
@@ -585,9 +612,14 @@ func (l *inputLab) waitEnded(w *inputWorker) {
 // hangKeyDown starts a press of Shift that hangs, alone, in SendInput.
 func (l *inputLab) hangKeyDown(s *labSession) (letGo func(), result chan error) {
 	l.t.Helper()
+	return l.hangEvent(s, InputEvent{Type: "key_down", Key: "shift"})
+}
+
+func (l *inputLab) hangEvent(s *labSession, ev InputEvent) (letGo func(), result chan error) {
+	l.t.Helper()
 	letGo = l.hangInjection()
 	result = make(chan error, 1)
-	go func() { result <- s.inputHandler.HandleEvent(InputEvent{Type: "key_down", Key: "shift"}) }()
+	go func() { result <- s.inputHandler.HandleEvent(ev) }()
 	l.eventually("the injection hangs", func() bool { return l.win.inHang.Load() == 1 })
 	l.win.hang.Store(nil)
 	return letGo, result
@@ -1195,11 +1227,12 @@ func TestReplacedThreadClosesItsDesktop(t *testing.T) {
 			s := l.session("a")
 			s.block(true)
 			l.win.set(func() { l.win.deaf = deaf })
-			w := l.thread.current()
+			w, tid := l.thread.current(), 0
+			_ = l.thread.inject(func() error { tid = syscall.Gettid(); return nil })
 			l.thread.retire(w, errInputThreadNoAnswer)
 			l.waitEnded(w)
-			l.win.set(func() {
-				if open := len(l.win.opened) != 0; open != deaf {
+			l.win.set(func() { // the new thread opens its own
+				if open := l.win.opened[tid]; open != deaf {
 					t.Errorf("desktop open = %v, want %v", open, deaf)
 				}
 			})
@@ -1208,7 +1241,7 @@ func TestReplacedThreadClosesItsDesktop(t *testing.T) {
 }
 
 // After any sequence of events, local input works once no session wants the
-// block.
+// block, and no release was lost to it.
 func TestLocalInputWorksAfterAnySequence(t *testing.T) {
 	const sequences = 200
 	seed := uint64(time.Now().UnixNano())
@@ -1279,6 +1312,11 @@ func TestLocalInputWorksAfterAnySequence(t *testing.T) {
 			time.Sleep(3 * timing.check)
 			l.want("local input works", l.win.localInputWorks(), true)
 			wantInputBlock(t, false, 0)
+			l.eventually("no release stays lost to the block", func() bool {
+				l.win.mu.Lock()
+				defer l.win.mu.Unlock()
+				return len(l.win.unfreed) == 0
+			})
 			if l.win.badSAS != 0 {
 				t.Error("Ctrl+Alt+Del was sent before the release")
 			}
