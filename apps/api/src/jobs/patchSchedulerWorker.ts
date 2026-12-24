@@ -305,6 +305,7 @@ async function supersedePreviousOccurrenceInstalls(params: {
           patchJobId: priorJobId,
           deviceId: row.deviceId,
           commandId: row.id,
+          commandPayload: row.payload,
           terminal: { kind: 'superseded', byJobId: newJobId },
           completedAt: now,
           source: { kind: 'deferred' },

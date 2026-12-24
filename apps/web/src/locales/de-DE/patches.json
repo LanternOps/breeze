@@ -180,13 +180,14 @@
     },
     "held": {
       "heading": "Gesperrte Versionen werden nicht installiert:",
+      "deferredHeading": "Zurückgestellte Patches werden nicht installiert:",
       "item_one": "{{title}} (auf {{count}} Gerät)",
       "item_other": "{{title}} (auf {{count}} Geräten)",
       "more_one": "und {{count}} weitere",
       "more_other": "und {{count}} weitere",
-      "checking": "Gesperrte Versionen werden geprüft...",
-      "failed": "Gesperrte Versionen konnten nicht geprüft werden. Der Job lässt sie aus und nennt sie.",
-      "matching": "Gesperrte Versionen werden nicht installiert. Der Job nennt jede, die er auslässt."
+      "checking": "Gesperrte Versionen und zurückgestellte Patches werden geprüft...",
+      "failed": "Gesperrte Versionen und zurückgestellte Patches konnten nicht geprüft werden. Der Job lässt sie aus und nennt sie.",
+      "matching": "Gesperrte Versionen und zurückgestellte Patches werden nicht installiert. Der Job nennt jede Auslassung."
     }
   },
   "patchInstallHistory": {
@@ -384,7 +385,11 @@
       "title_one": "{{count}} Patch freigeben?",
       "title_other": "{{count}} Patches freigeben?",
       "ringMessage": "Die Freigabe gilt für die Geräte im Ring {{ring}}, in allen Organisationen. Sie erlaubt außerdem die manuelle Installation auf jedem Gerät Ihres Partners, auch wenn ein anderer Ring den Patch abgelehnt hat.",
-      "partnerMessage": "Die Freigabe gilt für alle Organisationen Ihres Partners. Sie ersetzt auch eine frühere Ablehnung in einem einzelnen Ring."
+      "partnerMessage": "Die Freigabe gilt für alle Organisationen Ihres Partners. Sie ersetzt auch eine frühere Ablehnung in einem einzelnen Ring.",
+      "deferredUntil_one": "{{count}} dieser Patches ist zurückgestellt, längstens bis {{date}}. Die Freigabe beendet die Zurückstellung.",
+      "deferredUntil_other": "{{count}} dieser Patches sind zurückgestellt, längstens bis {{date}}. Die Freigabe beendet die Zurückstellung.",
+      "deferredUndated_one": "{{count}} dieser Patches ist ohne Enddatum zurückgestellt. Die Freigabe beendet die Zurückstellung.",
+      "deferredUndated_other": "{{count}} dieser Patches sind zurückgestellt, mindestens einer davon ohne Enddatum. Die Freigabe beendet die Zurückstellung."
     }
   },
   "patchesPage": {
@@ -557,7 +562,9 @@
       "agent_too_old_for_held_package": "Übersprungen: Für dieses Paket ist eine Version gesperrt, und der Agent des Geräts ist zu alt, um zu prüfen, welche Version installiert würde. Aktualisieren Sie den Agent, um es zu installieren.",
       "all_patches_held": "Übersprungen: Alle für dieses Gerät genehmigten Updates sind gesperrt oder benötigen einen neueren Agent, um gesperrte Versionen zu prüfen.",
       "held_versions_changed": "Vor der Zustellung abgebrochen: Eine Version eines Pakets in dieser Installation wurde gesperrt, nachdem sie in die Warteschlange gestellt wurde. Führen Sie die Installation erneut aus, um die aktuell gesperrten Versionen zu übermitteln.",
-      "deferred_by_decision": "Ausgelassen: Jemand hat diesen Patch zurückgestellt; er wartet bis zu seinem Datum oder einer neuen Entscheidung."
+      "deferred_by_decision": "Ausgelassen: Jemand hat diesen Patch zurückgestellt; er wartet bis zu seinem Datum oder einer neuen Entscheidung.",
+      "declined": "Ausgelassen: Jemand hat diesen Patch abgelehnt.",
+      "all_patches_left_out_by_decision": "Übersprungen: Alle Updates für dieses Gerät wurden abgelehnt oder zurückgestellt, daher wurde nichts installiert."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Neustart zurückgehalten: Der Agent ist zu alt, um BitLocker auszusetzen. Aktualisieren Sie den Agent oder starten Sie das Gerät neu, ohne BitLocker auszusetzen.",

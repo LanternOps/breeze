@@ -7,7 +7,7 @@ import { db } from '../../db';
 import { readOwnPartnerAxisRows } from '../../db/partnerAxisRead';
 import { writeRouteAudit } from '../../services/auditEvents';
 import { enqueuePatchComplianceReport } from '../../jobs/patchComplianceReportWorker';
-import { approvalNotDeferredSql } from '../../services/patchManualDecisions';
+import { approvalStandsSql } from '../../services/patchManualDecisions';
 import { PERMISSIONS, type UserPermissions } from '../../services/permissions';
 import {
   patches,
@@ -183,10 +183,10 @@ complianceRoutes.get(
     // If ringId specified, scope to ring-approved patches only.
     // Approvals are partner-scoped; use effectivePartnerId resolved above.
     let ringPatchScope: string[] | null = null;
-    // A patch deferred since its approval is not approved until its date.
-    const approvalStands = approvalNotDeferredSql(
+    // An approval counts until a newer decline, or while no newer deferral runs.
+    const approvalStands = approvalStandsSql(
       { partnerId: sql`${patchApprovals.partnerId}`, patchId: sql`${patchApprovals.patchId}`, updatedAt: sql`${patchApprovals.updatedAt}` },
-      query.ringId ? sql`${query.ringId}::uuid` : null,
+      query.ringId ? sql`${query.ringId}::uuid` : 'any',
     );
     if (query.ringId && effectivePartnerId) {
       // patch_approvals is partner-axis RLS with an own-partner SELECT branch
@@ -301,7 +301,7 @@ complianceRoutes.get(
       where pa.partner_id = (select o.partner_id from organizations o where o.id = ${devicePatches.orgId})
         and pa.patch_id = ${devicePatches.patchId}
         and pa.status = 'approved'
-        and ${approvalNotDeferredSql({ partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` }, query.ringId ? sql`${query.ringId}::uuid` : null)}
+        and ${approvalStandsSql({ partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` }, query.ringId ? sql`${query.ringId}::uuid` : 'any')}
         ${approvalRingScope}
     )`;
 

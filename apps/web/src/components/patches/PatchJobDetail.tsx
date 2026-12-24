@@ -14,7 +14,8 @@ import { PATCH_CHIP } from './patchChips';
  * disabled under a queued job (#8909), nothing approved, everything left to a
  * vendor lane, the two a job that names its updates (an AI-initiated install)
  * records at dispatch, and the one it records when its queued install is
- * cancelled at delivery (#12493), and the version-hold skips and delivery cancel (#14133). Other skip codes are internal and stay unshown.
+ * cancelled at delivery (#12493), the version-hold skips and delivery cancel
+ * (#14133), and a patch, or all of them, left out for a decline or a deferral. Other skip codes are internal and stay unshown.
  */
 const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'ring_deleted',
@@ -30,6 +31,8 @@ const RING_SKIP_REASONS: ReadonlySet<string> = new Set([
   'all_patches_held',
   'held_versions_changed',
   'deferred_by_decision',
+  'declined',
+  'all_patches_left_out_by_decision',
 ]);
 
 /** The two reasons the API records today; any other non-empty string shows a generic line. */

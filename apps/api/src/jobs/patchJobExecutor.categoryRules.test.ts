@@ -38,7 +38,7 @@ vi.mock('../services/patchEligibility', async (importOriginal) => {
       captured.approvedIds = (await actual.resolveApprovedPatchesForDevice(...args)).map((p) => p.patchId);
       return [];
     }),
-    areAllPendingPatchesManagedByVendorLane: vi.fn(async () => false),
+    whyNoPendingPatchInstalls: vi.fn(async () => null),
   };
 });
 
