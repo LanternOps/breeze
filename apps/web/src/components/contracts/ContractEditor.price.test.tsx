@@ -56,7 +56,7 @@ const manualLine: ContractLine = {
   createdAt: '2026-06-01T00:00:00Z',
 };
 
-const PRICE_INVALID = 'Enter a price of 0 or more, with up to 2 decimals and at most 10 digits before the decimal point.';
+const PRICE_INVALID = 'Enter a price of 0 or more, with up to 2 decimals (for example 12.50) and at most 10 digits before them.';
 
 function renderEdit(lines: ContractLine[] = []) {
   return render(

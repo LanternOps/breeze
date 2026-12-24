@@ -295,7 +295,7 @@
         "priceSourceOrgOverride": "Organization-specific price for {{org}}",
         "catalogUnread": "The catalog could not be read.",
         "sitesUnread": "The sites could not be read. You can choose once they are.",
-        "priceInvalid": "Enter a price of 0 or more, with up to 2 decimals and at most 10 digits before the decimal point."
+        "priceInvalid": "Enter a price of 0 or more, with up to 2 decimals (for example 12.50) and at most 10 digits before them."
       },
       "editLine": {
         "save": "Save line",

@@ -1,5 +1,6 @@
 import { hasAtMostTwoDecimals } from '@/lib/twoDecimals';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatPercent } from '@/lib/i18n/format';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 import { fetchWithAuth } from '../../stores/auth';
@@ -19,7 +20,6 @@ import {
   lineTitle,
   lineWorkedVsBilledNote,
   computeInvoiceProfit,
-  pctFromFraction,
 } from './invoiceTypes';
 import { invoiceTotalsAtRate } from './invoiceTotals';
 import CatalogItemPicker from '../catalog/CatalogItemPicker';
@@ -871,13 +871,13 @@ export default function InvoiceEditor({ detail, onChanged, onPendingEditsChange,
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('invoiceEditor.summary.title')}</h3>
             <dl className="space-y-1 text-sm">
               <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.subtotal')}</dt><dd data-testid="invoice-subtotal">{formatMoney(railSubtotal, currency)}</dd></div>
-              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.tax')}{!noTaxRate ? ` (${pctFromFraction(invoice.taxRate)}%)` : ''}</dt><dd data-testid="invoice-tax">{formatMoney(railTax, currency)}</dd></div>
+              <div className="flex justify-between"><dt className="text-muted-foreground">{t('invoiceEditor.summary.tax')}{!noTaxRate ? ` (${formatPercent(Number(invoice.taxRate), { maximumFractionDigits: 3 })})` : ''}</dt><dd data-testid="invoice-tax">{formatMoney(railTax, currency)}</dd></div>
               <div className="flex justify-between border-t pt-1 font-semibold"><dt>{t('invoiceEditor.summary.total')}</dt><dd data-testid="invoice-total">{formatMoney(railTotal, currency)}</dd></div>
             </dl>
             {inheritedTaxPreview && (
               <p className="mt-3 text-xs text-muted-foreground" data-testid="invoice-tax-inherited-hint">
                 {t('invoiceEditor.summary.inheritedTaxRate', {
-                  rate: `${pctFromFraction(inheritedTaxPreview.rate)}%`,
+                  rate: formatPercent(Number(inheritedTaxPreview.rate), { maximumFractionDigits: 3 }),
                   tax: formatMoney(inheritedTaxPreview.tax, currency),
                   total: formatMoney(inheritedTaxPreview.total, currency),
                 })}

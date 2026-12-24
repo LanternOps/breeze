@@ -78,6 +78,7 @@ const HASH_ROUTED_PATHS: Record<string, string[]> = {
   '/approvals': [''],
   '/backup': ['components/backup/'],
   '/discovery': ['components/discovery/', 'components/topology/'],
+  '/settings/partner': ['components/auth/', 'components/settings/Partner'],
   '/settings/profile': ['components/layout/', 'components/settings/Profile'],
   '/tickets': ['components/tickets/', 'components/layout/'],
 };

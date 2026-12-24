@@ -78,6 +78,12 @@ describe('InvoiceEditor', () => {
     expect(await screen.findByText('Tax (8.875%)')).toBeInTheDocument();
   });
 
+  it('writes the tax rate as numbers are written in the language of the console', async () => {
+    localStorage.setItem('breeze.locale', 'de-DE');
+    render(<InvoiceEditor detail={draft([{ ...manualLine, taxable: true }], { taxRate: '0.08875' })} onChanged={vi.fn()} />);
+    expect(await screen.findByText(/\(8,875\s?%\)/)).toBeInTheDocument();
+  });
+
   it('shows the inherited rate with the same decimals', async () => {
     const detail = { ...draft([{ ...manualLine, taxable: true }], { subtotal: '100.00' }), effectiveTaxRate: '0.08875' };
     render(<InvoiceEditor detail={detail} onChanged={vi.fn()} />);

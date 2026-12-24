@@ -295,7 +295,7 @@
         "priceSourceOrgOverride": "{{org}} için kuruluşa özel fiyat",
         "catalogUnread": "Katalog okunamadı.",
         "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz.",
-        "priceInvalid": "0 veya daha büyük, en fazla 2 ondalık basamaklı ve ondalık ayırıcıdan önce en fazla 10 basamaklı bir fiyat girin."
+        "priceInvalid": "0 veya daha büyük, en fazla 2 ondalık basamaklı (örneğin 12.50) ve öncesinde en fazla 10 basamaklı bir fiyat girin."
       },
       "editLine": {
         "save": "Satırı kaydet",

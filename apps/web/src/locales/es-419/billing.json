@@ -295,7 +295,7 @@
         "priceSourceOrgOverride": "Precio específico de la organización {{org}}",
         "catalogUnread": "No se pudo leer el catálogo.",
         "sitesUnread": "No se pudieron leer los sitios. Podrá elegir cuando se hayan leído.",
-        "priceInvalid": "Ingresa un precio de 0 o más, con hasta 2 decimales y como máximo 10 dígitos antes del punto decimal."
+        "priceInvalid": "Ingresa un precio de 0 o más, con hasta 2 decimales (por ejemplo, 12.50) y como máximo 10 dígitos antes."
       },
       "editLine": {
         "save": "Guardar línea",

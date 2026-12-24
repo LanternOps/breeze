@@ -534,7 +534,8 @@ function buildStylesheet(theme: TopologyTheme): cytoscape.StylesheetStyle[] {
 // Persisted pan/zoom so a user's view survives reloads (#1728). Keyed by a
 // signature of the node set so a different topology (e.g. another org) doesn't
 // inherit a stale viewport — it falls back to fit-to-screen instead.
-const VIEWPORT_STORAGE_KEY = 'breeze.topology.viewport';
+// v2: a view saved before nodes were arranged was framed on a single point.
+const VIEWPORT_STORAGE_KEY = 'breeze.topology.viewport.v2';
 
 type SavedViewport = { sig: string; zoom: number; pan: { x: number; y: number } };
 

@@ -295,7 +295,7 @@
         "priceSourceOrgOverride": "Organisationsspezifischer Preis für {{org}}",
         "catalogUnread": "Der Katalog konnte nicht gelesen werden.",
         "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden.",
-        "priceInvalid": "Geben Sie einen Preis von 0 oder mehr ein, mit höchstens 2 Dezimalstellen und höchstens 10 Stellen vor dem Dezimalkomma."
+        "priceInvalid": "Geben Sie einen Preis von 0 oder mehr ein, mit höchstens 2 Dezimalstellen (zum Beispiel 12.50) und höchstens 10 Stellen davor."
       },
       "editLine": {
         "save": "Position speichern",
