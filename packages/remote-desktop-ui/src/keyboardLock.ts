@@ -8,10 +8,11 @@
 // The lock is only honoured in fullscreen. While it holds, a short Esc goes to
 // the remote; the toolbar button and the fullscreen host key exit fullscreen.
 //
-// It is taken only while Ctrl, Alt and the Windows key are up. On Windows the
-// webview takes these keys before the OS records them, so one that goes down
-// before the lock and up after it stays held on the technician's own computer
-// (#15227).
+// It is not taken while the page knows Ctrl, Alt or the Windows key to be down.
+// On Windows the webview takes these keys before the OS records them, so one
+// that goes down before the lock and up after it stays held on the technician's
+// own computer (#15227). A key that was down before the window got the focus is
+// not known here.
 
 export interface KeyboardLockApi {
   lock(keyCodes?: string[]): Promise<void>;
@@ -40,7 +41,7 @@ export function shouldLockKeyboard(state: {
 export interface KeyboardLockController {
   /** Lock when `want` is true, unlock when it turns false. Idempotent. */
   sync(want: boolean): void;
-  /** The keys held at a key event, or null when the focus is lost and their release is not seen. */
+  /** The keys held at a key press or a click, or null when the focus is lost and their release is not seen. */
   noteModifiers(event: Pick<KeyboardEvent, 'ctrlKey' | 'altKey' | 'metaKey'> | null): void;
   /** Unlock unconditionally (session end, unmount). */
   release(): void;

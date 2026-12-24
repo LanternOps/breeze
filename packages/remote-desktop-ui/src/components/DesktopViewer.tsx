@@ -2085,17 +2085,19 @@ function DesktopSession({ connection, host, onDisconnect, onError: onErrorProp, 
       sync(false);
       keyboardLock.noteModifiers(null);
     };
-    const onKey = (event: KeyboardEvent) => keyboardLock.noteModifiers(event);
+    const onInput = (event: KeyboardEvent | PointerEvent) => keyboardLock.noteModifiers(event);
     sync();
     const unsubscribe = fullscreen.subscribe(onChange);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('keyup', onKey, true);
+    window.addEventListener('keydown', onInput, true);
+    window.addEventListener('keyup', onInput, true);
+    window.addEventListener('pointerdown', onInput, true);
     window.addEventListener('focus', onChange);
     window.addEventListener('blur', onBlur);
     return () => {
       unsubscribe();
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('keyup', onKey, true);
+      window.removeEventListener('keydown', onInput, true);
+      window.removeEventListener('keyup', onInput, true);
+      window.removeEventListener('pointerdown', onInput, true);
       window.removeEventListener('focus', onChange);
       window.removeEventListener('blur', onBlur);
     };

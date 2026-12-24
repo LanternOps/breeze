@@ -43,6 +43,17 @@ describe('keyboard lock controller', () => {
     expect(c.locked()).toBe(false);
   });
 
+  it('locks again each time the condition comes back', async () => {
+    const api = fakeApi();
+    const c = createKeyboardLockController(api);
+    for (const want of [true, false, true]) {
+      c.sync(want);
+      await flush();
+    }
+    expect(api.lock).toHaveBeenCalledTimes(2);
+    expect(c.locked()).toBe(true);
+  });
+
   it('without the API it is a silent no-op (the Send Keys menu remains the way in)', () => {
     const c = createKeyboardLockController(null);
     expect(() => { c.sync(true); c.sync(false); c.release(); }).not.toThrow();
@@ -96,6 +107,17 @@ describe('keyboard lock controller', () => {
       await flush();
       expect(api.lock).toHaveBeenCalledTimes(1);
       expect(c.locked()).toBe(true);
+    });
+
+    it.each(['ctrlKey', 'altKey', 'metaKey'] as const)('waits for %s when it is the last one', async (last) => {
+      const api = fakeApi();
+      const c = createKeyboardLockController(api);
+      c.noteModifiers({ ...none, [last]: true });
+      c.sync(true);
+      await flush();
+      expect(api.lock).not.toHaveBeenCalled();
+      c.noteModifiers(none);
+      expect(api.lock).toHaveBeenCalledTimes(1);
     });
 
     it('keeps a lock it already has', async () => {

@@ -224,6 +224,18 @@ describe('DesktopViewer with a host that fails', () => {
       expect(keyboard.lock).toHaveBeenCalledTimes(1);
     });
 
+    it('a release that was not seen does not hold the lock back after a click', async () => {
+      const keyboard = { lock: vi.fn(async () => {}), unlock: vi.fn() };
+      Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard });
+      await connect(fakeHost());
+      await act(async () => {
+        fireEvent.keyDown(document.querySelector('video')!, { key: 'Alt', code: 'AltLeft', altKey: true });
+        fireEvent.pointerDown(screen.getByTitle(/^Fullscreen/));
+      });
+      await toggle(/^Fullscreen/);
+      expect(keyboard.lock).toHaveBeenCalledTimes(1);
+    });
+
     it('a key that went down before the focus was lost does not hold the lock back', async () => {
       const keyboard = { lock: vi.fn(async () => {}), unlock: vi.fn() };
       Object.defineProperty(navigator, 'keyboard', { configurable: true, value: keyboard });
