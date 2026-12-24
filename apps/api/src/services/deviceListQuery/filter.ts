@@ -187,7 +187,7 @@ export function operandShapeError(condition: FilterCondition): string | null {
  * and keeps its 500.
  *
  * `projectionFields` are the leaf compilers of the projections the request
- * includes. A filter that uses none of them compiles through `buildGroupSQL`
+ * includes, and the list's own (`listFields.ts`). A filter that uses none of them compiles through `buildGroupSQL`
  * unchanged; one that does is walked here with the same AND/OR shape, each
  * projection leaf compiled by its projection and every other leaf by
  * `buildConditionSQL`, as `buildGroupSQL` would.

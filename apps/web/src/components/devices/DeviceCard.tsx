@@ -12,6 +12,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { acquire, DEFAULT_FETCH_LIMIT } from "@/lib/fetchLimiter";
 import { formatLastSeen } from "@/lib/formatTime";
 import { asRecord, toPercent, toPercentNullable } from "@/lib/deviceUtils";
+import { shownDeviceStatus } from "@/lib/maintenanceResource";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { EntityLink } from "@/components/shared/EntityLink";
@@ -261,7 +262,8 @@ export default function DeviceCard({
         const parsed = await loadMetricHistory(device.id, controller.signal);
         if (isCancelled) return;
 
-        if (parsed.length === 0) {
+        // One sample draws no line: a trend needs two.
+        if (parsed.length < 2) {
           setMetricHistory([]);
           setHistoryState("empty");
           return;
@@ -289,6 +291,8 @@ export default function DeviceCard({
   const ramHistory =
     historyState === "ready" ? metricHistory.map((point) => point.ram) : [];
 
+  // The badge follows the maintenance lease; the live readings follow the connection.
+  const shownStatus = shownDeviceStatus(device);
   const online = device.status === "online";
   // Round once: the row may carry a raw float; text and thresholds use the same value.
   // No sample stays null: a dash, never 0% (#14306).
@@ -303,9 +307,10 @@ export default function DeviceCard({
       onClick={() => onClick?.(device)}
       className="group relative cursor-pointer rounded-lg border bg-card p-4 shadow-xs transition hover:border-primary/50 hover:shadow-md"
     >
-      <div className="flex items-start justify-between">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+      {/* The name gives way and truncates; the actions keep their width. */}
+      <div data-testid="device-card-header" className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
             {isNetwork ? (
               // A discovered asset has no OS, so `osIcons[""]` would fall back
               // to the generic monitor glyph — the same one a workstation gets.
@@ -318,22 +323,22 @@ export default function DeviceCard({
               osIcons[device.os] || <Monitor className="h-5 w-5" />
             )}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              {/* #9037: same name the list row leads with; hostname on hover. */}
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              {/* #9037: same name the list row leads with; in full, with the hostname, on hover. */}
               <h3
                 data-testid={`device-card-title-${device.id}`}
-                className="font-medium"
-                title={device.displayName && device.displayName !== device.hostname ? device.hostname : undefined}
+                className="truncate font-medium"
+                title={device.displayName && device.displayName !== device.hostname ? `${device.displayName} (${device.hostname})` : device.hostname}
               >
                 {device.displayName || device.hostname}
               </h3>
               <span
-                className={`h-2 w-2 rounded-full ${statusColors[device.status]}`}
+                className={`h-2 w-2 shrink-0 rounded-full ${statusColors[shownStatus]}`}
                 aria-hidden="true"
               />
               <span className="sr-only">
-                {t(/* i18n-dynamic */ statusFullLabelKeys[device.status])}
+                {t(/* i18n-dynamic */ statusFullLabelKeys[shownStatus])}
               </span>
             </div>
             {isNetwork ? (
@@ -360,7 +365,7 @@ export default function DeviceCard({
               </span>
             ) : (
               <>
-                <p data-testid={`device-card-os-${device.id}`} className="text-xs text-muted-foreground">
+                <p data-testid={`device-card-os-${device.id}`} className="truncate text-xs text-muted-foreground">
                   {formatDeviceSummaryOs(device.os, device.osVersion)}
                 </p>
                 <DeviceAttentionPills
@@ -378,7 +383,7 @@ export default function DeviceCard({
           // add/edit modal via onClick, same as the list) and Delete (routes
           // through onAction("delete-manual", ...) into the same confirm-
           // gated funnel as the list row and the bulk bar).
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               data-testid={`device-${device.id}-edit-manual`}
@@ -419,7 +424,7 @@ export default function DeviceCard({
               e.stopPropagation();
               onClick?.(device);
             }}
-            className="rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
+            className="shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground hover:bg-muted"
           >
             {t("deviceList.view")}
           </button>
