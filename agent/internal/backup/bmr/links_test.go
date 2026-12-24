@@ -69,9 +69,7 @@ func recoverLinksFrom(t *testing.T, attested bool, targets map[string]string, ju
 	if attested {
 		cfg.Integrity = attestedExpectation(t, id, data)
 	}
-	orig := newRestorerFunc
-	newRestorerFunc = func() Restorer { return &fakeStateRestorer{} }
-	t.Cleanup(func() { newRestorerFunc = orig })
+	withoutTheHost(t)
 	res, err := RunRecoveryContext(context.Background(), cfg, around(fx.provider))
 	if err != nil {
 		t.Fatalf("recovery: %v (%+v)", err, res)
@@ -80,6 +78,17 @@ func recoverLinksFrom(t *testing.T, attested bool, targets map[string]string, ju
 		res.FilesRestored-- // The one more folder.
 	}
 	return res
+}
+
+// withoutTheHost keeps a recovery of files from asking the network and the
+// services of the machine that runs the tests: that takes longer than the files.
+func withoutTheHost(t *testing.T) {
+	t.Helper()
+	restorer, network, services := newRestorerFunc, checkNetwork, runServiceProbeCommand
+	t.Cleanup(func() { newRestorerFunc, checkNetwork, runServiceProbeCommand = restorer, network, services })
+	newRestorerFunc = func() Restorer { return &fakeStateRestorer{} }
+	checkNetwork = func() bool { return true }
+	runServiceProbeCommand = func(string, ...string) ([]byte, error) { return []byte("STATE: 4 RUNNING"), nil }
 }
 
 func symlinkOrSkip(t *testing.T, target, name string) {

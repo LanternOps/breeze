@@ -67,9 +67,7 @@ func recoverOwnedFrom(t *testing.T, attested bool, around func(providers.BackupP
 	if attested {
 		cfg.Integrity = attestedExpectation(t, id, data)
 	}
-	orig := newRestorerFunc
-	newRestorerFunc = func() Restorer { return &fakeStateRestorer{} }
-	t.Cleanup(func() { newRestorerFunc = orig })
+	withoutTheHost(t)
 	return RunRecoveryContext(t.Context(), cfg, around(fx.provider))
 }
 
