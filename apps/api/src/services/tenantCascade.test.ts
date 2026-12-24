@@ -417,6 +417,14 @@ describe('cascadeDeleteOrg', () => {
     expect(mockState.executedSql.some(text => /^\s*delete/i.test(text))).toBe(true);
   });
 
+  it('refuses an order that deletes the backup settings before the snapshots, before deleting anything', async () => {
+    // The clear at that step removes the backup links the legal-hold re-check reads.
+    mockState.fkEdges = [{ child_table: 'config_policy_backup_settings', parent_table: 'backup_snapshots' }];
+    await expect(cascadeDeleteOrg('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'))
+      .rejects.toThrow('cascade order deletes config_policy_backup_settings before backup_snapshots');
+    expect(mockState.executedSql.some((text) => /^\s*delete/i.test(text))).toBe(false);
+  });
+
   it('refuses erasure while a backup snapshot is under legal hold, before deleting anything', async () => {
     mockState.legalHoldRows = [{ id: 'snap-1' }];
 

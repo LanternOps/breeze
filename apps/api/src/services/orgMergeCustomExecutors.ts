@@ -56,6 +56,7 @@
  * children are re-homed onto the surviving definition (after recipient
  * collisions are deduplicated).
  */
+import { foldedAlertRuleCount, mergeAlertRules, resolveAlertRules } from './orgMergeAlertRules';
 import { autopayMergeExecutors } from './autopay/merge';
 import { sql, type SQL } from 'drizzle-orm';
 import * as dbModule from '../db';
@@ -71,6 +72,8 @@ export interface MergeTableOutcome {
   moved: number;
   dropped: number;
   notes: string[];
+  /** alert_rules only: whose cooldowns to carry over once the merge has committed. */
+  foldedAlertRules?: Array<{ folded: string; kept: string }>;
 }
 
 export type CustomMergeExecutor = (loserOrgId: string, survivorOrgId: string) => Promise<MergeTableOutcome>;
@@ -1074,8 +1077,12 @@ const mergeContacts: CustomMergeExecutor = async (loser, survivor) => {
 // already has one, then repoint. NEVER delete: the row carries org-owned
 // storage credentials (provider_config) and backup_chains,
 // backup_snapshots and restore_jobs all reference it.
+//
+// The clear runs in `resolve`: the engine moves this table together with the
+// configuration policies that name it, before the walk's `move` pass
+// (LINKED_POLICY_TABLES), and by then the index must have nothing to refuse.
 // ---------------------------------------------------------------------------
-const mergeBackupConfigs: CustomMergeExecutor = async (loser, survivor) => {
+const resolveBackupConfigs: CustomMergeExecutor = async (loser, survivor) => {
   const cleared = await run(sql`
     UPDATE backup_configs AS t
        SET is_default = false, updated_at = now()
@@ -1084,15 +1091,16 @@ const mergeBackupConfigs: CustomMergeExecutor = async (loser, survivor) => {
        AND EXISTS (
          SELECT 1 FROM backup_configs AS s WHERE s.org_id = ${uuid(survivor)} AND s.is_default
        )`);
-  const moved = await run(buildRepoint('backup_configs', loser, survivor));
   return {
-    moved,
+    moved: 0,
     dropped: 0,
     notes: cleared > 0
       ? [`backup_configs: cleared the default flag on ${cleared} backup destination from the merged-away org (credentials kept) — the survivor's default destination was kept`]
       : [],
   };
 };
+const mergeBackupConfigs: CustomMergeExecutor = async (loser, survivor) =>
+  ({ moved: await run(buildRepoint('backup_configs', loser, survivor)), dropped: 0, notes: [] });
 
 // ---------------------------------------------------------------------------
 // trust_pages — UNIQUE(org_id) and a page is an org's PUBLIC identity (spec
@@ -2221,6 +2229,7 @@ export const CUSTOM_EXECUTORS: Readonly<Record<string, CustomMergeExecutor>> = {
   tool_source_tools: mergeToolSourceTools,
   flows: mergeFlows,
   contacts: mergeContacts,
+  alert_rules: mergeAlertRules,
   backup_configs: mergeBackupConfigs,
   trust_pages: mergeTrustPages,
   audit_baselines: mergeAuditBaselines,
@@ -2277,6 +2286,8 @@ export const CUSTOM_RESOLVE_EXECUTORS: Readonly<Record<string, CustomMergeExecut
   // Must run in resolve: both colliding identities are revoked before the
   // move pass repoints, so the canonical partial unique indexes cannot 23505.
   caller_verification_subject_bindings: resolveBindingMerge,
+  alert_rules: resolveAlertRules,
+  backup_configs: resolveBackupConfigs,
   discovered_assets: resolveDiscoveredAssets,
   // Must run in resolve: identical fingerprints are folded while every row is still under the loser, so the
   // move-phase repoint of learned_network_gateways cannot hit its (org_id, gateway_mac, gateway_address) unique.
@@ -2390,6 +2401,7 @@ export const CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS: Readonly<Record<string, Surviv
  * so they are a loss all the same and are counted here as `loserRows`.
  */
 export const CUSTOM_WOULD_DROP_COUNTS: Readonly<Record<string, (loser: string, survivor: string) => SQL>> = {
+  alert_rules: foldedAlertRuleCount,
   ticket_drafts: (loser) => sql`SELECT count(*)::int AS n FROM ticket_drafts WHERE org_id = ${uuid(loser)}`,
   // mergeTrustPages deletes the loser's page unconditionally (no collision
   // key), so the mirror is plain loserRows, like ticket_drafts.

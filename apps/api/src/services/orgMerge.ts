@@ -42,9 +42,11 @@ import { createAuditLog } from './auditService';
 import { findUnresolvedIsolations } from './networkIsolation/lifecycle';
 import { revalidateTicketAssignee } from './ticketService';
 import { advanceUserEpochs, revokeAllRefreshFamilies, runPostCommitCleanup, type Tx } from './authLifecycle';
+import { automationNamesFoldedRule, carryFoldedRuleCooldowns, switchedOffAlertRuleCount } from './orgMergeAlertRules';
 import {
   buildKeepSurvivor,
   buildKeepSurvivorDropCount,
+  buildLinkedPolicyRepoint,
   buildRepoint,
   buildRepointDedupe,
   buildRepointDedupeDropCount,
@@ -882,13 +884,17 @@ export async function lockMergePartnerGroupRows(partnerId: string): Promise<void
 /**
  * Step 1b of the Phase B lock order: the loser's Jobs, then its flows, the
  * order a conversion, switch and revert lock them in. The walk moves both
- * later. Jobs FOR NO KEY UPDATE, the strength of that move and of a
+ * later. The survivor's Jobs that name an alert rule about to be combined are
+ * locked with them: the walk rewrites those (orgMergeAlertRules.ts). Jobs FOR NO KEY UPDATE, the strength of that move and of a
  * conversion's lock, which lets a flow admission's KEY SHARE through; flows FOR
  * UPDATE, as the walk's flows executor takes them.
  */
-export async function lockMergeJobAndFlowRows(loserOrgId: string): Promise<void> {
+export async function lockMergeJobAndFlowRows(loserOrgId: string, survivorOrgId: string): Promise<void> {
   await dbModule.db.execute(sql`
-    SELECT id FROM automations WHERE org_id = ${uuid(loserOrgId)} ORDER BY created_at, id FOR NO KEY UPDATE`);
+    SELECT id FROM automations
+     WHERE org_id = ${uuid(loserOrgId)}
+        OR (org_id = ${uuid(survivorOrgId)} AND ${automationNamesFoldedRule(loserOrgId, survivorOrgId)})
+     ORDER BY created_at, id FOR NO KEY UPDATE`);
   await dbModule.db.execute(sql`
     SELECT id FROM flows WHERE org_id = ${uuid(loserOrgId)} ORDER BY created_at, id FOR UPDATE`);
 }
@@ -1430,6 +1436,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
 
   await self.fenceLoser(loser);
 
+  let foldedAlertRules: NonNullable<MergeTableOutcome['foldedAlertRules']> = [];
   let result: OrgMergeResult;
   try {
     result = await dbModule.runOutsideDbContext(() =>
@@ -1458,7 +1465,8 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         //    under the export locks, which come after. The cost is that a
         //    delete (or owner change) of any of the partner's groups queues
         //    behind the merge.
-        // 1b. The loser's Job rows, then its flow rows (lockMergeJobAndFlowRows,
+        // 1b. The loser's Job rows and the survivor's that name a combined alert
+        //    rule, then the loser's flow rows (lockMergeJobAndFlowRows,
         //    #12444). A Job edit, and a flow enable, disable, pause or draft
         //    save, locks its row and then, through the export triggers, the
         //    export locks; a conversion locks the Job, takes the export locks
@@ -1512,7 +1520,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         await dbModule.db.execute(sql`SELECT set_config('breeze.org_merge', 'on', true)`);
         await lockPortalEntraOrgMappings([loser.id, survivor.id]);
         await self.lockMergePartnerGroupRows(input.partnerId);
-        await self.lockMergeJobAndFlowRows(loser.id);
+        await self.lockMergeJobAndFlowRows(loser.id, survivor.id);
         await lockFlowSlugsForPartner(input.partnerId);
         const locked = [loser.id, survivor.id].sort();
         await dbModule.db.execute(
@@ -1596,6 +1604,14 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
         // Two passes, `resolve` before `move` — see MergePolicyPhase for why
         // one pass is not merely slower but wrong.
         for (const phase of ['resolve', 'move'] as const) {
+          if (phase === 'move') {
+            // Policies and what they name move together, ahead of the walk,
+            // which then finds none of these rows left (LINKED_POLICY_TABLES).
+            const linked = await dbModule.db.execute(buildLinkedPolicyRepoint(loser.id, survivor.id)) as unknown as Array<{ name: string; moved: number }>;
+            for (const { name, moved } of linked) {
+              if (moved > 0) summary[name] = { moved, dropped: summary[name]?.dropped ?? 0 };
+            }
+          }
           for (const table of order) {
             const policy = policies.get(table);
             if (!policy) {
@@ -1612,6 +1628,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
               };
             }
             notes.push(...outcome.notes);
+            if (outcome.foldedAlertRules) foldedAlertRules = outcome.foldedAlertRules;
             if (INTEGRATION_CONNECTION_TABLES.includes(table) && outcome.dropped > 0) {
               connectionDrops.push({ table, dropped: outcome.dropped });
             }
@@ -1717,7 +1734,7 @@ export async function executeOrgMerge(input: ExecuteOrgMergeInput): Promise<OrgM
     invalidateStatusGroupPresence(survivor.id),
   ]);
   await self.stampTerminalShell(input, loser);
-
+  await carryFoldedRuleCooldowns(foldedAlertRules);
 
   return result;
 }
@@ -1999,6 +2016,12 @@ export async function previewOrgMerge(
       for (const survivorRevoke of Object.values(CUSTOM_WOULD_REVOKE_SURVIVOR_COUNTS)) {
         const revokedOnSurvivor = await scalarCount(survivorRevoke.count(survivorOrgId));
         if (revokedOnSurvivor > 0) notes.push(survivorRevoke.note(revokedOnSurvivor));
+      }
+      const switchedOff = await scalarCount(switchedOffAlertRuleCount(loserOrgId, survivorOrgId));
+      if (switchedOff > 0) {
+        notes.push(
+          `this merge will SWITCH OFF ${switchedOff} built-in alert rule(s) of the surviving organization — the merged-away organization has the same rule switched off, and the combined rule stays off; switch it on again after the merge if you want these alerts`,
+        );
       }
       const fencedTasks = await scalarCount(CUSTOM_WOULD_REVOKE_COUNTS.ai_operator_tasks!(loserOrgId));
       if (fencedTasks > 0) {
