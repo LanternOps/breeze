@@ -39,7 +39,7 @@ export function structuredAgentResult(data: { result?: unknown; stdout?: string;
 }
 
 /** `data` with its structured result filled in from `stdout` (already redacted), for the types above. */
-export function withStructuredAgentResult<T extends { result?: unknown; error?: string }>(
+export function withStructuredAgentResult<T extends { result?: unknown; error?: string; stdout?: string }>(
   commandType: string,
   data: T,
   stdout: string | undefined,
