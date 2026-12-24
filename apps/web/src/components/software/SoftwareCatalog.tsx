@@ -51,7 +51,7 @@ import type { DeviceListQuery, ListPageSize } from "@breeze/shared";
 import { deviceActionFor } from "../devices/list/deviceActions";
 import { resolveMatchingTargets } from "../devices/list/deviceListTargets";
 import { MatchingConfirmDialog } from "../devices/list/MatchingConfirmDialog";
-import { deploymentHash, fleetRequestHash, parseDeploymentsTarget, type DeploymentTarget } from "./deploymentLinks";
+import { DEPLOYMENT_LIST_TAB, deploymentHash, fleetRequestHash, parseDeploymentsTarget, type DeploymentTarget } from "./deploymentLinks";
 import { showToast } from "../shared/Toast";
 import type { MatchingResolution } from "../shared/list/types";
 type SoftwareItem = {
@@ -102,7 +102,9 @@ const needsInstallerUpload = (item: SoftwareItem): boolean =>
 /**
  * Hash grammar for /software (URL state lives in the hash per repo convention):
  *   (empty) | #catalog     → Catalog tab (default)
- *   #deployments           → Deployments tab: summary cards + deployment list
+ *   #deployments[&status=…][&type=…][&from=…][&to=…][&page=…]
+ *                          → Deployments tab: summary cards + deployment list, with
+ *                            the list's filters and page (`deploymentLinks.ts`)
  *   #deployment=<id>[&org=<orgId>][&fleet-request=<id>]
  *                          → Deployments tab: a single deployment's progress
  *                            (`deploymentLinks.ts`); Back goes to the fleet
@@ -155,7 +157,7 @@ function parseCatalogView(hash: string): CatalogView | undefined {
       ? { tab: "catalog", source }
       : { tab: "catalog" };
   }
-  if (hash === "deployments") return { tab: "deployments" };
+  if (tokens[0] === DEPLOYMENT_LIST_TAB) return { tab: "deployments" };
   const target = parseDeploymentsTarget(hash);
   if (target) return { tab: "deployments", ...target };
   return undefined;
@@ -283,17 +285,25 @@ export default function SoftwareCatalog() {
     if (typeof window !== "undefined") window.location.hash = next;
     setView(next === "catalog" ? { tab: "catalog" } : { tab: "deployments" });
   };
+  // The list as it was left, with its filters and page: Back returns to it.
+  const listHash = useRef<string>(DEPLOYMENT_LIST_TAB);
+  const keepListHash = () => {
+    const hash = window.location.hash.replace(/^#/, "");
+    if (hash.split("&")[0] === DEPLOYMENT_LIST_TAB) listHash.current = hash;
+  };
   const openDeploymentDetail = (id: string, orgId?: string, fleetRequestId?: string) => {
     const target = { deploymentId: id, orgId, fleetRequestId };
+    keepListHash();
     if (typeof window !== "undefined") window.location.hash = deploymentHash(target);
     setView({ tab: "deployments", ...target });
   };
   const openFleetRequest = (requestId: string) => {
+    keepListHash();
     if (typeof window !== "undefined") window.location.hash = fleetRequestHash(requestId);
     setView({ tab: "deployments", fleetRequestId: requestId });
   };
   const backToDeployments = () => {
-    if (typeof window !== "undefined") window.location.hash = "deployments";
+    if (typeof window !== "undefined") window.location.hash = listHash.current;
     setView({ tab: "deployments" });
   };
   // "View deployment" from the wizard's success card: close the modal and jump
@@ -433,8 +443,10 @@ export default function SoftwareCatalog() {
   const [editing, setEditing] = useState<SoftwareItem | null>(null);
   // For the deploy wizard, which holds a list of its own.
   const [changedPackage, setChangedPackage] = useState<{ id: string; name: string; vendor: string } | undefined>();
+  const canWrite = can("devices", "write");
+  const canDeploy = can("devices", "execute");
   const editable = (item: SoftwareItem) =>
-    !item.ofIntegration && !isBuiltinItem(item) && can("devices", "write");
+    !item.ofIntegration && !isBuiltinItem(item) && canWrite;
   // The server refuses it as well; only an explicit `false` blocks here.
   const partnerWideBlocked = (item: SoftwareItem) => !item.orgId && canManagePartnerWide === false;
   const handleEdited = (id: string, row: Record<string, unknown>) => {
@@ -607,6 +619,7 @@ export default function SoftwareCatalog() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          {canWrite && (
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
@@ -615,6 +628,8 @@ export default function SoftwareCatalog() {
             <Plus className="h-4 w-4" />
             {i18n.t("policies:software.softwareCatalog.addPackage")}
           </button>
+          )}
+          {canDeploy && (
           <button
             type="button"
             onClick={() => openDeploy(undefined)}
@@ -623,6 +638,7 @@ export default function SoftwareCatalog() {
             <Rocket className="h-4 w-4" />
             {i18n.t("policies:software.softwareCatalog.bulkDeploy")}
           </button>
+          )}
         </div>
       </div>
 
@@ -877,6 +893,7 @@ export default function SoftwareCatalog() {
                     {i18n.t("common:actions.edit")}
                   </button>
                 )}
+                {canDeploy && (
                 <button
                   type="button"
                   disabled={needsInstallerUpload(item)}
@@ -899,6 +916,7 @@ export default function SoftwareCatalog() {
                 >
                   {i18n.t("policies:software.softwareCatalog.deploy")}
                 </button>
+                )}
                 </div>
               </div>
             </div>
@@ -924,6 +942,7 @@ export default function SoftwareCatalog() {
           they never push the library down as it grows. */}
       {isPartnerScope && (
         <BuiltinPackagesPanel
+          canWrite={canWrite}
           providersInCatalog={integrationsKnown ? builtinProviders : undefined}
           onPackagesLoaded={setBuiltinRows}
           onProvisioned={rereadLibrary}
@@ -1036,20 +1055,20 @@ export default function SoftwareCatalog() {
                 <BuiltinPackageDetail
                   provider={selectedSoftware.integrationProvider}
                   readiness={readinessMap[selectedSoftware.integrationProvider]}
-                  onDeploy={() => {
+                  onDeploy={canDeploy ? () => {
                     setSelectedSoftware(null);
                     openDeploy(selectedSoftware);
-                  }}
+                  } : undefined}
                 />
               ) : selectedSoftware.builtinPackageKey ? (
                 <KeyedBuiltinDetail
                   row={builtinRows.find(
                     (row) => row.key === selectedSoftware.builtinPackageKey,
                   )}
-                  onDeploy={() => {
+                  onDeploy={canDeploy ? () => {
                     setSelectedSoftware(null);
                     openDeploy(selectedSoftware);
-                  }}
+                  } : undefined}
                 />
               ) : (
                 <div>
@@ -1086,6 +1105,7 @@ export default function SoftwareCatalog() {
                         {i18n.t("common:actions.edit")}
                       </button>
                     )}
+                    {canWrite && (
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(selectedSoftware)}
@@ -1094,6 +1114,8 @@ export default function SoftwareCatalog() {
                       <Trash2 className="h-4 w-4" />
                       {i18n.t("common:actions.delete")}
                     </button>
+                    )}
+                    {canDeploy && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1104,6 +1126,7 @@ export default function SoftwareCatalog() {
                     >
                       {i18n.t("policies:software.softwareCatalog.deploy2")}
                     </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1113,6 +1136,7 @@ export default function SoftwareCatalog() {
                 catalogId={selectedSoftware.id}
                 embedded
                 builtinReadOnly={Boolean(selectedSoftware.builtinPackageKey)}
+                canWrite={canWrite}
                 ownerScope={selectedSoftware.orgId ? "organization" : "partner"}
                 canManagePartnerWide={canManagePartnerWide}
                 integrationProvider={selectedSoftware.integrationProvider}

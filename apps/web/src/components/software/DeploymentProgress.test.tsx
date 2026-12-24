@@ -265,6 +265,19 @@ describe("DeploymentProgress", () => {
       expect(pct.nextElementSibling?.textContent).toBe("In progress");
     });
 
+    it("a deployment that waits for its maintenance window says so, until it was sent", async () => {
+      const payload = detailPayload("pending", { pending: 1, total: 1 });
+      Object.assign(payload.data, { scheduleType: "maintenance", dispatchedAt: null });
+      routeFetch({ detail: payload });
+      const { unmount } = render(<DeploymentProgress deploymentId={DEP_ID} />);
+      const label = async () => (await screen.findByTestId("deployment-percent")).nextElementSibling?.textContent;
+      expect(await label()).toBe("Waiting for the maintenance window");
+      unmount();
+      Object.assign(payload.data, { dispatchedAt: "2026-07-20T10:00:00Z" });
+      render(<DeploymentProgress deploymentId={DEP_ID} />);
+      expect(await label()).toBe("In progress");
+    });
+
     it("shows Scheduled with the time for a future scheduled deployment", async () => {
       const payload = detailPayload("pending", { pending: 1, total: 1 });
       payload.data.scheduleType = "scheduled";
@@ -401,6 +414,33 @@ describe("DeploymentProgress", () => {
     expect(screen.getByTestId("deployment-retry-failed")).toBeDisabled();
   });
 
+  it("the cancel question counts what the server cancels, and names the installs that run on", async () => {
+    routeFetch({ detail: detailPayload("in_progress", { pending: 1, inProgress: 6, total: 7 }) });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    fireEvent.click(await screen.findByTestId("deployment-cancel"));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("1 device is still pending. It is cancelled");
+    expect(dialog).toHaveTextContent("6 devices are already running the install and are not cancelled.");
+    expect(screen.getByTestId("confirm-cancel-deployment")).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it("says a refused install in words, and leaves an unknown refusal as it is", async () => {
+    const unknown = "software_install dispatch refused for device device-9: something new";
+    const refused = (id: string, errorMessage: string) => ({ ...RESULT_FAILED_NO_HOSTNAME, id, errorMessage });
+    routeFetch({
+      detail: detailPayload("failed", { failed: 2, total: 2 }),
+      results: { total: 2, data: [
+        refused("res-a", "software_install dispatch refused for device device-3-uuid: Device is decommissioned, cannot execute command"),
+        refused("res-b", unknown),
+      ] },
+    });
+    render(<DeploymentProgress deploymentId={DEP_ID} />);
+    const row = await screen.findByTestId("deployment-result-row-res-a");
+    expect(row).toHaveTextContent("The device is decommissioned, so nothing was sent to it.");
+    expect(row).not.toHaveTextContent("software_install");
+    expect(screen.getByTestId("deployment-result-row-res-b")).toHaveTextContent(unknown);
+  });
+
   it("cancels a cancellable deployment via runAction", async () => {
     const mutations: string[] = [];
     routeFetch({
@@ -417,7 +457,7 @@ describe("DeploymentProgress", () => {
     fireEvent.click(screen.getByTestId("deployment-cancel"));
     const dialog = await screen.findByRole("dialog");
     expect(dialog).toHaveTextContent("Cancel Chrome Rollout?");
-    expect(dialog).toHaveTextContent("2 devices have no result yet");
+    expect(dialog).toHaveTextContent("2 devices are still pending. They are cancelled");
     expect(dialog).toHaveTextContent(/already sent to a device .* is not stopped/i);
     expect(mutations).toEqual([]);
     fireEvent.click(screen.getByTestId("confirm-cancel-deployment"));

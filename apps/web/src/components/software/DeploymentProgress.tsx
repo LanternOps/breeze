@@ -16,10 +16,12 @@ import { fetchWithAuth } from "../../stores/auth";
 import { cancelDeployment } from "./cancelDeployment";
 import { CancelDeploymentDialog } from "./CancelDeploymentDialog";
 import { runAction, handleActionError } from "../../lib/runAction";
-import type {
-  SoftwareDeploymentAggregateStatus,
-  SoftwareDeploymentCounts,
+import {
+  waitsForMaintenanceWindow,
+  type SoftwareDeploymentAggregateStatus,
+  type SoftwareDeploymentCounts,
 } from "./DeploymentList";
+import { installErrorText } from "./installRefusal";
 import { SOFTWARE_INSTALL_SERVER_TIMEOUT_MS, commandOutputExcerpt, type ListPageSize } from "@breeze/shared";
 import { describeInFlight, type InFlightStage } from "./deploymentInFlight";
 import { DeviceCell } from "../shared/list";
@@ -38,6 +40,7 @@ type DeploymentDetail = {
   name: string;
   scheduleType?: string;
   scheduledAt?: string | null;
+  dispatchedAt?: string | null;
   createdAt: string;
   status: SoftwareDeploymentAggregateStatus;
   counts: SoftwareDeploymentCounts;
@@ -124,6 +127,9 @@ function headerStatusLabel(d: DeploymentDetail): string {
     case "cancelled":
       return i18n.t("policies:software.deploymentProgress.cancelled");
     case "pending": {
+      if (waitsForMaintenanceWindow(d)) {
+        return i18n.t("policies:software.deploymentList.waitingForWindow");
+      }
       const at = d.scheduledAt ? Date.parse(d.scheduledAt) : NaN;
       if (Number.isFinite(at) && at > Date.now()) {
         return i18n.t("policies:software.deploymentProgress.scheduledFor", {
@@ -765,7 +771,7 @@ function DeploymentProgressView({
                           ) : (
                             <AlertTriangle className="h-3.5 w-3.5" />
                           )}
-                          {result.errorMessage}
+                          {installErrorText(result.errorMessage)}
                         </span>
                       ) : (
                         !outputExcerpt && "—"
@@ -810,6 +816,7 @@ function DeploymentProgressView({
         <CancelDeploymentDialog
           name={deployment.name}
           pendingCount={counts.pending}
+          runningCount={counts.inProgress}
           isLoading={cancelling}
           onClose={() => setCancelOpen(false)}
           onConfirm={() => void handleCancel()}

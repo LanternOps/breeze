@@ -408,14 +408,14 @@ describe('DeploymentWizard fleet mode', () => {
     fireEvent.click(screen.getByTestId('pick-groups'));
     next();
     fireEvent.click(screen.getByLabelText(/Schedule for Later/i));
-    fireEvent.change(document.querySelector('input[type="datetime-local"]') as HTMLInputElement, { target: { value: '2027-01-05T10:30' } });
+    fireEvent.change(document.querySelector('input[type="datetime-local"]') as HTMLInputElement, { target: { value: '2099-01-05T10:30' } });
     next();
     await screen.findByTestId('deployment-fleet-preview-org-o1');
     fireEvent.click(screen.getByTestId('deployment-create-button'));
     await screen.findByTestId('deployment-fleet-outcome');
     const sent = h.create.mock.calls[0][1];
     expect(sent.scheduleType).toBe('scheduled');
-    expect(sent.scheduledAt).toBe(new Date('2027-01-05T10:30').toISOString());
+    expect(sent.scheduledAt).toBe(new Date('2099-01-05T10:30').toISOString());
   });
 
   it('mints a new request id when the request changed after a failed attempt', async () => {

@@ -2153,7 +2153,8 @@
       "deploymentCancelled": "Bereitstellung abgebrochen",
       "pageOf": "Seite {{page}} von {{pages}}",
       "policyOwned": "Richtliniengesteuert",
-      "policyOwnedTooltip": "Automatisch erstellt durch die Auto-Installations-Remediation einer Softwarerichtlinie"
+      "policyOwnedTooltip": "Automatisch erstellt durch die Auto-Installations-Remediation einer Softwarerichtlinie",
+      "waitingForWindow": "Wartet auf das Wartungsfenster"
     },
     "deploymentProgress": {
       "queued": "In der Warteschlange",
@@ -2357,7 +2358,8 @@
         "unnamedDevices_other": "Die Namen von {{count}} Geräten konnten nicht gelesen werden.",
         "unnamedGroups_one": "Der Name von {{count}} Gruppe konnte nicht gelesen werden.",
         "unnamedGroups_other": "Die Namen von {{count}} Gruppen konnten nicht gelesen werden."
-      }
+      },
+      "startInThePast": "Dieser Zeitpunkt liegt in der Vergangenheit. Wählen Sie einen späteren."
     },
     "detectionRulesEditor": {
       "detectionRules": "Erkennungsregeln",
@@ -2938,14 +2940,17 @@
     },
     "cancelDeployment": {
       "title": "{{name}} abbrechen?",
-      "waiting_one": "{{count}} Gerät hat noch kein Ergebnis. Es wird als abgebrochen angezeigt, und eine noch nicht gesendete Installation wird nicht mehr gesendet.",
-      "waiting_other": "{{count}} Geräte haben noch kein Ergebnis. Sie werden als abgebrochen angezeigt, und noch nicht gesendete Installationen werden nicht mehr gesendet.",
+      "waiting_one": "{{count}} Gerät steht noch aus. Es wird abgebrochen, und eine noch nicht gesendete Installation wird nicht mehr gesendet.",
+      "waiting_other": "{{count}} Geräte stehen noch aus. Sie werden abgebrochen, und noch nicht gesendete Installationen werden nicht mehr gesendet.",
       "started": "Eine Installation, die bereits an ein Gerät gesendet wurde oder dort begonnen hat, wird nicht gestoppt: Sie läuft zu Ende, und ihr Ergebnis wird hier nicht erfasst.",
       "confirm": "Bereitstellung abbrechen",
       "keep": "Bereitstellung beibehalten",
       "nothingEnded": "Es wurde nichts abgebrochen: Die Bereitstellung war bereits beendet.",
       "nothingAllStarted": "Es wurde nichts abgebrochen: Alle noch offenen Installationen wurden bereits gestartet.",
-      "notKnown": "Der Server hat nicht geantwortet. Daher ist nicht bekannt, ob die Bereitstellung abgebrochen wurde. Ihr Status wird neu gelesen."
+      "notKnown": "Der Server hat nicht geantwortet. Daher ist nicht bekannt, ob die Bereitstellung abgebrochen wurde. Ihr Status wird neu gelesen.",
+      "running_one": "{{count}} Gerät führt die Installation bereits aus und wird nicht abgebrochen.",
+      "running_other": "{{count}} Geräte führen die Installation bereits aus und werden nicht abgebrochen.",
+      "nonePending": "Es steht kein Gerät mehr aus, daher gibt es nichts mehr abzubrechen."
     },
     "switchOnPolicy": {
       "forAll": "Sie gilt für die Geräte aller Organisationen Ihres Partners, denen eine Konfigurationsrichtlinie sie zuweist, sofern dort nicht eine andere Softwarerichtlinie Vorrang hat.",
@@ -2964,6 +2969,18 @@
       "versionLimits": "Eine Version außerhalb der Grenzen auf ihrer Liste gilt als nicht auf der Liste.",
       "approvesRequests": "Sie genehmigt automatisch Anfragen, die Programme auf ihrer Liste als Administrator auszuführen.",
       "deniesRequests": "Sie lehnt automatisch Anfragen ab, die Programme auf ihrer Liste als Administrator auszuführen."
+    },
+    "installRefusal": {
+      "decommissioned": "Das Gerät ist außer Betrieb genommen, daher wurde ihm nichts gesendet.",
+      "quarantined": "Das Gerät ist in Quarantäne, daher wurde ihm nichts gesendet.",
+      "offline": "Das Gerät war offline, daher wurde ihm nichts gesendet.",
+      "notFound": "Das Gerät wurde nicht gefunden, daher wurde ihm nichts gesendet.",
+      "unassigned": "Das Gerät ist noch keiner Organisation zugewiesen, daher wurde ihm nichts gesendet.",
+      "tenantInactive": "Die Organisation oder der Partner des Geräts ist nicht aktiv, daher wurde ihm nichts gesendet.",
+      "trustDenied": "Das Partnerkonto darf keine Befehle auf Geräten ausführen, daher wurde diesem Gerät nichts gesendet.",
+      "deviceNotEligible": "Das Gerät konnte keine Installationen mehr annehmen, als es an der Reihe war, daher wurde ihm nichts gesendet.",
+      "movedOrganization": "Das Gerät wurde in eine andere Organisation verschoben, daher wurde ihm nichts gesendet.",
+      "requesterInactive": "Das Benutzerkonto, das die Bereitstellung erstellt hat, ist nicht mehr aktiv, daher wurde dem Gerät nichts gesendet."
     }
   },
   "policyRecord": {

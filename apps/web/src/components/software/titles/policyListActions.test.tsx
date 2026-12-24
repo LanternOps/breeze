@@ -31,6 +31,7 @@ vi.mock('../removal/TitleRemovalStatus', async (importOriginal) => ({
 }));
 
 import { SOFTWARE_TITLE_BULK_MAX } from '@breeze/shared';
+import { useAuthStore } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
 import { gateBulkAction } from '../../shared/list/BulkBar';
 import { usePolicyListTitleActions } from './policyListActions';
@@ -78,10 +79,20 @@ const runOn = (c: SoftwareTitleActionContext, id: string, r: SoftwareTitleRow) =
 
 describe('software title row actions', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     navigateMock.mockClear();
     runActionSpy.calls = [];
+  });
+
+  it.each([
+    ['no permission', []],
+    ['only what a removal needs', [{ resource: 'devices', action: 'execute' }]],
+  ])('Approve, Deny and Clear Status are not offered to a user with %s', (_name, permissions) => {
+    useAuthStore.setState({ user: { permissions } as never });
+    const { result } = renderHook(() => usePolicyListTitleActions(ctx()));
+    expect(result.current.actions).toEqual([]);
   });
 
   it('Approve, Deny, Clear and Create policy appear in the row menu', () => {
@@ -344,6 +355,7 @@ const bulkCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/softwar
 
 describe('software title bulk actions', () => {
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     runActionSpy.calls = [];
@@ -633,6 +645,7 @@ describe('Clear on a title with keep removing on', () => {
   const CANCELLED_DETAIL = 'Automatic uninstalls cancelled before delivery: 2.';
 
   beforeEach(() => {
+    useAuthStore.setState({ user: { permissions: [{ resource: 'devices', action: 'write' }] } as never });
     fetchMock.mockReset();
     showToastMock.mockReset();
     runActionSpy.calls = [];

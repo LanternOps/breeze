@@ -11,6 +11,7 @@ import {
 } from '@breeze/shared';
 import { fetchWithAuth } from '../../../stores/auth';
 import { useOrgStore } from '../../../stores/orgStore';
+import { usePermissions } from '../../../lib/permissions';
 import { ActionError, runAction } from '../../../lib/runAction';
 import { formatNumber } from '../../../lib/i18n/format';
 import { showToast } from '../../shared/Toast';
@@ -218,6 +219,8 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
 } {
   const { t } = useTranslation('policies');
   const { scope, orgId, refresh } = ctx;
+  // Each of these writes asks for it (`/software-inventory/approve|deny|clear|bulk`).
+  const canWrite = usePermissions().can('devices', 'write');
   const [pending, setPending] = useState<PendingMatching | null>(null);
   const [pendingClear, setPendingClear] = useState<PendingClear | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -270,6 +273,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
   );
 
   const actions = useMemo<TitleAction[]>(() => {
+    if (!canWrite) return [];
     // The default lists belong to one organization (OD-5); the API refuses a
     // write with none chosen.
     const blockedReason = scope === 'all' ? t('software.softwareInventory.chooseOrganizationToChange') : undefined;
@@ -323,7 +327,7 @@ export function usePolicyListTitleActions(ctx: SoftwareTitleActionContext): {
         run: run('clear', clearLabel),
       },
     ];
-  }, [t, scope, orgId, refresh, resolveMatching, writeTitles]);
+  }, [t, canWrite, scope, orgId, refresh, resolveMatching, writeTitles]);
 
   const pendingOrgName = useOrgStore((s) =>
     pending ? (s.organizations.find((o) => o.id === pending.orgId)?.name ?? null) : null,

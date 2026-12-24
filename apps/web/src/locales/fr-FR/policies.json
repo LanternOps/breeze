@@ -2153,7 +2153,8 @@
       "deploymentCancelled": "Déploiement annulé",
       "pageOf": "Page {{page}} sur {{pages}}",
       "policyOwned": "Géré par une politique",
-      "policyOwnedTooltip": "Créé automatiquement par la remédiation d'installation automatique d'une politique logicielle"
+      "policyOwnedTooltip": "Créé automatiquement par la remédiation d'installation automatique d'une politique logicielle",
+      "waitingForWindow": "En attente de la fenêtre de maintenance"
     },
     "deploymentProgress": {
       "queued": "En file d’attente",
@@ -2357,7 +2358,8 @@
         "unnamedDevices_other": "Impossible de lire les noms de {{count}} appareils.",
         "unnamedGroups_one": "Impossible de lire le nom de {{count}} groupe.",
         "unnamedGroups_other": "Impossible de lire les noms de {{count}} groupes."
-      }
+      },
+      "startInThePast": "Cette heure est déjà passée. Choisissez-en une plus tardive."
     },
     "detectionRulesEditor": {
       "detectionRules": "Règles de détection",
@@ -2938,14 +2940,17 @@
     },
     "cancelDeployment": {
       "title": "Annuler {{name}} ?",
-      "waiting_one": "{{count}} appareil n’a pas encore de résultat. Il sera affiché comme annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
-      "waiting_other": "{{count}} appareils n’ont pas encore de résultat. Ils seront affichés comme annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
+      "waiting_one": "{{count}} appareil est encore en attente. Il est annulé, et une installation qui ne lui a pas été envoyée ne le sera pas.",
+      "waiting_other": "{{count}} appareils sont encore en attente. Ils sont annulés, et les installations qui ne leur ont pas été envoyées ne le seront pas.",
       "started": "Une installation déjà envoyée à un appareil, ou déjà commencée sur celui-ci, n’est pas arrêtée : elle va jusqu’au bout et son résultat n’est pas enregistré ici.",
       "confirm": "Annuler le déploiement",
       "keep": "Conserver le déploiement",
       "nothingEnded": "Rien n’a été annulé : le déploiement était déjà terminé.",
       "nothingAllStarted": "Rien n’a été annulé : toutes les installations restantes ont déjà commencé.",
-      "notKnown": "Le serveur n’a pas répondu ; on ne sait donc pas si le déploiement a été annulé. Son état est relu."
+      "notKnown": "Le serveur n’a pas répondu ; on ne sait donc pas si le déploiement a été annulé. Son état est relu.",
+      "running_one": "{{count}} appareil exécute déjà l’installation et n’est pas annulé.",
+      "running_other": "{{count}} appareils exécutent déjà l’installation et ne sont pas annulés.",
+      "nonePending": "Plus aucun appareil n’est en attente : il ne reste rien à annuler."
     },
     "switchOnPolicy": {
       "forAll": "Elle s’applique aux appareils de toutes les organisations de votre partenaire auxquels une politique de configuration l’attribue, sauf si une autre stratégie logicielle l’emporte.",
@@ -2964,6 +2969,18 @@
       "versionLimits": "Une version hors des limites de sa liste est considérée comme absente de la liste.",
       "approvesRequests": "Elle approuve automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste.",
       "deniesRequests": "Elle refuse automatiquement les demandes d’exécution en tant qu’administrateur des programmes de sa liste."
+    },
+    "installRefusal": {
+      "decommissioned": "L’appareil est mis hors service : rien ne lui a été envoyé.",
+      "quarantined": "L’appareil est en quarantaine : rien ne lui a été envoyé.",
+      "offline": "L’appareil était hors ligne : rien ne lui a été envoyé.",
+      "notFound": "L’appareil est introuvable : rien ne lui a été envoyé.",
+      "unassigned": "L’appareil n’est pas encore attribué à une organisation : rien ne lui a été envoyé.",
+      "tenantInactive": "L’organisation ou le partenaire de l’appareil n’est pas actif : rien ne lui a été envoyé.",
+      "trustDenied": "Le compte partenaire n’est pas autorisé à exécuter des commandes sur les appareils : rien n’a été envoyé à celui-ci.",
+      "deviceNotEligible": "L’appareil ne pouvait plus recevoir d’installation quand son tour est venu : rien ne lui a été envoyé.",
+      "movedOrganization": "L’appareil a été déplacé vers une autre organisation : rien ne lui a été envoyé.",
+      "requesterInactive": "L’utilisateur qui a créé le déploiement n’est plus actif : rien n’a été envoyé à l’appareil."
     }
   },
   "policyRecord": {

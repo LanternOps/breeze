@@ -66,6 +66,15 @@ describe('SoftwareVersionManager edit & prefill', () => {
     ).toBe('');
   });
 
+  it('shows the versions but no way to change them without the permission', async () => {
+    render(<SoftwareVersionManager catalogId="cat-1" embedded canWrite={false} />);
+    expect(await screen.findByRole('button', { name: /1\.2\.3$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add version/i })).toBeNull();
+    expect(screen.queryByTestId('version-edit-ver-1')).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.queryByTestId('builtin-versions-readonly')).toBeNull();
+  });
+
   it('edits a version in place via PATCH and updates the row', async () => {
     await renderLoaded();
     fireEvent.click(screen.getByTestId('version-edit-ver-1'));

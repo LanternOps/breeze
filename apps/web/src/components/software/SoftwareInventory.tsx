@@ -206,6 +206,7 @@ export default function SoftwareInventory({
         getRowId={titleRowId}
         getRowLabel={titleLabel}
         actions={actions}
+        rowSelection={actions.some((action) => action.surfaces.includes("bulk"))}
         onMatchingPreflight={onMatchingPreflight}
         defaultSort={DEFAULT_SOFTWARE_TITLE_SORT}
         sourceKey={JSON.stringify([orgId, siteId ?? null])}

@@ -2153,7 +2153,8 @@
       "deploymentCancelled": "Implementación cancelada",
       "pageOf": "Página {{page}} de {{pages}}",
       "policyOwned": "Gestionado por política",
-      "policyOwnedTooltip": "Creado automáticamente por la remediación de instalación automática de una política de software"
+      "policyOwnedTooltip": "Creado automáticamente por la remediación de instalación automática de una política de software",
+      "waitingForWindow": "Esperando la ventana de mantenimiento"
     },
     "deploymentProgress": {
       "queued": "En cola",
@@ -2357,7 +2358,8 @@
         "unnamedDevices_other": "No se pudieron leer los nombres de {{count}} dispositivos.",
         "unnamedGroups_one": "No se pudo leer el nombre de {{count}} grupo.",
         "unnamedGroups_other": "No se pudieron leer los nombres de {{count}} grupos."
-      }
+      },
+      "startInThePast": "Esta hora ya pasó. Elija una posterior."
     },
     "detectionRulesEditor": {
       "detectionRules": "Reglas de detección",
@@ -2938,14 +2940,17 @@
     },
     "cancelDeployment": {
       "title": "¿Cancelar {{name}}?",
-      "waiting_one": "{{count}} dispositivo aún no tiene resultado. Se mostrará como cancelado, y la instalación que no se le haya enviado no se enviará.",
-      "waiting_other": "{{count}} dispositivos aún no tienen resultado. Se mostrarán como cancelados, y las instalaciones que no se les hayan enviado no se enviarán.",
+      "waiting_one": "{{count}} dispositivo sigue pendiente. Se cancela, y la instalación que no se le haya enviado no se enviará.",
+      "waiting_other": "{{count}} dispositivos siguen pendientes. Se cancelan, y las instalaciones que no se les hayan enviado no se enviarán.",
       "started": "Una instalación que ya se envió a un dispositivo o que ya comenzó en él no se detiene: continúa hasta el final y su resultado no se registra aquí.",
       "confirm": "Cancelar implementación",
       "keep": "Mantener implementación",
       "nothingEnded": "No se canceló nada: la implementación ya había terminado.",
       "nothingAllStarted": "No se canceló nada: todas las instalaciones que quedan ya se iniciaron.",
-      "notKnown": "El servidor no respondió, por lo que no se sabe si la implementación se canceló. Su estado se vuelve a leer."
+      "notKnown": "El servidor no respondió, por lo que no se sabe si la implementación se canceló. Su estado se vuelve a leer.",
+      "running_one": "{{count}} dispositivo ya está ejecutando la instalación y no se cancela.",
+      "running_other": "{{count}} dispositivos ya están ejecutando la instalación y no se cancelan.",
+      "nonePending": "Ya no hay ningún dispositivo pendiente, así que no queda nada que cancelar."
     },
     "switchOnPolicy": {
       "forAll": "Se aplica a los dispositivos de todas las organizaciones de su partner a los que una política de configuración la asigna, salvo que allí prevalezca otra política de software.",
@@ -2964,6 +2969,18 @@
       "versionLimits": "Una versión fuera de los límites de su lista cuenta como si no estuviera en la lista.",
       "approvesRequests": "Aprueba automáticamente las solicitudes para ejecutar como administrador los programas de su lista.",
       "deniesRequests": "Rechaza automáticamente las solicitudes para ejecutar como administrador los programas de su lista."
+    },
+    "installRefusal": {
+      "decommissioned": "El dispositivo está dado de baja, así que no se le envió nada.",
+      "quarantined": "El dispositivo está en cuarentena, así que no se le envió nada.",
+      "offline": "El dispositivo estaba sin conexión, así que no se le envió nada.",
+      "notFound": "No se encontró el dispositivo, así que no se le envió nada.",
+      "unassigned": "El dispositivo aún no está asignado a una organización, así que no se le envió nada.",
+      "tenantInactive": "La organización o el socio del dispositivo no está activo, así que no se le envió nada.",
+      "trustDenied": "La cuenta del socio no tiene permitido ejecutar comandos en dispositivos, así que no se envió nada a este.",
+      "deviceNotEligible": "El dispositivo ya no podía recibir instalaciones cuando llegó su turno, así que no se le envió nada.",
+      "movedOrganization": "El dispositivo se movió a otra organización, así que no se le envió nada.",
+      "requesterInactive": "El usuario que creó la implementación ya no está activo, así que no se envió nada al dispositivo."
     }
   },
   "policyRecord": {

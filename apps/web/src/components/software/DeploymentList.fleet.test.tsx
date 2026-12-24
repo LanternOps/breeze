@@ -22,6 +22,7 @@ const counts = { pending: 0, inProgress: 0, completed: 1, failed: 0, cancelled: 
 beforeEach(() => {
   vi.clearAllMocks();
   h.fleet = { eligible: true, active: false };
+  window.history.replaceState(null, '', '/software');
 });
 
 const runnerZone = process.env.TZ;
@@ -66,6 +67,10 @@ describe('DeploymentList fleet chip and fleet view', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(row);
     expect(onSelectFleetRequest).toHaveBeenCalledWith('r1');
+    const link = screen.getByRole('link', { name: 'Zoom latest' });
+    expect(link).toHaveAttribute('href', '/software#fleet-request=r1');
+    fireEvent.click(link);
+    expect(onSelectFleetRequest).toHaveBeenCalledTimes(2);
   });
 
   it.each([
