@@ -683,7 +683,6 @@
       "created": "Skript erstellt",
       "saved": "Skript gespeichert"
     },
-    "loading": "Skript wird geladen...",
     "object": "Skript",
     "actions": {
       "backToScripts": "Zurück zu Skripten",
@@ -864,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Das Skript konnte nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "fetchExecutions": "Ausführungen konnten nicht abgerufen werden",
       "execute": "Skript konnte nicht ausgeführt werden"
     },
@@ -1223,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Skripte konnten nicht abgerufen werden",
-      "generic": "Es ist ein Fehler aufgetreten",
       "execute": "Skript konnte nicht ausgeführt werden",
       "delete": "Das Skript konnte nicht gelöscht werden",
       "deleteTryAgain": "Das Skript konnte nicht gelöscht werden. Bitte versuchen Sie es erneut.",

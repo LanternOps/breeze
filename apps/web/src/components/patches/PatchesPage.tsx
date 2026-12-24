@@ -33,7 +33,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Dialog } from '../shared/Dialog';
 import { useRegisterDirtyForm } from '@/lib/keyboard/useRegisterDirtyForm';
 import { runAction, ActionError } from '@/lib/runAction';
-import { asList } from '@/lib/asList';
+import { asList, hasList } from '@/lib/asList';
 import { useHashState } from '@/lib/useHashState';
 import { useVendorUpdatesGate } from '../../stores/featuresStore';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
@@ -41,7 +41,7 @@ import { useVendorUpdatesGate } from '../../stores/featuresStore';
 // would otherwise render raw keys (and mismatch the SSR markup).
 import '../../lib/i18n';
 import { replaceUrl } from '../../lib/replaceUrl';
-import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, type LoadError } from '../shared/states';
+import { LoadErrorState, LoadingState, StateRegion, loadErrorFromStatus, loadErrorFromThrown, readBody, type LoadError } from '../shared/states';
 import ReadFailed from '../shared/ReadFailed';
 import { keepHashAcrossOrgSwitch } from '../../lib/orgSwitch';
 import { encodePatchListHash, orgAgnosticPatchesHash, parsePatchesHash, type PatchesTab } from './patchesHash';
@@ -309,6 +309,8 @@ export default function PatchesPage() {
   const ringsReadSeq = useRef(0);
   // Per ring id; null until read, or when the read failed.
   const [heldByRing, setHeldByRing] = useState<Record<string, RingHeldCount> | null>(null);
+  const [heldFailure, setHeldFailure] = useState<LoadError | null>(null);
+  const heldReadSeq = useRef(0);
   const [patches, setPatches] = useState<Patch[]>([]);
   const [patchesLoading, setPatchesLoading] = useState(true);
   const [patchesFailure, setPatchesFailure] = useState<LoadError | null>(null);
@@ -371,6 +373,7 @@ export default function PatchesPage() {
       }
       const data = await response.json();
       if (seq !== ringsReadSeq.current) return;
+      if (!hasList(data)) throw new Error('update rings: malformed response');
       const ringData = asList(data);
       const normalized = Array.isArray(ringData)
         ? ringData.map((r: Record<string, unknown>) => normalizeRing(r))
@@ -390,25 +393,28 @@ export default function PatchesPage() {
 
   // The held counts scan the rings' pending patches, so they are read only while
   // the rings tab shows them, and again on each return: approving there releases
-  // a patch. A failed read leaves the counts unknown and the rings usable.
+  // a patch. A failed read says so, leaves the counts unknown and the rings usable.
+  const fetchHeldCounts = useCallback(async () => {
+    const seq = ++heldReadSeq.current;
+    try {
+      const body = await readBody<{ data?: unknown } | null>(await fetchWithAuth('/update-rings/held-indefinitely'));
+      // Without its list the answer would read as "every ring holds nothing".
+      if (!Array.isArray(body?.data)) throw new Error('held-indefinitely: malformed response');
+      if (seq !== heldReadSeq.current) return;
+      const rows = body.data as Array<RingHeldCount & { ringId: string }>;
+      setHeldByRing(Object.fromEntries(rows.map(({ ringId, patchCount, deviceCount }) => [ringId, { patchCount, deviceCount }])));
+      setHeldFailure(null);
+    } catch (err) {
+      if (seq === heldReadSeq.current) setHeldFailure(loadErrorFromThrown(err));
+    }
+  }, []);
   useEffect(() => {
     if (activeTab !== 'rings' || rings.length === 0) return;
-    let stale = false;
-    const load = async () => {
-      setHeldByRing(null);
-      try {
-        const response = await fetchWithAuth('/update-rings/held-indefinitely');
-        if (!response.ok) throw new Error(`held-indefinitely ${response.status}`);
-        const rows = asList(await response.json()) as Array<RingHeldCount & { ringId: string }>;
-        if (stale) return;
-        setHeldByRing(Object.fromEntries(rows.map(({ ringId, patchCount, deviceCount }) => [ringId, { patchCount, deviceCount }])));
-      } catch (err) {
-        console.error('[patches] could not read the indefinitely held counts', err);
-      }
-    };
-    void load();
-    return () => { stale = true; };
-  }, [activeTab, rings]);
+    setHeldByRing(null);
+    setHeldFailure(null);
+    void fetchHeldCounts();
+    return () => { heldReadSeq.current++; };
+  }, [activeTab, rings, fetchHeldCounts]);
   const ringRows = useMemo(
     // A disabled ring is left out of the answer: it holds nothing.
     () => heldByRing === null
@@ -486,6 +492,7 @@ export default function PatchesPage() {
           throw loadErrorFromStatus(response.status, await response.json().catch(() => null));
         }
         const data = await response.json();
+        if (!hasList(data, 'patches', 'items')) throw new Error('patches: malformed response');
         const patchData = asList(data, 'patches', 'items');
         const rows = Array.isArray(patchData) ? patchData : [];
         for (const patch of rows) {
@@ -1072,7 +1079,8 @@ export default function PatchesPage() {
             selectedRingId={selectedRingId}
             onChange={selectRing}
             loading={ringsLoading}
-            failure={ringsFailure}
+            // The API refuses the rings to an organization user every time: for them "all rings" is the whole choice.
+            failure={ringAccess === 'denied' ? null : ringsFailure}
             onRetry={fetchRings}
           />
         </div>
@@ -1109,6 +1117,18 @@ export default function PatchesPage() {
                 testId="update-rings-stale"
               />
             )}
+            {heldFailure?.kind === 'forbidden' ? (
+              <p role="alert" className="text-sm text-muted-foreground" data-testid="update-rings-held-denied">
+                {t('updateRingList.heldIndefinitelyFailed')} {t('common:shared.accessDenied.message')}
+              </p>
+            ) : heldFailure ? (
+              <ReadFailed
+                variant="warning"
+                message={t('updateRingList.heldIndefinitelyFailed')}
+                onRetry={fetchHeldCounts}
+                testId="update-rings-held-failed"
+              />
+            ) : null}
             <UpdateRingList
               rings={ringRows}
               onEdit={(ring) => {
@@ -1209,7 +1229,12 @@ export default function PatchesPage() {
             loading={patchesLoading}
             error={patchesFailure}
             onRetry={fetchPatches}
-            hostFilter={sourceFilter === 'all' ? undefined : { clear: () => setSourceFilter('all') }}
+            hostFilter={
+              sourceFilter !== 'all' ? { clear: () => setSourceFilter('all') }
+                // "Nothing is held" is not "no patches yet".
+                : heldOnly && patches.length === 0 ? { clear: clearHeldFilter }
+                  : undefined
+            }
             onScan={canScan ? () => void handleScan() : undefined}
             scanning={scanLoading}
             onReview={handleReview}

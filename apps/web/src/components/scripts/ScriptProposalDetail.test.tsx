@@ -60,6 +60,13 @@ describe('ScriptProposalDetail', () => {
     await waitFor(() => expect(screen.getByTestId('script-proposal-evidence-erased')).toBeTruthy());
   });
 
+  it('proposals switched off are a load error, without the code of the server', async () => {
+    fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'feature_disabled' }, 404));
+    render(<ScriptProposalDetail proposalId="proposal-4" />);
+    expect(await screen.findByTestId('script-proposal-failed')).not.toHaveTextContent('feature_disabled');
+    expect(screen.queryByTestId('script-proposal-evidence-erased')).toBeNull();
+  });
+
   it('a refusal says that access is missing, without Retry, and is no load error', async () => {
     fetchWithAuthMock.mockResolvedValueOnce(jsonResponse({ error: 'forbidden' }, 403));
 

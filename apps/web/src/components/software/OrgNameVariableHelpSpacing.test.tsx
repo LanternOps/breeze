@@ -43,7 +43,7 @@ describe('{{org.name}} help text spacing', () => {
   it('SoftwareVersionManager puts a space on both sides of the chip', async () => {
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
     await waitFor(() =>
-      expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole('button', { name: /add version/i }));
     expect(helpParagraph()).toMatch(/like \{\{org\.name\}\} resolve/);

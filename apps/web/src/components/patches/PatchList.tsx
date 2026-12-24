@@ -732,7 +732,8 @@ export default function PatchList({
             <button
               type="button"
               onClick={() => setApproveOpen(true)}
-              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              // While another ring is read, the ticked rows are still the ring's before.
+              disabled={loading || bulkLoading || approvalDisabledReason !== undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-approve"
               className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
@@ -745,7 +746,7 @@ export default function PatchList({
             <button
               type="button"
               onClick={() => setDeclineOpen(true)}
-              disabled={bulkLoading || approvalDisabledReason !== undefined}
+              disabled={loading || bulkLoading || approvalDisabledReason !== undefined}
               title={approvalDisabledReason}
               data-testid="patch-bulk-decline"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/40 bg-destructive/10 px-3 text-xs font-medium text-destructive hover:bg-destructive/20 disabled:cursor-not-allowed disabled:opacity-50"

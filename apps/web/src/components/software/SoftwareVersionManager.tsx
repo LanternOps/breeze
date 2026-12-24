@@ -9,7 +9,7 @@ import {
   CheckCircle,
   Upload,
 } from "lucide-react";
-import { asList } from '@/lib/asList';
+import { asList, hasList } from '@/lib/asList';
 import {
   SOFTWARE_FILE_TYPES,
   deriveSoftwareFileTypeFromUrl,
@@ -302,6 +302,7 @@ export default function SoftwareVersionManager({
       );
       const versionsPayload = await readBody(versionsResponse);
       if (isStale()) return;
+      if (!hasList(versionsPayload, 'versions')) throw new Error('software versions: malformed response');
       const versionsList =
         asList(versionsPayload, 'versions');
       const normalizedVersions = Array.isArray(versionsList)

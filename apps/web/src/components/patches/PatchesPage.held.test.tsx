@@ -118,13 +118,11 @@ describe('PatchesPage indefinitely held patches (#13079)', () => {
   });
 
   it('keeps the rings usable when the counts cannot be read', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     heldAnswer = () => json({ error: 'nope' }, false);
     render(<PatchesPage />);
     expect(await screen.findByText('Broad')).toBeInTheDocument();
-    await waitFor(() => expect(errSpy).toHaveBeenCalled());
+    expect(await screen.findByTestId('update-rings-held-failed')).toBeInTheDocument();
     expect(screen.queryByTestId(`ring-held-indefinitely-${RING}`)).not.toBeInTheDocument();
-    errSpy.mockRestore();
   });
 
   it('warns in the editor of a saved ring, and asks nothing for a new ring', async () => {

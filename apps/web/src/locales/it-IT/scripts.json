@@ -683,7 +683,6 @@
       "created": "Script creato",
       "saved": "Script salvato"
     },
-    "loading": "Caricamento script...",
     "object": "script",
     "actions": {
       "backToScripts": "Torna agli script",
@@ -864,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Impossibile recuperare lo script",
-      "generic": "Si è verificato un errore",
       "fetchExecutions": "Impossibile recuperare le esecuzioni",
       "execute": "Impossibile eseguire lo script"
     },
@@ -1223,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Impossibile recuperare gli script",
-      "generic": "Si è verificato un errore",
       "execute": "Impossibile eseguire lo script",
       "delete": "Impossibile eliminare lo script",
       "deleteTryAgain": "Impossibile eliminare lo script. Riprova.",

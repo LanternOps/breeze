@@ -26,7 +26,7 @@ const urlInput = () =>
 async function renderLoaded(props: Record<string, unknown> = {}) {
   render(<SoftwareVersionManager catalogId="cat-1" embedded {...props} />);
   await waitFor(() =>
-    expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+    expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
   );
   fireEvent.click(screen.getByRole('button', { name: /add version/i }));
 }

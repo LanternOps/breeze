@@ -14,7 +14,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const api = vi.hoisted(() => ({ listFlows: vi.fn(), getFlow: vi.fn() }));
 vi.mock('./api', () => api);
 const gate = vi.hoisted(() => ({ value: { enabled: true, loaded: true } }));
-vi.mock('../../stores/featuresStore', () => ({ useFlowsGate: () => gate.value }));
+vi.mock('../../stores/featuresStore', () => ({
+  useFlowsGate: () => gate.value,
+  useFeaturesStore: (sel: (s: unknown) => unknown) => sel({ loaded: gate.value.loaded, configOk: true, reloading: false }),
+}));
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('../../stores/auth', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),

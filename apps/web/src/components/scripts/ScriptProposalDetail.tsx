@@ -56,7 +56,7 @@ async function loadProposal(url: string): Promise<ScriptProposalDetailDto | 'era
   if (res.status === 404) {
     const body: unknown = await res.json().catch(() => null);
     if ((body as { error?: unknown } | null)?.error === 'not_found') return 'erased';
-    throw loadErrorFromStatus(404, body);
+    throw loadErrorFromStatus(404); // without the body: its text is a code (`feature_disabled`)
   }
   const detail = await readBody<ScriptProposalDetailDto>(res);
   if (!detail?.proposal) throw new Error('The answer came without the proposal');

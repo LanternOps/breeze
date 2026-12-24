@@ -597,7 +597,8 @@
   "ringSelector": {
     "label": "Güncelleme Zil Sesi:",
     "allRings": "Tüm Yüzükler",
-    "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Sipariş {{order}}, +{{days}}d)",
+    "unknownRing": "Seçili halka (adı yüklenemedi)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -755,7 +756,8 @@
       "featureUpdatesPinned": "Özellik güncellemeleri: {{release}}"
     },
     "heldIndefinitely": "{{patches}} yama {{ring}} halkasında süresiz bekletiliyor (bekleyen cihaz: {{devices}}). Bu yamaları göster.",
-    "heldIndefinitelyHint": "Yayın tarihi olmayan bekleyen yamalar. Halkanın erteleme süresi bunlar için hiç bitmez; bu nedenle manuel onay beklerler."
+    "heldIndefinitelyHint": "Yayın tarihi olmayan bekleyen yamalar. Halkanın erteleme süresi bunlar için hiç bitmez; bu nedenle manuel onay beklerler.",
+    "heldIndefinitelyFailed": "Süresiz bekletilen yamaların sayısı yüklenemedi."
   },
   "ringAppRules": {
     "applicationRules": "Başvuru Kuralları",

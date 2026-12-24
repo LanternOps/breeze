@@ -597,7 +597,8 @@
   "ringSelector": {
     "label": "Updatering:",
     "allRings": "Alle Ringe",
-    "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)"
+    "ringOption": "{{name}} (Reihenfolge {{order}}, +{{days}} T.)",
+    "unknownRing": "Ausgewählter Ring (Name nicht geladen)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -755,7 +756,8 @@
       "featureUpdatesPinned": "Funktionsupdates: {{release}}"
     },
     "heldIndefinitely": "{{patches}} unbegrenzt zurückgehalten in {{ring}} (wartende Geräte: {{devices}}). Diese Patches anzeigen.",
-    "heldIndefinitelyHint": "Ausstehende Patches ohne Veröffentlichungsdatum. Die Zurückstellung des Rings endet für sie nie, daher warten sie auf eine manuelle Freigabe."
+    "heldIndefinitelyHint": "Ausstehende Patches ohne Veröffentlichungsdatum. Die Zurückstellung des Rings endet für sie nie, daher warten sie auf eine manuelle Freigabe.",
+    "heldIndefinitelyFailed": "Die Anzahl der unbegrenzt zurückgehaltenen Patches konnte nicht geladen werden."
   },
   "ringAppRules": {
     "applicationRules": "Anwendungsregeln",

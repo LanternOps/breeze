@@ -35,7 +35,7 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
     uploadMock.mockResolvedValue(jsonResponse({}, false, 502));
     render(<SoftwareVersionManager catalogId="cat-1" embedded />);
     await waitFor(() =>
-      expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+      expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole('button', { name: /add version/i }));
     fireEvent.change(screen.getByPlaceholderText('e.g. 1.0.0'), { target: { value: '2.0.0' } });
@@ -84,7 +84,7 @@ describe('SoftwareVersionManager submit error visibility (#12777)', () => {
       });
       render(<SoftwareVersionManager catalogId="cat-1" embedded />);
       await waitFor(() =>
-        expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+        expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
       );
     }
 

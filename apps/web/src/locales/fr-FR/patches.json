@@ -597,7 +597,8 @@
   "ringSelector": {
     "label": "Anneau de mise à jour :",
     "allRings": "Tous les anneaux",
-    "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Ordre {{order}}, +{{days}}d)",
+    "unknownRing": "Anneau sélectionné (nom non chargé)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -755,7 +756,8 @@
       "featureUpdatesPinned": "Mises à jour de fonctionnalités : {{release}}"
     },
     "heldIndefinitely": "{{patches}} retenus indéfiniment dans {{ring}} (appareils en attente : {{devices}}). Afficher ces correctifs.",
-    "heldIndefinitelyHint": "Correctifs en attente sans date de publication. Le report de l’anneau ne se termine jamais pour eux : ils attendent une approbation manuelle."
+    "heldIndefinitelyHint": "Correctifs en attente sans date de publication. Le report de l’anneau ne se termine jamais pour eux : ils attendent une approbation manuelle.",
+    "heldIndefinitelyFailed": "Impossible de charger le nombre de correctifs retenus indéfiniment."
   },
   "ringAppRules": {
     "applicationRules": "Règles d’application",

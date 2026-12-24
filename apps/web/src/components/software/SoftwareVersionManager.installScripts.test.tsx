@@ -5,7 +5,7 @@
  * (The add-version form's script fields and zip support: #10037,
  *  SoftwareVersionManager.scriptFields.test.tsx.)
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import SoftwareVersionManager from './SoftwareVersionManager';
@@ -35,7 +35,9 @@ function serve(versions: unknown[]) {
 
 async function renderLoaded(props: { builtinReadOnly?: boolean } = {}) {
   render(<SoftwareVersionManager catalogId="cat-1" embedded {...props} />);
-  await waitFor(() => expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument());
+  // A built-in package has no "Add version": its notice stands there.
+  if (props.builtinReadOnly) await screen.findByTestId('builtin-versions-readonly');
+  else await screen.findByRole('button', { name: /add version/i });
 }
 
 describe('SoftwareVersionManager install scripts (#6958)', () => {

@@ -597,7 +597,8 @@
   "ringSelector": {
     "label": "Anel de atualização:",
     "allRings": "Todos os anéis",
-    "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (ordem {{order}}, +{{days}}d)",
+    "unknownRing": "Anel selecionado (nome não carregado)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -755,7 +756,8 @@
       "featureUpdatesPinned": "Atualizações de recursos: {{release}}"
     },
     "heldIndefinitely": "{{patches}} retidos indefinidamente em {{ring}} (dispositivos aguardando: {{devices}}). Mostrar estes patches.",
-    "heldIndefinitelyHint": "Patches pendentes sem data de lançamento. O adiamento do anel nunca termina para eles, por isso aguardam aprovação manual."
+    "heldIndefinitelyHint": "Patches pendentes sem data de lançamento. O adiamento do anel nunca termina para eles, por isso aguardam aprovação manual.",
+    "heldIndefinitelyFailed": "Não foi possível carregar a quantidade de patches retidos indefinidamente."
   },
   "ringAppRules": {
     "applicationRules": "Regras de aplicativos",

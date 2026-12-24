@@ -5,11 +5,12 @@ import type { FlowSummaryDto } from '@breeze/shared';
 import { useFlowsGate } from '../../stores/featuresStore';
 import { ScopeBadge } from '../shared/ScopeBadge';
 import { ObjectList, type ListColumn, type ListSource } from '../shared/list';
-import { loadErrorFromThrown } from '../shared/states';
+import { loadErrorFromThrown, StateRegion } from '../shared/states';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { usePermissions } from '@/lib/permissions';
 import { listFlows } from './api';
 import { useFlowListActions } from './flowListActions';
+import { FlowsUnavailable } from './FlowsUnavailable';
 
 type FlowQuery = { limit: number; offset: number };
 
@@ -25,7 +26,7 @@ type FlowQuery = { limit: number; offset: number };
  */
 export default function FlowsPage() {
   const { t } = useTranslation('flows');
-  const { enabled, loaded } = useFlowsGate();
+  const { enabled } = useFlowsGate();
   const { can } = usePermissions();
   const [reloadKey, setReloadKey] = useState(0);
   // Every flow the list has loaded, so a ticked row on another page still has its version.
@@ -114,10 +115,7 @@ export default function FlowsPage() {
   );
 
   if (!enabled) {
-    // Unknown (still loading /config) renders nothing; known-disabled is a 404 surface.
-    return loaded ? (
-      <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p>
-    ) : null;
+    return <StateRegion label={t('title')}><FlowsUnavailable /></StateRegion>;
   }
 
   return (

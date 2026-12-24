@@ -49,6 +49,10 @@ export default function RingSelector({
           className="h-9 w-full appearance-none rounded-md border bg-background pl-3 pr-8 text-sm font-medium focus:outline-hidden focus:ring-2 focus:ring-ring disabled:opacity-50 sm:w-52"
         >
           <option value="">{t('ringSelector.allRings')}</option>
+          {/* The page can be on a ring whose name is not loaded: never shown as "all rings". */}
+          {selectedRingId && !rings.some((ring) => ring.id === selectedRingId) && (
+            <option value={selectedRingId}>{t('ringSelector.unknownRing')}</option>
+          )}
           {sorted.map((ring) => (
             <option key={ring.id} value={ring.id}>
               {t('ringSelector.ringOption', {

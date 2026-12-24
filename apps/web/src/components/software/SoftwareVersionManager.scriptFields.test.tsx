@@ -63,7 +63,7 @@ function serve(versions: unknown[]) {
 
 async function renderLoaded() {
   render(<SoftwareVersionManager catalogId="cat-1" embedded />);
-  await waitFor(() => expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument());
 }
 
 const openAdd = () => fireEvent.click(screen.getByRole('button', { name: /add version/i }));

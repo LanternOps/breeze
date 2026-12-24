@@ -77,7 +77,9 @@ function ScriptEditor({ scriptId }: ScriptEditPageProps) {
       }
       const data = await readBody<any>(response);
       if (mine !== readSeq.current) return;
-      const scriptData = data.script ?? data;
+      const scriptData = data?.script ?? data;
+      // Without the script the form would open empty, and Save would write that over the stored one.
+      if (typeof scriptData?.name !== 'string') throw new Error('script: the answer came without it');
       const scopeOrgId: string | null = scriptData.orgId ?? null;
       setScript({
         name: scriptData.name,

@@ -683,7 +683,6 @@
       "created": "Script créé",
       "saved": "Script enregistré"
     },
-    "loading": "Chargement du script...",
     "object": "script",
     "actions": {
       "backToScripts": "Retour aux scripts",
@@ -864,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Impossible de récupérer le script",
-      "generic": "Une erreur est survenue",
       "fetchExecutions": "Impossible de charger les exécutions",
       "execute": "Impossible d’exécuter un script"
     },
@@ -1223,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Impossible de récupérer les scripts",
-      "generic": "Une erreur est survenue",
       "execute": "Impossible d’exécuter un script",
       "delete": "Impossible de supprimer un script",
       "deleteTryAgain": "Impossible de supprimer le script. Veuillez réessayer.",

@@ -244,6 +244,7 @@ describe('ScriptEditPage draft hand-off (AI Suggested Fixes W2)', () => {
     it.each([
       ['a server fault', async () => makeJsonResponse({}, false, 500)],
       ['a network error', async () => { throw new TypeError('Failed to fetch'); }],
+      ['an answer without the script', async () => makeJsonResponse({})],
     ])('%s offers no form, and a Retry that reads it again', async (_name, failure) => {
       answerScript(failure);
       render(<ScriptEditPage scriptId="script-1" />);

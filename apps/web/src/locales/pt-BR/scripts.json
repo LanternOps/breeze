@@ -683,7 +683,6 @@
       "created": "Script criado",
       "saved": "Script salvo"
     },
-    "loading": "Carregando script...",
     "object": "script",
     "actions": {
       "backToScripts": "Voltar para scripts",
@@ -864,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Falha ao buscar script",
-      "generic": "Ocorreu um erro",
       "fetchExecutions": "Falha ao buscar execuções",
       "execute": "Falha ao executar script"
     },
@@ -1223,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Falha ao buscar scripts",
-      "generic": "Ocorreu um erro",
       "execute": "Falha ao executar script",
       "delete": "Falha ao excluir script",
       "deleteTryAgain": "Falha ao excluir script. Tente novamente.",

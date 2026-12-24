@@ -12,6 +12,7 @@ import { StateRegion } from '../shared/states';
 import { showToast } from '../shared/Toast';
 import { cancelFlowRun } from './api';
 import { FlowRunTimeline } from './FlowRunTimeline';
+import { FlowsUnavailable } from './FlowsUnavailable';
 import { formatDurationMs, runDurationMs, statusChipClass } from './flowRunFormat';
 import { useFlowRunPolling } from './useFlowRunPolling';
 
@@ -27,7 +28,7 @@ export default function FlowRunPage({ runId }: { runId: string }) {
 
 function FlowRun({ runId }: { runId: string }) {
   const { t } = useTranslation('flows');
-  const { enabled, loaded } = useFlowsGate();
+  const { enabled } = useFlowsGate();
   const { can } = usePermissions();
   const organizations = useOrgStore((s) => s.organizations) ?? [];
   const { run, loading, loadError, paused, lastUpdated, retry, refetch } = useFlowRunPolling(runId, enabled);
@@ -48,11 +49,7 @@ function FlowRun({ runId }: { runId: string }) {
     }
   };
 
-  if (!enabled) {
-    return loaded ? (
-      <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p>
-    ) : null;
-  }
+  if (!enabled) return <FlowsUnavailable />;
   // A refusal or "no such run" is the server's answer about this run, so what was read before goes too.
   if (!run || loadError?.kind === 'forbidden' || loadError?.kind === 'notFound') {
     return (

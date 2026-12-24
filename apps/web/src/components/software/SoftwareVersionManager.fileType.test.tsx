@@ -32,7 +32,7 @@ const EXISTING_VERSION = {
 async function renderLoaded() {
   render(<SoftwareVersionManager catalogId="cat-1" embedded />);
   await waitFor(() =>
-    expect(screen.queryByText(/loading software versions/i)).not.toBeInTheDocument(),
+    expect(screen.getByRole('button', { name: /add version/i })).toBeInTheDocument(),
   );
   fireEvent.click(screen.getByRole('button', { name: /add version/i }));
 }

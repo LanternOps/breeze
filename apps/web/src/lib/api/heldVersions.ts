@@ -49,7 +49,10 @@ export const heldVersionKey = (row: HeldVersion): string =>
 /** The held versions of the caller's partner. Throws on a failed read. */
 export async function listHeldVersions(): Promise<HeldVersion[]> {
   const res = await fetchWithAuth('/patches/held-versions');
-  if (!res.ok) throw new Error(`held versions: ${res.status}`);
+  if (!res.ok) {
+    // With its status: a refusal is not a fault, and an ended session is neither.
+    throw Object.assign(new Error(`held versions: ${res.status}`), { status: res.status, body: await res.json().catch(() => null) });
+  }
   const body = (await res.json()) as { data?: HeldVersion[] };
   // A 200 with no list is a failed read, not "nothing is held": the install gate still blocks.
   if (!Array.isArray(body.data)) throw new Error('held versions: malformed response');

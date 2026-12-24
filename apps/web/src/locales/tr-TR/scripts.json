@@ -683,7 +683,6 @@
       "created": "Komut dosyası oluşturuldu",
       "saved": "Komut dosyası kaydedildi"
     },
-    "loading": "Komut dosyası yükleniyor...",
     "object": "komut dosyası",
     "actions": {
       "backToScripts": "Komut Dosyalarına Geri Dön",
@@ -864,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Komut dosyası getirilemedi",
-      "generic": "Bir hata oluştu",
       "fetchExecutions": "Yürütmeler getirilemedi",
       "execute": "Komut dosyası yürütülemedi"
     },
@@ -1223,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Komut dosyaları getirilemedi",
-      "generic": "Bir hata oluştu",
       "execute": "Komut dosyası yürütülemedi",
       "delete": "Komut dosyası silinemedi",
       "deleteTryAgain": "Komut dosyası silinemedi. Lütfen tekrar deneyin.",

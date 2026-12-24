@@ -683,7 +683,6 @@
       "created": "Script created",
       "saved": "Script saved"
     },
-    "loading": "Loading script...",
     "object": "script",
     "actions": {
       "backToScripts": "Back to Scripts",
@@ -864,7 +863,6 @@
   "scriptExecutionsPage": {
     "errors": {
       "fetchScript": "Failed to fetch script",
-      "generic": "An error occurred",
       "fetchExecutions": "Failed to fetch executions",
       "execute": "Failed to execute script"
     },
@@ -1223,7 +1221,6 @@
   "scriptsPage": {
     "errors": {
       "fetch": "Failed to fetch scripts",
-      "generic": "An error occurred",
       "execute": "Failed to execute script",
       "delete": "Failed to delete script",
       "deleteTryAgain": "Failed to delete script. Please try again.",

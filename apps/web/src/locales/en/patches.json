@@ -597,7 +597,8 @@
   "ringSelector": {
     "label": "Update Ring:",
     "allRings": "All Rings",
-    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)"
+    "ringOption": "{{name}} (Order {{order}}, +{{days}}d)",
+    "unknownRing": "Selected ring (name not loaded)"
   },
   "sourceFilterChips": {
     "sources": {
@@ -755,7 +756,8 @@
       "featureUpdatesPinned": "Feature updates: {{release}}"
     },
     "heldIndefinitely": "{{patches}} held indefinitely in {{ring}} (devices waiting: {{devices}}). Show these patches.",
-    "heldIndefinitelyHint": "Pending patches with no release date. The ring’s deferral window never ends for them, so they wait for manual approval."
+    "heldIndefinitelyHint": "Pending patches with no release date. The ring’s deferral window never ends for them, so they wait for manual approval.",
+    "heldIndefinitelyFailed": "The numbers of patches held indefinitely could not be loaded."
   },
   "ringAppRules": {
     "applicationRules": "Application Rules",

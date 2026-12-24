@@ -36,6 +36,7 @@ import { flowLookupOwner, resetFlowLookups } from '../flowLookups';
 import { FlowEnableDialog } from '../FlowEnableDialog';
 import { FlowIssuesPanel } from '../FlowIssuesPanel';
 import { FlowStepList } from '../FlowStepList';
+import { FlowsUnavailable } from '../FlowsUnavailable';
 import { FlowDocumentTab } from './FlowDocumentTab';
 import { FlowFormView } from './FlowFormView';
 import { FlowOwnerSection, type FlowOwner } from './FlowOwnerSection';
@@ -176,7 +177,7 @@ export default function FlowEditorPage({ flowId }: { flowId?: string }) {
 
 function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
   const { t } = useTranslation(['flows', 'scripts']);
-  const { enabled, loaded: gateLoaded } = useFlowsGate();
+  const { enabled } = useFlowsGate();
   const { can } = usePermissions();
   const canManagePartnerWideRaw = useAuthStore((s) => s.user?.canManagePartnerWide);
   const canManagePartnerWide = canManagePartnerWideRaw === true;
@@ -311,9 +312,7 @@ function FlowEditor({ flowId: initialFlowId }: { flowId?: string }) {
     if (leaveTo !== null) void navigateTo(leaveTo);
   }, [leaveTo]);
 
-  if (!enabled) {
-    return gateLoaded ? <p className="p-4 text-sm text-muted-foreground" data-testid="flow-not-found">{t('errors.notFound')}</p> : null;
-  }
+  if (!enabled) return <FlowsUnavailable />;
   if (status !== 'ready' || !editor || !parsed) {
     const refused = typeof status === 'object' && status.kind === 'forbidden';
     return (
