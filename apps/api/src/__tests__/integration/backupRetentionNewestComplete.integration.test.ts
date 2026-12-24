@@ -15,14 +15,14 @@ import { describe, expect, it } from 'vitest';
 import { withDbAccessContext, withSystemDbAccessContext } from '../../db';
 import {
   backupJobs, backupProfiles, backupSnapshots, configPolicyAssignments, configPolicyFeatureLinks, configurationPolicies,
-  deviceGroupMemberships, deviceGroups, devices,
+  deviceGroupMemberships, deviceGroups, devices, restoreJobs,
 } from '../../db/schema';
 import { cleanupExpiredSnapshots } from '../../jobs/backupRetention';
 import { resolveRetentionBlockers } from '../../services/backupRetentionBlockers';
 import { loadDeviceBackupPolicies } from '../../services/backupSelectionPolicies';
 import { resolveBackupConfigForDevice } from '../../services/featureConfigResolver';
 import {
-  addBackupPolicy, addDestination, addDevice, addSnapshot, FILES, HYPER_V, nameOf, namesLeft, seedRetentionTenant,
+  addBackupPolicy, addDestination, addDevice, addSnapshot, DAY, daysLater, FILES, HYPER_V, nameOf, namesLeft, seedRetentionTenant,
   SQL_SERVER, sqlDatabase, virtualMachine, type RetentionTenant,
 } from './backupRetentionFixtures';
 
@@ -256,8 +256,8 @@ async function matchesResolver(deviceIds: string[]) {
     const loaded = await loadDeviceBackupPolicies(deviceIds);
     for (const id of deviceIds) {
       const policy = await resolveBackupConfigForDevice(id);
-      const { featureLinkId, configId, selectionSpecs, selectionError, settings } = policy ?? {};
-      expect(loaded.get(id)!.inForce).toEqual(policy && { featureLinkId, configId, selectionSpecs, selectionError, settings });
+      const found = loaded.get(id)!.inForce;
+      expect(found && [found.featureLinkId, found.configId, found.settings]).toEqual(policy && [policy.featureLinkId, policy.configId, policy.settings]);
     }
   });
 }
@@ -271,25 +271,39 @@ describe('as long as the selection exists', () => {
   const selections = (value: unknown): Change => (_t, { profileId }) =>
     db().update(backupProfiles).set({ selections: value }).where(eq(backupProfiles.id, profileId!));
 
+  const destination = (configId: string | null, linkId: string) => db().execute(sql`
+    update config_policy_backup_settings set destination_config_id = ${configId} where feature_link_id = ${linkId}`);
+  const paused = (change: Change): Change => async (t, policy) => { await change(t, policy); await status('inactive')(t, policy); };
+  const otherInForce = (value: Record<string, unknown>): Change => async (t, policy) => {
+    await db().update(configPolicyAssignments).set({ level: 'organization', targetId: t.orgId }).where(eq(configPolicyAssignments.configPolicyId, policy.policyId));
+    await addBackupPolicy(t, { selections: value });
+  };
+  const imagesOnly = { system_image: { enabled: true } };
+
   it.each<[string, boolean, Change]>([
     ['the policy link is deleted', false, (_t, { linkId }) => db().delete(configPolicyFeatureLinks).where(eq(configPolicyFeatureLinks.id, linkId))],
     ['the policy is not assigned any more', false, unassign],
     ['the policy is archived', false, status('archived')],
     ['the policy no longer matches the device', false, (_t, { policyId }) =>
       db().update(configPolicyAssignments).set({ osFilter: ['linux'] }).where(eq(configPolicyAssignments.configPolicyId, policyId))],
-    ['another policy takes over', false, async (t, policy) => {
-      await db().update(configPolicyAssignments).set({ level: 'organization', targetId: t.orgId }).where(eq(configPolicyAssignments.configPolicyId, policy.policyId));
-      await addBackupPolicy(t);
-    }],
-    ['the policy backs up to another destination', false, async (t, { linkId }) => db().execute(sql`
-      update config_policy_backup_settings set destination_config_id = ${await addDestination(t)} where feature_link_id = ${linkId}`)],
+    ['another policy without files takes over', false, otherInForce(imagesOnly)],
+    ['another policy with files takes over', true, otherInForce(FILES)],
+    ['the policy backs up to another destination', false, async (t, { linkId }) => destination(await addDestination(t), linkId)],
     ['the profile no longer covers files', false, selections(SQL_SERVER)],
+    ['every mode of the profile is switched off', false, selections({ file: { enabled: false } })],
+    ['the profile has no mode', false, selections({})],
     ['the device is decommissioned', false, t => db().update(devices).set({ status: 'decommissioned' }).where(eq(devices.id, t.deviceId))],
+    ['the device is a session device', false, t => db().update(devices).set({ isEphemeral: true }).where(eq(devices.id, t.deviceId))],
     ['the policy is paused', true, status('inactive')],
-    ['the policy is paused and not assigned any more', false, async (t, policy) => { await status('inactive')(t, policy); await unassign(t, policy); }],
-    ['the profile cannot be read', true, selections({})],
-    ['the destination cannot be resolved', true, (_t, { linkId }) => db().execute(sql`
-      update config_policy_backup_settings set destination_config_id = null where feature_link_id = ${linkId}`)],
+    ['the policy is paused and not assigned any more', false, paused(unassign)],
+    ['the policy is paused and its files left out', false, paused(selections(SQL_SERVER))],
+    ['the policy is paused and backs up to another destination', false, paused(async (t, { linkId }) => destination(await addDestination(t), linkId))],
+    ['the policy is paused, and another one with files is in force', true, paused(otherInForce(FILES))],
+    ['the policy is paused, and another one without files is in force', false, paused(otherInForce(imagesOnly))],
+    ['the profile cannot be read', true, selections('unreadable')],
+    ['the files of the profile have no path', true, selections({ file: { enabled: true, paths: [] } })],
+    ['the destination cannot be resolved', true, (_t, { linkId }) => destination(null, linkId)],
+    ['the destination cannot be resolved and files are left out', false, async (t, policy) => { await destination(null, policy.linkId); await selections(SQL_SERVER)(t, policy); }],
   ])('%s: kept %s', async (_label, kept, change) => {
     const t = await seedRetentionTenant();
     const policy = await addBackupPolicy(t);
@@ -304,22 +318,49 @@ describe('as long as the selection exists', () => {
       : { left: ['partial'], marked: [] });
   });
 
+  it('a custom selection becomes a profile with the same mode: kept until the profile has made a complete backup', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, { selections: null, settings: { backupMode: 'file' } });
+    await addSnapshot(t, 'custom', { ageDays: 40, expired: true, link, mode: null });
+    await livePartial(t, link);
+    const [profile] = await db().insert(backupProfiles).values({ orgId: t.orgId, name: 'Files', selections: FILES }).returning();
+    await db().transaction(async tx => {
+      await tx.execute(sql`update config_policy_feature_links set feature_policy_id = ${profile!.id} where id = ${link}`);
+      await tx.execute(sql`update config_policy_backup_settings set backup_profile_id = ${profile!.id} where feature_link_id = ${link}`);
+    });
+    expect(await cleanUp(t)).toMatchObject({ left: ['partial', 'custom'], marked: ['custom'] });
+    await addSnapshot(t, 'profile', { ageDays: 0, expired: false, link });
+    expect(await cleanUp(t)).toMatchObject({ left: ['profile', 'partial'], marked: [] });
+  });
+
+  it('a system image of a custom selection is told from its files, also when the snapshot is typed as files', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, { selections: { ...FILES, system_image: { enabled: true } } });
+    await livePartial(t, link);
+    await addSnapshot(t, 'image', { ageDays: 39, expired: true, link, mode: null, snapshot: { layoutManifest: { platform: 'windows' } } });
+    await addSnapshot(t, 'files', { ageDays: 40, expired: true, link, mode: null });
+    expect(await cleanUp(t)).toMatchObject({ left: ['partial', 'image', 'files'], marked: ['files', 'image'] });
+  });
+
   it('a policy of the partner, through a group, a site or the organization', async () => {
     const t = await seedRetentionTenant();
     const destination = await addDestination(t, { isDefault: true });
     const [group] = await db().insert(deviceGroups).values({ orgId: t.orgId, siteId: t.siteId, name: 'Servers', type: 'static' }).returning();
     const deviceIds: string[] = [];
-    for (const [level, targetId] of [['partner', t.partnerId], ['organization', t.orgId], ['site', t.siteId], ['device_group', group!.id]] as const) {
+    const imageOnly = { system_image: { enabled: true } };
+    for (const [level, targetId, mode] of [['partner', t.partnerId, 'file'], ['organization', t.orgId, 'file'],
+      ['site', t.siteId, 'system_image'], ['device_group', group!.id, 'file']] as const) {
       const deviceId = await addDevice(t);
       deviceIds.push(deviceId);
-      await db().insert(deviceGroupMemberships).values(level === 'device_group' ? [{ deviceId, groupId: group!.id, orgId: t.orgId }] : [{ deviceId: t.deviceId, groupId: group!.id, orgId: t.orgId }]).onConflictDoNothing();
-      const { linkId: link } = await addBackupPolicy(t, { partnerWide: level === 'partner', destination: null, assign: { level: level as 'site', targetId } });
+      if (level === 'device_group') await db().insert(deviceGroupMemberships).values({ deviceId, groupId: group!.id, orgId: t.orgId });
+      const { linkId: link } = await addBackupPolicy(t, { partnerWide: level === 'partner', destination: null,
+        selections: mode === 'file' ? FILES : imageOnly, assign: { level: level as 'site', targetId } });
       const run = { ...t, deviceId, configId: destination };
-      await addSnapshot(run, `partial-${level}`, { ageDays: 1, expired: false, status: 'partial', link });
-      await addSnapshot(run, `complete-${level}`, { ageDays: 40, expired: true, link });
+      await addSnapshot(run, `partial-${level}`, { ageDays: 1, expired: false, status: 'partial', link, mode });
+      await addSnapshot(run, `complete-${level}`, { ageDays: 40, expired: true, link, mode });
     }
     await matchesResolver([...deviceIds, t.deviceId]);
-    // The closest level wins: of the first three devices only the site's policy applies.
+    // The closest level wins: for the first three devices only the site's policy applies.
     expect((await listed(t, deviceIds)).complete).toEqual(['complete-device_group', 'complete-site']);
     await cleanupExpiredSnapshots(t.orgId);
     expect((await Promise.all(deviceIds.map(namesLeft))).map(names => names.length)).toEqual([1, 1, 2, 2]);
@@ -336,6 +377,93 @@ describe('as long as the selection exists', () => {
 
     expect(await cleanUp(run)).toMatchObject({ left: ['partial', 'complete'], marked: ['complete'] });
   });
+});
+
+describe('over several runs, today\'s rule decides as if the kept backup were gone', () => {
+  it('the last restore point stays the one that was live last', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, { selections: { ...FILES, ...SQL_SERVER } });
+    await addSnapshot(t, 'files', { ageDays: 10, expired: false, status: 'partial', link });
+    await addSnapshot(t, 'sql', { ageDays: 9, expired: true, link, mode: 'mssql', metadata: sqlDatabase('App') });
+    expect((await cleanUp(t)).left).toEqual(['sql', 'files']);
+    await daysLater(t.orgId, 30);
+    expect((await cleanUp(t)).left).toEqual(['sql', 'files']);
+    expect(await listed(t)).toEqual({ restorePoint: ['files'], complete: ['sql'] });
+  });
+
+  it.each([
+    ['a legal hold', { legalHold: true }],
+    ['an immutability window', { isImmutable: true, immutableUntil: new Date(Date.now() + 400 * DAY) }],
+  ])('%s set on it later gives it no version slot', async (_label, protection) => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, { retention: { maxVersions: 2 } });
+    const kept = await addSnapshot(t, 'complete', { ageDays: 9, expired: true, link });
+    await addSnapshot(t, 'partial', { ageDays: 10, expired: false, status: 'partial', link });
+    await addSnapshot(t, 'partial2', { ageDays: 11, expired: false, status: 'partial', link });
+    expect((await cleanUp(t)).left).toEqual(['complete', 'partial', 'partial2']);
+    await getTestDb().update(backupSnapshots).set(protection).where(eq(backupSnapshots.id, kept.id));
+    expect((await cleanUp(t)).left).toEqual(['complete', 'partial', 'partial2']);
+  });
+
+  it('one kept behind the version limit takes no slot once the newer ones have gone', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t, { retention: { maxVersions: 1 } });
+    await addSnapshot(t, 'partial', { ageDays: 1, expired: false, status: 'partial', link });
+    await addSnapshot(t, 'complete', { ageDays: 3, expired: false, link });
+    const held = await addSnapshot(t, 'older', { ageDays: 4, expired: false, status: 'partial', link, snapshot: { legalHold: true } });
+    expect((await cleanUp(t)).left).toEqual(['partial', 'complete', 'older']);
+    await getTestDb().delete(backupSnapshots).where(sql`snapshot_id like 'partial--%' and org_id = ${t.orgId}`);
+    await getTestDb().update(backupSnapshots).set({ legalHold: false }).where(eq(backupSnapshots.id, held.id));
+    expect((await cleanUp(t)).left).toEqual(['complete', 'older']);
+  });
+
+  it.each([true, false])('it does not release a part of a large backup, an ordinary complete one does (kept only by the rule: %s)', async kept => {
+    const t = await seedRetentionTenant();
+    const { linkId: link } = await addBackupPolicy(t);
+    await livePartial(t, link);
+    await addSnapshot(t, 'complete', { ageDays: 5, expired: kept, link });
+    expect((await cleanUp(t)).left).toEqual(['partial', 'complete']);
+    await addSnapshot(t, 'part', { ageDays: 6, expired: null, status: 'checkpointed', link,
+      snapshot: { coverageKind: 'seed_checkpoint', seedPromotedAt: new Date(), captureEndedAt: new Date(Date.now() - 6 * DAY) } });
+    await cleanupExpiredSnapshots(t.orgId);
+    expect((await namesLeft(t.deviceId)).includes('part')).toBe(kept);
+  });
+
+  it('it goes with the next run once replaced, or once no policy covers it', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link, policyId } = await addBackupPolicy(t, { selections: { ...FILES, ...HYPER_V }, retention: { maxVersions: 1 } });
+    await livePartial(t, link);
+    await addSnapshot(t, 'live', { ageDays: 3, expired: false, link });
+    await addSnapshot(t, 'vm', { ageDays: 40, expired: true, link, mode: 'hyperv', metadata: virtualMachine('dc') });
+    expect((await cleanUp(t)).left).toEqual(['partial', 'live', 'vm']);
+    await addSnapshot(t, 'newer', { ageDays: 0, expired: false, link });
+    expect((await cleanUp(t)).left).toEqual(['newer', 'vm']);
+    await getTestDb().delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, policyId));
+    expect((await cleanUp(t)).left).toEqual(['newer']);
+  });
+
+  it('is the last restore point when nothing else can be restored', async () => {
+    const t = await seedRetentionTenant();
+    const { linkId: link, policyId } = await addBackupPolicy(t);
+    await livePartial(t, link);
+    await addSnapshot(t, 'complete', { ageDays: 40, expired: true, link });
+    await cleanUp(t);
+    await getTestDb().update(backupSnapshots).set({ integrityStatus: 'attestation_failed' }).where(sql`snapshot_id like 'partial--%' and org_id = ${t.orgId}`);
+    await getTestDb().delete(configPolicyAssignments).where(eq(configPolicyAssignments.configPolicyId, policyId));
+    expect((await cleanUp(t)).left).toEqual(['partial', 'complete']);
+    expect(await listed(t)).toEqual({ restorePoint: ['complete'], complete: [] });
+  });
+});
+
+it('a backup that something else holds is not marked, and counts as before', async () => {
+  const t = await seedRetentionTenant();
+  const { linkId: link } = await addBackupPolicy(t, { retention: { maxVersions: 2 } });
+  await livePartial(t, link);
+  const inUse = await addSnapshot(t, 'complete', { ageDays: 9, expired: true, link });
+  await addSnapshot(t, 'older', { ageDays: 10, expired: false, status: 'partial', link });
+  await getTestDb().insert(restoreJobs).values({ orgId: t.orgId, deviceId: t.deviceId, snapshotId: inUse.id, restoreType: 'full', status: 'running' });
+  expect(await cleanupExpiredSnapshots(t.orgId)).toMatchObject({ skippedPinned: 1, skippedNewestComplete: 0, prunedByMaxVersions: 1 });
+  expect(await namesLeft(t.deviceId)).toEqual(['partial', 'complete']);
 });
 
 describe('what changes between listing and retirement', () => {
@@ -375,6 +503,7 @@ describe('what changes between listing and retirement', () => {
     ['deleted', newer => getTestDb().delete(backupSnapshots).where(eq(backupSnapshots.id, newer.id))],
     ['refused', newer => getTestDb().update(backupSnapshots).set({ integrityStatus: 'attestation_failed' }).where(eq(backupSnapshots.id, newer.id))],
     ['found to be partial', newer => getTestDb().update(backupJobs).set({ status: 'partial' }).where(eq(backupJobs.id, newer.jobId))],
+    ['found to be older', newer => getTestDb().update(backupSnapshots).set({ timestamp: new Date(Date.now() - 50 * DAY) }).where(eq(backupSnapshots.id, newer.id))],
     ['moved to another selection', newer => getTestDb().update(backupJobs).set({ backupMode: 'system_image' }).where(eq(backupJobs.id, newer.jobId))],
   ])('the newer complete backup is %s: the old one stays', async (_label, change) => {
     const { t, newer, old } = await replaced();

@@ -4,7 +4,7 @@
  * snapshots recorded as a run of such a policy leaves them.
  */
 import { randomUUID } from 'node:crypto';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 import {
   backupConfigs, backupJobs, backupProfiles, backupSnapshots, configPolicyAssignments, configPolicyBackupSettings,
   configPolicyFeatureLinks, configurationPolicies, devices, organizations, partners, sites,
@@ -130,4 +130,11 @@ export async function namesLeft(deviceId: string): Promise<string[]> {
   const rows = await getTestDb().select({ id: backupSnapshots.snapshotId }).from(backupSnapshots)
     .where(eq(backupSnapshots.deviceId, deviceId)).orderBy(desc(backupSnapshots.timestamp), desc(backupSnapshots.id));
   return rows.map(row => nameOf(row.id));
+}
+
+/** Moves every date of the organization's snapshots into the past, as if the days had gone by. */
+export async function daysLater(orgId: string, days: number) {
+  await getTestDb().execute(sql`update backup_snapshots set timestamp = timestamp - make_interval(days => ${days}::int),
+    expires_at = expires_at - make_interval(days => ${days}::int), immutable_until = immutable_until - make_interval(days => ${days}::int),
+    capture_ended_at = capture_ended_at - make_interval(days => ${days}::int) where org_id = ${orgId}`);
 }

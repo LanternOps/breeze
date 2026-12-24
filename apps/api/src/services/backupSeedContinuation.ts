@@ -6,7 +6,6 @@ import { AUTO_SLICE_ENABLED, progressiveSeedingEnabledForOrg } from './backupPro
 import { supportsBackupSeed } from './backupHelperProtocols';
 import { isWithinBackupWindow, laterSeriesSql, supersedeSeed, type BackupWindow } from './backupSeedBlock';
 import { deferredSlice, emptySlice, intentionalSeedStop } from './backupSeedOutcome';
-import { policyRunsSelection, policyUnresolved } from './backupSelection';
 
 export { deferredSlice };
 
@@ -41,7 +40,7 @@ export type CheckAlerts = (series: Series & {siteId?: string | null; laterSeries
 // and filters before treating a missing winner as a removed assignment.
 async function inactiveAssignment(tx: Tx, deviceId: string, linkId: string) {
   const {loadDeviceBackupPolicies} = await import('./backupSelectionPolicies');
-  return !!(await loadDeviceBackupPolicies([deviceId], tx)).get(deviceId)?.pausedLinkIds.has(linkId);
+  return !!(await loadDeviceBackupPolicies([deviceId], tx)).get(deviceId)?.paused.some(policy => policy.featureLinkId === linkId);
 }
 
 // Before the first checkpoint verifies, a retry needs the same automatic
@@ -79,11 +78,11 @@ export async function readSeedGate(tx: Tx, key: Selection, now: Date, monitor?: 
   const policy = key.featureLinkId
     ? await (await import('./featureConfigResolver')).resolveBackupConfigForDevice(key.deviceId) : null;
   const spec = policy?.selectionSpecs?.find(item => item.backupMode === key.backupMode);
-  const applies = !key.featureLinkId || policyRunsSelection(policy,
-    {configId: key.configId, featureLinkId: key.featureLinkId, backupMode: key.backupMode ?? null});
+  const applies = !key.featureLinkId || (policy?.featureLinkId === key.featureLinkId && policy.configId === key.configId &&
+    !policy.selectionError && (key.backupMode ? !!spec : !policy.selectionSpecs));
   // The monitor owns the selection lock. Let pending verification settle
   // first, and don't mistake a broken profile or destination for reassignment.
-  const unresolved = policyUnresolved(policy, key);
+  const unresolved = policy?.featureLinkId === key.featureLinkId && (policy?.selectionError || !policy?.configId);
   if (monitor && row.laterSeries && !applies && !unresolved && !series.pendingSnapshotDbId &&
       !(key.featureLinkId && !policy && await inactiveAssignment(tx, key.deviceId, key.featureLinkId))) {
     await supersedeSeed(tx, series.id, series.orgId, series.deviceId, now, 'policy_changed');

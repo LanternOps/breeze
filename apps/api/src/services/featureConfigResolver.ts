@@ -1160,8 +1160,28 @@ export async function resolveBackupConfigForDevice(
 
   const sorted = sortByHierarchy(rows);
   const winner = sorted[0]!;
-  const { selectionSpecs, selectionError, configId: linkConfigId } = resolveBackupLinkSelection(winner);
-  const configId = linkConfigId ?? (await resolveOrgDefaultBackupConfigId(hierarchy.orgId));
+  const profileId = winner.backupSettings?.backupProfileId ?? null;
+  const selectionSpecs = profileId
+    ? backupSelectionSpecs(winner.profileSelections, {
+        profileId,
+        hypervStagingDir: hypervStagingDirFromSettings(winner.backupSettings),
+        skipAppCaches: skipsAppCaches(winner.backupSettings?.targets),
+      })
+    : null;
+  // A profile link whose profile yields no usable selection is BROKEN, not
+  // legacy — surface it instead of falling through to the settings row (which
+  // for a profile link has no paths and would back up nothing).
+  const selectionError =
+    profileId && !selectionSpecs
+      ? `Backup profile ${profileId} could not be resolved into any data source`
+      : null;
+  // Destination chain: explicit link destination → legacy featurePolicyId
+  // (pre-profile links stored the destination there) → org default.
+  const legacyDestination = profileId ? null : winner.featurePolicyId;
+  const configId =
+    winner.backupSettings?.destinationConfigId ??
+    legacyDestination ??
+    (await resolveOrgDefaultBackupConfigId(hierarchy.orgId));
   return {
     settings: winner.backupSettings,
     featureLinkId: winner.featureLinkId,
@@ -2722,36 +2742,6 @@ export function effectiveBackupModes(entry: {
   return entry.settings ? [entry.settings.backupMode] : [];
 }
 
-/**
- * What a winning backup link selects: its profile's selections, and the
- * destination it names (null: the org's default destination).
- */
-export function resolveBackupLinkSelection(link: {
-  featurePolicyId: string | null;
-  backupSettings: typeof configPolicyBackupSettings.$inferSelect | null;
-  profileSelections: unknown;
-}): { selectionSpecs: BackupSelectionSpec[] | null; selectionError: string | null; configId: string | null } {
-  const profileId = link.backupSettings?.backupProfileId ?? null;
-  const selectionSpecs = profileId
-    ? backupSelectionSpecs(link.profileSelections, {
-        profileId,
-        hypervStagingDir: hypervStagingDirFromSettings(link.backupSettings),
-        skipAppCaches: skipsAppCaches(link.backupSettings?.targets),
-      })
-    : null;
-  // A profile link whose profile yields no usable selection is BROKEN, not
-  // legacy — surface it instead of falling through to the settings row (which
-  // for a profile link has no paths and would back up nothing).
-  const selectionError =
-    profileId && !selectionSpecs
-      ? `Backup profile ${profileId} could not be resolved into any data source`
-      : null;
-  // Destination chain: explicit link destination → legacy featurePolicyId
-  // (pre-profile links stored the destination there) → org default.
-  const legacyDestination = profileId ? null : link.featurePolicyId;
-  return { selectionSpecs, selectionError, configId: link.backupSettings?.destinationConfigId ?? legacyDestination };
-}
-
 /** The org's default backup destination (active), or null. */
 export async function resolveOrgDefaultBackupConfigId(orgId: string): Promise<string | null> {
   const [row] = await db
@@ -3030,12 +3020,25 @@ export async function resolveAllBackupAssignedDevices(
       .filter((device) => matchesRoleOsFilter(row, device))
       .map((device) => device.id);
 
-    // First assignment wins per device (sorted is already highest-priority-first).
+    // First assignment wins per device (sorted is already highest-priority-first)
+    const profileId = row.backupSettings?.backupProfileId ?? null;
+    const selectionSpecs = profileId
+      ? backupSelectionSpecs(row.profileSelections, {
+          profileId,
+          hypervStagingDir: hypervStagingDirFromSettings(row.backupSettings),
+          skipAppCaches: skipsAppCaches(row.backupSettings?.targets),
+        })
+      : null;
     // Broken profile link: keep the device in `seen` (the winning policy still
     // governs it — a lower-priority policy must not silently take over) but
     // carry the error so job creation skips it loudly.
-    const { selectionSpecs, selectionError, configId: linkConfigId } = resolveBackupLinkSelection(row);
-    const configId = linkConfigId ?? orgDefaultConfigId;
+    const selectionError =
+      profileId && !selectionSpecs
+        ? `Backup profile ${profileId} could not be resolved into any data source`
+        : null;
+    const legacyDestination = profileId ? null : row.featurePolicyId;
+    const configId =
+      row.backupSettings?.destinationConfigId ?? legacyDestination ?? orgDefaultConfigId;
     for (const deviceId of deviceIds) {
       if (!seen.has(deviceId)) {
         seen.set(deviceId, {
