@@ -116,6 +116,9 @@ const REGISTRY_DISPATCHED_COMMAND_TYPES = new Set([
   'network_discovery_guarded',
   'hyperv_backup',
   'mssql_backup',
+  // #6974: closes the restore job. Not in the inline restore branch below.
+  'hyperv_restore',
+  'mssql_restore',
   'snmp_poll',
   'script',
   // #3525: the agent's script_cancel ack is the ONLY evidence that lets an

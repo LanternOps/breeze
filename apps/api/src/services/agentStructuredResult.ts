@@ -21,6 +21,8 @@ export const STRUCTURED_RESULT_COMMAND_TYPES: ReadonlySet<string> = new Set([
   'network_discovery',
   'network_discovery_guarded',
   'snmp_poll',
+  // The outcome of the stop: without it a proven stop reads as unconfirmed.
+  'script_cancel',
 ]);
 
 /**

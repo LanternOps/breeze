@@ -29,7 +29,7 @@ describe('structuredAgentResult', () => {
 describe('withStructuredAgentResult', () => {
   const data = { status: 'completed' as const, stdout: '{"a":1}' };
 
-  it.each(['mssql_backup', 'hyperv_backup', 'network_discovery', 'network_discovery_guarded', 'snmp_poll'])(
+  it.each(['mssql_backup', 'hyperv_backup', 'network_discovery', 'network_discovery_guarded', 'snmp_poll', 'script_cancel'])(
     'fills in the result of %s', (type) => {
       expect(withStructuredAgentResult(type, data, data.stdout)).toEqual({ ...data, result: { a: 1 } });
     });
@@ -39,7 +39,7 @@ describe('withStructuredAgentResult', () => {
   });
 
   it.each([
-    'script', 'script_cancel', 'caller_verify', 'oem_update_run', 'oem_update_release', 'oem_observe', 'wake_on_lan',
+    'script', 'caller_verify', 'oem_update_run', 'oem_update_release', 'oem_observe', 'wake_on_lan',
     'system_cleanup_run', 'file_delete', 'notify_user', 'retract_message', 'chat_open', 'chat_message',
     'execute_containment', 'release_containment', 'vault_configure', 'bare_metal_rebuild', 'collect_audit_policy',
     'apply_audit_policy_baseline', 'install_patches', 'verify_packages', 'repair_package',

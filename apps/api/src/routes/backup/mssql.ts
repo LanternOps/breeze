@@ -50,7 +50,7 @@ import {
   resolveRouteAuthorizedDeviceIds,
 } from './resilienceAuthorization';
 import { executeWrite } from '../systemTools/deviceWrite';
-import { auditUnsuccessful, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, storeAfterDeviceWait } from './deviceWait';
+import { auditUnsuccessful, BackupRefusedError, COMMAND_FAILED_CODE, commandNotSent, isUnanswered, refusedBackupReason, storeAfterDeviceWait } from './deviceWait';
 import { listMssqlBackupChains, MSSQL_SNAPSHOTS_PER_CHAIN } from './mssqlChains';
 import { parseAgentJsonStdout } from '../../services/agentCommandStdout';
 import { readBackupResultPayload } from '../../services/backupResultPayload';
@@ -551,7 +551,7 @@ mssqlRoutes.post(
       }
 
       const read = readBackupResultPayload(result.status, parsedData, result.error);
-      if (!read.ok) throw new Error(read.error);
+      if (!read.ok) throw new BackupRefusedError(read.error);
 
       const persisted = await withAuthDbAccessContext(auth, () => applyBackupCommandResultToJob({
         jobId: backupJob.id,
@@ -570,6 +570,10 @@ mssqlRoutes.post(
       }));
       snapshotDbId = persisted.snapshotDbId;
       providerSnapshotId = persisted.providerSnapshotId;
+      const refused = result.status === 'completed'
+        ? await withAuthDbAccessContext(auth, () => refusedBackupReason(backupJob.id))
+        : null;
+      if (refused) throw new BackupRefusedError(refused);
     } catch (error) {
       await withAuthDbAccessContext(auth, () => markBackupJobFailedIfInFlight(
         backupJob.id,
@@ -577,7 +581,10 @@ mssqlRoutes.post(
       ));
       if (result.status === 'completed') {
         return c.json(
-          { error: error instanceof Error ? error.message : 'Failed to persist MSSQL backup result' },
+          {
+            error: error instanceof Error ? error.message : 'Failed to persist MSSQL backup result',
+            ...(error instanceof BackupRefusedError ? { code: COMMAND_FAILED_CODE } : {}),
+          },
           500
         );
       }

@@ -54,7 +54,7 @@ vi.mock('../../services/featureConfigResolver', async (importOriginal) => ({
 }));
 
 import { runOutsideDbContext, withDbAccessContext, withSystemDbAccessContext } from '../../db';
-import { backupChains, backupJobs, backupSnapshots, deviceCommands, devices } from '../../db/schema';
+import { backupChains, backupJobs, backupSnapshots, backupStorageSessions, deviceCommands, devices, restoreJobs } from '../../db/schema';
 import { STALE_BACKUP_REAP_MARKER } from '../../db/schema/backup';
 import { __testOnly, getBackupQueue } from '../../jobs/backupWorker';
 import { authMiddleware } from '../../middleware/auth';
@@ -64,6 +64,8 @@ import { hypervRoutes } from '../../routes/backup/hyperv';
 import { mssqlRoutes } from '../../routes/backup/mssql';
 import { recordDispatchedExpectation } from '../../services/agentWorkExpectation';
 import { backupPublishLeaseExpiresAt } from '../../services/backupGcKnobs';
+import { LEGACY_FLAT_ROOT } from '../../services/backupKeyLayout';
+import { reserveNewSnapshotId } from '../../services/backupSnapshotIdReservations';
 import { reconcileOrphanedBackupSnapshots } from '../../services/backupSnapshotReconcile';
 import { createAccessToken } from '../../services/jwt';
 import { setupTestEnvironment } from './db-utils';
@@ -177,10 +179,15 @@ type Kind = (typeof KINDS)[number];
 const done = (details: unknown): Output => ({ status: 'completed', stdout: JSON.stringify(details) });
 
 /** One backup by hand: the real route waits while the device answers. */
-async function byHand(fx: Fixture, kind: Kind, transport: Transport, output: Output, subtype: Subtype = 'full') {
+async function byHand(
+  fx: Fixture, kind: Kind, transport: Transport, output: Output, subtype: Subtype = 'full', beforeAnswer?: (jobId: string) => Promise<void>,
+) {
   ws.frames = [];
   ws.answers = [];
-  ws.answer = (frame) => deliver(fx, transport, frame.id, output);
+  ws.answer = async (frame) => {
+    await beforeAnswer?.(frame.payload.jobId as string);
+    await deliver(fx, transport, frame.id, output);
+  };
   // Closing the previous answer's socket marked the device offline.
   await getTestDb().update(devices).set({ status: 'online' }).where(eq(devices.id, fx.deviceId));
   const app = new Hono();
@@ -341,7 +348,8 @@ describe.each(KINDS)('a $name backup', (kind) => {
       const answer = await byHand(fx, kind, transport, output);
       expect(answer.status, JSON.stringify(answer.body)).toBe(500);
       const rows = await expectNoRestorePoint(fx, error);
-      expect(answer.body.error).toBe(rows.jobs[0]!.errorLog);
+      // With the code, the page tells it as a failure and not as "no answer came".
+      expect(answer.body).toEqual({ error: rows.jobs[0]!.errorLog, code: 'command_failed' });
       return rows;
     });
   }, TIMEOUT);
@@ -368,8 +376,65 @@ describe.each(KINDS)('a $name backup', (kind) => {
     await expectRestorePoints(fx, kind, 1);
   }, TIMEOUT);
 
+  runDb.each(TRANSPORTS)('ended by the reaper keeps that reason after an empty success over %s, also when its upload window is over', async (transport) => {
+    const fx = await seed();
+    const jobId = await policyJob(fx, kind);
+    const reason = `${STALE_BACKUP_REAP_MARKER} no agent signal`;
+    await getTestDb().update(backupJobs).set({
+      status: 'failed', errorLog: reason, completedAt: new Date(), publishLeaseExpiresAt: new Date(Date.now() - 60_000),
+    }).where(eq(backupJobs.id, jobId));
+    if (transport === 'websocket') await byPolicyDirect(fx, jobId, { status: 'completed' });
+    else await deliver(fx, transport, await commandFor(fx, kind, jobId), { status: 'completed' });
+    // Any other reason would also keep the storage search from adopting it.
+    await expectNoRestorePoint(fx, reason);
+  }, TIMEOUT);
+
+  runDb('by hand that names another snapshot than it was issued is answered as the failure it is', async () => {
+    await same(async (transport) => {
+      const fx = await seed();
+      const answer = await byHand(fx, kind, transport, done(kind.details(`snap-${randomUUID()}`)), 'full', async (jobId) => {
+        const issued = await runOutsideDbContext(() => withSystemDbAccessContext(() => reserveNewSnapshotId({
+          orgId: fx.orgId, deviceId: fx.deviceId, configId: fx.configId, jobId, storageIdentity: fx.storageIdentity, keyRoot: LEGACY_FLAT_ROOT,
+        })));
+        await getTestDb().insert(backupStorageSessions).values({
+          orgId: fx.orgId, deviceId: fx.deviceId, sourceDeviceId: fx.deviceId, configId: fx.configId, storageIdentity: fx.storageIdentity, jobId,
+          scope: 'snapshot_write', useFileIndex: false, tokenHash: randomUUID().replaceAll('-', '').repeat(2), generation: 1, maxCalls: 10,
+          maxResolvedObjects: 10, expiresAt: new Date(Date.now() + 300_000), deadline: new Date(Date.now() + 3_600_000),
+          rateCallsAvailable: 1, rateObjectsAvailable: 1, rateRefilledAt: new Date(), reservationSnapshotId: issued, reservationGeneration: 1,
+        });
+      });
+      const rows = await expectNoRestorePoint(fx, 'The backup reported a different snapshot than it was allowed to write.');
+      expect(answer).toMatchObject({ status: 500, body: { error: rows.jobs[0]!.errorLog, code: 'command_failed' } });
+      return rows;
+    });
+  }, TIMEOUT);
+
+  runDb.each(TRANSPORTS)('that comes over %s first is recorded once when the other transport repeats it', async (transport) => {
+    const fx = await seed();
+    const output = done(kind.details(`snap-${randomUUID()}`));
+    const { commandId } = await byHand(fx, kind, transport, output);
+    const first = await expectRestorePoints(fx, kind, 1);
+    await deliver(fx, transport === 'http' ? 'websocket' : 'http', commandId, output);
+    await deliver(fx, transport, commandId, { status: 'completed' });
+    expect(await rowsOf(fx)).toEqual(first);
+  }, TIMEOUT);
+
+  runDb.each(TRANSPORTS)('that was cancelled stays cancelled whatever the device answers over %s', async (transport) => {
+    for (const output of [{ status: 'completed' } as Output, done(kind.details(`snap-${randomUUID()}`)), { status: 'failed', error: 'stopped' } as Output]) {
+      const fx = await seed();
+      const jobId = await policyJob(fx, kind);
+      await getTestDb().update(backupJobs).set({ status: 'cancelled', completedAt: new Date() }).where(eq(backupJobs.id, jobId));
+      if (transport === 'websocket') await byPolicyDirect(fx, jobId, output);
+      await deliver(fx, transport, await commandFor(fx, kind, jobId), output);
+      const rows = await rowsOf(fx);
+      expect(rows.jobs.map((j) => j.status)).toEqual(['cancelled']);
+      expect(rows.snapshots).toHaveLength(0);
+      expect(rows.chains).toHaveLength(0);
+    }
+  }, TIMEOUT);
+
   /** A manifest in a real local destination, and the job row the old HTTP path left behind. */
-  async function closedWithoutRestorePoint(recordedId: boolean) {
+  async function closedWithoutRestorePoint(recordedId: boolean, closed: { status: 'completed' | 'failed'; errorLog?: string } = { status: 'completed' }) {
     const root = await mkdtemp(join(tmpdir(), 'breeze-backup-'));
     directories.push(root);
     vi.stubEnv('BACKUP_LOCAL_ROOT', root);
@@ -382,7 +447,7 @@ describe.each(KINDS)('a $name backup', (kind) => {
     }));
     const jobId = await policyJob(fx, kind);
     await getTestDb().update(backupJobs).set({
-      status: 'completed', completedAt: new Date(), snapshotId: recordedId ? id : null, backupType: null, fileCount: null, totalSize: null,
+      ...closed, completedAt: new Date(), snapshotId: recordedId ? id : null, backupType: null, fileCount: null, totalSize: null,
     })
       .where(eq(backupJobs.id, jobId));
     const result = await runOutsideDbContext(() => reconcileOrphanedBackupSnapshots({
@@ -400,6 +465,15 @@ describe.each(KINDS)('a $name backup', (kind) => {
     // the files are restorable, but no chain comes back.
     expect(snapshots[0]!.backupType).toBe(kind.mode === 'hyperv' ? 'application' : 'file');
     expect((await rowsOf(fx)).chains).toHaveLength(0);
+  }, TIMEOUT);
+
+  runDb.each([true, false])('refused because it came without details is adopted by the storage search too (snapshot recorded: %s)', async (recordedId) => {
+    const { fx, id, jobId, result } = await closedWithoutRestorePoint(recordedId, { status: 'failed', errorLog: NO_RESTORE_POINT });
+    expect(result.adopted, JSON.stringify(result)).toBe(1);
+    const rows = await rowsOf(fx);
+    expect(rows.jobs[0]).toMatchObject({ status: 'completed', errorLog: `[reconciled-from-storage] prior failure: ${NO_RESTORE_POINT}` });
+    const snapshots = await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.deviceId, fx.deviceId));
+    expect(snapshots.map((s) => [s.jobId, s.snapshotId])).toEqual([[jobId, id]]);
   }, TIMEOUT);
 
   runDb('closed earlier without a restore point is not guessed at when the job recorded no snapshot', async () => {
@@ -435,3 +509,30 @@ runDb('a policy\'s full, differential and log backups build the same chain too',
     return rows;
   });
 }, TIMEOUT);
+
+/** The restore of each kind, as its agent answers (mssql and hyperv RestoreResult). */
+const RESTORES = [
+  { name: 'SQL Server', type: 'mssql_restore', output: { databaseName: 'AppDb', restoredAs: 'AppDb_copy', filesRestored: 1 } },
+  { name: 'Hyper-V', type: 'hyperv_restore', output: { vmName: 'Accounting VM', newVmId: '6f0b1e0e-restored' } },
+] as const;
+
+describe.each(RESTORES)('a $name restore', ({ type, output }) => {
+  runDb.each([
+    { name: 'completed', answer: done({ ...output, status: 'completed', durationMs: 1200 }), status: 'completed', result: { status: 'completed' } },
+    { name: 'failed', answer: { status: 'failed', error: 'access denied' } as Output, status: 'failed', result: { status: 'failed', error: 'access denied' } },
+  ])('that $name closes its restore job over HTTP as over the websocket', async ({ answer, status, result }) => {
+    await same(async (transport) => {
+      const fx = await seed();
+      const [command] = await getTestDb().insert(deviceCommands).values({
+        deviceId: fx.deviceId, type, targetRole: 'agent', status: 'sent', payload: {},
+      }).returning({ id: deviceCommands.id });
+      const [restore] = await getTestDb().insert(restoreJobs).values({
+        orgId: fx.orgId, deviceId: fx.deviceId, restoreType: 'full', status: 'pending', commandId: command!.id,
+      }).returning({ id: restoreJobs.id });
+      await deliver(fx, transport, command!.id, answer);
+      const [row] = await getTestDb().select().from(restoreJobs).where(eq(restoreJobs.id, restore!.id));
+      expect(row).toMatchObject({ status, completedAt: expect.any(Date), targetConfig: { result: { commandType: type, ...result } } });
+      return { status: row!.status, files: row!.restoredFiles, targetConfig: row!.targetConfig };
+    });
+  }, TIMEOUT);
+});
