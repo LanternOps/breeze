@@ -73,21 +73,23 @@ The storage configuration wizard walks you through four steps:
      stays until the device backs up again and a newer restore point replaces it, or until the device is
      purged or the organization erased (below): there is no per-snapshot delete.
 
-     Retention also keeps the newest **complete** backup of each selection until a newer complete backup of
-     the same selection exists, even past its retention window and past the version count. A selection is
-     what one backup policy backs up on the device in one mode, for example its files. For SQL Server and
-     Hyper-V, each database and each virtual machine counts separately. So when only partial backups
-     succeed, or when files fail while SQL Server backups still run, the last complete backup stays. A
-     backup that completed with a few skipped files counts as complete. A partial backup does not replace a
-     complete one. The snapshot list says when a snapshot is kept for this reason, and it takes no place in
-     the version count once it has expired.
+     Retention also keeps the newest **complete** backup of each selection, even past its retention window
+     and past the version count, until a newer complete backup made by a backup policy can take its place. A
+     selection is what is backed up on a device to one destination in one mode, for example its files. For
+     SQL Server and Hyper-V, each database and each virtual machine counts separately. So when only partial
+     backups succeed, or when files fail while SQL Server backups still run, the last complete backup stays.
+     A backup that completed with a few skipped files counts as complete. A partial backup, one that cannot
+     be restored, and one you started by hand for a single database or virtual machine do not take its
+     place. A backup kept only for this reason takes no place in the version count, and the snapshot list
+     says why it is still there.
 
-     This lasts as long as the policy covers the selection. Pausing the policy (setting it to inactive)
-     keeps the backup, unless another backup policy takes effect on the device. When you delete or unassign
-     the policy, change its destination, or leave the mode, the database or the virtual machine out of it,
-     or when the device is decommissioned, only the rule for the last restore point above applies. For SQL
-     Server, the rule covers full backups. Backups you start by hand for one database or virtual machine
-     are not part of a selection, and follow the retention window and version count.
+     This lasts as long as a backup policy covers the selection. It does not matter which policy made the
+     backup: when another policy takes over, or a custom selection becomes a profile, the old backup stays
+     until the new one has made a complete backup of the same mode, database or virtual machine. A paused
+     (inactive) policy covers what it is set to, unless another backup policy is in force on the device.
+     When no policy covers the selection any more, for example because you unassigned it, switched the mode
+     off, left the database out or changed the destination, or when the device is decommissioned, only the
+     rule for the last restore point above applies. For SQL Server, the rule covers full backups.
 
      A restore point that did not match its integrity record, or whose integrity check is still running,
      cannot be restored. It does not count toward the version count, so it never pushes a usable restore

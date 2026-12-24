@@ -27,8 +27,9 @@ import {
 } from './backupRetentionFixtures';
 
 /** What the snapshot list says keeps each snapshot past its expiry, by name. */
-async function listed(t: RetentionTenant, deviceIds = [t.deviceId], narrowed = true) {
-  const rows = await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.orgId, t.orgId));
+async function listed(t: RetentionTenant, deviceIds = [t.deviceId], narrowed = true, only?: string) {
+  const rows = (await getTestDb().select().from(backupSnapshots).where(eq(backupSnapshots.orgId, t.orgId)))
+    .filter(row => !only || nameOf(row.snapshotId) === only);
   const blockers = await withDbAccessContext({
     scope: 'organization', orgId: t.orgId, accessibleOrgIds: [t.orgId], accessiblePartnerIds: [], userId: null, currentPartnerId: t.partnerId,
   }, () => resolveRetentionBlockers(t.orgId, deviceIds, narrowed ? { listedSnapshots: rows } : {}));
@@ -389,6 +390,9 @@ describe('over several runs, today\'s rule decides as if the kept backup were go
     await daysLater(t.orgId, 30);
     expect((await cleanUp(t)).left).toEqual(['sql', 'files']);
     expect(await listed(t)).toEqual({ restorePoint: ['files'], complete: ['sql'] });
+    // The page of one snapshot says the same as the list.
+    expect(await listed(t, [t.deviceId], true, 'sql')).toEqual({ restorePoint: [], complete: ['sql'] });
+    expect(await listed(t, [t.deviceId], true, 'files')).toEqual({ restorePoint: ['files'], complete: [] });
   });
 
   it.each([

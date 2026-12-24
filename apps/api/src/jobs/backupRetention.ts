@@ -1064,7 +1064,20 @@ export async function snapshotsKeptPastExpiry(
   for (let start = 0; start < expiredGroups.length; start += KEPT_PAST_EXPIRY_GROUPS_PER_READ) {
     const chunk = expiredGroups.slice(start, start + KEPT_PAST_EXPIRY_GROUPS_PER_READ);
     const chunkDeviceIds = [...new Set(chunk.map((group) => group.deviceId))];
-    addKeepers(groupRetentionRows(await selectRetentionRows(orgId, chunkDeviceIds, keptPastExpiryNarrowing(chunk, now)), now), listedIds);
+    const groups = groupRetentionRows(await selectRetentionRows(orgId, chunkDeviceIds, keptPastExpiryNarrowing(chunk, now)), now);
+    // Only marked rows can be restored among those read: the group's restore
+    // point may be an older expired row, so these groups are read whole.
+    const whole = chunk.map((group) => ({ ...group, timestamp: new Date(0) })).filter(({ deviceId, configId }) => {
+      const group = groups.get(retentionGroupKey(deviceId, configId));
+      return group && group.restorePointId !== group.keeperId;
+    });
+    if (whole.length > 0) {
+      const wholeDeviceIds = [...new Set(whole.map((group) => group.deviceId))];
+      for (const [key, group] of groupRetentionRows(await selectRetentionRows(orgId, wholeDeviceIds, keptPastExpiryNarrowing(whole, now)), now)) {
+        groups.set(key, group);
+      }
+    }
+    addKeepers(groups, listedIds);
   }
   return withComplete();
 }
@@ -1091,7 +1104,8 @@ function oldestExpiredListedByGroup(listed: readonly ListedRetentionSnapshot[], 
  * not expired, else its newest restorable row (retentionKeeperId). So for the
  * groups of the expired listed snapshots, the rows needed are those not
  * expired (any age) and those at or after the group's oldest expired listed
- * snapshot; older expired rows cannot change the answer for any of them.
+ * snapshot; older expired rows cannot change the answer for any of them. (A
+ * marked row is the exception, see the caller.)
  *
  * That also decides the newest complete backup of a selection: all its backups
  * are in the group, and only one at or after the listed snapshot can replace it.
@@ -1240,10 +1254,24 @@ export async function cleanupExpiredSnapshots(
   // the version pass gives them no slot and does not nominate them, so they
   // never push out a row the version pass would otherwise keep.
   const keptAsLastRestorable = new Set<string>();
-  const keptComplete = await keepNewestComplete(orgId, [...expiryGroups.values()].flatMap((group) => group.rows.filter(
-    (row) => row.expired && !row.marked && row.id !== group.keeperId && isNewestComplete(group, row))), cutoff);
+  const keptComplete = new Set<string>();
+  const listed = new Map([...expiryGroups.values()].flatMap((group) => group.rows.map((row) => [row.id, { group, row }] as const)));
 
-  for (const snap of expired) {
+  // A part of a large backup may go because a complete backup is there, so the
+  // order counts: a complete one that expires with this run still releases the
+  // parts listed before it. What stays is therefore marked in the order of the
+  // list, at once for all rows up to the next part (parts are in no group).
+  let decided = 0;
+  for (const [index, snap] of expired.entries()) {
+    if (index >= decided && listed.has(snap.id)) {
+      const nextPart = expired.findIndex((row, at) => at > index && !listed.has(row.id));
+      decided = nextPart < 0 ? expired.length : nextPart;
+      const stay = await keepNewestComplete(orgId, expired.slice(index, decided).flatMap(({ id }) => {
+        const { group, row } = listed.get(id)!;
+        return id !== group.keeperId && isNewestComplete(group, row) ? [row] : [];
+      }), cutoff);
+      for (const id of stay) keptComplete.add(id);
+    }
     const keyRoot = gcRetirableKeyRoot(snap);
     if (!keyRoot) {
       result.skippedUnsupportedLayout++;
