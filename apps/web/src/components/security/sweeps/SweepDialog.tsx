@@ -28,6 +28,7 @@ import {
   type SweepPreview,
   type SweepRequest,
 } from "./sweepsApi";
+import { claimSamePageHashClick } from "@/lib/samePageHashClick";
 
 type Step = "scope" | "type" | "duration" | "preview" | "confirm";
 const STEP_ORDER: readonly Step[] = ["scope", "type", "duration", "preview", "confirm"];
@@ -609,6 +610,10 @@ export default function SweepDialog({ prefill, onClose }: { prefill: SweepDialog
                 <a
                   data-testid="sweep-dialog-already-running-link"
                   href={sweepGroupHref(runningGroupId)}
+                  onClick={(event) => {
+                    // On the scans page itself nothing reloads, so the dialog must make way.
+                    if (claimSamePageHashClick(event)) onClose();
+                  }}
                   className="mt-1 inline-block font-medium underline"
                 >
                   {t("sweeps.dialog.viewRunning")}

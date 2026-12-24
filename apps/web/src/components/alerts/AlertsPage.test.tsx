@@ -61,6 +61,12 @@ beforeEach(() => {
 const fetchMock = vi.mocked(fetchWithAuth);
 
 const ALERT_ID = '5d4c3b2a-1111-4222-8333-444455556666';
+/** An entry of the row's menu, which it opens. */
+const menuEntry = async (name: string) => {
+  const trigger = await screen.findByTestId(`alert-menu-${ALERT_ID}`);
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
+  return screen.findByRole('menuitem', { name });
+};
 
 const makeJsonResponse = (payload: unknown, ok = true, status = ok ? 200 : 500): Response =>
   ({
@@ -566,7 +572,7 @@ describe('AlertsPage — suppress duration picker', () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ id: ALERT_ID, status: 'suppressed' })));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
 
     // The dialog is shown and NO suppress request has been sent yet.
     expect(await screen.findByTestId('suppress-confirm')).toBeInTheDocument();
@@ -580,7 +586,7 @@ describe('AlertsPage — suppress duration picker', () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ id: ALERT_ID, status: 'suppressed' })));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     const before = Date.now();
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
 
@@ -605,7 +611,7 @@ describe('AlertsPage — suppress duration picker', () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ id: ALERT_ID, status: 'suppressed' })));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-duration-forever'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
 
@@ -626,7 +632,7 @@ describe('AlertsPage — suppress duration picker', () => {
     listOnlyMock(() => Promise.resolve(makeJsonResponse({ error: 'Cannot suppress a resolved alert' }, false, 400)));
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
 
     // The server's specific reason is shown, not a generic message.
@@ -636,7 +642,7 @@ describe('AlertsPage — suppress duration picker', () => {
       );
     });
     // The new status was never shown: the row still offers Suppress.
-    expect(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i })).toBeInTheDocument();
+    expect(await menuEntry('Suppress')).toBeInTheDocument();
   });
 
   it('Undo on the suppress toast lifts the mute server-side (#8966)', async () => {
@@ -650,7 +656,7 @@ describe('AlertsPage — suppress duration picker', () => {
     });
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo' })));
 
@@ -664,7 +670,7 @@ describe('AlertsPage — suppress duration picker', () => {
       );
     });
     // The row is restored locally too.
-    expect(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i })).toBeInTheDocument();
+    expect(await menuEntry('Suppress')).toBeInTheDocument();
   });
 
   it('surfaces the server error when the Undo is rejected', async () => {
@@ -678,7 +684,7 @@ describe('AlertsPage — suppress duration picker', () => {
     });
 
     render(<AlertsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: /Suppress: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Suppress'));
     fireEvent.click(await screen.findByTestId('suppress-confirm'));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'undo' })));
 
@@ -708,7 +714,8 @@ describe('AlertsPage — suppress duration picker', () => {
     expect(await screen.findByText('High CPU on SRV-01')).toBeInTheDocument();
     // ...but with no Suppress action, since the backend returns
     // "Cannot suppress a resolved alert" for resolved alerts.
-    expect(screen.queryByRole('button', { name: /Suppress: High CPU on SRV-01/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId(`alert-menu-${ALERT_ID}`));
+    expect(screen.queryByRole('menuitem', { name: 'Suppress' })).toBeNull();
   });
 });
 
@@ -870,8 +877,8 @@ describe('AlertsPage — dismiss', () => {
 
     // Resolved alerts have no Ack/Resolve/Suppress, but Dismiss must still be there —
     // this is the exact dead-end the feature exists to fix.
-    expect(await screen.findByRole('button', { name: /Dismiss: High CPU on SRV-01/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Suppress: High CPU on SRV-01/i })).not.toBeInTheDocument();
+    expect(await menuEntry('Dismiss')).toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: /Resolve: High CPU on SRV-01/i })).not.toBeInTheDocument();
   });
 
@@ -879,7 +886,7 @@ describe('AlertsPage — dismiss', () => {
     dismissMock([resolvedAlert]);
     render(<AlertsPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: /Dismiss: High CPU on SRV-01/i }));
+    fireEvent.click(await menuEntry('Dismiss'));
 
     // A single dismiss must still confirm (permanent, no un-dismiss) — the
     // question names the alert and no POST has fired yet.
@@ -912,7 +919,7 @@ describe('AlertsPage — dismiss', () => {
     openHash('status=dismissed');
 
     expect(await screen.findByText('High CPU on SRV-01')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Dismiss: High CPU on SRV-01/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId(`alert-menu-${ALERT_ID}`)).toBeNull();
   });
 });
 

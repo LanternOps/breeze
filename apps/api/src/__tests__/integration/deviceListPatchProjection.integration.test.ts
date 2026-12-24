@@ -569,8 +569,8 @@ describe('POST /devices/query/targets and /export: the patch projection', () => 
     }, '/query/export');
     expect(file.status).toBe(200);
     const [header, ...rows] = parseCsv(await file.text());
-    expect(header).toEqual(['Device']);
-    expect(rows.slice(0, 2)).toEqual([['tp-two'], ['tp-one']]);
+    expect(header).toEqual(['Device', 'Hostname']);
+    expect(rows.slice(0, 2)).toEqual([['tp-two', 'tp-two'], ['tp-one', 'tp-one']]);
     expect(new Set(rows.slice(2).map((row) => row[0]))).toEqual(new Set(['tp-clean', 'tp-net']));
 
     const column = await partner.post({ query: listQuery({ include: include() }), columns: ['hostname', 'patch.pending'] }, '/query/export');
@@ -607,7 +607,7 @@ describe('POST /devices/query/targets and /export: the patch projection', () => 
     expect(await own.json()).toMatchObject({ eligibleIds: [device], eligibleCount: 1 });
     const file = await partner.post({ query: inRing(ringId), columns: ['hostname'] }, '/query/export');
     expect(file.status).toBe(200);
-    expect(parseCsv(await file.text())).toEqual([['Device'], ['tp-ring']]);
+    expect(parseCsv(await file.text())).toEqual([['Device', 'Hostname'], ['tp-ring', 'tp-ring']]);
   });
 });
 

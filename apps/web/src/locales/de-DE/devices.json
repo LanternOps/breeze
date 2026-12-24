@@ -3114,7 +3114,8 @@
     },
     "moreActions": "Weitere Aktionen",
     "listOptions": {
-      "collapseLinked": "Verknüpfte inaktive Profile ausblenden"
+      "collapseLinked": "Verknüpfte inaktive Profile ausblenden",
+      "showRemoved": "Entfernte Geräte anzeigen"
     }
   },
   "filterAddDropdown": {
@@ -3141,7 +3142,7 @@
       "tags": "Schlagworte",
       "deviceRole": "Geräterolle",
       "lastUser": "Letzter Benutzer",
-      "isHeadless": "Kopflos",
+      "isHeadless": "Ohne Bildschirm",
       "uptimeSeconds": "Betriebszeit (Sekunden)",
       "watchdogStatus": "Watchdog-Status",
       "quarantinedAt": "Unter Quarantäne gestellt bei",
@@ -3153,7 +3154,7 @@
       "orgId": "Organisation",
       "siteId": "Standort",
       "groupId": "Gerätegruppe",
-      "daysSinceLastSeen": "Tage seit dem letzten Besuch",
+      "daysSinceLastSeen": "Tage seit letztem Kontakt",
       "daysSinceEnrolled": "Tage seit Registrierung",
       "patches": {
         "pending": "Benötigt Patches"

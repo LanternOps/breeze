@@ -44,14 +44,25 @@
       "codeValidationFailed": "Die gespeicherten Einstellungen sind nicht mehr gültig",
       "deleteConfirm": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
       "deleteConfirm_one": "{{formatted}} Monitor löschen? Die zugehörige Alarmregel und Reaktionsautomatisierung werden ebenfalls entfernt.",
-      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt."
+      "deleteConfirm_other": "{{formatted}} Monitore löschen? Die zugehörigen Alarmregeln und Reaktionsautomatisierungen werden ebenfalls entfernt.",
+      "disableTitle_one": "Diesen Monitor deaktivieren?",
+      "disableTitle_other": "{{formatted}} Monitore deaktivieren?",
+      "disableMessage": "Ein deaktivierter Monitor löst keine Alarme aus, bis er wieder aktiviert wird.",
+      "attached_one": "{{formatted}} davon ist an Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+      "attached_other": "{{formatted}} davon sind an Richtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien.",
+      "disableTitle": "{{formatted}} Monitore deaktivieren?",
+      "attached": "{{formatted}} davon sind an Richtlinien angehängt: Ihre Alarme enden auf den Geräten dieser Richtlinien."
     },
     "builtIn": "Integriert",
     "builtInHint": "Von Breeze bereitgestellt. Schwellenwerte bearbeiten, deaktivieren oder löschen – er kommt nicht zurück.",
     "recommended": {
       "title": "Empfohlen",
       "description": "Integrierte Monitore einer Richtlinie zuordnen."
-    }
+    },
+    "attachedOne_one": "Er ist an {{formatted}} Richtlinie angehängt: Seine Alarme enden auf den Geräten dieser Richtlinie.",
+    "attachedOne_other": "Er ist an {{formatted}} Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien.",
+    "readOnly": "Sie haben keine Berechtigung, Monitore zu ändern.",
+    "attachedOne": "Er ist an {{formatted}} Richtlinien angehängt: Seine Alarme enden auf den Geräten dieser Richtlinien."
   },
   "lifecycle": {
     "autoResolveOn": "Ein",
@@ -88,7 +99,8 @@
     "errors": {
       "load": "Die Lebenszyklus-Standards konnten nicht geladen werden.",
       "save": "Die Lebenszyklus-Standards konnten nicht gespeichert werden."
-    }
+    },
+    "readOnlyOrg": "Sie haben keine Berechtigung, diese Standardwerte zu ändern."
   },
   "editor": {
     "attachedToPolicy": "Monitor erstellt und der Richtlinie zugeordnet",

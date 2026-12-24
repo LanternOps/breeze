@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { monitorConversions, monitorDefinitions, networkMonitors } from '../../db/schema';
 
@@ -748,6 +749,17 @@ describe('listMonitorDefinitions / listMonitorDefinitionsPage paging (#6735)', (
     expect(calls.offset).toHaveLength(0);
     expect(calls.orderBy).toHaveLength(1);
     expect(calls.orderBy[0]).toHaveLength(1);
+  });
+
+  it('with an organization, keeps its monitors and those of its own partner', async () => {
+    const { chain, calls } = recordingChain([]);
+    dbMock.select.mockReturnValue(chain);
+
+    await listMonitorDefinitions(auth({ scope: 'system', partnerId: null }), { orgId: ORG });
+
+    const { sql: text, params } = new PgDialect().sqlToQuery(calls.where[0]![0] as SQL);
+    expect(text).toMatch(/"org_id" = \$1 OR \(.*"org_id" IS NULL AND .*"partner_id" = \(SELECT .*"partner_id" FROM "organizations" WHERE .*"id" = \$2\)\)/);
+    expect(params).toEqual([ORG, ORG]);
   });
 
   it('executes ONE statement: a count LEFT JOINed to the LIMIT/OFFSET page, over the same WHERE, with an id tiebreaker', async () => {

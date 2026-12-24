@@ -158,7 +158,13 @@ export interface CreatedRemovalRun {
 /** The keep-removing step a request with `keepRemoving` runs before anything is queued (#8959 W4a). */
 export type KeepRemovingStep = () => Promise<
   /** `notes`: what the keep-removing write wants the person to know (a warning, an unlinked or inactive list). */
-  | { ok: true; policyId: string; notes: Record<string, unknown> }
+  | {
+    ok: true;
+    policyId: string;
+    notes: Record<string, unknown>;
+    /** Restarts the list's given-up devices and writes the audit; takes how many the removal restarted itself, answers all of them. */
+    finish?: (alreadyRestarted: number) => Promise<number>;
+  }
   | { ok: false; status: 400 | 403 | 409 | 500 | 503; body: Record<string, unknown> }
 >;
 
@@ -208,9 +214,13 @@ const rowsToReset = (deviceIds: readonly string[], name: string): SQL => sql`(
  * (`softwareComplianceRowLock.ts`), and no other: a row that names the title
  * and was never attempted is not written, so a compliance pass that holds it
  * is not waited for.
+ *
+ * Answers how many of `policyId`'s devices had given up and start again.
  */
-async function settleAutomaticAttempts(deviceIds: readonly string[], name: string, replacedCommandIds: readonly string[]): Promise<void> {
-  if (deviceIds.length === 0) return;
+async function settleAutomaticAttempts(
+  deviceIds: readonly string[], name: string, replacedCommandIds: readonly string[], policyId: string | undefined,
+): Promise<number> {
+  if (deviceIds.length === 0) return 0;
   const toReset = rowsToReset(deviceIds, name);
   const replaced = inArray(deviceCommands.id, [...replacedCommandIds]);
   const locked = await lockComplianceRows(replacedCommandIds.length > 0 ? await complianceRowIdsOfCommands(replaced) : [], toReset);
@@ -220,12 +230,19 @@ async function settleAutomaticAttempts(deviceIds: readonly string[], name: strin
       result: { status: 'cancelled', error: REPLACED_BY_REMOVAL_REASON },
     });
   }
-  if (locked.length === 0) return;
+  if (locked.length === 0) return 0;
+  const lockedRows = sql`id IN (${sql.join(locked.map((id) => sql`${id}::uuid`), sql`, `)})`;
+  const [givenUp] = policyId
+    ? await db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM software_compliance_status
+       WHERE ${lockedRows} AND ${toReset} AND policy_id = ${policyId}::uuid AND remediation_status = 'gave_up'`)
+    : [];
   await db.execute(sql`
     UPDATE software_compliance_status
        SET uninstall_remediation_attempts = 0,
            remediation_status = CASE WHEN remediation_status = 'gave_up' THEN 'none' ELSE remediation_status END
-     WHERE id IN (${sql.join(locked.map((id) => sql`${id}::uuid`), sql`, `)}) AND ${toReset}`);
+     WHERE ${lockedRows} AND ${toReset}`);
+  return givenUp?.n ?? 0;
 }
 
 export async function createRemovalRuns(params: {
@@ -249,11 +266,13 @@ export async function createRemovalRuns(params: {
   // default-list lock, and no path takes the two in the other order.
   let policyId: string | undefined;
   let keepRemovingNotes: Record<string, unknown> | undefined;
+  let finishKeepRemoving: ((alreadyRestarted: number) => Promise<number>) | undefined;
   if (params.keepRemoving) {
     const armed = await params.keepRemoving();
     if (!armed.ok) return { ok: false, reason: 'keep_removing_refused', refusal: { status: armed.status, body: armed.body } };
     policyId = armed.policyId;
     keepRemovingNotes = armed.notes;
+    finishKeepRemoving = armed.finish;
   }
 
   // Serialize removals of one title per organization until this request
@@ -378,7 +397,10 @@ export async function createRemovalRuns(params: {
 
   // After every organization's runs. A device where nothing could be queued
   // keeps its held uninstall; the others' stay locked by this transaction until it commits.
-  await settleAutomaticAttempts(reachedDevices, title.name, replacedCommandIds);
+  const restarted = await settleAutomaticAttempts(reachedDevices, title.name, replacedCommandIds, policyId);
+  // Last: it takes the list's other compliance rows, and waits for none of them.
+  const devicesRestarted = finishKeepRemoving ? await finishKeepRemoving(restarted) : 0;
+  if (keepRemovingNotes && devicesRestarted > 0) keepRemovingNotes = { ...keepRemovingNotes, devicesRestarted };
   // One at a time; a push that fails leaves the committed command for the heartbeat.
   if (deliveries.length > 0) {
     runAfterDbContextCommit('software removal push', async () => {

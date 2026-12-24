@@ -34763,8 +34763,8 @@ html[data-toast-dock] {
   }
 }
 
-/* Toasts with a shared Drawer open (#14316). Drawer stamps data-toast-drawer on
-   <html> while any drawer is open. Drawer widths differ per call site and its
+/* Toasts with a shared Drawer or Dialog open (#14316). Both stamp
+   data-toast-drawer on <html> while any of them is open. Drawer widths differ per call site and its
    footer actions sit bottom-right, so there is no fixed side offset: at every
    width the stack goes to the top right, under the drawer header and the
    close-blocked reason bar below it (top 7rem), and clear of the footer.

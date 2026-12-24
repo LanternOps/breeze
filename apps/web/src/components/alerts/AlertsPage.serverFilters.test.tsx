@@ -26,7 +26,7 @@ vi.mock('../../stores/auth', async (importOriginal) => ({
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 
-const h = vi.hoisted(() => ({ granted: null as string[] | null, known: true, readPermissions: null as (() => Promise<void>) | null }));
+const h = vi.hoisted(() => ({ granted: null as string[] | null, known: true, orgsLoaded: true, readPermissions: null as (() => Promise<void>) | null }));
 vi.mock('../../lib/permissions', () => ({
   usePermissions: () => ({ permissions: h.known ? [] : undefined, can: (r: string, a: string) => h.known && (h.granted === null || h.granted.includes(`${r}:${a}`)) }),
   hasPermission: () => true,
@@ -49,7 +49,7 @@ const addFilter = (field: string) => {
 let mockCurrentOrgId: string | null = null;
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: Record<string, unknown>) => unknown) =>
-    selector({ orgScope: mockCurrentOrgId ? 'current' : 'all', currentOrgId: mockCurrentOrgId, allOrgs: !mockCurrentOrgId, error: null, organizationsLoaded: true, organizations: [] }),
+    selector({ orgScope: mockCurrentOrgId ? 'current' : 'all', currentOrgId: mockCurrentOrgId, allOrgs: !mockCurrentOrgId && h.orgsLoaded, error: null, organizationsLoaded: h.orgsLoaded, organizations: [] }),
 }));
 
 const fetchMock = vi.mocked(fetchWithAuth);
@@ -101,6 +101,7 @@ beforeEach(() => {
   mockCurrentOrgId = null;
   h.granted = null;
   h.known = true;
+  h.orgsLoaded = true;
   h.readPermissions = null;
 });
 
@@ -268,6 +269,51 @@ describe('AlertsPage server-side filters (#12324)', () => {
     expect(pages.filter((p) => p === '2')).toHaveLength(1);
   });
 
+  it('keeps the page and the page size in the address, and reads them from it', async () => {
+    window.location.hash = '#page=2&size=10';
+    mockApi((params) => ({ data: [alertRow(`p${params.get('page')}`, `Page ${params.get('page')} row`)], total: 26 }));
+    const { unmount } = render(<AlertsPage />);
+    await screen.findByText('Page 2 row');
+    expect(alertsCalls().map((p) => [p.get('page'), p.get('limit')])).toEqual([['2', '10']]);
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+    await screen.findByText('Page 3 row');
+    expect(window.location.hash).toBe('#page=3&size=10');
+    unmount(); // a reload, or Back from an alert
+    render(<AlertsPage />);
+    expect(await screen.findByText('Page 3 row')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Rows per page'), { target: { value: '50' } });
+    await waitFor(() => expect(lastAlertsCall().get('limit')).toBe('50'));
+    expect(lastAlertsCall().get('page')).toBe('1');
+    expect(window.location.hash).toBe('#size=50');
+  });
+
+  it('a page named by a link survives the scope that is only found out on load, and a changed filter drops it', async () => {
+    window.location.hash = '#page=2';
+    h.orgsLoaded = false;
+    mockApi(() => ({ data: [TARGET], total: 60 }));
+    const { rerender } = render(<AlertsPage />);
+    mockCurrentOrgId = 'org-a';
+    h.orgsLoaded = true;
+    rerender(<AlertsPage />);
+    await screen.findByText('Disk almost full');
+    expect(alertsCalls().map((p) => p.get('page'))).toEqual(['2']);
+    fireEvent.click(screen.getByTestId('alert-filter-quick-critical'));
+    await waitFor(() => expect(lastAlertsCall().get('severity')).toBe('critical'));
+    expect(alertsCalls().filter((p) => p.has('severity')).every((p) => p.get('page') === '1')).toBe(true);
+    expect(window.location.hash).not.toContain('page=');
+  });
+
+  it('says so when the numbers cannot be read, and reads them again', async () => {
+    mockApi(() => ({ data: NOISE, total: 60 }), { nothing: true });
+    render(<AlertsPage />);
+    const failed = await screen.findByTestId('alerts-summary-failed');
+    expect(failed).toHaveTextContent('The number of alerts could not be read.');
+    mockApi(() => ({ data: NOISE, total: 60 }));
+    fireEvent.click(within(failed).getByRole('button'));
+    expect(await screen.findByText('Active and acknowledged alerts')).toBeInTheDocument();
+    expect(screen.queryByTestId('alerts-summary-failed')).toBeNull();
+  });
+
   it('switching scope starts the list at page 1 without fetching the old page in the new scope', async () => {
     mockApi((params) => ({ data: params.get('page') === '2' ? [alertRow('p2', 'Second page row')] : NOISE, total: 26 }));
     const { rerender } = render(<AlertsPage />);
@@ -281,6 +327,7 @@ describe('AlertsPage server-side filters (#12324)', () => {
     const after = alertsCalls().slice(before);
     expect(after.length).toBeGreaterThan(0);
     expect(after.every((p) => p.get('page') === '1')).toBe(true);
+    expect(window.location.hash).not.toContain('page=');
   });
 
   it('reads the summary strip from /alerts/summary, not from the loaded page', async () => {
@@ -385,7 +432,8 @@ describe('AlertsPage server-side filters (#12324)', () => {
     mockApi(() => ({ data: [TARGET], total: 1 }));
     render(<AlertsPage />);
     const row = await screen.findByTestId('alert-row-target');
-    fireEvent.click(within(row).getByRole('button', { name: /^Suppress:/ }));
+    fireEvent.click(within(row).getByTestId('alert-menu-target'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Suppress' }));
     expect(await screen.findByTestId('suppress-confirm')).toBeInTheDocument();
     const before = alertsCalls().length;
     openHash('#status=bogus');
@@ -436,9 +484,14 @@ describe('AlertsPage server-side filters (#12324)', () => {
     expect(screen.queryByTestId('alert-list-count')).toBeNull();
     expect(screen.getByRole('checkbox', { name: 'Select Noise 0' })).toBeDisabled();
     const oldRow = within(screen.getByRole('checkbox', { name: 'Select Noise 0' }).closest('tr')!);
-    for (const name of [/^Acknowledge:/, /^Resolve/, /^Suppress:/, /^Dismiss:/]) expect(oldRow.getByRole('button', { name })).toBeDisabled();
-    fireEvent.click(oldRow.getByRole('button', { name: /^Dismiss:/ }));
+    expect(oldRow.getByRole('button', { name: /^Acknowledge:/ })).toBeDisabled();
     fireEvent.click(oldRow.getByRole('button', { name: /^Acknowledge:/ }));
+    fireEvent.click(oldRow.getByTestId('alert-menu-noise-0'));
+    for (const name of ['Resolve', 'Suppress', 'Dismiss']) {
+      const item = screen.getByRole('menuitem', { name });
+      expect(item).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(item);
+    }
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     openHash('#severity=low');

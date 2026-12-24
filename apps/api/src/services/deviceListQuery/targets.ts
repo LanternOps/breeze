@@ -9,7 +9,8 @@
  * then classified for the action, first match wins:
  *   - `excluded`: the user unticked it (`excluded` row ids);
  *   - `notAgent` / `notManual`: its class is not one the action takes;
- *   - `decommissioned` / `status`: its status is one the action skips;
+ *   - `decommissioned` / `status`: its status is one the action skips, or the
+ *     action needs a device in maintenance and it is not;
  *   - `admissionState`: a group decision (`group-admit`, `group-dismiss`) does
  *     not apply to its state in the group's review list;
  *   - `noApprovedPatches`: a patch install would take nothing on the device
@@ -64,6 +65,7 @@ import { canListGroupMembers } from '../deviceGroupReadAccess';
 import { bulkInstallableDeviceSql } from '../patchBulkInstall';
 import { groupSiteAllowed } from '../groupSiteAccess';
 import { MAX_JUDGED_GROUPS } from '../deviceGroupTargetJudge';
+import { deviceInMaintenanceSql } from '../deviceMaintenanceStatus';
 import { isExecutionRefusedFilterField } from '../filterEngine';
 import { invalidListQuery } from './errors';
 import { requestedGroupIds } from './groups';
@@ -137,20 +139,20 @@ function reviewFor(
 
 /**
  * One row per matching row of the requested classes: class, id, organization,
- * site, status, and with `review` the row's state in that review list.
+ * site, status, whether it is in maintenance, and with `review` the row's state in that review list.
  */
 function matchingRows(compiled: CompiledDeviceListQuery, review: DeviceListReview | null): SQL {
   const state = (value: SQL): SQL => (review ? sql`, ${value} AS admission_state` : sql``);
   const branches = compiled.classes.map((cls) => {
     if (cls === 'agent') {
       return sql`SELECT 'agent'::text AS cls, ${devices.id} AS id, ${devices.orgId} AS org_id, ${devices.siteId} AS site_id,
-          ${devices.status}::text AS status, ${devices.osType}::text AS os_type, ${devices.agentVersion}::text AS agent_version${state(review?.state ?? sql`NULL::text`)} FROM ${devices} WHERE ${compiled.where.agent}`;
+          ${devices.status}::text AS status, ${deviceInMaintenanceSql()} AS in_maintenance, ${devices.osType}::text AS os_type, ${devices.agentVersion}::text AS agent_version${state(review?.state ?? sql`NULL::text`)} FROM ${devices} WHERE ${compiled.where.agent}`;
     }
     const table = cls === 'network' ? discoveredAssets : manualAssets;
     // A network asset's status is derived at read time and a manual asset's is
     // always unknown: neither is an agent status an action can skip on.
     return sql`SELECT ${cls}::text AS cls, ${table.id} AS id, ${table.orgId} AS org_id, ${table.siteId} AS site_id,
-        NULL::text AS status, NULL::text AS os_type, NULL::text AS agent_version${state(sql`NULL::text`)} FROM ${table} WHERE ${compiled.where[cls]}`;
+        NULL::text AS status, false AS in_maintenance, NULL::text AS os_type, NULL::text AS agent_version${state(sql`NULL::text`)} FROM ${table} WHERE ${compiled.where[cls]}`;
   });
   return sql.join(branches, sql` UNION ALL `);
 }
@@ -172,6 +174,7 @@ function skipReason(limits: DeviceBulkActionLimits, excluded: readonly string[])
     arms.push(sql`WHEN matching.status IN (${textList(limits.excludeStatuses)})
       THEN CASE WHEN matching.status = 'decommissioned' THEN 'decommissioned' ELSE 'status' END`);
   }
+  if (limits.inMaintenance) arms.push(sql`WHEN NOT matching.in_maintenance THEN 'status'`);
   if (limits.admissionStates) {
     arms.push(sql`WHEN matching.admission_state IS NULL OR matching.admission_state NOT IN (${textList(limits.admissionStates)}) THEN 'admissionState'`);
   }

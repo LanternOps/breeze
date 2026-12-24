@@ -37,6 +37,34 @@ async function openPanel() {
   return user;
 }
 
+describe('the number on the bell', () => {
+  const unread = (n: number) => Array.from({ length: n }, (_, i) => ({ ...reply, id: `u${i}`, read: false }));
+  const bell = () => screen.getByRole('button', { name: /notifications/i });
+
+  it('is the count of the server, also for rows that were not loaded, and Mark all read clears it', async () => {
+    fetchMock.mockResolvedValue(json({ notifications: unread(50), total: 80, unreadCount: 73 }));
+    const user = await openPanel();
+    await waitFor(() => expect(bell()).toHaveTextContent('73'));
+    await user.click(screen.getByRole('button', { name: /mark all read/i }));
+    expect(bell()).toHaveTextContent('');
+  });
+
+  it('Mark all read reaches unread rows that were not loaded', async () => {
+    fetchMock.mockResolvedValue(json({ notifications: [reply], total: 60, unreadCount: 3 }));
+    const user = await openPanel();
+    await waitFor(() => expect(bell()).toHaveTextContent('3'));
+    await user.click(screen.getByRole('button', { name: /mark all read/i }));
+    expect(fetchMock).toHaveBeenCalledWith('/notifications/read', expect.objectContaining({ method: 'PATCH' }));
+    expect(bell()).toHaveTextContent('');
+  });
+
+  it('says "50+" for a full page that nobody counted', async () => {
+    fetchMock.mockResolvedValue(json({ notifications: unread(50) }));
+    render(<NotificationCenter />);
+    await waitFor(() => expect(bell()).toHaveTextContent('50+'));
+  });
+});
+
 describe('NotificationCenter panel (#14038)', () => {
   // The header is transition:persist, so the bell survives the page change and
   // its panel stayed open over the page it had just opened.

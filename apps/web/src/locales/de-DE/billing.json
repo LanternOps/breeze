@@ -294,7 +294,8 @@
         "priceNotRepresentable": "Der gespeicherte {{currency}}-Preis dieses Artikels ist in {{currency}} ungültig — korrigieren Sie ihn im Katalog oder heben Sie die Katalogverknüpfung auf und erfassen Sie eine manuelle Position.",
         "priceSourceOrgOverride": "Organisationsspezifischer Preis für {{org}}",
         "catalogUnread": "Der Katalog konnte nicht gelesen werden.",
-        "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden."
+        "sitesUnread": "Die Standorte konnten nicht gelesen werden. Eine Auswahl ist möglich, sobald sie gelesen wurden.",
+        "priceInvalid": "Geben Sie einen Preis von 0 oder mehr ein, mit höchstens 2 Dezimalstellen (zum Beispiel 12.50) und höchstens 10 Stellen davor."
       },
       "editLine": {
         "save": "Position speichern",
@@ -2069,7 +2070,8 @@
       "saveTerms": "Die Bedingungen konnten nicht gespeichert werden.",
       "updateLine": "Position konnte nicht aktualisiert werden.",
       "noPriceForCurrency": "Kein Preis in {{currency}} für dieses Element. Legen Sie einen im Katalog an oder erfassen Sie eine manuelle Position.",
-      "saveLineDetail": "Die Darstellung der Zeiteinträge konnte nicht aktualisiert werden"
+      "saveLineDetail": "Die Darstellung der Zeiteinträge konnte nicht aktualisiert werden",
+      "atMostTwoDecimals": "Verwenden Sie höchstens 2 Dezimalstellen."
     },
     "fields": {
       "descriptionOptional": "Beschreibung (optional)",
@@ -2364,7 +2366,8 @@
       "fillDeposit": "Anzahlung ({{amount}})",
       "fillBalance": "Gesamter Restbetrag ({{amount}})",
       "refreshFailed": "Die Zahlungen konnten nicht erneut gelesen werden. Diese Liste ist möglicherweise veraltet.",
-      "staleBalance": "Der Saldo von {{balance}} ist möglicherweise veraltet: Diese Rechnung konnte nicht erneut gelesen werden. Prüfen Sie, ob die Zahlung bereits erfasst ist."
+      "staleBalance": "Der Saldo von {{balance}} ist möglicherweise veraltet: Diese Rechnung konnte nicht erneut gelesen werden. Prüfen Sie, ob die Zahlung bereits erfasst ist.",
+      "amountInvalid": "Geben Sie einen Betrag größer als 0 mit höchstens 2 Dezimalstellen ein."
     },
     "requestPayment": {
       "invoiceSent": "Rechnung verschickt",
@@ -2385,6 +2388,7 @@
     "terms": "Allgemeine Geschäftsbedingungen",
     "void": {
       "button": "Rechnung stornieren",
+      "contractDescription": "Diese Rechnung rechnet einen Vertrag ab. Beim Stornieren werden die enthaltenen Zeiten und Teile freigegeben, der Abrechnungszeitraum des Vertrags bleibt jedoch abgerechnet und es wird keine neue Rechnung dafür erstellt. Um den Zeitraum erneut abzurechnen, wählen Sie unten „{{reissue}}“. Dies kann nicht rückgängig gemacht werden.",
       "description": "Durch das Stornieren werden abgerechnete Leistungen wieder freigegeben, sodass sie erneut in Rechnung gestellt werden können. Dies kann nicht rückgängig gemacht werden.",
       "error": "Die Rechnung konnte nicht storniert werden.",
       "reason": "Grund",
@@ -2485,6 +2489,7 @@
       "confirm": "Rechnungen ausstellen"
     },
     "bulkVoid": {
+      "contractNote": "Der Abrechnungszeitraum eines Vertrags bleibt abgerechnet. Um ihn erneut abzurechnen, öffnen Sie die Rechnung und stornieren Sie sie dort mit „{{reissue}}“.",
       "description": "Durch das Stornieren werden abgerechnete Leistungen wieder freigegeben, sodass sie erneut in Rechnung gestellt werden können. Dies kann nicht rückgängig gemacht werden.",
       "reason": "Grund",
       "submit": "Rechnungen stornieren",

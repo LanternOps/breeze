@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Filter, Signal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import AssetDetailModal, { type AssetDetail, type AssetReachability } from './AssetDetailModal';
+import AccessDenied from '../shared/AccessDenied';
 import { fetchWithAuth } from '../../stores/auth';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { ResponsiveTable, DataCard, CardField, CardActions } from '../shared/ResponsiveTable';
@@ -275,6 +276,7 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
   const [assets, setAssets] = useState<DiscoveredAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [denied, setDenied] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetDetail | null>(null);
   const [approvalFilter, setApprovalFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -293,6 +295,9 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
       const response = await fetchWithAuth(
         siteId ? `/discovery/assets?${new URLSearchParams({ siteId })}` : '/discovery/assets'
       );
+      if (seq !== readSeq.current) return;
+      setDenied(response.status === 403);
+      if (response.status === 403) return;
       if (!response.ok) {
         throw new Error(stableT('discoveredAssetList.errors.fetch'));
       }
@@ -458,6 +463,8 @@ export default function DiscoveredAssetList({ timezone, siteId }: DiscoveredAsse
       </div>
     );
   }
+
+  if (denied) return <AccessDenied testId="discovery-assets-denied" />;
 
   if (error && assets.length === 0) {
     return (

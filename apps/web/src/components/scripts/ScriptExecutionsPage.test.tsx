@@ -2,6 +2,7 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import ScriptExecutionsPage from './ScriptExecutionsPage';
 import type { ScriptAdmissionResult } from '@breeze/shared';
+import { useAuthStore } from '../../stores/auth';
 
 const { fetchWithAuthMock } = vi.hoisted(() => ({ fetchWithAuthMock: vi.fn() }));
 
@@ -14,6 +15,7 @@ vi.mock('../../stores/auth', async (importOriginal) => {
 type MockExecuteModalProps = {
   onExecute: (scriptId: string, deviceIds: string[], parameters: Record<string, string | number | boolean>, runAs: 'system' | 'user') => Promise<ScriptAdmissionResult>;
   script: { id: string };
+  sites?: { name: string }[];
   initialDeviceIds?: string[];
   initialParameters?: Record<string, string | number | boolean>;
 };
@@ -21,8 +23,9 @@ type MockExecuteModalProps = {
 // The real window renders what `onExecute` throws.
 const onExecuteFailed = vi.hoisted(() => vi.fn());
 vi.mock('./ScriptExecutionModal', () => ({
-  default: ({ onExecute, script, initialDeviceIds, initialParameters }: MockExecuteModalProps) => (
+  default: ({ onExecute, script, sites, initialDeviceIds, initialParameters }: MockExecuteModalProps) => (
     <div>
+      <div data-testid="mock-sites">{(sites ?? []).map((site) => site.name).join(', ')}</div>
       <div data-testid="mock-initial-device-ids">{JSON.stringify(initialDeviceIds ?? null)}</div>
       <div data-testid="mock-initial-parameters">{JSON.stringify(initialParameters ?? null)}</div>
       <button type="button" onClick={() => { Promise.resolve(onExecute(script.id, ['device-1'], {}, 'system')).catch(onExecuteFailed); }}>
@@ -81,6 +84,8 @@ async function openDetails() {
   fireEvent.click(screen.getByTitle('View details'));
   return screen.findByText('Execution Details');
 }
+
+beforeEach(() => useAuthStore.setState({ user: { id: 'u1', permissions: [{ resource: '*', action: '*' }] } as never }));
 
 describe('ScriptExecutionsPage', () => {
   beforeEach(() => {
@@ -658,5 +663,37 @@ describe('ScriptExecutionsPage: the list updates by itself', () => {
     await setHidden(true);
     await setHidden(false);
     expect(listCalls()).toBe(first);
+  });
+});
+
+describe('running a script from its runs page', () => {
+  const withPermissions = (actions: string[]) =>
+    useAuthStore.setState({ user: { id: 'u1', permissions: actions.map((action) => ({ resource: 'scripts', action })) } as never });
+
+  it('offers only the sites of the organization of the script, and reads its status as the list does', async () => {
+    fetchWithAuthMock.mockImplementation(async (url: string) => {
+      if (url === `/scripts/${SCRIPT_ID}`) return jsonResponse({ script: { ...script, status: undefined, orgId: 'org-a' } });
+      if (url.includes('/executions?')) return jsonResponse({ executions: [listRow] });
+      if (url.startsWith('/orgs/sites')) {
+        const own = new URL(url, 'http://x').searchParams.get('organizationId');
+        const rows = [{ id: 's1', orgId: 'org-a', name: 'Acme HQ' }, { id: 's2', orgId: 'org-b', name: 'Globex HQ' }].filter((site) => !own || site.orgId === own);
+        return jsonResponse({ data: rows, pagination: { page: 1, limit: 100, total: rows.length } });
+      }
+      return jsonResponse({}, 404);
+    });
+    render(<ScriptExecutionsPage scriptId={SCRIPT_ID} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Script' }));
+    await waitFor(() => expect(screen.getByTestId('mock-sites')).toHaveTextContent('Acme HQ'));
+    expect(screen.getByTestId('mock-sites')).not.toHaveTextContent('Globex');
+    expect(screen.queryByText('Unknown')).toBeNull();
+    expect(screen.getByText('Active')).toBeInTheDocument();
+  });
+
+  it('offers no run without the right to run scripts', async () => {
+    withPermissions(['read']);
+    mockApi(() => jsonResponse(listRow));
+    await openDetails();
+    expect(screen.queryByRole('button', { name: 'Run Script' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /run again/i })).toBeNull();
   });
 });

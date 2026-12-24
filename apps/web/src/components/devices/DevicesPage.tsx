@@ -51,6 +51,7 @@ import {
 } from './list/DeviceListView';
 import { ActionMenu } from '../shared/ActionMenu';
 import { useCollapseLinkedProfilesItem } from './list/collapseLinkedProfilesItem';
+import { useShowRemovedDevices } from './list/removedDevices';
 import { DEVICES_DIALOG_TOKENS, dialogInHash, dialogSiteInHash, setDevicesDialogHash } from './devicesDialogHash';
 import { gatingActionId, type DeviceActionId } from './list/deviceActions';
 import { deviceRowToLegacyDevice } from './list/deviceRowToLegacyDevice';
@@ -523,6 +524,8 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // this time" box. It lives in the pending object, so every opening (a new
   // object) starts unticked and the answer cannot reach another command.
   const [pendingBulkCommand, setPendingBulkCommand] = useState<{ action: string; devices: Device[]; skipBitLockerSuspend?: boolean } | null>(null);
+  // Which ticked devices the pending bulk Lock leaves out, and why.
+  const [lockSkippedNote, setLockSkippedNote] = useState<string | null>(null);
   // #3698: single-device destructive actions from the row kebab. The device
   // DETAIL page has always confirmed these (DeviceActions.tsx); the list did
   // not, so whether rebooting a production box asked "are you sure?" depended
@@ -1321,11 +1324,13 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         });
         return;
       }
-      if (skippedCount > 0) {
-        showToast({
-          type: 'warning',
-          message: t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) }),
-        });
+      const skippedNote = skippedCount > 0
+        ? t('devicesPage.toasts.lockSkipped', { count: skippedCount, reasons: lockSkipReasons(skipped, t) })
+        : null;
+      // Also said in the confirm, which covers the toast.
+      setLockSkippedNote(skippedNote);
+      if (skippedNote) {
+        showToast({ type: 'warning', message: skippedNote });
       }
       selectedDevices = eligible;
     }
@@ -1972,6 +1977,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
   // #9035: the list/grid toggle lives in each view's header strip (the table's
   // for list, the grid's own for grid) instead of the page header.
   const collapseLinkedItem = useCollapseLinkedProfilesItem('devices-page-collapse-linked');
+  const showRemoved = useShowRemovedDevices({ hashPrefix: pinned?.list.hashPrefix, enabled: !hosted, testId: 'devices-page-show-removed' });
   // Offline boot profiles fold out of sight only where the earlier list
   // folded them: this page and an organization's Devices list (#14464), and a
   // site's (#14516), both pinned lists.
@@ -1983,7 +1989,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
       label={t('devicesPage.moreActions')}
       testId="devices-page-more"
       triggerClassName="flex h-8 w-8 items-center justify-center rounded-md border transition hover:bg-muted"
-      items={[collapseLinkedItem]}
+      items={[showRemoved.item, collapseLinkedItem]}
     />
   ) : undefined;
   const viewToggle = (
@@ -2266,7 +2272,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               label={t('devicesPage.moreActions')}
               testId="devices-page-more"
               triggerClassName="flex h-10 w-10 items-center justify-center rounded-md border transition hover:bg-muted"
-              items={[collapseLinkedItem]}
+              items={[showRemoved.item, collapseLinkedItem]}
             />
           </div>
         )}
@@ -2307,6 +2313,7 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
         messagingEnabled={ENABLE_ENDPOINT_MESSAGING}
         toolbarOptions={{ orgs, sites, groups: deviceGroups, softwareOptions, onSoftwareSearch: handleSoftwareSearch }}
         groupReview={!inHost}
+        includeDecommissioned={showRemoved.shown}
         multibootGroups={multibootGroups}
         toolbarEnd={inHost ? pinnedListMenu : viewToggle}
         effectiveAgentVersionByOrgId={effectiveAgentVersionByOrgId}
@@ -2495,7 +2502,9 @@ function DevicesPageContent({ pinned, hosted }: DevicesPageContentProps) {
               })}
             isLoading={actionInProgress}
           >
-            {bitLockerBoxVisible ? (
+            {action === 'lock' && lockSkippedNote ? (
+              <p className="text-sm text-muted-foreground" data-testid="confirm-bulk-command-skipped">{lockSkippedNote}</p>
+            ) : bitLockerBoxVisible ? (
               <RestartBitLockerChoiceBox
                 visible
                 checked={pendingBulkCommand.skipBitLockerSuspend === true}

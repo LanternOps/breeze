@@ -1080,6 +1080,7 @@ coreRoutes.get(
         helperVersion: devices.helperVersion,
         agentServerUrl: devices.agentServerUrl,
         status: devices.status,
+        maintenanceUntil: devices.maintenanceUntil,
         watchdogStatus: devices.watchdogStatus,
         mainAgentSilentSince: devices.mainAgentSilentSince,
         lastSeenAt: devices.lastSeenAt,

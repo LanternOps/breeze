@@ -37,7 +37,7 @@ export default function AlertActionDialogs<A extends ActionableAlert>({ actions 
           message={(
             <>
               <span className="block font-medium text-foreground [overflow-wrap:anywhere]">{dismissTarget.title}</span>
-              {t('alertsPage.dismissedAlertsAreHiddenForGoodWarranty')}
+              {t('alertsPage.dismissedAlertsAreHiddenWarranty')}
             </>
           )}
           confirmLabel={t('alertList.dismissPermanently')}

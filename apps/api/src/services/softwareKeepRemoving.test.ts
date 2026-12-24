@@ -26,7 +26,7 @@ vi.mock('./softwarePolicyService', async (orig) => ({
   recordSoftwarePolicyAudit: mocks.audit,
 }));
 
-import { otherFlaggedTitles, keepRemovingTitleRefusal, keepRemovingTitles, planRuleFlags } from './softwareKeepRemoving';
+import { otherFlaggedTitles, keepRemovingTitleRefusal, keepRemovingTitles, newlyArmedTitles, planRuleFlags } from './softwareKeepRemoving';
 import type { AuthContext } from '../middleware/auth';
 
 describe('keepRemovingTitleRefusal', () => {
@@ -40,6 +40,26 @@ describe('keepRemovingTitleRefusal', () => {
   });
   it('accepts ordinary titles', () => {
     expect(keepRemovingTitleRefusal([{ name: 'Example Toolbar', vendor: 'Example' }])).toBeNull();
+  });
+});
+
+describe('newlyArmedTitles', () => {
+  const zoom = { name: 'Zoom', vendor: 'Zoom Inc' };
+  const tool = { name: 'Tool', vendor: null };
+  const list = (software: unknown[], over: Record<string, unknown> = {}) =>
+    ({ rules: { software }, enforceMode: true, remediationOptions: null, ...over });
+
+  it('every title is new without a list, and one whose rule was only denied', () => {
+    expect(newlyArmedTitles(null, [zoom, tool])).toEqual([zoom, tool]);
+    expect(newlyArmedTitles(list([{ name: 'Zoom', vendor: 'Zoom Inc' }]), [zoom])).toEqual([zoom]);
+  });
+  it('a title that was removed already is not new, whichever rule or option removed it', () => {
+    expect(newlyArmedTitles(list([{ name: 'zoom', vendor: 'zoom inc', autoRemove: true }]), [zoom, tool])).toEqual([tool]);
+    expect(newlyArmedTitles(list([{ name: 'Zoom*', autoRemove: true }]), [zoom])).toEqual([]);
+    expect(newlyArmedTitles(list([{ name: 'Zoom' }], { remediationOptions: { autoUninstall: true } }), [zoom])).toEqual([]);
+  });
+  it('a flagged title is new while enforcement was off: nothing removed it', () => {
+    expect(newlyArmedTitles(list([{ name: 'Zoom', autoRemove: true }], { enforceMode: false }), [zoom])).toEqual([zoom]);
   });
 });
 

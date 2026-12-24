@@ -294,7 +294,8 @@
         "priceNotRepresentable": "O preço em {{currency}} salvo para este item não é válido em {{currency}} — corrija-o no catálogo ou remova o vínculo com o catálogo e informe uma linha manual.",
         "priceSourceOrgOverride": "Preço específico da organização {{org}}",
         "catalogUnread": "Não foi possível ler o catálogo.",
-        "sitesUnread": "Não foi possível ler os sites. Você poderá escolher quando forem lidos."
+        "sitesUnread": "Não foi possível ler os sites. Você poderá escolher quando forem lidos.",
+        "priceInvalid": "Informe um preço igual ou maior que 0, com até 2 casas decimais (por exemplo, 12.50) e no máximo 10 dígitos antes delas."
       },
       "editLine": {
         "save": "Salvar linha",
@@ -2069,7 +2070,8 @@
       "saveTerms": "Não foi possível salvar os termos.",
       "updateLine": "Não foi possível atualizar a linha.",
       "noPriceForCurrency": "Este item não tem preço em {{currency}}. Adicione um no catálogo ou insira uma linha manual.",
-      "saveLineDetail": "Não foi possível atualizar como os apontamentos são impressos"
+      "saveLineDetail": "Não foi possível atualizar como os apontamentos são impressos",
+      "atMostTwoDecimals": "Use no máximo 2 casas decimais."
     },
     "fields": {
       "descriptionOptional": "Descrição (opcional)",
@@ -2364,7 +2366,8 @@
       "fillDeposit": "Entrada ({{amount}})",
       "fillBalance": "Saldo total ({{amount}})",
       "refreshFailed": "Não foi possível ler os pagamentos novamente. Esta lista pode estar desatualizada.",
-      "staleBalance": "O saldo de {{balance}} pode estar desatualizado: não foi possível ler esta fatura novamente. Verifique se o pagamento já não está registrado."
+      "staleBalance": "O saldo de {{balance}} pode estar desatualizado: não foi possível ler esta fatura novamente. Verifique se o pagamento já não está registrado.",
+      "amountInvalid": "Informe um valor maior que 0, com até 2 casas decimais."
     },
     "requestPayment": {
       "invoiceSent": "Fatura enviada",
@@ -2385,6 +2388,7 @@
     "terms": "Termos e condições",
     "void": {
       "button": "Anular fatura",
+      "contractDescription": "Esta fatura cobra um contrato. A anulação libera o tempo e as peças incluídos nela, mas o período de faturamento do contrato continua faturado e nenhuma fatura nova é criada para ele. Para faturar o período novamente, escolha \"{{reissue}}\" abaixo. Não é possível desfazer esta ação.",
       "description": "A anulação libera o trabalho faturado para que possa ser faturado novamente. Não é possível desfazer esta ação.",
       "error": "Não foi possível anular a fatura.",
       "reason": "Motivo",
@@ -2485,6 +2489,7 @@
       "confirm": "Emitir faturas"
     },
     "bulkVoid": {
+      "contractNote": "O período de faturamento de um contrato continua faturado. Para faturá-lo novamente, abra a fatura e anule-a lá com \"{{reissue}}\".",
       "description": "A anulação libera o trabalho faturado para que possa ser faturado novamente. Não é possível desfazer esta ação.",
       "reason": "Motivo",
       "submit": "Anular faturas",

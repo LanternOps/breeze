@@ -10,6 +10,7 @@ import {
 import { fetchWithAuth, useAuthStore } from '../../stores/auth';
 import { useOrgScope } from '@/hooks/useOrgScope';
 import { navigateTo } from '@/lib/navigation';
+import { usePermissions } from '@/lib/permissions';
 import { runAction, handleActionError, ActionError } from '@/lib/runAction';
 import InheritedField from '../shared/InheritedField';
 import { autoResolveLabel, fetchLifecycleDefaults, rearmLabel, sourceLabel } from './lifecycleDefaults';
@@ -71,7 +72,9 @@ export default function LifecycleDefaultsCard() {
   const isPartnerLevel = orgScope.scope === 'all' || orgScope.status === 'empty';
   const contextReady = orgId !== null || isPartnerLevel;
   const canManagePartnerWide = useAuthStore((s) => s.user?.canManagePartnerWide ?? true);
-  const readOnly = isPartnerLevel && !canManagePartnerWide;
+  const { can } = usePermissions();
+  const canWrite = can('alerts', 'write');
+  const readOnly = !canWrite || (isPartnerLevel && !canManagePartnerWide);
 
   // Keyed by level so switching org can never show or save the previous org's values.
   const levelKey = orgId ?? 'partner';
@@ -299,7 +302,9 @@ export default function LifecycleDefaultsCard() {
           <p className="text-xs text-muted-foreground">{t('monitoring:lifecycle.rearmHelp')}</p>
 
           {readOnly ? (
-            <p className="text-xs text-muted-foreground">{t('monitoring:lifecycleDefaults.readOnly')}</p>
+            <p className="text-xs text-muted-foreground">
+              {canWrite ? t('monitoring:lifecycleDefaults.readOnly') : t('monitoring:lifecycleDefaults.readOnlyOrg')}
+            </p>
           ) : (
             <div className="flex justify-end">
               <button

@@ -228,7 +228,10 @@ describe('GET /orgs/organizations/:id/summary', () => {
 
     const fields = vi.mocked(db.select).mock.calls.map(([f]) => f as unknown as Record<string, SQL>).find((f) => f && 'offline' in f)!;
     for (const status of statuses) {
-      expect(new PgDialect().sqlToQuery(fields[status]!).sql).toContain(`"devices"."status" = '${status}'`);
+      // The status the Devices list shows: a running maintenance lease counts as maintenance.
+      const { sql: counted } = new PgDialect().sqlToQuery(fields[status]!);
+      expect(counted).toContain('"devices"."maintenance_until" > now()');
+      expect(counted).toContain(`= '${status}')`);
     }
   });
 

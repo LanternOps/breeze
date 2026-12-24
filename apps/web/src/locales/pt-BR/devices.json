@@ -3114,7 +3114,8 @@
     },
     "moreActions": "Mais ações",
     "listOptions": {
-      "collapseLinked": "Recolher perfis inativos vinculados"
+      "collapseLinked": "Recolher perfis inativos vinculados",
+      "showRemoved": "Mostrar dispositivos removidos"
     }
   },
   "filterAddDropdown": {
@@ -3153,7 +3154,7 @@
       "orgId": "Organização",
       "siteId": "Site",
       "groupId": "Grupo de dispositivos",
-      "daysSinceLastSeen": "Dias desde a última vez visto",
+      "daysSinceLastSeen": "Dias desde o último contato",
       "daysSinceEnrolled": "Dias desde o registro",
       "patches": {
         "pending": "Precisa de patches"

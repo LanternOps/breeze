@@ -3114,7 +3114,8 @@
     },
     "moreActions": "Plus d’actions",
     "listOptions": {
-      "collapseLinked": "Réduire les profils inactifs associés"
+      "collapseLinked": "Réduire les profils inactifs associés",
+      "showRemoved": "Afficher les appareils retirés"
     }
   },
   "filterAddDropdown": {
@@ -3153,7 +3154,7 @@
       "orgId": "Organisation",
       "siteId": "Site",
       "groupId": "Groupe de dispositifs",
-      "daysSinceLastSeen": "Jours depuis la dernière fois qu’on a vu",
+      "daysSinceLastSeen": "Jours depuis le dernier contact",
       "daysSinceEnrolled": "Jours depuis son inscription",
       "patches": {
         "pending": "Nécessite des correctifs"

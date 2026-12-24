@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { readWholeList } from '@/lib/readWholeList';
 import { fetchWithAuth } from '../../stores/auth';
+import type { ScriptParameter } from '../scripts/ScriptFormSchema';
 
 export type Site = { id: string; name: string; orgId?: string | null };
 export type Group = { id: string; name: string; orgId?: string | null };
@@ -9,7 +10,13 @@ export type Group = { id: string; name: string; orgId?: string | null };
 // context is already on the wire — surfaced on the type so the run_script
 // action's control can name the default it inherits ("Script default
 // (System)") the way the other launch surfaces do.
-export type Script = { id: string; name: string; orgId?: string | null; runAs?: 'system' | 'user' | 'elevated' };
+export type Script = {
+  id: string;
+  name: string;
+  orgId?: string | null;
+  runAs?: 'system' | 'user' | 'elevated';
+  parameters?: ScriptParameter[] | null;
+};
 export type SoftwareCatalogItem = { id: string; name: string; vendor?: string; orgId?: string | null };
 
 interface Rows {

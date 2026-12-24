@@ -52,7 +52,7 @@ const optionsQuerySchema = z.object({
   includeIds: includeIdsSchema,
 });
 
-type OptionRow = DeviceOption & { normalizedLabel: string };
+type OptionRow = Omit<DeviceOption, 'maintenanceUntil'> & { maintenanceUntil: Date | null; normalizedLabel: string };
 
 const normalizedVisibleLabel = sql<string>`lower(coalesce(nullif(btrim(${devices.displayName}), ''), ${devices.hostname}))`;
 
@@ -62,6 +62,7 @@ const optionSelection = {
   displayName: devices.displayName,
   osType: devices.osType,
   status: devices.status,
+  maintenanceUntil: devices.maintenanceUntil,
   siteId: devices.siteId,
   siteName: sites.name,
   normalizedLabel: normalizedVisibleLabel,
@@ -74,6 +75,7 @@ function publicOption(row: OptionRow): DeviceOption {
     displayName: row.displayName,
     osType: row.osType,
     status: row.status,
+    maintenanceUntil: row.maintenanceUntil?.toISOString() ?? null,
     siteId: row.siteId,
     siteName: row.siteName,
   };

@@ -2179,7 +2179,8 @@
       "deploymentCancelled": "Dağıtım iptal edildi",
       "pageOf": "Sayfa {{page}} / {{pages}}",
       "policyOwned": "Politika tarafından yönetiliyor",
-      "policyOwnedTooltip": "Bir yazılım politikasının otomatik yükleme düzeltmesi tarafından otomatik olarak oluşturuldu"
+      "policyOwnedTooltip": "Bir yazılım politikasının otomatik yükleme düzeltmesi tarafından otomatik olarak oluşturuldu",
+      "waitingForWindow": "Bakım penceresi bekleniyor"
     },
     "deploymentProgress": {
       "queued": "Sıraya alındı",
@@ -2384,7 +2385,9 @@
         "unnamedDevices_other": "{{count}} cihazın adı okunamadı.",
         "unnamedGroups_one": "{{count}} grubun adı okunamadı.",
         "unnamedGroups_other": "{{count}} grubun adı okunamadı."
-      }
+      },
+      "startInThePast": "Bu saat geçmişte kaldı. Daha ileri bir saat seçin.",
+      "noFleetPackageOnPage": "Bu sayfadaki hiçbir paket filo dağıtımında kullanılamaz."
     },
     "detectionRulesEditor": {
       "detectionRules": "Algılama Kuralları",
@@ -2751,7 +2754,15 @@
         "cancelled": "{{formatted}} iptal edildi"
       },
       "waitingForWindow": "{{formatted}} bakım penceresini bekliyor",
-      "waitingForWindowUntil": "{{formatted}} bakım penceresini bekliyor (bitiş: {{time}})"
+      "waitingForWindowUntil": "{{formatted}} bakım penceresini bekliyor (bitiş: {{time}})",
+      "listInactive": "Varsayılan Engelleme Listesi etkin değil: yeniden etkin olana kadar hiçbir şey kaldırılmaz.",
+      "givenUpRestarted_one": "Otomatik kaldırma {{count}} cihazda vazgeçmişti ve orada yeniden başlıyor.",
+      "givenUpRestarted_other": "Otomatik kaldırma {{count}} cihazda vazgeçmişti ve orada yeniden başlıyor.",
+      "keepRemovingNotEnforced": "Kaldırmaya devam et: açık, ancak zorunlu uygulama kapalı olduğu için hiçbir şey kaldırılmıyor",
+      "keepRemovingGaveUp_one": "Kaldırmaya devam et: açık, {{formatted}} cihazda vazgeçildi",
+      "keepRemovingGaveUp_other": "Kaldırmaya devam et: açık, {{formatted}} cihazda vazgeçildi",
+      "notKept": "\"Kaldırmaya devam et\" açık değil",
+      "keepRemovingInactive": "Kaldırmaya devam et: açık, ancak Varsayılan Engelleme Listesi etkin değil, bu nedenle hiçbir şey kaldırılmaz"
     },
     "variableInput": {
       "insertADeployTimeVariable": "Dağıtım zamanı değişkeni ekleyin",
@@ -2953,18 +2964,22 @@
       "stopFailed": "Kaldırma işlemi durdurulamadı",
       "summaryFailed": "Kaldırma ilerlemesi okunamadı.",
       "replacesWaiting_one": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
-      "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez."
+      "replacesWaiting_other": "{{count}} cihazda otomatik kaldırma, bakım penceresinin bitmesini bekliyor. Bu kaldırma onun yerini alır ve beklemez.",
+      "allSkipped": "Bu uygulamanın bulunduğu tüm cihazlar atlandı. Nedenleri aşağıdadır."
     },
     "cancelDeployment": {
       "title": "{{name}} iptal edilsin mi?",
-      "waiting_one": "{{count}} cihazın henüz sonucu yok. İptal edildi olarak gösterilir ve henüz gönderilmemiş kurulum gönderilmez.",
-      "waiting_other": "{{count}} cihazın henüz sonucu yok. İptal edildi olarak gösterilirler ve henüz gönderilmemiş kurulumlar gönderilmez.",
+      "waiting_one": "{{count}} cihaz hâlâ beklemede. İptal edilir ve henüz gönderilmemiş kurulum gönderilmez.",
+      "waiting_other": "{{count}} cihaz hâlâ beklemede. İptal edilirler ve henüz gönderilmemiş kurulumlar gönderilmez.",
       "started": "Bir cihaza zaten gönderilmiş veya orada başlamış olan kurulum durdurulmaz: sonuna kadar çalışır ve sonucu burada kaydedilmez.",
       "confirm": "Dağıtımı iptal et",
       "keep": "Dağıtımı sürdür",
       "nothingEnded": "Hiçbir şey iptal edilmedi: dağıtım zaten sona ermişti.",
       "nothingAllStarted": "Hiçbir şey iptal edilmedi: kalan tüm kurulumlar zaten başladı.",
-      "notKnown": "Sunucu yanıt vermedi; bu nedenle dağıtımın iptal edilip edilmediği bilinmiyor. Durumu yeniden okunuyor."
+      "notKnown": "Sunucu yanıt vermedi; bu nedenle dağıtımın iptal edilip edilmediği bilinmiyor. Durumu yeniden okunuyor.",
+      "running_one": "{{count}} cihaz kurulumu zaten çalıştırıyor ve iptal edilmez.",
+      "running_other": "{{count}} cihaz kurulumu zaten çalıştırıyor ve iptal edilmez.",
+      "nonePending": "Artık bekleyen cihaz yok, bu nedenle iptal edilecek bir şey kalmadı."
     },
     "switchOnPolicy": {
       "forAll": "Başka bir yazılım ilkesi öncelikli olmadıkça, iş ortağınızın altındaki tüm kuruluşların, bir yapılandırma politikasının bu politikayı atadığı cihazlarında geçerlidir.",
@@ -2983,6 +2998,18 @@
       "versionLimits": "Listesindeki sınırların dışında kalan bir sürüm listede yok sayılır.",
       "approvesRequests": "Listesindeki programları yönetici olarak çalıştırma isteklerini otomatik olarak onaylar.",
       "deniesRequests": "Listesindeki programları yönetici olarak çalıştırma isteklerini otomatik olarak reddeder."
+    },
+    "installRefusal": {
+      "decommissioned": "Cihaz hizmet dışı bırakılmış, bu nedenle ona hiçbir şey gönderilmedi.",
+      "quarantined": "Cihaz karantinada, bu nedenle ona hiçbir şey gönderilmedi.",
+      "offline": "Cihaz çevrimdışıydı, bu nedenle ona hiçbir şey gönderilmedi.",
+      "notFound": "Cihaz bulunamadı, bu nedenle ona hiçbir şey gönderilmedi.",
+      "unassigned": "Cihaz henüz bir kuruluşa atanmamış, bu nedenle ona hiçbir şey gönderilmedi.",
+      "tenantInactive": "Cihazın kuruluşu veya iş ortağı etkin değil, bu nedenle ona hiçbir şey gönderilmedi.",
+      "trustDenied": "İş ortağı hesabının cihazlarda komut çalıştırmasına izin verilmiyor, bu nedenle bu cihaza hiçbir şey gönderilmedi.",
+      "deviceNotEligible": "Sırası geldiğinde cihaz artık kurulum alamıyordu, bu nedenle ona hiçbir şey gönderilmedi.",
+      "movedOrganization": "Cihaz başka bir kuruluşa taşındı, bu nedenle ona hiçbir şey gönderilmedi.",
+      "requesterInactive": "Dağıtımı oluşturan kullanıcı artık etkin değil, bu nedenle cihaza hiçbir şey gönderilmedi."
     }
   },
   "policyRecord": {

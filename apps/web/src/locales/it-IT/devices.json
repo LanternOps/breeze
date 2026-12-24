@@ -3114,7 +3114,8 @@
     },
     "moreActions": "Altre azioni",
     "listOptions": {
-      "collapseLinked": "Comprimi profili inattivi collegati"
+      "collapseLinked": "Comprimi profili inattivi collegati",
+      "showRemoved": "Mostra dispositivi rimossi"
     }
   },
   "filterAddDropdown": {
@@ -3141,7 +3142,7 @@
       "tags": "Tag",
       "deviceRole": "Ruolo del dispositivo",
       "lastUser": "Ultimo utente",
-      "isHeadless": "Headless",
+      "isHeadless": "Senza schermo",
       "uptimeSeconds": "Uptime (secondi)",
       "watchdogStatus": "Stato watchdog",
       "quarantinedAt": "In quarantena dal",

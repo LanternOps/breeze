@@ -4,6 +4,7 @@ import type { SiteAppliedPolicies, SiteAppliedPolicyRow } from '@breeze/shared';
 import SiteAppliedPoliciesList from './SiteAppliedPoliciesList';
 import { fetchWithAuth } from '@/stores/auth';
 import { siteDevicesMatching } from '@/lib/siteLinks';
+import { expectSamePageClick } from '@/__tests__/expectSamePageClick';
 
 vi.mock('@/stores/auth', async (orig) => ({ ...(await orig<typeof import('@/stores/auth')>()), fetchWithAuth: vi.fn() }));
 
@@ -69,6 +70,7 @@ describe('SiteAppliedPoliciesList', () => {
     const servers = row('Server rules', { level: 'device_group', group: GROUP, matchingDevices: 3 });
     await show([servers, row('Withheld', { level: 'device_group', matchingDevices: 2 })]);
     expect(tableRow('Server rules').getByRole('link', { name: '3 of 40' })).toHaveAttribute('href', siteDevicesMatching(site, servers));
+    await expectSamePageClick(tableRow('Server rules').getByRole('link', { name: '3 of 40' }));
     const withheld = tableRow('Withheld');
     expect(withheld.getByText('Device group')).toBeInTheDocument();
     expect(withheld.getByText('2 of 40')).toBeInTheDocument();

@@ -153,7 +153,9 @@ export default function MonitorsTab({
     setCatalogLoading(true);
     // The effect re-runs after a conversion and on Retry. An error stays until the
     // answer, so that Retry keeps its place, and does not outlive a good refetch.
-    fetchWithAuth(meta.fetchUrl)
+    // The monitors of the policy's own organization, whichever one the header shows;
+    // for a policy of all organizations, every monitor the caller may see.
+    fetchWithAuth(meta.fetchUrl, typeof orgId === "string" ? { orgIdOverride: orgId } : { skipOrgIdInjection: true })
       .then(async (res) => {
         const json = await readBody<{ data?: unknown } | null>(res);
         // An answer without the list must not read as "no monitors".
@@ -190,7 +192,7 @@ export default function MonitorsTab({
     return () => {
       cancelled = true;
     };
-  }, [meta.fetchUrl, catalogRevision]);
+  }, [meta.fetchUrl, catalogRevision, orgId]);
 
   const catalogById = new Map(catalog.map((c) => [c.id, c]));
   const attachedIds = new Set(items.map((it) => it.monitorId));

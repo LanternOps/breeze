@@ -2,7 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useState, type MouseEvent, type
 import { FileText, Network, Package, Radar } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { resolveAlertTitle } from '@breeze/shared';
-import { formatDate, formatDateTime } from '@/lib/dateTimeFormat';
+import { formatDateOnly, utcDateOnly } from '@/lib/dateOnly';
+import { formatDateTime } from '@/lib/dateTimeFormat';
 import { formatCurrency, formatNumber } from '@/lib/i18n/format';
 import { useAuditActionFormatter } from '@/lib/auditFormat';
 import type { AlertRow, AlertsFeedData, AuditLogEntry } from '@/components/dashboard/types';
@@ -387,7 +388,7 @@ export default function OrgOverviewTab({
       target: { tab: 'billing' },
       value: formatNumber(summary.contracts.active),
       sub: summary.contracts.nextRenewalAt
-        ? t('orgRecord.overview.tiles.contractsSub', { date: formatDate(summary.contracts.nextRenewalAt) })
+        ? t('orgRecord.overview.tiles.contractsSub', { date: formatDateOnly(utcDateOnly(summary.contracts.nextRenewalAt)) })
         : t('orgRecord.overview.tiles.contractsNoRenewal'),
     });
   }
@@ -407,7 +408,7 @@ export default function OrgOverviewTab({
       sub: overdue
         ? t('orgRecord.overview.tiles.invoicesOverdue', { count: summary.invoices.overdueCount })
         : summary.invoices.nextDueAt
-          ? t('orgRecord.overview.tiles.invoicesSub', { date: formatDate(summary.invoices.nextDueAt) })
+          ? t('orgRecord.overview.tiles.invoicesSub', { date: formatDateOnly(utcDateOnly(summary.invoices.nextDueAt)) })
           : t('orgRecord.overview.tiles.invoicesNothingDue'),
       subTone: overdue ? 'critical' : undefined,
     });

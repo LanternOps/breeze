@@ -56,7 +56,7 @@
       "binding_drift": "Paused because a pre-approved script or target changed.",
       "delegator_inactive": "Paused because the person it runs on behalf of is no longer active.",
       "org_merged": "Paused because the organization was merged.",
-      "event_dispatch_not_durable": "Paused because event delivery is not durable on this server."
+      "event_dispatch_not_durable": "Paused because this server is not set up to deliver every event reliably."
     }
   },
   "trigger": {
@@ -148,7 +148,8 @@
       },
       "offlineQueue": "Offline devices: queued",
       "offlineSkip": "Offline devices: skipped",
-      "alert": "Severity {{severity}}"
+      "alert": "Severity {{severity}}",
+      "scriptUnknown": "A script that was deleted or that you cannot see"
     }
   },
   "issues": {
@@ -206,7 +207,7 @@
     },
     "eventScope": "Event flows react to platform events whatever caused them, including actions taken by people, other flows, or automations. Check the trigger filter before you enable it.",
     "missingPermissions": "You are missing permissions that this flow's steps need:",
-    "eventNotDurable": "Event delivery is not durable on this server, so event flows cannot be enabled right now.",
+    "eventNotDurable": "This server is not set up to deliver every event reliably, so a flow that starts from an event cannot be enabled right now.",
     "confirm": "Enable flow",
     "tier3Heading": "Steps that need approval",
     "noTier3": "No step in this flow needs approval.",
@@ -393,7 +394,8 @@
     "runStarted": "Run started",
     "runCancelled": "Run cancelled",
     "draftSaved": "Draft saved",
-    "draftDeleted": "Draft deleted"
+    "draftDeleted": "Draft deleted",
+    "saved": "Flow saved"
   },
   "disable": {
     "title_one": "Disable flow",
