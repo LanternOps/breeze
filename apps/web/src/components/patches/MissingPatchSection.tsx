@@ -35,6 +35,11 @@ export interface MissingPatchState {
 
 const keyOf = (value: MissingPatch | null): string => (value ? value.id ?? 'unreadable' : '');
 
+// The link is followed on another tab too: this one mounts after the address has changed.
+let linkFollowed = false;
+/** Called when a link of this page to a narrowed list is followed: the list's heading then takes the focus. */
+export const noteMissingPatchLinkFollowed = (): void => { linkFollowed = true; };
+
 export function useMissingPatch(): MissingPatchState {
   // The key, not the object, so an unrelated hash change renders nothing.
   const [key, setKey] = useHashState<string>('', (hash) => keyOf(parsePatchesHash(hash).missingPatch));
@@ -73,9 +78,12 @@ export function useMissingPatch(): MissingPatchState {
   const [followed, setFollowed] = useState(0);
   useEffect(() => {
     let shown = keyOf(parsePatchesHash(window.location.hash).missingPatch);
+    if (shown && linkFollowed) setFollowed((n) => n + 1);
+    linkFollowed = false;
     const onHashChange = () => {
       const next = keyOf(parsePatchesHash(window.location.hash).missingPatch);
-      if (next && next !== shown) setFollowed((n) => n + 1);
+      if (next && (next !== shown || linkFollowed)) setFollowed((n) => n + 1);
+      linkFollowed = false;
       shown = next;
     };
     window.addEventListener('hashchange', onHashChange);

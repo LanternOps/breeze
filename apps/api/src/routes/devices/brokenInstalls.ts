@@ -155,7 +155,8 @@ brokenInstallsRoutes.post(
     });
     if (!queued.command) {
       if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
-      return c.json({ error: queued.error || 'Failed to queue the repair' }, 503);
+      // Nothing was queued: the code tells it from a 503 that may have come after the command was.
+      return c.json({ error: queued.error || 'Failed to queue the repair', code: queued.refusal ?? 'not_queued' }, 503);
     }
 
     writeRouteAudit(c, {
@@ -201,7 +202,8 @@ brokenInstallsRoutes.post(
     });
     if (!queued.command) {
       if (isTenantInactiveRefusal(queued)) return tenantInactiveRefusalResponse(c);
-      return c.json({ error: queued.error || 'Failed to queue the re-check' }, 503);
+      // Nothing was queued: the code tells it from a 503 that may have come after the command was.
+      return c.json({ error: queued.error || 'Failed to queue the re-check', code: queued.refusal ?? 'not_queued' }, 503);
     }
 
     writeRouteAudit(c, {

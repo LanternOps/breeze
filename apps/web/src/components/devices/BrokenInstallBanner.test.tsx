@@ -283,3 +283,15 @@ describe('BrokenInstallBanner without an answer', () => {
     expect(api.list).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('BrokenInstallBanner when nothing was queued', () => {
+  it('shows the reason and lets the user try again', async () => {
+    api.repair.mockResolvedValue(refuse(503, { error: 'Device is decommissioned, cannot execute command', code: 'device_decommissioned' }));
+    render(<BrokenInstallBanner deviceId="d1" />);
+    fireEvent.click(await screen.findByTestId('broken-install-reinstall-r1'));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error', message: 'Device is decommissioned, cannot execute command' })),
+    );
+    await waitFor(() => expect(screen.getByTestId('broken-install-reinstall-r1')).toBeEnabled());
+  });
+});

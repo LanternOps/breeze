@@ -855,7 +855,9 @@
       "failed": "Non effectué sur : {{names}}",
       "unknown": "Aucune réponse n’est arrivée pour ces appareils. L’action a peut-être déjà été effectuée, donc rien n’a été renvoyé. Vérifiez d’abord les appareils :",
       "item": "{{device}} ({{app}})",
-      "busy": "La dernière action est encore en cours d’envoi. Attendez qu’elle se termine."
+      "busy": "La dernière action est encore en cours d’envoi. Attendez qu’elle se termine.",
+      "left_one": "{{count}} action sur des applications manquantes a échoué ou est restée sans réponse. Ouvrez « {{tab}} » pour voir quelles applications manquent encore.",
+      "left_other": "{{count}} actions sur des applications manquantes ont échoué ou sont restées sans réponse. Ouvrez « {{tab}} » pour voir quelles applications manquent encore."
     }
   },
   "brokenInstall": {

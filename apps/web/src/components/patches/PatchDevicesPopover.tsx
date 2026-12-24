@@ -4,6 +4,8 @@ import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/dateTimeFormat';
+import { claimSamePageHashClick } from '../../lib/samePageHashClick';
+import { noteMissingPatchLinkFollowed } from './MissingPatchSection';
 import { encodeMissingPatchHash, parsePatchesHash } from './patchesHash';
 
 export type PatchDevice = {
@@ -228,8 +230,12 @@ export function PatchDevicesPopover({ patchId, patchTitle, count, loadDevices }:
           )}
           <a
             href={`/patches${encodeMissingPatchHash({ patchId, ringId: parsePatchesHash(window.location.hash).ringId })}`}
-            // The link may lead to the tab it is on; a new tab leaves the popover's page as it was.
-            onClick={() => { requestRef.current++; setOpen(false); }}
+            onClick={(event) => {
+              // A new tab leaves the page as it was: only a click taken here moves the focus to the list.
+              if (claimSamePageHashClick(event)) noteMissingPatchLinkFollowed();
+              requestRef.current++;
+              setOpen(false);
+            }}
             data-testid="patch-devices-open-list"
             className="mt-2 inline-flex min-h-6 items-center text-sm font-medium text-primary hover:underline"
           >

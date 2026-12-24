@@ -101,6 +101,18 @@ describe('broken-install routes (#14129 W2a Task 9)', () => {
     vi.mocked(queueCommandForExecution).mockResolvedValue({ command: { id: 'cmd-1', status: 'pending' } } as never);
   });
 
+  it.each([
+    ['repair', { target: 'latest' }, { error: 'Device is decommissioned, cannot execute command', refusal: 'device_decommissioned' }, 'device_decommissioned'],
+    ['recheck', undefined, { error: 'Device not found', refusal: 'device_not_found' }, 'device_not_found'],
+    ['repair', { target: 'latest' }, { error: 'refused' }, 'not_queued'],
+    ['recheck', undefined, {}, 'not_queued'],
+  ] as const)('a %s that was not queued says so with a code, so it is not read as "may have run"', async (action, body, queued, code) => {
+    vi.mocked(queueCommandForExecution).mockResolvedValue(queued as never);
+    const res = await post(action, body);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: expect.any(String), code });
+  });
+
   it('lists the device\'s records under devices:read', async () => {
     const res = await app.request(`/devices/${DEVICE_ID}/broken-installs`, { headers: { 'x-test-perms': 'devices:read' } });
     expect(res.status).toBe(200);

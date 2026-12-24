@@ -855,7 +855,9 @@
       "failed": "Not done on: {{names}}",
       "unknown": "No answer came back for these. They may have been done already, so nothing was sent again. Check the devices first:",
       "item": "{{device}} ({{app}})",
-      "busy": "The last action is still being sent. Wait until it is finished."
+      "busy": "The last action is still being sent. Wait until it is finished.",
+      "left_one": "{{count}} action on missing apps failed or got no answer. Open {{tab}} to see which apps are still missing.",
+      "left_other": "{{count}} actions on missing apps failed or got no answer. Open {{tab}} to see which apps are still missing."
     }
   },
   "brokenInstall": {

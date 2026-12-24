@@ -24,6 +24,7 @@ const toast = vi.hoisted(() => vi.fn());
 vi.mock('../shared/Toast', () => ({ showToast: toast }));
 
 import MissingAppsTab from './MissingAppsTab';
+import { forgetSentForTests } from './useMissingAppsActions';
 import { useOrgStore } from '@/stores/orgStore';
 
 const row = (n: number, over: Record<string, unknown> = {}): DeviceRow =>
@@ -48,14 +49,16 @@ async function start(id: string, rows: DeviceRow[]) {
 const confirm = () => fireEvent.click(screen.getByTestId('missing-apps-confirm-button'));
 const ready = () => waitFor(() => expect(screen.getByTestId('missing-apps-confirm-button')).toHaveAttribute('aria-disabled', 'false'));
 
+let view: ReturnType<typeof render>;
 beforeEach(() => {
   vi.clearAllMocks();
+  forgetSentForTests();
   useOrgStore.setState({ currentOrgId: null } as never);
   api.list.mockImplementation(async (deviceId: string) => [record(`r-${deviceId}`)]);
   api.repair.mockImplementation(async () => ok());
   api.recheck.mockImplementation(async () => ok());
   api.dismiss.mockImplementation(async () => ok());
-  render(<MissingAppsTab />);
+  view = render(<MissingAppsTab />);
 });
 
 describe('Missing apps actions: what is offered', () => {
@@ -241,5 +244,53 @@ describe('Missing apps actions: the result', () => {
     act(() => useOrgStore.setState({ currentOrgId: 'org-b' } as never));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.dismiss).not.toHaveBeenCalled();
+  });
+});
+
+describe('Missing apps actions: leaving the tab', () => {
+  it('what may have been sent is still not sent again after coming back', async () => {
+    api.repair.mockImplementation(async () => answer(504, null));
+    await start('reinstall', [row(1)]);
+    await ready();
+    confirm();
+    await screen.findByTestId('missing-apps-result');
+    view.unmount();
+    view = render(<MissingAppsTab />);
+    const dialog = await start('reinstall', [row(1)]);
+    await waitFor(() => expect(dialog.textContent).toContain('already sent from this page: host-1 (Zoom)'));
+    confirm();
+    expect(api.repair).toHaveBeenCalledTimes(1);
+  });
+
+  it('once the device has reported and the app is still missing, it can be sent again', async () => {
+    await start('recheck', [row(1)]);
+    await ready();
+    confirm();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    api.list.mockResolvedValue([record('r-d1', { lastVerifiedAt: '2026-12-24T00:00:00Z' })]);
+    await start('reinstall', [row(1)]);
+    await ready();
+    confirm();
+    await waitFor(() => expect(api.repair).toHaveBeenCalledTimes(1));
+  });
+
+  it('requests still under way are not sent by a second question, and what failed is told on the next page', async () => {
+    let refuse!: () => void;
+    api.repair.mockImplementation((deviceId: string) =>
+      deviceId === 'd1' ? new Promise((resolve) => { refuse = () => resolve(answer(409, { error: 'old', code: 'agent_too_old' })); }) : Promise.resolve(ok()));
+    await start('reinstall', [row(1), row(2)]);
+    await ready();
+    confirm();
+    await waitFor(() => expect(api.repair).toHaveBeenCalledTimes(1));
+    view.unmount();
+    view = render(<MissingAppsTab />);
+    const dialog = await start('reinstall', [row(1), row(2)]);
+    await waitFor(() => expect(dialog.textContent).toContain('already sent from this page: host-1 (Zoom), host-2 (Zoom)'));
+    await act(async () => refuse());
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({
+      type: 'warning',
+      message: '1 action on missing apps failed or got no answer. Open Missing apps to see which apps are still missing.',
+    }));
+    expect(api.repair.mock.calls.map(([deviceId]) => deviceId)).toEqual(['d1', 'd2']);
   });
 });

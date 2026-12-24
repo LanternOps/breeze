@@ -32,6 +32,18 @@ import { PATCHES_TABS } from './patchesHash';
 
 type Action = 'reinstall' | 'recheck' | 'dismiss';
 
+/**
+ * Records with a reinstall or re-check queued, or perhaps queued, or being
+ * sent, by what the record said then. Kept outside the hook: the tab unmounts
+ * on every tab switch, and the record stays open until the device reports.
+ */
+const sent = new Map<string, string>();
+const stateOf = (r: BrokenInstall): string => JSON.stringify([r.status, r.openedAt, r.lastVerifiedAt, r.failedVersion, r.restoreResult]);
+/** Whether an action was sent for the record and the device has not reported since. */
+const awaitsReport = (r: BrokenInstall): boolean => sent.get(r.id) === stateOf(r);
+/** For tests. */
+export const forgetSentForTests = (): void => sent.clear();
+
 /** Each device is read, and each of its apps is a request of its own. */
 const MAX_DEVICES = 100;
 const READS_AT_ONCE = 5;
@@ -122,9 +134,11 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
   const sendingRef = useRef(false);
   const [result, setResult] = useState<Result | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  // Records with a reinstall or re-check queued, or perhaps queued, from this page: they stay open until the
-  // device reports, as on the device's own page.
-  const sent = useRef(new Set<string>());
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   // Only the newest question may be filled in by its reads.
   const asked = useRef(0);
 
@@ -162,7 +176,7 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
       else {
         for (const record of records) {
           const item = { device, record };
-          if (isQueuedAction(action) && sent.current.has(record.id)) found.sent.push(item);
+          if (isQueuedAction(action) && awaitsReport(record)) found.sent.push(item);
           else if (action === 'reinstall' && !canReinstall(record)) found.noPrevious.push(item);
           else found.items.push(item);
         }
@@ -229,6 +243,8 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
       else next.failed.push({ reason, items: [item] });
     };
     let signedOut = false;
+    // Claimed before the first request, so that a second question asked meanwhile leaves them out.
+    if (isQueuedAction(action)) for (const { record } of items) sent.set(record.id, stateOf(record));
     try {
       // A refusal of the session, not of the device: every other request would get it too.
       let refused: string | null = null;
@@ -247,10 +263,12 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
           if (outcome.status === 403 && (outcome.code === 'MFA_REQUIRED' || outcome.shown)) refused = outcome.reason;
           continue;
         }
-        if (isQueuedAction(action)) sent.current.add(item.record.id);
         next[outcome.kind].push(item);
       }
     } finally {
+      // Only what was queued, or may have been, stays claimed.
+      const claimed = new Set([...next.done, ...next.unknown].map((item) => item.record.id));
+      for (const { record } of items) if (!claimed.has(record.id)) sent.delete(record.id);
       sendingRef.current = false;
       setSending(false);
       asked.current += 1;
@@ -260,6 +278,11 @@ export function useMissingAppsActions(hashPrefix: string): MissingAppsActions {
     const clean = next.unknown.length === 0 && next.failed.length === 0;
     // One app on one device: the sentence the device's own page says.
     if (clean) showToast({ type: 'success', message: next.done.length === 1 ? brokenInstallDoneMessage(action, t) : doneText(action, next.done) });
+    else if (!mounted.current) {
+      // The tab was left meanwhile, so there is no panel to say it.
+      const count = next.unknown.length + next.failed.reduce((sum, entry) => sum + entry.items.length, 0);
+      showToast({ type: 'warning', message: t('missingApps.result.left', { count, tab: t('patchesPage.tabs.missingApps') }) });
+    }
     setResult(clean ? null : next);
     setRefreshKey((key) => key + 1);
   };

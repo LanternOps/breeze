@@ -855,7 +855,9 @@
       "failed": "Não realizado em: {{names}}",
       "unknown": "Nenhuma resposta chegou para estes. A ação pode já ter sido feita, por isso nada foi enviado de novo. Verifique primeiro os dispositivos:",
       "item": "{{device}} ({{app}})",
-      "busy": "A última ação ainda está sendo enviada. Aguarde a conclusão."
+      "busy": "A última ação ainda está sendo enviada. Aguarde a conclusão.",
+      "left_one": "{{count}} ação sobre apps ausentes falhou ou ficou sem resposta. Abra “{{tab}}” para ver quais apps ainda estão ausentes.",
+      "left_other": "{{count}} ações sobre apps ausentes falharam ou ficaram sem resposta. Abra “{{tab}}” para ver quais apps ainda estão ausentes."
     }
   },
   "brokenInstall": {
