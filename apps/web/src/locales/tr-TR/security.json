@@ -183,10 +183,10 @@
     "defaultAccts": "Varsayılan Hesaplar",
     "device": "Cihaz",
     "enabled": "Etkin",
-    "invalidResponseFromServer": "Sunucudan geçersiz yanıt",
     "issues": "Sorunlar",
     "lastLogin": "Son Giriş",
     "linux": "Linux",
+    "loadFailed": "Yönetici hesapları yüklenemedi",
     "macos": "macOS",
     "next": "Sonraki",
     "no": "Hayır",
@@ -227,6 +227,7 @@
     "protected": "Korumalı",
     "provider": "Sağlayıcı",
     "providerDistribution": "Sağlayıcı Dağıtımı",
+    "providersFailed": "Sağlayıcı dağılımı yüklenemedi.",
     "realTime": "Gerçek zamanlı",
     "status": "Durum",
     "statusUnknown": "Bilinmiyor",
@@ -261,7 +262,8 @@
   },
   "securityDeviceList": {
     "notReported": "Bildirilmedi",
-    "securityReport": "Güvenlik raporu alındı"
+    "securityReport": "Güvenlik raporu alındı",
+    "totalsFailed": "Toplamlar yüklenemedi."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Uç Nokta Tespiti ve Yanıtı",
@@ -278,6 +280,7 @@
     "statusError": "Diğer EDR sağlayıcıları denetlenemedi.",
     "title": "Diğer EDR algılamaları",
     "loading": "Algılamalar yükleniyor...",
+    "loadFailed": "Algılamalar yüklenemedi",
     "showing": "{{total}} kayıttan {{from}}-{{to}} gösteriliyor",
     "refresh": "Yenile",
     "filters": {
@@ -437,6 +440,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Yönetici Hesapları",
     "commonFailures": "Yaygın Arızalar",
+    "commonFailuresFailed": "Yaygın arızalar yüklenemedi",
+    "commonFailuresDenied": "Yaygın arızalara erişiminiz yok.",
     "compliance": "Uyumluluk",
     "compliant": "Uyumlu",
     "current": "Güncel",
@@ -2731,6 +2736,7 @@
     "subtitle": "IOC taramaları ve tehdit avcılığı için kural kümeleri. Her değişiklik, cihazlara ulaşmadan önce sunucuda denetlenir.",
     "listHelp": "Kural kümelerini IOC taramalarında kullanmak için bir Yapılandırma İlkesinin Güvenlik sekmesine ekleyin.",
     "newRuleSet": "Yeni kural kümesi",
+    "ruleSet": "kural kümesi",
     "back": "Kural kümelerine dön",
     "loadFailed": "Kural kümeleri yüklenemedi.",
     "empty": "Henüz kural kümesi yok.",

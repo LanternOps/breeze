@@ -183,10 +183,10 @@
     "defaultAccts": "Contas padrão",
     "device": "Dispositivo",
     "enabled": "Habilitado",
-    "invalidResponseFromServer": "Resposta inválida do servidor",
     "issues": "Problemas",
     "lastLogin": "Último login",
     "linux": "Linux",
+    "loadFailed": "Não foi possível carregar as contas de administrador",
     "macos": "macOS",
     "next": "Próximo",
     "no": "Não",
@@ -227,6 +227,7 @@
     "protected": "Protegido",
     "provider": "Provedor",
     "providerDistribution": "Distribuição por provedor",
+    "providersFailed": "Não foi possível carregar a distribuição de provedores.",
     "realTime": "Em tempo real",
     "status": "Status",
     "statusUnknown": "Desconhecido",
@@ -261,7 +262,8 @@
   },
   "securityDeviceList": {
     "notReported": "Não informado",
-    "securityReport": "Relatório de segurança recebido"
+    "securityReport": "Relatório de segurança recebido",
+    "totalsFailed": "Não foi possível carregar os totais."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Detecção e resposta de endpoint",
@@ -278,6 +280,7 @@
     "statusError": "Não foi possível verificar outros provedores de EDR.",
     "title": "Detecções de outros EDR",
     "loading": "Carregando detecções...",
+    "loadFailed": "Não foi possível carregar as detecções",
     "showing": "Exibindo {{from}}-{{to}} de {{total}}",
     "refresh": "Atualizar",
     "filters": {
@@ -437,6 +440,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Contas admin.",
     "commonFailures": "Falhas comuns",
+    "commonFailuresFailed": "Não foi possível carregar as falhas comuns",
+    "commonFailuresDenied": "Você não tem acesso às falhas comuns.",
     "compliance": "Conformidade",
     "compliant": "Conforme",
     "current": "Atual",
@@ -2731,6 +2736,7 @@
     "subtitle": "Conjuntos de regras para varreduras de IOC e caça a ameaças. Cada alteração é verificada no servidor antes de chegar aos dispositivos.",
     "listHelp": "Anexe conjuntos de regras na aba Segurança de uma política de configuração para usá-los nas varreduras de IOC.",
     "newRuleSet": "Novo conjunto de regras",
+    "ruleSet": "conjunto de regras",
     "back": "Voltar aos conjuntos de regras",
     "loadFailed": "Não foi possível carregar os conjuntos de regras.",
     "empty": "Ainda não há conjuntos de regras.",

@@ -183,10 +183,10 @@
     "defaultAccts": "Default Accts",
     "device": "Device",
     "enabled": "Enabled",
-    "invalidResponseFromServer": "Invalid response from server",
     "issues": "Issues",
     "lastLogin": "Last Login",
     "linux": "Linux",
+    "loadFailed": "The administrator accounts could not be loaded",
     "macos": "macOS",
     "next": "Next",
     "no": "No",
@@ -227,6 +227,7 @@
     "protected": "Protected",
     "provider": "Provider",
     "providerDistribution": "Provider Distribution",
+    "providersFailed": "The provider distribution could not be loaded.",
     "realTime": "Real-time",
     "status": "Status",
     "statusUnknown": "Unknown",
@@ -261,7 +262,8 @@
   },
   "securityDeviceList": {
     "notReported": "Not reported",
-    "securityReport": "Security report received"
+    "securityReport": "Security report received",
+    "totalsFailed": "The totals could not be loaded."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
@@ -278,6 +280,7 @@
     "statusError": "Couldn't check for other EDR providers.",
     "title": "Other EDR detections",
     "loading": "Loading detections...",
+    "loadFailed": "The detections could not be loaded",
     "showing": "Showing {{from}}-{{to}} of {{total}}",
     "refresh": "Refresh",
     "filters": {
@@ -437,6 +440,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Admin Accts",
     "commonFailures": "Common Failures",
+    "commonFailuresFailed": "The common failures could not be loaded",
+    "commonFailuresDenied": "You do not have access to the common failures.",
     "compliance": "Compliance",
     "compliant": "Compliant",
     "current": "Current",
@@ -2731,6 +2736,7 @@
     "subtitle": "Rule sets for IOC scans and threat hunting. Every change is checked on the server before devices receive it.",
     "listHelp": "Attach rule sets to a Configuration Policy's Security tab to use them in IOC scans.",
     "newRuleSet": "New rule set",
+    "ruleSet": "rule set",
     "back": "Back to rule sets",
     "loadFailed": "Rule sets could not be loaded.",
     "empty": "No rule sets yet.",

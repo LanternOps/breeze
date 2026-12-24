@@ -183,10 +183,10 @@
     "defaultAccts": "Standardkonten",
     "device": "Gerät",
     "enabled": "Aktiviert",
-    "invalidResponseFromServer": "Ungültige Antwort vom Server",
     "issues": "Probleme",
     "lastLogin": "Letzte Anmeldung",
     "linux": "Linux",
+    "loadFailed": "Die Administratorkonten konnten nicht geladen werden",
     "macos": "macOS",
     "next": "Als nächstes",
     "no": "Nein",
@@ -227,6 +227,7 @@
     "protected": "Geschützt",
     "provider": "Anbieter",
     "providerDistribution": "Anbieterverteilung",
+    "providersFailed": "Die Anbieterverteilung konnte nicht geladen werden.",
     "realTime": "Echtzeit",
     "status": "Status",
     "statusUnknown": "Unbekannt",
@@ -261,7 +262,8 @@
   },
   "securityDeviceList": {
     "notReported": "Nicht gemeldet",
-    "securityReport": "Sicherheitsbericht empfangen"
+    "securityReport": "Sicherheitsbericht empfangen",
+    "totalsFailed": "Die Gesamtzahlen konnten nicht geladen werden."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpunkterkennung und -reaktion",
@@ -278,6 +280,7 @@
     "statusError": "Andere EDR-Anbieter konnten nicht geprüft werden.",
     "title": "Erkennungen weiterer EDR-Anbieter",
     "loading": "Erkennungen werden geladen...",
+    "loadFailed": "Die Erkennungen konnten nicht geladen werden",
     "showing": "{{from}}-{{to}} von {{total}} werden angezeigt",
     "refresh": "Aktualisieren",
     "filters": {
@@ -437,6 +440,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Admin-Konten",
     "commonFailures": "Häufige Fehler",
+    "commonFailuresFailed": "Die häufigen Fehler konnten nicht geladen werden",
+    "commonFailuresDenied": "Sie haben keinen Zugriff auf die häufigen Fehler.",
     "compliance": "Compliance",
     "compliant": "Konform",
     "current": "Aktuell",
@@ -2731,6 +2736,7 @@
     "subtitle": "Regelsätze für IOC-Scans und Threat Hunting. Jede Änderung wird auf dem Server geprüft, bevor Geräte sie erhalten.",
     "listHelp": "Hängen Sie Regelsätze im Sicherheits-Tab einer Konfigurationsrichtlinie an, um sie in IOC-Scans zu verwenden.",
     "newRuleSet": "Neuer Regelsatz",
+    "ruleSet": "Regelsatz",
     "back": "Zurück zu den Regelsätzen",
     "loadFailed": "Die Regelsätze konnten nicht geladen werden.",
     "empty": "Noch keine Regelsätze.",

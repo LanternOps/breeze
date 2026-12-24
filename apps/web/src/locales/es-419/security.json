@@ -183,10 +183,10 @@
     "defaultAccts": "Cuentas predeterminadas",
     "device": "Dispositivo",
     "enabled": "Activado",
-    "invalidResponseFromServer": "Respuesta no válida del servidor",
     "issues": "Incidencias",
     "lastLogin": "Último inicio de sesión",
     "linux": "Linux",
+    "loadFailed": "No se pudieron cargar las cuentas de administrador",
     "macos": "macOS",
     "next": "Siguiente",
     "no": "No",
@@ -227,6 +227,7 @@
     "protected": "Protegido",
     "provider": "Proveedor",
     "providerDistribution": "Distribución de proveedores",
+    "providersFailed": "No se pudo cargar la distribución de proveedores.",
     "realTime": "En tiempo real",
     "status": "Estado",
     "statusUnknown": "Desconocido",
@@ -261,7 +262,8 @@
   },
   "securityDeviceList": {
     "notReported": "No reportado",
-    "securityReport": "Informe de seguridad recibido"
+    "securityReport": "Informe de seguridad recibido",
+    "totalsFailed": "No se pudieron cargar los totales."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Detección y respuesta de terminales",
@@ -278,6 +280,7 @@
     "statusError": "No se pudo comprobar si hay otros proveedores de EDR.",
     "title": "Detecciones de otros EDR",
     "loading": "Cargando detecciones...",
+    "loadFailed": "No se pudieron cargar las detecciones",
     "showing": "Mostrando {{from}}-{{to}} de {{total}}",
     "refresh": "Actualizar",
     "filters": {
@@ -437,6 +440,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Cuentas de administrador",
     "commonFailures": "Fallos comunes",
+    "commonFailuresFailed": "No se pudieron cargar los fallos comunes",
+    "commonFailuresDenied": "No tiene acceso a los fallos comunes.",
     "compliance": "Cumplimiento",
     "compliant": "Conforme",
     "current": "Actual",
@@ -2731,6 +2736,7 @@
     "subtitle": "Conjuntos de reglas para escaneos de IOC y búsqueda de amenazas. Cada cambio se verifica en el servidor antes de que los dispositivos lo reciban.",
     "listHelp": "Adjunte conjuntos de reglas en la pestaña Seguridad de una política de configuración para usarlos en los escaneos de IOC.",
     "newRuleSet": "Nuevo conjunto de reglas",
+    "ruleSet": "conjunto de reglas",
     "back": "Volver a los conjuntos de reglas",
     "loadFailed": "No se pudieron cargar los conjuntos de reglas.",
     "empty": "Todavía no hay conjuntos de reglas.",

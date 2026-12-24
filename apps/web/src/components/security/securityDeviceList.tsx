@@ -25,6 +25,11 @@ import type { DeviceListContext } from '../../lib/deviceList/deviceListClient';
 import type { DeviceRow } from '../../lib/deviceList/types';
 import type { QuickFilter } from '../devices/DeviceFilterToolbar';
 import { HostedDeviceList } from '../devices/DevicesPage';
+import { EmptyState } from '../shared/EmptyState';
+import ReadFailed from '../shared/ReadFailed';
+import { StateRegion } from '../shared/states';
+import { STATE_BUTTON } from '../shared/states/stateButton';
+import { usePermissions } from '../../lib/permissions';
 import type { DeviceAction } from '../devices/list/deviceActions';
 import type { ListColumn } from '../shared/list/types';
 
@@ -119,6 +124,32 @@ export function useSummaryRead<S>(
   }, [read, logTag, scope, reloadKey]);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
   return { ...state, reload };
+}
+
+/** A page's tiles, under a notice with Retry when their counts could not be read. */
+export function SummaryTiles({ label, read, testId, children }: {
+  /** The page's title, for screen readers. */
+  label: string;
+  read: Pick<SecuritySummaryState<unknown>, 'errorKind' | 'loading' | 'reload'>;
+  testId: string;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation('security');
+  return (
+    <StateRegion label={label} className="space-y-6">
+      {read.errorKind === 'other' && (
+        <ReadFailed
+          variant="warning"
+          message={t('securityDeviceList.totalsFailed')}
+          onRetry={read.reload}
+          retrying={read.loading}
+          testId={testId}
+          retryTestId={`${testId}-retry`}
+        />
+      )}
+      {children}
+    </StateRegion>
+  );
 }
 
 /**
@@ -286,6 +317,8 @@ export function SecurityDeviceList({
   testId,
 }: SecurityDeviceListProps) {
   const { t } = useTranslation('security');
+  const { can } = usePermissions();
+  const canAddDevice = can('organizations', 'write');
   const allQuickFilters = useMemo(
     () => [
       ...quickFilters,
@@ -300,9 +333,21 @@ export function SecurityDeviceList({
     ],
     [quickFilters, t],
   );
+  // The list draws this only without a filter or search; with one it says that nothing matches.
   const emptyState = useMemo(
-    () => <p className="px-6 py-8 text-center text-sm text-muted-foreground">{emptyText}</p>,
-    [emptyText],
+    () => (
+      <EmptyState
+        variant="plain"
+        title={emptyText}
+        testId={`${testId}-none`}
+        action={canAddDevice ? (
+          <a href="/devices#add-device" className={STATE_BUTTON} data-testid={`${testId}-add-device`}>
+            {t('common:dashboard.emptyDevices.add')}
+          </a>
+        ) : undefined}
+      />
+    ),
+    [emptyText, testId, canAddDevice, t],
   );
   return (
     <DeviceListScopeGate empty={emptyState}>

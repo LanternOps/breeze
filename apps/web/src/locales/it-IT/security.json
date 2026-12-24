@@ -183,10 +183,10 @@
     "defaultAccts": "Account pred.",
     "device": "Dispositivo",
     "enabled": "Abilitato",
-    "invalidResponseFromServer": "Risposta del server non valida",
     "issues": "Problemi",
     "lastLogin": "Ultimo accesso",
     "linux": "Linux",
+    "loadFailed": "Impossibile caricare gli account amministratore",
     "macos": "macOS",
     "next": "Avanti",
     "no": "No",
@@ -227,6 +227,7 @@
     "protected": "Protetto",
     "provider": "Provider",
     "providerDistribution": "Distribuzione provider",
+    "providersFailed": "Impossibile caricare la distribuzione dei provider.",
     "realTime": "In tempo reale",
     "status": "Stato",
     "statusUnknown": "Sconosciuto",
@@ -261,7 +262,8 @@
   },
   "securityDeviceList": {
     "notReported": "Non segnalato",
-    "securityReport": "Report di sicurezza ricevuto"
+    "securityReport": "Report di sicurezza ricevuto",
+    "totalsFailed": "Impossibile caricare i totali."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Endpoint Detection & Response",
@@ -278,6 +280,7 @@
     "statusError": "Impossibile verificare la presenza di altri provider EDR.",
     "title": "Rilevamenti di altri EDR",
     "loading": "Caricamento dei rilevamenti...",
+    "loadFailed": "Impossibile caricare i rilevamenti",
     "showing": "Visualizzazione di {{from}}-{{to}} su {{total}}",
     "refresh": "Aggiorna",
     "filters": {
@@ -437,6 +440,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Acct. admin",
     "commonFailures": "Errori comuni",
+    "commonFailuresFailed": "Impossibile caricare gli errori comuni",
+    "commonFailuresDenied": "Non hai accesso agli errori comuni.",
     "compliance": "Conformità",
     "compliant": "Conforme",
     "current": "Attuale",
@@ -2731,6 +2736,7 @@
     "subtitle": "Set di regole per le scansioni IOC e il threat hunting. Ogni modifica viene verificata sul server prima che i dispositivi la ricevano.",
     "listHelp": "Collega i set di regole nella scheda Sicurezza di un criterio di configurazione per usarli nelle scansioni IOC.",
     "newRuleSet": "Nuovo set di regole",
+    "ruleSet": "set di regole",
     "back": "Torna ai set di regole",
     "loadFailed": "Impossibile caricare i set di regole.",
     "empty": "Nessun set di regole.",

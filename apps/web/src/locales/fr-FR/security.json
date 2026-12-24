@@ -183,10 +183,10 @@
     "defaultAccts": "Comptes par défaut",
     "device": "Dispositif",
     "enabled": "Activé",
-    "invalidResponseFromServer": "Réponse invalide du serveur",
     "issues": "Problèmes",
     "lastLogin": "Dernière connexion",
     "linux": "Linux",
+    "loadFailed": "Impossible de charger les comptes administrateur",
     "macos": "macOS",
     "next": "Suivant",
     "no": "Non",
@@ -227,6 +227,7 @@
     "protected": "Protégé",
     "provider": "Fournisseur",
     "providerDistribution": "Distribution des fournisseurs",
+    "providersFailed": "Impossible de charger la répartition des fournisseurs.",
     "realTime": "Temps réel",
     "status": "Statut",
     "statusUnknown": "Inconnu",
@@ -261,7 +262,8 @@
   },
   "securityDeviceList": {
     "notReported": "Non rapporté",
-    "securityReport": "Rapport de sécurité reçu"
+    "securityReport": "Rapport de sécurité reçu",
+    "totalsFailed": "Impossible de charger les totaux."
   },
   "securityEdrPage": {
     "endpointDetectionAndAmpResponse": "Détection et réponse sur les terminaux",
@@ -278,6 +280,7 @@
     "statusError": "Impossible de vérifier la présence d'autres fournisseurs EDR.",
     "title": "Détections des autres EDR",
     "loading": "Chargement des détections...",
+    "loadFailed": "Impossible de charger les détections",
     "showing": "Affichage de {{from}} à {{to}} sur {{total}}",
     "refresh": "Actualiser",
     "filters": {
@@ -437,6 +440,8 @@
   "securityPasswordPolicyPage": {
     "adminAccts": "Comptes administratifs",
     "commonFailures": "Défaillances courantes",
+    "commonFailuresFailed": "Impossible de charger les défaillances courantes",
+    "commonFailuresDenied": "Vous n'avez pas accès aux défaillances courantes.",
     "compliance": "Conformité",
     "compliant": "Conforme",
     "current": "Actuel",
@@ -2731,6 +2736,7 @@
     "subtitle": "Ensembles de règles pour les analyses IOC et la chasse aux menaces. Chaque modification est vérifiée sur le serveur avant d’être envoyée aux appareils.",
     "listHelp": "Associez des ensembles de règles dans l’onglet Sécurité d’une stratégie de configuration pour les utiliser dans les analyses IOC.",
     "newRuleSet": "Nouvel ensemble de règles",
+    "ruleSet": "ensemble de règles",
     "back": "Retour aux ensembles de règles",
     "loadFailed": "Impossible de charger les ensembles de règles.",
     "empty": "Aucun ensemble de règles pour le moment.",
