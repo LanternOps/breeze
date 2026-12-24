@@ -881,7 +881,7 @@ function applyToolSpecificCompaction(
     return compactSystemCleanupPayload(parsed, stats);
   }
 
-  if (toolName === 'get_incident_timeline') {
+  if (toolName === 'get_incident_timeline' || toolName === 'generate_incident_report') {
     return keepNewestTimelineEntries(parsed, stats, config);
   }
 

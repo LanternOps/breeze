@@ -12864,7 +12864,7 @@
       {
         "heading": "Closing an Incident",
         "anchor": "closing-an-incident",
-        "text": "```bash\nPOST /incidents/:id/close\n\n{\n  \"summary\": \"Malware removed, device re-imaged, credentials rotated.\",\n  \"lessonsLearned\": \"Detection delay was 4 hours. Adding process monitoring rule.\",\n  \"resolvedAt\": \"2026-03-28T18:00:00Z\"\n}\n```\n\nClosing records a `resolvedAt` timestamp, updates the status to `closed`, and adds a closure entry to the timeline. `resolvedAt` cannot be in the future. An incident that is already closed returns `400`, and its summary stays as it is. Evidence cannot be attached to a closed incident.\n\n---"
+        "text": "```bash\nPOST /incidents/:id/close\n\n{\n  \"summary\": \"Malware removed, device re-imaged, credentials rotated.\",\n  \"lessonsLearned\": \"Detection delay was 4 hours. Adding process monitoring rule.\",\n  \"resolvedAt\": \"2026-03-28T18:00:00Z\"\n}\n```\n\nClosing records a `resolvedAt` timestamp, updates the status to `closed`, and adds a closure entry to the timeline. `resolvedAt` can be at most 5 minutes in the future, for a client whose clock is ahead; the time of the server is stored then. An incident that is already closed returns `400`, and its summary stays as it is. Evidence cannot be attached to a closed incident.\n\n---"
       },
       {
         "heading": "Incident Reports",

@@ -23,6 +23,7 @@ import { deviceScriptsHref, scriptExecutionsHref } from '@/lib/deviceScriptsLink
 import { handleActionError } from '@/lib/runAction';
 import { requestScriptExecutionCancel } from '@/lib/cancelScriptExecution';
 import { usePermissions } from '@/lib/permissions';
+import { UnknownOutcomeError } from '@/lib/unknownOutcome';
 // Initializes the shared i18next singleton. Islands hydrate independently, so
 // an island that hydrates before whichever other island happens to pull i18n in
 // would otherwise render raw keys (and mismatch the SSR markup).
@@ -400,13 +401,24 @@ function ScriptExecutions({ scriptId }: ScriptExecutionsPageProps) {
   ): Promise<ScriptExecuteResult> => {
     // Failures throw an ActionError (toast suppressed) to ScriptExecutionModal,
     // which renders them, or the per-target admission result, inline.
-    const admission = await postScriptExecute(
-      scriptId,
-      target,
-      parameters,
-      runAs,
-      t('scriptExecutionsPage.errors.execute'),
-    );
+    let admission: ScriptExecuteResult;
+    try {
+      admission = await postScriptExecute(
+        scriptId,
+        target,
+        parameters,
+        runAs,
+        t('scriptExecutionsPage.errors.execute'),
+      );
+    } catch (err) {
+      // The script may have started: the list says whether it did.
+      if (err instanceof UnknownOutcomeError) {
+        startedHere.current += 1;
+        setOthersOpen(true);
+        void fetchExecutions();
+      }
+      throw err;
+    }
     const admittedTargets = admission.targets.filter(target => target.admission === 'admitted');
     if (admittedTargets.length > 0) {
       startedHere.current += 1;
