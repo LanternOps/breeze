@@ -78,6 +78,7 @@
   "LIST_QUERY_TIMEOUT": "Listenin yüklenmesi çok uzun sürdü. Filtreyi daraltın veya yeniden deneyin.",
   "DEVICE_GROUP_NOT_FOUND": "Cihaz grubu bulunamadı.",
   "PATCH_RING_NOT_FOUND": "Güncelleme halkası bulunamadı.",
+  "TEMPLATE_NOT_ARCHIVED": "Bu şablon arşivlenmemiş.",
   "EXPORT_TOO_LARGE": "Dışa aktarılacak çok fazla satır var. Filtreyi 10.000 satır veya daha azına daraltın.",
   "TRIGGER_LIMIT": "Bu otomasyonda alabileceğinden fazla tetikleyici var. Birini kaldırıp yeniden kaydedin.",
   "TRIGGER_INVALID": "Bir tetikleyici veya sessiz dönem geçerli değil. Zamanlamayı veya olayı kontrol edip yeniden kaydedin.",
@@ -97,5 +98,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Bu istek hâlâ çalışıyor. Biraz bekleyip yeniden gönderin.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Hiçbir kuruluşa dağıtım oluşturulmadı. Yeniden denemek için isteği tekrar gönderin.",
   "PARTNER_MEMBER_USE_MOVE": "Bu kişi zaten ekibinizde. Kuruluşa taşı seçeneğini kullanın.",
-  "MEMBER_OF_ANOTHER_ORG": "Bu kişi zaten kuruluşlarınızdan başka birinin üyesi."
+  "MEMBER_OF_ANOTHER_ORG": "Bu kişi zaten kuruluşlarınızdan başka birinin üyesi.",
+  "USER_MOVE_SELF": "Kendinizi bir kuruluşa taşıyamazsınız.",
+  "USER_MOVE_PLATFORM_ADMIN": "Bir platform yöneticisi bir kuruluşa taşınamaz.",
+  "USER_MOVE_OTHER_PARTNER": "Bu kişi başka bir iş ortağına da bağlı ve taşınamaz.",
+  "USER_MOVE_PARTNER_MISMATCH": "Bu hesap başka bir iş ortağına bağlı ve taşınamaz.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Bu kişi zaten bir kuruluşun üyesi ve taşınamaz.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Bu kişinin etkin hizmet sorumluları var. Bu kişiyi taşımadan önce bunları devre dışı bırakın.",
+  "USER_MOVE_NOT_ACTIVE": "Yalnızca etkin bir hesap taşınabilir.",
+  "USER_MOVE_NO_SIGN_IN": "Bu kişinin parolası yok ve kuruluşun etkin bir SSO sağlayıcısı yok; taşımadan sonra oturum açamaz.",
+  "USER_MOVE_OUTRANKED": "Rolü sizinkinden yüksek birini taşıyamazsınız."
 }

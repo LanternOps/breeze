@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Loader2, RefreshCw } from 'lucide-react';
+import { parseHashGrammar } from '@/lib/hashParams';
+import { keepHashAcrossOrgSwitch } from '@/lib/orgSwitch';
+import { useHashState } from '@/lib/useHashState';
+import { orgAgnosticListHash } from '@/lib/useListUrlState';
 import { cn } from '@/lib/utils';
 import { fetchWithAuth } from '@/stores/auth';
 import { useOrgStore } from '../../stores/orgStore';
@@ -10,9 +14,9 @@ import CisComplianceTab from './CisComplianceTab';
 import CisBaselinesTab from './CisBaselinesTab';
 import CisRemediationsTab from './CisRemediationsTab';
 import type { CisSummary } from './types';
+import { CIS_FILTERS, CIS_TABS, type CisTab } from './useCisList';
 
-const tabs = ['compliance', 'baselines', 'remediations'] as const;
-type Tab = (typeof tabs)[number];
+const KEPT_HASH = { tabs: CIS_TABS, filters: { ...CIS_FILTERS.compliance, ...CIS_FILTERS.remediations } };
 
 export default function CisHardeningPage() {
   const { t } = useTranslation('security');
@@ -22,7 +26,12 @@ export default function CisHardeningPage() {
   // callback deps: the org store hydrates asynchronously, so the first render
   // of a cold session fetches with no org and must re-fetch once one resolves.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const [activeTab, setActiveTab] = useState<Tab>('compliance');
+  const [activeTab, setActiveTab] = useHashState<CisTab>(
+    'compliance',
+    (hash) => CIS_TABS.find((tab) => tab === parseHashGrammar(hash, CIS_TABS).tab),
+  );
+  // The tab and what narrows its list stay when the header switches the organization.
+  useEffect(() => keepHashAcrossOrgSwitch(() => orgAgnosticListHash(window.location.hash, KEPT_HASH)), []);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [summary, setSummary] = useState<CisSummary | null>(null);
@@ -141,12 +150,18 @@ export default function CisHardeningPage() {
 
           <div className="border-b">
             <nav className="-mb-px flex gap-6">
-              {tabs.map((tab) => (
+              {CIS_TABS.map((tab) => (
                 <button
                   key={tab}
                   type="button"
                   data-testid={`cis-tab-${tab}`}
-                  onClick={() => setActiveTab(tab)}
+                  aria-current={activeTab === tab ? 'page' : undefined}
+                  onClick={() => {
+                    if (tab === activeTab) return;
+                    // Each list keeps its own search and page after the tab; another tab starts clean.
+                    window.location.hash = tab;
+                    setActiveTab(tab);
+                  }}
                   className={cn(
                     'border-b-2 pb-3 text-sm font-medium transition-colors',
                     activeTab === tab

@@ -31,6 +31,7 @@ import ActionsEditor, {
   type Script,
   type NotificationChannel,
   type SoftwareCatalogItem,
+  type ActionsEditorProps,
 } from './ActionsEditor';
 import { readWorkflowSelection, writeWorkflowSelection } from './alertWorkflowFilter';
 import { useChannelTypeLabel } from './channelTypeLabel';
@@ -152,6 +153,8 @@ type AutomationFormProps = {
   channelsLoaded?: boolean;
   /** Shown under each channel choice: the channel list failed to load (with Retry) or is not complete. */
   channelsNotice?: ReactNode;
+  /** The script and software lists: see `ActionsEditor`. */
+  actionLists?: Pick<ActionsEditorProps, 'scriptsLoaded' | 'softwareLoaded' | 'storedScripts' | 'storedSoftware' | 'scriptsNotice' | 'softwareNotice'>;
   softwareCatalog?: SoftwareCatalogItem[];
   /** Show the ownership-scope selector (create-only, partner-scope users). */
   showOwnerScope?: boolean;
@@ -236,6 +239,7 @@ export default function AutomationForm({
   notificationChannels = [],
   channelsLoaded = false,
   channelsNotice,
+  actionLists,
   softwareCatalog = [],
   showOwnerScope = false,
   ownerOrgId,
@@ -382,7 +386,7 @@ export default function AutomationForm({
   const watchOtherChannelIds = watch('otherFailureChannelIds');
   // Until the whole list is read, a channel it does not hold is named by its id alone.
   const unlistedChannel = (id: string) =>
-    (channelsLoaded ? t('automationForm.failure.notify.unknownChannel', { id }) : id);
+    (channelsLoaded ? t('automationForm.notInList', { name: id }) : id);
   const firstChannelUnlisted = Boolean(watchFailureChannelId)
     && !notificationChannels.some((channel) => channel.id === watchFailureChannelId);
   // A stored zone this browser does not know: it is asked for, not replaced.
@@ -920,6 +924,7 @@ export default function AutomationForm({
           notificationChannels={notificationChannels}
           channelsLoaded={channelsLoaded}
           channelsNotice={channelsNotice}
+          {...actionLists}
           softwareCatalog={softwareCatalog}
         />
       </div>

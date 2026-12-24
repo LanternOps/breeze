@@ -2,7 +2,7 @@
 // asset's ports or the agent that found it, so the first press reads the asset
 // as its record does, and then opens the record's own panel.
 
-import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject, type SyntheticEvent } from 'react';
 import { ExternalLink, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { showToast } from '../../shared/Toast';
@@ -12,8 +12,9 @@ import { useNetworkAsset } from './useNetworkAsset';
 
 type Phase = 'idle' | 'loading' | 'ready';
 
-function LoadedWebUi({ assetId, onReady, onFailed }: {
+function LoadedWebUi({ assetId, openRequest, onReady, onFailed }: {
   assetId: string;
+  openRequest: number;
   /** Tells whether the user still waits at the button: only then the panel opens, since it takes the keyboard. */
   onReady: () => boolean;
   onFailed: (message: string) => void;
@@ -39,6 +40,7 @@ function LoadedWebUi({ assetId, onReady, onFailed }: {
       <ProxyConnectPopover
         variant="row"
         defaultOpen={ready.open}
+        openRequest={openRequest}
         assetId={asset.id}
         assetIp={asset.ip}
         port={webPort?.port ?? 443}
@@ -56,11 +58,25 @@ function LoadedWebUi({ assetId, onReady, onFailed }: {
 
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
-export function NetworkAssetWebUiButton({ assetId }: { assetId: string }) {
+/** Opens the panel as a press on the button does, for the row menu beside it. */
+export type WebUiHandle = { open(): void };
+
+export function NetworkAssetWebUiButton({ assetId, handle, within }: {
+  assetId: string;
+  handle?: Ref<WebUiHandle>;
+  /** The row's action area: a user whose focus is in it still waits for the panel. Defaults to the button. */
+  within?: RefObject<HTMLElement | null>;
+}) {
   const { t } = useTranslation('devices');
   const [phase, setPhase] = useState<Phase>('idle');
   const loading = phase === 'loading';
+  const [openRequest, setOpenRequest] = useState(0);
   const root = useRef<HTMLDivElement>(null);
+  const press = () => {
+    if (phase === 'idle') setPhase('loading');
+    else if (phase === 'ready') setOpenRequest((n) => n + 1);
+  };
+  useImperativeHandle(handle, () => ({ open: press }));
   return (
     // The row itself opens the record on a click.
     <div ref={root} className="inline-block cursor-auto" onClick={stop}>
@@ -70,7 +86,7 @@ export function NetworkAssetWebUiButton({ assetId }: { assetId: string }) {
           data-testid={`network-row-open-web-ui-${assetId}`}
           aria-busy={loading}
           aria-disabled={loading}
-          onClick={() => { if (!loading) setPhase('loading'); }}
+          onClick={press}
           className={WEB_UI_PILL_CLASS}
         >
           {loading
@@ -82,10 +98,11 @@ export function NetworkAssetWebUiButton({ assetId }: { assetId: string }) {
       {phase !== 'idle' && (
         <LoadedWebUi
           assetId={assetId}
+          openRequest={openRequest}
           onReady={() => {
             setPhase('ready');
             const active = document.activeElement;
-            return !active || active === document.body || root.current?.contains(active) === true;
+            return !active || active === document.body || (within ?? root).current?.contains(active) === true;
           }}
           onFailed={(message) => {
             showToast({ type: 'error', message });

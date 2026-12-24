@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import "@/lib/i18n";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RefreshCw, Search } from "lucide-react";
 import { navigateTo } from "@/lib/navigation";
 import { cn, friendlyFetchError } from "../../lib/utils";
@@ -19,7 +19,10 @@ import {
   DataCard,
   CardField,
 } from "../shared/ResponsiveTable";
-import { DeviceCell } from "../shared/list";
+import { DeviceCell, ListPager } from "../shared/list";
+import { ErrorState } from "../shared/states";
+import type { ListPageSize } from "@breeze/shared";
+const PAGE_SIZES: readonly ListPageSize[] = [25, 50, 100];
 const severityBadge: Record<string, string> = {
   low: "bg-blue-500/20 text-blue-700 border-blue-500/30",
   medium: "bg-yellow-500/20 text-yellow-800 border-yellow-500/40",
@@ -52,35 +55,53 @@ export default function HuntressIncidentList() {
   const [severityFilter, setSeverityFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [incidents, setIncidents] = useState<HuntressIncident[]>([]);
-  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<ListPageSize>(100);
+  // What the server counted for these filters; null until it has answered.
+  const [total, setTotal] = useState<number | null>(null);
+  /** Another filter is another list: it starts at page 1, and its count is not known yet. */
+  const changeFilter = (set: (value: string) => void, value: string) => {
+    set(value);
+    setPage(1);
+    setTotal(null);
+  };
   const [loading, setLoading] = useState(true);
+  const [readPage, setReadPage] = useState<number | null>(null);
   const [error, setError] = useState<string>();
   const [errorKind, setErrorKind] = useState<LoadErrorKind>("none");
   const [promotingId, setPromotingId] = useState<string | null>(null);
+  const readSeq = useRef(0);
   const load = useCallback(async () => {
+    // Only the newest read may write: an older answer can come later.
+    const seq = ++readSeq.current;
     setLoading(true);
     setError(undefined);
     setErrorKind("none");
     try {
       const result = await fetchHuntressIncidents({
-        limit: 100,
+        limit: pageSize,
+        offset: (page - 1) * pageSize,
         search: query.trim() || undefined,
         severity: severityFilter === "all" ? undefined : severityFilter,
         status: statusFilter === "all" ? undefined : statusFilter,
       });
+      if (seq !== readSeq.current) return;
       setIncidents(result.rows);
       setTotal(result.total);
     } catch (err) {
+      if (seq !== readSeq.current) return;
       const kind = errorKindOf(err);
       setErrorKind(kind);
       // 'denied' renders AccessDenied, which supplies its own copy.
       if (kind === "other") setError(friendlyFetchError(err));
       setIncidents([]);
-      setTotal(0);
     } finally {
-      setLoading(false);
+      if (seq === readSeq.current) {
+        setLoading(false);
+        setReadPage(page);
+      }
     }
-  }, [query, severityFilter, statusFilter]);
+  }, [page, pageSize, query, severityFilter, statusFilter]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -163,6 +184,9 @@ export default function HuntressIncidentList() {
       {t("securityHuntressIncidentList.promoteToIncident")}
     </button>
   );
+  // The rows are of another page until its read begins; or the page on screen is
+  // gone, and the pager steps back to the last one.
+  const waiting = loading || readPage !== page || (total !== null && total > 0 && page > Math.ceil(total / pageSize));
   // A 403 is terminal for this user — a retry hits the same permission gate. Stop
   // before the table: `incidents` was reset to [] on failure, so falling through
   // would show a confident "no incidents" all-clear to someone who simply is not
@@ -182,15 +206,6 @@ export default function HuntressIncidentList() {
       className="rounded-lg border bg-card p-6 shadow-xs"
       data-testid="huntress-list"
     >
-      {error && (
-        <div
-          className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          data-testid="huntress-error"
-        >
-          {error}
-        </div>
-      )}
-
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-lg font-semibold">
@@ -199,7 +214,9 @@ export default function HuntressIncidentList() {
           <p className="text-sm text-muted-foreground">
             {loading
               ? t("securityHuntressIncidentList.loadingFleetIncidents")
-              : t("securityHuntressIncidentList.incidentsMatchYourFilters", {
+              : error || total === null
+                ? null
+                : t("securityHuntressIncidentList.incidentsMatchYourFilters", {
                   count: total,
                 })}
           </p>
@@ -212,7 +229,7 @@ export default function HuntressIncidentList() {
               data-testid="huntress-filter-search"
               placeholder={t("securityHuntressIncidentList.searchIncidents")}
               value={query}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(event) => changeFilter(setQuery, event.target.value)}
               className="h-10 w-full rounded-md border bg-background pl-9 pr-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             />
           </div>
@@ -220,7 +237,7 @@ export default function HuntressIncidentList() {
             <select
               data-testid="huntress-filter-severity"
               value={severityFilter}
-              onChange={(event) => setSeverityFilter(event.target.value)}
+              onChange={(event) => changeFilter(setSeverityFilter, event.target.value)}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">
@@ -242,7 +259,7 @@ export default function HuntressIncidentList() {
             <select
               data-testid="huntress-filter-status"
               value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
+              onChange={(event) => changeFilter(setStatusFilter, event.target.value)}
               className="h-10 rounded-md border bg-background px-3 text-sm focus:outline-hidden focus:ring-2 focus:ring-ring"
             >
               <option value="all">
@@ -273,6 +290,11 @@ export default function HuntressIncidentList() {
         </div>
       </div>
 
+      {error ? (
+        <div className="mt-6">
+          <ErrorState message={error} onRetry={() => void load()} testId="huntress-error" />
+        </div>
+      ) : (
       <ResponsiveTable
         className="mt-6"
         table={
@@ -303,7 +325,7 @@ export default function HuntressIncidentList() {
               </tr>
             </thead>
             <tbody className="divide-y">
-              {loading ? (
+              {waiting ? (
                 <tr>
                   <td
                     colSpan={7}
@@ -365,7 +387,7 @@ export default function HuntressIncidentList() {
           </table>
         }
         cards={
-          loading ? (
+          waiting ? (
             <DataCard>
               <p className="inline-flex items-center justify-center gap-2 py-2 text-center text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -422,6 +444,20 @@ export default function HuntressIncidentList() {
             ))
           )
         }
+      />
+      )}
+      <ListPager
+        page={page}
+        pageSize={pageSize}
+        pageSizes={PAGE_SIZES}
+        total={total}
+        pageRowCount={incidents.length}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+        testId="huntress-pages"
       />
     </div>
   );

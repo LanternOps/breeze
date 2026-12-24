@@ -319,6 +319,8 @@ interface DeploymentWizardProps {
    * them whichever mode is active.
    */
   initialDeviceIds?: string[];
+  /** A package that was edited while the wizard is open: its new name and vendor. */
+  changedPackage?: { id: string; name: string; vendor: string };
   /**
    * Invoked when the user clicks "View deployment" on the success card. Hosts
    * that embed the wizard (SoftwareCatalog's modal) close the modal and switch
@@ -343,6 +345,7 @@ function parseFleetResult(data: unknown): FleetCreateResult {
 export default function DeploymentWizard({
   initialCatalogId,
   initialCatalogName,
+  changedPackage,
   initialDeviceIds,
   onViewDeployment,
   onViewFleetRequest,
@@ -381,7 +384,13 @@ export default function DeploymentWizard({
   // `deployments` array; length is 1 for the common, unsplit case).
   const [deploymentCount, setDeploymentCount] = useState(1);
   const [query, setQuery] = useState("");
-  const [softwareOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
+  const [readOptions, setSoftwareOptions] = useState<SoftwareOption[]>([]);
+  // Laid over whatever was read: a list asked for before the change can answer after it.
+  const softwareOptions = useMemo(() => {
+    if (!changedPackage) return readOptions;
+    const { id, name, vendor } = changedPackage;
+    return readOptions.map((item) => (item.id === id ? { ...item, name, vendor } : item));
+  }, [readOptions, changedPackage]);
   const [deviceSearch, setDeviceSearch] = useState("");
   const [selectedSoftwareId, setSelectedSoftwareId] = useState<string>("");
   const selectedSoftwareIdRef = useRef(selectedSoftwareId);

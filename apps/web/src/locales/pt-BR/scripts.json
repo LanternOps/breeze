@@ -139,7 +139,6 @@
         "label": "Parar e notificar",
         "description": "Se uma ação não puder ser iniciada em um dispositivo, as ações restantes não serão executadas nesse dispositivo e o canal abaixo será avisado.",
         "alsoNotified": "Também notificados:",
-        "unknownChannel": "Canal desconhecido ({{id}})",
         "removeChannel": "Parar de notificar {{name}}"
       },
       "meaning": "Só conta como falha uma ação que não pode ser iniciada ou enviada; uma ação ignorada por causa de uma janela de manutenção, de um sistema incompatível ou de uma versão já atual não conta, e o que uma ação faz depois no dispositivo não interrompe nada e não notifica ninguém."
@@ -225,7 +224,13 @@
     "groupsTargetEmpty": "Selecione pelo menos um grupo de dispositivos ou altere o alvo para Todos os dispositivos ou um filtro avançado antes de salvar.",
     "channels": {
       "loadFailed": "Não foi possível carregar os canais de notificação."
-    }
+    },
+    "lists": {
+      "reading": "Lendo mais itens: {{shown}} de {{total}} até agora.",
+      "failedPart": "Só foi possível ler {{shown}} de {{total}} itens. Os demais não são oferecidos aqui.",
+      "changed": "A lista mudou durante a leitura. Pode faltar um item."
+    },
+    "notInList": "{{name}} (não está na lista)"
   },
   "automationList": {
     "elevated": "Privilégios elevados",
@@ -255,6 +260,17 @@
       "lastRun": "Última execução"
     },
     "empty": "Nenhuma automação encontrada. Tente ajustar a busca ou os filtros.",
+    "read": {
+      "reading": "Lendo os jobs: {{read}} de {{total}} até agora.",
+      "limit": "Os {{read}} jobs alterados mais recentemente, de {{total}}. A busca, as abas e os filtros procuram só nestes.",
+      "monitors": "{{count}} deles pertencem a um monitor e não aparecem aqui.",
+      "monitors_one": "{{count}} deles pertence a um monitor e não aparece aqui.",
+      "monitors_other": "{{count}} deles pertencem a um monitor e não aparecem aqui.",
+      "failed": "Só foi possível ler {{read}} de {{total}} jobs. A busca, as abas e os filtros procuram só nestes.",
+      "changed": "A lista mudou durante a leitura. Pode faltar um job.",
+      "emptySoFar": "Nenhum resultado nos {{read}} jobs lidos até agora. O restante ainda está sendo lido.",
+      "emptyPart": "Nenhum resultado nos {{read}} jobs lidos. Pode haver um nos demais."
+    },
     "partnerWideTitle": "Automação em todo o parceiro — aplica-se a todas as organizações",
     "allOrgs": "Todo o parceiro",
     "managedByAgent": "Gerenciada por um agente de IA",
@@ -407,6 +423,11 @@
       "delete": "Falha ao excluir automação"
     },
     "loading": "Carregando automações...",
+    "refreshFailed": "Não foi possível ler a lista de novo. Ela mostra os jobs como estavam antes.",
+    "link": {
+      "missing": "O job deste link não está aqui. Ele foi excluído, pertence a um monitor ou você não tem acesso a ele.",
+      "failed": "Não foi possível ler o job deste link."
+    },
     "title": "Jobs",
     "description": "Automações agendadas, sob demanda, por webhook e por evento.",
     "actions": {
@@ -520,7 +541,7 @@
     "relativeTime": {
       "yesterday": "Ontem {{time}}"
     },
-    "searchPlaceholder": "Pesquisar...",
+    "searchPlaceholder": "Buscar nesta página…",
     "filters": {
       "allStatus": "Todos os status",
       "allTime": "Todo o período",
@@ -547,7 +568,6 @@
       "queuedOffline": "Na fila — dispositivo offline",
       "queuedAwaitingPickup": "Na fila — aguardando retirada"
     },
-    "summary": "{{shown}} de {{total}}",
     "headers": {
       "script": "Script",
       "started": "Iniciado",
@@ -555,16 +575,16 @@
       "exitCode": "Código de saída"
     },
     "empty": "Nenhuma execução encontrada. Tente ajustar os filtros.",
+    "pageOnly": {
+      "note": "A busca, o período, a ordenação e “Interrompendo” consideram só as {{count}} execuções desta página: {{shown}} exibidas. Os demais status são procurados em todas as execuções.",
+      "empty": "Nenhuma execução desta página corresponde. Pode haver uma nas outras páginas."
+    },
     "actions": {
       "viewDetails": "Ver detalhes",
       "stop": "Interromper",
       "forceStop": "Interromper imediatamente",
       "confirmStopTitle": "Interromper esta execução?",
       "confirmStopMessage": "O Breeze pedirá ao dispositivo que interrompa {{script}}. Isso pode levar alguns segundos — “Interromper imediatamente” pula o período de tolerância e encerra o processo na hora."
-    },
-    "pagination": {
-      "showing": "Mostrando {{start}} a {{end}} de {{total}}",
-      "page": "Página {{page}} de {{total}}"
     },
     "errors": {
       "noLongerCancellable": "Esta execução já foi concluída e não pode mais ser interrompida.",

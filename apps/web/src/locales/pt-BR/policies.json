@@ -27,16 +27,25 @@
       "complianceStatus": "Status de conformidade",
       "perDeviceEvaluationOfThisPolicyS": "Avaliação por dispositivo das regras de conformidade desta política (reavaliada automaticamente).",
       "coverageNote": "Os números são os últimos resultados das regras atuais da política. Um dispositivo que saiu da política mantém aqui o seu último resultado.",
+      "coverageMspOwnRules": "Esta política é gerenciada pelo MSP: os números abrangem os dispositivos que você pode ver aqui. Os dispositivos das políticas que herdam estas regras também contam.",
+      "coverageMspInheritedRules": "Esta política é gerenciada pelo MSP: os números abrangem os dispositivos que você pode ver aqui. As regras são herdadas: os dispositivos da política pai e das outras políticas que as herdam também contam.",
+      "noRulesTitle": "Esta política não tem regras de conformidade",
+      "noRulesDescription": "Adicione regras no recurso Conformidade desta política. Os resultados aparecerão aqui.",
+      "notEvaluatedTitle": "Nada avaliado ainda",
+      "notEvaluatedDescription": "Atribua esta política a dispositivos se ela ainda não se aplica a nenhum. Os resultados aparecem aqui após a próxima avaliação deles.",
+      "noneHereTitle": "Nenhum resultado nos dispositivos que você pode ver aqui",
+      "noneHereDescription": "Atribua esta política a eles se ela ainda não se aplica. Os resultados aparecem aqui após a próxima avaliação deles.",
+      "statuses": {
+        "compliant": "Em conformidade",
+        "non_compliant": "Não conforme",
+        "pending": "Pendente",
+        "error": "Erro"
+      },
       "total": "Total",
-      "compliant": "Em conformidade",
-      "nonCompliant": "Não conforme",
       "check": "Verificação",
       "lastChecked": "Última verificação",
-      "noComplianceResultsYetAssignThisPolicy": "Ainda não há resultados de conformidade. Atribua esta política a dispositivos e adicione regras de conformidade; o status aparecerá após a próxima avaliação.",
-      "summary": "A lista mostra os primeiros {{shown}} de {{total}} resultados. Os números abrangem todos os resultados.",
       "notCollectedProbeLimit": "Não coletado (limite de sondagens)",
-      "notCollectedProbeLimitHint": "A lista de sondagens de conformidade desta organização está cheia, então pelo menos uma verificação aqui não é coletada. Ela não é avaliada, alertada nem corrigida até que a lista tenha espaço.",
-      "notAvailableForMspManagedPolicy": "O status de conformidade não está disponível aqui para uma política gerenciada pelo MSP. Para ver os resultados de um dispositivo para esta política, abra a guia Conformidade do dispositivo."
+      "notCollectedProbeLimitHint": "A lista de sondagens de conformidade desta organização está cheia, então pelo menos uma verificação aqui não é coletada. Ela não é avaliada, alertada nem corrigida até que a lista tenha espaço."
     },
     "configPolicyDetailPage": {
       "archived": "Arquivada",
@@ -1964,6 +1973,22 @@
       "issueScriptsRequireSingleOs": "Os scripts de instalação exigem exatamente um sistema operacional de destino.",
       "issueScriptTooLarge": "Cada script de instalação deve ter 64 KiB ou menos.",
       "issueArgsUnsupportedForFileType": "Os argumentos de instalação silenciosa não são compatíveis com este tipo de instalador."
+    },
+    "editPackageDialog": {
+      "title": "Editar pacote",
+      "editNamed": "Editar {{name}}",
+      "sharedByAll": "Todas as organizações compartilham este pacote. A alteração vale para cada uma.",
+      "noCategory": "Sem categoria",
+      "nameHint": "Os fluxos comparam este nome com o software instalado. Enquanto nenhum software instalado tiver o novo nome, um fluxo instala o pacote novamente a cada execução.",
+      "website": "Site",
+      "icon": "Endereço do ícone",
+      "iconHint": "Fica salvo com o pacote. A biblioteca ainda não mostra o ícone.",
+      "managed": "Pacote gerenciado",
+      "managedHint": "Uma marcação para os seus registros. Não instala nem atualiza nada.",
+      "addressInvalid": "Digite um endereço que comece com https:// ou http://",
+      "addressCannotBeRemoved": "O endereço pode ser alterado, mas não removido.",
+      "saved": "“{{name}}” salvo",
+      "failed": "Falha ao salvar o pacote"
     },
     "builtinPackageDetail": {
       "website": "site",

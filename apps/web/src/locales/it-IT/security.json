@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Decisioni recenti",
       "empty": "Nessuna richiesta decisa ancora.",
-      "amongNewest_one": "Nella richiesta più recente",
-      "amongNewest_other": "Tra le {{count}} richieste più recenti",
-      "noneAmongNewest_one": "La richiesta più recente non è ancora stata decisa.",
-      "noneAmongNewest_other": "Nessuna delle {{count}} richieste più recenti è ancora stata decisa."
+      "newest": "{{count}} decisioni recenti, prima l’ultima",
+      "partFailed": "Non è stato possibile leggere alcune decisioni, quindi qui possono mancarne di più recenti."
     },
     "expires": {
       "expired": "scaduta"
@@ -2081,6 +2079,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baseline",
+    "searchPlaceholder": "Cerca nome della baseline...",
     "actions": {
       "newBaseline": "Nuova baseline",
       "edit": "Modifica",
@@ -2181,6 +2180,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediation",
+    "searchPlaceholder": "Cerca controllo, dispositivo o baseline...",
     "tooltip": "Correzioni automatiche per controlli CIS falliti. Ognuna deve essere approvata prima dell'esecuzione sul dispositivo di destinazione.",
     "filters": {
       "allStatuses": "Tutti gli stati",
@@ -2983,9 +2983,5 @@
     "secretHidden": "nascosto (segreto)",
     "variableWithheld": "impostato dalla variabile del tenant",
     "stale": "Questa richiesta non corrisponde più al suggerimento, al suo script o a un valore letto. Approvarla non ne consentirà l’avvio; chiedi una nuova richiesta."
-  },
-  "cisHardeningListCap": {
-    "notice": "Vengono mostrate {{shown}} righe su {{total}}.",
-    "searchHint": "La ricerca e l’ordine riguardano solo queste righe."
   }
 }

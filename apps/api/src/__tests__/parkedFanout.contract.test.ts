@@ -512,6 +512,7 @@ const EXEMPT: Record<string, string> = {
   'services/agentOwnDeviceRow.ts': 'stale callers (#8318 §6.4): reads (bound, locked) and updates, and after a 0-row read or update re-reads, the ONE device row the agent-authenticated caller owns (by id + agent_id); selects no targets. Its callers include the workloads ingest (services/workloads/ingest.ts), which reads its device row only through it',
   'services/workloads/view.ts': 'derived: keyed on a single deviceId from already-authorized callers',
   'services/workloads/settings.ts': 'derived: resolves policy settings for a single deviceId supplied by already-authorized callers (the calling agent\'s heartbeat/ingest, the device view); selects no work',
+  'services/timeSync/fleetDomains.ts': 'derived: the domains of the time report; every read carries fleetScope (services/timeSync/fleet.ts), which has notParkedDeviceCondition; selects no work',
   'services/timeSync/exports.ts':'derived: daily rows only for the device ids iterateFleetTimeRows already selected with notParkedDeviceCondition',
   'services/agentEditionAutoMigrate.ts': 'agent self-service: runs only from the calling device\'s own heartbeat, after the parked early return (routes/agents/heartbeat.ts isPreAssignment, so a parked device never reaches it); the sibling query only looks for an already-dispatched canary in the same org and selects no work',
   'services/helperPermissions.ts': 'agent self-service: runs on the helper route for the calling device\'s own id',

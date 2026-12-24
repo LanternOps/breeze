@@ -27,16 +27,25 @@
       "complianceStatus": "Statut de conformité",
       "perDeviceEvaluationOfThisPolicyS": "Évaluation par appareil des règles de conformité de cette politique (réévaluée automatiquement).",
       "coverageNote": "Les chiffres sont les derniers résultats des règles actuelles de la politique. Un appareil qui n’est plus visé par la politique garde ici son dernier résultat.",
+      "coverageMspOwnRules": "Cette politique est gérée par le MSP : les chiffres portent sur les appareils que vous pouvez voir ici. Les appareils des politiques qui héritent de ces règles comptent aussi.",
+      "coverageMspInheritedRules": "Cette politique est gérée par le MSP : les chiffres portent sur les appareils que vous pouvez voir ici. Les règles sont héritées : les appareils de la politique parente et des autres politiques qui en héritent comptent aussi.",
+      "noRulesTitle": "Cette politique n’a aucune règle de conformité",
+      "noRulesDescription": "Ajoutez des règles dans la fonction Conformité de cette politique. Leurs résultats s’afficheront ici.",
+      "notEvaluatedTitle": "Rien n’a encore été évalué",
+      "notEvaluatedDescription": "Attribuez cette politique à des appareils si elle n’en vise encore aucun. Les résultats s’affichent ici après leur prochaine évaluation.",
+      "noneHereTitle": "Aucun résultat pour les appareils que vous pouvez voir ici",
+      "noneHereDescription": "Attribuez-leur cette politique si elle ne les vise pas encore. Les résultats s’affichent ici après leur prochaine évaluation.",
+      "statuses": {
+        "compliant": "Conforme",
+        "non_compliant": "Non conforme",
+        "pending": "En attente",
+        "error": "Erreur"
+      },
       "total": "Total",
-      "compliant": "Conformes",
-      "nonCompliant": "Non conforme",
       "check": "Vérifié",
       "lastChecked": "Dernière vérification",
-      "noComplianceResultsYetAssignThisPolicy": "Aucun résultat de conformité pour l’instant. Attribuer cette politique aux dispositifs et ajouter des règles de conformité ; Le statut apparaît après la prochaine évaluation.",
-      "summary": "La liste affiche les {{shown}} premiers résultats sur {{total}}. Les chiffres portent sur tous les résultats.",
       "notCollectedProbeLimit": "Non collecté (limite de sondes)",
-      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place.",
-      "notAvailableForMspManagedPolicy": "Le statut de conformité n'est pas disponible ici pour une politique gérée par le MSP. Pour voir les résultats d'un appareil pour cette politique, ouvrez l'onglet Conformité de l'appareil."
+      "notCollectedProbeLimitHint": "La liste des sondes de conformité de cette organisation est pleine : au moins une vérification ici n'est pas collectée. Elle n'est ni évaluée, ni signalée, ni corrigée tant que la liste n'a pas de place."
     },
     "configPolicyDetailPage": {
       "archived": "Archivé",
@@ -1964,6 +1973,22 @@
       "issueScriptsRequireSingleOs": "Les scripts d’installation nécessitent exactement un système d’exploitation cible.",
       "issueScriptTooLarge": "Chaque script d’installation doit faire 64 KiB ou moins.",
       "issueArgsUnsupportedForFileType": "Les arguments d’installation silencieuse ne sont pas pris en charge pour ce type d’installateur."
+    },
+    "editPackageDialog": {
+      "title": "Modifier le paquet",
+      "editNamed": "Modifier {{name}}",
+      "sharedByAll": "Toutes les organisations partagent ce paquet. La modification s’applique à chacune.",
+      "noCategory": "Aucune catégorie",
+      "nameHint": "Les flux comparent ce nom aux logiciels installés. Tant qu’aucun logiciel installé ne porte le nouveau nom, un flux réinstalle le paquet à chaque exécution.",
+      "website": "Site Web",
+      "icon": "Adresse de l’icône",
+      "iconHint": "Conservée avec le paquet. La bibliothèque n’affiche pas encore l’icône.",
+      "managed": "Paquet géré",
+      "managedHint": "Une marque pour vos dossiers. Elle n’installe et ne met à jour rien.",
+      "addressInvalid": "Entrez une adresse qui commence par https:// ou http://",
+      "addressCannotBeRemoved": "L’adresse peut être modifiée, mais pas supprimée.",
+      "saved": "« {{name}} » enregistré",
+      "failed": "Échec de l’enregistrement du paquet"
     },
     "builtinPackageDetail": {
       "website": "Site web",
