@@ -54,12 +54,12 @@ type Readiness = {
   riskFactors: RiskFactor[];
 };
 
-const statusConfig: Record<VerificationStatus, { icon: typeof CheckCircle2; color: string; label: string }> = {
-  pending: { icon: Clock, color: 'text-warning', label: 'Pending' },
-  running: { icon: Loader2, color: 'text-primary', label: 'Running' },
-  passed: { icon: CheckCircle2, color: 'text-success', label: 'Passed' },
-  failed: { icon: XCircle, color: 'text-destructive', label: 'Failed' },
-  partial: { icon: AlertTriangle, color: 'text-warning', label: 'Partial' },
+const statusConfig: Record<VerificationStatus, { icon: typeof CheckCircle2; color: string }> = {
+  pending: { icon: Clock, color: 'text-warning' },
+  running: { icon: Loader2, color: 'text-primary' },
+  passed: { icon: CheckCircle2, color: 'text-success' },
+  failed: { icon: XCircle, color: 'text-destructive' },
+  partial: { icon: AlertTriangle, color: 'text-warning' },
 };
 
 const severityColors: Record<string, string> = {
@@ -387,7 +387,7 @@ export default function BackupVerificationTab({
                           <Icon
                             className={`h-3.5 w-3.5 ${v.status === 'running' ? 'animate-spin' : ''}`}
                           />
-                          {cfg.label}
+                          {t(/* i18n-dynamic */ `recordStatus.${statusConfig[v.status] ? v.status : 'failed'}`)}
                         </span>
                         {v.details && Boolean((v.details as Record<string, unknown>).simulated) && (
                           <span className="ml-1 inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground border border-border">

@@ -815,7 +815,7 @@ describe('DeviceActions — "Don\'t suspend BitLocker this time" (#13204)', () =
 
     await openPower(user, /^shut ?down$/i);
     expect(box()).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Shutdown' }));
+    await user.click(screen.getByRole('button', { name: 'Shut down' }));
     expect(onAction.mock.calls[0]).toEqual(['shutdown', onlineDevice]);
   });
 

@@ -37,13 +37,6 @@ const STATUS_STYLES: Record<string, string> = {
   error: "bg-destructive/15 text-destructive border-destructive/30",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  compliant: "Compliant",
-  non_compliant: "Non-compliant",
-  pending: "Pending",
-  error: "Error",
-};
-
 function formatTimestamp(value: string | null, timezone?: string): string {
   if (!value) return "—";
   return formatDateTime(value, { timeZone: timezone });
@@ -206,7 +199,7 @@ export default function DeviceComplianceTab({
                     className="text-sm hover:bg-muted/30"
                   >
                     <td className="px-4 py-3 font-medium">
-                      {row.configItemName ?? "Compliance rule"}
+                      {row.configItemName ?? t("recordWords.compliance.rule")}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -218,7 +211,7 @@ export default function DeviceComplianceTab({
                               "bg-muted text-muted-foreground border-border"
                             }`}
                           >
-                            {STATUS_LABELS[row.status] ?? row.status}
+                            {t(/* i18n-dynamic */ `recordWords.compliance.${row.status}`, { defaultValue: row.status })}
                           </span>
                         )}
                         {probeLimit ? (

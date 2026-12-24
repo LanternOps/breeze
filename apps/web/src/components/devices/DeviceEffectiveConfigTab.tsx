@@ -31,8 +31,10 @@ import type { ConfigFeatureType } from "@breeze/shared";
 
 import { friendlyFetchError } from "../../lib/utils";
 import { useRecordFetch } from "@/hooks/useRecordOrg";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
+import { formatDate } from "@/lib/dateTimeFormat";
 import { configFeatureLabel, configTargetLevelLabel } from "../configurationPolicies/configPolicyLabels";
 import { useJwtClaims } from "../../lib/authScope";
 import EffectiveContainmentSummary from "./EffectiveContainmentSummary";
@@ -212,22 +214,47 @@ function orderSummaryEntries(
   return [...picked, ...entries.filter(([key]) => !pickedSet.has(key))];
 }
 
+/** The words the policy editors store as a setting's value; anything else is shown as stored. */
+const SETTING_WORDS = new Set([
+  "daily", "weekly", "monthly", "once", "never", "always", "if_required", "maintenance_window",
+  "manual", "interval", "info", "warning", "error", "critical", "monitor", "auto",
+]);
+/** A name somebody typed can equal one of those words. */
+const FREE_TEXT_SETTINGS = new Set(["name", "title", "description"]);
+
+function settingName(key: string, t: TFunction): string {
+  return t(/* i18n-dynamic */ `deviceEffectiveConfigTab.settingName.${key}`, {
+    // A setting without a name of its own: its key, readable.
+    defaultValue: key.replace(/_/g, " ").replace(/([A-Z])/g, " $1").replace(/^\s/, "").toLowerCase(),
+  });
+}
+
+function yesNo(value: boolean, t: TFunction): string {
+  return value ? t("deviceEffectiveConfigTab.settingValue.yes") : t("deviceEffectiveConfigTab.settingValue.no");
+}
+
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/** "sat" as the operator's language shortens it. 2026-02-01 was a Sunday. */
+function weekdayName(day: string): string {
+  const index = WEEKDAYS.indexOf(day.toLowerCase());
+  return index < 0 ? day : formatDate(new Date(Date.UTC(2026, 1, 1 + index)), { weekday: "short", timeZone: "UTC" });
+}
+
 function summarizeSettings(
   settings: Record<string, unknown> | null,
+  t: TFunction,
   pickedKeys?: readonly string[],
 ): SettingsSummaryItem[] {
   if (!settings || Object.keys(settings).length === 0) return [];
   const items: SettingsSummaryItem[] = [];
   for (const [key, value] of orderSummaryEntries(settings, pickedKeys)) {
     if (value === null || value === undefined) continue;
-    // Format key from camelCase/snake_case to readable
-    const label = key
-      .replace(/_/g, " ")
-      .replace(/([A-Z])/g, " $1")
-      .replace(/^\s/, "")
-      .toLowerCase();
+    const label = settingName(key, t);
     if (typeof value === "boolean") {
-      items.push({ label, value: value ? "yes" : "no" });
+      items.push({ label, value: yesNo(value, t) });
+    } else if (typeof value === "string" && SETTING_WORDS.has(value) && !FREE_TEXT_SETTINGS.has(key)) {
+      items.push({ label, value: t(/* i18n-dynamic */ `deviceEffectiveConfigTab.settingValue.${value}`) });
     } else if (typeof value === "string" || typeof value === "number") {
       // Values render verbatim — never CSS-title-cased. A raw id/UUID (e.g.
       // destinationConfigId) must not have its hyphen-delimited segments
@@ -236,7 +263,7 @@ function summarizeSettings(
     } else if (Array.isArray(value)) {
       items.push({
         label,
-        value: `${value.length} item${value.length !== 1 ? "s" : ""}`,
+        value: t("deviceEffectiveConfigTab.settingValue.items", { count: value.length }),
       });
     }
     if (items.length >= 4) break; // limit to 4 summary lines
@@ -259,22 +286,24 @@ const PATCH_UNUSED_APPROVAL_KEYS = new Set([
 
 // #11281: the generic dump showed the schema "version" and no schedule or vendors.
 // State what the policy does: whether it is on, when it runs, and for which vendors.
-function summarizeOemUpdates(settings: Record<string, unknown> | null): SettingsSummaryItem[] {
+function summarizeOemUpdates(settings: Record<string, unknown> | null, t: TFunction): SettingsSummaryItem[] {
   if (!settings) return [];
   const items: SettingsSummaryItem[] = [];
   if (typeof settings.enabled === "boolean") {
-    items.push({ label: "enabled", value: settings.enabled ? "yes" : "no" });
+    items.push({ label: settingName("enabled", t), value: yesNo(settings.enabled, t) });
   }
   const schedule = settings.schedule;
   if (schedule && typeof schedule === "object") {
     const { weekOfMonth, dayOfWeek, windowStart, windowHours } = schedule as Record<string, unknown>;
     if (typeof weekOfMonth === "string" && typeof dayOfWeek === "string") {
-      const when = `${weekOfMonth} ${dayOfWeek}`;
-      const window =
-        typeof windowStart === "string" && typeof windowHours === "number"
-          ? `, ${windowStart}, ${windowHours} h window`
-          : "";
-      items.push({ label: "schedule", value: `${when}${window}` });
+      const day = weekdayName(dayOfWeek);
+      const when = t(/* i18n-dynamic */ `deviceEffectiveConfigTab.settingValue.week.${weekOfMonth}`, { day, defaultValue: `${weekOfMonth} ${day}` });
+      items.push({
+        label: settingName("schedule", t),
+        value: typeof windowStart === "string" && typeof windowHours === "number"
+          ? t("deviceEffectiveConfigTab.settingValue.window", { when, start: windowStart, hours: windowHours })
+          : when,
+      });
     }
   }
   const vendors = settings.vendors;
@@ -282,7 +311,7 @@ function summarizeOemUpdates(settings: Record<string, unknown> | null): Settings
     const enabled = Object.entries(vendors as Record<string, unknown>)
       .filter(([, v]) => !!v && typeof v === "object" && (v as { enabled?: unknown }).enabled === true)
       .map(([lane]) => OEM_VENDOR_NAMES[lane as OemLane] ?? lane);
-    items.push({ label: "vendors", value: enabled.length > 0 ? enabled.join(", ") : "none enabled" });
+    items.push({ label: settingName("vendors", t), value: enabled.length > 0 ? enabled.join(", ") : t("deviceEffectiveConfigTab.settingValue.noneEnabled") });
   }
   return items;
 }
@@ -292,13 +321,13 @@ function summarizeOemUpdates(settings: Record<string, unknown> | null): Settings
 // summarize differently without pushing timezone out of the four slots. The
 // separate day keys are dropped; the one the recurrence does not read would
 // only mislead.
-function withMaintenanceDay(settings: Record<string, unknown> | null): Record<string, unknown> | null {
+function withMaintenanceDay(settings: Record<string, unknown> | null, t: TFunction): Record<string, unknown> | null {
   if (!settings) return settings;
   const { dayOfWeek, dayOfMonth, ...rest } = settings;
   if (rest.recurrence === "weekly" && typeof dayOfWeek === "string") {
-    rest.recurrence = `weekly on ${dayOfWeek}`;
+    rest.recurrence = t("deviceEffectiveConfigTab.settingValue.weeklyOn", { day: weekdayName(dayOfWeek) });
   } else if (rest.recurrence === "monthly" && typeof dayOfMonth === "number") {
-    rest.recurrence = `monthly on day ${dayOfMonth}`;
+    rest.recurrence = t("deviceEffectiveConfigTab.settingValue.monthlyOn", { day: dayOfMonth });
   }
   return rest;
 }
@@ -307,20 +336,21 @@ function summarizeFeatureSettings(
   featureType: FeatureType,
   feature: ResolvedFeature,
   approvalItem: (ringLinked: boolean) => SettingsSummaryItem,
+  t: TFunction,
 ): SettingsSummaryItem[] {
-  if (featureType === "oem_updates") return summarizeOemUpdates(feature.inlineSettings);
+  if (featureType === "oem_updates") return summarizeOemUpdates(feature.inlineSettings, t);
   const pickedKeys = FEATURE_SUMMARY_KEYS[featureType];
   if (featureType === "maintenance") {
-    return summarizeSettings(withMaintenanceDay(feature.inlineSettings), pickedKeys);
+    return summarizeSettings(withMaintenanceDay(feature.inlineSettings, t), t, pickedKeys);
   }
-  if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, pickedKeys);
+  if (featureType !== "patch") return summarizeSettings(feature.inlineSettings, t, pickedKeys);
   const settings = feature.inlineSettings;
   const hasSettings = !!settings && Object.keys(settings).length > 0;
   if (!hasSettings && !feature.featurePolicyId) return [];
   const remaining = Object.fromEntries(
     Object.entries(settings ?? {}).filter(([key]) => !PATCH_UNUSED_APPROVAL_KEYS.has(key)),
   );
-  return [approvalItem(!!feature.featurePolicyId), ...summarizeSettings(remaining, pickedKeys)].slice(0, 4);
+  return [approvalItem(!!feature.featurePolicyId), ...summarizeSettings(remaining, t, pickedKeys)].slice(0, 4);
 }
 
 /**
@@ -494,14 +524,8 @@ export default function DeviceEffectiveConfigTab({
             {t("deviceEffectiveConfigTab.effectiveConfiguration")}
           </h3>
           <p className="text-sm text-muted-foreground">
-            {t("deviceEffectiveConfigTab.resolvedConfigurationFrom")}{" "}
-            {assignedChain.length} {t("deviceEffectiveConfigTab.assigned")}{" "}
-            {assignedChain.length === 1
-              ? t("deviceEffectiveConfigTab.policy")
-              : t("deviceEffectiveConfigTab.policies")}{" "}
-            · {enforcedTypes.length}{" "}
-            {t("deviceEffectiveConfigTab.enforcedFeature")}
-            {enforcedTypes.length !== 1 ? t("deviceEffectiveConfigTab.s") : ""}
+            {t("deviceEffectiveConfigTab.summaryPolicies", { count: assignedChain.length })}{" "}
+            · {t("deviceEffectiveConfigTab.summaryFeatures", { count: enforcedTypes.length })}
           </p>
         </div>
         <button
@@ -552,7 +576,7 @@ export default function DeviceEffectiveConfigTab({
                   value: ringLinked
                     ? t("deviceEffectiveConfigTab.patchApproval.byRing")
                     : t("deviceEffectiveConfigTab.patchApproval.manualOnly"),
-                }));
+                }), t);
 
             return (
               <div

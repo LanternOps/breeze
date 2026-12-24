@@ -155,6 +155,21 @@ describe('MoveDeviceOrgDialog (device move-org step-up D5)', () => {
     expect(mintMock).not.toHaveBeenCalled();
   });
 
+  it('confirms the code with Enter once it is complete, and calls a wrong code a wrong code', async () => {
+    moveMock.mockRejectedValueOnce(stepUpDenial);
+    mintMock.mockRejectedValueOnce(Object.assign(new Error('Invalid credentials'), { responseCode: 'mfa_proof_invalid' }));
+    renderDialog();
+    await chooseTarget();
+    await userEvent.click(screen.getByTestId('move-org-submit'));
+    const code = await screen.findByTestId('move-org-stepup-code');
+    await userEvent.type(code, '12345{Enter}');
+    expect(mintMock).not.toHaveBeenCalled();
+    await userEvent.type(code, '6{Enter}');
+    expect(mintMock).toHaveBeenCalledWith(expect.objectContaining({ reauth: { method: 'totp', code: '123456' } }));
+    expect(await screen.findByTestId('move-org-error')).toHaveTextContent('This code is wrong.');
+    expect(screen.queryByText('Invalid credentials')).toBeNull();
+  });
+
   it('mints against the SAME canonical resource it submitted, then resubmits carrying the grant', async () => {
     moveMock.mockRejectedValueOnce(stepUpDenial).mockResolvedValueOnce({ success: true, device: null });
     mintMock.mockResolvedValueOnce('grant-1');

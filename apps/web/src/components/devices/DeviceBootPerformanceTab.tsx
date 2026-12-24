@@ -26,6 +26,7 @@ import { fetchWithAuth } from "../../stores/auth";
 import { usePermissions } from "../../lib/permissions";
 import { formatNumber } from "@/lib/i18n/format";
 import { formatBytes, friendlyFetchError } from "../../lib/utils";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import "../../lib/i18n";
 
@@ -95,17 +96,10 @@ function getImpactBadgeClass(score: number | null): string {
   return "bg-emerald-500/20 text-emerald-700 border-emerald-500/40";
 }
 
-function formatStartupType(type: string): string {
-  const map: Record<string, string> = {
-    registry: "Registry",
-    folder: "Startup Folder",
-    service: "Service",
-    scheduled_task: "Scheduled Task",
-    launchd: "LaunchD",
-    systemd: "Systemd",
-    login_item: "Login Item",
-  };
-  return map[type] ?? type;
+function formatStartupType(type: string, t: TFunction): string {
+  if (type === "launchd") return "launchd";
+  if (type === "systemd") return "systemd";
+  return t(/* i18n-dynamic */ `recordWords.startup.${type}`, { defaultValue: type });
 }
 
 export default function DeviceBootPerformanceTab({
@@ -493,7 +487,7 @@ export default function DeviceBootPerformanceTab({
                   }
                   formatter={(value) => [
                     formatBootTime(typeof value === "number" ? value : Number(value)),
-                    "Total Boot Time",
+                    t("recordWords.totalBootTime"),
                   ]}
                 />
                 <Legend />
@@ -503,7 +497,7 @@ export default function DeviceBootPerformanceTab({
                   stroke="#a855f7"
                   strokeWidth={2}
                   dot={{ r: 3 }}
-                  name="Total Boot Time"
+                  name={t("recordWords.totalBootTime")}
                 />
               </LineChart>
             )}
@@ -604,7 +598,7 @@ export default function DeviceBootPerformanceTab({
                       )}
                     </td>
                     <td className="py-2.5 pr-4 text-muted-foreground">
-                      {formatStartupType(item.type)}
+                      {formatStartupType(item.type, t)}
                     </td>
                     <td className="py-2.5 pr-4">
                       <span
@@ -760,7 +754,7 @@ function BootHistoryRow({
                   <div className="flex items-center gap-3">
                     <span className="font-medium">{item.name}</span>
                     <span className="text-muted-foreground">
-                      {formatStartupType(item.type)}
+                      {formatStartupType(item.type, t)}
                     </span>
                   </div>
                   <div className="flex items-center gap-4 text-muted-foreground">

@@ -339,7 +339,7 @@ function DeviceDetailPageInner({ deviceId }: DeviceDetailPageProps) {
           },
           // #9026: one name — the leaf matches the h1; hostname on hover.
           {
-            label: device.displayName || device.hostname || "Device",
+            label: device.displayName || device.hostname || t("deviceRecord.object"),
             title: device.hostname || undefined,
           },
         ]}

@@ -649,6 +649,18 @@ describe('RemoteTerminal hostname prop lifecycle (#4152)', () => {
     expect(terminalLifecycle.disposeCallCount).toBe(0);
   });
 
+  it('names the device only once its name is known', async () => {
+    const from = terminalLines.length;
+    const { rerender } = render(<RemoteTerminal deviceId="device-1" deviceHostname="" />);
+    await waitFor(() => expect(MockWebSocket.instances).toHaveLength(1), { timeout: 2000 });
+    const written = () => terminalLines.slice(from).join('|');
+    expect(written()).toContain('Connecting...');
+    expect(written()).not.toContain('Connecting to');
+
+    rerender(<RemoteTerminal deviceId="device-1" deviceHostname="workstation-42" />);
+    await waitFor(() => expect(written()).toContain('Connecting to workstation-42...'));
+  });
+
   it('does not drop an active connection when deviceHostname flips after connect', async () => {
     const { rerender } = render(
       <RemoteTerminal deviceId="device-1" deviceHostname="Loading device..." />,

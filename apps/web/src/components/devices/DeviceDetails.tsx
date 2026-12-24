@@ -40,6 +40,7 @@ import {
   Bot,
 } from "lucide-react";
 import { formatPercent } from "@/lib/i18n/format";
+import { formatLastSeen } from "@/lib/formatTime";
 import { formatUptime } from "../../lib/utils";
 import type { Device, DeviceStatus } from "./deviceTypes";
 import { formatDate, formatDateTime } from "@/lib/dateTimeFormat";
@@ -204,23 +205,6 @@ export function metricsAreCurrent(
   if (!sampledAt) return false;
   const at = Date.parse(sampledAt);
   return Number.isFinite(at) && now - at <= METRIC_SAMPLE_FRESH_MS;
-}
-
-function formatLastSeen(dateString: string, timezone?: string): string {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return dateString;
-
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-
-  if (diffMins < 1) return "Just now";
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return formatDate(date, timezone ? { timeZone: timezone } : undefined);
 }
 
 const VALID_TABS: CoreTab[] = [

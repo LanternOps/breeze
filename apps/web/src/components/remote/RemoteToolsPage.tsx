@@ -43,6 +43,8 @@ import { maturityForOs } from '@/lib/maturityForOs';
 type RemoteToolsPageProps = {
   deviceId: string;
   deviceName: string;
+  /** `deviceName` is a text to show until the device has been read, not its name. */
+  deviceNamePending?: boolean;
   deviceOs: 'windows' | 'macos' | 'linux' | 'darwin';
   initialTab?: ToolTab;
   onClose?: () => void;
@@ -366,6 +368,7 @@ async function deviceWrite(unverified: string, write: () => Promise<unknown>): P
 export default function RemoteToolsPage({
   deviceId,
   deviceName,
+  deviceNamePending = false,
   deviceOs,
   initialTab = 'processes',
   onClose,
@@ -1268,7 +1271,7 @@ export default function RemoteToolsPage({
         {activeTab === 'terminal' && (
           <RemoteTerminal
             deviceId={deviceId}
-            deviceHostname={resolvedDeviceName}
+            deviceHostname={deviceNamePending && resolvedDeviceName === deviceName ? '' : resolvedDeviceName}
             // Without this the terminal's only failure report went nowhere: it
             // calls onError and, before #4152, did nothing else — so a dead
             // terminal was indistinguishable from an idle one. The in-pane

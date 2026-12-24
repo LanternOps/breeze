@@ -312,7 +312,7 @@ function SingleChangeSiteDialog(props: SingleChangeSiteProps) {
               {t("changeSiteModal.moving")}{" "}
             </>
           ) : (
-            "Move device"
+            t("changeSiteModal.moveDevice")
           )}
         </button>
       </div>

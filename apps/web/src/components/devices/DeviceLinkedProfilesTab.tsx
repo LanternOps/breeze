@@ -133,12 +133,12 @@ export default function DeviceLinkedProfilesTab({
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ removeDeviceIds: [deviceId] }),
           }),
-        errorFallback: "Could not unlink this device",
-        successMessage: "Device unlinked",
+        errorFallback: t("recordWords.linked.unlinkFailed"),
+        successMessage: t("recordWords.linked.unlinked"),
       });
       await load();
     } catch (err) {
-      handleActionError(err, "Could not unlink this device");
+      handleActionError(err, t("recordWords.linked.unlinkFailed"));
     } finally {
       setBusy(false);
     }
@@ -153,12 +153,12 @@ export default function DeviceLinkedProfilesTab({
           fetchWithAuth(`/devices/link-groups/${group.id}`, {
             method: "DELETE",
           }),
-        errorFallback: "Could not remove the link",
-        successMessage: "Link removed",
+        errorFallback: t("recordWords.linked.removeFailed"),
+        successMessage: t("recordWords.linked.removed"),
       });
       await load();
     } catch (err) {
-      handleActionError(err, "Could not remove the link");
+      handleActionError(err, t("recordWords.linked.removeFailed"));
     } finally {
       setBusy(false);
       // Close on FAILURE as well as success. runAction surfaces the failure as a
@@ -230,9 +230,7 @@ export default function DeviceLinkedProfilesTab({
           {t("deviceLinkedProfilesTab.toGroupThemWhenOnlyOne")}{" "}
         </p>
         <p className="mt-2 max-w-prose text-sm text-muted-foreground">
-          For a virtualization host and its guest VMs, choose
-          <span className="font-medium"> Link as VM host + guests</span> instead — the guests nest under
-          the host server&apos;s row in the device list while remaining fully managed endpoints.
+          {t("recordWords.linked.vmHostHint", { action: t("deviceListV2.actions.linkVmHost") })}
         </p>
       </div>
     );

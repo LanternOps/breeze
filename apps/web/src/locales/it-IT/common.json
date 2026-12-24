@@ -3492,5 +3492,8 @@
     },
     "incidentObject": "incidente di sicurezza",
     "siteObject": "sede"
+  },
+  "stepUp": {
+    "codeWrong": "Questo codice è errato. Ogni codice vale una sola volta: attenda il successivo nell’app di autenticazione e riprovi."
   }
 }

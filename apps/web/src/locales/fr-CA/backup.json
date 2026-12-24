@@ -395,7 +395,6 @@
     "lastBackupCompletedWithWarnings": "Dernière sauvegarde terminée avec des avertissements",
     "warningLabel": "Avertissement",
     "lastBackupCompletedWithErrors": "Dernière sauvegarde terminée avec des erreurs",
-    "writer": "Écrivain",
     "state": "État",
     "noVssWriterDetailsWereReportedForThe": "Aucun détail de l’auteur VSS n’a été rapporté pour la dernière sauvegarde.",
     "restorePoints": "Points de restauration",
@@ -462,7 +461,35 @@
         "mssql": "Sauvegarde SQL Server",
         "hyperv": "Sauvegarde Hyper-V"
       }
-    }
+    },
+    "protectionWords": {
+      "legalHoldProvider": "Conservation légale + immuabilité du fournisseur",
+      "legalHoldApp": "Conservation légale + immuabilité de l’application",
+      "provider": "Immuabilité du fournisseur",
+      "app": "Immuabilité de l’application",
+      "application": "Immuabilité de l’application",
+      "standard": "Conservation standard",
+      "fromPolicy": "Héritée de la stratégie de sauvegarde",
+      "manually": "Appliquée manuellement",
+      "worm": "WORM appliqué par le fournisseur",
+      "appCleanup": "Protection contre le nettoyage dans l’application",
+      "providerLock": "Verrou du fournisseur",
+      "appLock": "Verrou de l’application",
+      "working": "En cours...",
+      "applyHold": "Appliquer la conservation légale",
+      "extend": "Prolonger l’immuabilité",
+      "apply": "Appliquer l’immuabilité",
+      "holdApplied": "Conservation légale appliquée au point de restauration sélectionné.",
+      "holdReleased": "Conservation légale levée pour le point de restauration sélectionné.",
+      "immutabilityApplied": "Immuabilité appliquée au point de restauration sélectionné : {{kind}}.",
+      "immutabilityExtended": "Immuabilité prolongée pour le point de restauration sélectionné : {{kind}}.",
+      "immutabilityReleased": "Immuabilité de l’application levée pour le point de restauration sélectionné.",
+      "updateFailed": "Impossible de modifier la protection du point de restauration"
+    },
+    "cancelJobFailed": "Impossible d’annuler la tâche",
+    "noJobsYet": "Aucune tâche pour le moment. La première sauvegarde s’exécutera à la prochaine heure planifiée.",
+    "noJobs": "Aucune tâche enregistrée.",
+    "writer": "Écrivain"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Chargement de l’état du coffre...",
@@ -1747,5 +1774,21 @@
     "confirmVm": "La première restauration a peut-être déjà été exécutée ou est encore en cours. Une seconde crée à nouveau la machine virtuelle ou son fichier de disque et peut écraser ce que la première a écrit.",
     "confirm": "Autoriser une autre restauration",
     "waiting": "En attente de la réponse pour la restauration de {{device}} lancée le {{time}}. D’ici là, aucune autre restauration ne peut être lancée ici."
+  },
+  "recordStatus": {
+    "checkpointed": "Point de contrôle enregistré",
+    "completed": "Terminée",
+    "running": "En cours",
+    "failed": "Échouée",
+    "partial": "Partielle",
+    "completed_with_errors": "Terminée avec des erreurs",
+    "pending": "En attente",
+    "cancelled": "Annulée",
+    "passed": "Réussie",
+    "syncing": "Synchronisation en cours",
+    "never": "Jamais synchronisé",
+    "stable": "État stable",
+    "waiting": "En attente",
+    "unknown": "Inconnu"
   }
 }

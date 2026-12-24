@@ -4,7 +4,8 @@ import { AlertTriangle, ArrowRightLeft } from 'lucide-react';
 import { Dialog } from '../shared/Dialog';
 import { pickReauthTier, type ReauthTier } from '../settings/StepUpPrompt';
 import { discoverReauthTier } from '../../lib/reauthTier';
-import { mintStepUpGrant, StepUpMintError } from '../../lib/mfaStepUp';
+import { mintStepUpGrant } from '../../lib/mfaStepUp';
+import { stepUpErrorMessage } from '../../lib/stepUpErrorMessage';
 import { discoverDeviceMoveSsoProviders, mintDeviceMoveSsoGrant, type DeviceMoveSsoProvider } from '../../lib/deviceMoveSsoStepUp';
 import { fetchAllSites } from '@/lib/fetchAllSites';
 import { fetchWithAuth } from '../../stores/auth';
@@ -244,7 +245,7 @@ export default function MoveDeviceOrgDialog({
         }
       } catch (err) {
         if (!isLive() || ssoAbort.current?.signal.aborted) return;
-        setError(err instanceof StepUpMintError || err instanceof Error ? err.message : t('moveDeviceOrgDialog.genericError'));
+        setError(stepUpErrorMessage(t, err, !ssoProviderId && tier !== 'passkey', t('moveDeviceOrgDialog.genericError')));
         return;
       }
     }
@@ -531,6 +532,11 @@ export default function MoveDeviceOrgDialog({
                     maxLength={6}
                     value={code}
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      if (canSubmit) void handleSubmit();
+                    }}
                     disabled={submitting}
                     className="h-10 w-full rounded-md border bg-background px-3 text-sm"
                   />

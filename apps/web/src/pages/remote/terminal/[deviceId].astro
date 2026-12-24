@@ -21,6 +21,7 @@ const locale = Astro.locals.locale;
     <RemoteToolsPage
       deviceId={deviceId!}
       deviceName={tServer(locale, 'remoteTerminalPage.loadingDeviceName')}
+      deviceNamePending
       deviceOs="windows"
       initialTab="terminal"
       showClose={true}

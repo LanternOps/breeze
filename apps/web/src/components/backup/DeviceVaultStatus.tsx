@@ -45,11 +45,11 @@ function pickDeviceVault(list: unknown[]): DeviceVault | null {
   return best;
 }
 
-const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: string; label: string }> = {
-  syncing: { icon: RefreshCw, className: 'text-primary bg-primary/10', label: 'Syncing' },
-  completed: { icon: CheckCircle2, className: 'text-success bg-success/10', label: 'Completed' },
-  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10', label: 'Failed' },
-  never: { icon: Clock, className: 'text-muted-foreground bg-muted', label: 'Never synced' },
+const statusConfig: Record<VaultStatus, { icon: typeof CheckCircle2; className: string }> = {
+  syncing: { icon: RefreshCw, className: 'text-primary bg-primary/10' },
+  completed: { icon: CheckCircle2, className: 'text-success bg-success/10' },
+  failed: { icon: XCircle, className: 'text-destructive bg-destructive/10' },
+  never: { icon: Clock, className: 'text-muted-foreground bg-muted' },
 };
 
 // The server writes lastSyncStatus as one of completed/ok/success, failed/error,
@@ -272,7 +272,7 @@ export default function DeviceVaultStatus({ deviceId }: { deviceId: string }) {
           <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">{t('deviceVaultStatus.status')}</p>
           <span className={cn('mt-0.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium', sCfg.className)}>
             <StatusIcon className={cn('h-3 w-3', normalizedStatus === 'syncing' && 'animate-spin')} />
-            {sCfg.label}
+            {t(/* i18n-dynamic */ `recordStatus.${normalizedStatus}`)}
           </span>
         </div>
       </div>

@@ -3492,5 +3492,8 @@
     },
     "incidentObject": "security incident",
     "siteObject": "site"
+  },
+  "stepUp": {
+    "codeWrong": "This code is wrong. Each code works once, so wait for the next one in your authenticator app and try again."
   }
 }

@@ -44,8 +44,8 @@ const severityStyles: Record<string, string> = {
 
 type ActionableItem = { id: string; title: string; status: string };
 
-function formatDateTime(value?: string, timezone?: string) {
-  if (!value) return "Not reported";
+function formatDateTime(value: string | undefined, timezone: string | undefined, missing: string) {
+  if (!value) return missing;
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
@@ -261,7 +261,7 @@ export default function DeviceAlertHistory({
               "bg-muted/40 text-muted-foreground border-muted";
             const alertId = alert.id;
             const status = (alert.status || "").toLowerCase();
-            const title = alert.title || alert.summary || alert.message || "Alert reported";
+            const title = alert.title || alert.summary || alert.message || t("recordWords.alertReported");
             const actionable: ActionableItem | null = alertId
               ? { id: alertId, title, status }
               : null;
@@ -297,6 +297,7 @@ export default function DeviceAlertHistory({
                       {formatDateTime(
                         alert.createdAt || alert.timestamp,
                         effectiveTimezone,
+                        t("recordWords.notReported"),
                       )}
                     </p>
                     {alertId && (
@@ -319,7 +320,7 @@ export default function DeviceAlertHistory({
                     <span
                       className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium ${badgeStyle}`}
                     >
-                      {severity}
+                      {t(/* i18n-dynamic */ `recordWords.severity.${severity}`, { defaultValue: severity })}
                     </span>
                   </div>
                 </div>

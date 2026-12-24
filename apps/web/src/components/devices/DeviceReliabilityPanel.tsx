@@ -738,7 +738,7 @@ export default function DeviceReliabilityPanel({ deviceId }: DeviceReliabilityPa
                   <span data-testid="reliability-uptime-window">{t('deviceReliabilityPanel.uptimeWindow', { days: OFFENDER_WINDOW_DAYS })}</span>
                   {youngDevice && (
                     <HelpTooltip
-                      text={t('deviceReliabilityPanel.youngDeviceTooltip', { age: ageDays, days: OFFENDER_WINDOW_DAYS })}
+                      text={t('deviceReliabilityPanel.youngDeviceTooltip', { count: ageDays, days: OFFENDER_WINDOW_DAYS })}
                     />
                   )}
                 </div>

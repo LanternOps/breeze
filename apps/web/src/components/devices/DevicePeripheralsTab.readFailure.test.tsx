@@ -7,7 +7,7 @@ vi.mock('../../stores/auth', () => ({ fetchWithAuth: fetchMock }));
 
 import DevicePeripheralsTab from './DevicePeripheralsTab';
 
-const NO_EVENTS = 'No peripheral events recorded for this device.';
+const NO_EVENTS = 'No peripheral events on this device in the last 24 hours.';
 const respond = (status: number, body: unknown = {}) => new Response(JSON.stringify(body), { status });
 const events = (product: string) => ({
   data: [{ id: `e-${product}`, eventType: 'connected', peripheralType: 'storage', product, occurredAt: new Date().toISOString() }],

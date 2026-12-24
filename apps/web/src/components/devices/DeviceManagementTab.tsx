@@ -86,14 +86,6 @@ const CATEGORY_ORDER: CategoryKey[] = [
   "patchManagement",
 ];
 
-const JOIN_TYPE_LABELS: Record<JoinType, string> = {
-  hybrid_azure_ad: "Hybrid Azure AD (Entra ID + On-Prem AD)",
-  azure_ad: "Azure AD (Entra ID)",
-  on_prem_ad: "On-Premises Active Directory",
-  workplace: "Workplace Join",
-  none: "Not Joined",
-};
-
 /**
  * `IdentityStatus.source` reported by agent platforms that have no
  * directory/join detection implementation (Linux, BSD, ...). Mirrors
@@ -280,7 +272,7 @@ export default function DeviceManagementTab({
                 ? t("deviceManagementTab.identityDetectionUnsupported")
                 : // A newer agent can report a join type this build predates;
                   // fall back to the raw value rather than rendering "undefined".
-                  (JOIN_TYPE_LABELS[identity.joinType] ?? identity.joinType)}
+                  (identity.joinType === "azure_ad" ? "Azure AD (Entra ID)" : t(/* i18n-dynamic */ `recordWords.join.${identity.joinType}`, { defaultValue: identity.joinType }))}
             </span>
           </div>
 

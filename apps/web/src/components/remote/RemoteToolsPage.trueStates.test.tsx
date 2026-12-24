@@ -14,7 +14,7 @@ vi.mock('@/hooks/useEventStream', () => ({
   useEventStream: () => ({ connected: false, subscribe: vi.fn(), send: vi.fn() }),
 }));
 vi.mock('./ConnectDesktopButton', () => ({ default: () => <button type="button">connect</button> }));
-vi.mock('./RemoteTerminal', () => ({ default: () => <div data-testid="remote-terminal-stub" /> }));
+vi.mock('./RemoteTerminal', () => ({ default: ({ deviceHostname }: { deviceHostname: string }) => <div data-testid="remote-terminal-stub">[{deviceHostname}]</div> }));
 
 vi.mock('@/components/shared/Toast', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/shared/Toast')>()),
@@ -504,6 +504,17 @@ describe('RemoteToolsPage device', () => {
     expect(line.getByRole('link', { name: 'Front desk' })).toHaveAttribute('href', '/devices/device-1');
     expect(line.getByText('pc-9')).toBeInTheDocument();
     expect(line.getByText('(Windows)')).toBeInTheDocument();
+  });
+
+  it('gives the terminal no placeholder for a name', async () => {
+    let give = () => {};
+    const read = new Promise<void>((resolve) => { give = resolve; });
+    on((url) => (url.pathname === '/devices/device-1' ? read.then(() => answer({ hostname: 'pc-9', osType: 'windows' })) : undefined));
+    window.location.hash = '#terminal';
+    render(<RemoteToolsPage deviceId="device-1" deviceName="Loading device..." deviceNamePending deviceOs="windows" />);
+    expect(await screen.findByTestId('remote-terminal-stub')).toHaveTextContent(/^\[\]$/);
+    give();
+    await waitFor(() => expect(screen.getByTestId('remote-terminal-stub')).toHaveTextContent('[pc-9]'));
   });
 
   it('says that the device could not be read, and reads it again', async () => {

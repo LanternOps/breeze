@@ -395,7 +395,6 @@
     "lastBackupCompletedWithWarnings": "Ultimo backup completato con avvisi",
     "warningLabel": "Avviso",
     "lastBackupCompletedWithErrors": "Ultimo backup completato con errori",
-    "writer": "Writer",
     "state": "Stato",
     "noVssWriterDetailsWereReportedForThe": "Non sono stati riportati dettagli dei writer VSS per l'ultimo backup.",
     "restorePoints": "Punti di ripristino",
@@ -462,7 +461,35 @@
         "mssql": "Backup di SQL Server",
         "hyperv": "Backup di Hyper-V"
       }
-    }
+    },
+    "protectionWords": {
+      "legalHoldProvider": "Blocco legale + immutabilità del provider",
+      "legalHoldApp": "Blocco legale + immutabilità dell’applicazione",
+      "provider": "Immutabilità del provider",
+      "app": "Immutabilità dell’applicazione",
+      "application": "Immutabilità dell’applicazione",
+      "standard": "Conservazione standard",
+      "fromPolicy": "Ereditato dal criterio di backup",
+      "manually": "Applicato manualmente",
+      "worm": "WORM applicato dal provider",
+      "appCleanup": "Protezione dalla pulizia a livello di applicazione",
+      "providerLock": "Blocco del provider",
+      "appLock": "Blocco dell’applicazione",
+      "working": "Operazione in corso...",
+      "applyHold": "Applica blocco legale",
+      "extend": "Estendi l’immutabilità",
+      "apply": "Applica l’immutabilità",
+      "holdApplied": "Blocco legale applicato al punto di ripristino selezionato.",
+      "holdReleased": "Blocco legale rimosso dal punto di ripristino selezionato.",
+      "immutabilityApplied": "Immutabilità applicata al punto di ripristino selezionato: {{kind}}.",
+      "immutabilityExtended": "Immutabilità estesa per il punto di ripristino selezionato: {{kind}}.",
+      "immutabilityReleased": "Immutabilità dell’applicazione rimossa dal punto di ripristino selezionato.",
+      "updateFailed": "Impossibile aggiornare la protezione del punto di ripristino"
+    },
+    "cancelJobFailed": "Impossibile annullare il processo",
+    "noJobsYet": "Ancora nessun processo. Il primo backup verrà eseguito al prossimo orario pianificato.",
+    "noJobs": "Nessun processo registrato.",
+    "writer": "Writer"
   },
   "deviceVaultStatus": {
     "loadingVaultStatus": "Caricamento stato vault...",
@@ -1747,5 +1774,21 @@
     "confirmVm": "Il primo ripristino potrebbe essere già stato eseguito o essere ancora in corso. Un secondo crea un’altra volta la macchina virtuale o il suo file disco e può sovrascrivere ciò che ha scritto il primo.",
     "confirm": "Consenti un altro ripristino",
     "waiting": "In attesa della risposta per il ripristino di {{device}} avviato il {{time}}. Fino ad allora qui non è possibile avviare un altro ripristino."
+  },
+  "recordStatus": {
+    "checkpointed": "Punto di controllo salvato",
+    "completed": "Completato",
+    "running": "In corso",
+    "failed": "Non riuscito",
+    "partial": "Parziale",
+    "completed_with_errors": "Completato con errori",
+    "pending": "In attesa",
+    "cancelled": "Annullato",
+    "passed": "Superata",
+    "syncing": "Sincronizzazione in corso",
+    "never": "Mai sincronizzato",
+    "stable": "Stabile",
+    "waiting": "In attesa",
+    "unknown": "Sconosciuto"
   }
 }

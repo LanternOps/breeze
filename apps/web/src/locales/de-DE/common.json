@@ -3492,5 +3492,8 @@
     },
     "incidentObject": "Sicherheitsvorfall",
     "siteObject": "Standort"
+  },
+  "stepUp": {
+    "codeWrong": "Dieser Code ist falsch. Jeder Code gilt nur einmal. Warten Sie auf den nächsten in Ihrer Authenticator-App und versuchen Sie es erneut."
   }
 }

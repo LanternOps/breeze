@@ -190,29 +190,13 @@ export class WakeCommandError extends Error {
   }
 }
 
+const WAKE_ERRORS = new Set([
+  'NO_MACS', 'NO_SUBNET', 'IPV6_ONLY', 'NO_RELAY', 'RELAY_OVERRIDE_INVALID', 'WS_SEND_FAILED',
+  'TARGET_NOT_FOUND', 'WAKE_NOT_READY', 'WAKE_LOOKUP_FAILED',
+]);
+
 export function wakeFriendlyErrorMessage(code: string | undefined): string | null {
-  switch (code) {
-    case 'NO_MACS':
-      return 'No MAC address on file. The agent must check in at least once before Wake-on-LAN is available.';
-    case 'NO_SUBNET':
-      return 'No IPv4 record with a subnet mask in history.';
-    case 'IPV6_ONLY':
-      return 'Device only has IPv6 history. Wake-on-LAN requires IPv4.';
-    case 'NO_RELAY':
-      return 'No online peer agent at the same site and subnet to relay the packet.';
-    case 'RELAY_OVERRIDE_INVALID':
-      return 'Selected relay is not eligible (must be online and at the target’s site and subnet).';
-    case 'WS_SEND_FAILED':
-      return 'Relay agent dropped connection during dispatch. Try again.';
-    case 'TARGET_NOT_FOUND':
-      return 'Device not found.';
-    case 'WAKE_NOT_READY':
-      return 'This device’s Wake-on-LAN policy only shows wake for devices that are ready. Check the policy’s Wake-on-LAN status.';
-    case 'WAKE_LOOKUP_FAILED':
-      return 'Could not check this device’s Wake-on-LAN policy. Try again.';
-    default:
-      return null;
-  }
+  return code && WAKE_ERRORS.has(code) ? i18n.t(/* i18n-dynamic */ `devices:deviceRecord.wakeError.${code}`) : null;
 }
 
 export type WakeOutcome = 'online' | 'timeout' | 'aborted' | 'still-offline';

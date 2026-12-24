@@ -3492,5 +3492,8 @@
     },
     "incidentObject": "incidente de segurança",
     "siteObject": "site"
+  },
+  "stepUp": {
+    "codeWrong": "Este código está incorreto. Cada código vale uma única vez: aguarde o próximo no seu aplicativo autenticador e tente novamente."
   }
 }

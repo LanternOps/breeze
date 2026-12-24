@@ -47,6 +47,7 @@ import { formatOsBuild } from "./formatOsLabel";
 import DeviceTimeSection from "./time/DeviceTimeSection";
 import { derivePromptRenderer, helperInstallIssueKey } from "./promptRenderer";
 import { formatDisk, formatRam } from "./hardwareFormat";
+import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import "../../lib/i18n";
 import { formatHardwareIdentityValue } from "./hardwareIdentity";
@@ -187,17 +188,6 @@ type DeviceInfo = {
   } | null;
 };
 
-const batteryChargingStateLabels: Record<
-  NonNullable<BatteryStatus["chargingState"]>,
-  string
-> = {
-  charging: "Charging",
-  discharging: "Discharging",
-  full: "Full",
-  not_charging: "Not charging",
-  unknown: "Unknown",
-};
-
 function formatBatteryDuration(minutes: number | null | undefined): string {
   if (minutes === null || minutes === undefined) return "—";
   const h = Math.floor(minutes / 60);
@@ -228,51 +218,19 @@ function formatOsType(raw: string | null | undefined): string {
   return osTypeLabels[raw.toLowerCase()] ?? raw;
 }
 
-function formatWatchdogVersion(raw: string | null | undefined): string {
-  const version = raw?.trim();
-  return version ? version : "Not Installed";
+function formatWatchdogVersion(raw: string | null | undefined, t: TFunction): string {
+  return raw?.trim() || t("recordWords.notInstalled");
 }
 
-function formatDesktopAccessMode(
-  mode: DesktopAccessState["mode"] | undefined,
-): string {
-  switch (mode) {
-    case "user_session":
-      return "Ready After User Login";
-    case "login_window":
-      return "Ready At Login Window";
-    case "unavailable":
-      return "Unavailable";
-    default:
-      return "Unknown";
-  }
+const DESKTOP_MODES = ["user_session", "login_window", "unavailable"];
+
+function formatDesktopAccessMode(mode: DesktopAccessState["mode"] | undefined, t: TFunction): string {
+  const word = mode && DESKTOP_MODES.includes(mode) ? mode : "unknown";
+  return t(/* i18n-dynamic */ `recordWords.desktopMode.${word}`);
 }
 
-function formatDesktopAccessReason(
-  reason: DesktopAccessState["reason"] | undefined | null,
-): string {
-  switch (reason) {
-    case "missing_permission":
-      return "Missing Permission";
-    case "missing_entitlement":
-      return "Missing Entitlement";
-    case "helper_not_connected":
-      return "Helper Not Connected";
-    case "virtual_display_unavailable":
-      return "Virtual Display Unavailable";
-    case "manual_install":
-      return "Manual Install";
-    case "no_display_session":
-      return "No Display Session";
-    case "wayland_unsupported":
-      return "Wayland Unsupported";
-    case "x11_connect_failed":
-      return "X11 Connection Failed";
-    case "x11_auth_failed":
-      return "X11 Authentication Failed";
-    default:
-      return "—";
-  }
+function formatDesktopAccessReason(reason: DesktopAccessState["reason"] | undefined | null, t: TFunction): string {
+  return reason ? t(/* i18n-dynamic */ `recordWords.desktopReason.${reason}`, { defaultValue: "—" }) : "—";
 }
 
 function AssistStatusRow({
@@ -723,7 +681,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
     try {
       const response = await fetchWithAuth(`/devices/${deviceId}`);
       if (!response.ok) {
-        let detail = `Failed to fetch device details (HTTP ${response.status})`;
+        let detail = t("recordWords.role.fetchFailed", { status: response.status });
         try {
           const body = await response.json();
           if (body.error) detail = body.error;
@@ -772,8 +730,8 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             method: "PATCH",
             body: JSON.stringify({ deviceRole: selectedRole }),
           }),
-        errorFallback: "Failed to save device role",
-        successMessage: "Device role saved",
+        errorFallback: t("recordWords.role.saveFailed"),
+        successMessage: t("recordWords.role.saved"),
       });
       setInfo((prev) =>
         prev
@@ -812,7 +770,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             method: "PATCH",
             body: JSON.stringify(payload),
           }),
-        errorFallback: "Failed to save display name",
+        errorFallback: t("recordWords.displayNameSaveFailed"),
         successMessage:
           payload.displayName === null
             ? t("deviceInfoTab.displayNameCleared")
@@ -856,7 +814,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             method: "PATCH",
             body: JSON.stringify({ customFields: { [fieldKey]: editValue } }),
           }),
-        errorFallback: `Failed to save "${fieldKey}"`,
+        errorFallback: t("recordWords.customField.saveFailed", { name: fieldDefs.find((d) => d.fieldKey === fieldKey)?.name ?? fieldKey }),
         friendly: (_code, _message, body) => {
           const def = fieldDefs.find((d) => d.fieldKey === fieldKey);
           const reason = (body as { fields?: Array<{ reason?: string }> } | undefined)?.fields?.[0]?.reason;
@@ -870,7 +828,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
           });
           return text || undefined;
         },
-        successMessage: "Custom field saved",
+        successMessage: t("recordWords.customField.saved"),
       });
       setInfo((prev) =>
         prev
@@ -1087,7 +1045,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
                     info?.displayName ? "" : "text-muted-foreground italic"
                   }
                 >
-                  {info?.displayName ?? "Not set"}
+                  {info?.displayName ?? t("recordWords.notSet")}
                 </span>
                 <button
                   type="button"
@@ -1344,7 +1302,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             label={t("deviceInfoTab.chargingState")}
             value={
               info.batteryStatus.chargingState
-                ? batteryChargingStateLabels[info.batteryStatus.chargingState]
+                ? t(/* i18n-dynamic */ `recordWords.battery.${info.batteryStatus.chargingState}`)
                 : t("deviceInfoTab.text")
             }
           />
@@ -1515,7 +1473,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         ) : null}
         <InfoRow
           label={t("deviceInfoTab.watchdogVersion")}
-          value={formatWatchdogVersion(info?.watchdogVersion)}
+          value={formatWatchdogVersion(info?.watchdogVersion, t)}
         />
         <InfoRow
           label={t("deviceInfoTab.helperVersion")}
@@ -1612,7 +1570,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
         >
           <InfoRow
             label={t("deviceInfoTab.mode")}
-            value={formatDesktopAccessMode(info.desktopAccess.mode)}
+            value={formatDesktopAccessMode(info.desktopAccess.mode, t)}
           />
           <InfoRow
             label={t("deviceInfoTab.loginUiReachable")}
@@ -1645,7 +1603,7 @@ export default function DeviceInfoTab({ deviceId, onSaved, onWarrantyChanged }: 
             value={
               info.desktopAccess.reason === "unsupported_os"
                 ? t("deviceInfoTab.reasonLoginWindow")
-                : formatDesktopAccessReason(info.desktopAccess.reason)
+                : formatDesktopAccessReason(info.desktopAccess.reason, t)
             }
           />
           <InfoRow

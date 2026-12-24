@@ -35,20 +35,6 @@ const STATUS_ROLE: Record<DeviceStatus, StatusPillRole> = {
   unknown: "neutral",
 };
 
-const statusLabels: Record<DeviceStatus, string> = {
-  online: "Online",
-  offline: "Offline",
-  maintenance: "Maintenance",
-  decommissioned: "Removed",
-  quarantined: "Quarantined",
-  updating: "Updating",
-  pending: "Pending",
-  // No detail page exists for a manual asset in v1 (#4622 W04 spec), and
-  // `unknown` is only produced for unprobed network rows (#5213), so this
-  // never renders today — kept for the shared DeviceStatus exhaustiveness.
-  unknown: "Unknown",
-};
-
 export const deviceName = (device: Device): string => device.displayName || device.hostname;
 
 /** Whether `lastSeen` is a date at all ("" for a device that never reported). */
@@ -86,7 +72,7 @@ export function useDeviceHeader(
   const statusText =
     connection === "offline" && hasLastSeen(device)
       ? t("deviceDetails.offlineLastSeen", { ago: formatTimeAgo(device.lastSeen) })
-      : statusLabels[connection];
+      : t(/* i18n-dynamic */ `deviceList.statuses.full.${connection}`);
   // Beside the connection state, never instead of it: a heartbeat says "online" all through the window.
   const inMaintenance = showsMaintenance(device);
   const maintenanceUntil = inMaintenance ? maintenanceEnd(device) : null;

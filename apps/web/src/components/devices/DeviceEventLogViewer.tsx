@@ -26,6 +26,8 @@ import {
   Bot,
 } from "lucide-react";
 import { formatDateTime as formatUserDateTime } from "@/lib/dateTimeFormat";
+import { formatTimeAgo } from "@/lib/formatTime";
+import { useActivityTitle } from "./activityTitle";
 import { formatNumber } from "@/lib/i18n/format";
 import { fetchWithAuth } from "../../stores/auth";
 import { useTranslation } from "react-i18next";
@@ -61,103 +63,84 @@ type DeviceEventLogViewerProps = {
 
 const categoryConfig: Record<
   string,
-  { label: string; icon: typeof Monitor; color: string }
+  { icon: typeof Monitor; color: string }
 > = {
   device: {
-    label: "Device",
     icon: Monitor,
     color: "border-blue-500/30 bg-blue-500/10 text-blue-600",
   },
   agent: {
-    label: "Agent",
     icon: Wifi,
     color: "border-teal-500/30 bg-teal-500/10 text-teal-600",
   },
   script: {
-    label: "Script",
     icon: Terminal,
     color: "border-violet-500/30 bg-violet-500/10 text-violet-600",
   },
   patch: {
-    label: "Patch",
     icon: Package,
     color: "border-amber-500/30 bg-amber-500/10 text-amber-600",
   },
   alert: {
-    label: "Alert",
     icon: AlertTriangle,
     color: "border-red-500/30 bg-red-500/10 text-red-600",
   },
   policy: {
-    label: "Policy",
     icon: Shield,
     color: "border-indigo-500/30 bg-indigo-500/10 text-indigo-600",
   },
   deployment: {
-    label: "Deployment",
     icon: Package,
     color: "border-cyan-500/30 bg-cyan-500/10 text-cyan-600",
   },
   software: {
-    label: "Software",
     icon: Package,
     color: "border-emerald-500/30 bg-emerald-500/10 text-emerald-600",
   },
   backup: {
-    label: "Backup",
     icon: HardDrive,
     color: "border-slate-500/30 bg-slate-500/10 text-slate-600",
   },
   discovery: {
-    label: "Discovery",
     icon: Wifi,
     color: "border-sky-500/30 bg-sky-500/10 text-sky-600",
   },
   automation: {
-    label: "Automation",
     icon: Activity,
     color: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600",
   },
   maintenance: {
-    label: "Maintenance",
     icon: Wrench,
     color: "border-orange-500/30 bg-orange-500/10 text-orange-600",
   },
   monitoring: {
-    label: "Monitoring",
     icon: Activity,
     color: "border-lime-500/30 bg-lime-500/10 text-lime-600",
   },
   ai: {
-    label: "AI",
     icon: Bot,
     color: "border-purple-500/30 bg-purple-500/10 text-purple-600",
   },
   system: {
-    label: "System",
     icon: Monitor,
     color: "border-gray-500/30 bg-gray-500/10 text-gray-600",
   },
 };
 
-const resultConfig: Record<string, { label: string; dot: string; badge: string }> = {
+const resultConfig: Record<string, { dot: string; badge: string }> = {
   success: {
-    label: "Success",
     dot: "bg-green-500",
     badge: "border-green-500/30 bg-green-500/10 text-green-600",
   },
   failure: {
-    label: "Failed",
     dot: "bg-red-500",
     badge: "border-red-500/30 bg-red-500/10 text-red-600",
   },
   denied: {
-    label: "Denied",
     dot: "bg-yellow-500",
     badge: "border-yellow-500/30 bg-yellow-500/10 text-yellow-600",
   },
   dispatched: {
-    label: "Dispatched",
     dot: "bg-blue-500",
     badge: "border-blue-500/30 bg-blue-500/10 text-blue-600",
   },
@@ -166,65 +149,46 @@ const resultConfig: Record<string, { label: string; dot: string; badge: string }
 // A result outside the known enum (e.g. a value added server-side before the
 // web client catches up) must never silently render as "Success" — that's
 // the #4223 bug class. Render the raw value with neutral styling instead.
-const unknownResultConfig = (
-  result: string,
-): { label: string; dot: string; badge: string } => ({
-  label: result,
+const unknownResultConfig = {
   dot: "bg-gray-400",
   badge: "border-gray-400/30 bg-gray-400/10 text-gray-600",
-});
+};
 
 const initiatedByConfig: Record<
   string,
-  { label: string; icon: typeof User; color: string }
+  { icon: typeof User; color: string }
 > = {
   manual: {
-    label: "Manual",
     icon: User,
     color: "border-gray-400/30 bg-gray-400/10 text-gray-500",
   },
   ai: {
-    label: "AI",
     icon: Bot,
     color: "border-purple-500/30 bg-purple-500/10 text-purple-600",
   },
   automation: {
-    label: "Automation",
     icon: Activity,
     color: "border-fuchsia-500/30 bg-fuchsia-500/10 text-fuchsia-600",
   },
   policy: {
-    label: "Policy",
     icon: Shield,
     color: "border-indigo-500/30 bg-indigo-500/10 text-indigo-600",
   },
   schedule: {
-    label: "Schedule",
     icon: Clock,
     color: "border-orange-500/30 bg-orange-500/10 text-orange-600",
   },
   agent: {
-    label: "Agent",
     icon: Wifi,
     color: "border-teal-500/30 bg-teal-500/10 text-teal-600",
   },
   integration: {
-    label: "Integration",
     icon: Plug,
     color: "border-cyan-500/30 bg-cyan-500/10 text-cyan-600",
   },
 };
 
-const INITIATED_BY_OPTIONS = [
-  { value: "", label: "All sources" },
-  { value: "manual", label: "Manual" },
-  { value: "ai", label: "AI" },
-  { value: "automation", label: "Automation" },
-  { value: "policy", label: "Policy" },
-  { value: "schedule", label: "Schedule" },
-  { value: "agent", label: "Agent" },
-  { value: "integration", label: "Integration" },
-];
+const INITIATED_BY_OPTIONS = ["", "manual", "ai", "automation", "policy", "schedule", "agent", "integration"];
 
 function formatDateTime(value?: string | null, timezone?: string) {
   if (!value) return null;
@@ -240,38 +204,28 @@ function formatDateTime(value?: string | null, timezone?: string) {
   });
 }
 
-function formatRelativeTime(value?: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffMins = Math.floor(diffMs / 60000);
-  if (diffMins < 1) return "just now";
-  if (diffMins < 60) return `${diffMins}m ago`;
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return `${diffHours}h ago`;
-  const diffDays = Math.floor(diffHours / 24);
-  if (diffDays < 7) return `${diffDays}d ago`;
-  return "";
+/** Within a week; an older entry shows its date alone. */
+function recentTime(value: string): string {
+  const age = Date.now() - new Date(value).getTime();
+  return age < 7 * 24 * 60 * 60 * 1000 ? formatTimeAgo(value) : "";
 }
 
 const CATEGORY_OPTIONS = [
-  { value: "", label: "All categories" },
-  { value: "device", label: "Device" },
-  { value: "agent", label: "Agent" },
-  { value: "script", label: "Script" },
-  { value: "patch", label: "Patch" },
-  { value: "alert", label: "Alert" },
-  { value: "config_policy", label: "Policy" },
-  { value: "deployment", label: "Deployment" },
-  { value: "software", label: "Software" },
-  { value: "backup", label: "Backup" },
-  { value: "discovery", label: "Discovery" },
-  { value: "automation", label: "Automation" },
-  { value: "maintenance", label: "Maintenance" },
-  { value: "monitor", label: "Monitoring" },
-  { value: "ai", label: "AI" },
+  { value: "", word: "all" },
+  { value: "device", word: "device" },
+  { value: "agent", word: "agent" },
+  { value: "script", word: "script" },
+  { value: "patch", word: "patch" },
+  { value: "alert", word: "alert" },
+  { value: "config_policy", word: "policy" },
+  { value: "deployment", word: "deployment" },
+  { value: "software", word: "software" },
+  { value: "backup", word: "backup" },
+  { value: "discovery", word: "discovery" },
+  { value: "automation", word: "automation" },
+  { value: "maintenance", word: "maintenance" },
+  { value: "monitor", word: "monitoring" },
+  { value: "ai", word: "ai" },
 ];
 
 export default function DeviceEventLogViewer({
@@ -279,6 +233,7 @@ export default function DeviceEventLogViewer({
   timezone,
 }: DeviceEventLogViewerProps) {
   const { t } = useTranslation("devices");
+  const activityTitle = useActivityTitle();
   const [activities, setActivities] = useState<ActivityEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<LoadError | null>(null);
@@ -450,7 +405,7 @@ export default function DeviceEventLogViewer({
               >
                 {CATEGORY_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
-                    {opt.label}
+                    {t(/* i18n-dynamic */ `recordWords.category.${opt.word}`)}
                   </option>
                 ))}
               </select>
@@ -462,9 +417,9 @@ export default function DeviceEventLogViewer({
               onChange={(e) => setInitiatedByFilter(e.target.value)}
               className="h-8 rounded-md border bg-background px-2 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
             >
-              {INITIATED_BY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
+              {INITIATED_BY_OPTIONS.map((source) => (
+                <option key={source} value={source}>
+                  {t(/* i18n-dynamic */ `recordWords.source.${source || "all"}`)}
                 </option>
               ))}
             </select>
@@ -516,12 +471,15 @@ export default function DeviceEventLogViewer({
           <div className="divide-y">
             {activities.map((activity) => {
               const isExpanded = expandedId === activity.id;
-              const relTime = formatRelativeTime(activity.timestamp);
+              const relTime = recentTime(activity.timestamp);
               const rc =
                 resultConfig[activity.result] ??
-                unknownResultConfig(activity.result);
+                unknownResultConfig;
+              // A result this page does not know is shown as sent, never as "Success" (#4223).
+              const resultLabel = t(/* i18n-dynamic */ `recordWords.result.${activity.result}`, { defaultValue: activity.result });
               const cc =
                 categoryConfig[activity.category] ?? categoryConfig.system;
+              const categoryLabel = t(/* i18n-dynamic */ `recordWords.category.${categoryConfig[activity.category] ? activity.category : "system"}`);
               const CatIcon = cc.icon;
 
               return (
@@ -545,7 +503,7 @@ export default function DeviceEventLogViewer({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium leading-snug">
-                            {activity.message}
+                            {activityTitle(activity)}
                           </p>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             <span className="flex items-center gap-1">
@@ -553,7 +511,7 @@ export default function DeviceEventLogViewer({
                               {formatDateTime(
                                 activity.timestamp,
                                 effectiveTimezone,
-                              ) ?? "Unknown"}
+                              ) ?? t("recordWords.unknown")}
                               {relTime && (
                                 <span className="text-muted-foreground/60">
                                   ({relTime})
@@ -593,7 +551,7 @@ export default function DeviceEventLogViewer({
                                   className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${ib.color}`}
                                 >
                                   <IbIcon className="h-2.5 w-2.5" />
-                                  {ib.label}
+                                  {t(/* i18n-dynamic */ `recordWords.source.${activity.initiatedBy}`)}
                                 </span>
                               );
                             })()}
@@ -604,7 +562,7 @@ export default function DeviceEventLogViewer({
                             className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${cc.color}`}
                           >
                             <CatIcon className="h-2.5 w-2.5" />
-                            {cc.label}
+                            {categoryLabel}
                           </span>
 
                           {/* Result badge */}
@@ -613,7 +571,7 @@ export default function DeviceEventLogViewer({
                               data-testid={`event-log-result-badge-${activity.id}`}
                               className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium ${rc.badge}`}
                             >
-                              {rc.label}
+                              {resultLabel}
                             </span>
                           )}
 
@@ -646,9 +604,7 @@ export default function DeviceEventLogViewer({
                               <span
                                 className={`inline-block h-1.5 w-1.5 rounded-full ${rc.dot}`}
                               />
-                              <span className="capitalize">
-                                {activity.result}
-                              </span>
+                              <span>{resultLabel}</span>
                             </p>
                           </div>
                           <div>
@@ -658,7 +614,7 @@ export default function DeviceEventLogViewer({
                             <p className="mt-0.5">
                               {activity.actor.name}
                               <span className="ml-1 text-muted-foreground">
-                                ({activity.actor.type})
+                                ({t(/* i18n-dynamic */ `recordWords.actorType.${activity.actor.type}`, { defaultValue: activity.actor.type })})
                               </span>
                             </p>
                           </div>

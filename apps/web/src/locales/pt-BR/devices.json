@@ -384,8 +384,8 @@
   },
   "changeSiteModal": {
     "failedToLoadSites": "Falha ao carregar os sites",
-    "failedToChangeSite": "Falha ao alterar o site",
-    "changeSite": "Alterar site",
+    "failedToChangeSite": "Não foi possível mover o dispositivo para o site",
+    "changeSite": "Mover para site",
     "move": "Mover",
     "toADifferentSiteWithin": "para outro site em",
     "currentSite": "Site atual",
@@ -412,7 +412,8 @@
     "moveDevices_one": "Mover {{count}} dispositivo",
     "moveDevices_other": "Mover {{count}} dispositivos",
     "bulkPolicyNote": "Mover altera as políticas de configuração, as janelas de manutenção, o roteamento de alertas e os relatórios do site que se aplicam a esses dispositivos. O Breeze não os moverá de volta automaticamente.",
-    "failedToMoveDevices": "Falha ao mover os dispositivos"
+    "failedToMoveDevices": "Falha ao mover os dispositivos",
+    "moveDevice": "Mover dispositivo"
   },
   "deviceActions": {
     "moreActions": "Mais ações",
@@ -884,8 +885,6 @@
     "movedToOrg": "{{hostname}} foi movido para {{orgName}}",
     "refreshAfterEditFailed": "Salvo, mas não foi possível atualizar esta página. Recarregue para ver a alteração em todos os lugares.",
     "rebootToSafeMode": "Reiniciar no modo de segurança",
-    "takenOutOf": "retirado do",
-    "putInto": "colocado em",
     "s": "s",
     "decommissionCancelled": "Remoção cancelada",
     "permanentDeleteCancelled": "Exclusão permanente cancelada",
@@ -1033,12 +1032,6 @@
     "goToConfigPolicies": "Ir para Políticas de Configuração",
     "viewBreezeDefaults": "Ver padrões do Breeze",
     "effectiveConfiguration": "Configuração efetiva",
-    "resolvedConfigurationFrom": "Configuração resultante de",
-    "assigned": "atribuída",
-    "policy": "política",
-    "policies": "políticas",
-    "enforcedFeature": "recurso obrigatório",
-    "s": "s",
     "refresh": "Atualizar",
     "from": "Origem:",
     "linkedPolicy": "Política vinculada:",
@@ -1126,6 +1119,83 @@
       "peripheralFromRestriction": "mais rígida, então a política do grupo se aplica",
       "peripheralNoRule": "Nenhuma classe de dispositivo tem uma regra, então os periféricos são permitidos.",
       "peripheralClassesUnreadable": "Não foi possível ler a regra do dispositivo por classe de dispositivo. A aba Periféricos mostra as regras que ele recebe."
+    },
+    "summaryPolicies_one": "Definida a partir de {{count}} política atribuída",
+    "summaryPolicies_other": "Definida a partir de {{count}} políticas atribuídas",
+    "summaryFeatures_one": "{{count}} recurso aplicado",
+    "summaryFeatures_other": "{{count}} recursos aplicados",
+    "settingValue": {
+      "yes": "sim",
+      "no": "não",
+      "daily": "diária",
+      "weekly": "semanal",
+      "monthly": "mensal",
+      "once": "uma vez",
+      "never": "nunca",
+      "always": "sempre",
+      "if_required": "se necessário",
+      "maintenance_window": "na janela de manutenção",
+      "manual": "manual",
+      "interval": "intervalo",
+      "info": "informação",
+      "warning": "aviso",
+      "error": "erro",
+      "critical": "crítico",
+      "monitor": "monitorar",
+      "auto": "automático",
+      "items_one": "{{count}} item",
+      "items_other": "{{count}} itens",
+      "weeklyOn": "semanal, {{day}}",
+      "monthlyOn": "mensal, dia {{day}}",
+      "window": "{{when}}, {{start}}, janela de {{hours}} h",
+      "week": {
+        "first": "primeiro {{day}}",
+        "second": "segundo {{day}}",
+        "third": "terceiro {{day}}",
+        "fourth": "quarto {{day}}",
+        "last": "último {{day}}"
+      },
+      "noneEnabled": "nenhum ativado"
+    },
+    "settingName": {
+      "enabled": "ativado",
+      "schedule": "agendamento",
+      "vendors": "fabricantes",
+      "windowStart": "início da janela",
+      "durationHours": "duração em horas",
+      "recurrence": "recorrência",
+      "timezone": "fuso horário",
+      "suppressAlerts": "suprimir alertas",
+      "scheduleFrequency": "frequência",
+      "scheduleTime": "horário",
+      "rebootPolicy": "reinicialização",
+      "sources": "origens",
+      "warnDays": "dias de aviso",
+      "criticalDays": "dias críticos",
+      "hpCmslEnabled": "HP CMSL ativado",
+      "minimumLevel": "nível mínimo",
+      "retentionDays": "dias de retenção",
+      "collectCategories": "categorias coletadas",
+      "collectionIntervalMinutes": "intervalo de coleta em minutos",
+      "backupMode": "tipo de backup",
+      "destinationConfigId": "ID do destino",
+      "paths": "caminhos",
+      "detectionClasses": "classes de detecção",
+      "scheduleType": "tipo de agendamento",
+      "intervalMinutes": "intervalo em minutos",
+      "rules": "regras",
+      "items": "itens",
+      "enforcementLevel": "nível de aplicação",
+      "checkIntervalMinutes": "intervalo de verificação em minutos",
+      "showOpenPortal": "mostrar o portal",
+      "showDeviceInfo": "mostrar informações do dispositivo",
+      "showRequestSupport": "mostrar solicitação de suporte",
+      "portalUrl": "URL do portal",
+      "lifecycleMode": "modo de inicialização",
+      "silentAccountConfig": "configuração silenciosa da conta",
+      "filesOnDemand": "arquivos sob demanda",
+      "kfmSilentOptIn": "movimentação de pastas conhecidas",
+      "kfmFolders": "pastas conhecidas"
     }
   },
   "deviceEventLogViewer": {
@@ -1172,7 +1242,6 @@
     "runTimedOut": "A limpeza ainda está em andamento. Reabra esta aba mais tarde para ver o resultado.",
     "agentUpdateRequired": "Atualize o agente deste dispositivo para a versão {{version}} ou posterior para executar limpezas do sistema.",
     "confirmTitle": "Executar a limpeza do sistema?",
-    "confirmMessage": "{{count}} ação(ões) serão executadas neste dispositivo. Algumas podem levar até 90 minutos e não podem ser desfeitas.",
     "confirmIrreversible": "Entendo que estas alterações não podem ser desfeitas.",
     "freed": "{{size}} liberados",
     "volumeFreed": "{{mount}}: {{size}} liberados",
@@ -1199,7 +1268,9 @@
       "removes_packages": "Os pacotes que não são mais necessários serão desinstalados.",
       "removes_os_rollback": "Este dispositivo não poderá mais voltar à versão anterior do Windows.",
       "removes_recovery_points": "Os instantâneos locais são excluídos. Se o disco do Time Machine não estiver conectado, este dispositivo não terá outros pontos de restauração."
-    }
+    },
+    "confirmMessage_one": "{{count}} ação será executada neste dispositivo. Ela pode levar até 90 minutos e não pode ser desfeita.",
+    "confirmMessage_other": "{{count}} ações serão executadas neste dispositivo. Algumas podem levar até 90 minutos e não podem ser desfeitas."
   },
   "deviceFilesystemTab": {
     "deviceIsOfflineScansRequireAConnectedAgent": "O dispositivo está offline. As varreduras exigem um agente conectado.",
@@ -1291,7 +1362,6 @@
     "selectionSummary": "{{count}} selecionados · {{size}}",
     "executeSelected": "Excluir selecionados ({{count}})",
     "confirmTitle": "Excluir permanentemente os alvos de limpeza",
-    "confirmMessage": "Excluir {{count}} item(ns) somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
     "confirmPathsHeading": "Primeiros {{shown}} de {{total}} caminhos",
     "confirmLabel": "Excluir permanentemente",
     "cleanupFailed": "Falha na limpeza",
@@ -1325,7 +1395,9 @@
     "previewSummary": "{{count}} candidatos · {{size}} recuperáveis",
     "historyReclaimable": "{{size}} recuperáveis",
     "filesystemScanFinished": "Análise do sistema de arquivos concluída",
-    "storageHistoryLink": "Histórico de armazenamento"
+    "storageHistoryLink": "Histórico de armazenamento",
+    "confirmMessage_one": "Excluir {{count}} item somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito.",
+    "confirmMessage_other": "Excluir {{count}} itens somando {{size}} de {{volume}}? Isso ignora a lixeira e não pode ser desfeito."
   },
   "deviceFilterToolbar": {
     "searchDevices": "Pesquisar dispositivos"
@@ -1359,12 +1431,7 @@
     "failedToDeleteGroup": "Falha ao excluir o grupo",
     "groupDeleted": "Grupo \"{{name}}\" excluído",
     "deleteNotKnown": "Nenhuma resposta chegou, então não se sabe se {{name}} foi excluído. Os grupos estão sendo lidos de novo.",
-    "billedByContracts": "Este grupo é faturado por {{count}} contrato(s): {{names}}. Remova primeiro essas linhas de contrato.",
-    "billedByContractsCount": "Este grupo é faturado por {{count}} contrato(s). Remova primeiro essas linhas de contrato.",
-    "quotedByQuotes": "Este grupo é precificado por {{count}} orçamento(s) aberto(s): {{names}}. Remova primeiro essas linhas de orçamento.",
-    "quotedByQuotesCount": "Este grupo é precificado por {{count}} orçamento(s) aberto(s). Remova primeiro essas linhas de orçamento.",
-    "reportsUsingGroup": "{{count}} relatório(s) usam este grupo:",
-    "reportSeriesUsingGroup": "{{count}} série(s) de relatórios usam este grupo:",
+    "reportSeriesUsingGroup": "Usado por séries de relatórios ({{count}}):",
     "reportUsageMore": "e mais {{count}}",
     "reportUsageNextRun": "Você ainda pode excluí-lo. Cada um falhará na próxima execução até que outro grupo seja escolhido.",
     "reportUsageUnavailable": "Não foi possível verificar quais relatórios usam este grupo.",
@@ -1374,7 +1441,6 @@
     "bulkScriptTooManyDevices": "Os grupos selecionados contêm {{count}} dispositivos; um script pode ser executado em no máximo {{max}} de uma vez. Selecione menos grupos.",
     "bulkScriptNoneQueued": "O script não foi enfileirado em nenhum dispositivo ({{reasons}}).",
     "bulkScriptPartiallyQueued": "{{admitted}} de {{total}} dispositivos enfileirados; {{refused}} não admitidos ({{reasons}}).",
-    "bulkScriptQueued": "{{script}} enfileirado em {{count}} dispositivo(s).",
     "scriptRun": {
       "question_one": "{{script}} será executado em {{count}} dispositivo. Executar como: {{context}}.",
       "question_other": "{{script}} será executado em {{count}} dispositivos. Executar como: {{context}}.",
@@ -1498,7 +1564,19 @@
       "toReview_one": "{{count}} para revisar",
       "toReview_other": "{{count}} para revisar",
       "filter": "Precisa de revisão"
-    }
+    },
+    "reportsUsingGroup_one": "{{count}} relatório usa este grupo:",
+    "reportsUsingGroup_other": "{{count}} relatórios usam este grupo:",
+    "bulkScriptQueued_one": "{{script}} na fila em {{count}} dispositivo.",
+    "bulkScriptQueued_other": "{{script}} na fila em {{count}} dispositivos.",
+    "billedByContracts_one": "Este grupo é faturado por {{count}} contrato: {{names}}. Remova primeiro essas linhas de contrato.",
+    "billedByContracts_other": "Este grupo é faturado por {{count}} contratos: {{names}}. Remova primeiro essas linhas de contrato.",
+    "billedByContractsCount_one": "Este grupo é faturado por {{count}} contrato. Remova primeiro essas linhas de contrato.",
+    "billedByContractsCount_other": "Este grupo é faturado por {{count}} contratos. Remova primeiro essas linhas de contrato.",
+    "quotedByQuotes_one": "Este grupo é precificado por {{count}} orçamento aberto: {{names}}. Remova primeiro essas linhas de orçamento.",
+    "quotedByQuotes_other": "Este grupo é precificado por {{count}} orçamentos abertos: {{names}}. Remova primeiro essas linhas de orçamento.",
+    "quotedByQuotesCount_one": "Este grupo é precificado por {{count}} orçamento aberto. Remova primeiro essas linhas de orçamento.",
+    "quotedByQuotesCount_other": "Este grupo é precificado por {{count}} orçamentos abertos. Remova primeiro essas linhas de orçamento."
   },
   "deviceHardwareInventory": {
     "failedToFetchHardwareInventory": "Falha ao buscar o inventário de hardware",
@@ -2105,8 +2183,9 @@
     },
     "confirm": {
       "install": "Instalar",
-      "message": "Colocar na fila a instalação de patches neste dispositivo (quantidade: {{count}})? Talvez seja necessário reiniciá-lo.",
-      "title": "Instalar patches pendentes"
+      "title": "Instalar patches pendentes",
+      "message_one": "Colocar na fila a instalação de {{count}} patch neste dispositivo? Pode ser necessário reiniciar.",
+      "message_other": "Colocar na fila a instalação de {{count}} patches neste dispositivo? Pode ser necessário reiniciar."
     },
     "controls": {
       "description": "Coloque na fila as verificações e instalações deste dispositivo",
@@ -2173,13 +2252,14 @@
       "installPatchQueuedDetail": "Instalação de \"{{name}}\" adicionada à fila{{dispatchSuffix}}.",
       "installQueuedForPatches": "{{label}} adicionado à fila para {{count}} patches{{commandSuffix}}{{dispatchSuffix}}.",
       "installStatusUnavailable": "Não foi possível verificar o status da instalação: a lista de patches não carregou. Atualize a página para ver o status mais recente.",
-      "installedSuccessfully": "Instalações concluídas: {{installed}}. Ainda pendentes: {{pending}}.",
       "installingPolling": "Instalando patches... Consultando atualizações.",
       "noPendingForLabel": "Nenhum patch pendente disponível para {{label}}.",
       "pendingApprovalSuffix": " (alguns patches ainda podem estar aguardando aprovação — aprove-os primeiro ou atualize a página)",
       "queueFailed": "Falha ao adicionar {{label}} à fila",
       "queued": "{{label}} adicionado à fila",
-      "queuedDetail": "{{label}} adicionado à fila{{commandSuffix}}{{dispatchSuffix}}{{jobSuffix}}."
+      "queuedDetail": "{{label}} adicionado à fila{{commandSuffix}}{{dispatchSuffix}}{{jobSuffix}}.",
+      "installedSuccessfully_one": "{{count}} patch instalado com sucesso. {{pending}} ainda pendentes.",
+      "installedSuccessfully_other": "{{count}} patches instalados com sucesso. {{pending}} ainda pendentes."
     },
     "perUserBadge": "Por usuário",
     "perUserBadgeTitle": "Instalado no perfil do usuário conectado; ainda não pode ser corrigido a partir do contexto do sistema",
@@ -2320,7 +2400,7 @@
       "read_only": "Somente leitura"
     },
     "activePolicies": "Políticas ativas",
-    "emptyEvents": "Nenhum evento de periférico registrado para este dispositivo.",
+    "emptyEvents": "Nenhum evento de periféricos neste dispositivo nas últimas 24 horas.",
     "eventsLoadFailed": "Não foi possível carregar os eventos de periféricos",
     "emptyPolicies": "Nenhuma política de periféricos ativa.",
     "policiesLoadFailed": "Não foi possível carregar as políticas de periféricos",
@@ -2331,7 +2411,7 @@
       "mounted_read_only": "Montado como somente leitura",
       "policy_override": "Substituição de política"
     },
-    "recentEvents": "Eventos recentes",
+    "recentEvents": "Eventos das últimas 24 horas",
     "summary": {
       "activePolicies": "Políticas ativas",
       "blocked24h": "Bloqueados (24h)",
@@ -2446,7 +2526,6 @@
     },
     "updated": "Atualizado em {{date}}",
     "uptimeWindow": "{{days}}d de atividade",
-    "youngDeviceTooltip": "Este dispositivo é recente (idade em dias: {{age}}), portanto as janelas de {{days}} dias abrangem apenas o período de vida dele até agora.",
     "baseline": {
       "reasons": {
         "reimaged": "Reinstalado",
@@ -2493,7 +2572,9 @@
     "eventLogLinkExact": "Ver no log de eventos",
     "eventLogLinkWindow": "Abrir log de eventos",
     "eventLogLinkTitle": "Log de eventos, {{from}} – {{to}}",
-    "eventLogLinkTitleWithSource": "Log de eventos de {{source}}, {{from}} – {{to}}"
+    "eventLogLinkTitleWithSource": "Log de eventos de {{source}}, {{from}} – {{to}}",
+    "youngDeviceTooltip_one": "Este dispositivo foi registrado há {{count}} dia, portanto as janelas de {{days}} dias abrangem apenas o período de vida dele até agora.",
+    "youngDeviceTooltip_other": "Este dispositivo foi registrado há {{count}} dias, portanto as janelas de {{days}} dias abrangem apenas o período de vida dele até agora."
   },
   "deviceScriptHistory": {
     "copyToClipboard": "Copiar para a área de transferência",
@@ -2677,7 +2758,7 @@
       "reopen": "Falha ao reabrir a vulnerabilidade",
       "scheduleRemediation": "Falha ao agendar a correção"
     },
-    "groupSummary": "{{cves}} CVEs · {{findings}} ocorrências · {{patchReady}} com patch disponível",
+    "groupSummary": "{{cves}} · {{findings}} · {{patchReady}} com patch disponível",
     "hideFindings": "Ocultar ocorrências",
     "knownExploited": "Exploração conhecida",
     "modal": {
@@ -2724,7 +2805,11 @@
       "risk": "Risco",
       "severity": "Severidade",
       "status": "Status"
-    }
+    },
+    "cveCount_one": "{{count}} vulnerabilidade CVE",
+    "cveCount_other": "{{count}} vulnerabilidades CVE",
+    "findingCount_one": "{{count}} ocorrência",
+    "findingCount_other": "{{count}} ocorrências"
   },
   "deviceWarrantyCard": {
     "checking": "Verificando",
@@ -2950,12 +3035,8 @@
       "addManualAsset": "Adicionar ativo manualmente…"
     },
     "confirmBulkCommand": {
-      "message": "{{action}} será enviado a {{count}} dispositivo(s) {{scope}}.",
-      "messageSplit": "{{action}} será enviado a {{count}} dispositivo(s) {{scope}}: {{online}} online agora · {{queued}} na fila para o próximo check-in.",
-      "messageSplitLock": "{{action}} será enviado a {{count}} dispositivo(s) {{scope}}: {{online}} online agora · {{queued}} offline. Um dispositivo offline só é bloqueado se reconectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado.",
       "scopeMulti": "em {{count}} organizações ({{orgs}})",
       "scopeSingle": "em {{org}}",
-      "title": "{{action}} em {{count}} dispositivo(s)?",
       "verbs": {
         "lock": "Bloquear",
         "maintenanceOff": "Encerrar manutenção",
@@ -2963,7 +3044,15 @@
         "reboot_safe_mode": "Reiniciar em modo de segurança",
         "shutdown": "Desligar",
         "wake": "Ativar (Wake)"
-      }
+      },
+      "title_one": "{{action}} em {{count}} dispositivo?",
+      "title_other": "{{action}} em {{count}} dispositivos?",
+      "message_one": "{{action}} será enviado a {{count}} dispositivo {{scope}}.",
+      "message_other": "{{action}} será enviado a {{count}} dispositivos {{scope}}.",
+      "messageSplit_one": "{{action}} será enviado a {{count}} dispositivo {{scope}}: {{online}} online agora · {{queued}} na fila para o próximo check-in.",
+      "messageSplit_other": "{{action}} será enviado a {{count}} dispositivos {{scope}}: {{online}} online agora · {{queued}} na fila para o próximo check-in.",
+      "messageSplitLock_one": "{{action}} será enviado a {{count}} dispositivo {{scope}}: {{online}} online agora · {{queued}} offline. Um dispositivo offline só é bloqueado se reconectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado.",
+      "messageSplitLock_other": "{{action}} será enviado a {{count}} dispositivos {{scope}}: {{online}} online agora · {{queued}} offline. Um dispositivo offline só é bloqueado se reconectar em até {{minutes}} minutos; depois disso, o bloqueio expira e nunca é executado."
     },
     "importFromRmmShort": "Importar",
     "wakeSkipReasons": {
@@ -3426,7 +3515,7 @@
           "other": "Outros"
         },
         "site": "Local",
-        "changeSite": "Alterar local…"
+        "changeSite": "Mover para site…"
       },
       "monitoring": {
         "description": "Configure a coleta SNMP e as verificações de rede.",
@@ -3762,7 +3851,6 @@
   },
   "scriptPickerModal": {
     "allCategories": "Todas as categorias",
-    "availableCount": "Scripts disponíveis: {{count}}",
     "backToList": "Voltar para a lista de scripts",
     "configureParameters": "Configurar parâmetros",
     "empty": "Nenhum script disponível",
@@ -3771,13 +3859,16 @@
       "load": "Falha ao carregar os scripts"
     },
     "generalCategory": "Geral",
-    "paramCount": "Parâmetros: {{count}}",
     "boundParamCount": "Automáticos: {{count}}",
     "runOnDevice": "Executar script em {{hostname}}",
     "runScript": "Executar script",
     "searchPlaceholder": "Pesquisar scripts...",
     "title": "Selecionar script",
-    "unnamedScript": "Script sem nome"
+    "unnamedScript": "Script sem nome",
+    "availableCount_one": "{{count}} script disponível",
+    "availableCount_other": "{{count}} scripts disponíveis",
+    "paramCount_one": "{{count}} parâmetro",
+    "paramCount_other": "{{count}} parâmetros"
   },
   "sessionPicker": {
     "titleDesktop": "Selecione uma sessão para visualizar",
@@ -5798,6 +5889,258 @@
     "actionBusy": "Outra ação ainda está sendo enviada. Tente novamente em instantes.",
     "removalPending": "Este dispositivo já está sendo removido. Use \"Desfazer\" para interromper.",
     "maintenanceUntil": "Em manutenção até {{date}}.",
-    "maintenanceReason": "Motivo: {{reason}}"
+    "maintenanceReason": "Motivo: {{reason}}",
+    "toasts": {
+      "commandSent": "{{action}}: comando enviado para {{hostname}}",
+      "homebrewFailed": "Não foi possível colocar na fila a instalação do Homebrew em {{hostname}}",
+      "homebrewQueued": "Instalação do Homebrew na fila para {{hostname}}. Ela é executada como o usuário conectado ao console.",
+      "sessionsCleared_one": "{{count}} sessão removida de {{hostname}}",
+      "sessionsCleared_other": "{{count}} sessões removidas de {{hostname}}",
+      "removed": "{{hostname}} foi removido",
+      "removeFailed": "Não foi possível remover {{hostname}}",
+      "removing": "Removendo \"{{hostname}}\"...",
+      "restored": "{{hostname}} foi restaurado",
+      "restoreFailed": "Não foi possível restaurar {{hostname}}",
+      "deleted": "{{hostname}} foi excluído permanentemente",
+      "deleting": "Excluindo permanentemente \"{{hostname}}\"...",
+      "actionFailed": "{{action}}: falha em {{hostname}}",
+      "movedToSite": "{{hostname}} foi movido para o novo site",
+      "maintenanceStarted": "Manutenção iniciada em {{hostname}}",
+      "maintenanceEnded": "Manutenção encerrada em {{hostname}}"
+    },
+    "wakeError": {
+      "NO_MACS": "Nenhum endereço MAC registrado. O agente precisa se conectar pelo menos uma vez antes de usar o Wake-on-LAN.",
+      "NO_SUBNET": "Nenhum registro IPv4 com máscara de sub-rede no histórico.",
+      "IPV6_ONLY": "O dispositivo só tem histórico IPv6. O Wake-on-LAN requer IPv4.",
+      "NO_RELAY": "Nenhum outro agente online no mesmo site e sub-rede para retransmitir o pacote.",
+      "RELAY_OVERRIDE_INVALID": "A retransmissão escolhida não é válida (deve estar online e no site e sub-rede do destino).",
+      "WS_SEND_FAILED": "O agente de retransmissão perdeu a conexão durante o envio. Tente novamente.",
+      "TARGET_NOT_FOUND": "Dispositivo não encontrado.",
+      "WAKE_NOT_READY": "A política de Wake-on-LAN deste dispositivo só permite ativar dispositivos prontos. Verifique o status de Wake-on-LAN da política.",
+      "WAKE_LOOKUP_FAILED": "Não foi possível verificar a política de Wake-on-LAN deste dispositivo. Tente novamente."
+    }
+  },
+  "recordWords": {
+    "result": {
+      "success": "Sucesso",
+      "failure": "Falhou",
+      "denied": "Negado",
+      "dispatched": "Enviado"
+    },
+    "source": {
+      "all": "Todas as origens",
+      "manual": "Manual",
+      "ai": "IA",
+      "automation": "Automação",
+      "policy": "Política",
+      "schedule": "Agendamento",
+      "agent": "Agente",
+      "integration": "Integração"
+    },
+    "category": {
+      "all": "Todas as categorias",
+      "device": "Dispositivo",
+      "agent": "Agente",
+      "script": "Script",
+      "patch": "Patch",
+      "alert": "Alerta",
+      "policy": "Política",
+      "deployment": "Implantação",
+      "software": "Software",
+      "backup": "Backup",
+      "discovery": "Descoberta",
+      "automation": "Automação",
+      "maintenance": "Manutenção",
+      "monitoring": "Monitoramento",
+      "ai": "IA",
+      "system": "Sistema"
+    },
+    "actorType": {
+      "user": "usuário",
+      "agent": "agente",
+      "system": "sistema",
+      "api_key": "chave de API"
+    },
+    "severity": {
+      "critical": "Crítico",
+      "important": "Importante",
+      "high": "Alto",
+      "moderate": "Moderado",
+      "medium": "Médio",
+      "low": "Baixo",
+      "error": "Erro",
+      "warning": "Aviso",
+      "info": "Informação",
+      "unknown": "Desconhecido"
+    },
+    "logCategory": {
+      "security": "Segurança",
+      "hardware": "Hardware",
+      "application": "Aplicativo",
+      "system": "Sistema"
+    },
+    "logSource": {
+      "security": "Segurança",
+      "system": "Sistema",
+      "application": "Aplicativo",
+      "disk": "Disco",
+      "unifiedLog": "Log unificado",
+      "crashReports": "Relatórios de falha",
+      "power": "Energia (pmset)",
+      "kernel": "Kernel"
+    },
+    "logHint": {
+      "windows": {
+        "security": "Log de eventos Windows Security (falhas de logon, mudanças de privilégio)",
+        "hardware": "Log do sistema (erros de disco, driver e WHEA)",
+        "application": "Log de aplicativos (falhas, exceções .NET, WER)",
+        "system": "Eventos de energia (desligamento, reinicialização, inicialização)"
+      },
+      "macos": {
+        "security": "Log unificado (opendirectoryd, TCC, eventos de autenticação)",
+        "hardware": "Erros do IOKit, eventos térmicos, kernel panics",
+        "application": "Relatórios de falha (arquivos .ips/.crash)",
+        "system": "Eventos de energia (suspensão, ativação, desligamento via pmset)"
+      },
+      "linux": {
+        "security": "Eventos de autenticação (sshd, PAM, sudo)",
+        "hardware": "Mensagens do kernel (E/S de disco, OOM, erros de hardware)",
+        "application": "Falhas de serviço e coredumps",
+        "system": "Eventos de inicialização, desligamento e unidades do systemd"
+      }
+    },
+    "compliance": {
+      "compliant": "Em conformidade",
+      "non_compliant": "Fora de conformidade",
+      "pending": "Pendente",
+      "error": "Erro",
+      "rule": "Regra de conformidade"
+    },
+    "battery": {
+      "charging": "Carregando",
+      "discharging": "Descarregando",
+      "full": "Cheia",
+      "not_charging": "Sem carregar",
+      "unknown": "Desconhecido"
+    },
+    "desktopMode": {
+      "user_session": "Pronto após o login do usuário",
+      "login_window": "Pronto na janela de login",
+      "unavailable": "Indisponível",
+      "unknown": "Desconhecido"
+    },
+    "desktopReason": {
+      "missing_permission": "Permissão ausente",
+      "missing_entitlement": "Entitlement ausente",
+      "helper_not_connected": "Auxiliar não conectado",
+      "virtual_display_unavailable": "Tela virtual indisponível",
+      "manual_install": "Instalação manual",
+      "no_display_session": "Nenhuma sessão gráfica",
+      "wayland_unsupported": "Wayland sem suporte",
+      "x11_connect_failed": "Falha na conexão X11",
+      "x11_auth_failed": "Falha na autenticação X11"
+    },
+    "notInstalled": "Não instalado",
+    "notReported": "Não informado",
+    "never": "Nunca",
+    "unknown": "Desconhecido",
+    "notSet": "Não definido",
+    "roleSource": {
+      "auto": "Detectado automaticamente",
+      "manual": "Definido manualmente",
+      "discovery": "Da descoberta"
+    },
+    "role": {
+      "fetchFailed": "Não foi possível carregar os detalhes do dispositivo (HTTP {{status}})",
+      "saved": "Função do dispositivo salva",
+      "saveFailed": "Não foi possível salvar a função do dispositivo"
+    },
+    "displayNameSaveFailed": "Não foi possível salvar o nome de exibição",
+    "customField": {
+      "saved": "Campo personalizado salvo",
+      "saveFailed": "Não foi possível salvar \"{{name}}\""
+    },
+    "ipAssignment": {
+      "static": "Estático",
+      "link-local": "Link-local",
+      "unknown": "Desconhecida"
+    },
+    "patchCategory": {
+      "system": "Sistema",
+      "security": "Segurança",
+      "application": "Aplicativo",
+      "definitions": "Definições",
+      "driver": "Driver",
+      "feature": "Recurso"
+    },
+    "patchSource": {
+      "third_party": "Terceiros",
+      "custom": "Personalizado"
+    },
+    "patchApproval": {
+      "declined": "Recusado"
+    },
+    "patch": {
+      "unnamed": "Patch sem nome",
+      "installedNoDate": "Instalado (data desconhecida)",
+      "installedTo": "Instalado {{from}} → {{to}}",
+      "installedVersion": "Instalado {{version}}",
+      "availableVersion": "Disponível {{version}}",
+      "installOs": "Instalar os patches pendentes do {{provider}}",
+      "scanOs": "Executar a verificação de patches do {{provider}}",
+      "installThirdParty": "Instalar os patches pendentes de terceiros",
+      "scanThirdParty": "Executar a verificação de patches de terceiros"
+    },
+    "health": {
+      "healthy": "Íntegro",
+      "warning": "Aviso",
+      "critical": "Crítico",
+      "unknown": "Desconhecido"
+    },
+    "hardware": {
+      "disk": "Disco {{number}}",
+      "adapter": "Adaptador {{number}}"
+    },
+    "startup": {
+      "registry": "Registro",
+      "folder": "Pasta de inicialização",
+      "service": "Serviço",
+      "scheduled_task": "Tarefa agendada",
+      "login_item": "Item de início"
+    },
+    "totalBootTime": "Tempo total de inicialização",
+    "join": {
+      "hybrid_azure_ad": "Azure AD híbrido (Entra ID + AD local)",
+      "on_prem_ad": "Active Directory local",
+      "workplace": "Ingresso no local de trabalho",
+      "none": "Não ingressado"
+    },
+    "metric": {
+      "ram_used": "RAM usada",
+      "disk": "Disco",
+      "disk_used": "Disco usado",
+      "disk_read": "Leitura de disco",
+      "disk_write": "Gravação em disco",
+      "net_in": "Rede de entrada",
+      "net_out": "Rede de saída",
+      "process_count": "Número de processos",
+      "process_cpu": "CPU por processo",
+      "process_ram": "RAM por processo",
+      "process_disk": "E/S de disco por processo",
+      "process_net": "E/S de rede por processo",
+      "process_count_top": "Maior número de processos"
+    },
+    "dimension": {
+      "diskBps": "E/S de disco",
+      "netBps": "E/S de rede"
+    },
+    "linked": {
+      "unlinked": "Dispositivo desvinculado",
+      "unlinkFailed": "Não foi possível desvincular este dispositivo",
+      "removed": "Vínculo removido",
+      "removeFailed": "Não foi possível remover o vínculo",
+      "vmHostHint": "Para um host de virtualização e suas VMs convidadas, escolha \"{{action}}\": os convidados ficam sob a linha do servidor host na lista de dispositivos e continuam sendo endpoints totalmente gerenciados."
+    },
+    "alertReported": "Alerta informado"
   }
 }

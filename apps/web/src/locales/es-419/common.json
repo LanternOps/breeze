@@ -3492,5 +3492,8 @@
     },
     "incidentObject": "incidente de seguridad",
     "siteObject": "sitio"
+  },
+  "stepUp": {
+    "codeWrong": "Este código es incorrecto. Cada código sirve una sola vez: espere el siguiente en su aplicación de autenticación e inténtelo de nuevo."
   }
 }
