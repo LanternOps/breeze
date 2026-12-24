@@ -131,7 +131,7 @@ describe('Scans: the history', () => {
       '/security/scans/dev-2': refuse,
     });
     render(<SecurityScanManager />);
-    expect(await screen.findByTestId('scan-history-partial-denied')).toHaveTextContent(/permission/);
+    expect(await screen.findByTestId('scan-history-partial-failure')).toHaveTextContent(/permission/);
     expect(screen.queryByTestId('scan-history-partial-retry')).toBeNull();
   });
 });
