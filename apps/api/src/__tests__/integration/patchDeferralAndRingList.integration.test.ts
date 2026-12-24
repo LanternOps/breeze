@@ -26,6 +26,7 @@ import {
 } from '../../db/schema';
 import { evaluatePatchInstallEligibility, resolveDevicePatchEvaluation } from '../../services/patchEligibility';
 import { loadPatchEvidence } from '../../services/aiAgents/patchEvidence';
+import { approvalNotDeferredSql, resolveLatestManualDecisions, selectManualDecisionRows } from '../../services/patchManualDecisions';
 import { createDevice, createIntegrationTestClient, createOrganization, createSite, type IntegrationTestClient } from './db-utils';
 import { buildUserApp } from './patchPerTenantFixtures';
 
@@ -209,6 +210,48 @@ describe('a deferred patch waits until its date', () => {
     await decide(id, 'deferred', { ringId, deferUntil: inDays(3) });
     expect((await list('/patches')).get(id)!.approvalStatus).toBe('approved');
     expect((await list(`/update-rings/${ringId}/patches`)).get(id)!.approvalStatus).toBe('deferred');
+  });
+});
+
+describe('the rule in SQL and the rule in code', () => {
+  it('decide the same for every pair of a ring\'s decision and one for all rings, in any order', async () => {
+    const [ringId, otherRing] = [await ring({ enabled: false }), await ring({ enabled: false })];
+    const now = Date.now();
+    // Each kind of row, written before, together with, and after the others. Without declines: the SQL rule is about deferrals only.
+    const kinds: Array<{ status: Decision | 'pending'; deferUntil?: Date | null }> = [
+      { status: 'approved' }, { status: 'pending' },
+      { status: 'deferred', deferUntil: null },
+      { status: 'deferred', deferUntil: new Date(now + 3_600_000) },
+      { status: 'deferred', deferUntil: new Date(now - 3_600_000) },
+    ];
+    const rows = [null, ...kinds.flatMap((kind) => [30, 20, 10].map((ago) => ({ ...kind, updatedAt: new Date(now - ago * 60_000) })))];
+    const other = [null, { status: 'approved' as const, updatedAt: new Date(now) }, { status: 'deferred' as const, deferUntil: null, updatedAt: new Date(now) }];
+    const histories = rows.flatMap((own) => rows.flatMap((all) => other.map((foreign) => ({ own, all, foreign }))));
+
+    const db = getTestDb();
+    const patchIds = (await db.insert(patches).values(histories.map(() => ({
+      source: 'microsoft' as const, externalId: `KB${randomUUID()}`, title: 'Update',
+    }))).returning({ id: patches.id })).map((row) => row.id);
+    await db.insert(patchApprovals).values(histories.flatMap(({ own, all, foreign }, i) => [
+      ...(own ? [{ ...own, ringId }] : []), ...(all ? [{ ...all, ringId: null }] : []), ...(foreign ? [{ ...foreign, ringId: otherRing }] : []),
+    ].map((row) => ({ ...row, partnerId, patchId: patchIds[i]! }))));
+
+    const say = (approved: ReadonlySet<string>) => histories.map((history, i) => ({ history, approved: approved.has(patchIds[i]!) }));
+    for (const scope of [ringId, null]) {
+      const stands = approvalNotDeferredSql(
+        { partnerId: sql`pa.partner_id`, patchId: sql`pa.patch_id`, updatedAt: sql`pa.updated_at` },
+        scope ? sql`${scope}::uuid` : null,
+      );
+      const inSql = await db.execute(sql`SELECT DISTINCT pa.patch_id FROM patch_approvals pa
+        WHERE pa.partner_id = ${partnerId} AND pa.status = 'approved'
+          AND (pa.ring_id IS NULL ${scope ? sql`OR pa.ring_id = ${scope}` : sql``}) AND ${stands}`) as unknown as Array<{ patch_id: string }>;
+      const inCode = await withDbAccessContext(
+        { scope: 'partner', orgId: null, accessibleOrgIds: [orgA, orgB], accessiblePartnerIds: [partnerId], userId: null },
+        async () => resolveLatestManualDecisions(await selectManualDecisionRows(partnerId, patchIds), { ringId: scope }),
+      );
+      expect(inCode.approved.size).toBeGreaterThan(0);
+      expect(say(new Set(inSql.map((row) => row.patch_id)))).toEqual(say(inCode.approved));
+    }
   });
 });
 

@@ -250,9 +250,9 @@ POST /patches/:id/defer
 }
 ```
 
-A deferral makes the patch wait. Until the `deferUntil` date, an update ring does not approve the patch by itself, an earlier approval in the same scope does not count, and scheduled patch jobs skip it, including jobs that were already queued. A deferral for one ring holds the patch in that ring; one made for all rings holds it everywhere. When a ring and all rings have different decisions, the newest one counts.
+A deferral makes the patch wait. Until the `deferUntil` date, an update ring does not approve the patch by itself, an older approval does not count, and a scheduled patch job skips the patch when it runs, even if the job was created before the deferral. An install that a job has already queued for an offline device is not called back: the device gets it when it reconnects (see [Offline devices](#offline-devices)), unless you cancel it in the device's **Queued actions** list. A deferral for one ring holds the patch in that ring; one made for all rings holds it everywhere. When a ring and all rings have different decisions, the newest one counts.
 
-When the date is reached, the deferral ends by itself: the ring's own rules and any earlier approval count again. To end it sooner, approve or decline the patch.
+When the date is reached, the deferral ends by itself and the ring's own rules count again. A deferral replaces an earlier decision of the same scope (the same ring, or all rings), so that decision does not come back; an older decision of the other scope counts again. To end the deferral sooner, approve or decline the patch.
 
 A deferral that was saved without a date has no end. The patch waits until somebody approves or declines it, and the list shows **Deferred until somebody decides**.
 
