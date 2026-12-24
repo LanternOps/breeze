@@ -180,13 +180,14 @@
     },
     "held": {
       "heading": "Bekletilen sürümler yüklenmez:",
+      "deferredHeading": "Ertelenen yamalar yüklenmez:",
       "item_one": "{{title}} ({{count}} cihazda)",
       "item_other": "{{title}} ({{count}} cihazda)",
       "more_one": "ve {{count}} tane daha",
       "more_other": "ve {{count}} tane daha",
-      "checking": "Bekletilen sürümler denetleniyor...",
-      "failed": "Bekletilen sürümler denetlenemedi. İş bunları dışarıda bırakır ve hangileri olduğunu belirtir.",
-      "matching": "Bekletilen sürümler yüklenmez. İş, dışarıda bıraktığı her sürümü belirtir."
+      "checking": "Bekletilen sürümler ve ertelenen yamalar denetleniyor...",
+      "failed": "Bekletilen sürümler ve ertelenen yamalar denetlenemedi. İş bunları dışarıda bırakır ve hangileri olduğunu belirtir.",
+      "matching": "Bekletilen sürümler ve ertelenen yamalar yüklenmez. İş, dışarıda bıraktığı her birini belirtir."
     }
   },
   "patchInstallHistory": {
@@ -384,7 +385,11 @@
       "title_one": "{{count}} yama onaylansın mı?",
       "title_other": "{{count}} yama onaylansın mı?",
       "ringMessage": "Onay, tüm kuruluşlarda {{ring}} halkasındaki cihazlar için geçerlidir. Ayrıca, başka bir halka yamayı reddetmiş olsa bile, iş ortağınızın altındaki her cihazda elle yüklemeye izin verir.",
-      "partnerMessage": "Onay, iş ortağınızın altındaki tüm kuruluşlar için geçerlidir. Tek bir halkadaki önceki bir reddin de yerine geçer."
+      "partnerMessage": "Onay, iş ortağınızın altındaki tüm kuruluşlar için geçerlidir. Tek bir halkadaki önceki bir reddin de yerine geçer.",
+      "deferredUntil_one": "Bu yamaların {{count}} tanesi en geç {{date}} tarihine kadar ertelendi. Onay, ertelemeyi sona erdirir.",
+      "deferredUntil_other": "Bu yamaların {{count}} tanesi en geç {{date}} tarihine kadar ertelendi. Onay, ertelemeyi sona erdirir.",
+      "deferredUndated_one": "Bu yamaların {{count}} tanesi bitiş tarihi olmadan ertelendi. Onay, ertelemeyi sona erdirir.",
+      "deferredUndated_other": "Bu yamaların {{count}} tanesi ertelendi; en az birinin bitiş tarihi yok. Onay, ertelemeyi sona erdirir."
     }
   },
   "patchesPage": {
@@ -557,7 +562,9 @@
       "agent_too_old_for_held_package": "Atlandı: bu paketin tutulan bir sürümü var ve cihazın aracısı hangi sürümü yükleyeceğini denetleyemeyecek kadar eski. Yüklemek için aracıyı güncelleyin.",
       "all_patches_held": "Atlandı: bu cihaz için onaylanan tüm güncellemeler tutuluyor veya tutulan sürümleri denetlemek için daha yeni bir aracı gerektiriyor.",
       "held_versions_changed": "Gönderimden önce iptal edildi: bu yüklemedeki bir paketin sürümü kuyruğa alındıktan sonra tutuldu. Güncel tutulan sürümleri göndermek için yüklemeyi yeniden çalıştırın.",
-      "deferred_by_decision": "Atlandı: biri bu yamayı erteledi; tarihine veya yeni bir karara kadar bekler."
+      "deferred_by_decision": "Atlandı: biri bu yamayı erteledi; tarihine veya yeni bir karara kadar bekler.",
+      "declined": "Atlandı: biri bu yamayı reddetti.",
+      "all_patches_left_out_by_decision": "Atlandı: bu cihazın tüm güncellemeleri reddedildi veya ertelendi, bu yüzden hiçbir şey yüklenmedi."
     },
     "restartHold": {
       "bitlocker_agent_too_old": "Yeniden başlatma tutuldu: aracı, BitLocker’ı askıya almak için çok eski. Aracıyı güncelleyin veya cihazı BitLocker’ı askıya almadan yeniden başlatın.",

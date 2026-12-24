@@ -472,7 +472,7 @@ export async function rearmIdempotentCommandForDelivery(input: {
   const { disposition } = await dispatchToAgent(claimed.agentId, {
     id: input.commandId,
     type: input.type,
-    payload: input.payload,
+    payload: claimed.payload ?? input.payload,
   }, claimed.recordUnder);
   if (disposition === 'delivered') return { delivered: true };
   if (disposition === 'uncertain') {
@@ -2001,10 +2001,11 @@ async function claimAndPushCommand(
     // anything the row stores only by reference, e.g. a storage
     // destination), then decryption. The refresher sees the stored
     // payload — the reference, never an inline credential.
+    const queuedPayload = claimed.payload ?? payload;
     const refreshed = await refreshClaimedPayloadForPush(
       type,
-      payload && typeof payload === 'object' && !Array.isArray(payload)
-        ? (payload as Record<string, unknown>)
+      queuedPayload && typeof queuedPayload === 'object' && !Array.isArray(queuedPayload)
+        ? (queuedPayload as Record<string, unknown>)
         : {},
       { commandId: command.id, deviceId, type, claimedAt: claimed.executedAt },
     );
