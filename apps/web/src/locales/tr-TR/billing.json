@@ -294,7 +294,8 @@
         "priceNotRepresentable": "Bu ürün için kayıtlı {{currency}} fiyatı {{currency}} para biriminde geçerli değil — katalogda düzeltin ya da katalog bağlantısını kaldırıp elle satır girin.",
         "priceSourceOrgOverride": "{{org}} için kuruluşa özel fiyat",
         "catalogUnread": "Katalog okunamadı.",
-        "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz."
+        "sitesUnread": "Konumlar okunamadı. Okunduktan sonra seçim yapabilirsiniz.",
+        "priceInvalid": "0 veya daha büyük, en fazla 2 ondalık basamaklı ve ondalık ayırıcıdan önce en fazla 10 basamaklı bir fiyat girin."
       },
       "editLine": {
         "save": "Satırı kaydet",
@@ -2069,7 +2070,8 @@
       "saveTerms": "Şartlar kaydedilemedi.",
       "updateLine": "Satır güncellenemedi.",
       "noPriceForCurrency": "Bu öğenin {{currency}} fiyatı yok. Katalogda bir fiyat ekleyin veya manuel bir hat girin.",
-      "saveLineDetail": "Zaman kayıtlarının nasıl yazdırıldığı güncellenemedi"
+      "saveLineDetail": "Zaman kayıtlarının nasıl yazdırıldığı güncellenemedi",
+      "atMostTwoDecimals": "En fazla 2 ondalık basamak kullanın."
     },
     "fields": {
       "descriptionOptional": "Açıklama (isteğe bağlı)",
@@ -2364,7 +2366,8 @@
       "fillDeposit": "Depozito ({{amount}})",
       "fillBalance": "Tüm bakiye ({{amount}})",
       "refreshFailed": "Ödemeler yeniden okunamadı. Bu liste eski olabilir.",
-      "staleBalance": "{{balance}} tutarındaki bakiye eski olabilir: bu fatura yeniden okunamadı. Ödemenin zaten kaydedilmediğinden emin olun."
+      "staleBalance": "{{balance}} tutarındaki bakiye eski olabilir: bu fatura yeniden okunamadı. Ödemenin zaten kaydedilmediğinden emin olun.",
+      "amountInvalid": "0'dan büyük, en fazla 2 ondalık basamaklı bir tutar girin."
     },
     "requestPayment": {
       "invoiceSent": "Fatura gönderildi",
@@ -2385,6 +2388,7 @@
     "terms": "Şartlar ve Koşullar",
     "void": {
       "button": "Geçersiz fatura",
+      "contractDescription": "Bu fatura bir sözleşmeyi faturalandırır. Geçersiz kılma, içindeki süreleri ve parçaları serbest bırakır, ancak sözleşmenin fatura dönemi faturalanmış olarak kalır ve bu dönem için yeni fatura oluşturulmaz. Dönemi yeniden faturalandırmak için aşağıda \"{{reissue}}\" seçeneğini belirleyin. Bu geri alınamaz.",
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "error": "Fatura geçersiz kılınamadı.",
       "reason": "Sebep",
@@ -2485,6 +2489,7 @@
       "confirm": "Faturaları kes"
     },
     "bulkVoid": {
+      "contractNote": "Bir sözleşmenin fatura dönemi faturalanmış olarak kalır. Yeniden faturalandırmak için faturayı açın ve orada \"{{reissue}}\" ile geçersiz kılın.",
       "description": "İptal etme, faturalanan işi serbest bırakır, böylece yeniden faturalandırılabilir. Bu geri alınamaz.",
       "reason": "Sebep",
       "submit": "Faturaların geçersiz olması",

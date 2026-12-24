@@ -294,7 +294,8 @@
         "priceNotRepresentable": "The saved {{currency}} price for this item is not valid in {{currency}} — correct it in the catalog, or clear the catalog link and enter a manual line.",
         "priceSourceOrgOverride": "Organization-specific price for {{org}}",
         "catalogUnread": "The catalog could not be read.",
-        "sitesUnread": "The sites could not be read. You can choose once they are."
+        "sitesUnread": "The sites could not be read. You can choose once they are.",
+        "priceInvalid": "Enter a price of 0 or more, with up to 2 decimals and at most 10 digits before the decimal point."
       },
       "editLine": {
         "save": "Save line",
@@ -2069,7 +2070,8 @@
       "saveTerms": "Could not save terms.",
       "updateLine": "Could not update line.",
       "noPriceForCurrency": "No {{currency}} price for this item. Add one in the catalog or enter a manual line.",
-      "saveLineDetail": "Couldn't update how time entries print"
+      "saveLineDetail": "Couldn't update how time entries print",
+      "atMostTwoDecimals": "Use at most 2 decimals."
     },
     "fields": {
       "descriptionOptional": "Description (optional)",
@@ -2364,7 +2366,8 @@
       "fillDeposit": "Deposit ({{amount}})",
       "fillBalance": "Full balance ({{amount}})",
       "refreshFailed": "The payments could not be read again. This list may be old.",
-      "staleBalance": "The balance of {{balance}} may be old: this invoice could not be read again. Check that the payment is not already recorded."
+      "staleBalance": "The balance of {{balance}} may be old: this invoice could not be read again. Check that the payment is not already recorded.",
+      "amountInvalid": "Enter an amount greater than 0, with up to 2 decimals."
     },
     "requestPayment": {
       "invoiceSent": "Invoice sent",
@@ -2385,6 +2388,7 @@
     "terms": "Terms & Conditions",
     "void": {
       "button": "Void invoice",
+      "contractDescription": "This invoice bills a contract. Voiding releases the time and parts on it, but the contract's billing period stays billed and no new invoice is made for it. To bill the period again, choose \"{{reissue}}\" below. This cannot be undone.",
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
       "error": "Could not void the invoice.",
       "reason": "Reason",
@@ -2485,6 +2489,7 @@
       "confirm": "Issue invoices"
     },
     "bulkVoid": {
+      "contractNote": "The billing period of a contract stays billed. To bill it again, open the invoice and void it there with \"{{reissue}}\".",
       "description": "Voiding releases billed work so it can be re-invoiced. This cannot be undone.",
       "reason": "Reason",
       "submit": "Void invoices",

@@ -863,6 +863,9 @@ export function InvoicesPage({ lockedOrgId }: InvoicesPageProps = {}) {
             <p className="mt-1 text-sm text-muted-foreground">
               {t('invoicesPage.bulkVoid.description')}
             </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t('invoicesPage.bulkVoid.contractNote', { reissue: t('invoiceDetail.void.reissue') })}
+            </p>
           </div>
           <label className="flex flex-col gap-1 text-sm">
             {t('invoicesPage.bulkVoid.reason')}

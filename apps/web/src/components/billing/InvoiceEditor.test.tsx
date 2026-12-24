@@ -73,6 +73,31 @@ describe('InvoiceEditor', () => {
     expect(screen.getByTestId('invoice-line-desc-line-1')).toHaveValue('Consulting');
   });
 
+  it('shows the tax rate as the issued invoice shows it', async () => {
+    render(<InvoiceEditor detail={draft([{ ...manualLine, taxable: true }], { taxRate: '0.08875' })} onChanged={vi.fn()} />);
+    expect(await screen.findByText('Tax (8.875%)')).toBeInTheDocument();
+  });
+
+  it('shows the inherited rate with the same decimals', async () => {
+    const detail = { ...draft([{ ...manualLine, taxable: true }], { subtotal: '100.00' }), effectiveTaxRate: '0.08875' };
+    render(<InvoiceEditor detail={detail} onChanged={vi.fn()} />);
+    expect(await screen.findByTestId('invoice-tax-inherited-hint')).toHaveTextContent('8.875%');
+  });
+
+  it('says in words that a line takes at most 2 decimals, and sends nothing', async () => {
+    render(<InvoiceEditor detail={draft([manualLine])} onChanged={vi.fn()} />);
+    const price = await screen.findByLabelText('Unit price for Consulting');
+    fireEvent.change(price, { target: { value: '10.005' } });
+    fireEvent.blur(price);
+    const qty = screen.getByLabelText('Quantity for Consulting');
+    fireEvent.change(qty, { target: { value: '1.234' } });
+    fireEvent.blur(qty);
+    expect(showToast.mock.calls.map((c) => (c[0] as { message: string }).message)).toEqual([
+      'Use at most 2 decimals.', 'Use at most 2 decimals.',
+    ]);
+    expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit)?.method === 'PATCH')).toEqual([]);
+  });
+
   describe('time entry line detail override (#8604)', () => {
     const patches = () => fetchMock.mock.calls
       .filter((c) => c[0] === '/invoices/inv-1' && (c[1] as RequestInit)?.method === 'PATCH')
@@ -257,7 +282,7 @@ describe('InvoiceEditor', () => {
 
     expect(screen.queryByTestId('invoice-tax-rate-hint')).not.toBeInTheDocument();
     const hint = screen.getByTestId('invoice-tax-inherited-hint');
-    expect(hint).toHaveTextContent('7.50%');
+    expect(hint).toHaveTextContent('7.5%');
     // Estimated tax on the $100.00 taxable basis, and the total it issues at.
     expect(hint).toHaveTextContent('$7.50');
     expect(hint).toHaveTextContent('$107.50');
