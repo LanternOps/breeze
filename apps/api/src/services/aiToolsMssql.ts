@@ -169,7 +169,7 @@ export function registerMssqlTools(aiTools: Map<string, AiTool>): void {
     deviceArgs: ['deviceId'],
     definition: {
       name: 'get_mssql_backup_status',
-      description: 'Get MSSQL backup chain status by database, including active chain metadata and latest full snapshot context.',
+      description: 'Get MSSQL backup chain status by database, with the latest full snapshot. A broken chain does not mean backups fail. On database_backup_lsn_mismatch later differentials do not build on the stored full; logs are unaffected; a new full starts a new chain.',
       input_schema: {
         type: 'object' as const,
         properties: {

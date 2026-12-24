@@ -631,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "Sonraki yedeklemelerin dayandığı bir tam yedekleme yok. Yeniden başlamak için tam yedekleme çalıştırın.",
-        "database_backup_lsn_mismatch": "Bu yedekleme, zincirin tam yedeklemesiyle eşleşmiyor. Yeniden başlamak için tam yedekleme çalıştırın."
+        "database_backup_lsn_mismatch": "Bir diferansiyel yedekleme, zincirin tam yedeklemesiyle eşleşmiyor; bu nedenle sonraki diferansiyeller ona dayanmaz. Günlük yedeklemeleri etkilenmez. Yeni bir zincir başlatmak için tam yedekleme çalıştırın."
       },
+      "fullBackupKept": "Zincirin tam yedeklemesi, bir sonraki tam yedeklemeye kadar saklanır.",
       "activeMeaning": "“Kopma kaydedilmedi”, yalnızca Breeze’in bir kopma kaydetmediği anlamına gelir. Tam yedeklemeden sonraki her yedeklemenin hâlâ saklandığı denetlenmez.",
       "inUse": "Etkin",
       "notInUse": "Etkin değil",

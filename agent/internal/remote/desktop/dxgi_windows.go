@@ -234,6 +234,9 @@ type dxgiCapturer struct {
 	// Desktop switch notification for the session layer.
 	desktopSwitchFlag atomic.Bool // set on switch, cleared by ConsumeDesktopSwitch
 	secureDesktopFlag atomic.Bool // true when on Winlogon/Screen-saver
+	// startedOnFallback: the constructor could not start DXGI and no desktop
+	// check has run since (desktopCheckSignals).
+	startedOnFallback bool
 
 	// Cross-thread cursor state: updated by the capture thread (which has the
 	// correct desktop via SetThreadDesktop), read by the cursor stream goroutine
@@ -284,9 +287,13 @@ func newDXGICapturer(config CaptureConfig, calls desktopCalls, initDXGI func(*dx
 		// desktop transitions (e.g. login after lock screen) and reinit DXGI
 		// when the desktop becomes available. A standalone gdiCapturer has no
 		// desktop switch detection and would be stuck forever.
-		// The flag first: it holds the fallback at the origin until the first
-		// checkDesktopSwitch has read which desktop this is.
-		c.secureDesktopFlag.Store(true)
+		// The flag first: it decides where the fallback starts. On the ordinary
+		// desktop that is the selected display, on any other, or when the
+		// desktop cannot be read, the origin. Windows also refuses DXGI for a
+		// display that another capturer still duplicates, as after a choice of
+		// the display that is already shown.
+		c.secureDesktopFlag.Store(!onOrdinaryDesktop())
+		c.startedOnFallback = true
 		c.setGDIFallbackLocked(c.newGDIFallbackLocked())
 		return c
 	}

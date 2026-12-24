@@ -631,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "Il n’existe aucune sauvegarde complète sur laquelle s’appuient les sauvegardes suivantes. Lancez une sauvegarde complète pour repartir.",
-        "database_backup_lsn_mismatch": "Cette sauvegarde ne correspond pas à la sauvegarde complète de la chaîne. Lancez une sauvegarde complète pour repartir."
+        "database_backup_lsn_mismatch": "Une sauvegarde différentielle ne correspond pas à la sauvegarde complète de la chaîne : les différentielles suivantes ne s’appuient donc pas sur elle. Les sauvegardes de journal ne sont pas concernées. Lancez une sauvegarde complète pour démarrer une nouvelle chaîne."
       },
+      "fullBackupKept": "La sauvegarde complète de la chaîne est conservée jusqu’à la prochaine sauvegarde complète.",
       "activeMeaning": "« Aucune rupture enregistrée » signifie seulement que Breeze n’a enregistré aucune rupture. La présence de chaque sauvegarde effectuée depuis la complète n’est pas vérifiée.",
       "inUse": "Active",
       "notInUse": "Non active",

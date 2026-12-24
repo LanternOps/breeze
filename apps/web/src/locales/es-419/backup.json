@@ -631,8 +631,9 @@
       },
       "continuity": {
         "missing_full_backup": "No hay una copia de seguridad completa en la que se basen las posteriores. Ejecute una copia completa para empezar de nuevo.",
-        "database_backup_lsn_mismatch": "Esta copia de seguridad no corresponde a la copia completa de la cadena. Ejecute una copia completa para empezar de nuevo."
+        "database_backup_lsn_mismatch": "Una copia diferencial no corresponde a la copia completa de la cadena, por lo que las diferenciales posteriores no se basan en ella. Las copias de registro no se ven afectadas. Ejecute una copia completa para iniciar una cadena nueva."
       },
+      "fullBackupKept": "La copia completa de la cadena se conserva hasta la siguiente copia completa.",
       "activeMeaning": "“Sin interrupciones registradas” solo significa que Breeze no registró ninguna interrupción. No comprueba que cada copia posterior a la completa siga almacenada.",
       "inUse": "Activa",
       "notInUse": "No activa",
