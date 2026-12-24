@@ -139,6 +139,12 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1194.0
         version: 3.1197.0
+      '@breeze/ext-cipp':
+        specifier: workspace:*
+        version: link:../../ee/cipp
+      '@breeze/ext-hudu':
+        specifier: workspace:*
+        version: link:../../ee/hudu
       '@breeze/ext-workspace':
         specifier: workspace:*
         version: link:../../ee/workspace

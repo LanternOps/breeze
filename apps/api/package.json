@@ -70,6 +70,8 @@
     "@aws-sdk/lib-storage": "^3.1100.0",
     "@aws-sdk/s3-request-presigner": "^3.1194.0",
     "@breeze/ext-workspace": "workspace:*",
+    "@breeze/ext-cipp": "workspace:*",
+    "@breeze/ext-hudu": "workspace:*",
     "@breeze/extension-sdk": "workspace:*",
     "@breeze/shared": "workspace:*",
     "@elastic/elasticsearch": "^9.5.1",
