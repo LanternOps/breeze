@@ -8,7 +8,7 @@ import {
   type TenantVariableOwnerScope,
   type UpdateTenantVariableInput
 } from '@breeze/shared';
-import { db } from '../db';
+import { db, withDbTransactionIfHeld } from '../db';
 import { organizations, scripts, tenantVariables, type TenantVariableRow } from '../db/schema';
 import type { AuthContext } from '../middleware/auth';
 import { columnAad, encryptedColumnRegistry, type EncryptedColumnSpec } from './encryptedColumnRegistry';
@@ -287,7 +287,7 @@ export async function createTenantVariable(
   const id = randomUUID();
 
   try {
-    const [row] = await db
+    const [row] = await withDbTransactionIfHeld(() => db
       .insert(tenantVariables)
       .values({
         id,
@@ -301,7 +301,7 @@ export async function createTenantVariable(
         createdBy: auth.user.id,
         updatedBy: auth.user.id
       })
-      .returning();
+      .returning());
     if (!row) throw new TenantVariableError('Failed to create variable', 500);
     return row;
   } catch (err) {

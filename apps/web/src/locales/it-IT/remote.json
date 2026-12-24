@@ -565,7 +565,8 @@
       "connecting": "Connessione in corso...",
       "disconnected": "Disconnesso",
       "failed": "Non riuscito",
-      "reconnecting": "Riconnessione in corso"
+      "reconnecting": "Riconnessione in corso",
+      "waiting": "In attesa del dispositivo..."
     },
     "welcome": "Benvenuto",
     "copy": {
@@ -850,6 +851,7 @@
     "tabHint": "Lo strumento si apre in una nuova scheda. Se non se ne è aperta nessuna, il browser l’ha bloccata: premi di nuovo il pulsante di connessione."
   },
   "sessionHistoryPage": {
+    "unknownUser": "Utente sconosciuto",
     "detailsTitle": "Dettagli della sessione",
     "errors": {
       "exportFetch": "Impossibile recuperare le sessioni per l'esportazione"

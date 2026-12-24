@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import {
@@ -167,6 +168,7 @@ function errorBody(err: ActionError): { error?: string; message?: string; valida
  *   after the secret is created.
  */
 export default function FlowEditorPage({ flowId }: { flowId?: string }) {
+  usePageHistory();
   const { t } = useTranslation('flows');
   return (
     <StateRegion label={t('flowRecord.object')}>

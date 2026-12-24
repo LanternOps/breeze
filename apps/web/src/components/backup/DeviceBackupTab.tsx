@@ -666,6 +666,8 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
   const { diagnostic: lastJobDiagnostic, reparseSkipped: lastJobReparseSkipped } =
     splitReparseSkipNotice(stripInlineIndexDropNote(translateSeedLog(lastJob?.errorLog ?? lastJob?.warning, t, lastJob?.autoRefusal)).warning);
   const lastJobFailed = lastJobStatus === 'failed';
+  const lastJobCancelled = lastJobStatus === 'cancelled';
+  const lastJobSkipped = isSkippedBackupMessage(lastJobStatus ?? '', lastJobDiagnostic);
   const lastFailureCategory = lastJobFailed ? (lastJob?.failureCategory ?? null) : null;
   const lastFailureCause = lastJobFailed ? (lastJob?.failureCause ?? null) : null;
   // #5396: distinct from the generic "completed with warnings" framing — this
@@ -1019,11 +1021,15 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
             'flex items-start gap-2 rounded-lg border p-4 text-sm',
             lastJobFailed
               ? 'border-destructive/40 bg-destructive/10 text-destructive'
-              : 'border-warning/40 bg-warning/10 text-warning'
+              : lastJobCancelled
+                ? 'border-border bg-muted text-foreground'
+                : 'border-warning/40 bg-warning/10 text-warning'
           )}
           data-testid="backup-last-job-diagnostic"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          {lastJobCancelled
+            ? <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+            : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
           <div>
             <p className="font-medium">
               {lastJobFailed
@@ -1032,13 +1038,17 @@ function DeviceBackup({ deviceId, deviceStatus, timezone }: DeviceBackupTabProps
                       category: t(/* i18n-dynamic */ `failureCategory.${lastFailureCategory}.label`),
                     })
                   : t('deviceBackupTab.lastBackupFailed')
-                : lastJobStatus === 'checkpointed'
+                : lastJobCancelled
+                  ? (lastJobSkipped ? t('deviceBackupTab.lastBackupSkipped') : t('deviceBackupTab.lastBackupCancelled'))
+                  : lastJobStatus === 'checkpointed'
                   ? statusLabel(lastJobStatus, lastJob)
                   : lastJobCompletedWithErrors
                     ? t('deviceBackupTab.lastBackupCompletedWithErrors')
                     : t('deviceBackupTab.lastBackupCompletedWithWarnings')}
             </p>
-            <p className="mt-1 whitespace-pre-line break-words opacity-90">{lastJobDiagnostic}</p>
+            <p className="mt-1 whitespace-pre-line break-words opacity-90">
+              {lastJobSkipped ? formatSkipReason(lastJobDiagnostic, (iso) => formatTime(iso, effectiveZone)) : lastJobDiagnostic}
+            </p>
             {lastJobFailed && <BackupErrorDetail detail={lastJob?.errorDetail ?? status?.lastFailureDetail} />}
             {lastFailureCategory && <BackupFailureCategoryHint category={lastFailureCategory} cause={lastFailureCause} className="mt-2" />}
           </div>

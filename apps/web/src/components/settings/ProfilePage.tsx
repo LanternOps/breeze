@@ -44,6 +44,7 @@ import {
 } from '@/lib/ssoReauthIntent';
 import { clearSsoReauthGrant, readSsoReauthGrant, stashSsoReauthGrant } from '@/lib/ssoReauthGrant';
 import { replaceUrl } from '../../lib/replaceUrl';
+import { UnsavedFormsContext, useUnsavedForms } from './unsavedForms';
 
 /**
  * #4045: the API's two factor-management rejections that mean "the SSO re-auth
@@ -361,13 +362,15 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
     register,
     handleSubmit,
     reset,
-    formState: { errors, isSubmitting }
+    formState: { errors, isSubmitting, isDirty }
   } = useForm<ProfileFormValues>({
     resolver: zodResolver(createProfileSchema(t)),
     defaultValues: {
       name: user?.name ?? '',
     }
   });
+
+  const { register: registerForm } = useUnsavedForms({ dirty: isDirty || avatarChange !== null });
 
   const isProfileLoading = useMemo(() => isUpdatingProfile || isSubmitting, [isUpdatingProfile, isSubmitting]);
   const resolvedAvatarUrl = useAvatarBlobUrl(user?.avatarUrl ?? null);
@@ -1853,6 +1856,7 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
   }
 
   return (
+    <UnsavedFormsContext.Provider value={registerForm}>
     <div className="mx-auto max-w-2xl space-y-8">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t('profilePage.profileSettings')}</h1>
@@ -2416,5 +2420,6 @@ export default function ProfilePage({ initialUser }: ProfilePageProps) {
         </ConfirmDialog>
       )}
     </div>
+    </UnsavedFormsContext.Provider>
   );
 }

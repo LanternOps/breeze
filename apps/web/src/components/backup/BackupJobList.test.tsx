@@ -74,6 +74,11 @@ const viewDetails = async (device?: string) => {
 const stopButtonFor = (device: string) =>
   within(screen.getByText(device).closest('tr') as HTMLElement).getByRole('button', { name: 'Stop' });
 
+const confirmStop = async (device: string) => {
+  await act(async () => { fireEvent.click(stopButtonFor(device)); await flush(); });
+  await act(async () => { fireEvent.click(globalScreen.getByTestId('backup-jobs-stop-confirm')); await flush(); });
+};
+
 // A running backup job with the live-progress fields the API now returns.
 const runningJob = (overrides: Record<string, unknown> = {}) => ({
   id: 'job-run',
@@ -351,6 +356,11 @@ describe('BackupJobList', () => {
     expect(screen.getByText('policy-1')).toBeTruthy();
     expect(screen.getByText(/Full restore dispatch failed: queue unavailable/i)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith('/backup/jobs/job-1');
+    // The body scrolls inside the drawer, with the padding every details drawer has.
+    const body = screen.getByText('snapshot-1').closest('.overflow-y-auto') as HTMLElement;
+    expect(body).toHaveClass('flex-1', 'overflow-y-auto', 'px-5', 'py-4');
+    expect(screen.getByRole('dialog')).toContainElement(body);
+    expect(within(body).getByText(/Full restore dispatch failed: queue unavailable/i)).toBeTruthy();
   });
 
   it('shows an error when job details cannot be loaded', async () => {
@@ -856,10 +866,7 @@ describe('BackupJobList', () => {
     });
 
     // User stops the job — POST resolves, optimistic Cancelled shown.
-    await act(async () => {
-      fireEvent.click(stopButtonFor('Beta Server'));
-      await flush();
-    });
+    await confirmStop('Beta Server');
     // Scope to the job row — "Cancelled"/"Running" also appear as filter options.
     const rowAfterCancel = screen.getByText('Beta Server').closest('tr') as HTMLElement;
     expect(within(rowAfterCancel).getByText('Cancelled')).toBeTruthy();
@@ -872,6 +879,53 @@ describe('BackupJobList', () => {
     const rowAfterPoll = screen.getByText('Beta Server').closest('tr') as HTMLElement;
     expect(within(rowAfterPoll).getByText('Cancelled')).toBeTruthy();
     expect(within(rowAfterPoll).queryByText('Running')).toBeNull();
+  });
+
+  it.each([
+    [{ waitingForDevice: true }, 'Waiting for the device to connect'],
+    [{ waitingForDevice: false }, 'Waiting for its turn'],
+    [{ lastKeepaliveAt: '2026-04-01T00:00:00.000Z' }, 'Waiting for another backup on this device to finish'],
+  ])('says what a queued job waits for (%o)', async (state, label) => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ status: 'pending', startedAt: null, ...state })] }));
+    render(<BackupJobList />);
+    const row = (await screen.findByText('Beta Server')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Queued')).toBeTruthy();
+    expect(within(row).getByTestId('backup-job-queued-wait').textContent).toBe(label);
+  });
+
+  it('shows a queued job as running without a reload', async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    fetchMock.mockImplementation(async () => {
+      calls += 1;
+      return makeJsonResponse({ data: [runningJob(calls === 1 ? { status: 'pending', startedAt: null } : {})] });
+    });
+    render(<BackupJobList />);
+    await act(async () => { await flush(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); await flush(); });
+    const row = screen.getByText('Beta Server').closest('tr') as HTMLElement;
+    expect(within(row).getByText('Running')).toBeTruthy();
+  });
+
+  it('says that access is missing, without Retry, when the jobs are refused', async () => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ error: 'Forbidden' }, false, 403));
+    render(<BackupJobList />);
+    expect(await screen.findByText(/have permission/i)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /retry|try again/i })).toBeNull();
+  });
+
+  it.each([
+    ['file', 'Files'],
+    ['system_image', 'System image'],
+    ['system_state', 'System state'],
+    ['mssql', 'SQL Server'],
+    ['hyperv', 'Hyper-V'],
+  ])('names the kind of backup (%s)', async (kind, label) => {
+    fetchMock.mockResolvedValue(makeJsonResponse({ data: [runningJob({ type: 'scheduled', kind })] }));
+    render(<BackupJobList />);
+    const row = (await screen.findByText('Beta Server')).closest('tr') as HTMLElement;
+    expect(within(row).getByTestId('backup-job-kind').textContent).toBe(label);
+    expect(within(row).getByText('Scheduled')).toBeTruthy();
   });
 
   it('shows what a completed job stored, with uploaded and reused bytes', async () => {
@@ -1115,12 +1169,11 @@ describe('BackupJobList', () => {
     render(<BackupJobList />);
 
     await screen.findByText('Beta Server');
-    const stopButton = stopButtonFor('Beta Server');
-    fireEvent.click(stopButton);
+    await confirmStop('Beta Server');
 
     await waitFor(() => expect(showToastMock).toHaveBeenCalled());
     expect(showToastMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'warning', message: expect.stringContaining('still be running') })
+      expect.objectContaining({ type: 'warning', message: '1 stopped', detail: expect.stringContaining('may still be uploading') })
     );
     // The partial failure must NOT be reported as a clean success.
     expect(showToastMock).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'success' }));
@@ -1180,10 +1233,7 @@ describe('BackupJobList', () => {
     });
 
     // User stops the job — optimistic Cancelled shown.
-    await act(async () => {
-      fireEvent.click(stopButtonFor('Beta Server'));
-      await flush();
-    });
+    await confirmStop('Beta Server');
     const rowAfterCancel = screen.getByText('Beta Server').closest('tr') as HTMLElement;
     expect(within(rowAfterCancel).getByText('Cancelled')).toBeTruthy();
 

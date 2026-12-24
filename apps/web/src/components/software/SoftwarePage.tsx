@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { usePageHistory } from "@/lib/usePageHistory";
 import { Package, ShieldCheck } from "lucide-react";
 import SoftwareInventory from "./SoftwareInventory";
 import ComplianceDashboard from "./ComplianceDashboard";
@@ -18,6 +19,7 @@ export default function SoftwarePage({
 }: {
   defaultTab?: Tab;
 }) {
+  usePageHistory();
   useTranslation("policies");
   // The hash is not available during SSR, so the tab starts at the
   // server-rendered default and adopts the hash post-mount (pre-paint) —

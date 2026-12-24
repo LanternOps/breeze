@@ -51,10 +51,15 @@ const quickActions = [
 
 // ─── Data Fetching ──────────────────────────────────────────────────────
 
-async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: string[] }> {
-  const failedEndpoints: string[] = [];
+/** The reads that fill the page. */
+type FleetRead =
+  | 'policies' | 'activePolicies' | 'policyCompliance' | 'deployments' | 'patchCompliance'
+  | 'alerts' | 'automations' | 'maintenance' | 'groups' | 'reports';
+
+async function fetchFleetStats(): Promise<{ stats: FleetStats; failedEndpoints: FleetRead[] }> {
+  const failedEndpoints: FleetRead[] = [];
   /** The body of one read; null when it failed. `namesOrg`: the path says which organization, so none is added. */
-  const read = async (name: string, path: string, namesOrg = false): Promise<Record<string, unknown> | null> => {
+  const read = async (name: FleetRead, path: string, namesOrg = false): Promise<Record<string, unknown> | null> => {
     try {
       const res = namesOrg ? await fetchWithAuth(path, { skipOrgIdInjection: true }) : await fetchWithAuth(path);
       if (res.ok) return await res.json();
@@ -164,7 +169,21 @@ export default function FleetOrchestrationPage() {
   const [stats, setStats] = useState<FleetStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<FleetRead[]>([]);
+  /** The title on this page of what each read fills. */
+  const partLabels: Record<FleetRead, string> = {
+    policies: t('longTail.fleet.FleetOrchestrationPage.cards.policies'),
+    activePolicies: t('longTail.fleet.FleetOrchestrationPage.cards.policies'),
+    policyCompliance: t('longTail.fleet.FleetOrchestrationPage.policyCompliance'),
+    deployments: t('longTail.fleet.FleetOrchestrationPage.cards.deployments'),
+    patchCompliance: t('longTail.fleet.FleetOrchestrationPage.patchPosture'),
+    alerts: t('longTail.fleet.FleetOrchestrationPage.cards.alerts'),
+    automations: t('longTail.fleet.FleetOrchestrationPage.cards.automations'),
+    maintenance: t('longTail.fleet.FleetOrchestrationPage.cards.maintenance'),
+    groups: t('longTail.fleet.FleetOrchestrationPage.cards.groups'),
+    reports: t('longTail.fleet.FleetOrchestrationPage.cards.reports'),
+  };
+  const failedParts = [...new Set(warnings.map((name) => partLabels[name]))];
 
   // Remediation flow: the drawer raises the intent, the picker builds the
   // request, and the progress panel takes over once a run exists. Kept here
@@ -314,7 +333,7 @@ export default function FleetOrchestrationPage() {
           <div className="flex items-center gap-2 text-yellow-700 dark:text-yellow-400">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span className="text-sm">
-              {t('longTail.fleet.FleetOrchestrationPage.partialWarning', { endpoints: warnings.join(', ') })}
+              {t('longTail.fleet.FleetOrchestrationPage.partialWarning', { endpoints: failedParts.join(', ') })}
             </span>
           </div>
         </div>

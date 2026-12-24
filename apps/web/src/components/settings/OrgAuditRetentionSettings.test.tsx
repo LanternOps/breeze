@@ -210,8 +210,11 @@ describe('OrgAuditRetentionSettings', () => {
     mockApi({ orgId: ORG_ID, configured: true, retentionDays: 90, lastCleanupAt: null });
     render(<OrgAuditRetentionSettings orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('org-audit-retention-days')).toBeInTheDocument());
+    expect(onDirty).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('org-audit-retention-days'), { target: { value: '120' } });
-    expect(onDirty).toHaveBeenCalled();
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByTestId('org-audit-retention-days'), { target: { value: '90' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 
   it('save button is disabled while saving', async () => {

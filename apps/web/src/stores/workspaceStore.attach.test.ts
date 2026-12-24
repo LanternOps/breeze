@@ -423,6 +423,7 @@ describe('sendMessage refusals (Gate B #7, classifySendRefusal)', () => {
     expect(t.messages).toEqual([]);
     expect(t.error).toBe('Continue in side panel to choose a model');
     expect(t.errorAction).toBe('continue_in_panel');
+    expect(t.composerDraft).toBe('pick a model');
     expect(t.isStreaming).toBe(false);
     expect(callsTo('/ai/sessions/sa/stream')).toHaveLength(0);
   });

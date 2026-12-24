@@ -5,6 +5,7 @@ import ProfilePage from './ProfilePage';
 import { fetchWithAuth } from '../../stores/auth';
 import { SSO_REAUTH_INTENT_KEY, stashSsoReauthIntent } from '@/lib/ssoReauthIntent';
 import { writeDensity, writeFontPreference, writeThemePreference, writeTimeFormatPreference } from '@/lib/appearance';
+import { asksBeforeLeaving } from './unsavedFormsFixture';
 
 const { updateUserMock } = vi.hoisted(() => ({ updateUserMock: vi.fn() }));
 const { avatarBlobUrlMock } = vi.hoisted(() => ({ avatarBlobUrlMock: vi.fn<(url: string | null | undefined, onError?: () => void) => string | null>() }));
@@ -1009,5 +1010,34 @@ describe('ProfilePage when the account cannot be read', () => {
     fireEvent.click(screen.getByTestId('profile-load-error-retry'));
     expect(await screen.findByText(/4567/)).toBeTruthy();
     expect(screen.queryByTestId('profile-load-error')).toBeNull();
+  });
+});
+
+describe('ProfilePage: leaving the page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    fetchWithAuthMock.mockImplementation(async (url, init) => {
+      if (String(url) === '/auth/passkeys') return makeJsonResponse({ passkeys: [] });
+      if (String(url) === '/users/me' && init?.method === 'PATCH') {
+        return makeJsonResponse({ id: 'user-1', name: 'New Name', email: 'user@example.com' });
+      }
+      return undefined as unknown as Response;
+    });
+  });
+  const renderPage = () => render(<ProfilePage initialUser={{ id: 'user-1', name: 'Old Name', email: 'user@example.com', mfaEnabled: false }} />);
+
+  it('asks while the name is changed, not once it is put back or saved', async () => {
+    renderPage();
+    const name = screen.getByDisplayValue('Old Name');
+    expect(asksBeforeLeaving()).toBe(false);
+    fireEvent.change(name, { target: { value: 'New Name' } });
+    expect(asksBeforeLeaving()).toBe(true);
+    fireEvent.change(name, { target: { value: 'Old Name' } });
+    expect(asksBeforeLeaving()).toBe(false);
+
+    fireEvent.change(name, { target: { value: 'New Name' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Profile updated successfully');
+    expect(asksBeforeLeaving()).toBe(false);
   });
 });

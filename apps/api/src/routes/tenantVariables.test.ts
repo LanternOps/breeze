@@ -8,6 +8,7 @@ import { inArray } from 'drizzle-orm';
 // leak would actually reach a client.
 vi.mock('../db', () => ({
   db: { select: vi.fn(), insert: vi.fn(), update: vi.fn(), delete: vi.fn() },
+  withDbTransactionIfHeld: (fn: () => unknown) => fn(),
   withSystemDbAccessContext: vi.fn(async (fn: () => Promise<unknown>) => fn())
 }));
 

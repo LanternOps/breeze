@@ -372,6 +372,24 @@ describe('workspace store sendMessage refused before the turn ran (#10108)', () 
     expect(t.isStreaming).toBe(false);
   });
 
+  it('a refused session create gives the first message back to the composer', async () => {
+    useWorkspaceStore.setState({ tabs: [tab({ id: 'tab-1', sessionId: null })], activeTabId: 'tab-1' });
+    fetchWithAuthMock.mockResolvedValue(
+      makeResponse({ error: 'AI is not configured on this deployment', code: 'ai_not_configured' }, false, 503)
+    );
+
+    const sending = useWorkspaceStore.getState().sendMessage('tab-1', 'Is the disk still full?');
+    // What the composer does right after it hands the message over.
+    useWorkspaceStore.getState().setComposerDraft('tab-1', '');
+    await sending;
+
+    const t = useWorkspaceStore.getState().tabs[0]!;
+    expect(t.composerDraft).toBe('Is the disk still full?');
+    expect(t.error).toBe('AI is not configured on this deployment');
+    expect(t.sessionId).toBeNull();
+    expect(t.isLoading).toBe(false);
+  });
+
   it('a coded 409 that is not turn_in_progress also restores the draft', async () => {
     useWorkspaceStore.setState({ tabs: [tab({ id: 'tab-1', sessionId: 'session-1' })], activeTabId: 'tab-1' });
     fetchWithAuthMock.mockResolvedValueOnce(makeResponse({ error: 'Session is closed', code: 'session_closed' }, false, 409));

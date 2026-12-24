@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { FilterSelect } from '../shared/FilterSelect';
+import { Dialog } from '../shared/Dialog';
 import { fetchWithAuth } from '../../stores/auth';
 import { navigateTo } from '@/lib/navigation';
 import type { OwnerScope } from '@/hooks/useDefaultOwnerScope';
@@ -10,6 +11,8 @@ import { useJwtClaims } from '@/lib/authScope';
 import { useFleetOrgOwner } from '@/hooks/useFleetOrgOwner';
 import { ErrorState, StateRegion, type LoadError } from '../shared/states';
 import RoleOwnerScopeField from './RoleOwnerScopeField';
+import { STATUS_CHIP, userStatusChip } from './statusChip';
+import { useDiscardGuard } from './useDiscardGuard';
 
 export type Permission = {
   resource: string;
@@ -319,9 +322,7 @@ export default function RoleManager({
                     <span
                       className={cn(
                         'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium',
-                        role.isSystem
-                          ? 'bg-blue-500/10 text-blue-700'
-                          : 'bg-emerald-500/10 text-emerald-700'
+                        role.isSystem ? STATUS_CHIP.neutral : STATUS_CHIP.outline
                       )}
                     >
                       {role.isSystem ? t('roleManager.system') : t('roleManager.custom')}
@@ -330,7 +331,7 @@ export default function RoleManager({
                       <span
                         data-testid="role-mfa-required-badge"
                         title={t('roleManager.mfaRequiredTooltip')}
-                        className="ml-2 inline-flex items-center rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-700"
+                        className={cn('ml-2 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium', STATUS_CHIP.neutral)}
                       >
                         {t('roleManager.mfaRequired')}
                       </span>
@@ -663,17 +664,16 @@ export function PermissionMatrix({ catalog, permissions, inheritedPermissions = 
                         checked={isChecked}
                         onChange={() => togglePermission(resource, action)}
                         disabled={disabled || isInherited}
+                        aria-label={`${catalog.resourceLabels[resource] ?? resource}: ${catalog.actionLabels[action] ?? action}`}
                         title={isInherited ? i18n.t('settings:roleManager.inheritedFromParentRole') : undefined}
                         className={cn(
                           'h-4 w-4 rounded border-border focus:ring-primary',
-                          isInherited
-                            ? 'text-amber-500 cursor-not-allowed'
-                            : 'text-primary',
+                          isInherited ? 'cursor-not-allowed' : 'text-primary',
                           disabled && 'cursor-not-allowed opacity-50'
                         )}
                       />
                       {isInherited && (
-                        <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-amber-400" title={i18n.t('settings:roleManager.inherited')} />
+                        <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-warning" title={i18n.t('settings:roleManager.inherited')} />
                       )}
                     </div>
                   </td>
@@ -686,6 +686,9 @@ export function PermissionMatrix({ catalog, permissions, inheritedPermissions = 
     </div>
   );
 }
+
+const permissionKeys = (permissions: Permission[]) =>
+  [...new Set(permissions.map((p) => `${p.resource}:${p.action}`))].sort().join();
 
 // Role Form Modal Component
 export type RoleFormData = {
@@ -837,6 +840,18 @@ export function RoleFormModal({
     // at render time.
   }, [ownerOrgId]);
 
+  const { requestClose, discardDialog } = useDiscardGuard({
+    dirty:
+      name !== (mode === 'clone' ? '' : role?.name || '') ||
+      description !== initialDescription() ||
+      permissionKeys(permissions) !== permissionKeys(role?.permissions || []) ||
+      parentRoleId !== (role?.parentRoleId || null) ||
+      forceMfa !== (role?.forceMfa === true) ||
+      (showOwnerScope && ownerScope !== 'partner'),
+    busy: loading,
+    onClose: onCancel,
+  });
+
   if (!isOpen) return null;
 
   const title = mode === 'create'
@@ -891,10 +906,18 @@ export function RoleFormModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-lg border bg-card p-6 shadow-xs">
+    <>
+      <Dialog
+        open
+        onClose={requestClose}
+        title={title}
+        labelledBy="role-form-title"
+        maxWidth="4xl"
+        dismissOnBackdrop={false}
+        className="max-h-[90vh] overflow-y-auto p-6"
+      >
         <div className="space-y-1">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 id="role-form-title" className="text-lg font-semibold">{title}</h2>
           <p className="text-sm text-muted-foreground">
             {mode === 'create'
               ? i18n.t('settings:roleManager.createANewCustomRoleWithSpecificPermissions')
@@ -1001,7 +1024,7 @@ export function RoleFormModal({
             <p className="text-xs text-muted-foreground">
               {i18n.t('settings:roleManager.clickOnAResourceNameToToggleAllActionsOrClickAnActionHea')}{' '}{inheritedPermissions.length > 0 && (
                 <span className="ml-1">
-                  {i18n.t('settings:roleManager.checkboxesWith')}<span className="inline-block h-2 w-2 rounded-full bg-amber-400 align-middle" /> {i18n.t('settings:roleManager.areInheritedFromTheParentRole')}</span>
+                  {i18n.t('settings:roleManager.checkboxesWith')}<span className="inline-block h-2 w-2 rounded-full bg-warning align-middle" /> {i18n.t('settings:roleManager.areInheritedFromTheParentRole')}</span>
               )}
             </p>
             <StateRegion label={i18n.t('settings:roleManager.permissions')} className="rounded-md border">
@@ -1058,8 +1081,9 @@ export function RoleFormModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+      </Dialog>
+      {discardDialog}
+    </>
   );
 }
 
@@ -1082,9 +1106,15 @@ export function DeleteRoleModal({
   if (!isOpen || !role) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-md rounded-lg border bg-card p-6 shadow-xs">
-        <h2 className="text-lg font-semibold">{i18n.t('settings:roleManager.deleteRole')}</h2>
+    <Dialog
+      open
+      onClose={() => { if (!loading) onCancel(); }}
+      title={i18n.t('settings:roleManager.deleteRole')}
+      labelledBy="role-delete-title"
+      maxWidth="md"
+      className="p-6"
+    >
+        <h2 id="role-delete-title" className="text-lg font-semibold">{i18n.t('settings:roleManager.deleteRole')}</h2>
         <p className="mt-2 text-sm text-muted-foreground">
           {i18n.t('settings:roleManager.deleteConfirmation', { name: role.name })}
         </p>
@@ -1110,8 +1140,7 @@ export function DeleteRoleModal({
             {loading ? i18n.t('settings:roleManager.deleting') : i18n.t('settings:roleManager.delete')}
           </button>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -1139,11 +1168,17 @@ export function RoleUsersModal({
   if (!isOpen || !role) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 px-4 py-8">
-      <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-lg border bg-card p-6 shadow-xs">
+    <Dialog
+      open
+      onClose={onClose}
+      title={i18n.t('settings:roleManager.usersWithRoleName', { role: role.name })}
+      labelledBy="role-users-title"
+      maxWidth="2xl"
+      className="max-h-[90vh] overflow-y-auto p-6"
+    >
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold">{i18n.t('settings:roleManager.usersWithRoleName', { role: role.name })}</h2>
+            <h2 id="role-users-title" className="text-lg font-semibold">{i18n.t('settings:roleManager.usersWithRoleName', { role: role.name })}</h2>
             {!loading && !error && (
               <p className="text-sm text-muted-foreground">
                 {i18n.t('settings:roleManager.assignedUserCount', { count: users.length })}</p>
@@ -1152,6 +1187,7 @@ export function RoleUsersModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label={i18n.t('common:actions.close')}
             className="rounded-md p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1198,11 +1234,7 @@ export function RoleUsersModal({
                       <span
                         className={cn(
                           'inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium capitalize',
-                          user.status === 'active'
-                            ? 'bg-emerald-500/10 text-emerald-700'
-                            : user.status === 'invited'
-                            ? 'bg-amber-500/10 text-amber-700'
-                            : 'bg-muted text-muted-foreground'
+                          userStatusChip(user.status)
                         )}
                       >
                         {user.status}
@@ -1214,7 +1246,6 @@ export function RoleUsersModal({
             </table>
           </div>
         )}
-      </div>
-    </div>
+    </Dialog>
   );
 }

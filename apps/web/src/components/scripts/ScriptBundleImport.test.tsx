@@ -25,7 +25,8 @@ vi.mock('../../stores/orgStore', () => ({
 }));
 
 vi.mock('@/lib/authScope', () => ({
-  getJwtClaims: () => ({ scope: 'organization', partnerId: null })
+  getJwtClaims: () => ({ scope: 'organization', partnerId: null }),
+  useJwtClaims: () => ({ status: 'resolved', claims: { scope: 'organization', partnerId: null } })
 }));
 
 const fetchWithAuthMock = vi.mocked(fetchWithAuth);

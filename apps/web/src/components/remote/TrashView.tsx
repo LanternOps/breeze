@@ -156,7 +156,12 @@ export default function TrashView({ deviceId, onRestore, onPurgeLeft, purgeNotes
       const { result, failed, unverified } = summarizeBulkResults(response.results);
       const reasons = bulkReasons(
         response.results,
-        ({ trashId = '' }) => getPathBaseName(pathOf.get(trashId) ?? trashId),
+        // One result for each id, in the order asked for.
+        ({ trashId }, index) => {
+          const id = trashId || (ids[index] ?? '');
+          const path = pathOf.get(id) || id;
+          return getPathBaseName(path) || path;
+        },
         t('trashView.errors.restore'),
       ).join('\n');
       await fetchTrash();

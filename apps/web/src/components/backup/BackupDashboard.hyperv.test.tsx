@@ -12,7 +12,12 @@ vi.mock('@/hooks/useOrgScope', () => {
 });
 vi.mock('./BackupHealthOverview', () => ({ default: () => null }));
 vi.mock('./HypervRestorePanel', () => ({ default: () => null }));
-vi.mock('../../stores/auth', () => ({ registerOrgIdProvider: vi.fn(), fetchWithAuth: vi.fn() }));
+vi.mock('../../stores/auth', () => ({
+  fetchWithAuth: vi.fn(),
+  registerOrgIdProvider: vi.fn(),
+  useAuthStore: (select: (state: unknown) => unknown) =>
+    select({ user: { permissions: [{ resource: '*', action: '*' }] } }),
+}));
 vi.mock('../shared/Toast', () => ({ showToast: vi.fn() }));
 
 const json = (payload: unknown, status = 200): Response =>

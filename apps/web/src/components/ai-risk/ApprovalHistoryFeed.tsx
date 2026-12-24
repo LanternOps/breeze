@@ -15,6 +15,7 @@ import { formatRelativeTime, formatToolName } from "../../lib/utils";
 import { fetchWithAuth } from "../../stores/auth";
 import { ActionError, handleActionError, runAction } from "../../lib/runAction";
 import type { ActionRequest, ToolExecution } from "./AiRiskDashboard";
+import { useExecutionErrorText } from "./useExecutionErrorText";
 export type ApprovalStatusFilter = "all" | "pending" | "approved" | "rejected";
 const STATUS_BADGE: Record<
   string,
@@ -115,6 +116,7 @@ function StatusBadge({ status }: { status: string }) {
 /** A request that no tool execution stands for. */
 function RequestRow({ request }: { request: ActionRequest }) {
   const { t } = useTranslation("security");
+  const errorText = useExecutionErrorText();
   return (
     <div className="rounded-lg border bg-card p-4 pl-11 shadow-xs" data-testid={`ai-risk-request-${request.id}`}>
       <div className="flex items-center gap-2">
@@ -122,7 +124,7 @@ function RequestRow({ request }: { request: ActionRequest }) {
         <StatusBadge status={request.status} />
       </div>
       <p className="mt-0.5 break-words text-xs text-muted-foreground">{formatToolName(request.toolName)}</p>
-      {request.errorMessage && <p className="mt-0.5 break-words text-xs text-red-600">{request.errorMessage}</p>}
+      {request.errorMessage && <p className="mt-0.5 break-words text-xs text-red-600">{errorText(request.errorMessage)}</p>}
       <div className="mt-0.5 flex items-center gap-3 text-xs text-muted-foreground">
         <span>{formatRelativeTime(new Date(request.createdAt))}</span>
         {/* bare-hash-anchor-exempt: this page is never /approvals */}
@@ -151,6 +153,7 @@ export function ApprovalHistoryFeed({
   completeSince?: number | null;
 }) {
   const { t } = useTranslation("security");
+  const errorText = useExecutionErrorText();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const entries = useMemo(
     () =>
@@ -255,7 +258,7 @@ export function ApprovalHistoryFeed({
                         {t("aiRiskApprovalHistoryFeed.error")}
                       </p>
                       <p className="text-xs text-red-600">
-                        {exec.errorMessage}
+                        {errorText(exec.errorMessage)}
                       </p>
                     </div>
                   )}

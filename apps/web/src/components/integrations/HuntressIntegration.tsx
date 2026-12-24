@@ -16,7 +16,7 @@ import {
   Webhook,
   X,
 } from "lucide-react";
-import { getJwtClaims } from "../../lib/authScope";
+import { useJwtClaims } from "../../lib/authScope";
 import { fetchWithAuth, resolveApiOrigin } from "../../stores/auth";
 import { fetchAllOrganizationsFrom } from "../../lib/fetchAllOrganizations";
 import { type Organization, useOrgStore } from "../../stores/orgStore";
@@ -255,8 +255,8 @@ export default function HuntressIntegration() {
   // in the header. currentOrgId is only used to (re)load data for the working
   // context — it must never gate which UI renders (the header selection is
   // transient and null during pre-hydration).
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const isPartnerAdmin = jwtScope === "partner" && !!jwtPartnerId;
+  const jwt = useJwtClaims();
+  const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
 
   const hasCredentialInput =
     apiKey.trim().length > 0 || apiSecret.trim().length > 0;

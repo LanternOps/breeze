@@ -17,6 +17,7 @@ import { captureException } from '../../services/sentry';
 import { BACKUP_PROVIDER_KEYS, getBackupProvider } from '../../services/backupProviders/registry';
 import { encryptProviderCredentials, decryptProviderCredentials } from '../../services/backupProviders/credentials';
 import { resolveProviderAlertsForConnection } from '../../services/backupProviders/alertsResolve';
+import { shownSyncError } from '../../services/backupProviders/syncErrorText';
 import { enqueueBackupProviderSync } from '../../jobs/backupProviderSync';
 import {
   assertHttpsBaseUrl,
@@ -51,6 +52,10 @@ const patchConnectionSchema = z.object({
   credentials: z.record(z.string(), z.unknown()).optional(),
 }).refine((v) => Object.keys(v).length > 0, { message: 'At least one field must be supplied' });
 
+function withShownSyncError<T extends { lastSyncError: string | null }>(row: T): T {
+  return { ...row, lastSyncError: shownSyncError(row.lastSyncError) };
+}
+
 /** One connection the caller's partner owns, without the ciphertext. */
 async function loadConnection(id: string, partnerId: string) {
   const [row] = await db
@@ -58,7 +63,7 @@ async function loadConnection(id: string, partnerId: string) {
     .from(backupProviderConnections)
     .where(and(eq(backupProviderConnections.id, id), eq(backupProviderConnections.partnerId, partnerId)))
     .limit(1);
-  return row ?? null;
+  return row ? withShownSyncError(row) : null;
 }
 
 /** The ciphertext, loaded ONLY where a vendor call needs it. */
@@ -183,7 +188,7 @@ connectionRoutes.get(
       .where(eq(backupProviderConnections.partnerId, gate.partnerId))
       .orderBy(backupProviderConnections.name);
 
-    return c.json({ data: rows, providers: [...BACKUP_PROVIDER_KEYS] });
+    return c.json({ data: rows.map(withShownSyncError), providers: [...BACKUP_PROVIDER_KEYS] });
   },
 );
 

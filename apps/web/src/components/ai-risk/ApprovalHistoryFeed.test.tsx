@@ -157,6 +157,13 @@ describe('ApprovalHistoryFeed lists what the server sent', () => {
     expect(screen.getByText(/manage software deployments/i)).toBeInTheDocument();
   });
 
+  it('shows an error code as a text', async () => {
+    render(<ApprovalHistoryFeed executions={[resetExecution({ status: 'failed', errorMessage: 'device_offline', tempPasswordState: null })]} />);
+    await expandRow();
+    expect(screen.getByText('The device is offline.')).toBeInTheDocument();
+    expect(screen.queryByText('device_offline')).toBeNull();
+  });
+
   it('says when the list is cut', () => {
     const { rerender } = render(<ApprovalHistoryFeed executions={[resetExecution()]} completeSince={0} />);
     expect(screen.getByTestId('ai-risk-approvals-truncated')).toHaveTextContent('newest 1');

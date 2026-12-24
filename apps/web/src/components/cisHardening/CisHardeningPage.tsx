@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePageHistory } from '@/lib/usePageHistory';
 import { useTranslation } from 'react-i18next';
 import '@/lib/i18n';
 import { Loader2, RefreshCw } from 'lucide-react';
@@ -19,6 +20,7 @@ import { CIS_FILTERS, CIS_TABS, type CisTab } from './useCisList';
 const KEPT_HASH = { tabs: CIS_TABS, filters: { ...CIS_FILTERS.compliance, ...CIS_FILTERS.remediations } };
 
 export default function CisHardeningPage() {
+  usePageHistory();
   const { t } = useTranslation('security');
   // `fetchWithAuth` already appends the selected org to every /cis URL, so the
   // explicit param below is belt-and-braces (it also documents the dependency

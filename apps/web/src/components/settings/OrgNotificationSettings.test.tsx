@@ -85,7 +85,7 @@ describe('OrgNotificationSettings: saved channel secrets', () => {
     fireEvent.change(screen.getByTestId('org-notifications-slack-webhook'), { target: { value: '' } });
     expect(screen.getByTestId('org-notifications-slack-webhook')).toHaveAttribute('placeholder', i18n.t('settings:savedSecret.savedPlaceholder'));
     save();
-    expect(onSave).toHaveBeenLastCalledWith({ slackWebhookUrl: '********' });
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('sends a typed Slack URL in place of the saved one', () => {
@@ -236,5 +236,30 @@ describe('OrgNotificationSettings: says only what is true', () => {
     expect(screen.getByDisplayValue('partner@example.com')).toBeDisabled();
     save();
     expect(onSave).toHaveBeenLastCalledWith({ replyTo: 'new@example.com' });
+  });
+});
+
+describe('OrgNotificationSettings: tells the page what is unsaved', () => {
+  it('a value that is put back leaves nothing unsaved, also where nothing was stored', () => {
+    const onDirty = vi.fn();
+    const { container } = render(<OrgNotificationSettings notifications={{ replyTo: 'old@example.com' }} onDirty={onDirty} />);
+    expect(onDirty).not.toHaveBeenCalled();
+    const [from, replyTo] = Array.from(container.querySelectorAll('input[type="email"]')) as HTMLInputElement[];
+    for (const [input, before] of [[from!, ''], [replyTo!, 'old@example.com']] as const) {
+      fireEvent.change(input, { target: { value: 'new@example.com' } });
+      expect(onDirty).toHaveBeenLastCalledWith(true);
+      fireEvent.change(input, { target: { value: before } });
+      expect(onDirty).toHaveBeenLastCalledWith(false);
+    }
+  });
+
+  it('a webhook URL that was typed but not added is unsaved', () => {
+    const onDirty = vi.fn();
+    render(<OrgNotificationSettings notifications={{}} onDirty={onDirty} />);
+    const url = screen.getByTestId('org-notifications-webhook-new');
+    fireEvent.change(url, { target: { value: 'https://hooks.example.com/new' } });
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(url, { target: { value: '' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 });

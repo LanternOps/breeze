@@ -12,6 +12,7 @@ vi.mock('@/lib/navigation', () => ({ navigateTo: vi.fn() }));
 const claims = vi.hoisted(() => ({ current: { scope: 'partner', orgId: null as string | null, partnerId: 'partner-1' as string | null } }));
 vi.mock('../../lib/authScope', () => ({
   getJwtClaims: () => claims.current,
+  useJwtClaims: () => ({ status: 'resolved', claims: claims.current }),
 }));
 vi.mock('../../stores/orgStore', () => ({
   useOrgStore: (selector: (s: { organizations: { id: string; name: string }[] }) => unknown) =>

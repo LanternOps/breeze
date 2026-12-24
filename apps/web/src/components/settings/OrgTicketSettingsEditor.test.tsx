@@ -225,8 +225,11 @@ describe('OrgTicketSettingsEditor', () => {
     mockApi();
     render(<OrgTicketSettingsEditor orgId={ORG_ID} onDirty={onDirty} onSave={onSave} />);
     await waitFor(() => expect(screen.getByTestId('org-ticket-sla-normal-response')).toBeInTheDocument());
+    expect(onDirty).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('org-ticket-sla-normal-response'), { target: { value: '240' } });
-    expect(onDirty).toHaveBeenCalled();
+    expect(onDirty).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByTestId('org-ticket-sla-normal-response'), { target: { value: '' } });
+    expect(onDirty).toHaveBeenLastCalledWith(false);
   });
 
   it('save button is disabled while saving', async () => {

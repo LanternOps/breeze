@@ -31,6 +31,7 @@ import { StrandedAccountsList } from './StrandedAccountsList';
 import { OrgDomainsSummaryRow } from './OrgDomainsSummaryRow';
 import { DirectoryDeprovisioningPanel } from './DirectoryDeprovisioningPanel';
 import { ScimProvisioningPanel } from './ScimProvisioningPanel';
+import { useReportDirty } from '../useReportDirty';
 import {
   confirmRequiredImpact,
   isConfirmRequiredStatus,
@@ -49,7 +50,7 @@ type ConfirmState = {
 
 type Props = {
   orgId: string;
-  onDirty: () => void;
+  onDirty: (dirty?: boolean) => void;
   /** Fired as a save starts: an edit made after it is not part of that save. */
   onSaving?: () => void;
   onSave: () => void;
@@ -94,6 +95,7 @@ export default function OrgSignInRegistrationCard({ orgId, onDirty, onSaving, on
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [strandedReload, setStrandedReload] = useState(0);
   const seq = useRef(0);
+  useReportDirty(formInvalid || Object.keys(draft).length > 0, onDirty);
 
   const loadPendingCount = useCallback(async (mine: number) => {
     try {

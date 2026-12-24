@@ -45,13 +45,28 @@ function addChange(draft: Block, change: Block, defaults: Block): Block {
   return out;
 }
 
+/** Whether saving `value` would leave everything as it is shown without it. */
+function changesNothing(value: unknown, stored: unknown, fallback: unknown): boolean {
+  if (value === null) return stored === undefined;
+  if (!isBlock(value)) {
+    const shown = stored ?? fallback;
+    // Where nothing is stored and no default applies, a form shows a field empty.
+    if (shown === undefined) return value === '' || value === false || (Array.isArray(value) && value.length === 0);
+    return JSON.stringify(value) === JSON.stringify(shown);
+  }
+  const storedBlock = isBlock(stored) ? stored : {};
+  const fallbackBlock = isBlock(fallback) ? fallback : {};
+  return Object.entries(value).every(([key, field]) => changesNothing(field, storedBlock[key], fallbackBlock[key]));
+}
+
 /**
  * The form state of one settings section. It holds only what the user edited:
  * every other field shows the stored value of the latest read, and a save sends
  * the edits alone, so what another person stored beside them stays. `defaults`
  * is what applies where nothing is stored; it is shown and never sent, except
- * for a block that was dropped and then edited. An edit made while a save runs
- * stays an edit.
+ * for a block that was dropped and then edited. A value that is put back is no
+ * edit any more; an edit made while a save runs stays one, because the save may
+ * be storing something else.
  */
 export function useSettingsDraft<T extends object>(stored: T | undefined, defaults: T, onDirty?: () => void, initial: SettingsPatch<T> = {}) {
   const [draft, setDraft] = useState<Block>(initial as Block);
@@ -70,9 +85,15 @@ export function useSettingsDraft<T extends object>(stored: T | undefined, defaul
     shown: layer(defaultBlock, apply(storedBlock, draft)) as T,
     hasEdits: Object.keys(draft).length > 0,
     edit: (change: SettingsPatch<T>) => {
-      write(addChange(latest.current, change as Block, defaultBlock));
+      const before = latest.current;
+      let next = addChange(before, change as Block, defaultBlock);
+      if (running.current.size === 0) {
+        next = Object.fromEntries(Object.entries(next).filter(([key, value]) =>
+          !(key in change) || !changesNothing(value, storedBlock[key], defaultBlock[key])));
+      }
+      write(next);
       for (const save of running.current) save.since = addChange(save.since, change as Block, defaultBlock);
-      onDirty?.();
+      if (Object.keys(before).length > 0 || Object.keys(next).length > 0) onDirty?.();
     },
     /** `false` when there was nothing to save or it was not stored. */
     save: async (send: (patch: SettingsPatch<T>) => Promise<boolean | void> | boolean | void): Promise<boolean> => {

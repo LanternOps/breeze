@@ -17,7 +17,7 @@ import { ListFetchError } from "../../lib/fetchAllSites";
 import { runAction, handleActionError, ActionError } from "../../lib/runAction";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
 import { navigateTo } from "@/lib/navigation";
-import { getJwtClaims, loginPathWithNext } from "../../lib/authScope";
+import { useJwtClaims, loginPathWithNext } from "../../lib/authScope";
 import { type Organization, useOrgStore } from "../../stores/orgStore";
 import { formatDateTime } from "@/lib/dateTimeFormat";
 import { useTranslation } from "react-i18next";
@@ -162,8 +162,8 @@ export default function SecurityIntegration() {
   // dependency (fetchWithAuth scopes /s1/status coverage to the selected
   // org); it must never gate which UI renders.
   const currentOrgId = useOrgStore((s) => s.currentOrgId);
-  const { scope: jwtScope, partnerId: jwtPartnerId } = getJwtClaims();
-  const isPartnerAdmin = jwtScope === "partner" && !!jwtPartnerId;
+  const jwt = useJwtClaims();
+  const isPartnerAdmin = jwt.status === "resolved" && jwt.claims.scope === "partner" && !!jwt.claims.partnerId;
 
   const unmappedCount = useMemo(
     () => sites.filter((row) => !row.mappedOrgId).length,

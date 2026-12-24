@@ -2,17 +2,54 @@
   "aiRisk": {
     "tiers": {
       "tier1": {
-        "label": "Nivel 1 — Lecturas"
+        "label": "Nivel 1 — Lecturas",
+        "description": "Operaciones de solo lectura que se ejecutan automáticamente, sin aprobación ni registro."
       },
       "tier2": {
-        "label": "Nivel 2 — Actúa y registra"
+        "label": "Nivel 2 — Actúa y registra",
+        "description": "Cambios de bajo riesgo y lecturas auditadas, siempre registrados en el registro de auditoría. Las lecturas se ejecutan automáticamente en todos los modos de aprobación; los cambios también, salvo con la aprobación por paso, que pide una confirmación rápida."
       },
       "tier3": {
-        "label": "Nivel 3 — Pregunta primero"
+        "label": "Nivel 3 — Pregunta primero",
+        "description": "Operaciones destructivas o que hacen cambios y requieren la aprobación explícita de un usuario antes de ejecutarse."
       },
       "tier4": {
-        "label": "Nivel 4 — Bloqueado"
+        "label": "Nivel 4 — Bloqueado",
+        "description": "Operaciones que nunca se permiten, como el acceso a datos de otras organizaciones o las herramientas desconocidas."
       }
+    },
+    "categories": {
+      "devices": "Dispositivos y hardware",
+      "network": "Red y DNS",
+      "security": "Seguridad y cumplimiento",
+      "alerts": "Alertas y notificaciones",
+      "files": "Archivos, disco y registro",
+      "logs": "Registros y auditoría",
+      "services": "Servicios y procesos",
+      "scripts": "Scripts y automatización",
+      "policies": "Políticas de configuración",
+      "fleet": "Operaciones de flota",
+      "backup": "Copias de seguridad y recuperación",
+      "monitoring": "Monitoreo y análisis",
+      "remote": "Acceso y control remotos",
+      "integrations": "Integraciones",
+      "ticketing": "Gestión de tickets",
+      "billing": "Facturación",
+      "aiGovernance": "Gobernanza de IA",
+      "other": "Otros"
+    },
+    "errors": {
+      "device_offline": "El dispositivo está sin conexión.",
+      "agent_update_required": "Primero hay que actualizar el agente del dispositivo.",
+      "approval_required": "Esta acción requiere una aprobación.",
+      "rate_limited": "Se alcanzó el límite de frecuencia.",
+      "invalid_input": "Los datos de entrada no eran válidos.",
+      "not_found": "No se encontró.",
+      "tool_returned_error": "La herramienta informó un error.",
+      "rbac_denied": "Falta un permiso.",
+      "agent_policy_denied": "La política del agente de IA no lo permite.",
+      "kill_switch_engaged": "Las acciones de IA están desactivadas.",
+      "external_tool_disabled": "La herramienta externa está desactivada."
     }
   },
   "aiRiskAiRiskDashboard": {
