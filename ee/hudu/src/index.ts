@@ -17,10 +17,17 @@ const connectionBody = z.object({
   syncIntervalMinutes: z.number().int().min(10).max(1440).default(60),
 });
 
-async function fetchJson(url: string, apiKey: string): Promise<unknown> {
-  const res = await fetch(url, { headers: { 'X-API-KEY': apiKey, Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`Hudu ${url} → ${res.status}`);
+async function fetchJson(url: string, apiKey: ***): Promise<unknown> {
+  const res = await fetch(url, { headers: { 'X-Api-Key': apiKey, Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`Hudu ${url} -> ${res.status}`);
   return res.json();
+}
+
+/** Normalize a Hudu base URL: Vault stores it as `https://host/api/v1`,
+ *  but the extension also accepts a bare host. */
+function huduUrl(baseUrl: string, path: string): string {
+  const base = baseUrl.replace(/\/$/, '');
+  return base.endsWith('/api/v1') ? `${base}${path}` : `${base}/api/v1${path}`;
 }
 
 /** Sync one org's Hudu companies (metadata mirror). Shared by the manual
@@ -34,7 +41,7 @@ async function runHuduSync(
   );
   if (!conn) throw new Error('no connection');
   const apiKey = (await context.secrets.get(conn.api_key_secret_ref)) ?? '';
-  const companies = (await fetchJson(`${conn.base_url}/api/v1/companies`, apiKey)) as Array<Record<string, unknown>>;
+  const companies = (await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey)) as Array<Record<string, unknown>>;
   for (const co of companies) {
     await context.db.execute(
       'INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES ($1, $2, $3) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()',
@@ -78,7 +85,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
   app.post('/connection/test', async (c) => {
     const { baseUrl } = z.object({ baseUrl: z.string().url() }).parse(await c.req.json());
     const apiKey = (await context.secrets.get(`hudu/${c.get('orgId' as never)}/api-key`)) ?? '';
-    const companies = (await fetchJson(`${baseUrl}/api/v1/companies`, apiKey)) as unknown[];
+    const companies = (await fetchJson(huduUrl(baseUrl, '/companies'), apiKey)) as unknown[];
     return c.json({ ok: true, companies: companies.length });
   });
 
