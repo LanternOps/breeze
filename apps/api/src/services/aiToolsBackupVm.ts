@@ -256,7 +256,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       if (snapshot.coverageKind === 'seed_checkpoint') {
         return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
       }
-      const unsuitable = snapshotVmRestoreRefusal(snapshot, 'hyperv');
+      const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
       if (unsuitable) return JSON.stringify(unsuitable);
 
       // Integrity: an AI agent can only restore an attested snapshot.
@@ -405,7 +405,7 @@ export function registerBackupVmTools(aiTools: Map<string, AiTool>): void {
       if (snapshot.coverageKind === 'seed_checkpoint') {
         return JSON.stringify(checkpointRestoreRefusal(snapshot, 'full'));
       }
-      const unsuitable = snapshotVmRestoreRefusal(snapshot, 'hyperv');
+      const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
       if (unsuitable) return JSON.stringify(unsuitable);
 
       // Integrity: an AI agent can only restore an attested snapshot.

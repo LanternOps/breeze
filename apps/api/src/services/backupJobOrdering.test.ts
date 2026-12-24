@@ -107,15 +107,19 @@ describe('compareBackupRunRecency', () => {
       .toEqual(['failed-09:00', 'failed-08:00', 'failed-07:00', 'completed']);
   });
 
-  it('puts a run cancelled before it started where it was created, but not a skipped occurrence', () => {
+  it.each(['Cancelled by user', 'Skipped: the previous backup is still running'])('lets no run that was taken out of the queue (%s) hide how the last run went', (errorLog) => {
+    // Cancelling a queued run says nothing about the backups of the device: the failed one before it still needs attention.
+    const cancelled = { ...job({ id: 'cancelled', startedAt: null, createdAt: new Date('2026-08-05T09:00:00.000Z') }), status: 'cancelled', errorLog };
+    const failed = { ...job({ id: 'failed', startedAt: null, createdAt: new Date('2026-08-05T07:00:00.000Z') }), status: 'failed' };
     const running = { ...job({ id: 'running', startedAt: new Date('2026-08-05T06:35:00.000Z') }), status: 'running' };
-    const never = { ...job({ startedAt: null, createdAt: new Date('2026-08-05T07:00:00.000Z') }), status: 'cancelled' };
-    const cancelled = { ...never, id: 'cancelled', errorLog: 'Cancelled by user' };
-    // Written while an earlier run of the same selection is still under way.
-    const skipped = { ...never, id: 'skipped', errorLog: 'Skipped: the previous backup is still running' };
 
-    expect([running, cancelled].sort(compareBackupRunRecency)[0]).toBe(cancelled);
-    expect([running, skipped].sort(compareBackupRunRecency)[0]).toBe(running);
+    expect([cancelled, failed, running].sort(compareBackupRunRecency).map((j) => j.id)).toEqual(['failed', 'running', 'cancelled']);
+  });
+
+  it('keeps a run that was cancelled while it ran as the latest', () => {
+    const completed = { ...job({ id: 'completed' }), status: 'completed' };
+    const cancelled = { ...job({ id: 'cancelled', startedAt: new Date('2026-08-05T07:00:00.000Z') }), status: 'cancelled', errorLog: 'Cancelled by user' };
+    expect([completed, cancelled].sort(compareBackupRunRecency)[0]).toBe(cancelled);
   });
 
   it('still surfaces a pending job when nothing has ever run', () => {

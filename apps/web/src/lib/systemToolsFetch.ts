@@ -7,13 +7,16 @@ import { fetchWithAuth } from '@/stores/auth';
  */
 export const SYSTEM_TOOLS_TIMEOUT_MS = 45_000;
 
+/** For a route that gives the device longer than that, or the same time again for each item of a list. */
+export const systemToolsTimeoutMs = (serverSeconds: number, items = 1): number => (serverSeconds * Math.max(1, items) + 15) * 1000;
+
 /** `fetchWithAuth` for `/system-tools`. A caller with a signal of its own keeps it. */
-export async function fetchSystemTools(url: string, init: RequestInit = {}): Promise<Response> {
+export async function fetchSystemTools(url: string, init: RequestInit = {}, timeoutMs = SYSTEM_TOOLS_TIMEOUT_MS): Promise<Response> {
   if (init.signal) return fetchWithAuth(url, init);
   const controller = new AbortController();
   const timer = setTimeout(
-    () => controller.abort(new DOMException(`Request timed out after ${SYSTEM_TOOLS_TIMEOUT_MS / 1000}s`, 'TimeoutError')),
-    SYSTEM_TOOLS_TIMEOUT_MS,
+    () => controller.abort(new DOMException(`Request timed out after ${timeoutMs / 1000}s`, 'TimeoutError')),
+    timeoutMs,
   );
   try {
     return await fetchWithAuth(url, { ...init, signal: controller.signal });

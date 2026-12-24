@@ -82,6 +82,8 @@ type Snapshot = {
   /** What the backup holds, from GET /backup/snapshots (absent on an older API). */
   backupType?: string | null;
   backupKind?: string | null;
+  /** The run stored the system state and no files. */
+  systemStateOnly?: boolean;
 };
 
 type HardwareChips = { cpuCores: number | null; memoryGb: number | null; diskGb: number | null };

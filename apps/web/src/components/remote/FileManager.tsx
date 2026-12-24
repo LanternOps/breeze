@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { formatNumber } from '@/lib/i18n/format';
 import { cn, leftPxClass, topPxClass, widthPercentClass } from '@/lib/utils';
-import { fetchSystemTools } from '@/lib/systemToolsFetch';
+import { fetchSystemTools, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 import { navigateTo as navigateToPage } from '@/lib/navigation';
 import { ActionError, handleActionError, runAction } from '@/lib/runAction';
 import { showToast } from '../shared/Toast';
@@ -707,7 +707,7 @@ export default function FileManager({
         request: () => fetchSystemTools(`/system-tools/devices/${deviceId}/files/${action}`, {
           method: 'POST',
           body: JSON.stringify(body),
-        }),
+        }, systemToolsTimeoutMs(action === 'delete' ? 30 : 60, paths.length)),
         errorFallback: fallback,
         suppressErrorToast: (status, _code, body) => isUnverifiedWrite(status, body),
         friendly: agentReason,

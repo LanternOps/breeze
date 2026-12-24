@@ -18,12 +18,14 @@ vi.mock('@/hooks/useOrgScope', () => ({
     : { ready: true, status: 'resolved', scope: 'org', orgId: scopeState.orgId, org: null, error: null }),
 }));
 vi.mock('./BackupHealthOverview', () => ({ default: () => <div data-testid="stub-health-overview" /> }));
+/** What the role of the signed-in person allows; undefined until it is known. */
+const person = vi.hoisted(() => ({ permissions: undefined as { resource: string; action: string }[] | undefined }));
 vi.mock('../../stores/auth', () => ({
   registerOrgIdProvider: vi.fn(),
   fetchWithAuth: vi.fn(),
   // The overdue run follows the person; the full job list asks for the permission to stop a job.
   useAuthStore: Object.assign(
-    (select: (state: { user: { id: string } }) => unknown) => select({ user: { id: 'u1' } }),
+    (select: (state: { user: { id: string; permissions?: unknown } }) => unknown) => select({ user: { id: 'u1', permissions: person.permissions } }),
     { getState: () => ({ user: { id: 'u1' } }), subscribe: () => () => {} },
   ),
 }));
@@ -628,6 +630,20 @@ describe('BackupDashboard usage history chart', () => {
     expect(card).toHaveClass('lg:col-span-2');
     fireEvent.click(within(card).getByRole('button', { name: 'View all' }));
     expect(card).toHaveClass('lg:col-span-3');
+  });
+
+  it('offers no way to set up a backup to a role that may only read', async () => {
+    person.permissions = [{ resource: 'backup', action: 'read' }, { resource: 'organizations', action: 'read' }];
+    try {
+      serveOverview({
+        overdueDevices: [], overdueError: false, attentionItems: [], attentionError: false,
+        coverage: { protectedDevices: 0 }, totals: { jobs: 0, snapshots: 0 },
+      });
+      render(<BackupDashboard />);
+      for (const note of await screen.findAllByTestId('backup-nothing-yet')) expect(within(note).queryByRole('link')).toBeNull();
+    } finally {
+      person.permissions = undefined;
+    }
   });
 
   it('says nothing is backed up yet, and where to set it up, in place of an all-clear', async () => {

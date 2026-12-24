@@ -439,6 +439,7 @@ describe('VMRestoreWizard', () => {
     const unsuitable = [
       { id: 'sql-full', label: 'SQL full', createdAt: at, backupType: 'database', backupKind: 'mssql_database' },
       { id: 'sql-log', label: 'SQL log', createdAt: at, backupType: 'database', backupKind: 'mssql_backup' },
+      { id: 'state', label: 'System state', createdAt: at, backupType: 'system_image', layoutPlatform: 'windows', systemStateOnly: true },
       { id: 'hv', label: 'Exported machine', createdAt: at, backupType: 'application', backupKind: 'hyperv_export' },
       { id: 'linux-files', label: 'Linux files', createdAt: at, backupType: 'system_image', layoutPlatform: 'linux', layoutManifestKey: 'k', bareMetalRestorable: false },
     ];
@@ -448,7 +449,7 @@ describe('VMRestoreWizard', () => {
       render(<VMRestoreWizard orgId="org-1" />);
       expect(await screen.findByRole('button', { name: /Nightly Snapshot/i })).toBeTruthy();
       for (const { label } of unsuitable) expect(screen.queryByText(label)).toBeNull();
-      expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^4 backups are not listed/);
+      expect(screen.getByTestId('vm-restore-unsuitable').textContent).toMatch(/^5 backups are not listed/);
     });
 
     it('says why the list is empty when no backup can become a machine', async () => {

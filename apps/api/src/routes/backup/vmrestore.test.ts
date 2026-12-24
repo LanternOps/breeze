@@ -66,6 +66,7 @@ vi.mock('../../db', () => ({
 }));
 
 vi.mock('../../db/schema', () => ({
+  backupJobs: { id: 'backup_jobs.id', backupMode: 'backup_jobs.backup_mode', modeTargets: 'backup_jobs.mode_targets' },
   backupSnapshots: {
     id: 'backup_snapshots.id',
     orgId: 'backup_snapshots.org_id',
@@ -387,6 +388,19 @@ describe('vm restore routes', () => {
       expect(integrityGate.gate).not.toHaveBeenCalled();
       expect(insertMock).not.toHaveBeenCalled();
       expect(queueCommandForExecutionMock).not.toHaveBeenCalled();
+    });
+
+    it('answers 400 for a system state without the files of the machine', async () => {
+      selectMock
+        .mockReturnValueOnce(chainMock([{ id: SNAPSHOT_ID, orgId: ORG_ID, jobId: 'job-1', snapshotId: 'snap-ext-001', backupType: 'system_image', layoutManifest: { platform: 'windows' } }]))
+        .mockReturnValueOnce(chainMock([{ id: 'job-1', modeTargets: { includeSystemState: true } }]));
+      const res = await app.request(path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
+        body: JSON.stringify({ snapshotId: SNAPSHOT_ID, targetDeviceId: DEVICE_ID, vmName: 'VM', ...extra }),
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({ code: 'snapshot_not_vm_restorable', reason: 'system_state' });
     });
   });
 

@@ -6,7 +6,7 @@ const failure = (props: Record<string, unknown>) => Object.assign(new Error('x')
 describe('destinationTestReason', () => {
   it.each([
     [failure({ code: 'ENOTFOUND', message: 'getaddrinfo ENOTFOUND storage.example.test' }), 'host_not_found'],
-    [new Error('getaddrinfo EAI_AGAIN storage.example.test'), 'host_not_found'],
+    [new Error('getaddrinfo EAI_AGAIN storage.example.test'), 'unreachable'],
     [failure({ cause: failure({ code: 'ECONNREFUSED' }) }), 'refused'],
     [failure({ name: 'TimeoutError' }), 'timeout'],
     [failure({ code: 'ETIMEDOUT' }), 'timeout'],

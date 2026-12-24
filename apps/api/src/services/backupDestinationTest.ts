@@ -22,9 +22,9 @@ const STATUSES: readonly string[] = ['success', 'failed', 'unsupported'] satisfi
 
 // Tried in this order against the error's name, code and message.
 const RULES: ReadonlyArray<[DestinationTestReason, RegExp]> = [
-  ['host_not_found', /\b(ENOTFOUND|EAI_AGAIN|EAI_NODATA|EAI_NONAME)\b/],
+  ['host_not_found', /\b(ENOTFOUND|EAI_NODATA|EAI_NONAME)\b/],
   ['refused', /\bECONNREFUSED\b/],
-  ['unreachable', /\b(EHOSTUNREACH|ENETUNREACH|EHOSTDOWN|ENETDOWN|ECONNRESET|EPIPE)\b/],
+  ['unreachable', /\b(EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EHOSTDOWN|ENETDOWN|ECONNRESET|EPIPE)\b/],
   ['timeout', /\b(ETIMEDOUT|ESOCKETTIMEDOUT|TimeoutError|RequestTimeout)\b/],
   ['certificate', /\b(CERT_\w+|\w+_CERT(_\w+)?|ERR_TLS_\w+|UNABLE_TO_VERIFY_LEAF_SIGNATURE)\b/],
   ['bucket_not_found', /\bNoSuchBucket\b/],

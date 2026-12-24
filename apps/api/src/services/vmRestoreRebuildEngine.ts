@@ -109,6 +109,7 @@ export async function startRebuildEngineVmRestore(input: RebuildEngineVmRestoreI
       coverageKind: backupSnapshots.coverageKind,
       bareMetalRestorable: backupSnapshots.bareMetalRestorable,
       backupType: backupSnapshots.backupType,
+      jobId: backupSnapshots.jobId,
       metadata: backupSnapshots.metadata,
     })
     .from(backupSnapshots)
@@ -117,7 +118,7 @@ export async function startRebuildEngineVmRestore(input: RebuildEngineVmRestoreI
   if (!snapshot) {
     return { ok: false, status: 404, error: 'snapshot_not_found' };
   }
-  const unsuitable = snapshotVmRestoreRefusal(snapshot, 'rebuild');
+  const unsuitable = await snapshotVmRestoreRefusal(snapshot, 'rebuild');
   if (unsuitable) {
     return { ok: false, status: 400, error: unsuitable.code, body: unsuitable };
   }

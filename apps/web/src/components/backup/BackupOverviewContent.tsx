@@ -48,6 +48,7 @@ import {
 import { splitReparseSkipNotice, stripInlineIndexDropNote } from '@breeze/shared';
 import BackupFailureCategoryBadge, { BackupFailureCategoryHint } from './BackupFailureCategoryBadge';
 import { formatSkipReason, isSkippedBackupMessage, stripInternalTagPrefix } from './backupErrorText';
+import { usePermissions } from '@/lib/permissions';
 import { useTranslation } from 'react-i18next';
 import '../../lib/i18n';
 
@@ -146,12 +147,16 @@ const STAT_IDS: readonly string[] = ['total_backups', 'snapshots', 'success_rate
 
 function NothingBackedUp() {
   const { t } = useTranslation('backup');
+  const { permissions, can } = usePermissions();
+  const maySetUp = !permissions || can('backup', 'write');
   return (
     <div data-testid="backup-nothing-yet" className="rounded-md border border-dashed p-4 text-sm text-muted-foreground md:col-span-2">
       <p>{t('backupOverviewContent.nothingBackedUpYet')}</p>
-      <a href="/backup#profiles" className="mt-1 inline-block font-medium text-primary hover:underline">
-        {t('backupOverviewContent.setUpBackup')}
-      </a>
+      {maySetUp && (
+        <a href="/backup#profiles" className="mt-1 inline-block font-medium text-primary hover:underline">
+          {t('backupOverviewContent.setUpBackup')}
+        </a>
+      )}
     </div>
   );
 }

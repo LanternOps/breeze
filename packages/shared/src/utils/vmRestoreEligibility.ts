@@ -12,7 +12,7 @@
 
 export const SNAPSHOT_NOT_VM_RESTORABLE = 'snapshot_not_vm_restorable';
 
-export type VmRestoreRefusalReason = 'database' | 'virtual_machine' | 'platform';
+export type VmRestoreRefusalReason = 'database' | 'virtual_machine' | 'system_state' | 'platform';
 
 export type VmRestoreSource = {
   /** backup_snapshots.backup_type; absent on older rows, which are file backups. */
@@ -21,6 +21,8 @@ export type VmRestoreSource = {
   backupKind?: string | null;
   /** Platform of the recorded disk layout; null when the run recorded none. */
   layoutPlatform?: string | null;
+  /** A system image run without the whole machine: disk layout and system state, no files. */
+  systemStateOnly?: boolean;
 };
 
 export type VmRestoreRefusal = {
@@ -32,6 +34,7 @@ export type VmRestoreRefusal = {
 const MESSAGES: Record<VmRestoreRefusalReason, string> = {
   database: 'A SQL Server backup holds a database, not a machine. Restore it as a SQL Server database.',
   virtual_machine: 'This backup is a Hyper-V virtual machine already. Restore it as a Hyper-V virtual machine.',
+  system_state: 'This backup holds the system state, not the files of the machine. Choose a backup of the whole machine or of its files.',
   platform: 'This backup is not of a Windows system. Use the rebuild engine for it.',
 };
 
@@ -42,6 +45,7 @@ function refusalReason(source: VmRestoreSource, engine: 'hyperv' | 'rebuild'): V
   const kind = source.backupKind ?? '';
   if (source.backupType === 'database' || DATABASE_KINDS.has(kind)) return 'database';
   if (source.backupType === 'application' || VM_KINDS.has(kind)) return 'virtual_machine';
+  if (source.systemStateOnly) return 'system_state';
   if (engine === 'hyperv' && source.layoutPlatform && source.layoutPlatform !== 'windows') return 'platform';
   return null;
 }

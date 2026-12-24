@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '@/lib/dateTimeFormat';
 import { fetchWithAuth } from '../../stores/auth';
-import { fetchSystemTools } from '@/lib/systemToolsFetch';
+import { fetchSystemTools, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 import { Dialog } from '../shared/Dialog';
 import { formatNumber } from '@/lib/i18n/format';
 import { useStableT } from '@/lib/i18n/useStableT';
@@ -55,7 +55,7 @@ export default function ProcessDrilldownPanel({ deviceId, at, onClose }: Props) 
           // On-demand process listing lives under /system-tools; the agent
           // already returns CPU-desc order by default (sortBy/sortDesc aren't
           // accepted query params here).
-          const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=16`);
+          const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=16`, {}, systemToolsTimeoutMs(60));
           if (!res.ok) throw new Error(stableT('processDrilldownPanel.errors.liveProcesses'));
           const json = await res.json();
           // The on-demand endpoint returns { data: [...processes], meta } — the

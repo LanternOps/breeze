@@ -1,4 +1,4 @@
-import { fetchSystemTools } from '@/lib/systemToolsFetch';
+import { fetchSystemTools, SYSTEM_TOOLS_TIMEOUT_MS, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 
 export type FileOpResult = {
   path?: string;
@@ -59,9 +59,9 @@ async function writeError(response: Response, fallback: string, unknown: string)
 }
 
 /** Sends a write. A request that ends without an answer is an unverified one, but for a cancel. */
-async function sendWrite(url: string, init: RequestInit, unknown: string): Promise<Response> {
+async function sendWrite(url: string, init: RequestInit, unknown: string, timeoutMs = SYSTEM_TOOLS_TIMEOUT_MS): Promise<Response> {
   try {
-    return await fetchSystemTools(url, init);
+    return await fetchSystemTools(url, init, timeoutMs);
   } catch (error) {
     if ((error as { name?: unknown } | null)?.name === 'AbortError') throw error;
     throw new UnverifiedOperationError(unknown);
@@ -77,7 +77,7 @@ export async function restoreFromTrash(
   const response = await sendWrite(`/system-tools/devices/${deviceId}/files/trash/restore`, {
     method: 'POST',
     body: JSON.stringify({ trashIds }),
-  }, unknown);
+  }, unknown, systemToolsTimeoutMs(30, trashIds.length));
   if (!response.ok) throw await writeError(response, failed, unknown);
   return response.json();
 }

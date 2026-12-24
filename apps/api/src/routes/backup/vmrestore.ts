@@ -270,7 +270,7 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
-    const refusal = snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
     if (refusal) return c.json(refusal, 400);
 
     // Verify target device.
@@ -450,7 +450,7 @@ vmRestoreRoutes.post(
     if (!snapshot) {
       return c.json({ error: 'Snapshot not found' }, 404);
     }
-    const refusal = snapshotVmRestoreRefusal(snapshot, 'hyperv');
+    const refusal = await snapshotVmRestoreRefusal(snapshot, 'hyperv');
     if (refusal) return c.json(refusal, 400);
 
     // Verify target device.

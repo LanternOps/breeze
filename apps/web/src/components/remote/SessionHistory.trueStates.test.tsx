@@ -70,6 +70,19 @@ describe('SessionHistory in the address', () => {
     await waitFor(() => expect(lastQuery().get('page')).toBe('1'));
   });
 
+  it('shows the user a link filters by, who can be the only one in the list', async () => {
+    claims.scope = 'system';
+    window.location.hash = '#user=0a1b2c3d-0000-4000-8000-000000000001';
+    fetchMock.mockImplementation(async () => answer([row('a', { userId: '0a1b2c3d-0000-4000-8000-000000000001' })]));
+    render(<SessionHistory />);
+    await screen.findByText('host-a');
+    expect(lastQuery().get('userId')).toBe('0a1b2c3d-0000-4000-8000-000000000001');
+    const select = screen.getByLabelText('User');
+    expect(select).toHaveValue('0a1b2c3d-0000-4000-8000-000000000001');
+    fireEvent.change(select, { target: { value: 'all' } });
+    await waitFor(() => expect(window.location.hash).toBe(''));
+  });
+
   it('ignores what no filter has', async () => {
     window.location.hash = '#type=nonsense&date=soon&page=x';
     fetchMock.mockImplementation(async () => answer([row('a')]));

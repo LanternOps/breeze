@@ -1,4 +1,3 @@
-import { isSkippedBackupMessage } from '@breeze/shared';
 import { desc, sql, type SQL } from 'drizzle-orm';
 import { backupJobs } from '../db/schema';
 
@@ -19,14 +18,14 @@ import { backupJobs } from '../db/schema';
  */
 
 /**
- * A run that ENDED without starting (the device was offline, the destination
- * refused it, somebody cancelled it in the queue) has an outcome but no
- * `started_at`. It is placed by `created_at`; at the bottom it would leave an
- * older, completed run as the device's latest while every newer one failed.
- * Not so a skipped scheduled occurrence (`isSkippedBackupMessage`): it is
- * written because an earlier run is still under way and says nothing itself.
+ * A run that failed before it started (the device was offline, the destination
+ * refused it) has an outcome but no `started_at`. It is placed by `created_at`;
+ * at the bottom it would leave an older, completed run as the device's latest
+ * while every newer one failed. Not so a run that was cancelled in the queue or
+ * a skipped occurrence: nothing was tried, so it must not hide how the last run
+ * went (a failing device would stop needing attention).
  */
-const runTime = sql`coalesce(${backupJobs.startedAt}, case when ${backupJobs.status} not in ('pending', 'running') and not (${backupJobs.status} = 'cancelled' and coalesce(${backupJobs.errorLog}, '') ~ '^(\\[[a-z0-9-]+\\]\\s+)?\\s*Skipped:') then ${backupJobs.createdAt} end)`;
+const runTime = sql`coalesce(${backupJobs.startedAt}, case when ${backupJobs.status} not in ('pending', 'running', 'cancelled') then ${backupJobs.createdAt} end)`;
 
 /**
  * "Which run is this device's most recent?" — `started_at` is the run's real
@@ -72,7 +71,6 @@ type BackupRunRecencyKeys = {
   createdAt?: Date | string | null;
   id?: string | null;
   status?: string | null;
-  errorLog?: string | null;
 };
 
 function toEpoch(value: Date | string | null | undefined): number | null {
@@ -86,7 +84,7 @@ function runEpoch(run: BackupRunRecencyKeys): number | null {
   const started = toEpoch(run.startedAt);
   if (started !== null) return started;
   const status = run.status ?? 'pending';
-  if (status === 'pending' || status === 'running' || isSkippedBackupMessage(status, run.errorLog)) return null;
+  if (status === 'pending' || status === 'running' || status === 'cancelled') return null;
   return toEpoch(run.createdAt);
 }
 

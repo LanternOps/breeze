@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import * as Sentry from '@sentry/astro';
 import { fetchWithAuth, handleSessionExpired } from '@/stores/auth';
-import { fetchSystemTools } from '@/lib/systemToolsFetch';
+import { fetchSystemTools, systemToolsTimeoutMs } from '@/lib/systemToolsFetch';
 import { extractApiError } from '@/lib/apiError';
 import { ActionError, runAction } from '@/lib/runAction';
 import { navigateTo } from '@/lib/navigation';
@@ -601,7 +601,7 @@ export default function RemoteToolsPage({
   const fetchProcesses = useCallback(async () => {
     setProcessLoading(true);
     try {
-      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=500`);
+      const res = await fetchSystemTools(`/system-tools/devices/${deviceId}/processes?limit=500`, {}, systemToolsTimeoutMs(60));
       if (!res.ok) {
         // An offline device answers 503 with
         // `{ error: 'The device is offline.', code: 'DEVICE_OFFLINE' }`

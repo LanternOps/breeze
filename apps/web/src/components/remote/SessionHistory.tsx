@@ -464,7 +464,7 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
             <option value="file_transfer">{t('sessionHistory.types.fileTransfer')}</option>
           </FilterSelect>
 
-          {ofAllUsers && users.size > 1 && (
+          {ofAllUsers && (users.size > 1 || filters.userId !== 'all') && (
           <FilterSelect
             label={t('sessionHistory.filters.userFilterLabel')}
             value={filters.userId}
@@ -475,6 +475,10 @@ export default function SessionHistory({ onViewDetails, onExport, exporting = fa
             {Array.from(users, ([id, name]) => (
               <option key={id} value={id}>{name}</option>
             ))}
+            {/* A link can name someone without a session in the list. */}
+            {filters.userId !== 'all' && !users.has(filters.userId) && (
+              <option value={filters.userId}>{t('sessionHistoryPage.unknownUser')}</option>
+            )}
           </FilterSelect>
           )}
 

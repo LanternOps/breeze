@@ -1,3 +1,4 @@
+import { readRestorePoints } from '../../services/backupRestorePoints';
 import { laterCheckpointSql, unpromotedPartSql } from '../../services/backupSeedProtection';
 import { intentionalSeedStop } from '../../services/backupSeedOutcome';
 import { Hono } from 'hono';
@@ -692,17 +693,7 @@ dashboardRoutes.get('/dashboard', requireOrgReadOrOwnOrgRead(BACKUP_OWN_ORG_READ
         .from(backupJobs)
         .where(and(eq(backupJobs.orgId, orgId), jobDeviceScope))
         .then((r) => r[0]?.count ?? 0),
-      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[] }) : db
-        .select({
-          count: sql<number>`count(*)::int`,
-          // The devices behind the restore points, without those that are gone.
-          deviceIds: sql<string[] | null>`jsonb_agg(distinct ${backupSnapshots.deviceId}) filter (where exists (
-            select 1 from ${devices} where ${devices.id} = ${backupSnapshots.deviceId} and ${devices.status} <> 'decommissioned'))`,
-        })
-        .from(backupSnapshots)
-        .where(and(eq(backupSnapshots.orgId, orgId), snapshotDeviceScope,
-          sql`${backupSnapshots.coverageKind} is distinct from 'seed_checkpoint'`))
-        .then((r) => ({ count: r[0]?.count ?? 0, deviceIds: r[0]?.deviceIds ?? [] })),
+      noSiteAllowedDevices ? Promise.resolve({ count: 0, deviceIds: [] as string[] }) : readRestorePoints(orgId, snapshotDeviceScope),
       noSiteAllowedDevices ? Promise.resolve({ completed: 0, completedWithErrors: 0, failed: 0, partial: 0, checkpointed: 0, running: 0, pending: 0 }) : db
         .select({
           completed: sql<number>`count(*) filter (where ${backupJobs.status} = 'completed')::int`,

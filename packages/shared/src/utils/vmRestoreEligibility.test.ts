@@ -9,6 +9,7 @@ describe('vmRestoreRefusal', () => {
     ['a Hyper-V export by type', { backupType: 'application' }, 'virtual_machine'],
     ['a Hyper-V export by kind', { backupKind: 'hyperv_export' }, 'virtual_machine'],
     ['a Hyper-V checkpoint by kind', { backupKind: 'hyperv_checkpoint' }, 'virtual_machine'],
+    ['the system state without the files of the machine', { backupType: 'system_image', layoutPlatform: 'windows', systemStateOnly: true }, 'system_state'],
   ] as const)('refuses %s for every engine', (_name, source, reason) => {
     for (const engine of ['hyperv', 'rebuild'] as const) {
       expect(vmRestoreRefusal(source, engine)).toMatchObject({ code: 'snapshot_not_vm_restorable', reason });
