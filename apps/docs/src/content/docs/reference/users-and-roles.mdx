@@ -152,7 +152,11 @@ These changes are recorded in the organisation's audit log under the usual actio
 
 ### Move a team member into an organisation
 
-A partner member with access to every organisation can move someone off the partner team and into one of the partner's organisations, in one step: `POST /users/:id/move-to-org`. It needs `users:invite` **and** `users:delete`, an interactive session with MFA, and, while two-factor authentication is on, a step-up grant from `POST /auth/mfa/step-up` for operation `user_move_org`, bound to `{ userId, orgId, roleId, siteIds }`. A grant minted for another person, organisation, role or site set is refused.
+A partner member with access to every organisation can move someone off the partner team and into one of the partner's organisations, in one step.
+
+**In the web console.** On **Settings → Users**, open the person's row and choose **Move to organization…**. The dialog asks for the organisation, the role and the sites, and shows what the move ends before anything is sent, including the active API keys the person created. The same dialog opens from an organisation's **Users** tab: inviting a colleague there is refused, and the refusal offers to move them into that organisation. The action appears only with access to every organisation and both `users:invite` and `users:delete`. When two-factor authentication is on, you confirm with a passkey or an authenticator code; the dialog does not offer SMS codes.
+
+**Through the API.** `POST /users/:id/move-to-org`. It needs `users:invite` **and** `users:delete`, an interactive session with MFA, and, while two-factor authentication is on, a step-up grant from `POST /auth/mfa/step-up` for operation `user_move_org`, bound to `{ userId, orgId, roleId, siteIds }`. A grant minted for another person, organisation, role or site set is refused.
 
 ```json
 {
