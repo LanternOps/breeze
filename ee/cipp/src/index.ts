@@ -180,7 +180,7 @@ async function runCippDeepSync(
       await context.db.execute(sql`INSERT INTO cipp_groups (org_id, tenant_id, group_id, display_name, description, group_types, visibility, membership_rule, created_on, updated_on)
         VALUES (${orgId}, ${tenantId}, ${String(g.id ?? '')}, ${String(g.displayName ?? '')}, ${g.description ? String(g.description) : null},
           ${JSON.stringify(Array.isArray(g.groupTypes) ? g.groupTypes : [])}, ${g.visibility ? String(g.visibility) : null},
-          ${g.membershipRule ? String(g.membershipRule) : null}, ${g.createdDateTime ? new Date(String(g.createdDateTime)) : null}, null)
+          ${g.membershipRule ? String(g.membershipRule) : null}, ${g.createdDateTime ? new Date(String(g.createdDateTime)).toISOString() : null}, null)
         ON CONFLICT (org_id, tenant_id, group_id) DO UPDATE SET display_name = EXCLUDED.display_name, description = EXCLUDED.description,
           group_types = EXCLUDED.group_types, visibility = EXCLUDED.visibility, membership_rule = EXCLUDED.membership_rule, synced_at = now()`);
     }
@@ -199,7 +199,7 @@ async function runCippDeepSync(
       await context.db.execute(sql`INSERT INTO cipp_devices (org_id, tenant_id, device_id, display_name, operating_system, trust_type, compliance_state, enrollment_date, azure_ad_device_id)
         VALUES (${orgId}, ${tenantId}, ${String(d.id ?? '')}, ${String(d.deviceName ?? '')}, ${d.operatingSystem ? String(d.operatingSystem) : null},
           ${d.trustType ? String(d.trustType) : null}, ${d.complianceState ? String(d.complianceState) : null},
-          ${d.enrolledDateTime ? new Date(String(d.enrolledDateTime)) : null}, ${d.azureADDeviceId ? String(d.azureADDeviceId) : null})
+          ${d.enrolledDateTime ? new Date(String(d.enrolledDateTime)).toISOString() : null}, ${d.azureADDeviceId ? String(d.azureADDeviceId) : null})
         ON CONFLICT (org_id, tenant_id, device_id) DO UPDATE SET display_name = EXCLUDED.display_name,
           operating_system = EXCLUDED.operating_system, trust_type = EXCLUDED.trust_type, compliance_state = EXCLUDED.compliance_state,
           enrollment_date = EXCLUDED.enrollment_date, azure_ad_device_id = EXCLUDED.azure_ad_device_id, synced_at = now()`);
