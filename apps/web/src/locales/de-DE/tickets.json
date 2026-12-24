@@ -439,6 +439,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Wählen Sie…"
   },
+  "ticketFilters": {
+    "assignee": "Beauftragter",
+    "assigneeHeld": {
+      "title": "Diese Registerkarte legt den Beauftragten bereits fest",
+      "description": "Ihr Filter nennt ebenfalls einen Beauftragten, deshalb wurde nichts geladen. Entfernen Sie diese Bedingung, um die Liste zu laden. Ihre anderen Filter und die Suche bleiben erhalten.",
+      "remove": "Beauftragtenfilter entfernen"
+    },
+    "nameNotKnown": "{{field}}: Name nicht bekannt",
+    "refused": {
+      "nested": "Bedingungen für Tickets können nur mit UND und außerhalb einer Gruppe verknüpft werden",
+      "twice": "Die Liste akzeptiert nur eine Bedingung für dieses Feld",
+      "notHere": "Die Ticketliste kann hiernach nicht gefiltert werden"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Ungelesene Antworten",
     "waitingForTechnician": "Warten auf Techniker",
@@ -448,13 +462,7 @@
     "reviewQueue": "Prüfwarteschlange",
     "archived": "Archiviert",
     "searchPlaceholder": "Tickets suchen",
-    "filterByPriority": "Nach Priorität filtern",
-    "allPriorities": "Alle Prioritäten",
-    "filterByCategory": "Nach Kategorie filtern",
-    "allCategories": "Alle Kategorien",
     "assigneeLockedTitle": "Die Registerkarte filtert bereits nach Beauftragtem",
-    "filterByAssignee": "Nach Beauftragtem filtern",
-    "allAssignees": "Alle Beauftragten",
     "sortTickets": "Tickets sortieren",
     "loadFailed": "Die Tickets konnten nicht geladen werden.",
     "selectAll": "Alle {{count}} angezeigten auswählen",
@@ -469,6 +477,7 @@
     "clearSelection": "Auswahl aufheben",
     "noSelection": "Wählen Sie ein Ticket aus. Verwenden Sie j/k zum Verschieben, Enter zum Erweitern.",
     "ticketNotInView": "Ticket {{number}} ist nicht in dieser Ansicht.",
+    "ticketNotLoaded": "Ticket {{number}} konnte nicht geladen werden.",
     "ticketNotOnPage": "Ticket {{number}} ist nicht auf dieser Seite.",
     "movedToClosed": {
       "message": "{{status}} — jetzt unter {{tab}}",
@@ -476,7 +485,7 @@
     },
     "ticketingSettings": "Ticketing-Einstellungen",
     "assignFailed": "Zuweisung fehlgeschlagen. Wiederholen.",
-    "assignedToYou": "Ihnen zugewiesen",
+    "assignedToYou": "Ticket {{number}} Ihnen zugewiesen",
     "restoreFailed": "Wiederherstellung fehlgeschlagen. Wiederholen.",
     "ticketRestored": "Ticket wiederhergestellt",
     "tabs": {
@@ -557,8 +566,6 @@
       "message": "Dadurch werden sie aus allen Warteschlangen ausgeblendet. Ein Administrator kann sie aus dem Archiv wiederherstellen.",
       "confirm": "Tickets löschen"
     },
-    "filterByType": "Nach Typ filtern",
-    "allTypes": "Alle Typen",
     "showMerged": "Zusammengeführte anzeigen",
     "shortcutsButton": "Kürzel",
     "announce": {

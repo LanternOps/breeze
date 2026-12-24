@@ -2666,6 +2666,7 @@
         "affectedDevices": {
           "heading": "Görebildiğiniz etkilenen cihazlar ({{total}})",
           "none": "Bu olay için görebildiğiniz etkilenen bir cihaz yok.",
+          "gone": "Çıkarıldı veya gösterilemiyor",
           "shownOfTotal": "{{total}} cihazdan {{shown}} tanesi gösteriliyor",
           "showMore": "Daha fazla göster"
         }

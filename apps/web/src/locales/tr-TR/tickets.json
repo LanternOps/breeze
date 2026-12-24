@@ -439,6 +439,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Seçin…"
   },
+  "ticketFilters": {
+    "assignee": "Atanan",
+    "assigneeHeld": {
+      "title": "Bu sekme atanan kişiyi zaten belirliyor",
+      "description": "Filtreniz de atanan bir kişi belirtiyor, bu yüzden hiçbir şey yüklenmedi. Listeyi yüklemek için bu koşulu kaldırın. Diğer filtreleriniz ve arama korunur.",
+      "remove": "Atanan filtresini kaldır"
+    },
+    "nameNotKnown": "{{field}}: ad bilinmiyor",
+    "refused": {
+      "nested": "Biletlerle ilgili koşullar yalnızca VE ile ve bir grubun dışında birleştirilebilir",
+      "twice": "Liste bu alanda tek bir koşul kabul eder",
+      "notHere": "Bilet listesi buna göre filtrelenemez"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Okunmamış yanıtlar",
     "waitingForTechnician": "Teknisyen bekleniyor",
@@ -448,13 +462,7 @@
     "reviewQueue": "İnceleme kuyruğu",
     "archived": "Arşivlendi",
     "searchPlaceholder": "Bilet arayın",
-    "filterByPriority": "Önceliğe göre filtrele",
-    "allPriorities": "Tüm öncelikler",
-    "filterByCategory": "Kategoriye göre filtrele",
-    "allCategories": "Tüm kategoriler",
     "assigneeLockedTitle": "Sekme zaten atanan kişiye göre filtreliyor",
-    "filterByAssignee": "Atanana göre filtrele",
-    "allAssignees": "Tüm atananlar",
     "sortTickets": "Biletleri sırala",
     "loadFailed": "Biletler yüklenemedi.",
     "selectAll": "Gösterilen {{count}} öğenin tümünü seç",
@@ -469,6 +477,7 @@
     "clearSelection": "Temizle",
     "noSelection": "Bir bilet seçin. Taşımak için j/k'yi, genişletmek için Enter'ı kullanın.",
     "ticketNotInView": "{{number}} numaralı bilet bu görünümde değil.",
+    "ticketNotLoaded": "{{number}} numaralı bilet yüklenemedi.",
     "ticketNotOnPage": "{{number}} numaralı bilet bu sayfada değil.",
     "movedToClosed": {
       "message": "{{status}} — artık {{tab}} altında",
@@ -476,7 +485,7 @@
     },
     "ticketingSettings": "Biletleme ayarları",
     "assignFailed": "Atama başarısız oldu. Tekrar dene.",
-    "assignedToYou": "Size atandı",
+    "assignedToYou": "{{number}} numaralı bilet size atandı",
     "restoreFailed": "Geri yükleme başarısız oldu. Tekrar dene.",
     "ticketRestored": "Bilet geri yüklendi",
     "tabs": {
@@ -557,8 +566,6 @@
       "message": "Bu, onları tüm kuyruklardan gizler; bir yönetici bunları Arşivlenmiş'ten geri yükleyebilir.",
       "confirm": "Biletleri sil"
     },
-    "filterByType": "Türe göre filtrele",
-    "allTypes": "Tüm türler",
     "showMerged": "Birleştirilenleri göster",
     "shortcutsButton": "Kısayollar",
     "announce": {

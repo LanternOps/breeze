@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Aktuelle Entscheidungen",
       "empty": "Noch keine entschiedenen Anträge.",
-      "amongNewest_one": "In der neuesten Anfrage",
-      "amongNewest_other": "Unter den {{count}} neuesten Anfragen",
-      "noneAmongNewest_one": "Die neueste Anfrage ist noch nicht entschieden.",
-      "noneAmongNewest_other": "Keine der {{count}} neuesten Anfragen ist bisher entschieden."
+      "newest": "{{count}} aktuelle Entscheidungen, die letzte zuerst",
+      "partFailed": "Einige Entscheidungen konnten nicht gelesen werden. Hier können deshalb neuere fehlen."
     },
     "expires": {
       "expired": "abgelaufen"
@@ -2081,6 +2079,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baselines",
+    "searchPlaceholder": "Name der Baseline suchen...",
     "actions": {
       "newBaseline": "Neue Baseline",
       "edit": "Bearbeiten",
@@ -2089,6 +2088,9 @@
     "messages": {
       "triggerScanFailed": "Der Scan konnte nicht ausgelöst werden",
       "triggerScanQueued": "Scan für {{name}} in die Warteschlange gestellt",
+      "triggerScanQueuedDevices": "Scan für {{name}} auf {{count}} Geräten in die Warteschlange gestellt",
+      "triggerScanQueuedDevices_one": "Scan für {{name}} auf {{count}} Gerät in die Warteschlange gestellt",
+      "triggerScanQueuedDevices_other": "Scan für {{name}} auf {{count}} Geräten in die Warteschlange gestellt",
       "scanNoneEligible": "Für {{name}} wurde kein Scan gestartet: Kein Gerät kommt für diese Baseline infrage.",
       "scanUnknown": "Die Antwort nennt nicht, ob für {{name}} ein Scan in die Warteschlange gestellt wurde."
     },
@@ -2178,6 +2180,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Abhilfemaßnahmen",
+    "searchPlaceholder": "Prüfung, Gerät oder Baseline suchen...",
     "tooltip": "Automatisierte Korrekturen für fehlgeschlagene CIS-Prüfungen. Jedes muss vor der Ausführung auf dem Zielgerät genehmigt werden.",
     "filters": {
       "allStatuses": "Alle Status",
@@ -2980,9 +2983,5 @@
     "secretHidden": "verborgen (Geheimnis)",
     "variableWithheld": "durch die Mandantenvariable gesetzt",
     "stale": "Diese Anfrage passt nicht mehr zum Vorschlag, seinem Skript oder einem gelesenen Wert. Eine Genehmigung lässt sie nicht ausführen; fordern Sie eine neue Anfrage an."
-  },
-  "cisHardeningListCap": {
-    "notice": "Es werden {{shown}} von {{total}} Zeilen angezeigt.",
-    "searchHint": "Suche und Reihenfolge erfassen nur diese Zeilen."
   }
 }

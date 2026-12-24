@@ -439,6 +439,20 @@
   "ticketFormFields": {
     "selectPlaceholder": "Selecionar…"
   },
+  "ticketFilters": {
+    "assignee": "Responsável",
+    "assigneeHeld": {
+      "title": "Esta aba já define o responsável",
+      "description": "Seu filtro também indica um responsável, por isso nada foi carregado. Remova essa condição para carregar a lista. Os outros filtros e a busca são mantidos.",
+      "remove": "Remover filtro de responsável"
+    },
+    "nameNotKnown": "{{field}}: nome desconhecido",
+    "refused": {
+      "nested": "As condições sobre os chamados só podem ser unidas com E, fora de um grupo",
+      "twice": "A lista aceita uma única condição neste campo",
+      "notHere": "A lista de chamados não pode ser filtrada por isto"
+    }
+  },
   "ticketsPage": {
     "unreadReplies": "Respostas não lidas",
     "waitingForTechnician": "Aguardando técnico",
@@ -448,13 +462,7 @@
     "reviewQueue": "Fila de revisão",
     "archived": "Arquivados",
     "searchPlaceholder": "Pesquisar chamados",
-    "filterByPriority": "Filtrar por prioridade",
-    "allPriorities": "Todas as prioridades",
-    "filterByCategory": "Filtrar por categoria",
-    "allCategories": "Todas as categorias",
     "assigneeLockedTitle": "A aba já filtra por responsável",
-    "filterByAssignee": "Filtrar por responsável",
-    "allAssignees": "Todos os responsáveis",
     "sortTickets": "Ordenar chamados",
     "loadFailed": "Falha ao carregar chamados.",
     "selectAll": "Selecionar os {{count}} exibidos",
@@ -469,6 +477,7 @@
     "clearSelection": "Limpar",
     "noSelection": "Selecione um chamado. Use j/k para mover, Enter para expandir.",
     "ticketNotInView": "O chamado {{number}} não está nesta visualização.",
+    "ticketNotLoaded": "Não foi possível carregar o chamado {{number}}.",
     "ticketNotOnPage": "O chamado {{number}} não está nesta página.",
     "movedToClosed": {
       "message": "{{status}} — agora em {{tab}}",
@@ -476,7 +485,7 @@
     },
     "ticketingSettings": "Configurações de chamados",
     "assignFailed": "Falha ao atribuir. Tente novamente.",
-    "assignedToYou": "Atribuído a você",
+    "assignedToYou": "Chamado {{number}} atribuído a você",
     "restoreFailed": "Falha ao restaurar. Tente novamente.",
     "ticketRestored": "Chamado restaurado",
     "tabs": {
@@ -557,8 +566,6 @@
       "message": "Isso os oculta de todas as filas; um administrador pode restaurá-los em Arquivados.",
       "confirm": "Excluir chamados"
     },
-    "filterByType": "Filtrar por tipo",
-    "allTypes": "Todos os tipos",
     "showMerged": "Mostrar mesclados",
     "shortcutsButton": "Atalhos",
     "announce": {

@@ -844,6 +844,11 @@
       "preparing": "The connection is being prepared and cannot be taken back now. You can close this in a moment."
     }
   },
+  "connectDevice": {
+    "title": "Connect",
+    "chooseTitle": "Connect with…",
+    "tabHint": "The tool opens in a new tab. If none opened, your browser blocked it: press the connect button again."
+  },
   "sessionHistoryPage": {
     "detailsTitle": "Session details",
     "errors": {

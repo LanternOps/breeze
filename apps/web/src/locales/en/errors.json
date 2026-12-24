@@ -36,6 +36,10 @@
   "TICKET_TRIAGE_UNAVAILABLE": "No AI triage suggestion is available for this ticket right now",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "The suggested priority has changed — review it again before applying",
   "TICKET_TRIAGE_CATEGORY_MISMATCH": "The suggested category has changed — review it again before applying",
+  "TIME_ENTRY_TOO_LONG": "A time entry can be 24 hours at most.",
+  "TIME_ENTRY_START_IN_FUTURE": "The start cannot be in the future.",
+  "TIME_ENTRY_START_TOO_EARLY": "The start cannot be before 2000. Check the year.",
+  "TIME_ENTRY_ONLY_SHORTER": "This entry is longer than 24 hours. Its times can only be changed to make it shorter.",
   "MAILBOX_RECONSENT_REQUIRED": "This mailbox needs to be reconnected to keep syncing tickets",
   "ASSIGNEE_NOT_FOUND": "The selected assignee could not be found",
   "ASSIGNEE_PARTNER_MISMATCH": "The assignee must belong to the same partner as the ticket",
@@ -93,5 +97,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "This request is still running. Wait a moment and send it again.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "No organization got a deployment. Send the request again to retry.",
   "PARTNER_MEMBER_USE_MOVE": "This person is already on your team. Use Move to organization.",
-  "MEMBER_OF_ANOTHER_ORG": "This person is already a member of another organization of yours."
+  "MEMBER_OF_ANOTHER_ORG": "This person is already a member of another organization of yours.",
+  "USER_MOVE_SELF": "You cannot move yourself into an organization.",
+  "USER_MOVE_PLATFORM_ADMIN": "A platform administrator cannot be moved into an organization.",
+  "USER_MOVE_OTHER_PARTNER": "This person also belongs to another partner and cannot be moved.",
+  "USER_MOVE_PARTNER_MISMATCH": "This account is homed under another partner and cannot be moved.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "This person is already a member of an organization and cannot be moved.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "This person owns active service principals. Disable them before moving this person.",
+  "USER_MOVE_NOT_ACTIVE": "Only an active account can be moved.",
+  "USER_MOVE_NO_SIGN_IN": "This person has no password and the organization has no active SSO provider, so they could not sign in after the move.",
+  "USER_MOVE_OUTRANKED": "You cannot move someone whose role is above yours."
 }

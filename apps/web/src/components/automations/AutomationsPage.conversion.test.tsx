@@ -144,14 +144,14 @@ describe('AutomationsPage — Move to Flows (#5221)', () => {
     // A real network reload takes time: the list request after the first one resolves on a later task.
     let listCalls = 0;
     fetchMock.mockImplementation(async (url: string) => {
-      if (url === '/automations' && ++listCalls > 1) await new Promise((r) => setTimeout(r, 30));
+      if (String(url).startsWith('/automations?') && ++listCalls > 1) await new Promise((r) => setTimeout(r, 30));
       return json({ data: ROWS });
     });
     render(<AutomationsPage />);
     fireEvent.click(await screen.findByTestId('jobs-migration-convert-all'));
     await waitFor(() => expect(conv.createConversionsBulk).toHaveBeenCalled());
     // The reload after the bulk call must not unmount the banner (and its summary).
-    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => u === '/automations').length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u]) => String(u).startsWith('/automations?')).length).toBeGreaterThanOrEqual(2));
     expect((await screen.findByTestId('jobs-migration-summary')).textContent).toMatch(/2.*1/);
   });
 

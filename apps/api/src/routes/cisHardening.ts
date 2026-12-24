@@ -1,6 +1,6 @@
 import { Hono, type Context } from 'hono';
 import { zValidator } from '../lib/validation';
-import { and, desc, eq, gte, inArray, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { optionalQueryBoolean } from '@breeze/shared';
 
@@ -29,6 +29,7 @@ import { averageCisScore, cisDeviceScore } from '../services/cisScore';
 import { writeRouteAudit } from '../services/auditEvents';
 import { canManagePartnerWidePolicies, PARTNER_WIDE_WRITE_DENIED_MESSAGE } from '../services/partnerWideAccess';
 import { resolveOrgId } from './networkShared';
+import { escapeLike } from '../utils/sql';
 
 import { notParkedDeviceCondition } from '../services/unassignedPool/selectorPredicate';
 export const cisHardeningRoutes = new Hono();
@@ -36,8 +37,18 @@ export const cisHardeningRoutes = new Hono();
 const osTypeSchema = z.enum(['windows', 'macos', 'linux']);
 const baselineLevelSchema = z.enum(['l1', 'l2', 'custom']);
 
+// Postgres text holds no null character.
+const listSearchSchema = z.string().trim().min(1).max(100).refine((value) => !value.includes('\0')).optional();
+
+/** The text appears in one of the columns, in any case; `%`, `_` and `\\` in it are text. */
+function searchCondition(search: string, columns: AnyColumn[]): SQL {
+  const pattern = `%${escapeLike(search)}%`;
+  return or(...columns.map((column) => ilike(column, pattern)))!;
+}
+
 const listBaselinesQuerySchema = z.object({
   orgId: z.string().guid().optional(),
+  search: listSearchSchema,
   osType: osTypeSchema.optional(),
   active: optionalQueryBoolean,
   limit: z.coerce.number().int().positive().max(200).optional(),
@@ -77,6 +88,9 @@ const triggerScanSchema = z.object({
 
 const complianceQuerySchema = z.object({
   orgId: z.string().guid().optional(),
+  search: listSearchSchema,
+  /** `score` = lowest score first. Without it the newest result comes first. */
+  sort: z.enum(['score']).optional(),
   baselineId: z.string().guid().optional(),
   osType: osTypeSchema.optional(),
   minScore: z.coerce.number().int().min(0).max(100).optional(),
@@ -338,6 +352,7 @@ cisHardeningRoutes.get(
     }
     if (query.osType) conditions.push(eq(cisBaselines.osType, query.osType));
     if (typeof query.active === 'boolean') conditions.push(eq(cisBaselines.isActive, query.active));
+    if (query.search) conditions.push(searchCondition(query.search, [cisBaselines.name]));
 
     const where = conditions.length > 0 ? and(...conditions) : undefined;
     const limit = query.limit ?? 100;
@@ -629,7 +644,8 @@ cisHardeningRoutes.post(
 
     if (jobId === null) {
       return c.json({
-        message: 'CIS scan queued',
+        message: 'No CIS scan was queued: no device can be scanned with this baseline',
+        reason: 'no_eligible_devices',
         jobId: null,
         baselineId: baseline.id,
         deviceCount: 0,
@@ -640,6 +656,7 @@ cisHardeningRoutes.post(
       message: 'CIS scan queued',
       jobId,
       baselineId: baseline.id,
+      deviceCount: resolvedDeviceIds.length,
     }, 202);
   }
 );
@@ -667,6 +684,9 @@ cisHardeningRoutes.get(
     }
     if (query.baselineId) conditions.push(eq(cisBaselineResults.baselineId, query.baselineId));
     if (query.osType) conditions.push(eq(cisBaselines.osType, query.osType));
+    if (query.search) {
+      conditions.push(searchCondition(query.search, [devices.hostname, devices.displayName, cisBaselines.name]));
+    }
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     if (permissions?.allowedSiteIds) {
@@ -716,7 +736,7 @@ cisHardeningRoutes.get(
         deviceDisplayName: devices.displayName,
         deviceStatus: devices.status,
         deviceOsType: sql<string>`${devices.osType}`.as('device_os_type'),
-        rn: sql<number>`row_number() over (partition by ${cisBaselineResults.deviceId}, ${cisBaselineResults.baselineId} order by ${cisBaselineResults.checkedAt} desc)`.as('rn'),
+        rn: sql<number>`row_number() over (partition by ${cisBaselineResults.deviceId}, ${cisBaselineResults.baselineId} order by ${cisBaselineResults.checkedAt} desc, ${cisBaselineResults.id} desc)`.as('rn'),
       })
       .from(cisBaselineResults)
       .innerJoin(cisBaselines, eq(cisBaselineResults.baselineId, cisBaselines.id))
@@ -786,7 +806,11 @@ cisHardeningRoutes.get(
       })
       .from(rankedResults)
       .where(and(...latestConditions))
-      .orderBy(desc(rankedResults.checkedAt), desc(rankedResults.resultId))
+      .orderBy(
+        ...(query.sort === 'score' ? [asc(rankedResults.score)] : []),
+        desc(rankedResults.checkedAt),
+        desc(rankedResults.resultId)
+      )
       .limit(limit)
       .offset(offset);
 
@@ -1266,6 +1290,7 @@ cisHardeningRoutes.post(
 
 const listRemediationsQuerySchema = z.object({
   orgId: z.string().guid().optional(),
+  search: listSearchSchema,
   status: z.enum(['pending_approval', 'queued', 'in_progress', 'completed', 'failed', 'cancelled']).optional(),
   approvalStatus: z.enum(['pending', 'approved', 'rejected']).optional(),
   deviceId: z.string().guid().optional(),
@@ -1299,6 +1324,11 @@ cisHardeningRoutes.get(
     if (query.approvalStatus) conditions.push(eq(cisRemediationActions.approvalStatus, query.approvalStatus));
     if (query.deviceId) conditions.push(eq(cisRemediationActions.deviceId, query.deviceId));
     if (query.baselineId) conditions.push(eq(cisRemediationActions.baselineId, query.baselineId));
+    if (query.search) {
+      conditions.push(searchCondition(query.search, [
+        cisRemediationActions.checkId, devices.hostname, devices.displayName, cisBaselines.name,
+      ]));
+    }
 
     const permissions = c.get('permissions') as UserPermissions | undefined;
     if (permissions?.allowedSiteIds) {
@@ -1325,11 +1355,14 @@ cisHardeningRoutes.get(
     const limit = query.limit ?? 100;
     const offset = query.offset ?? 0;
 
-    const [countRow] = await db
+    const counted = db
       .select({ count: sql<number>`count(*)` })
       .from(cisRemediationActions)
-      .innerJoin(devices, eq(cisRemediationActions.deviceId, devices.id))
-      .where(where);
+      .innerJoin(devices, eq(cisRemediationActions.deviceId, devices.id));
+    // The search reads the baseline's name, so its count needs the same join as the rows.
+    const [countRow] = await (query.search
+      ? counted.leftJoin(cisBaselines, eq(cisRemediationActions.baselineId, cisBaselines.id)).where(where)
+      : counted.where(where));
 
     const rows = await db
       .select({

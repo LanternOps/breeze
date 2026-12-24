@@ -63,6 +63,13 @@ export const ERROR_CODES = {
   TICKET_TRIAGE_UNAVAILABLE: 'TICKET_TRIAGE_UNAVAILABLE',
   TICKET_TRIAGE_PRIORITY_MISMATCH: 'TICKET_TRIAGE_PRIORITY_MISMATCH',
   TICKET_TRIAGE_CATEGORY_MISMATCH: 'TICKET_TRIAGE_CATEGORY_MISMATCH',
+  // The limits on the start, end and length of a time entry
+  // (constants/timeEntryLimits.ts); the answer is 400 and nothing was saved.
+  TIME_ENTRY_TOO_LONG: 'TIME_ENTRY_TOO_LONG',
+  TIME_ENTRY_START_IN_FUTURE: 'TIME_ENTRY_START_IN_FUTURE',
+  TIME_ENTRY_START_TOO_EARLY: 'TIME_ENTRY_START_TOO_EARLY',
+  // The entry is longer than 24 hours already; a change may only make it shorter.
+  TIME_ENTRY_ONLY_SHORTER: 'TIME_ENTRY_ONLY_SHORTER',
   MAILBOX_RECONSENT_REQUIRED: 'MAILBOX_RECONSENT_REQUIRED',
   ASSIGNEE_NOT_FOUND: 'ASSIGNEE_NOT_FOUND',
   ASSIGNEE_PARTNER_MISMATCH: 'ASSIGNEE_PARTNER_MISMATCH',
@@ -207,6 +214,28 @@ export const ERROR_CODES = {
   // The same invite named someone already in another organization of the
   // partner, suspended ones included. 409.
   MEMBER_OF_ANOTHER_ORG: 'MEMBER_OF_ANOTHER_ORG',
+  // POST /users/:id/move-to-org refusals (#12683 spec D6). The caller named
+  // themselves. 403.
+  USER_MOVE_SELF: 'USER_MOVE_SELF',
+  // The target is a platform administrator. 403.
+  USER_MOVE_PLATFORM_ADMIN: 'USER_MOVE_PLATFORM_ADMIN',
+  // The target also belongs to another partner, or to another partner's
+  // organization. Names no other tenant. 409.
+  USER_MOVE_OTHER_PARTNER: 'USER_MOVE_OTHER_PARTNER',
+  // The target's account is homed under another partner. 409.
+  USER_MOVE_PARTNER_MISMATCH: 'USER_MOVE_PARTNER_MISMATCH',
+  // The target already holds an organization membership; the response lists
+  // the partner's org ids. 409.
+  USER_MOVE_HAS_ORG_MEMBERSHIP: 'USER_MOVE_HAS_ORG_MEMBERSHIP',
+  // The target owns active partner service principals; the response lists
+  // them. 409.
+  USER_MOVE_OWNS_SERVICE_PRINCIPALS: 'USER_MOVE_OWNS_SERVICE_PRINCIPALS',
+  // The target's account is not active. 409.
+  USER_MOVE_NOT_ACTIVE: 'USER_MOVE_NOT_ACTIVE',
+  // The target has no password and the org has no active SSO provider. 409.
+  USER_MOVE_NO_SIGN_IN: 'USER_MOVE_NO_SIGN_IN',
+  // The target's partner role is above the caller's. 403.
+  USER_MOVE_OUTRANKED: 'USER_MOVE_OUTRANKED',
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_CODES;

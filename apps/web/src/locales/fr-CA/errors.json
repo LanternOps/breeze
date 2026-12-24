@@ -36,6 +36,10 @@
   "TICKET_TRIAGE_UNAVAILABLE": "Aucune suggestion de triage par IA n'est disponible pour ce billet pour le moment",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La priorité suggérée a changé : vérifiez-la à nouveau avant de l'appliquer",
   "TICKET_TRIAGE_CATEGORY_MISMATCH": "La catégorie suggérée a changé : vérifiez-la à nouveau avant de l'appliquer",
+  "TIME_ENTRY_TOO_LONG": "Une entrée de temps peut durer 24 heures au maximum.",
+  "TIME_ENTRY_START_IN_FUTURE": "Le début ne peut pas être dans le futur.",
+  "TIME_ENTRY_START_TOO_EARLY": "Le début ne peut pas être antérieur à l'an 2000. Vérifiez l'année.",
+  "TIME_ENTRY_ONLY_SHORTER": "Cette entrée dure plus de 24 heures. Ses heures ne peuvent être modifiées que pour la raccourcir.",
   "MAILBOX_RECONSENT_REQUIRED": "Cette boîte aux lettres doit être reconnectée pour continuer à synchroniser les billets",
   "ASSIGNEE_NOT_FOUND": "Le responsable sélectionné est introuvable",
   "ASSIGNEE_PARTNER_MISMATCH": "Le responsable doit appartenir au même partenaire que le billet",
@@ -93,5 +97,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Cette demande est encore en cours. Patientez un instant et renvoyez-la.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Aucune organisation n'a reçu de déploiement. Renvoyez la demande pour réessayer.",
   "PARTNER_MEMBER_USE_MOVE": "Cette personne fait déjà partie de votre équipe. Utilisez Déplacer vers l’organisation.",
-  "MEMBER_OF_ANOTHER_ORG": "Cette personne est déjà membre d’une autre de vos organisations."
+  "MEMBER_OF_ANOTHER_ORG": "Cette personne est déjà membre d’une autre de vos organisations.",
+  "USER_MOVE_SELF": "Vous ne pouvez pas vous déplacer vous-même vers une organisation.",
+  "USER_MOVE_PLATFORM_ADMIN": "Un administrateur de la plateforme ne peut pas être déplacé vers une organisation.",
+  "USER_MOVE_OTHER_PARTNER": "Cette personne appartient aussi à un autre partenaire et ne peut pas être déplacée.",
+  "USER_MOVE_PARTNER_MISMATCH": "Ce compte relève d’un autre partenaire et ne peut pas être déplacé.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Cette personne est déjà membre d’une organisation et ne peut pas être déplacée.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Cette personne possède des principaux de service actifs. Désactivez-les avant de la déplacer.",
+  "USER_MOVE_NOT_ACTIVE": "Seul un compte actif peut être déplacé.",
+  "USER_MOVE_NO_SIGN_IN": "Cette personne n’a pas de mot de passe et l’organisation n’a aucun fournisseur SSO actif : elle ne pourrait pas se connecter après le déplacement.",
+  "USER_MOVE_OUTRANKED": "Vous ne pouvez pas déplacer une personne dont le rôle est supérieur au vôtre."
 }

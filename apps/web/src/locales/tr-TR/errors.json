@@ -36,6 +36,10 @@
   "TICKET_TRIAGE_UNAVAILABLE": "Bu bilet için şu anda kullanılabilir bir yapay zekâ triyaj önerisi yok",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "Önerilen öncelik değişti, uygulamadan önce yeniden inceleyin",
   "TICKET_TRIAGE_CATEGORY_MISMATCH": "Önerilen kategori değişti, uygulamadan önce yeniden inceleyin",
+  "TIME_ENTRY_TOO_LONG": "Bir zaman kaydı en fazla 24 saat olabilir.",
+  "TIME_ENTRY_START_IN_FUTURE": "Başlangıç gelecekte olamaz.",
+  "TIME_ENTRY_START_TOO_EARLY": "Başlangıç 2000 yılından önce olamaz. Yılı kontrol edin.",
+  "TIME_ENTRY_ONLY_SHORTER": "Bu kayıt 24 saatten uzun. Saatleri yalnızca kaydı kısaltacak şekilde değiştirilebilir.",
   "MAILBOX_RECONSENT_REQUIRED": "Bilet eşitlemesinin sürmesi için bu posta kutusunun yeniden bağlanması gerekiyor",
   "ASSIGNEE_NOT_FOUND": "Seçilen atanan kişi bulunamadı",
   "ASSIGNEE_PARTNER_MISMATCH": "Atanan kişi, bilet ile aynı iş ortağına ait olmalıdır",
@@ -93,5 +97,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Bu istek hâlâ çalışıyor. Biraz bekleyip yeniden gönderin.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Hiçbir kuruluşa dağıtım oluşturulmadı. Yeniden denemek için isteği tekrar gönderin.",
   "PARTNER_MEMBER_USE_MOVE": "Bu kişi zaten ekibinizde. Kuruluşa taşı seçeneğini kullanın.",
-  "MEMBER_OF_ANOTHER_ORG": "Bu kişi zaten kuruluşlarınızdan başka birinin üyesi."
+  "MEMBER_OF_ANOTHER_ORG": "Bu kişi zaten kuruluşlarınızdan başka birinin üyesi.",
+  "USER_MOVE_SELF": "Kendinizi bir kuruluşa taşıyamazsınız.",
+  "USER_MOVE_PLATFORM_ADMIN": "Bir platform yöneticisi bir kuruluşa taşınamaz.",
+  "USER_MOVE_OTHER_PARTNER": "Bu kişi başka bir iş ortağına da bağlı ve taşınamaz.",
+  "USER_MOVE_PARTNER_MISMATCH": "Bu hesap başka bir iş ortağına bağlı ve taşınamaz.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Bu kişi zaten bir kuruluşun üyesi ve taşınamaz.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Bu kişinin etkin hizmet sorumluları var. Bu kişiyi taşımadan önce bunları devre dışı bırakın.",
+  "USER_MOVE_NOT_ACTIVE": "Yalnızca etkin bir hesap taşınabilir.",
+  "USER_MOVE_NO_SIGN_IN": "Bu kişinin parolası yok ve kuruluşun etkin bir SSO sağlayıcısı yok; taşımadan sonra oturum açamaz.",
+  "USER_MOVE_OUTRANKED": "Rolü sizinkinden yüksek birini taşıyamazsınız."
 }

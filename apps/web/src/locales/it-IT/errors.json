@@ -36,6 +36,10 @@
   "TICKET_TRIAGE_UNAVAILABLE": "Al momento non è disponibile alcun suggerimento di triage con IA per questo ticket",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La priorità suggerita è cambiata: controllala di nuovo prima di applicarla",
   "TICKET_TRIAGE_CATEGORY_MISMATCH": "La categoria suggerita è cambiata: controllala di nuovo prima di applicarla",
+  "TIME_ENTRY_TOO_LONG": "Una voce di tempo può durare al massimo 24 ore.",
+  "TIME_ENTRY_START_IN_FUTURE": "L'inizio non può essere nel futuro.",
+  "TIME_ENTRY_START_TOO_EARLY": "L'inizio non può essere precedente all'anno 2000. Controlla l'anno.",
+  "TIME_ENTRY_ONLY_SHORTER": "Questa voce dura più di 24 ore. I suoi orari possono essere modificati solo per accorciarla.",
   "MAILBOX_RECONSENT_REQUIRED": "Questa casella di posta deve essere ricollegata per continuare a sincronizzare i ticket",
   "ASSIGNEE_NOT_FOUND": "Impossibile trovare l'assegnatario selezionato",
   "ASSIGNEE_PARTNER_MISMATCH": "L'assegnatario deve appartenere allo stesso partner del ticket",
@@ -93,5 +97,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Questa richiesta è ancora in corso. Attendi un momento e riinviala.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Nessuna organizzazione ha ricevuto una distribuzione. Invia di nuovo la richiesta per riprovare.",
   "PARTNER_MEMBER_USE_MOVE": "Questa persona fa già parte del tuo team. Usa Sposta nell’organizzazione.",
-  "MEMBER_OF_ANOTHER_ORG": "Questa persona è già membro di un’altra delle tue organizzazioni."
+  "MEMBER_OF_ANOTHER_ORG": "Questa persona è già membro di un’altra delle tue organizzazioni.",
+  "USER_MOVE_SELF": "Non puoi spostare te stesso in un’organizzazione.",
+  "USER_MOVE_PLATFORM_ADMIN": "Un amministratore della piattaforma non può essere spostato in un’organizzazione.",
+  "USER_MOVE_OTHER_PARTNER": "Questa persona appartiene anche a un altro partner e non può essere spostata.",
+  "USER_MOVE_PARTNER_MISMATCH": "Questo account appartiene a un altro partner e non può essere spostato.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Questa persona è già membro di un’organizzazione e non può essere spostata.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Questa persona possiede service principal attivi. Disattivali prima di spostarla.",
+  "USER_MOVE_NOT_ACTIVE": "Solo un account attivo può essere spostato.",
+  "USER_MOVE_NO_SIGN_IN": "Questa persona non ha una password e l’organizzazione non ha un provider SSO attivo, quindi non potrebbe accedere dopo lo spostamento.",
+  "USER_MOVE_OUTRANKED": "Non puoi spostare qualcuno con un ruolo superiore al tuo."
 }

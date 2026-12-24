@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Décisions récentes",
       "empty": "Aucune demande décidée pour l’instant.",
-      "amongNewest_one": "Dans la demande la plus récente",
-      "amongNewest_other": "Parmi les {{count}} demandes les plus récentes",
-      "noneAmongNewest_one": "La demande la plus récente n'est pas encore décidée.",
-      "noneAmongNewest_other": "Aucune des {{count}} demandes les plus récentes n'est encore décidée."
+      "newest": "{{count}} décisions récentes, la dernière en premier",
+      "partFailed": "Certaines décisions n’ont pas pu être lues ; il peut donc en manquer de plus récentes ici."
     },
     "expires": {
       "expired": "expiré"
@@ -2081,6 +2079,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Références",
+    "searchPlaceholder": "Rechercher un nom de référence CIS...",
     "actions": {
       "newBaseline": "Nouvelle base",
       "edit": "Modifier",
@@ -2089,6 +2088,9 @@
     "messages": {
       "triggerScanFailed": "Impossible de déclencher le scan",
       "triggerScanQueued": "Scan mis en file d’attente pour {{name}}",
+      "triggerScanQueuedDevices": "Scan mis en file d’attente pour {{name}} sur {{count}} appareils",
+      "triggerScanQueuedDevices_one": "Scan mis en file d’attente pour {{name}} sur {{count}} appareil",
+      "triggerScanQueuedDevices_other": "Scan mis en file d’attente pour {{name}} sur {{count}} appareils",
       "scanNoneEligible": "Aucun scan n’a été lancé pour {{name}} : aucun appareil n’est admissible pour cette référence.",
       "scanUnknown": "La réponse n’indique pas si un scan a été mis en file d’attente pour {{name}}."
     },
@@ -2178,6 +2180,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Réhabilitations",
+    "searchPlaceholder": "Rechercher un contrôle, un appareil ou une référence CIS...",
     "tooltip": "Corrections automatisées pour les échecs des vérifications CIS. Chacun doit être approuvé avant l’exécution sur l’appareil cible.",
     "filters": {
       "allStatuses": "Tous les statuts",
@@ -2980,9 +2983,5 @@
     "secretHidden": "masqué (secret)",
     "variableWithheld": "défini par sa variable du locataire",
     "stale": "Cette demande ne correspond plus à la suggestion, à son script ou à une valeur qu’il lit. L’approuver ne permettra pas de la lancer; demandez une nouvelle demande."
-  },
-  "cisHardeningListCap": {
-    "notice": "Affichage de {{shown}} lignes sur {{total}}.",
-    "searchHint": "La recherche et le tri ne portent que sur ces lignes."
   }
 }

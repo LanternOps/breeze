@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Decisões recentes",
       "empty": "Ainda não há solicitações decididas.",
-      "amongNewest_one": "Na solicitação mais recente",
-      "amongNewest_other": "Entre as {{count}} solicitações mais recentes",
-      "noneAmongNewest_one": "A solicitação mais recente ainda não foi decidida.",
-      "noneAmongNewest_other": "Nenhuma das {{count}} solicitações mais recentes foi decidida ainda."
+      "newest": "{{count}} decisões recentes, a última primeiro",
+      "partFailed": "Não foi possível ler algumas decisões; por isso, podem faltar outras mais recentes aqui."
     },
     "expires": {
       "expired": "expirada"
@@ -2081,6 +2079,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Linhas de base",
+    "searchPlaceholder": "Pesquisar nome da linha de base...",
     "actions": {
       "newBaseline": "Nova linha de base",
       "edit": "Editar",
@@ -2089,6 +2088,9 @@
     "messages": {
       "triggerScanFailed": "Falha ao acionar verificação",
       "triggerScanQueued": "Verificação na fila para {{name}}",
+      "triggerScanQueuedDevices": "Verificação na fila para {{name}} em {{count}} dispositivos",
+      "triggerScanQueuedDevices_one": "Verificação na fila para {{name}} em {{count}} dispositivo",
+      "triggerScanQueuedDevices_other": "Verificação na fila para {{name}} em {{count}} dispositivos",
       "scanNoneEligible": "Nenhuma verificação foi iniciada para {{name}}: nenhum dispositivo é elegível para esta linha de base.",
       "scanUnknown": "A resposta não informa se uma verificação foi colocada na fila para {{name}}."
     },
@@ -2178,6 +2180,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediações",
+    "searchPlaceholder": "Pesquisar verificação, dispositivo ou linha de base...",
     "tooltip": "Correções automatizadas para verificações CIS com falha. Cada uma deve ser aprovada antes da execução no dispositivo de destino.",
     "filters": {
       "allStatuses": "Todos os status",
@@ -2980,9 +2983,5 @@
     "secretHidden": "oculto (segredo)",
     "variableWithheld": "definido pela variável do locatário",
     "stale": "Esta solicitação não corresponde mais à sugestão, ao script ou a um valor que ele lê. Aprová-la não permitirá que seja executada; peça uma nova solicitação."
-  },
-  "cisHardeningListCap": {
-    "notice": "Mostrando {{shown}} de {{total}} linhas.",
-    "searchHint": "A pesquisa e a ordem abrangem apenas estas linhas."
   }
 }

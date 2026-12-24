@@ -202,12 +202,13 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 			t.Error("a delivery or a command never ended")
 		}
 		guard.close()
-		// Answers, and what was recorded late, may still be on their way to
-		// this disk.
+		// Answers, submitted results, and what was recorded late, may still be on
+		// their way to this disk.
 		settled := make(chan struct{})
 		go func() {
 			defer close(settled)
 			h.answers.Wait()
+			h.twins.Wait()
 			guard.lates.Wait()
 			<-guard.behind.Flushed()
 			<-h.commandJournal.cleaner.Flushed()
@@ -216,7 +217,7 @@ func startIntakeProcess(t *testing.T, url, root string, run func(cmd Command) to
 		select {
 		case <-settled:
 		case <-time.After(2 * time.Minute):
-			t.Error("an answer or a late record was never dealt with")
+			t.Error("an answer, a submitted result or a late record was never dealt with")
 		}
 	})
 	return p

@@ -431,6 +431,7 @@ tests. Read endpoints remain available for alert history:
 |---|---|---|
 | `GET` | `/alerts/channels` | List notification channels |
 | `POST` | `/alerts/channels` | Create channel (email, Slack, Teams, webhook, PagerDuty, SMS) |
+| `GET` | `/alerts/channels/:id` | Get one notification channel |
 | `PATCH` | `/alerts/channels/:id` | Update channel |
 | `DELETE` | `/alerts/channels/:id` | Delete channel |
 | `POST` | `/alerts/channels/:id/test` | Test channel |
@@ -945,7 +946,7 @@ Device-scoped management commands exposed as REST endpoints.
 | `GET` | `/policies/compliance/device/:deviceId` | Per-device compliance across every assigned policy |
 | `GET` | `/policies/:id` | Get policy |
 | `POST` | `/policies/:id/deactivate` | Deactivate policy |
-| `GET` | `/policies/:id/compliance` | Policy compliance details |
+| `GET` | `/policies/:id/compliance` | Policy compliance details. For a Configuration Policy `overall` follows the `status` filter and `totals` does not; `coverage.organizations` describes the policy, not the organizations you see ([fields](/features/policy-management/)) |
 
 ## Deployments
 

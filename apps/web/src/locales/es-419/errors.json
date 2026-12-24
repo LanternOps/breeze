@@ -36,6 +36,10 @@
   "TICKET_TRIAGE_UNAVAILABLE": "No hay ninguna sugerencia de triaje con IA disponible para este ticket en este momento",
   "TICKET_TRIAGE_PRIORITY_MISMATCH": "La prioridad sugerida cambió: revísala de nuevo antes de aplicarla",
   "TICKET_TRIAGE_CATEGORY_MISMATCH": "La categoría sugerida cambió: revísala de nuevo antes de aplicarla",
+  "TIME_ENTRY_TOO_LONG": "Un registro de tiempo puede durar 24 horas como máximo.",
+  "TIME_ENTRY_START_IN_FUTURE": "El inicio no puede estar en el futuro.",
+  "TIME_ENTRY_START_TOO_EARLY": "El inicio no puede ser anterior al año 2000. Revisa el año.",
+  "TIME_ENTRY_ONLY_SHORTER": "Este registro dura más de 24 horas. Sus horarios solo se pueden cambiar para acortarlo.",
   "MAILBOX_RECONSENT_REQUIRED": "Este buzón debe volver a conectarse para seguir sincronizando tickets",
   "ASSIGNEE_NOT_FOUND": "No se encontró a la persona asignada seleccionada",
   "ASSIGNEE_PARTNER_MISMATCH": "La persona asignada debe pertenecer al mismo socio que el ticket",
@@ -93,5 +97,14 @@
   "DEPLOYMENT_REQUEST_IN_PROGRESS": "Esta solicitud sigue en curso. Espere un momento y vuelva a enviarla.",
   "FLEET_DEPLOYMENT_NOT_CREATED": "Ninguna organización recibió una implementación. Envíe la solicitud de nuevo para reintentar.",
   "PARTNER_MEMBER_USE_MOVE": "Esta persona ya está en tu equipo. Usa Mover a organización.",
-  "MEMBER_OF_ANOTHER_ORG": "Esta persona ya es miembro de otra de tus organizaciones."
+  "MEMBER_OF_ANOTHER_ORG": "Esta persona ya es miembro de otra de tus organizaciones.",
+  "USER_MOVE_SELF": "No puedes moverte a ti mismo a una organización.",
+  "USER_MOVE_PLATFORM_ADMIN": "Un administrador de la plataforma no se puede mover a una organización.",
+  "USER_MOVE_OTHER_PARTNER": "Esta persona también pertenece a otro socio y no se puede mover.",
+  "USER_MOVE_PARTNER_MISMATCH": "Esta cuenta pertenece a otro socio y no se puede mover.",
+  "USER_MOVE_HAS_ORG_MEMBERSHIP": "Esta persona ya es miembro de una organización y no se puede mover.",
+  "USER_MOVE_OWNS_SERVICE_PRINCIPALS": "Esta persona es dueña de service principals activos. Desactívalos antes de mover a esta persona.",
+  "USER_MOVE_NOT_ACTIVE": "Solo se puede mover una cuenta activa.",
+  "USER_MOVE_NO_SIGN_IN": "Esta persona no tiene contraseña y la organización no tiene un proveedor de SSO activo, así que no podría iniciar sesión después del cambio.",
+  "USER_MOVE_OUTRANKED": "No puedes mover a alguien con un rol superior al tuyo."
 }

@@ -1130,10 +1130,8 @@
     "recent": {
       "title": "Recent decisions",
       "empty": "No decided requests yet.",
-      "amongNewest_one": "In the newest request",
-      "amongNewest_other": "Among the {{count}} newest requests",
-      "noneAmongNewest_one": "The newest request is not decided yet.",
-      "noneAmongNewest_other": "None of the {{count}} newest requests is decided yet."
+      "newest": "{{count}} recent decisions, latest first",
+      "partFailed": "Some decisions could not be read, so newer ones can be missing here."
     },
     "expires": {
       "expired": "expired"
@@ -2081,6 +2079,7 @@
   },
   "cisHardeningCisBaselinesTab": {
     "title": "Baselines",
+    "searchPlaceholder": "Search baseline name...",
     "actions": {
       "newBaseline": "New Baseline",
       "edit": "Edit",
@@ -2089,6 +2088,9 @@
     "messages": {
       "triggerScanFailed": "Failed to trigger scan",
       "triggerScanQueued": "Scan queued for {{name}}",
+      "triggerScanQueuedDevices": "Scan queued for {{name}} on {{count}} devices",
+      "triggerScanQueuedDevices_one": "Scan queued for {{name}} on {{count}} device",
+      "triggerScanQueuedDevices_other": "Scan queued for {{name}} on {{count}} devices",
       "scanNoneEligible": "No scan was started for {{name}}: no device is eligible for this baseline.",
       "scanUnknown": "The answer does not say whether a scan was queued for {{name}}."
     },
@@ -2178,6 +2180,7 @@
   },
   "cisHardeningCisRemediationsTab": {
     "title": "Remediations",
+    "searchPlaceholder": "Search check, device or baseline...",
     "tooltip": "Automated fixes for failed CIS checks. Each must be approved before execution on the target device.",
     "filters": {
       "allStatuses": "All statuses",
@@ -2980,9 +2983,5 @@
     "secretHidden": "hidden (secret)",
     "variableWithheld": "set by its tenant variable",
     "stale": "This request no longer matches the suggestion, its script or a value it reads. Approving it will not let it run; ask for a new request."
-  },
-  "cisHardeningListCap": {
-    "notice": "Showing {{shown}} of {{total}} rows.",
-    "searchHint": "The search and the order cover only these rows."
   }
 }

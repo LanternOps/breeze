@@ -834,7 +834,10 @@ export function DeviceListView(props: DeviceListViewProps) {
       });
     // Reviewing is what the list is open for then: its decisions come first.
     const reviewIds = new Set(review.actions.map((a) => a.id));
-    return [...extra.filter((a) => reviewIds.has(a.id)), ...standard, ...extra.filter((a) => !reviewIds.has(a.id))];
+    // A row has one inline place and the first primary action takes it: the page's own before Connect.
+    const leads = (a: DeviceAction) => a.primary === true && !a.surfaces.includes('bulk');
+    const own = extra.filter((a) => !reviewIds.has(a.id));
+    return [...extra.filter((a) => reviewIds.has(a.id)), ...own.filter(leads), ...standard, ...own.filter((a) => !leads(a))];
     // `can` is rebuilt every render; `permissions` is what it reads.
   }, [t, permissions, handlerKey, messagingEnabled, pageActions, review.actions]);
 
