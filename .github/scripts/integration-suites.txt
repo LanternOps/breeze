@@ -372,6 +372,10 @@ suite patch sources apps/api/src/routes/agentWs.ts
 suite patch sources apps/api/src/services/agentCommandRelay.ts
 # import evidence: owned by another suite and imported by a test here
 suite patch sources apps/api/src/routes/agents/patches.ts
+# patchEmptyScanReport: a deferred row, the device list route, a new install on the device row.
+suite patch sources apps/api/src/routes/agents/patchCatalogAllowance.ts
+suite patch sources apps/api/src/routes/devices.ts
+suite patch sources apps/api/src/services/deviceInstallBoundary/index.ts
 # #14129: patchOutcomeResultHandlers posts results through the agent router; the sweep re-checks broken installs.
 suite patch sources apps/api/src/routes/agents.ts
 suite patch sources apps/api/src/jobs/brokenInstallSweep.ts
