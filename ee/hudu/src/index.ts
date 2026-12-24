@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BreezeExtensionV1, ExtensionRegistrar, ExtensionRuntimeContext } from './hostTypes';
 
@@ -30,28 +31,25 @@ function huduUrl(baseUrl: string, path: string): string {
   return base.endsWith('/api/v1') ? `${base}${path}` : `${base}/api/v1${path}`;
 }
 
+function rowsOf(res: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(res) ? (res as Array<Record<string, unknown>>) : [];
+}
+
 /** Sync one org's Hudu companies (metadata mirror). Shared by the manual
  *  route and the hourly job. Throws on missing connection. */
 async function runHuduSync(
   context: ExtensionRuntimeContext,
   orgId: string,
 ): Promise<{ ok: boolean; companies_seen: number }> {
-  const conn = await context.db.query<{ base_url: string; api_key_encrypted: string | null }>(
-    'SELECT base_url, api_key_encrypted FROM hudu_connections WHERE org_id = $1', [orgId],
-  );
+  const connRows = rowsOf(await context.db.execute(sql`SELECT base_url, api_key_encrypted FROM hudu_connections WHERE org_id = ${orgId}`));
+  const conn = connRows[0] as { base_url: string; api_key_encrypted: string | null } | undefined;
   if (!conn) throw new Error('no connection');
   const apiKey = conn.api_key_encrypted ? context.secrets.decryptForColumn('hudu_connections', 'api_key_encrypted', conn.api_key_encrypted) : '';
   const companies = (await fetchJson(huduUrl(conn.base_url, '/companies'), apiKey)) as Array<Record<string, unknown>>;
   for (const co of companies) {
-    await context.db.execute(
-      'INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES ($1, $2, $3) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()',
-      [orgId, String(co.id), String(co.name ?? '')],
-    );
+    await context.db.execute(sql`INSERT INTO hudu_company_links (org_id, company_id, company_name) VALUES (${orgId}, ${String(co.id)}, ${String(co.name ?? '')}) ON CONFLICT (org_id, company_id) DO UPDATE SET company_name = EXCLUDED.company_name, updated_at = now()`);
   }
-  await context.db.execute(
-    'INSERT INTO hudu_sync_runs (org_id, kind, companies_seen) VALUES ($1, $2, $3)',
-    [orgId, 'companies', companies.length],
-  );
+  await context.db.execute(sql`INSERT INTO hudu_sync_runs (org_id, kind, companies_seen) VALUES (${orgId}, 'companies', ${companies.length})`);
   return { ok: true, companies_seen: companies.length };
 }
 
@@ -59,9 +57,8 @@ function createRoutes(context: ExtensionRuntimeContext) {
   const app = new Hono();
 
   app.get('/connection', async (c) => {
-    const rows = await context.db.execute<{ org_id: string; base_url: string; status: string }>(
-      'SELECT org_id, base_url, status FROM hudu_connections',
-    );
+    const orgId = c.get('auth' as never).orgId as string;
+    const rows = rowsOf(await context.db.execute(sql`SELECT org_id, base_url, status FROM hudu_connections WHERE org_id = ${orgId}`));
     return c.json(rows);
   });
 
@@ -69,14 +66,11 @@ function createRoutes(context: ExtensionRuntimeContext) {
     const body = connectionBody.parse(await c.req.json());
     const orgId = c.get('auth' as never).orgId as string;
     const encrypted = context.secrets.encryptForColumn('hudu_connections', 'api_key_encrypted', body.apiKey);
-    await context.db.execute(
-      `INSERT INTO hudu_connections (org_id, base_url, api_key_encrypted, sync_interval_minutes)
-       VALUES ($1, $2, $3, $4)
+    await context.db.execute(sql`INSERT INTO hudu_connections (org_id, base_url, api_key_encrypted, sync_interval_minutes)
+       VALUES (${orgId}, ${body.baseUrl}, ${encrypted}, ${body.syncIntervalMinutes})
        ON CONFLICT (org_id) DO UPDATE SET base_url = EXCLUDED.base_url,
          api_key_encrypted = EXCLUDED.api_key_encrypted, sync_interval_minutes = EXCLUDED.sync_interval_minutes,
-         updated_at = now()`,
-      [orgId, body.baseUrl, encrypted, body.syncIntervalMinutes],
-    );
+         updated_at = now()`);
     context.audit({ action: 'hudu.connection.set', org_id: orgId, base_url: body.baseUrl });
     return c.json({ ok: true });
   });
@@ -89,19 +83,13 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.get('/docs', async (c) => {
     const orgId = c.get('auth' as never).orgId as string;
-    const rows = await context.db.query<{ id: string; hudu_doc_id: string; name: string; company_id: string | null }>(
-      'SELECT id, hudu_doc_id, name, company_id FROM hudu_doc_cache WHERE org_id = $1 ORDER BY updated_at DESC LIMIT 200',
-      [orgId],
-    );
+    const rows = rowsOf(await context.db.execute(sql`SELECT id, hudu_doc_id, name, company_id FROM hudu_doc_cache WHERE org_id = ${orgId} ORDER BY updated_at DESC LIMIT 200`));
     return c.json(rows);
   });
 
   app.get('/passwords', async (c) => {
     const orgId = c.get('auth' as never).orgId as string;
-    const rows = await context.db.query<{ id: string; hudu_password_id: string; name: string; username: string | null; url: string | null }>(
-      'SELECT id, hudu_password_id, name, username, url FROM hudu_password_cache WHERE org_id = $1 ORDER BY updated_at DESC LIMIT 200',
-      [orgId],
-    );
+    const rows = rowsOf(await context.db.execute(sql`SELECT id, hudu_password_id, name, username, url FROM hudu_password_cache WHERE org_id = ${orgId} ORDER BY updated_at DESC LIMIT 200`));
     return c.json(rows);
   });
 
@@ -120,12 +108,10 @@ const huduExtension: BreezeExtensionV1 = {
       name: 'hudu-sync',
       cron: '0 * * * *',
       handler: async () => {
-        const rows = await context.db.execute<{ org_id: string }>(
-          'SELECT org_id FROM hudu_connections WHERE status = $1', ['active'],
-        );
+        const rows = rowsOf(await context.db.execute(sql`SELECT org_id FROM hudu_connections WHERE status = 'active'`));
         for (const row of rows) {
           try {
-            await runHuduSync(context, row.org_id);
+            await runHuduSync(context, row.org_id as string);
           } catch (err) {
             context.log('warn', `hudu-sync failed for org ${row.org_id}: ${err instanceof Error ? err.message : String(err)}`);
           }
