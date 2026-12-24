@@ -257,6 +257,18 @@ describe.runIf(!!process.env.DATABASE_URL)('retention of the SQL Server backups 
     expect(await cleanup()).toMatchObject({ deleted: 0, skippedNeededBackup: 1 });
     expect(await left()).toEqual(['F2', 'D2', 'D1', 'F1']);
   });
+
+  it('lets the version count remove a whole sequence that nothing needs in one run', async () => {
+    const { linkId } = await addBackupPolicy(t, { selections: SQL_SERVER, retention: { maxVersions: 3 } });
+    await full('F1', 100, { age: 9 });
+    for (let i = 1; i <= 5; i++) await log(`L${i}`, i === 1 ? 95 : 100 + 10 * i, 110 + 10 * i, { age: 9 - i });
+    await full('F2', 165, { age: 3 });
+    await log('L6', 160, 170, { age: 2 });
+    await log('L7', 170, 180, { age: 1 });
+    await getTestDb().update(backupJobs).set({ featureLinkId: linkId });
+    expect(await cleanup()).toMatchObject({ prunedByMaxVersions: 6, skippedNeededBackup: 0 });
+    expect(await left()).toEqual(['L7', 'L6', 'F2']);
+  });
 });
 
 describe.runIf(!!process.env.DATABASE_URL)('a differential that arrives while cleanup decides about its full backup', () => {

@@ -654,18 +654,18 @@ async function deleteSnapshotRow(params: {
     .limit(1);
   if (chainPin) return 'chainBase';
 
-  // The next full backup releases the one before it from the chain, but the
-  // differentials and logs stored on that one still need it, and each other.
-  // Bounded: a hold ends with the expiry of the last backup that needs it.
-  if (await mssqlBackupIsNeeded({ ...locked, storageIdentity }, params.cutoff, params.keeperId, params.mssqlBackups)) return 'neededBackup';
-
-  // Last, so that this answers only for a row the ordinary rule retires now:
+  // After all of those, so that this answers only for a row the ordinary rule retires now:
   // from here on that rule decides everything else as if the row were gone.
   if (!usesSeedRetention(locked) && !(await retirementLeavesCompleteBackup(params.id, params.newestCompleteId))) {
     await db.update(backupSnapshots).set({ metadata: markedAsNewestCompleteSql() })
       .where(and(eq(backupSnapshots.id, params.id), not(keptAsNewestCompleteSql())));
     return 'newestComplete';
   }
+
+  // The next full backup releases the one before it from the chain, but the
+  // differentials and logs stored on that one still need it, and each other.
+  // Bounded: a hold ends with the expiry of the last backup that needs it.
+  if (await mssqlBackupIsNeeded({ ...locked, storageIdentity }, params.cutoff, params.keeperId, params.mssqlBackups)) return 'neededBackup';
 
   await db.insert(backupSnapshotRetirements).values({
     orgId: params.orgId,
@@ -1269,6 +1269,7 @@ export async function cleanupExpiredSnapshots(
     });
     if (outcome === 'lastRestorable') keptAsLastRestorable.add(snap.id);
     if (outcome === 'newestComplete') keptComplete.add(snap.id);
+    if (outcome === 'deleted') mssqlBackups.forget(snap.id);
     applyDeleteOutcome(result, outcome);
   }
 
@@ -1301,6 +1302,7 @@ export async function cleanupExpiredSnapshots(
       newestCompleteId: group.newestCompleteIds.get(snap.id) ?? null,
       mssqlBackups,
     });
+    if (outcome === 'deleted') mssqlBackups.forget(snap.id);
     if (outcome === 'deleted' && reason === 'max_versions') result.prunedByMaxVersions++;
     applyDeleteOutcome(result, outcome);
   };

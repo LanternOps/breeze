@@ -50,7 +50,7 @@ describe('isNeededForRestore', () => {
     const old = (id: string, type: StoredBackup['type'], taken: number, o: Given = {}) => backup(id, type, { taken, ...o });
     expect(needed([
       old('F0', 'full', 5), old('F1', 'full', 10), old('L1', 'log', 20), old('D1', 'differential', 30), old('L2', 'log', 40), old('L3', 'log', 50, live),
-    ])).toEqual(['F1', 'D1', 'L2']);
+    ])).toEqual(['F1', 'L1', 'L2']);
     // The agent was updated between the full backup and the logs.
     expect(needed([old('F1', 'full', 10), log('L1', 15, 20), log('L2', 20, 30, live)])).toEqual(['F1', 'L1']);
   });

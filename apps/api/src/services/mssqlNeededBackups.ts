@@ -25,7 +25,10 @@ import {
  * restored with it and not without it. So another full backup, or a
  * differential on one, takes over for the logs after it; and a differential is
  * not needed while the full backup and all logs are there. A gap in the logs
- * ends the sequence: nothing is held for a backup behind it.
+ * ends the sequence: nothing is held for a backup behind it. For backups of
+ * older agents, which do not say their positions, the order in time decides:
+ * a differential needs the newest full backup before it, and a log backup that
+ * one and every log backup since.
  *
  * A copy-only full backup is outside the chain (services/mssqlBackupChain.ts):
  * it is not held, and takes over for nothing.
@@ -103,6 +106,12 @@ function restoredThrough(id: string, ordered: StoredBackup[], fulls: StoredBacku
     } else {
       const base = backup.type === 'full' ? backup : baseOf(backup, fulls);
       if (!base || backup.copyOnly) continue;
+      if (backup.type === 'differential' && backup.last === null) {
+        // Whether the logs before it can go would be a guess, so it does not
+        // take over from them, and is not needed itself.
+        if (base.id === id) through.push(backup);
+        continue;
+      }
       started = true;
       // One that may be of no use is a way back beside the earlier one.
       used = base.id === id || ((backup.unsure || base.unsure) && used);
@@ -249,10 +258,16 @@ export class ReadMssqlBackups {
     for (const backup of backups) this.byBackup.set(backup.id, { backup, keeperId, database });
   }
 
+  /** One of its database's backups was removed, so what was read of that database no longer holds. */
+  forget(id: string): void {
+    const database = this.byBackup.get(id)?.database;
+    for (const [other, known] of this.byBackup) if (known.database === database) this.byBackup.delete(other);
+  }
+
   /**
    * True when what was read says that this differential or log backup is still
-   * needed. That can be out of date: then it stays until the next run. False
-   * decides nothing. Full backups and backups with a protection of their own
+   * needed. Another process can have changed that since: then it stays until
+   * the next run. False decides nothing. Full backups and backups with a protection of their own
    * are few, and always get the whole check that counts them by its reason.
    */
   keeps(id: string, keeperId: string | null): boolean {
@@ -267,9 +282,9 @@ export class ReadMssqlBackups {
  * False for a snapshot that is not one.
  *
  * Called under the snapshot's row lock. A result that is being applied holds
- * the chain's lock until it commits (`reconcileMssqlBackupChain`), so once this
- * has that lock either the arriving backup is visible here, or its result finds
- * this snapshot gone. The lock is only tried: a result that is applied again
+ * its chain's lock until it commits (`reconcileMssqlBackupChain`), so once this
+ * has the lock of its own chain, either the arriving backup is visible here, or its result finds
+ * this snapshot gone. (A chain is of one destination.) The lock is only tried: a result that is applied again
  * holds the chain's lock and wants the row this caller has. While a result is
  * being applied the snapshot stays, and the next run decides.
  *
