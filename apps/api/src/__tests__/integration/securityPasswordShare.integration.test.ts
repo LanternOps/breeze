@@ -38,7 +38,7 @@ async function seed(orgId: string, siteId: string, readings: Reading[], extra: P
     architecture: 'x86_64', agentVersion: 'test', status: 'online' as const, ...extra,
   }))).returning({ id: devices.id });
   const reported = rows.flatMap((row, i) => (readings[i] === 'silent' ? [] : [{
-    orgId, deviceId: row.id, provider: 'windows_defender', realTimeProtection: true, firewallEnabled: true,
+    orgId, deviceId: row.id, provider: 'windows_defender' as const, realTimeProtection: true, firewallEnabled: true,
     encryptionStatus: 'encrypted', passwordPolicySummary: SUMMARY[readings[i] as Exclude<Reading, 'silent'>],
   }]));
   if (reported.length > 0) await getTestDb().insert(securityStatus).values(reported);
@@ -138,7 +138,7 @@ describe('the overall security score', () => {
     const ids = await seed(env.organization.id, env.site.id, ['compliant', 'failing', 'failing', 'silent']);
     const capturedAt = new Date();
     const posture = (deviceId: string, overallScore: number, passwordPolicyScore: number) => ({
-      orgId: env.organization.id, deviceId, capturedAt, overallScore, riskLevel: 'medium',
+      orgId: env.organization.id, deviceId, capturedAt, overallScore, riskLevel: 'medium' as const,
       patchComplianceScore: 60, encryptionScore: 60, avHealthScore: 60, firewallScore: 60, openPortsScore: 60,
       passwordPolicyScore, osCurrencyScore: 60, adminExposureScore: 60, recommendations: [],
       factorDetails: { password_policy: { ...FACTOR, score: passwordPolicyScore }, firewall: FACTOR },
