@@ -36,6 +36,9 @@ export const listedDevice = (): PatchDevice => ({
   partnerId: sql`(SELECT o.partner_id FROM ${organizations} o WHERE o.id = ${devices.orgId})`,
 });
 
+/** `devices.last_patch_scan_at` as `device_patches` stores its times: UTC, without a zone. */
+export const fullScanAt = (column: SQL = sql`${devices.lastPatchScanAt}`): SQL => sql`(${column} AT TIME ZONE 'UTC')`;
+
 /**
  * A row's organization is the device's. Written as `IS NOT DISTINCT FROM` (the
  * same test: both columns are NOT NULL) so it stays a filter on the rows the

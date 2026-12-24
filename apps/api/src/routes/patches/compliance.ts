@@ -21,6 +21,7 @@ import { complianceSchema, complianceReportSchema } from './schemas';
 import {
   buildComplianceDeviceRows,
   complianceDeviceListFields,
+  newestScanTime,
   type ComplianceDeviceDetail,
   type NeedingDevice,
 } from './complianceDevices';
@@ -152,7 +153,8 @@ complianceRoutes.get(
         lastSeenAt: devices.lastSeenAt,
         status: devices.status,
         orgId: devices.orgId,
-        pendingReboot: devices.pendingReboot
+        pendingReboot: devices.pendingReboot,
+        lastPatchScanAt: devices.lastPatchScanAt
       })
       .from(devices)
       .where(deviceConditions.length > 0 ? and(...deviceConditions) : undefined);
@@ -410,6 +412,7 @@ complianceRoutes.get(
       const terms = imageTermsByDevice.get(deviceId);
       return terms ? { staleImages: terms.stale, unknownImages: terms.unknown } : {};
     };
+    const lastFullScans = new Map(orgDevices.map(d => [d.id, d.lastPatchScanAt]));
     const devicesNeedingPatches: NeedingDevice[] = deviceBreakdown.map(row => ({
       id: row.deviceId,
       name: row.hostname,
@@ -424,7 +427,7 @@ complianceRoutes.get(
       thirdPartyMissing: Number(row.thirdPartyMissing),
       lastInstalledAt: row.lastInstalledAt ?? undefined,
       pendingReboot: row.pendingReboot ?? false,
-      lastScannedAt: row.lastScannedAt ?? undefined,
+      lastScannedAt: newestScanTime(row.lastScannedAt, lastFullScans.get(row.deviceId)),
       lastSeen: row.lastSeenAt?.toISOString() ?? undefined,
       ...imageFields(row.deviceId)
     }));
@@ -456,7 +459,7 @@ complianceRoutes.get(
           thirdPartyMissing: 0,
           lastInstalledAt: undefined,
           pendingReboot: false,
-          lastScannedAt: undefined,
+          lastScannedAt: newestScanTime(undefined, d.lastPatchScanAt),
           lastSeen: d.lastSeenAt?.toISOString() ?? undefined,
           ...imageFields(d.id)
         });

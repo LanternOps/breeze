@@ -16,6 +16,7 @@ import { NewCatalogRowAllowance } from './patchCatalogAllowance';
 import { requireAgentRole } from '../../middleware/requireAgentRole';
 import { agentOrgDbContext } from '../../middleware/agentOrgDbContext';
 import type { AgentAuthContext } from '../../middleware/agentAuth';
+import { updateOwnDeviceRow } from '../../services/agentOwnDeviceRow';
 import { compareBuilds } from '../../services/versionCompare';
 
 type PendingPatchData = z.infer<typeof submitPendingPatchesSchema>['patches'][number];
@@ -34,6 +35,40 @@ type PatchSource = (typeof patches.$inferInsert)['source'];
  */
 function sweepIsSafe(admission: PatchAdmission<unknown>): boolean {
   return admission.rejected === 0;
+}
+
+/**
+ * Whether a pending report proves a patch scan of the whole device, for
+ * `devices.last_patch_scan_at`: a full one that names one or more sources it
+ * looked at, all of whose rows were accepted. An empty list proves it too.
+ *
+ * Not a proof: a report limited to one source, one whose providers were all
+ * skipped or failed (`coveredSources: []`), and a full one without coverage
+ * (agents before #2217), which looks the same when a provider failed. The
+ * combined `PUT /:id/patches` of the oldest agents is never one, for the same
+ * reason: its body has neither `full` nor coverage, so an empty list there can
+ * be a failed scan.
+ */
+function provesFullScan(
+  data: { source?: string; full: boolean; coveredSources?: string[] },
+  admission: PatchAdmission<unknown>,
+): boolean {
+  return data.full && data.source === undefined && (data.coveredSources?.length ?? 0) > 0 && sweepIsSafe(admission);
+}
+
+/**
+ * Set the device's last patch scan time, on the report's own transaction, and
+ * as its first statement: other writers that lock this device's rows take the
+ * device row first (see agentOwnDeviceRow.ts, "LOCK ORDER").
+ */
+async function stampLastPatchScan(
+  executor: PatchIngestExecutor,
+  identity: { deviceId: string; agentId: string },
+): Promise<void> {
+  const stamped = await updateOwnDeviceRow(executor, identity, { lastPatchScanAt: new Date() });
+  if (stamped.length === 0) {
+    console.warn(`[PATCHES] Agent ${identity.agentId}: last patch scan time not set, the device row no longer carries this agent id`);
+  }
 }
 
 function logDeferred(agentId: string, deferred: number): void {
@@ -896,6 +931,7 @@ patchesRoutes.put('/:id/patches/pending', zValidator('json', submitPendingPatche
   const ordered = sortByCatalogKey(pending.admitted);
   const stored = await storePatchReport(agent, agentId, ordered.map(catalogKeyOf), async (device, loadPlan) => {
     const counts = await db.transaction(async (tx) => {
+      if (provesFullScan(data, pending)) await stampLastPatchScan(tx, { deviceId: device.id, agentId });
       if (!sweepIsSafe(pending)) {
         console.warn(`[PATCHES] Agent ${agentId} pending scan had refused rows — skipping tombstone sweep this cycle`);
       } else if (data.full) {

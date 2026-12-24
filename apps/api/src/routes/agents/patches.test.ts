@@ -159,6 +159,11 @@ function mockDeviceLookup(osType = 'linux') {
   }) as never);
 }
 
+/** What an UPDATE's WHERE gives: awaitable, or read back with RETURNING. */
+function updateResult(rows: unknown[] = [{ id: DEVICE_ID }]) {
+  return Object.assign(Promise.resolve(undefined), { returning: vi.fn().mockResolvedValue(rows) });
+}
+
 function mockPatchInsertTx() {
   const insertedRows: Array<Record<string, unknown>> = [];
   const devicePatchValues: Array<Record<string, unknown>> = [];
@@ -167,7 +172,7 @@ function mockPatchInsertTx() {
   const tx = {
     update: vi.fn(() => ({
       set: vi.fn(() => ({
-        where: vi.fn().mockResolvedValue(undefined),
+        where: vi.fn(() => updateResult()),
       })),
     })),
     // No existing device_patches row in these generic fixtures — the
@@ -924,18 +929,70 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     }));
   });
 
+  /** The conditions of the sweeps: updates of `device_patches`, not of the device row. */
   function captureUpdateWhere(tx: ReturnType<typeof mockPatchInsertTx>['tx']) {
     const calls: unknown[] = [];
-    tx.update = vi.fn(() => ({
+    tx.update = vi.fn((table?: unknown) => ({
       set: vi.fn(() => ({
         where: vi.fn((condition) => {
-          calls.push(condition);
-          return Promise.resolve(undefined);
+          if (table === tables.devicePatches) calls.push(condition);
+          return updateResult();
         }),
       })),
-    }));
+    })) as never;
     return calls;
   }
+
+  /** Every UPDATE of one request, in order: the table, what it set and its condition. */
+  async function updatesOf(body: Record<string, unknown>, path = 'patches/pending', stampedRows?: unknown[]) {
+    const { tx } = mockPatchInsertTx();
+    const updates: Array<{ table: unknown; set: Record<string, unknown>; where: unknown }> = [];
+    tx.update = vi.fn((table: unknown) => ({
+      set: vi.fn((set: Record<string, unknown>) => ({
+        where: vi.fn((where: unknown) => {
+          updates.push({ table, set, where });
+          return updateResult(stampedRows);
+        }),
+      })),
+    })) as never;
+    vi.mocked(db.transaction).mockImplementation(async (fn) => fn(tx as unknown as Parameters<typeof fn>[0]));
+    const res = await mountAgentPatchRoutes().request(`/agents/${AGENT_ID}/${path}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect(res.status).toBe(200);
+    return updates;
+  }
+
+  it('a full scan with a covered source sets the device\'s last patch scan time first, on its own row only', async () => {
+    const updates = await updatesOf({ full: true, coveredSources: ['linux'], patches: [] });
+    expect(updates.map((u) => u.table)).toEqual([tables.devices, tables.devicePatches]);
+    expect(updates[0]!.set).toEqual({ lastPatchScanAt: expect.any(Date) });
+    expect(JSON.stringify(updates[0]!.where)).toContain(DEVICE_ID);
+    expect(JSON.stringify(updates[0]!.where)).toContain(AGENT_ID);
+  });
+
+  it('a report that does not prove a full scan does not touch the device row', async () => {
+    const refused = { name: 'x', source: 'linux', externalId: 'x\u0000y' };
+    for (const [name, body, path] of [
+      ['one source', { source: 'linux', patches: [] }],
+      ['one source, marked full', { source: 'linux', full: true, coveredSources: ['linux'], patches: [] }],
+      ['no covered source', { full: true, coveredSources: [], patches: [] }],
+      ['no coverage', { full: true, patches: [] }],
+      ['not full', { coveredSources: ['linux'], patches: [] }],
+      ['a refused row', { full: true, coveredSources: ['linux'], patches: [refused] }],
+      ['the installed list', { full: true, coveredSources: ['third_party'], installed: [] }, 'patches/installed'],
+      ['the combined route', { patches: [], installed: [] }, 'patches'],
+    ] as Array<[string, Record<string, unknown>, string?]>) {
+      expect((await updatesOf(body, path)).map((u) => u.table), name).not.toContain(tables.devices);
+    }
+  });
+
+  it('says so in the log when the device row no longer carries the agent id', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await updatesOf({ full: true, coveredSources: ['linux'], patches: [] }, undefined, []);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('last patch scan time not set'));
+    warn.mockRestore();
+  });
 
   it('full scan with coveredSources only tombstones the covered sources and still upserts scanned patches', async () => {
     const { tx } = mockPatchInsertTx();
@@ -958,8 +1015,7 @@ describe('PUT /agents/:id/patches/pending - full scan coverage scoping (#2217)',
     const body = await res.json();
     expect(body).toEqual({ success: true, pending: 1, rejected: 0, deferred: 0 });
 
-    expect(tx.update).toHaveBeenCalledTimes(1);
-    expect(tx.update).toHaveBeenCalledWith(tables.devicePatches);
+    expect(updateWheres).toHaveLength(1);
     const conditions = (updateWheres[0] as { conds?: unknown[] }).conds ?? [];
     expect(conditions).toContainEqual({ op: 'eq', left: tables.devicePatches.deviceId, right: DEVICE_ID });
     expect(conditions).toContainEqual({ op: 'eq', left: tables.devicePatches.status, right: 'pending' });
