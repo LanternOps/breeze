@@ -31,7 +31,7 @@ const connectionBody = z.object({
 type CippConnection = {
   base_url: string;
   client_id: string | null;
-  client_secret_secret_ref: string | null;
+  client_secret_encrypted: string | null;
   tenant_id: string | null;
   api_scope: string | null;
   import_filter: { licensed: boolean; privileged: boolean };
@@ -46,7 +46,9 @@ async function getCippToken(
 ): Promise<string> {
   const cached = conn.tenant_id ? tokenCache.get(conn.tenant_id) : undefined;
   if (cached && Date.now() < cached.expiresAt - 60_000) return cached.token;
-  const secret = conn.client_secret_secret_ref ? await context.secrets.get(conn.client_secret_secret_ref) : null;
+  const secret = conn.client_secret_encrypted
+    ? context.secrets.decryptForColumn('cipp_connections', 'client_secret_encrypted', conn.client_secret_encrypted)
+    : null;
   if (!conn.client_id || !conn.tenant_id || !conn.api_scope || !secret) {
     throw new Error('cipp connection incomplete (client_id / tenant_id / api_scope / client_secret)');
   }
@@ -83,7 +85,7 @@ async function runCippSync(
   orgId: string,
 ): Promise<{ ok: boolean; tenants_seen: number; users_seen: number; users_imported: number }> {
   const conn = await context.db.query<CippConnection>(
-    'SELECT base_url, client_id, client_secret_secret_ref, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = $1',
+    'SELECT base_url, client_id, client_secret_encrypted, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = $1',
     [orgId],
   );
   if (!conn) throw new Error('no connection');
@@ -183,16 +185,15 @@ function createRoutes(context: ExtensionRuntimeContext) {
   app.put('/connection', async (c) => {
     const body = connectionBody.parse(await c.req.json());
     const orgId = c.get('orgId' as never) as string;
-    const ref = `cipp/${orgId}/client-secret`;
-    await context.secrets.set(ref, body.clientSecret);
+    const encrypted = context.secrets.encryptForColumn('cipp_connections', 'client_secret_encrypted', body.clientSecret);
     await context.db.execute(
-      `INSERT INTO cipp_connections (org_id, base_url, client_id, client_secret_secret_ref, tenant_id, api_scope, sync_interval_minutes, import_filter)
+      `INSERT INTO cipp_connections (org_id, base_url, client_id, client_secret_encrypted, tenant_id, api_scope, sync_interval_minutes, import_filter)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (org_id) DO UPDATE SET base_url = EXCLUDED.base_url, client_id = EXCLUDED.client_id,
-         client_secret_secret_ref = EXCLUDED.client_secret_secret_ref, tenant_id = EXCLUDED.tenant_id,
+         client_secret_encrypted = EXCLUDED.client_secret_encrypted, tenant_id = EXCLUDED.tenant_id,
          api_scope = EXCLUDED.api_scope, sync_interval_minutes = EXCLUDED.sync_interval_minutes,
          import_filter = EXCLUDED.import_filter, updated_at = now()`,
-      [orgId, body.baseUrl, body.clientId, ref, body.tenantId, body.apiScope, body.syncIntervalMinutes, JSON.stringify(body.importFilter)],
+      [orgId, body.baseUrl, body.clientId, encrypted, body.tenantId, body.apiScope, body.syncIntervalMinutes, JSON.stringify(body.importFilter)],
     );
     context.audit({ action: 'cipp.connection.set', org_id: orgId, base_url: body.baseUrl });
     return c.json({ ok: true });
@@ -200,11 +201,10 @@ function createRoutes(context: ExtensionRuntimeContext) {
 
   app.post('/connection/test', async (c) => {
     const body = connectionBody.parse(await c.req.json());
-    const orgId = c.get('orgId' as never) as string;
     const conn: CippConnection = {
       base_url: body.baseUrl,
       client_id: body.clientId,
-      client_secret_secret_ref: `cipp/${orgId}/client-secret`,
+      client_secret_encrypted: context.secrets.encryptForColumn('cipp_connections', 'client_secret_encrypted', body.clientSecret),
       tenant_id: body.tenantId,
       api_scope: body.apiScope,
       import_filter: body.importFilter,
@@ -227,7 +227,7 @@ function createRoutes(context: ExtensionRuntimeContext) {
     }).parse(await c.req.json());
     const orgId = c.get('orgId' as never) as string;
     const conn = await context.db.query<CippConnection>(
-      'SELECT base_url, client_id, client_secret_secret_ref, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = $1',
+      'SELECT base_url, client_id, client_secret_encrypted, tenant_id, api_scope, import_filter FROM cipp_connections WHERE org_id = $1',
       [orgId],
     );
     if (!conn) return c.json({ error: 'no connection' }, 404);
